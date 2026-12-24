@@ -136,8 +136,8 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
       data-testid="settings-marks-muted"
       style="margin-bottom: var(--tandem-space-2);"
     >
-      All marks are hidden right now by the eye button (Mute decorations). Press it again, or
-      change a type here, to show them.
+      All marks are hidden right now. To show them, press Restore decorations (the crossed-out eye
+      beside the Decorations menu), or change a type here.
     </div>
   {/if}
   {#each DECORATION_ROWS as [field, testid, label] (field)}

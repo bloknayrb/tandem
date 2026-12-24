@@ -565,7 +565,7 @@ The "working on it" message your AI sends before starting longer work doesn't no
 Change any of this under **Settings → Notifications**:
 
 - **Show a notification** — on by default. In the browser, notifications also need your browser's permission. Tandem asks only when you click **Allow notifications** on this page, or turn the setting on. With it off, you still hear the sound, at the same limit of once every 30 seconds while you're away.
-- **Notification content** — what the notification says: *Generic* ("Claude replied"), *Document name* (the default, "Claude replied in report.md"), or *Message preview* (adds the start of the reply). Notifications can appear on your lock screen, so the reply text is off unless you choose it. A reply from a [local model](#local-models) reads "Your local model replied" (or "Your local model sent N replies"), never the model's name, and a batch mixing both reads "N new replies".
+- **Notification content** — what the notification says: *Generic* (who replied, such as "Claude replied"), *Document name* (the default, "Claude replied in report.md"), or *Message preview* (adds the start of the reply). Notifications can appear on your lock screen, so the reply text is off unless you choose it. A reply from a [local model](#local-models) reads "Your local model replied" (or "Your local model sent N replies"), never the model's name, and a batch mixing both reads "N new replies".
 - **Flash the taskbar icon until you switch to Tandem** (desktop) / **Show the unread count in the tab title** (browser).
 - **I keep Tandem visible beside other apps** — off by default. When it's on, replies count as read whenever Tandem is open on screen with chat showing, even behind other windows, and Tandem treats that window as the one you're using: you hear the sound but get no notification, flash or title count while it's on screen.
 - **Sound** — one of nine short phrases played on recorded instruments (Marimba and glockenspiel; Harp and glockenspiel; Piano and vibraphone; Vibes over low marimba, the default; Glockenspiel hands off to vibes; Balafon and hand chimes; Xylophone tap into chimes; Harp, vibes and glockenspiel; Hand chimes over low harp) or None, with a **Preview** button and a volume slider. If you had picked one of the older sounds (Chime, Bell, Pop or Ping), you now hear the default until you choose another. If a sound can't be loaded, Settings says so under the list. One hidden color scheme has sounds of its own, which replace this one while they are on; None, or this volume at 0, keeps replies silent there too.
@@ -610,6 +610,8 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 ## Settings
 
 Everything lives in one window, opened with `Ctrl+,` or from the brand menu. Its pages are listed down the side in three groups. In a narrow window the list folds away behind the button at the top left.
+
+**Find a setting**, at the top, searches every page. Type what you'd call it ("bigger text", "stop sounds", "log in") and the matches appear underneath, each with the page it's on; press `Enter` for the first one, or `Tab` to move through them. You land on the section, and nothing changes until you change it. A match that needs something first says so, such as "Requires Claude Code". The search covers the names of settings, not what you've put in them.
 
 ![The Settings window open on the AI Assistant page](screenshots/09-settings-modal.png)
 
@@ -708,6 +710,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Ctrl+S` | Save document |
 | `Ctrl+Shift+S` | Save As (e.g. promote a scratchpad to a file) |
 | `Ctrl+Alt+1`–`Ctrl+Alt+6` | Heading 1–6 |
+| `Ctrl+Shift+7` / `Ctrl+Shift+8` | Numbered list / bulleted list |
 | `Ctrl+Shift+V` | Paste as plain text |
 | `Ctrl+F` | Find / replace |
 | `Ctrl+Shift+F` | Find in open tabs |

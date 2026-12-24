@@ -40,6 +40,13 @@ useTmpAnnotationsEnvWithFlag("tandem-write-retry-test-");
 /** `renameWithRetry`'s attempts per `atomicWrite` call (RENAME_MAX_RETRIES). */
 const RENAMES_PER_WRITE = 3;
 
+/**
+ * How long a `waitFor` waits for the store to reach a state. Its 1 s default
+ * was too short on a loaded Windows runner (#2398); it returns as soon as the
+ * state is reached, and no case here asserts how long that takes.
+ */
+const WAIT = { timeout: 10_000 };
+
 const realRename = fs.rename.bind(fs);
 const eperm = () => Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" });
 
@@ -78,10 +85,9 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("kept"));
 
     // The debounce fires the write; the first atomicWrite fails, the store retries.
-    // Longer than waitFor's one second: a loaded Windows runner missed that (PR 2816).
     await vi.waitFor(
       () => expect(rename.mock.calls.length).toBeGreaterThan(RENAMES_PER_WRITE + 1),
-      { timeout: 4000 },
+      WAIT,
     );
     await store.flush(); // nothing pending: waits for the in-flight retry
 
@@ -154,7 +160,10 @@ describe("annotation store retries a held envelope (#2623)", () => {
               };
             }),
     });
-    return { release: () => release(), isWaiting: () => waiting };
+    return {
+      release: () => release(),
+      untilWaiting: () => vi.waitFor(() => expect(waiting).toBe(true), WAIT),
+    };
   }
 
   it("a clear() during the retry wait runs after it, so the envelope stays cleared", async () => {
@@ -164,7 +173,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("cleared"));
     const flushing = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     const clearing = store.clear(); // queues its unlink behind the retrying write
     gate.release();
 
@@ -182,7 +191,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("first"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("second"));
     const second = store.flush(); // queued behind the retrying write
     const clearing = store.clear(); // queued behind both
@@ -199,7 +208,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("old"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("new"));
     const second = store.flush();
     gate.release();
@@ -218,7 +227,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("b"));
     await new Promise((resolve) => setTimeout(resolve, 250)); // its timer snapshots and waits
     store.queueWrite(() => docWith("c"));
@@ -251,7 +260,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     const closing = closeStore(HASH_A); // awaits the retrying write
     let closed = false;
     store.queueWrite(() => {
@@ -278,7 +287,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const flushing = store.flush(); // clearAndReload's flush
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("b"));
     await new Promise((resolve) => setTimeout(resolve, 250)); // its timer queues a snapshot
     store.cancelPendingWrite(); // nothing pending any more: the cancel misses it
@@ -296,7 +305,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("b"));
     await new Promise((resolve) => setTimeout(resolve, 250)); // "b" waits at the tail
     store.queueWrite(() => docWith("f"));
@@ -317,7 +326,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     const closing = closeStore(HASH_A); // awaits the retrying write
     let closed = false;
     store.queueWrite(() => {
@@ -376,7 +385,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    await gate.untilWaiting();
     const closing = closeStore(HASH_A);
     let closed = false;
     let snapshotAfterClose = false;

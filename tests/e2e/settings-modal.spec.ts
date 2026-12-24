@@ -198,6 +198,62 @@ test("E7: working-directory load-error banner shows on non-2xx /api/integrations
   await expect(page.locator("[data-testid='settings-modal-working-directory']")).toHaveCount(0);
 });
 
+for (const width of [1280, 360]) {
+  test(`finds a setting from the keyboard alone at ${width}px`, async ({ page }) => {
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+    await page.goto("/");
+    await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
+    await openSettingsModal(page);
+    await page.setViewportSize({ width, height: 760 });
+
+    // A narrow window has the button for the list of pages first.
+    if (width < 860) await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    const field = page.getByTestId("settings-search-input");
+    await expect(field).toBeFocused();
+    await page.keyboard.type("volume");
+    await page.keyboard.press("Enter");
+    const heading = page.locator("#settings-section-reply-sound");
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect(field).toHaveValue("");
+
+    // Clear, then the results in order, are next after the field.
+    await field.focus();
+    await page.keyboard.type("folder");
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("settings-search-clear")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("settings-search-result").first()).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#settings-section-default-folder")).toBeFocused();
+    await expect(page.getByTestId("settings-search-results")).toHaveCount(0);
+  });
+}
+
+test("search results leave room for the page in a short or a very tall window", async ({
+  page,
+}) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
+  await openSettingsModal(page);
+  for (const [width, height] of [
+    [640, 360],
+    [1600, 2400],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.getByTestId("settings-search-input").fill("a");
+    const results = page.getByTestId("settings-search-result");
+    expect(await results.count()).toBeGreaterThan(20);
+    const box = await page.getByTestId("settings-modal-content").boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(120);
+    await expect(page.getByTestId("settings-modal-close-btn")).toBeInViewport();
+    await results.last().focus();
+    await expect(results.last()).toBeInViewport({ ratio: 0.9 });
+  }
+});
+
 test("asks before leaving the page with an unsaved Claude folder", async ({ page }) => {
   await page.route("**/api/integrations", (route) =>
     route.fulfill({

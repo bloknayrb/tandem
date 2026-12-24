@@ -1010,9 +1010,8 @@ test("settings dialog resize from 1280 to 600 with focus inside — focus surviv
 }) => {
   const dialog = await openSettingsDialog(page, 1280, 800);
 
-  // Tab twice to land focus on an interactive control inside the dialog.
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // A page button: the narrow window hides the list it is in.
+  await dialog.getByTestId("settings-modal-tab-general").focus();
 
   // Guard: confirm focus is inside before triggering reflow.
   const focusInDialogBefore = await dialog.evaluate((dlg) => dlg.contains(document.activeElement));

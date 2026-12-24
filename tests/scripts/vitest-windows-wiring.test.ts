@@ -10,7 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * The `vitest-windows` job (#2397): the full vitest suite on `windows-latest`.
  *
  * The job is ADVISORY. It is not a required status check, so a red run blocks
- * nothing; #2398 holds the dated decision on whether it becomes one. ADR-051:
+ * nothing; #2398 decided on 2026-12-22 to keep it that way. ADR-051:
  * the job does the work, and this test, inside `check` on the ubuntu leg, pins
  * the job's shape, so removing or disarming it turns a required check red.
  *

@@ -62,7 +62,7 @@ const NOT_OURS = [
 
 /** Labels the reorganization retired. */
 const RETIRED =
-  /Selection Sensitivity|Show floating selection toolbar|Show degraded banner after|Loopback Port|when my computer starts|Managed CLI agent|No AI connected yet|Margin annotation view|Scroll pill|Hide margins while the side panel|Default Save Folder|Claude working directory|Uniform tab width|Local models and your document|Reading measure|Reveal rails on hover|Spacing Density|\b(?:Models|Network|About|Collaboration|Shortcuts|License|Appearance) tab\b|\b(?:Network|Collaboration) page\b/g;
+  /Selection Sensitivity|Show floating selection toolbar|Show degraded banner after|Loopback Port|when my computer starts|Managed CLI agent|No AI connected yet|Margin annotation view|Scroll pill|Hide margins while the side panel|Default Save Folder|Claude(?:'s)? working directory|configured working directory\.|Uniform tab width|Local models and your document|Reading measure|Reveal rails on hover|Spacing Density|\b(?:Models|Network|About|Collaboration|Shortcuts|License|Appearance) tab\b|\b(?:Network|Collaboration) page\b/g;
 
 const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8", maxBuffer: 1 << 26 })
   .split("\n")

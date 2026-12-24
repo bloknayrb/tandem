@@ -44,11 +44,7 @@ describe("claimedByFixedShortcut", () => {
       "Show keyboard shortcuts",
     ],
     ["Ctrl+A → select-all", chord({ ctrlOrMeta: true, code: "KeyA" }), "Select all"],
-    [
-      "Ctrl+Shift+3 → pick-tab (no shift gate)",
-      chord({ ctrlOrMeta: true, shift: true, code: "Digit3" }),
-      "Jump to tab 3",
-    ],
+    ["Ctrl+3 → pick-tab", chord({ ctrlOrMeta: true, code: "Digit3" }), "Jump to tab 3"],
     // Enter exercises keyForChord's `e.key`-derivation defense-in-depth branch.
     // These chords can't reach claimedByFixedShortcut through either production
     // caller (isBindableChord rejects Enter/NumpadEnter in both parseCustomShortcuts
@@ -66,6 +62,13 @@ describe("claimedByFixedShortcut", () => {
     ],
   ])("claims %s", (_desc, c, label) => {
     expect(claimedByFixedShortcut(c)).toBe(label);
+  });
+
+  // #2802: Ctrl+Shift+7 and +8 are the editor's list shortcuts, and pick-tab
+  // ignoring Shift made one press start a list AND switch tabs.
+  it.each([1, 7, 8, 9])("no longer claims Ctrl+Shift+%i for pick-tab", (n) => {
+    const c = chord({ ctrlOrMeta: true, shift: true, code: `Digit${n}` });
+    expect(claimedByFixedShortcut(c)).toBeNull();
   });
 
   it("returns null for a free chord", () => {
@@ -120,6 +123,17 @@ describe("RESERVED_CHORDS composition", () => {
     expect(reservedHas(chord({ ctrlOrMeta: true, code: "Equal" }))).toBe(true); // zoom in
     expect(reservedHas(chord({ ctrlOrMeta: true, code: "Minus" }))).toBe(true); // zoom out
     expect(reservedHas(chord({ ctrlOrMeta: true, code: "KeyB" }))).toBe(true); // Bold
+  });
+
+  it("reserves the editor's heading and list chords, which pick-tab does not cover", () => {
+    for (const n of [7, 8]) {
+      const c = chord({ ctrlOrMeta: true, shift: true, code: `Digit${n}` });
+      expect(reservedHas(c), `Ctrl+Shift+${n}`).toBe(true);
+    }
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      const c = chord({ ctrlOrMeta: true, alt: true, code: `Digit${n}` });
+      expect(reservedHas(c), `Ctrl+Alt+${n}`).toBe(true);
+    }
   });
 
   it("reserves the shifted zoom variants (finding #3: Ctrl+Shift+= / Ctrl+Shift+-)", () => {

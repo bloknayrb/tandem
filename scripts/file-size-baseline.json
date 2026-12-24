@@ -45,10 +45,6 @@
       "lines": 2456,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
-    "src/client/components/SettingsModal.svelte": {
-      "lines": 825,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
     "src/client/components/settings-tabs/SettingsModelsTab.svelte": {
       "lines": 817,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
@@ -114,7 +110,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/store.ts": {
-      "lines": 1025,
+      "lines": 1007,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/sync.ts": {
@@ -158,7 +154,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/index.ts": {
-      "lines": 1253,
+      "lines": 1251,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/api-routes.ts": {
