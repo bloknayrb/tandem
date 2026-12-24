@@ -143,6 +143,7 @@ const PAGES_REACHABLE = [
   "src/server/mcp/document-model.ts",
   "src/server/mcp/populate-lines.ts",
   "src/shared/constants.ts",
+  "src/shared/frontmatter.ts",
   "src/shared/image-src-safety.ts",
   "src/shared/math/scan.ts",
   "src/shared/offsets.ts",
