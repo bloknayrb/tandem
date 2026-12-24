@@ -13,20 +13,18 @@ rather than trusting a status recorded here.
 
 _Last reconciled against the tracker: 2026-12-24 (v1.2.1 is the latest release)._
 
-## 1.3: math, Codex, .pmd pages and foundations
+## 1.3: Codex, .pmd pages and foundations
 
 Nothing new joins this release. The aim is to publish before 2027-01-27, when the promised fixes for
 the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 
-- **Math drawn in the editor** (#2826). Formulas already survive a save.
 - **Scratchpads come back after a restart** (#2361).
 - **Codex.** Tandem wakes a Codex session you opened (#2800), setup connects it, and the desktop app
   can run it as Tandem's assistant. The last part needs a run on Windows with a real OpenAI sign-in,
   and an accepted entry in [security.md](security.md#open-findings) for what a document's text can
   steer it into. If either is missing when the rest is ready, 1.3 ships with that part off.
 - **A `.pmd` file's real pages** beside the text, following edits (#2798).
-- **Fixes:** a `.pmd` save that rewrote HTML tags (#2788), and a plain message when another program
-  holds Tandem's port (#2833).
+- **Fix:** a `.pmd` save that rewrites HTML tags (#2788).
 - **Word support is removed** (#2801). It has been off since 0.28.
 - **MCP SDK v2** (#2796), with the same protocol on the wire. Needs a run with Claude Desktop and the desktop app.
 - **Node 26 in the desktop app, macOS 13.5 or later** (#2742, #2794). Node 22 ends on 2027-04-30.
