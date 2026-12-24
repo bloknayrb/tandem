@@ -50,7 +50,7 @@
 //! so a wrong module qualification -- which compiles and silently kills the
 //! command at runtime -- fails there. `url_constants_tests` stays in `lib.rs`
 //! and imports `HEALTH_URL` / `HEALTH_TIMEOUT` / `WS_PORT` / `MCP_PORT` from
-//! here: it pins the whole loopback-URL family, including `OPEN_URL` and the two
+//! here: it pins the whole loopback-URL family, including the two
 //! `LAUNCHER_*_URL`s that did not move, and moving it would have widened three
 //! constants outside this cluster for a test's sake.
 
@@ -61,10 +61,11 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_shell::ShellExt;
 
 use crate::{
-    begin_start_attempt, clear_healthy_under_lock, clear_startup_rejection, post_batch_for_app,
-    promote_healthy_and_drain, report_pending_opens_with, strip_win_prefix,
-    surface_startup_rejection, PendingOpens, RejectionBatch, LAUNCHER_DEFERRED,
+    begin_start_attempt, clear_healthy_under_lock, clear_startup_rejection,
+    report_pending_opens_with, strip_win_prefix, surface_startup_rejection, PendingOpens,
+    ScreenedOpenPath, LAUNCHER_DEFERRED,
 };
+use crate::file_open::{promote_and_deliver, ColdStartFile};
 use crate::{desktop_acp_token, sentry_reporting, token_store};
 #[cfg(target_os = "windows")]
 use crate::sidecar_job;
@@ -580,8 +581,8 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
         {
             log::warn!("{msg}");
         }
-        // Restart never re-injects the cold-start file: the original `setup()`
-        // invocation already opened it and registered it in `openDocuments`.
+        // No cold-start file: the first start either opened it or queued it, and
+        // this one opens the queue once it is healthy.
         match start_sidecar(&handle, &client, None).await {
             Ok(SpawnOutcome::Started) => {
                 // The success arm, NOT the `CrashRestartDecision::Restart`
@@ -1921,12 +1922,14 @@ async fn linux_sidecar_command(
 pub(crate) async fn start_sidecar(
     handle: &tauri::AppHandle,
     client: &reqwest::Client,
-    cold_start_file: Option<&std::path::Path>,
+    cold_start_file: Option<ScreenedOpenPath>,
 ) -> Result<SpawnOutcome, String> {
     // FIRST statement, before the debug fast path below returns: this call IS the
     // new attempt, so any earlier give-up verdict is withdrawn here. A clear
     // written after the fast path would never run on it. See `begin_start_attempt`.
     begin_start_attempt(handle.state::<PendingOpens>().inner());
+    // Queues the file on every exit that did not open it. #630
+    let mut cold_start = ColdStartFile::new(handle.state::<PendingOpens>().inner(), cold_start_file);
 
     // Debug-only: skip spawn if a server is already running (e.g. `npm run dev:standalone`
     // alongside `cargo tauri dev`). In release builds the installed app must own its
@@ -1941,9 +1944,8 @@ pub(crate) async fn start_sidecar(
         // stay false forever and every Apple-Event open would queue with no
         // consumer — no tab, no toast, and nothing above the release log floor.
         // Dev-only, but it is the one door in #1416 with nothing on screen at all.
-        let drained = promote_healthy_and_drain(handle.state::<PendingOpens>().inner());
-        post_batch_for_app("drain", handle.clone(), drained, RejectionBatch::default()).await;
-        return Ok(SpawnOutcome::Started);
+        cold_start.queue();
+        return Ok(promote_and_deliver(handle));
     }
 
     let resource_dir = handle
@@ -1998,6 +2000,9 @@ pub(crate) async fn start_sidecar(
     }
 
     for attempt in 0..=MAX_RESTARTS {
+        if attempt > 0 {
+            cold_start.queue();
+        }
         // Cheap early-out. This is the courtesy check, NOT the one that closes
         // the race — that one is under the SidecarState lock at the store site
         // below, because the flag can be set at any point between here and
@@ -2077,7 +2082,7 @@ pub(crate) async fn start_sidecar(
         }
 
         // Autostart deferral (#1236). Read fresh on EVERY attempt — unlike
-        // TANDEM_OPEN_FILE below, this must NOT be pinned to `attempt == 0`.
+        // TANDEM_OPEN_FILE below, this must NOT be pinned to the first attempt.
         // If the user has already opened the window, the latch is clear and a
         // restarted sidecar starts the launcher normally; if they haven't, the
         // restarted sidecar keeps holding it. Either way the restart inherits
@@ -2087,12 +2092,9 @@ pub(crate) async fn start_sidecar(
         }
 
         // Cold-start file open from OS file association (Windows/Linux argv).
-        // Only set on the first spawn — sidecar restarts must not re-trigger
-        // an open (the file has already been registered in openDocuments).
-        if attempt == 0 {
-            if let Some(p) = cold_start_file {
-                cmd = cmd.env("TANDEM_OPEN_FILE", p.to_string_lossy().as_ref());
-            }
+        // Only the first attempt has one; after that it waits in `PendingOpens`.
+        if let Some(p) = cold_start.path() {
+            cmd = cmd.env("TANDEM_OPEN_FILE", p.to_string_lossy().as_ref());
         }
 
         #[cfg(not(target_os = "linux"))]
@@ -2286,17 +2288,9 @@ pub(crate) async fn start_sidecar(
             Ok(()) => {
                 log::info!("Sidecar healthy after {:.1}s", started.elapsed().as_secs_f64());
 
-                // Promote SIDECAR_HEALTHY=true AND drain the pending queue in
-                // a single critical section over `PendingOpens` mutex. Then
-                // POST the drained paths outside the lock (we can't hold a
-                // std::sync::Mutex across .await). See docs on
-                // `promote_healthy_and_drain` and `try_queue_or_post` for the
-                // ordering argument that proves no path is orphaned.
-                let drained = promote_healthy_and_drain(handle.state::<PendingOpens>().inner());
-                post_batch_for_app("drain", handle.clone(), drained, RejectionBatch::default())
-                    .await;
-
-                return Ok(SpawnOutcome::Started);
+                // First, or dropping `cold_start` would queue the file again.
+                cold_start.delivered();
+                return Ok(promote_and_deliver(handle));
             }
             Err(e) => {
                 log::error!("Health check failed: {e}");

@@ -28,6 +28,8 @@ macro_rules! sidecar_url {
     };
 }
 
+#[cfg(target_os = "linux")]
+mod appimage;
 mod autostart;
 // Tandem's own HKCU-only start-at-login registration (#2160); on every other
 // platform `autostart.rs` uses `tauri-plugin-autostart`.
@@ -36,6 +38,7 @@ mod autostart_win;
 mod context_menu;
 mod cowork_commands;
 mod desktop_acp_token;
+mod file_open;
 mod native_theme;
 mod notifications;
 // The updater's macOS floor guard (#2687).
@@ -203,7 +206,6 @@ use crate::sidecar::{
 #[cfg(target_os = "windows")]
 use crate::sidecar::{wait_for_sidecar_unlock, SIDECAR_UNLOCK_DEADLINE_SECS};
 
-const OPEN_URL: &str = sidecar_url!("/api/open");
 /// Launcher nonce + deferred-start endpoints (#1236). A boot launch tells the
 /// sidecar to hold the Claude Code launcher; these promote it once a human
 /// actually shows up. Keep in sync with API_LAUNCHER_NONCE / API_LAUNCHER_START
@@ -297,9 +299,9 @@ static SIDECAR_GAVE_UP: AtomicBool = AtomicBool::new(false);
 ///
 /// It has to be a latch rather than a value captured once at spawn time. The
 /// `.env(...)` chain lives inside `for attempt in 0..=MAX_RESTARTS`, and
-/// `restart_sidecar` re-enters `start_sidecar` from scratch — the existing code
-/// guards `TANDEM_OPEN_FILE` with `if attempt == 0` for exactly this reason. A
-/// statically captured flag would mean: boot hidden → user opens the window →
+/// `restart_sidecar` re-enters `start_sidecar` from scratch, unlike
+/// `TANDEM_OPEN_FILE`, which only the first attempt gets
+/// (`file_open::ColdStartFile`). A statically captured flag would mean: boot hidden → user opens the window →
 /// launcher starts → sidecar crashes and restarts → the fresh sidecar defers
 /// again, no second presence signal ever fires, and Claude never comes back for
 /// the rest of the session.
@@ -375,38 +377,21 @@ fn tray_backend_unavailable() -> Option<String> {
     None
 }
 
-/// Queue of file paths that arrived (via macOS `RunEvent::Opened` Apple Events,
-/// or in principle any pre-health second-instance launch) BEFORE the sidecar's
-/// HTTP server was ready to accept `POST /api/open`. Drained once
-/// `wait_for_health()` returns Ok, then `SIDECAR_HEALTHY` is flipped so future
-/// events post directly.
+/// Queue of file paths that arrived (a macOS `RunEvent::Opened` Apple Event, a
+/// second-instance launch, or the file this process was started with when its
+/// first server attempt failed) BEFORE the sidecar's HTTP server was ready to
+/// accept `POST /api/open`. Drained once `wait_for_health()` returns Ok, then
+/// `SIDECAR_HEALTHY` is flipped so future events post directly.
 struct PendingOpens(Mutex<Vec<ScreenedOpenPath>>);
 
-/// POST `{ filePath }` to the sidecar's `/api/open` endpoint with the auth
-/// token as a Bearer header. Loopback currently bypasses Bearer enforcement
-/// (`src/server/auth/middleware.ts:156-185`) but we include the header anyway
-/// for defense-in-depth.
-async fn request_open_file(
-    client: &reqwest::Client,
-    auth_token: Option<&str>,
-    path: &std::path::Path,
-) -> Result<(), String> {
-    let body = serde_json::json!({ "filePath": path.to_string_lossy() });
-    let mut req = client.post(OPEN_URL).json(&body);
-    if let Some(token) = auth_token {
-        req = req.header("Authorization", format!("Bearer {token}"));
+impl PendingOpens {
+    /// A panic elsewhere must not cost the user their files: recover the queue.
+    fn lock(&self, during: &str) -> std::sync::MutexGuard<'_, Vec<ScreenedOpenPath>> {
+        self.0.lock().unwrap_or_else(|poisoned| {
+            log::error!("PendingOpens mutex poisoned during {during} — recovering");
+            poisoned.into_inner()
+        })
     }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("POST {OPEN_URL} failed: {e}"))?;
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body_text = resp.text().await.unwrap_or_default();
-        return Err(format!("POST {OPEN_URL} returned {status}: {body_text}"));
-    }
-    log::info!("Opened file via OS association: {}", path.display());
-    Ok(())
 }
 
 /// Consumer-side critical section: flip `SIDECAR_HEALTHY` to true AND drain
@@ -420,13 +405,7 @@ async fn request_open_file(
 /// load-before-push could orphan a path. See the doc comment on
 /// `try_queue_or_post` for the full ordering argument.
 pub(crate) fn promote_healthy_and_drain(state: &PendingOpens) -> Vec<ScreenedOpenPath> {
-    let mut guard = match state.0.lock() {
-        Ok(g) => g,
-        Err(poisoned) => {
-            log::error!("PendingOpens mutex poisoned — recovering");
-            poisoned.into_inner()
-        }
-    };
+    let mut guard = state.lock("drain");
     SIDECAR_HEALTHY.store(true, Ordering::Release);
     std::mem::take(&mut *guard)
 }
@@ -444,15 +423,8 @@ pub(crate) fn promote_healthy_and_drain(state: &PendingOpens) -> Vec<ScreenedOpe
 /// fail fast against a verdict the app has already withdrawn. `restart_sidecar`
 /// calls this ~6s before `start_sidecar` begins (graceful stop first), so doing
 /// it here rather than only at `start_sidecar`'s top closes that window.
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub(crate) fn clear_healthy_under_lock(state: &PendingOpens) {
-    let _guard = match state.0.lock() {
-        Ok(g) => g,
-        Err(poisoned) => {
-            log::error!("PendingOpens mutex poisoned during clear — recovering");
-            poisoned.into_inner()
-        }
-    };
+    let _guard = state.lock("clear");
     SIDECAR_HEALTHY.store(false, Ordering::Release);
     SIDECAR_GAVE_UP.store(false, Ordering::Release);
 }
@@ -464,13 +436,7 @@ pub(crate) fn clear_healthy_under_lock(state: &PendingOpens) {
 /// latch must never be the only thing standing between the user and a working
 /// queue.
 pub(crate) fn begin_start_attempt(state: &PendingOpens) {
-    let _guard = match state.0.lock() {
-        Ok(g) => g,
-        Err(poisoned) => {
-            log::error!("PendingOpens mutex poisoned during start-attempt clear — recovering");
-            poisoned.into_inner()
-        }
-    };
+    let _guard = state.lock("start-attempt clear");
     SIDECAR_GAVE_UP.store(false, Ordering::Release);
 }
 
@@ -478,11 +444,10 @@ pub(crate) fn begin_start_attempt(state: &PendingOpens) {
 /// further will be attempted automatically (#1416).
 ///
 /// **Non-destructive, and that is the contract.** The queue survives so a retry
-/// can still deliver it: `show_server_error_dialog`'s retry deliberately threads
-/// `cold_start_file` back in ("setup() FAILED, so nothing was opened"), and the
-/// macOS Apple-Event paths live in this queue rather than in that argument — so
-/// taking the queue here would mean the user performs a positive recovery action
-/// that appears to succeed and still loses the file. The only take is
+/// can still deliver it (it also holds the file this process was started with,
+/// once the attempt that carried it failed, #630) — so taking the queue here
+/// would mean the user performs a positive recovery action that appears to
+/// succeed and still loses the file. The only take is
 /// [`promote_healthy_and_drain`], which is a real delivery.
 ///
 /// `terminal` means "no further attempt is offered from here" and controls only
@@ -499,13 +464,7 @@ fn report_pending_opens_with(
     surface: impl FnOnce(&'static str),
 ) -> usize {
     let pending = {
-        let guard = match state.0.lock() {
-            Ok(g) => g,
-            Err(poisoned) => {
-                log::error!("PendingOpens mutex poisoned during report — recovering");
-                poisoned.into_inner()
-            }
-        };
+        let guard = state.lock("report");
         if terminal {
             // Under the same lock as the producer's flag read, so a concurrent
             // `try_queue_or_post` either queues (before) or fails fast (after),
@@ -536,8 +495,8 @@ fn report_pending_opens_with(
 
 /// Producer-side critical section: under the `PendingOpens` mutex, decide
 /// whether to queue the path (sidecar not yet healthy) or hand it back to the
-/// caller to POST directly (sidecar healthy). Returns `Ok(())` on queue,
-/// `Err(path)` when the caller should POST.
+/// caller to POST directly (sidecar healthy), or refuse it (the app has given
+/// up on the sidecar). [`OpenRoute`] says which.
 ///
 /// Ordering proof (paired with `promote_healthy_and_drain`):
 /// - Consumer's flag-flip and drain are atomic under the mutex.
@@ -547,9 +506,6 @@ fn report_pending_opens_with(
 /// - Any producer that acquires the lock AFTER the consumer reads
 ///   `SIDECAR_HEALTHY=true` (set by the consumer while holding the lock) and
 ///   either POSTs directly. No orphan window remains.
-// Used by `handle_opened_urls` (macOS only) and by unit tests; the
-// non-macOS, non-test build sees no call sites.
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub(crate) fn try_queue_or_post(state: &PendingOpens, path: ScreenedOpenPath) -> OpenRoute {
     // Decide (and mutate the queue) under the lock; LOG AFTER the guard drops.
     // `log::warn!` is real blocking I/O in a release build — a file-sink write
@@ -561,13 +517,7 @@ pub(crate) fn try_queue_or_post(state: &PendingOpens, path: ScreenedOpenPath) ->
     // shape.
     let mut note: Option<(bool, ScreenedOpenPath)> = None;
     let route = {
-        let mut guard = match state.0.lock() {
-            Ok(g) => g,
-            Err(poisoned) => {
-                log::error!("PendingOpens mutex poisoned — recovering and queueing");
-                poisoned.into_inner()
-            }
-        };
+        let mut guard = state.lock("queue or post");
         if SIDECAR_HEALTHY.load(Ordering::Acquire) {
             // Healthy wins over the latch: a server that is answering makes any
             // earlier give-up verdict stale.
@@ -579,7 +529,7 @@ pub(crate) fn try_queue_or_post(state: &PendingOpens, path: ScreenedOpenPath) ->
             OpenRoute::ServerUnavailable
         } else {
             note = Some((false, path.clone()));
-            guard.push(path);
+            push_once(&mut guard, path);
             OpenRoute::Queued
         }
     };
@@ -596,17 +546,29 @@ pub(crate) fn try_queue_or_post(state: &PendingOpens, path: ScreenedOpenPath) ->
     route
 }
 
+/// Queue `path` whatever the flags say: the caller knows the start attempt that
+/// was to open it failed, and a report of that failure is still to come.
+pub(crate) fn queue_open(state: &PendingOpens, path: ScreenedOpenPath) {
+    let mut guard = state.lock("queue");
+    push_once(&mut guard, path);
+}
+
+/// A file double-clicked twice while the server starts is one waiting file.
+fn push_once(queue: &mut Vec<ScreenedOpenPath>, path: ScreenedOpenPath) {
+    if !queue.contains(&path) {
+        queue.push(path);
+    }
+}
+
 /// What [`try_queue_or_post`] decided to do with one candidate path.
 ///
 /// A named enum rather than `Result<(), PathBuf>`, where `Err(path)` confusingly
 /// meant "success, POST it": there are three outcomes now, and a `match` makes a
-/// mis-handled arm a compile error. That matters more than usual here because the
-/// only non-test caller is macOS-only, and cfg-stripping runs before type
-/// checking — so a Linux `cargo test` parse-checks that arm and nothing more.
+/// mis-handled arm a compile error. The one non-test caller is
+/// `file_open::route_opens`, which every platform compiles and tests.
 ///
 /// `ServerUnavailable` deliberately carries no path: the caller turns it into a
 /// path-free wire code, and the path is already logged.
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub(crate) enum OpenRoute {
     /// Queued; the drain after the next successful health check delivers it.
     Queued,
@@ -720,7 +682,7 @@ async fn post_batch_for_app(
         |path| {
             let client = client.clone();
             let token = token.clone();
-            async move { request_open_file(&client, token.as_deref(), &path).await }
+            async move { file_open::request_open_file(&client, token.as_deref(), &path).await }
         },
         |code| surface_startup_rejection(&app, code),
     )
@@ -745,31 +707,20 @@ fn handle_opened_urls(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
     // per-code dedup key is what keeps the two from merging. See
     // `RejectionBatch` and #1416.
     let mut rejected = RejectionBatch::default();
-    let mut direct: Vec<ScreenedOpenPath> = Vec::new();
+    let mut screened: Vec<ScreenedOpenPath> = Vec::new();
     for url in urls {
         match classify_opened_url(&url) {
-            // try_queue_or_post serializes the SIDECAR_HEALTHY check + the push
-            // through the same mutex used by promote_healthy_and_drain. This is
-            // the load-bearing piece of the drain-race fix: any producer that
-            // acquires the lock either pushes (and gets drained) or sees
-            // flag=true (and is handed back the path to POST directly). No
-            // load-before-push window remains.
-            Ok(path) => match try_queue_or_post(app.state::<PendingOpens>().inner(), path) {
-                OpenRoute::Queued => {}
-                OpenRoute::PostNow(path) => direct.push(path),
-                OpenRoute::ServerUnavailable => rejected.record(CODE_OPEN_FAILED),
-            },
+            Ok(path) => screened.push(path),
             Err(reason) => {
                 log::warn!("Ignoring URL from Opened event ({reason}): {url}");
                 rejected.record(opened_url_reason_code(&reason));
             }
         }
     }
-    // Unconditional, and deliberately a bare `spawn` of a named function: this
-    // arm is compiled only on macOS, so everything that can fail to type-check
-    // belongs in `post_batch_for_app`, which has ungated callers. It surfaces
-    // `rejected` even when there is nothing to POST.
-    tauri::async_runtime::spawn(post_batch_for_app("Opened", app.clone(), direct, rejected));
+    // Everything that can fail to type-check belongs in `open_from_os`, which
+    // has ungated callers: this arm is compiled only on macOS. It surfaces
+    // `rejected` even when there is nothing to open.
+    file_open::open_from_os(app, "Opened", screened, rejected);
 }
 
 /// POST `/api/launcher/start` to promote a deferred Claude Code launcher.
@@ -984,6 +935,9 @@ pub fn run() {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    appimage::use_own_gstreamer_registry();
+
     // Crash reporting (#921) — OPT-IN, off by default. Returns `Some(guard)`
     // only when `TANDEM_SENTRY_DSN` is set; with no DSN this is `None`, so the
     // plugin is never registered below (no WebView IPC wiring, no minidump
@@ -1029,12 +983,12 @@ pub fn run() {
                     // forward showing the previous tabs and nothing said the file
                     // had not opened (#1416). One path, so the batch resolves to
                     // the singular `open-failed`.
-                    tauri::async_runtime::spawn(post_batch_for_app(
+                    file_open::open_from_os(
+                        app,
                         "second-instance",
-                        app.clone(),
-                        vec![path],
+                        [path],
                         RejectionBatch::default(),
-                    ));
+                    );
                 }
                 Ok(None) => {}
                 Err(reason) => {
@@ -1374,9 +1328,9 @@ pub fn run() {
             // Cold-start file path: if the OS launched us via file association
             // (Windows / Linux pass it on argv; macOS uses Apple Events handled by
             // RunEvent::Opened instead). Resolved here ONCE at process start and
-            // threaded explicitly into the first `start_sidecar` invocation, so
-            // any later `restart_sidecar` (which passes `None`) never re-opens
-            // the file. This is the only argv read for file-association — no
+            // moved into the first `start_sidecar` invocation, which either opens
+            // it or queues it (`file_open::ColdStartFile`), so no later start can
+            // open it twice. This is the only argv read for file-association — no
             // global statics, no env-var side effects.
             let cold_start_file: Option<ScreenedOpenPath> = {
                 let args: Vec<String> = std::env::args().collect();
@@ -1441,9 +1395,12 @@ pub fn run() {
                     log::warn!(
                         "initial start_sidecar found RESTART_IN_PROGRESS already held — skipping to avoid a concurrent spawn"
                     );
+                    // The start in flight knows nothing of this file.
+                    let rejected = RejectionBatch::default();
+                    file_open::open_from_os(&handle, "cold-start", cold_start_file, rejected);
                     return;
                 };
-                let start_result = start_sidecar(&handle, &client, cold_start_file.as_deref()).await;
+                let start_result = start_sidecar(&handle, &client, cold_start_file).await;
                 drop(gate);
 
                 // Exhaustive on purpose. `SpawnOutcome`'s own contract is that
@@ -1488,7 +1445,7 @@ pub fn run() {
                         // Ask the OS what is actually holding the port instead of
                         // telling the user to go find out.
                         let holder = port_holder_for_dialog().await;
-                        show_server_error_dialog(&handle, &e, holder, cold_start_file, true);
+                        show_server_error_dialog(&handle, &e, holder, true);
                         return;
                     }
                 }
@@ -1703,6 +1660,7 @@ pub fn run() {
                             cfg!(debug_assertions),
                             &autostart::canonical_for_refresh_check(&exe),
                             &autostart::canonical_for_refresh_check(&std::env::temp_dir()),
+                            autostart::on_ephemeral_volume,
                         ) {
                             let refresh_handle = app.handle().clone();
                             tauri::async_runtime::spawn_blocking(move || {
@@ -1975,7 +1933,6 @@ fn show_server_error_dialog(
     app: &tauri::AppHandle,
     error: &str,
     holder: Option<PortHolder>,
-    cold_start_file: Option<ScreenedOpenPath>,
     allow_retry: bool,
 ) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -2085,17 +2042,14 @@ fn show_server_error_dialog(
                         &handle,
                         "A server restart is already in progress",
                         None,
-                        cold_start_file,
                         false,
                     );
                     return;
                 };
                 let client = handle.state::<reqwest::Client>().inner().clone();
-                // Pass the cold-start file through, unlike `restart_sidecar`,
-                // which passes None because setup() already opened it. Here
-                // setup() FAILED, so nothing was opened — dropping it would
-                // silently land a user who double-clicked a .md on welcome.md.
-                let result = start_sidecar(&handle, &client, cold_start_file.as_deref()).await;
+                // No cold-start file: the failed start queued it, and this one
+                // opens the queue once it is healthy.
+                let result = start_sidecar(&handle, &client, None).await;
                 // Released before anything user-facing, so Settings → Server → Restart
                 // server is usable again while the second dialog is on screen.
                 // Explicit `drop` rather than letting it fall out of scope: the
@@ -2136,7 +2090,6 @@ fn show_server_error_dialog(
                                 &handle,
                                 "The server can't be started right now — an update is being installed. Try again once it finishes.",
                                 None,
-                                cold_start_file,
                                 false,
                             );
                         }
@@ -2150,7 +2103,7 @@ fn show_server_error_dialog(
                             |code| surface_startup_rejection(&handle, code),
                         );
                         let holder = port_holder_for_dialog().await;
-                        show_server_error_dialog(&handle, &e, holder, cold_start_file, false);
+                        show_server_error_dialog(&handle, &e, holder, false);
                     }
                 }
             });
@@ -3195,13 +3148,15 @@ mod install_order_tests {
     }
 }
 
+/// Serializes every test that changes `SIDECAR_HEALTHY` / `SIDECAR_GAVE_UP`
+/// (process-wide statics), here and in `file_open.rs`.
+#[cfg(test)]
+pub(crate) static FLAG_LOCK: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod pending_opens_tests {
     use super::*;
     use std::sync::Mutex;
-
-    // Serialize tests that mutate SIDECAR_HEALTHY (a process-wide static).
-    static FLAG_LOCK: Mutex<()> = Mutex::new(());
 
     fn fresh_state() -> PendingOpens {
         PendingOpens(Mutex::new(Vec::new()))
@@ -3647,7 +3602,7 @@ mod url_constants_tests {
     fn supervisor_urls_use_loopback_ip_not_localhost() {
         for (name, url) in [
             ("HEALTH_URL", HEALTH_URL),
-            ("OPEN_URL", OPEN_URL),
+            ("OPEN_URL", file_open::OPEN_URL),
             ("LAUNCHER_NONCE_URL", LAUNCHER_NONCE_URL),
             ("LAUNCHER_START_URL", LAUNCHER_START_URL),
         ] {

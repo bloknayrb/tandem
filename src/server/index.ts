@@ -22,6 +22,7 @@ import {
   isStoreReadOnly,
   releaseStoreLock,
 } from "./annotations/store.js";
+import { dropAppImageMediaEnv } from "./appimage-env.js";
 import { loadOrCreateToken, readTokenFromFile } from "./auth/token-store.js";
 import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check.js";
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
@@ -179,6 +180,7 @@ if (isProduction) {
   installLogRedaction(console, writeLogLine);
 }
 
+dropAppImageMediaEnv(process.env); // before anything below can start a child process
 const transportMode = (process.env.TANDEM_TRANSPORT || "http").toLowerCase();
 const wsPort = parseInt(process.env.TANDEM_PORT || String(DEFAULT_WS_PORT), 10);
 const mcpPort = parseInt(process.env.TANDEM_MCP_PORT || String(DEFAULT_MCP_PORT), 10);
@@ -1022,17 +1024,10 @@ async function main() {
     // a .md/.txt/etc. file. Open it BEFORE bind so stale tabs don't CRDT-merge
     // a doc list missing the requested doc. Skipping welcome.md happens
     // naturally below via docCount() === 0.
-    const startupFileRequested = !!process.env.TANDEM_OPEN_FILE?.trim();
-    const startupFileOpened = await maybeOpenStartupFile(process.env.TANDEM_OPEN_FILE);
+    await maybeOpenStartupFile(process.env.TANDEM_OPEN_FILE);
 
     // Auto-open sample/welcome.md when no documents are open (fresh install or empty restored session).
     if (docCount() === 0 && !process.env.TANDEM_NO_SAMPLE) {
-      if (startupFileRequested && !startupFileOpened) {
-        // Correlate this fallback with the per-failure log line inside
-        // maybeOpenStartupFile so support investigations don't have to
-        // infer the link from two unrelated-looking error messages.
-        console.error("[Tandem] Falling back to welcome.md after TANDEM_OPEN_FILE failure");
-      }
       const samplePath = resolveWelcomeSamplePath(); // also Replay tutorial's target (#2605)
       try {
         await openFromDisk(samplePath);

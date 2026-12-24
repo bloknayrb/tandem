@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -35,11 +36,22 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * passes.
  */
 
-type Step = { name?: string; uses?: string; run?: string; env?: Record<string, unknown> };
+type Step = {
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  env?: Record<string, unknown>;
+  with?: Record<string, unknown>;
+};
+type Job = {
+  steps: Step[];
+  strategy?: { matrix?: { include?: { platform: string; args: string }[] } };
+};
 
 const workflow = parse(
   readFileSync(path.join(ROOT, ".github/workflows/tauri-release.yml"), "utf-8"),
-) as { jobs: Record<string, { steps: Step[] }> };
+) as { jobs: Record<string, Job> };
 
 const buildJob = workflow.jobs["build-tauri"];
 if (!buildJob) throw new Error("tauri-release.yml: no `build-tauri` job");
@@ -56,6 +68,8 @@ const runIncludes = (marker: string) => (s: Step) =>
   typeof s.run === "string" && s.run.includes(marker);
 
 const smokeScriptPath = path.join(ROOT, "scripts/smoke/linux-package-smoke.sh");
+const soundSmokePath = path.join(ROOT, "scripts/smoke/appimage-sound-smoke.sh");
+const harnessPath = path.join(ROOT, "scripts/smoke/ubuntu-harness.sh");
 const smokeScript = readFileSync(smokeScriptPath, "utf-8");
 
 describe("Linux tray library choice (tauri-cli's injected dependency)", () => {
@@ -102,6 +116,7 @@ describe("Linux package smoke wiring", () => {
       "deb debian:12",
       "deb debian:13",
       "rpm fedora:44",
+      "appimage ubuntu:22.04",
     ]);
   });
 
@@ -111,12 +126,79 @@ describe("Linux package smoke wiring", () => {
   });
 });
 
+/**
+ * Sound in the AppImage (#2575). WebKitGTK loads GStreamer plugins by name, so a
+ * build without them is silent and says nothing. Three pieces only work
+ * together, and each fails quietly alone: the flag without the staged folder
+ * bundles every plugin on the runner, the folder without the flag is ignored.
+ */
+describe("AppImage sound plugins", () => {
+  const OVERLAY = "src-tauri/tauri.appimage-media.conf.json";
+  const isTauriAction = (s: Step) =>
+    typeof s.uses === "string" && s.uses.startsWith("tauri-apps/tauri-action@");
+  const stage = onlyStep("GStreamer staging", runIncludes("stage-gstreamer-plugins.sh"));
+
+  it("bundles them on the Linux leg and on no other", () => {
+    const legs = buildJob.strategy?.matrix?.include ?? [];
+    expect(legs.filter((l) => l.args.includes(OVERLAY)).map((l) => l.platform)).toEqual([
+      "ubuntu-22.04",
+    ]);
+    expect(legs.find((l) => l.platform === "ubuntu-22.04")?.args).toBe(`--config ${OVERLAY}`);
+    expect(onlyStep("tauri-action", isTauriAction).with?.args).toBe("${{ matrix.args }}");
+    const overlay = JSON.parse(readFileSync(path.join(ROOT, OVERLAY), "utf-8"));
+    expect(overlay.bundle.linux.appimage.bundleMediaFramework).toBe(true);
+    // The overlay is merged over the main config: it may add nothing else.
+    expect(Object.keys(overlay).sort()).toEqual(["$schema", "bundle"]);
+    expect(Object.keys(overlay.bundle)).toEqual(["linux"]);
+    expect(Object.keys(overlay.bundle.linux)).toEqual(["appimage"]);
+  });
+
+  it("stages the chosen plugins before the build reads them", () => {
+    expect(stage.if).toBe("matrix.platform == 'ubuntu-22.04'");
+    const run = stage.run as string;
+    const dest = run.match(/stage-gstreamer-plugins\.sh "([^"]+)"/)?.[1];
+    expect(dest).toBeTruthy();
+    expect(run).toContain(`echo "GSTREAMER_PLUGINS_DIR=${dest}" >> "$GITHUB_ENV"`);
+    const steps = buildJob.steps;
+    expect(steps.indexOf(stage)).toBeLessThan(steps.findIndex(isTauriAction));
+  });
+
+  // Bash only: the staging script runs on the Linux leg.
+  it.skipIf(process.platform === "win32")("fails when a plugin is not there", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tandem-gst-"));
+    try {
+      const script = path.join(ROOT, "scripts/stage-gstreamer-plugins.sh");
+      const plugins = readFileSync(script, "utf-8")
+        .match(/^PLUGINS="([^"]+)"$/m)?.[1]
+        .split(" ") as string[];
+      const src = path.join(dir, "src");
+      mkdirSync(src);
+      for (const p of plugins) writeFileSync(path.join(src, `libgst${p}.so`), "");
+      const stageInto = (dest: string) =>
+        spawnSync("bash", [script, path.join(dir, dest)], {
+          encoding: "utf-8",
+          env: { ...process.env, GSTREAMER_SYSTEM_PLUGINS: src },
+        });
+      expect(stageInto("all").status).toBe(0);
+      expect(readdirSync(path.join(dir, "all"))).toHaveLength(plugins.length);
+      rmSync(path.join(src, "libgstpulseaudio.so"));
+      const short = stageInto("short");
+      expect(short.status).toBe(1);
+      expect(short.stderr).toContain(": pulseaudio (");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("linux-package-smoke.sh", () => {
   it("parses (it only ever runs on a tag build)", () => {
-    const r = spawnSync("bash", ["-n", smokeScriptPath], { encoding: "utf-8" });
-    expect(r.error).toBeUndefined();
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
+    for (const script of [smokeScriptPath, soundSmokePath, harnessPath]) {
+      const r = spawnSync("bash", ["-n", script], { encoding: "utf-8" });
+      expect(r.error).toBeUndefined();
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+    }
   });
 
   it("checks the four sonames libappindicator-sys dlopens, in its order", () => {
@@ -151,6 +233,13 @@ describe("linux-package-smoke.sh", () => {
 
   it("makes an unreachable apt mirror an environment fault", () => {
     // Without Error-Mode=any, apt-get update exits 0 with every index failed.
-    expect(smokeScript).toMatch(/^\s*apt-get update\b.*-o APT::Update::Error-Mode=any/m);
+    const harness = readFileSync(harnessPath, "utf-8");
+    expect(harness).toMatch(/^\s*apt-get update\b.*-o APT::Update::Error-Mode=any/m);
+    expect(harness).toMatch(/envfail "apt-get update failed/);
+    for (const script of [smokeScript, readFileSync(soundSmokePath, "utf-8")]) {
+      expect(script).toMatch(/^\. "\$\(dirname "\$0"\)\/ubuntu-harness\.sh"$/m);
+      expect(script).toMatch(/^\s*apt_refresh$/m);
+      expect(script).not.toMatch(/apt-get update/);
+    }
   });
 });
