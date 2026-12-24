@@ -144,25 +144,25 @@ function changesFor(reply: AnnotationReply): DiffSegment[] | null {
         -->
         {#if annotation.type === "comment" && reply.suggestedText !== undefined}
           {@const changes = changesFor(reply)}
-          {@const showChanges = changes !== null && replySuggestionView.diff}
+          {@const shown = replySuggestionView.diff ? changes : null}
           <div
             class="ct-suggestion"
-            class:is-diff={showChanges}
+            class:is-diff={shown !== null}
             data-testid="reply-suggestion-{reply.id}"
-          >{#if changes && showChanges}<WordDiff segments={changes} />{:else}{reply.suggestedText}{/if}</div>
+          >{#if shown}<WordDiff segments={shown} />{:else}{reply.suggestedText}{/if}</div>
           {#if changes}
             <!-- One button for both states, so focus survives the switch. -->
             <button
               type="button"
               class="ct-view"
               data-testid="reply-suggestion-view-{reply.id}"
-              title={showChanges ? undefined : "Compare with the original text"}
+              title={shown ? undefined : "Compare with the original text"}
               onclick={(e) => {
                 e.stopPropagation();
-                setReplySuggestionDiff(!showChanges);
+                setReplySuggestionDiff(shown === null);
               }}
             >
-              {showChanges ? "Show proposed text" : "Show changes"}
+              {shown ? "Show proposed text" : "Show changes"}
             </button>
           {/if}
           {#if acceptable(reply)}

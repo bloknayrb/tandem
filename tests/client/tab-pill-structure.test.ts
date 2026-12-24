@@ -14,11 +14,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AST, parse } from "svelte/compiler";
 import { describe, expect, it } from "vitest";
+import { cssRulesBySelector, styleBlocks } from "../helpers/css-source";
 
-const SOURCE = readFileSync(
-  join(import.meta.dirname, "../../src/client/tabs/TabItem.svelte"),
-  "utf8",
-);
+const FILE = join(import.meta.dirname, "../../src/client/tabs/TabItem.svelte");
+const SOURCE = readFileSync(FILE, "utf8");
 const HINT =
   "measureTabFloor (src/client/tabs/tab-floor.ts) sums the pill's in-flow children; teach it about this one, or make it position: absolute";
 
@@ -54,18 +53,14 @@ function directChildren(nodes: Node[]): El[] {
 }
 
 const ast = parse(SOURCE, { modern: true });
-const css = SOURCE.slice(ast.css?.content.start, ast.css?.content.end).replace(
-  /\/\*[\s\S]*?\*\//g,
-  "",
-);
-/** Bodies of every rule, `@media` ones included, that styles `.cls` itself. */
-const rulesFor = (cls: string): string[] =>
-  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, selector]) =>
-      selector.split(",").some((s) => new RegExp(`\\.${cls}(?![\\w-])[^\\s>+~]*$`).test(s.trim())),
-    )
-    .filter(([, selector]) => !selector.includes("::"))
-    .map(([, , body]) => body);
+const rules = cssRulesBySelector(styleBlocks(FILE));
+/** Bodies of every rule, `@media` and nested ones included, that styles `.cls` itself. */
+const rulesFor = (cls: string): string[] => {
+  const itself = new RegExp(`\\.${cls}(?![\\w-])[^\\s>+~]*$`);
+  return rules
+    .filter((r) => r.fullSelectors.some((s) => itself.test(s.trim()) && !s.includes("::")))
+    .map((r) => r.body);
+};
 
 const pill = find(ast.fragment.nodes, (el) => classes(el).includes("tab-pill"));
 const kids = pill ? directChildren(pill.fragment.nodes) : [];

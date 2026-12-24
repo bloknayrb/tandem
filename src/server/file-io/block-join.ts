@@ -34,13 +34,12 @@ function endsInParagraph(node: Nodes): boolean {
 export function joinTightItemBlocks(left: Nodes, right: Nodes, parent: Parents): 1 | undefined {
   if (parent.type !== "listItem") return undefined;
   // Two adjacent quotes are one quote, whatever they hold.
-  const quotes = left.type === "blockquote" && right.type === "blockquote";
-  const container = left.type === "list" || left.type === "blockquote";
-  if ((container || left.type === "paragraph") && !quotes && !endsInParagraph(left)) {
-    return undefined;
-  }
+  if (left.type === "blockquote" && right.type === "blockquote") return 1;
+  const open = endsInParagraph(left);
+  const text = left.type === "paragraph" || left.type === "list" || left.type === "blockquote";
+  if (text && !open) return undefined;
   // Link definitions are kept as raw text; a line of its own always ends one.
   if (left.type === "html" && !left.value.trimStart().startsWith("<")) return undefined;
-  if (right.type === "definition") return endsInParagraph(left) ? 1 : undefined;
+  if (right.type === "definition") return open ? 1 : undefined;
   return needsBlank(left as BlockContent, right as BlockContent) ? 1 : undefined;
 }

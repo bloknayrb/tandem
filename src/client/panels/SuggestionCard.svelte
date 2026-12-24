@@ -59,18 +59,10 @@ const originalTruncated = $derived(isSnapshotTruncated(annotation));
       <WordDiff {segments} />
     {:else}
       {#if annotation.textSnapshot}
-        <span
-          style="text-decoration: line-through; color: var(--tandem-error-fg-strong); background-color: var(--tandem-error-bg); padding: 0 2px; border-radius: var(--tandem-r-1);"
-        >
-          {annotation.textSnapshot}
-        </span>
+        <WordDiff segments={[{ type: "del", text: annotation.textSnapshot }]} />
         {" → "}
       {/if}
-      <span
-        style="color: var(--tandem-success-fg-strong); background-color: var(--tandem-success-bg); padding: 0 2px; border-radius: var(--tandem-r-1);"
-      >
-        {annotation.suggestedText}
-      </span>
+      <WordDiff segments={[{ type: "ins", text: annotation.suggestedText ?? "" }]} />
     {/if}
     {#if originalTruncated}
       <span
