@@ -42,6 +42,7 @@ import { atomicWrite } from "../file-io/index.js";
 import { PmdWorkerRefusal, savePmdInWorker } from "../file-io/md-parse.js";
 import type { PmdSavePayload, PmdSaveRefusalKind } from "../file-io/md-parse-worker.js";
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
+import type { CommentsOut } from "../file-io/pmd/comments-out.js";
 import type { PmdNotice } from "../file-io/pmd/file.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
@@ -49,6 +50,7 @@ import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher
 import { resolveAppDataDir } from "../platform.js";
 import { getDocument } from "../yjs/provider.js";
 import { contentGeneration } from "./content-generation.js";
+import { mayStillGo } from "./pmd-comments-out.js";
 import { keepLayout } from "./pmd-save-layout.js";
 import { spotMessage, spotRange } from "./pmd-save-spot.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
@@ -101,6 +103,8 @@ export interface PmdSaveInput {
   docState: OpenDoc;
   /** The conflict flag's raw value as the caller read it, for an identity check. */
   rawConflict: unknown;
+  /** What to do to the file's comments; absent leaves them alone. */
+  comments?: CommentsOut;
 }
 
 /** Read a file that must be a regular file within the size limit, through one handle. */
@@ -210,7 +214,7 @@ function unchangedSince(
   input: PmdSaveInput,
   before: { generation: number; mtimeMs: number; size: number },
 ): Extract<PmdSaveOutcome, { kind: "skipped" }> | null {
-  const { id, doc, docState, rawConflict } = input;
+  const { id, doc, docState, rawConflict, comments } = input;
   if (doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT) !== rawConflict) {
     return { kind: "skipped", skipCode: "EXTERNAL_CONFLICT" };
   }
@@ -218,7 +222,9 @@ function unchangedSince(
     contentGeneration(doc) !== before.generation ||
     isReloadInProgress(id) ||
     getDocument(id) !== doc ||
-    getOpenDocs().get(id) !== docState
+    getOpenDocs().get(id) !== docState ||
+    // One resolved, removed or held back meanwhile must not go out in the file.
+    !mayStillGo(doc, comments?.put ?? [])
   ) {
     return CHANGED_IN_TANDEM;
   }
@@ -236,6 +242,22 @@ function unchangedSince(
 function nullIfMissing(err: unknown): null {
   if (isMissing(err)) return null;
   throw err;
+}
+
+async function merge(
+  diskText: string,
+  edited: string,
+  comments?: CommentsOut,
+): Promise<PmdSavePayload> {
+  try {
+    return JSON.parse(await savePmdInWorker(diskText, edited, comments)) as PmdSavePayload;
+  } catch (err) {
+    // A refusal is of the edit, which runs first. Anything else may be the
+    // comments, and a comment never costs an edit: once more without them.
+    const code = (err as { code?: unknown } | null)?.code;
+    if (!comments || err instanceof PmdWorkerRefusal || code === "PARSE_BUSY") throw err;
+    return { ...(await merge(diskText, edited)), commentsLeft: comments.put.length };
+  }
 }
 
 /** Merge the edit into the `.pmd` on disk and write it (see the header for the order). */
@@ -256,11 +278,17 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   }
   let payload: PmdSavePayload;
   try {
-    payload = JSON.parse(await savePmdInWorker(diskText, edited)) as PmdSavePayload;
+    payload = await merge(diskText, edited, input.comments);
   } catch (err) {
     throw workerFailure(err, doc, edited);
   }
   const notices = describePmdNotices(payload.notices);
+  const left = payload.commentsLeft ?? 0;
+  if (left > 0) {
+    notices.push(
+      `${left} ${counted(left, "comment", "comments")} couldn't be written into the file and ${counted(left, "stays", "stay")} in Tandem only.`,
+    );
+  }
   if (!payload.changed) return { kind: "unchanged", notices };
   if (Buffer.byteLength(payload.text) > MAX_FILE_SIZE) {
     throw new PmdSaveRefusal(

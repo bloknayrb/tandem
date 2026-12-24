@@ -9,6 +9,9 @@
  * One the user removed stays out until its text changes: a tombstone on a
  * note's key is always someone's choice, because this module drops its own.
  *
+ * What Tandem wrote into the file itself (`pmd-comments-out.ts`) is skipped,
+ * and someone's answer to it joins that comment's thread, as private as the rest.
+ *
  * `importSource.commentId` says which comment a note is; the map key also
  * covers the text, so a changed text shows without any bookkeeping of ours.
  *
@@ -44,6 +47,8 @@ import { extractTextWithBreaks } from "../mcp/document-model.js";
 import { pushNotification } from "../notifications.js";
 import { anchoredRange, captureSnapshotFromText, refreshRange } from "../positions.js";
 import { getDocument } from "../yjs/provider.js";
+import { mirrorCommentChoice } from "./pmd-comment-choice.js";
+import { ownCommentKeys } from "./pmd-comments-out.js";
 import { placeFinder } from "./pmd-save-spot.js";
 
 /** Reads given up to typing before the comments come in without their places. */
@@ -91,6 +96,7 @@ async function syncOnce(id: string, filePath: string): Promise<void> {
     const bytes = await readRegularFile(filePath);
     const doc = getDocument(id);
     if (!bytes || !doc) return;
+    mirrorCommentChoice(doc, filePath);
     const text = decodePmd(bytes);
     const has = /^%PMD:comments/m.test(text);
     if (!has && !hasImports(doc)) return;
@@ -115,6 +121,9 @@ async function syncOnce(id: string, filePath: string): Promise<void> {
 function hasImports(doc: Y.Doc): boolean {
   for (const value of doc.getMap(Y_MAP_ANNOTATIONS).values()) {
     if ((value as Annotation | undefined)?.author === "import") return true;
+  }
+  for (const value of doc.getMap(Y_MAP_ANNOTATION_REPLIES).values()) {
+    if ((value as AnnotationReply | undefined)?.author === "import") return true;
   }
   return false;
 }
@@ -202,8 +211,11 @@ export function importComments(
   const untouched = (note: Note) =>
     note.status === "pending" && !threads.get(note.id)?.some(([, r]) => r.author !== "import");
 
+  /** What was written into the file from here, by its id there. */
+  const ours = ownCommentKeys(doc, filePath);
   /** The map key each comment's thread hangs on. */
   const roots = new Map<string, string>();
+  for (const [id, key] of ours) if (notes.has(key)) roots.set(id, key);
   const dropped: string[] = [];
   const drop = (key: string) => {
     notes.delete(key);
@@ -280,7 +292,8 @@ export function importComments(
     const old = replies.get(key);
     // It stays in the thread it is in, also when that one was sent to Claude
     // and the comment's new text has a note of its own.
-    if (old && notes.get(old.annotationId)?.importSource?.commentId === c.root) return;
+    const parent = old && notes.get(old.annotationId);
+    if (parent && (old.annotationId === root || parent.importSource?.commentId === c.root)) return;
     mirrorReply(key, {
       annotationId: root,
       text: c.text.slice(0, IMPORT_REPLY_BODY_CAP),
@@ -314,11 +327,11 @@ export function importComments(
   // `withReload`: the durable store keeps these writes, and no event of them
   // reaches Claude.
   withReload(doc, () => {
-    for (const c of comments) if (c.root === undefined) putNote(c);
+    for (const c of comments) if (c.root === undefined && !ours.has(c.key)) putNote(c);
     const wanted = new Set<string>();
     for (const c of comments) {
       const root = c.root === undefined ? undefined : roots.get(c.root);
-      if (root === undefined) continue;
+      if (root === undefined || ours.has(c.key)) continue;
       wanted.add(replyKey(c));
       putReply(c, root);
     }

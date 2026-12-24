@@ -9,7 +9,9 @@ import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/const
 import { withMcp } from "../../shared/origins.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
+import { commentChoice, mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
 import { syncFileComments } from "../documents/pmd-comments-in.js";
+import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
 import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
@@ -51,10 +53,22 @@ export async function savePmdBranch(
   id: string,
   doc: Y.Doc,
   docState: OpenDoc,
-  rawConflict: unknown,
-  dirtySnapshot: ReturnType<typeof snapshotDirtyVersion>,
+  {
+    rawConflict,
+    dirtySnapshot,
+    source,
+  }: {
+    rawConflict: unknown;
+    dirtySnapshot: ReturnType<typeof snapshotDirtyVersion>;
+    source: "auto-save" | "manual" | "mcp";
+  },
 ): Promise<{ done: SaveResult } | { notices?: string[] }> {
-  const r = await savePmdToDisk({ id, doc, docState, rawConflict });
+  // Only the user's own save touches the file's comments, once they have said
+  // whether theirs go in (`pmd-comment-choice.ts`). Claude's never does.
+  const choice = source === "manual" ? commentChoice(docState.filePath) : undefined;
+  const out =
+    choice && outgoingComments(doc, docState.filePath, choice.answer === "in" ? choice.name : null);
+  const r = await savePmdToDisk({ id, doc, docState, rawConflict, comments: out?.want });
   if (r.kind === "skipped") {
     const conflict = r.skipCode === "EXTERNAL_CONFLICT";
     const reason = conflict
@@ -65,6 +79,14 @@ export async function savePmdBranch(
   // A comment whose place was not known while the text differed from the file's
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);
+  if (source === "manual") {
+    mirrorCommentChoice(doc, docState.filePath, countOutgoing(doc));
+  }
+  if (out && out.held > 0) {
+    r.notices.push(
+      `${out.held === 1 ? "1 comment isn't" : `${out.held} comments aren't`} in the file, because Solo mode is on. Save again after you switch to Tandem mode.`,
+    );
+  }
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

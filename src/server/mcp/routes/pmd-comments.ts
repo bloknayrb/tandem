@@ -1,0 +1,65 @@
+import type { Request, Response } from "express";
+import { MAX_COMMENT_NAME } from "../../../shared/pmd/comments-state.js";
+import {
+  commentChoice,
+  mirrorCommentChoice,
+  setCommentChoice,
+} from "../../documents/pmd-comment-choice.js";
+import { getOpenDocs } from "../../documents/registry.js";
+import { assertLoopbackForMutation } from "../../integrations/api-routes.js";
+import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-window.js";
+import { getOrCreateDocument } from "../../yjs/provider.js";
+import {
+  persistSkippedSaveSession,
+  type SaveResult,
+  saveDocumentToDiskRetryingLock,
+} from "../document-service.js";
+import { sendApiError } from "./_shared.js";
+
+const badRequest = (res: Response, message: string) =>
+  void res.status(400).json({ error: "BAD_REQUEST", message });
+
+/**
+ * POST /api/pmd/comments `{ documentId, answer: "in" | "out", name }`: do the
+ * comments made in Tandem go into this `.pmd`? The answer is stored for the
+ * file, and the file is saved when that changes what it should hold. The
+ * reply carries the `SaveResult`, so the editor can say one didn't land.
+ *
+ * Tandem's own window only, by its exact origin: a yes puts text of the user's
+ * where others can read it, and the shared allowlist would let a page on
+ * another local port say it for them. No tool can say it either.
+ */
+export function makePmdCommentsHandler(ownWindow?: OwnWindowPolicy) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!ownWindow || ownWindow.classify(req) === null) {
+      refuseNotOwnWindow(res, "This can only be changed from Tandem's own window.");
+      return;
+    }
+    if (assertLoopbackForMutation(req, res)) return;
+    const { documentId, answer, name } = (req.body ?? {}) as Record<string, unknown>;
+    if (answer !== "in" && answer !== "out")
+      return badRequest(res, 'answer must be "in" or "out".');
+    if (typeof name !== "string" || name.length > MAX_COMMENT_NAME) {
+      return badRequest(res, `name must be a string of at most ${MAX_COMMENT_NAME} characters.`);
+    }
+    const open = [...getOpenDocs().values()].find((d) => d.id === documentId);
+    if (open?.format !== "pmd" || open.source !== "file") {
+      return badRequest(res, "documentId must name an open Portable Markdown file.");
+    }
+    try {
+      const { id, filePath } = open;
+      const had = commentChoice(filePath)?.answer;
+      await setCommentChoice(filePath, { answer, name: name.trim() || "Reviewer" });
+      mirrorCommentChoice(getOrCreateDocument(id), filePath);
+      let save: SaveResult | undefined;
+      if (answer === "in" || had === "in") {
+        save = await saveDocumentToDiskRetryingLock(id, "manual");
+        // As `POST /api/save` does: a save that didn't land leaves no clean-looking session.
+        if (save.status === "skipped") await persistSkippedSaveSession(id);
+      }
+      res.json({ data: { answer, ...(save ? { save } : {}) } });
+    } catch (err: unknown) {
+      sendApiError(res, err);
+    }
+  };
+}

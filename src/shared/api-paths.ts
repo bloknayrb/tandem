@@ -59,6 +59,8 @@ export const API_PMD_ASSET = "/api/pmd/asset";
 // An open .pmd laid out into real pages (LAYOUT.md), and one of those pages as SVG.
 export const API_PMD_PAGES = "/api/pmd/pages";
 export const API_PMD_PAGE = "/api/pmd/page";
+/** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
+export const API_PMD_COMMENTS = "/api/pmd/comments";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
 // Pre-overwrite document backups (#1086). GET lists a document's restorable
 // snapshots; POST restores one through the reload lifecycle.

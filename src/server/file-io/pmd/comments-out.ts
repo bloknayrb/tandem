@@ -61,6 +61,8 @@ export interface CommentsWritten {
   changed: boolean;
   /** Comments that could not be written and are not in the file. */
   left: number;
+  /** What the change did to the sections that vouch for the whole file. */
+  notices: { kind: "layout-dropped" | "signature-kept" }[];
 }
 
 /** Longer than this, a passage is no use as a highlight: the comment names its block. */
@@ -126,7 +128,7 @@ const isBlank = (line: string) => line.trim() === "";
  * `edited` is the tree the save ran on, which the places are of.
  */
 export function writeComments(file: string, edited: Root, want: CommentsOut): CommentsWritten {
-  const asItWas = { text: file, changed: false, left: want.put.length };
+  const asItWas = { text: file, changed: false, left: want.put.length, notices: [] };
   try {
     const parsed = parseContainer(file);
     if (!parsed.ok) return asItWas;
@@ -201,14 +203,19 @@ function write(
 
   if (!readsAs(chunks)) throw new Unwritable();
   const now = chunks.flatMap((c) => c.lines);
-  if (now.join("\n") === lines.join("\n")) return { text: file, changed: false, left };
+  if (now.join("\n") === lines.join("\n")) return { text: file, changed: false, left, notices: [] };
   const empty = !chunks.some((c) => c.comment) && now.every(isBlank);
   let next = withSection(container, "comments", empty ? null : now);
   if (now.some((l) => l.startsWith("%PMD:"))) throw new Unwritable();
-  if (getSection(next, "layout")) next = withSection(next, "layout", null);
+  const notices: CommentsWritten["notices"] = [];
+  if (getSection(next, "layout")) {
+    next = withSection(next, "layout", null);
+    notices.push({ kind: "layout-dropped" });
+  }
+  if (getSection(next, "signature")) notices.push({ kind: "signature-kept" });
   const text = serializeContainer(next);
   if (!onlyComments(container, text, now)) throw new Unwritable();
-  return { text, changed: text !== file, left };
+  return { text, changed: true, left, notices };
 }
 
 /** Does the written file hold every other section as it was, and these comments? */

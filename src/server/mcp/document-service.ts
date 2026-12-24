@@ -484,13 +484,13 @@ export async function saveDocumentToDisk(
     let importSnapshot: FidelityReport | undefined;
     let pmdNotices: string[] | undefined;
     if (isPmd) {
-      const r = await savePmdBranch(safeDocId, doc, docState, rawConflictBeforeSave, dirtySnapshot);
+      const state = { rawConflict: rawConflictBeforeSave, dirtySnapshot, source };
+      const r = await savePmdBranch(safeDocId, doc, docState, state);
       if ("done" in r) return r.done;
       pmdNotices = r.notices;
     } else if (isBinary) {
       // Binary branch (#576, .docx). Capture fidelity warnings against the same
-      // Y.Doc snapshot we serialize, then write the ZIP via atomicWriteBuffer
-      // (atomicWrite's UTF-8 encoding would corrupt the binary).
+      // Y.Doc snapshot we serialize, then write the ZIP via atomicWriteBuffer.
       // Refuse before anything else in this branch (#1755). `exportYDocToDocx`
       // regenerates the file from a Y.Doc that never received the document's
       // pictures, so writing would silently strip them from the user's .docx.

@@ -29,6 +29,7 @@ import {
   API_OWNERSHIP,
   API_OWNERSHIP_OWNERS,
   API_PMD_ASSET,
+  API_PMD_COMMENTS,
   API_PMD_PAGE,
   API_PMD_PAGES,
   API_PMD_VIEW,
@@ -78,6 +79,7 @@ import {
   handleOwnersList,
   ownershipRouteGate,
 } from "./routes/ownership.js";
+import { makePmdCommentsHandler } from "./routes/pmd-comments.js";
 import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
 import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
@@ -538,6 +540,8 @@ export function registerApiRoutes(
   // Its real pages, laid out by the layout engine: loopback and own window only, in the handler.
   app.get(API_PMD_PAGES, mw, makePmdPagesHandler(licenseDeps?.ownWindow));
   app.get(API_PMD_PAGE, mw, makePmdPageHandler(licenseDeps?.ownWindow));
+  app.options(API_PMD_COMMENTS, mw);
+  app.post(API_PMD_COMMENTS, mw, largeBody, makePmdCommentsHandler(licenseDeps?.ownWindow));
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, largeBody, handleReloadFromMarkdown);
 
