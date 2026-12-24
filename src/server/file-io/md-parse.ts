@@ -58,6 +58,7 @@ import type { MarkdownRoot as Root } from "./markdown.js";
 import type { PmdSaveRefusalKind, WorkerReply, WorkerRequest } from "./md-parse-worker.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
+import type { CommentsOut } from "./pmd/comments-out.js";
 import type { PmdFileError } from "./pmd/file.js";
 import type { PmdSaveSpot } from "./pmd/save-error.js";
 
@@ -395,23 +396,30 @@ export function listPmdCommentsInWorker(
 /** Most comments (replies included) a `.pmd` save will remap. */
 export const MAX_PMD_SAVE_COMMENTS = 2000;
 
+const sizeOf = (comments: CommentsOut | undefined) =>
+  comments?.put.reduce((n, c) => n + c.text.length + (c.suggestion?.length ?? 0), 0) ?? 0;
+
 /**
  * Merge an edited body into the disk file in the worker, always (a stranger's
- * file sets the cost). Charged for both inputs. Resolves with the payload's JSON.
+ * file sets the cost), and Tandem's `comments` after it. Charged for all of
+ * them. Resolves with the payload's JSON.
  */
 export function savePmdInWorker(
   diskText: string,
   editedJson: string,
+  comments?: CommentsOut,
   limits: Partial<ParseLimits> = {},
 ): Promise<string> {
   const merged = { ...DEFAULT_LIMITS, ...limits };
-  return enqueue(diskText.length + editedJson.length, merged, (limits, budgetCut) =>
+  const size = diskText.length + editedJson.length + sizeOf(comments);
+  return enqueue(size, merged, (limits, budgetCut) =>
     runInWorker(
       {
         kind: "pmd-save",
         diskText,
         editedJson,
         maxComments: MAX_PMD_SAVE_COMMENTS,
+        ...(comments ? { comments } : {}),
         ...wire(limits),
       },
       limits,

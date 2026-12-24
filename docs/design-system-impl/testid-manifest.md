@@ -328,6 +328,9 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `read-only-file-banner`, `read-only-file-overwrite-btn` (absent on Windows),
   `read-only-file-dismiss-btn`, `read-only-file-live` (#2273 — ask before
   overwriting a file that is read-only on disk)
+- `pmd-comments-banner`, `pmd-comments-name`, `pmd-comments-in-btn`,
+  `pmd-comments-out-btn`, `pmd-comments-later-btn`, `pmd-comments-live` (asked
+  once for each `.pmd`: do the comments made here go into the file)
 - `kept-edits-banner`, `kept-edits-banner-view`, `kept-edits-banner-dismiss`,
   `kept-edits-live` (ADR-057 PR 2 — Claude kept this document's unsaved edits)
 - `version-history-modal`, `version-history-close`, `version-history-row`,

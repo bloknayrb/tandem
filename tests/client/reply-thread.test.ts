@@ -68,7 +68,7 @@ describe("ReplyThread on a comment a .pmd file holds", () => {
       },
     });
     await fireEvent.click(getByTestId("reply-btn-annotation-1"));
-    expect(container.textContent?.includes("Only you see this")).toBe(says);
+    expect(container.textContent?.includes("Claude doesn't see this here")).toBe(says);
   });
 });
 

@@ -21,7 +21,7 @@ import type { TreePlace } from "./save-error.js";
 
 export const MAX_LISTED_COMMENTS = 1_000;
 export const MAX_COMMENT_CHARS = 10_000;
-const MAX_NAME_CHARS = 128;
+export const MAX_NAME_CHARS = 128;
 
 export interface FileComment {
   /**
@@ -44,15 +44,31 @@ export interface FileComments {
 }
 
 interface Read extends FileComment {
+  /** Its line in the section, from 1. */
+  line: number;
   re?: string;
   at?: number;
   quote?: string;
 }
 
+/**
+ * A comment with no id gets one when Tandem writes an answer to it. That id
+ * holds the comment's key, so it is the same comment before and after.
+ */
+export const idForKey = (key: string): string | undefined => {
+  const m = /^~([0-9a-f]{16})(?:~(\d+))?$/.exec(key);
+  return m ? `${GIVEN_ID}${m[1]}${m[2] ? `-${m[2]}` : ""}` : undefined;
+};
+const GIVEN_ID = "tandem-c-";
+function keyOfId(id: string): string {
+  const m = /^tandem-c-([0-9a-f]{16})(?:-(\d+))?$/.exec(id);
+  return m ? `~${m[1]}${m[2] ? `~${m[2]}` : ""}` : id;
+}
+
 /** The section's top-level comments, in file order. */
-function readSection(lines: string[]): { read: Read[]; skipped: number } {
+export function readSection(lines: string[]): { read: Read[]; skipped: number } {
   const read: Read[] = [];
-  const seen = new Map<string, number>();
+  const used = new Set<string>();
   let skipped = 0;
   for (const [line, end] of topLevelCommentLines(lines)) {
     const c =
@@ -63,14 +79,15 @@ function readSection(lines: string[]): { read: Read[]; skipped: number } {
       skipped++;
       continue;
     }
-    const n = (seen.get(c.key) ?? 0) + 1;
-    seen.set(c.key, n);
-    read.push(n > 1 ? { ...c, key: `${c.key}~${n}` } : c);
+    let key = c.key;
+    for (let n = 2; used.has(key); n++) key = `${c.key}~${n}`;
+    used.add(key);
+    read.push({ ...c, key, line });
   }
   return { read, skipped };
 }
 
-function readComment(line: string, content: string[]): Read | null {
+function readComment(line: string, content: string[]): Omit<Read, "line"> | null {
   const attrs = attrsOf(line);
   if (!attrs) return null;
   const text = content.join("\n").trim();
@@ -81,12 +98,13 @@ function readComment(line: string, content: string[]): Read | null {
   const what = [by, date ?? "", text, text === "" ? (quote ?? "") : ""];
   const hash = createHash("sha256").update(JSON.stringify(what)).digest("hex").slice(0, 16);
   const id = attrId(attrs);
+  const re = value("re");
   return {
-    key: id !== undefined && id.length <= MAX_NAME_CHARS ? id : `~${hash}`,
+    key: id !== undefined && id.length <= MAX_NAME_CHARS ? keyOfId(id) : `~${hash}`,
     writer: by.trim().slice(0, MAX_NAME_CHARS),
     date,
     text,
-    re: value("re"),
+    re: re === undefined ? undefined : keyOfId(re),
     at: at !== undefined && /^\d{1,9}$/.test(at) ? Number(at) : undefined,
     quote,
   };
@@ -129,7 +147,7 @@ const NO_TEXT = /^(?:<|\{)/;
  * doesn't know (`:mark[…]`) is read as that source, so the text then differs
  * from the file's own reading and the caller sees it.
  */
-function passageOf(children: PhrasingContent[]): { chars: PassageChar[]; length: number } {
+export function passageOf(children: PhrasingContent[]): { chars: PassageChar[]; length: number } {
   const out: PassageChar[] = [];
   let at = 0;
   const push = (ch: string, size: number) => {

@@ -54,6 +54,7 @@ import LicenseBanner from "./components/LicenseBanner.svelte";
 import OnboardingTutorial from "./components/OnboardingTutorial.svelte";
 import PanelSlot from "./components/PanelSlot.svelte";
 import PendingUpdateBanner from "./components/PendingUpdateBanner.svelte";
+import PmdCommentsBanner from "./components/PmdCommentsBanner.svelte";
 import PmdThumbs from "./components/PmdThumbs.svelte";
 import RailTab from "./components/RailTab.svelte";
 import RailTabs from "./components/RailTabs.svelte";
@@ -3788,16 +3789,13 @@ function dismissModelPicker() {
       {/key}
     {/if}
     <!-- #2273. Per-tab remount for the same in-flight reason as the conflict
-         banner above. Shown in source view too: it never reloads content, so
-         the stale-draft hazard that keeps the conflict banner out does not
-         apply, and a source-view commit is itself a save that can raise it. -->
+         banner above. Shown in source view too: neither reloads content, and a
+         source-view commit is itself a save that can raise them. -->
     {#if activeTab}
-      {#key activeTab.id}
-        <ReadOnlyFileBanner
-          ydoc={activeTab.ydoc}
-          documentId={activeTab.id}
-          fileName={activeTab.fileName}
-        />
+      {@const { ydoc, id: documentId, fileName } = activeTab}
+      {#key documentId}
+        <ReadOnlyFileBanner {ydoc} {documentId} {fileName} />
+        <PmdCommentsBanner {ydoc} {documentId} {fileName} />
       {/key}
     {/if}
     <!-- ADR-057 PR 2: Claude kept this document's unsaved edits. Per-tab remount

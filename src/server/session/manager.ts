@@ -22,6 +22,7 @@ import type { ChatMessage, ExternalConflictState, SessionData } from "../../shar
 import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash, ENVELOPE_FILENAME_RE } from "../annotations/doc-hash.js";
+import { filesWithComments } from "../annotations/pmd-comment-store.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
   getAnnotationsDir,
@@ -1488,9 +1489,9 @@ export function isDeterministicAnnotationId(id: string): boolean {
  * Safety contract:
  *   - Only CLOSED docs are swept. `openDocHashes` (the docHashes of currently
  *     open documents) is the guard: an open doc's in-memory `tombstonesByDoc`
- *     ledger is authoritative and MUST NOT be contradicted by a disk rewrite.
- *     (At the current pre-`restoreOpenDocuments` call site this set is empty,
- *     but the guard is load-bearing if the call site ever moves.)
+ *     ledger is authoritative and MUST NOT be contradicted by a disk rewrite
+ *     (empty at today's call site; it matters if that moves). So is that of
+ *     a `.pmd` whose file may still hold a comment deleted here.
  *   - Only tombstones with `deletedAt` older than `SESSION_MAX_AGE` are
  *     dropped. Annotations, replies, and fresh tombstones are preserved.
  *   - Tombstones of deterministic ids (`isDeterministicAnnotationId`) are
@@ -1526,14 +1527,13 @@ export async function cleanupStaleTombstones(
   }
 
   const now = Date.now();
+  const skip = new Set([...openDocHashes, ...filesWithComments()]);
   let compacted = 0;
 
   for (const file of files) {
     if (!ENVELOPE_FILENAME_RE.test(file)) continue;
     const fileHash = file.slice(0, -".json".length);
-    // Open-doc guard: never mutate an open doc's envelope from disk — its
-    // in-memory tombstone ledger is authoritative.
-    if (openDocHashes.has(fileHash)) continue;
+    if (skip.has(fileHash)) continue;
 
     let raw: string;
     try {

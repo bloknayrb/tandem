@@ -445,7 +445,7 @@ describe("the writers", () => {
       'replies.set(key, { ...rec, id: key, private: true, author: "import" });',
       "replies.set(rkey, { ...r, annotationId: key, rev: nextRev(r) });",
     ]);
-    expect(src.match(/\.getMap[<(]/g)).toHaveLength(3);
+    expect(src.match(/\.getMap[<(]/g)).toHaveLength(4);
   });
 });
 

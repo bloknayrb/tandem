@@ -14,12 +14,14 @@
 
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
+import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import type { PmdViewData } from "../../shared/pmd/view-data.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import { readImageAssets } from "./pmd/assets.js";
 import { listComments } from "./pmd/comment-list.js";
 import { countComments } from "./pmd/comments.js";
+import { type CommentsOut, writeComments } from "./pmd/comments-out.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
 import { saveBody } from "./pmd/locate.js";
@@ -51,7 +53,14 @@ export type WorkerRequest =
   | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
   | ({ kind: "pmd-comments"; text: string; editedJson: string } & Limits)
-  | ({ kind: "pmd-save"; diskText: string; editedJson: string; maxComments: number } & Limits);
+  | ({
+      kind: "pmd-save";
+      diskText: string;
+      editedJson: string;
+      maxComments: number;
+      /** Tandem's own comments, when they go into this file. */
+      comments?: CommentsOut;
+    } & Limits);
 
 /** What `pmd-load` answers with, as JSON. */
 export interface PmdLoadPayload {
@@ -74,6 +83,8 @@ export interface PmdSavePayload {
   text: string;
   changed: boolean;
   notices: ReturnType<typeof savePmd>["notices"];
+  /** Comments that could not be written, when there were any to write. */
+  commentsLeft?: number;
 }
 
 parentPort?.once("message", (message: WorkerRequest) => {
@@ -169,6 +180,20 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
   }
 }
 
+/** The saved file with Tandem's comments in it. The text edit is safe whatever comes of them. */
+function withComments(saved: PmdSavePayload, edited: Root, want: CommentsOut): PmdSavePayload {
+  const { text, changed, left, notices } = writeComments(saved.text, edited, want);
+  if (!changed) return { ...saved, commentsLeft: left };
+  if (Buffer.byteLength(text) > MAX_FILE_SIZE) return { ...saved, commentsLeft: want.put.length };
+  const kinds = new Set(saved.notices.map((n) => n.kind));
+  return {
+    text,
+    changed: true,
+    notices: [...saved.notices, ...notices.filter((n) => !kinds.has(n.kind))],
+    commentsLeft: left,
+  };
+}
+
 function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerReply {
   try {
     // The remap's cost grows with comments × body, and a stranger's file sets
@@ -180,8 +205,9 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     if (comments && countComments(comments.lines, message.maxComments) > message.maxComments) {
       return { ok: false, pmdSave: "too-many-comments" };
     }
-    const saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root, saveBody);
-    const payload: PmdSavePayload = saved;
+    const edited = JSON.parse(message.editedJson) as Root;
+    const saved = savePmd(message.diskText, edited, saveBody);
+    const payload = message.comments ? withComments(saved, edited, message.comments) : saved;
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };

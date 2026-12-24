@@ -105,8 +105,53 @@ export function placeFinder(doc: Y.Doc, text = extractText(doc)) {
     }
     return { from: first.from, to: last.to, exact: false };
   };
-  return Object.assign(find, { first: () => all[0]?.from ?? 0 });
+
+  /**
+   * The other way round: the first block with text in `from`..`to`, and how
+   * much of it that is. A range that goes on into other blocks names what it
+   * has of the first.
+   */
+  const placeOf = (from: number, to: number): TreePlace | undefined => {
+    // The first block that ends after `from`: they are in document order.
+    let [k, end] = [0, all.length];
+    while (k < end) {
+      const mid = (k + end) >> 1;
+      if (all[mid].to > from) end = mid;
+      else k = mid + 1;
+    }
+    while (k < all.length && text.slice(Math.max(all[k].from, from), all[k].to).trim() === "") k++;
+    const b = all[k];
+    if (!b || b.from >= to) return undefined;
+    const path: number[] = [];
+    let parent: Y.XmlFragment = doc.getXmlFragment("default");
+    for (const at of b.path) {
+      const index = nodesOf(parent).findIndex((n) => n.at === at);
+      if (index === -1) return undefined;
+      path.push(index);
+      parent = nodesOf(parent)[index].el;
+      // The tree has a cell's text in the cell itself.
+      if (isCell(parent)) break;
+    }
+    const alone =
+      !isCell(parent) ||
+      (byTop.get(b.path[0]) ?? []).filter((x) =>
+        b.path.slice(0, -1).every((v, k) => v === x.path[k]),
+      ).length === 1;
+    if (!alone) return { path };
+    return {
+      path,
+      range: {
+        from: Math.max(from, b.from) - b.from,
+        to: Math.min(to, b.to) - b.from,
+        length: b.to - b.from,
+      },
+    };
+  };
+  return Object.assign(find, { first: () => all[0]?.from ?? 0, placeOf });
 }
+
+const isCell = (el: Y.XmlFragment) =>
+  el instanceof Y.XmlElement && (el.nodeName === "tableCell" || el.nodeName === "tableHeader");
 
 /** Does `yDocToMdast` give this child a node of its own? */
 function hasNode(parent: Y.XmlFragment, child: Y.XmlElement): boolean {

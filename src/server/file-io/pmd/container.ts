@@ -245,3 +245,14 @@ export function withSection(
   next.splice(at === -1 ? next.length : at, 0, section);
   return { ...c, sections: next };
 }
+
+/** What a change to the file did to the sections that vouch for the whole of it. */
+export type StaleNotice = { kind: "layout-dropped" } | { kind: "signature-kept" };
+
+/** A changed file: a recorded layout is stale (LAYOUT 10.3) and goes, a signature stays. */
+export function withoutStale(c: PmdContainer): { container: PmdContainer; notices: StaleNotice[] } {
+  const notices: StaleNotice[] = [];
+  if (getSection(c, "layout")) notices.push({ kind: "layout-dropped" });
+  if (getSection(c, "signature")) notices.push({ kind: "signature-kept" });
+  return { container: withSection(c, "layout", null), notices };
+}
