@@ -22,7 +22,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/App.svelte": {
-      "lines": 4575,
+      "lines": 4574,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/actions/builtin.svelte.ts": {

@@ -1,4 +1,4 @@
-import { type BlockTree, kindsMatch, type PmdPages, pathPosition } from "./pmd-pages.js";
+import { type BlockTree, blockMap, type PmdPages, pathPosition } from "./pmd-pages.js";
 
 /**
  * Pure helpers for the left rail's Pages tab (pmd-render pages-tab plan,
@@ -18,25 +18,36 @@ export interface PageSpans {
  * match the editor's (an edit not laid out yet, a reshaped document).
  */
 export function pageSpans(doc: BlockTree, pages: PmdPages): PageSpans | null {
-  if (!pages.hits || !pages.ranges || !kindsMatch(doc, pages.kinds)) return null;
-  const at = (p: number[] | null) => (p ? pathPosition(doc, p) : null);
+  const map = pages.hits && pages.ranges ? blockMap(doc, pages.kinds) : null;
+  if (!map || !pages.ranges) return null;
+  const at = (p: number[] | null) => (p ? pathPosition(doc, p, map) : null);
   return { starts: pages.ranges.starts.map(at), ends: pages.ranges.ends.map(at) };
 }
 
 /**
- * The page holding editor position `top`: the first page whose last block
- * starts at or after it. A page with no blocks of its own is skipped; past
- * the last block it is the last page.
+ * The page holding editor position `top`: the last page that starts at or
+ * before it. A page with no block of its own is skipped. A block that runs
+ * on from one page to the next starts both, and the editor cannot see where
+ * inside it the page turns, so at that block's own start it is the page the
+ * block began on, and past it the later page.
  */
 export function pageAt(spans: PageSpans, top: number): number {
-  let last = 0;
-  for (let n = 0; n < spans.ends.length; n++) {
-    const end = spans.ends[n];
-    if (end === null || end === undefined) continue;
-    last = n;
-    if (end >= top) return n;
+  let found = -1;
+  let prev = -1;
+  for (let n = 0; n < spans.starts.length; n++) {
+    const start = spans.starts[n];
+    if (start === null || start === undefined) continue;
+    if (start > top) break;
+    const runsOn = prev >= 0 && (spans.starts[prev] === start || spans.ends[prev] === start);
+    // Several pages starting inside the same block: the first of them.
+    if (!(runsOn && (start === top || spans.starts[prev] === start))) found = n;
+    prev = n;
   }
-  return last;
+  if (found >= 0) return found;
+  return Math.max(
+    0,
+    spans.starts.findIndex((s) => s !== null && s !== undefined),
+  );
 }
 
 /**

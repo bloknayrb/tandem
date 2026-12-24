@@ -1,9 +1,10 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
+import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { HeadingEntry } from "../utils/headings";
-import { REFUSAL_TEXT } from "../utils/pmd-pages.js";
+import { pagesNotices, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import { pmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { caretFor, firstHeadings, pageAt, pageSpans } from "../utils/pmd-thumbs.js";
@@ -41,6 +42,7 @@ const THUMB_LIMIT = 300;
 
 let attached = $state<{ session: PmdPagesSession; viewer: symbol } | null>(null);
 let grid = $state<HTMLDivElement | null>(null);
+/** The page button last focused; `tabStop` keeps it inside the page count. */
 let focusIndex = $state(0);
 /** The text view's current page, measured on scroll. */
 let textTop = $state(0);
@@ -55,6 +57,8 @@ const drawn = $derived(session?.drawn ?? {});
 const mode = $derived(pmdPagesMode(documentId));
 const count = $derived(pages?.pages ?? 0);
 const asList = $derived(count > THUMB_LIMIT);
+/** The one button Tab reaches, even after the page count shrinks under it. */
+const tabStop = $derived(Math.max(0, Math.min(focusIndex, count - 1)));
 
 $effect(() => {
   const a = attachPmdPages(documentId, ydoc);
@@ -83,6 +87,16 @@ const headingRows = $derived.by(() => {
 
 const current = $derived(pinned ?? (mode === "pages" ? (session?.viewTop ?? 0) : textTop));
 
+// Keep the current page's thumbnail in view in the rail as the text scrolls.
+$effect(() => {
+  const n = current;
+  if (!active || !grid) return;
+  untrack(() => {
+    const button = grid?.querySelector<HTMLElement>(`[data-page="${n}"]`);
+    if (button) revealInRail(button);
+  });
+});
+
 // The text view's current page: the page holding the block at its top.
 $effect(() => {
   if (!active || !editor || mode === "pages") return;
@@ -98,8 +112,22 @@ $effect(() => {
     if (performance.now() > pinnedUntil) pinned = null;
     const s = spans();
     if (!s) return; // An edit not laid out yet: the last answer holds.
-    const box = scroll.getBoundingClientRect();
-    const at = ed.view.posAtCoords({ left: box.left + box.width / 2, top: box.top + 8 });
+    // At either end of the scroll the answer is the first or last page,
+    // whatever margin lies under the measuring point.
+    if (scroll.scrollTop <= 1) {
+      textTop = pageAt(s, 0);
+      return;
+    }
+    if (scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1) {
+      textTop = s.starts.length - 1;
+      return;
+    }
+    // Just below whatever covers the scroller's top, in the text's column.
+    const text = ed.view.dom.getBoundingClientRect();
+    const at = ed.view.posAtCoords({
+      left: text.left + text.width / 2,
+      top: Math.max(visibleTop(scroll), text.top) + 8,
+    });
     if (at) textTop = pageAt(s, at.pos);
   };
   const onScroll = () => {
@@ -167,9 +195,34 @@ function go(n: number): void {
   const block = view.nodeDOM(Math.max(0, at - 1));
   const scroll = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   if (block instanceof HTMLElement && scroll) {
-    scroll.scrollTop += block.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16;
+    scroll.scrollTop += block.getBoundingClientRect().top - visibleTop(scroll) - 16;
   }
   view.focus();
+}
+
+/**
+ * The top of the scroller's visible part: the formatting bar floats over its
+ * top edge, so text scrolled to the scroller's top would sit under the bar.
+ */
+function visibleTop(scroll: HTMLElement): number {
+  const top = scroll.getBoundingClientRect().top;
+  const bar = document.querySelector<HTMLElement>('[data-testid="formatting-bar"]');
+  const box = bar?.getBoundingClientRect();
+  return box && box.height > 0 && box.bottom > top ? box.bottom : top;
+}
+
+/**
+ * Scroll the rail (the nearest scrolling ancestor) just enough to show
+ * `el`. Not `scrollIntoView`, which also moves any clipped ancestor.
+ */
+function revealInRail(el: HTMLElement): void {
+  let box = el.parentElement;
+  while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  if (!box) return;
+  const outer = box.getBoundingClientRect();
+  const inner = el.getBoundingClientRect();
+  if (inner.top < outer.top) box.scrollTop -= outer.top - inner.top;
+  else if (inner.bottom > outer.bottom) box.scrollTop += inner.bottom - outer.bottom;
 }
 
 function mark(n: number): void {
@@ -193,7 +246,7 @@ function onKeydown(e: KeyboardEvent): void {
     ArrowDown: asList ? 1 : columns(),
   };
   let next: number;
-  if (e.key in step) next = focusIndex + step[e.key];
+  if (e.key in step) next = tabStop + step[e.key];
   else if (e.key === "Home") next = 0;
   else if (e.key === "End") next = count - 1;
   else return;
@@ -203,20 +256,33 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 const label = (n: number) => pages?.labels[n] ?? String(n + 1);
+/** "Page 3 of 9", or "Page ii, 2 of 9" when the file numbers its pages otherwise. */
+function position(n: number): string {
+  const own = label(n);
+  return own === String(n + 1) ? `Page ${own} of ${count}` : `Page ${own}, ${n + 1} of ${count}`;
+}
 const disabled = $derived(inSourceView);
 </script>
 
 <div class="pmd-thumbs" data-testid="pmd-thumbs">
-  {#if session?.refusal}
+  {#if session?.refusal && !pages}
     <p class="pmd-thumbs-note" role="status">{REFUSAL_TEXT[session.refusal]}</p>
   {:else if !pages}
     <p class="pmd-thumbs-note" role="status">Laying out pages…</p>
+  {:else if count === 0}
+    {#each pagesNotices(pages) as notice (notice)}
+      <p class="pmd-thumbs-note" role="status">{notice}</p>
+    {/each}
   {:else}
     <p class="pmd-thumbs-head">
       {count === 1 ? "1 page" : `${count} pages`}<span class="pmd-thumbs-at"
-        >Page {label(Math.min(current, count - 1))} of {count}</span
+        >{position(Math.min(current, count - 1))}</span
       >
     </p>
+    {#if session?.refusal}
+      <!-- Passing: the pages drawn so far stay while it is asked again. -->
+      <p class="pmd-thumbs-note" role="status">{REFUSAL_TEXT[session.refusal]}</p>
+    {/if}
     {#if disabled}
       <p class="pmd-thumbs-note">Switch back from the source view to go to a page.</p>
     {/if}
@@ -236,7 +302,7 @@ const disabled = $derived(inSourceView);
           class={asList ? "pmd-thumb-row" : "pmd-thumb"}
           data-testid="pmd-thumb"
           data-page={n}
-          tabindex={n === focusIndex ? 0 : -1}
+          tabindex={n === tabStop ? 0 : -1}
           aria-current={n === current ? "page" : undefined}
           aria-label={asList ? undefined : `Page ${label(n)}`}
           {disabled}

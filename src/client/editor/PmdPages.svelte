@@ -3,13 +3,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { onDestroy, tick } from "svelte";
 import type * as Y from "yjs";
-import {
-  blockAt,
-  kindsMatch,
-  pagesNotices,
-  pathPosition,
-  REFUSAL_TEXT,
-} from "../utils/pmd-pages.js";
+import { blockAt, blockMap, pagesNotices, pathPosition, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import {
   pmdPagesMode,
   setPmdPagesBeside,
@@ -172,7 +166,10 @@ onDestroy(() => {
 async function onPageClick(e: MouseEvent, n: number): Promise<void> {
   const page = drawn[n];
   if (!editor || !pages?.hits || !page?.hits || page.key !== pages.key) return;
-  if (!kindsMatch(editor.state.doc, pages.kinds)) return;
+  // An edit not laid out yet may have moved blocks the picture still shows.
+  if (session?.stale) return;
+  const map = blockMap(editor.state.doc, pages.kinds);
+  if (!map) return;
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return;
   const x = ((e.clientX - box.left) * pages.width * 1000) / box.width;
@@ -184,7 +181,7 @@ async function onPageClick(e: MouseEvent, n: number): Promise<void> {
     await tick();
   }
   const { state, view } = editor;
-  const pos = Math.min(pathPosition(state.doc, path), state.doc.content.size);
+  const pos = Math.min(pathPosition(state.doc, path, map), state.doc.content.size);
   const caret = TextSelection.near(state.doc.resolve(pos));
   view.dispatch(state.tr.setSelection(caret).scrollIntoView()); // selection-ok: collapsed caret, user click
   view.focus();
@@ -197,10 +194,10 @@ const stale = $derived(session?.stale ?? false);
 /** Points to CSS px: a page is shown at its printed size, or narrower to fit. */
 const pageWidth = $derived(pages ? `min(100%, ${(pages.width * 96) / 72}px)` : "100%");
 const note = $derived(
-  !pages || !pages.live
-    ? "Pages show the file as last saved."
-    : pages.unmerged
-      ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
+  pages?.unmerged
+    ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
+    : !pages || !pages.live
+      ? "Pages show the file as last saved."
       : session?.slow
         ? "Pages include your unsaved edits, and catch up when you pause."
         : "Pages include your unsaved edits.",

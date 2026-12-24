@@ -41,3 +41,13 @@ export function leftRailTab(documentId: string | undefined): "outline" | "pages"
 export function setLeftRailTab(documentId: string, tab: "outline" | "pages"): void {
   railTabs.set(documentId, tab);
 }
+
+/**
+ * Find was asked for in a `.pmd`: its matches are in the text, so pages
+ * covering the text give way to it, and when the search goes to the left
+ * rail (`inRail`) the rail shows the outline, which holds the search box.
+ */
+export function showPmdForFind(documentId: string, inRail: boolean): void {
+  if (pmdPagesCover(documentId)) setPmdPagesMode(documentId, "text");
+  if (inRail) setLeftRailTab(documentId, "outline");
+}

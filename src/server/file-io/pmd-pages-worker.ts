@@ -14,7 +14,7 @@
  * Bundled as its own tsup entry, `dist/server/file-io/pmd-pages-worker.js`. It
  * imports the engine, the container reader and the save library and nothing
  * else: no server module with an import-time side effect, no log sink, no store
- * (`tests/server/file-io/pmd-pages-worker-graph.test.ts`). Its console goes to the
+ * (`tests/server/file-io/md-parse-worker-graph.test.ts`). Its console goes to the
  * stream the parent pipes to stderr (stdout is reserved, Critical Rule 3).
  */
 import { parentPort } from "node:worker_threads";

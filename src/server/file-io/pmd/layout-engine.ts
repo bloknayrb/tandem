@@ -334,7 +334,15 @@ export class PmdLayout {
 
 /** The fields Tandem uses from `pmd_open`'s JSON, each checked for its type. */
 export function readInfo(json: string): PmdLayoutInfo {
-  const raw = JSON.parse(json) as Record<string, unknown>;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new PmdEngineError("bad-output", "The module's answer is not JSON.");
+  }
+  if (parsed === null || typeof parsed !== "object")
+    throw new PmdEngineError("bad-output", "The module's answer is not an object.");
+  const raw = parsed as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
   const pages = Number.isInteger(raw.pages) ? (raw.pages as number) : 0;
   const labels = Array.isArray(raw.labels)

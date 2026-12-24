@@ -164,7 +164,24 @@ function start(): Promise<Worker> {
 
 type Body = PagesRequest extends infer R ? (R extends PagesRequest ? Omit<R, "id"> : never) : never;
 
+/** The last job handed to `send`; each one waits for the one before it. */
+let tail: Promise<unknown> = Promise.resolve();
+
+/**
+ * Hand `body` to the worker once every earlier job has been answered, so its
+ * time limit counts only its own work: the worker runs one job at a time, and
+ * a page waiting behind a long layout must not be timed out for that wait
+ * (which would end the worker and report the layout as the file's failure).
+ */
 function send(w: Worker, body: Body, limitMs: number): Promise<PagesReply> {
+  const run = tail.then(() => post(w, body, limitMs));
+  tail = run.catch(() => undefined);
+  return run;
+}
+
+function post(w: Worker, body: Body, limitMs: number): Promise<PagesReply> {
+  // The worker ended while this job waited: say so rather than time out.
+  if (worker !== w) return Promise.reject(new PmdPagesError("unavailable"));
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {

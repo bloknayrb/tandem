@@ -107,6 +107,16 @@ describe("the pages worker", () => {
     await expect(drawPage(key, 0)).rejects.toMatchObject({ failure: "gone" });
   });
 
+  it("answers every job when many are queued at once", async () => {
+    const text = readFileSync(join(fixtures, "report.pmd"), "utf8");
+    const key = await layoutKey(text);
+    await layOut(key, text);
+    // Jobs go to the worker one at a time, each timed from its own start.
+    const all = await Promise.all(Array.from({ length: 40 }, () => drawPage(key, 0)));
+    expect(all.every((p) => checkPageSvg(p.svg))).toBe(true);
+    dropPages(key);
+  });
+
   it("refuses a file that is not PMD", async () => {
     await expect(layOut(await layoutKey("x"), "x")).rejects.toBeInstanceOf(PmdPagesError);
   });
@@ -277,14 +287,16 @@ describe("live pages (unsaved edits)", () => {
     expect(await pages({ documentId: "l2", live: "1", sv: sv(ahead) })).toEqual({ behind: true });
   });
 
-  it("refuses a state vector that does not decode, and one that is too long", async () => {
+  it("refuses a state vector that does not decode, and answers the file for one too long", async () => {
     const filePath = open("l3", "report.pmd");
     loadDoc("l3", filePath);
-    for (const bad of ["%%%", "A".repeat(6000)]) {
-      const res = mockRes();
-      await pagesHandler(req({ documentId: "l3", live: "1", sv: bad }), res);
-      expect(res._status).toBe(400);
-    }
+    const res = mockRes();
+    await pagesHandler(req({ documentId: "l3", live: "1", sv: "%%%" }), res);
+    expect(res._status).toBe(400);
+    // A vector grown past the cap: the file's own pages, not a refusal.
+    expect(await pages({ documentId: "l3", live: "1", sv: "A".repeat(9000) })).toMatchObject({
+      live: false,
+    });
   });
 
   it("turns click targets off under an external conflict", async () => {
@@ -307,5 +319,33 @@ describe("live pages (unsaved edits)", () => {
     const page = mockRes();
     await pageHandler(req({ documentId: "l5", key, n: "0" }), page);
     expect(page._status).toBe(409);
+  });
+  it("turns click targets back on once the conflict clears, with no edit", async () => {
+    const filePath = open("l6", "report.pmd");
+    const doc = loadDoc("l6", filePath);
+    const meta = doc.getMap(Y_MAP_DOCUMENT_META);
+    meta.set(Y_MAP_EXTERNAL_CONFLICT, { at: 1 });
+    expect(await pages({ documentId: "l6", live: "1", sv: sv(doc) })).toMatchObject({
+      hits: false,
+    });
+    meta.delete(Y_MAP_EXTERNAL_CONFLICT);
+    expect(await pages({ documentId: "l6", live: "1", sv: sv(doc) })).toMatchObject({ hits: true });
+  });
+
+  it("never answers a request with a merge started before its own edit", async () => {
+    const filePath = open("l7", "report.pmd");
+    const doc = loadDoc("l7", filePath);
+    const first = pages({ documentId: "l7", live: "1", sv: sv(doc) });
+    // Let the first request's merge start before the edit arrives.
+    await new Promise((r) => setTimeout(r, 5));
+    const heading = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+    (heading.get(0) as Y.XmlText).insert(0, "Later: ");
+    const second = pages({ documentId: "l7", live: "1", sv: sv(doc) });
+    const [, b] = await Promise.all([first, second]);
+    // The second holds the edit: it is the layout kept for the edited text,
+    // not the file's own.
+    const disk = await pages({ documentId: "l7" });
+    expect(b.key).not.toBe(disk.key);
+    expect((await pages({ documentId: "l7", live: "1", sv: sv(doc) })).key).toBe(b.key);
   });
 });

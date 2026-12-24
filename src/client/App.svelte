@@ -226,7 +226,7 @@ import { createLaunchLatch } from "./utils/launch-latch.svelte";
 import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
-import { leftRailTab, pmdPagesCover, setLeftRailTab } from "./utils/pmd-pages-mode.svelte.js";
+import * as pmdView from "./utils/pmd-pages-mode.svelte.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
@@ -2271,10 +2271,9 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
       findBarOpen = true;
       return;
     }
-    if (effectiveLeftVisible) {
-      if (pmdRailId) setLeftRailTab(pmdRailId, "outline");
-      outlineFocusTrigger += 1;
-    } else {
+    if (pmdRailId) pmdView.showPmdForFind(pmdRailId, effectiveLeftVisible);
+    if (effectiveLeftVisible) outlineFocusTrigger += 1;
+    else {
       findBarForceScope = "doc";
       findBarOpen = true;
     }
@@ -2474,7 +2473,7 @@ $effect(() => {
 const activeTab = $derived(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId));
 // A `.pmd`'s left rail switches between its outline and its pages.
 const pmdRailId = $derived(activeTab?.format === "pmd" ? activeTab.id : null);
-const leftTab = $derived(pmdRailId ? leftRailTab(pmdRailId) : "outline");
+const leftTab = $derived(pmdRailId ? pmdView.leftRailTab(pmdRailId) : "outline");
 
 // #1055: per-tab vertical scroll memory. The `.editor-scroll` container is
 // always-mounted across tab switches (only its inner content remounts via the
@@ -3167,7 +3166,7 @@ function dismissModelPicker() {
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible && !pmdPagesCover(activeTab?.id)}
+    {#if settingsState.settings.formattingBarVisible && !(pmdView.pmdPagesCover(activeTab?.id) && !documentWorkspace.inSourceView)}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
@@ -3261,8 +3260,8 @@ function dismissModelPicker() {
         >
           {#if pmdRailId}
             <RailTabs label="Outline and pages">
-              <RailTab data-testid="outline-tab" on={leftTab === "outline"} onclick={() => pmdRailId && setLeftRailTab(pmdRailId, "outline")}>Outline</RailTab>
-              <RailTab data-testid="pages-tab" on={leftTab === "pages"} onclick={() => pmdRailId && setLeftRailTab(pmdRailId, "pages")}>Pages</RailTab>
+              <RailTab data-testid="outline-tab" on={leftTab === "outline"} onclick={() => pmdRailId && pmdView.setLeftRailTab(pmdRailId, "outline")}>Outline</RailTab>
+              <RailTab data-testid="pages-tab" on={leftTab === "pages"} onclick={() => pmdRailId && pmdView.setLeftRailTab(pmdRailId, "pages")}>Pages</RailTab>
             </RailTabs>
           {/if}
           <PanelSlot
