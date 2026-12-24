@@ -8,6 +8,7 @@
  * not marked retryable (#2610 review).
  */
 
+import { startsWithFrontmatter, startsWithProperties } from "../../shared/frontmatter.js";
 import { formatHasMath } from "../../shared/math/scan.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
 import type { MarkdownRoot as Root } from "../file-io/markdown.js";
@@ -33,7 +34,10 @@ export async function parseMarkdownArgument(
 ): Promise<ParsedArgument> {
   try {
     const math = formatHasMath(format);
-    return { tree: await parseMarkdownTree(stripBom(toLf(markdown)), { math }) };
+    const text = stripBom(toLf(markdown));
+    // Prose between two rules is not front matter; one line down, it isn't read as it.
+    const rules = startsWithFrontmatter(text) && !startsWithProperties(text);
+    return { tree: await parseMarkdownTree(rules ? `\n${text}` : text, { math }) };
   } catch (err) {
     if (!isParseRefusal(err)) throw err;
     if (err.code === "PARSE_BUSY") {

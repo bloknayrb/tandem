@@ -15,13 +15,11 @@ import {
 import { flattenHeadingText, headingPrefix } from "../../shared/offsets.js";
 import { withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
-import type { DocumentRange, RelativeRange } from "../../shared/positions/types.js";
 import { isTopLevel, sameTextblock } from "../../shared/positions/types.js";
 import { childrenOf, elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
 import { snapshotContradicts } from "../../shared/snapshot.js";
-import type { Annotation, ClaudeAwareness } from "../../shared/types.js";
+import type { ClaudeAwareness } from "../../shared/types.js";
 import { TandemModeSchema, ToolErrorCodeSchema, toFlatOffset } from "../../shared/types.js";
-import { docHash } from "../annotations/doc-hash.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import {
   findOpenTarget,
@@ -33,7 +31,13 @@ import {
   type UnsavedEditsHolder,
 } from "../documents/open.js";
 import { docxEnabled } from "../file-io/docx-flag.js";
-import { appendMdast, buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
+import {
+  appendMarkdownTree,
+  appendStart,
+  judgeFrontmatterEdit,
+  withoutFrontmatter,
+} from "../file-io/frontmatter-doc.js";
+import { buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
 import { readModeProvenance } from "../mode.js";
 // Position system
 import {
@@ -47,7 +51,6 @@ import { saveSession } from "../session/manager.js";
 import { presenceStamp } from "../sessions/ownership.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
-import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
 import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
@@ -82,6 +85,8 @@ import {
   toDocListEntry,
 } from "./document-service.js";
 import { captureDeletionCandidates, dismissDeletedCandidates } from "./edit-deleted-annotations.js";
+import { captureLiveAnchors } from "./edit-live-anchors.js";
+import { editRangeRefusal } from "./edit-range-refusal.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
   type ParsedArgument,
@@ -806,10 +811,9 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              // A point insertion collides DESTRUCTIVELY with the standing "always pass
-              // textSnapshot" advice, so it is refused. A point range slices to `""`, which never
-              // equals a non-empty snapshot, so relocation answers RANGE_MOVED naming the span of
-              // the snapshot TEXT, and the documented retry then replaces those characters.
+              // A point insertion with a textSnapshot is refused because it would be DESTRUCTIVE: a
+              // point range slices to `""`, so staleness fires, RANGE_MOVED names the span of the
+              // snapshot TEXT, and the documented retry replaces it with `newText`.
               if (from === to && textSnapshot) {
                 return noClaim(
                   mcpError(
@@ -842,32 +846,13 @@ export function registerDocumentTools(server: McpServer): void {
                 normalizeSpaceClass: true,
               });
               if (!v.ok) {
-                if (v.code === "RANGE_GONE") {
-                  return mcpError("RANGE_GONE", "Target text no longer exists in the document.");
-                }
-                if (v.code === "RANGE_MOVED") {
-                  return mcpError(
-                    "RANGE_MOVED",
-                    "Target text has moved. Use resolvedFrom/resolvedTo to retry.",
-                    { resolvedFrom: v.resolvedFrom, resolvedTo: v.resolvedTo },
-                  );
-                }
-                if (v.code === "HEADING_OVERLAP") {
-                  // `tandem_edit`'s OWN message, not `rangeFailureToError`'s — that one serves
-                  // `tandem_comment`, whose plain arm keeps the endpoint-only rule, and must stay
-                  // as it is. Since #1766 this range may overlap a heading in its INTERIOR, where
-                  // "target the text content only" is unfollowable: there is no sub-range of the
-                  // caller's span that both clears the prefix and covers what they asked to
-                  // replace. The split is the only real remedy, so the message names it.
-                  return mcpError(
-                    "INVALID_RANGE",
-                    'Edit range overlaps with heading markup (e.g., "## "). Target the text content only, ' +
-                      "or split the edit at the heading boundary and issue one call per block. " +
-                      "Use tandem_resolveRange to find the text position.",
-                  );
-                }
-                const refused = mcpError("INVALID_RANGE", v.message, { reason: v.reason });
-                return rangeDecidedByArguments(v.reason, from) ? noClaim(refused) : refused;
+                const refused = editRangeRefusal(v);
+                const decided = "reason" in v && rangeDecidedByArguments(v.reason, from);
+                return decided ? noClaim(refused) : refused;
+              }
+              const front = judgeFrontmatterEdit(r.doc, from, to, newText);
+              if (front.kind === "refused") {
+                return mcpError("INVALID_RANGE", front.message, { reason: "frontmatter" });
               }
 
               const fragment = r.doc.getXmlFragment("default");
@@ -904,7 +889,10 @@ export function registerDocumentTools(server: McpServer): void {
                 // Same textblock at any depth: a list item, a nested item, a table
                 // cell, a blockquote paragraph. `replaceFlatRangeInElement` already
                 // handles multi-XmlText/hardBreak interiors, so depth costs nothing.
-                recorded = recordTextEdit(r.doc, startPos, startNode, endPos.textOffset, newText);
+                recorded =
+                  front.kind === "removes"
+                    ? recordBlockEdit(r.doc, fragment, [], 0, 1)
+                    : recordTextEdit(r.doc, startPos, startNode, endPos.textOffset, newText);
                 withMcp(r.doc, () => {
                   replaceFlatRangeInElement(
                     startNode,
@@ -912,6 +900,7 @@ export function registerDocumentTools(server: McpServer): void {
                     endPos.textOffset,
                     newText,
                   );
+                  front.finish();
                 });
               } else if (!isTopLevel(startPos) || !isTopLevel(endPos)) {
                 // Cross-block where either end is nested. The top-level algorithm below
@@ -938,40 +927,8 @@ export function registerDocumentTools(server: McpServer): void {
                 const startIndex = startPos.path[0];
                 const endIndex = endPos.path[0];
 
-                // #1765: this branch merges the tail block into the start block and then DELETES
-                // the emptied original. Yjs cannot move items, so every RelativePosition anchored
-                // in that element dies the moment the delete lands — including annotations entirely
-                // AFTER the edited range, which the edit did not touch. Capture their LIVE
-                // positions now, while the anchors still resolve, and re-anchor the survivors after
-                // the edit.
-                //
-                // A live relRange is the only pre-edit position this pass can trust, so a record
-                // without one is not remappable and no `refreshRange` (and therefore no flat-text
-                // walk) happens here. A resolved range that has COLLAPSED is skipped too: that is
-                // #1764's spurious-collapse shape, and remapping it would re-mint exactly the
-                // confident anchor #1764 exists to refuse.
-                const preEdit: Array<{
-                  id: string;
-                  ann: Annotation;
-                  relRange: RelativeRange;
-                  range: DocumentRange;
-                }> = [];
-                for (const ann of collectAnnotations(
-                  r.doc.getMap(Y_MAP_ANNOTATIONS),
-                  docHash(r.filePath),
-                )) {
-                  if (!ann.relRange) continue;
-                  const liveFrom = relPosToFlatOffset(r.doc, ann.relRange.fromRel);
-                  const liveTo = relPosToFlatOffset(r.doc, ann.relRange.toRel);
-                  if (liveFrom === null || liveTo === null) continue;
-                  if (liveFrom === liveTo && ann.range.from !== ann.range.to) continue;
-                  preEdit.push({
-                    id: ann.id,
-                    ann,
-                    relRange: ann.relRange,
-                    range: { from: liveFrom, to: liveTo },
-                  });
-                }
+                // Before the edit: it destroys the tail block, and every anchor in it (#1765).
+                const preEdit = captureLiveAnchors(r.doc, r.filePath);
 
                 recorded = recordBlockEdit(r.doc, fragment, [], startIndex, endIndex + 1);
                 withMcp(r.doc, () => {
@@ -983,6 +940,7 @@ export function registerDocumentTools(server: McpServer): void {
                     endPos.textOffset,
                     newText,
                   );
+                  front.finish();
                 });
 
                 // #1765, second half. The population is exactly the captured entries whose anchor
@@ -1044,13 +1002,11 @@ export function registerDocumentTools(server: McpServer): void {
                 }
               }
 
-              // Record authorship for the inserted text (Y.Map overlay strategy).
-              // This runs in a separate transaction because anchoredRange() reads the
-              // Y.Doc state *after* the edit to compute RelativePositions for the new
-              // text. Combining it into the edit transaction would anchor against
-              // pre-edit state.
+              // Record authorship for the inserted text (Y.Map overlay strategy), in its own
+              // transaction: anchoredRange() must read the Y.Doc state *after* the edit.
               //
-              // The split opens no race while nothing between the two `withMcp` calls awaits.
+              // The split opens no race: nothing between the two `withMcp` calls awaits, so
+              // Node cannot interleave a remote Y update. An `await` in this span would.
               if (newText.length > 0) {
                 stampClaudeRange(r.doc, from, toFlatOffset(from + newText.length));
               }
@@ -1206,7 +1162,7 @@ export function registerDocumentTools(server: McpServer): void {
               if (refused) return refused;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
               const { items, deferred } = buildListItemsFromTree(
-                (parsedInsert as { tree: Root }).tree,
+                withoutFrontmatter((parsedInsert as { tree: Root }).tree),
               );
               if (items.length === 0) {
                 return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
@@ -1314,9 +1270,10 @@ export function registerDocumentTools(server: McpServer): void {
             const r = requireDocument(documentId);
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
-            const fragBefore = fragment.length;
-            const recorded = recordBlockEdit(r.doc, fragment, [], fragBefore, fragBefore);
-            withMcp(r.doc, () => appendMdast(r.doc, (parsed as { tree: Root }).tree));
+            const { tree } = parsed as { tree: Root };
+            const fragBefore = appendStart(r.doc, tree);
+            const recorded = recordBlockEdit(r.doc, fragment, [], fragBefore, fragment.length);
+            withMcp(r.doc, () => appendMarkdownTree(r.doc, tree));
             recorded();
             const fragAfter = fragment.length;
 

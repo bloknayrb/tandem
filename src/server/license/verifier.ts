@@ -184,20 +184,3 @@ function verifyAgainst(
     });
   }
 }
-
-/**
- * Verifies signature AND rejects an expired license. Stricter than the run
- * gate needs — kept for callers that want a single "valid & unexpired now"
- * check. The on-device run/update gate uses {@link verifyLicenseSignature}
- * plus its own `expiresAt` reading instead.
- */
-export function verifyLicense(licenseString: string): LicenseMetadata {
-  const metadata = verifyLicenseSignature(licenseString);
-  if (metadata.expiresAt) {
-    const expires = new Date(metadata.expiresAt);
-    if (expires.getTime() < Date.now()) {
-      throw new Error(`License expired on ${metadata.expiresAt}`);
-    }
-  }
-  return metadata;
-}

@@ -23,8 +23,9 @@ import {
   DirectEditMarksExtension,
   directEditMarksKey,
 } from "../../src/client/editor/extensions/direct-edit-marks";
+import { FrontmatterGuardExtension } from "../../src/client/editor/extensions/frontmatter-guard";
 import { relRangeToPmPositions } from "../../src/client/positions";
-import { loadMarkdown } from "../../src/server/file-io/markdown.js";
+import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { extractText, registerDocumentTools } from "../../src/server/mcp/document.js";
 import {
   AUTHORSHIP_TOGGLE_KEY,
@@ -78,6 +79,7 @@ function open(md: string): Rig {
       AuthorshipExtension.configure({ ydoc: doc }),
       AnnotationAutoDismiss.configure({ ydoc: doc }),
       DirectEditMarksExtension,
+      FrontmatterGuardExtension,
     ],
   });
   const review = createDirectEditsReview(editor, { onChange: () => {} });
@@ -450,6 +452,44 @@ describe("putting back", () => {
     rig.review.putBack(ids(rig));
     await Promise.resolve();
     expect(rig.doc.getMap(Y_MAP_ANNOTATIONS).get("a")).toMatchObject({ status: "pending" });
+  });
+});
+
+describe("a file's front matter", () => {
+  const FRONT = "---\ntitle: a\ntags: b\n---";
+
+  it.each<[string, string, (r: Rig) => Promise<void>]>([
+    ["removed whole", `${FRONT}\n\nbody`, (r) => edit(r, FRONT, "")],
+    ["removed with the line below", `${FRONT}\n\nbody\n\nend`, (r) => edit(r, `${FRONT}\n`, "")],
+    [
+      "changed, then removed",
+      `${FRONT}\n\nbody`,
+      async (r) => {
+        await edit(r, "title: a", "title: c");
+        await edit(r, FRONT.replace("title: a", "title: c"), "");
+      },
+    ],
+    ["one line changed", `${FRONT}\n\nbody`, (r) => edit(r, "title: a", "title: c")],
+    [
+      "added to an empty file",
+      "",
+      () => call("tandem_appendContent", { content: `${FRONT}\n\nx` }),
+    ],
+    [
+      "appended below text",
+      "one",
+      () => call("tandem_appendContent", { content: `${FRONT}\n\nx` }),
+    ],
+  ])("comes back as it was: %s", async (_name, md, act) => {
+    const rig = open(md);
+    const before = shape(rig.doc);
+    const saved = saveMarkdown(rig.doc);
+    await act(rig);
+    expect(shape(rig.doc)).not.toBe(before);
+    settle(rig);
+    expect(rig.review.putBack(ids(rig))).toMatchObject({ count: 1 });
+    expect(shape(rig.doc)).toBe(before);
+    expect(saveMarkdown(rig.doc)).toBe(saved);
   });
 });
 

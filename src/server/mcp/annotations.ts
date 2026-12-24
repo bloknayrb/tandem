@@ -619,16 +619,16 @@ export function registerAnnotationTools(server: McpServer): void {
               if (!store) return noClaim(noDocumentError());
               const from = toFlatOffset(rawFrom);
               const to = toFlatOffset(rawTo);
-              // `purpose` decides whether the range's INTERIOR is held to Critical
-              // Rule 6 (#1766 follow-up). `suggestedText` makes this a text rewrite
-              // deferred to Accept, and the accept path replaces the stored flat
-              // span verbatim — so a suggestion spanning a heading prefix deletes
-              // the heading, which is the damage #1766 closed for `tandem_edit`. A
-              // plain comment keeps the endpoint-only rule and may span a section.
+              // `suggestedText` makes this a text rewrite deferred to Accept, so its
+              // range is held to `tandem_edit`'s rules: Critical Rule 6's interior
+              // term (#1766) and the front matter's fences. A plain comment may span
+              // a section.
               const result = store.anchorRange(
                 from,
                 to,
-                suggestedText !== undefined ? "suggestion" : "comment",
+                suggestedText !== undefined
+                  ? { kind: "suggestion", text: suggestedText }
+                  : { kind: "comment" },
                 textSnapshot,
               );
               if (!result.ok) {

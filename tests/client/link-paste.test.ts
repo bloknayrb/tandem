@@ -83,6 +83,42 @@ describe("Editor.svelte handlePaste: paste URL over selection creates a link", (
     expect(linkHrefsIn(editor)).toContain("https://example.com");
   });
 
+  it.each(["markdownFrontmatter", "markdownRaw", "markdownHtml"])(
+    "puts it in as text in a %s block, which saves without its marks",
+    (kind) => {
+      const text = "---\nsource: old\n---";
+      editor.commands.setContent({
+        type: "doc",
+        content: [
+          { type: "paragraph", attrs: { [kind]: true }, content: [{ type: "text", text }] },
+          { type: "paragraph", content: [{ type: "text", text: "Body" }] },
+        ],
+      });
+      const at = 1 + text.indexOf("old");
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at, at + 3)),
+      );
+      pasteText(editor, "https://example.com");
+
+      expect(editor.state.doc.child(0).textContent).toBe(
+        text.replace("old", "https://example.com"),
+      );
+      expect(linkHrefsIn(editor)).toEqual([]);
+    },
+  );
+
+  // #2631: every other case here also passes with our handler deleted, because
+  // the stock Link extension's `linkOnPaste` links the same URLs. It does not
+  // link one that ends in a full stop (linkify drops the stop, so the match is
+  // not the whole paste), which many Wikipedia titles do.
+  it("links a URL the stock Link paste handler does not recognize as a whole", () => {
+    selectAll(editor);
+    pasteText(editor, "https://en.wikipedia.org/wiki/Apple_Inc.");
+
+    expect(editor.state.doc.textContent).toBe("hello world");
+    expect(linkHrefsIn(editor)).toEqual(["https://en.wikipedia.org/wiki/Apple_Inc."]);
+  });
+
   it("rejects an unsafe scheme (javascript:) and falls through to normal paste, replacing the selection with no link mark", () => {
     selectAll(editor);
     pasteText(editor, "javascript:alert(1)");
