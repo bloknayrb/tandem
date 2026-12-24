@@ -17,11 +17,11 @@
 export const ACP_ENABLED = true;
 
 /**
- * Codex as a second choice there (ADR-060): ships DARK until a run on Windows
- * with a real account. Injected as `__CODEX_AGENT_ENABLED__`; means nothing
+ * Codex as a second choice there (ADR-060), on since the 2026-12-24 run on
+ * Windows with a real account. Injected as `__CODEX_AGENT_ENABLED__`; means nothing
  * while `ACP_ENABLED` is off.
  */
-export const CODEX_AGENT_ENABLED = false;
+export const CODEX_AGENT_ENABLED = true;
 
 /** Desktop-only per-launch shared secret env var (ADR-060 D5) — stripped by `childEnv()`. */
 export const TANDEM_DESKTOP_ACP_TOKEN_ENV = "TANDEM_DESKTOP_ACP_TOKEN";

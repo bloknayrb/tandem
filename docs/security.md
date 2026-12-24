@@ -342,7 +342,7 @@ With the flag on, each start of Tandem's own Claude gets an **owner handle**, `t
 
 **Void if** a handle-holder gains anything beyond what ownership design §11.1 calls coordination; route E (the handle in the child's environment) ships; `LAN_BIND_ENABLED` flips (ADR-056's checklist carries this); or the run files move out of `launcher/`, the directory whose owner and access list are checked (#2439, #2441). The #1599 entry is unchanged: the run files are Tandem's own, not a Claude Code config.
 
-**Codex as that agent ships dark** (`CODEX_AGENT_ENABLED`, ADR-060's 2026-12-23 amendment). It gets the same handle the same way: codex-acp puts it in the session's MCP server entry, not in `CODEX_CONFIG`, which is an environment variable of the Codex process. Before each start Tandem runs the user's `codex` several times (`--version`, `features list`, `mcp list --json`, and `app-server` for one `config/read`), without a shell, from the agent's empty folder; `mcp list` contacts the user's own HTTP MCP servers, and what it and `config/read` print, which can hold credentials, is parsed for names and switches and never logged or shown. What a document can steer it into is accepted as [#2839](#open-findings).
+**Codex as that agent** (`CODEX_AGENT_ENABLED`, on; ADR-060's 2026-12-23 amendment) gets the same handle the same way: codex-acp puts it in the session's MCP server entry, not in `CODEX_CONFIG`, which is an environment variable of the Codex process. Before each start Tandem runs the user's `codex` several times (`--version`, `features list`, `mcp list --json`, and `app-server` for one `config/read`), without a shell, from the agent's empty folder; `mcp list` contacts the user's own HTTP MCP servers, and what it and `config/read` print, which can hold credentials, is parsed for names and switches and never logged or shown. What a document can steer it into is accepted as [#2839](#open-findings).
 
 ## The session-identity header (multi-session ownership)
 
@@ -1023,7 +1023,7 @@ bound in full, and the conditions that void the acceptance.
 
   **The acceptance is void — reopen it — if** the agent gains a shell, web or file tool; a card tool runs without Tandem's own check; "always allow" is offered; it is given a folder with content; a Tandem tool is in neither list and is let through; its server listens beyond this computer; a card stops showing the text it would delete; or `termMs` in `src/server/acp/child-stop.ts` stops outlasting the reaper's grace period.
 
-- **[#2839](https://github.com/bloknayrb/tandem/issues/2839) — text in a document, comment or chat can steer the Codex that Tandem runs, while nobody watches (ADR-060's 2026-12-23 amendment). ACCEPTED by Bryan 2026-12-24 ("Accept and record them", picked from options), while it is still switched off (`CODEX_AGENT_ENABLED`); no revisit date: void conditions only.**
+- **[#2839](https://github.com/bloknayrb/tandem/issues/2839) — text in a document, comment or chat can steer the Codex that Tandem runs, while nobody watches (ADR-060's 2026-12-23 amendment). ACCEPTED by Bryan 2026-12-24 ("Accept and record them", picked from options) (`CODEX_AGENT_ENABLED`); no revisit date: void conditions only.**
 
   **The condition.** #2811's, with Codex in OpenCode's place. What it reads goes to OpenAI, or to the model provider the user's Codex settings name.
 
