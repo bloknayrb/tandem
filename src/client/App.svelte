@@ -3753,8 +3753,7 @@ function dismissModelPicker() {
          content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
          unseen because the audit scoped itself to `#root`). One column, one `main`. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <!-- Right in general, wrong here: an unfocusable scroll container is axe's
-         `scrollable-region-focusable` exception. See `editorScrollTabIndex`. -->
+    <!-- Wrong here: unfocusable scrollers are axe's documented exception. See `editorScrollTabIndex`. -->
     <div
       bind:this={editorScrollEl}
       data-testid="editor-scroll-container"

@@ -385,9 +385,8 @@ async function shutdown(signal: string) {
   //
   // Raced, for the same reason the disk flush above is. `process.exit(0)` at the
   // bottom is reached only if this settles, so a terminate that never settled
-  // would strand the store lockfile. Terminating a worker mid-exec was measured
-  // at 4.7-9.8 ms, so the ceiling should never be reached; a wedged terminate
-  // then costs a leaked handle at exit instead.
+  // would strand the store lockfile. A worker terminates in 4.7-9.8 ms, so the
+  // ceiling should never be reached; a wedged one costs a leaked handle instead.
   const workersStopped = settlesWithin(
     Promise.all([shutdownSearchWorker(), shutdownMarkdownParser(), shutdownPmdPages()]),
     2000,

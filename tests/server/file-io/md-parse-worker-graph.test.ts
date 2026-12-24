@@ -100,9 +100,12 @@ function reachable(entry: string): string[] {
  */
 const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
 const PAGES_REACHABLE = [
+  "src/server/file-io/code-block.ts",
   "src/server/file-io/hardbreak-normalize.ts",
   "src/server/file-io/line-endings.ts",
   "src/server/file-io/markdown.ts",
+  "src/server/file-io/math-save.ts",
+  "src/server/file-io/md-math.ts",
   "src/server/file-io/md-parser.ts",
   "src/server/file-io/mdast-ydoc.ts",
   "src/server/file-io/pmd-pages-worker.ts",
@@ -134,6 +137,7 @@ const PAGES_REACHABLE = [
   "src/server/mcp/populate-lines.ts",
   "src/shared/constants.ts",
   "src/shared/image-src-safety.ts",
+  "src/shared/math/scan.ts",
   "src/shared/offsets.ts",
   "src/shared/origins.ts",
   "src/shared/pmd/attrs.ts",
