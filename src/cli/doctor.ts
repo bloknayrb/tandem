@@ -2348,16 +2348,13 @@ export function evaluateClaudeCli(
  *
  * Both are live field reports, not hypotheticals:
  *
- * 1. **Every command the plugin declares is `npx`-based** — the two MCP servers
- *    and the monitor. Claude Code spawns a monitor with `shell: true` and an
- *    environment it builds itself, which on POSIX is a NON-LOGIN `/bin/sh -c`:
- *    no profile is sourced, so PATH is whatever Claude Code itself started
- *    with. A GUI-launched client therefore has no Node and the monitor exits
- *    127. Since #1354 that is reported only in sessions that dispatched the
- *    Tandem skill (`on-skill-invoke` replaced `when: "always"`, which had been
- *    reporting it in every session on the machine) — but in those sessions it
- *    still fails every time. Nothing in a static manifest can fix that
- *    cross-platform, so naming it is the whole remedy available here.
+ * 1. **The plugin's MCP servers need Node on Claude Code's own PATH.** Since
+ *    Tandem 1.3 they start the plugin's own files with `node`; an older plugin
+ *    starts them, and a monitor, through `npx`. Claude Code runs an old plugin's
+ *    monitor in a NON-LOGIN shell, so a GUI-launched client has no Node and the
+ *    monitor exits 127 in a session that dispatched the Tandem skill
+ *    (`on-skill-invoke`, #1354). Nothing in a manifest can supply a Node, so
+ *    naming the cause is the whole remedy available here.
  * 2. **The plugin's MCP servers duplicate the ones setup writes.** Plugin
  *    servers load additively under `plugin_<plugin>_<server>`, so a user with
  *    both gets the `tandem_*` toolset twice.
@@ -2577,27 +2574,24 @@ export function evaluateTandemPlugin(input: TandemPluginInput): EvalOutcome[] {
 
   const out: EvalOutcome[] = [
     {
-      // `pass`, not `warn`. We have no evidence the monitor failed — the check
-      // sees a registry file, not an exit code, and on a host with Node on
-      // PATH it starts fine. Warning unconditionally would mean a permanently
-      // unclean report for doing exactly what `printPushStatus` recommends, and
-      // a warning that cannot be cleared teaches users to ignore the section.
-      // The mechanism and its remedy are still worth stating, so they stay in
-      // `fix`, phrased as the conditional it is.
+      // `pass`, not `warn`. We have no evidence anything failed: the check sees
+      // a registry file, not a running plugin, and with Node on PATH it starts
+      // fine. A warning that cannot be cleared teaches users to ignore the
+      // section. The causes stay in `fix`, phrased as the conditionals they are.
       status: "pass",
-      message: "The Tandem plugin is installed — its monitor and MCP servers all run via `npx`",
+      message:
+        "The Tandem plugin is installed — its MCP servers need Node.js on Claude Code's PATH",
       fix:
-        "The monitor starts when Claude first uses the Tandem skill in a session, not at " +
-        "session start, so ask for Tandem by name rather than expecting it to be listening. " +
-        'If you then see `Monitor "Tandem real-time document events…" script failed (exit 127)`, ' +
-        "Claude Code was started without Node on its PATH — it spawns monitors through a " +
-        "non-login shell, so a GUI launch never reads your shell profile. The SAME cause hits " +
-        "the plugin's two MCP servers, with a different symptom: no tandem_* tools at all, and " +
-        '"Failed to spawn process: No such file or directory" in the client\'s MCP log. Neither ' +
-        "can be fixed from Tandem's side — the manifest is one static string for every machine. " +
-        "It also needs Node.js 22.12.0 or newer installed at all: the desktop app's own Node is " +
-        "not on that PATH, so a machine with only the desktop app cannot start the plugin. " +
-        `Install Node and start Claude from a terminal, or ${uninstallStep(installedKey)}.`,
+        "It wakes Claude when you comment or write, on Claude Code 2.1.333 or later, once Claude " +
+        "has used one of Tandem's tools in that session, so ask for Tandem by name. " +
+        "If Claude has no tandem_* tools, or Claude Code's /mcp page shows " +
+        '"Failed to spawn process: No such file or directory", Claude Code was started without ' +
+        "Node.js 22.12.0 or newer on its PATH: a GUI launch never reads your shell profile, and " +
+        "the desktop app's own Node is not on it. " +
+        `Install Node and start Claude from a terminal, or ${uninstallStep(installedKey)}. ` +
+        "A plugin from before Tandem 1.3 also needs npm, and reports a monitor " +
+        '"script failed (exit 127)" for the same reason: ' +
+        "updating the plugin (`/plugin` in Claude Code) replaces it.",
     },
   ];
 
@@ -3259,8 +3253,8 @@ export function evaluateAbsentChannelEntry(label: string): string {
   return (
     `${label} has no tandem-channel entry, which is expected — the channel shim is opt-in. ` +
     "Real-time delivery comes from a self-armed watch (nothing to install, on a Claude Code " +
-    "that offers a Monitor tool) or the plugin monitor. Both depend on the same per-account " +
-    "gate; the shim does not, so it is the fallback when Claude has no Monitor tool — `tandem setup --apply --with-channel-shim` " +
+    "that offers a Monitor tool) or the Tandem plugin (Claude Code 2.1.333 or later). The shim " +
+    "is the fallback when neither fits — `tandem setup --apply --with-channel-shim` " +
     "(that flag is the only way to register the shim: there is deliberately no wizard " +
     "checkbox, so it needs the npm package, which the desktop app does not install)"
   );
@@ -3318,20 +3312,15 @@ export function evaluatePushPath(push: unknown): EvalOutcome | null {
         "nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; " +
         "on Windows it also needs Git Bash. A Claude Code permission rule that denies every " +
         "Bash command removes the tool too, and one that asks about every Bash command " +
-        "prompts you each time the watch starts. If Claude says it has none, the channel shim " +
-        "below is the option that always avoids Monitor. The plugin monitor shares that " +
-        "per-account feature gate (and the same version floor on those setups), so it will not " +
-        "help if the gate is off; however, the plugin monitor does not require Git Bash on " +
-        "Windows and can fall back to PowerShell, and Bash permission rules do not affect it, " +
-        "so it can help when one of those is the cause. You can install the Tandem plugin, " +
-        "which registers a monitor needing no flag (`claude plugin list` to check) — start " +
-        "`claude` from a terminal if you do, since the monitor inherits that shell's PATH and " +
-        "cannot find Node without it — or register the channel shim with `tandem setup --apply " +
-        "--with-channel-shim` and start Claude Code with `--dangerously-load-development-channels " +
-        "server:tandem-channel` (that flag is the shim's only opt-in — there is no wizard " +
-        "equivalent — so it needs the npm package, which the desktop app does not install). " +
-        "Choose one setup route where possible. When the plugin and built-in Monitor are both available, " +
-        "invoking Tandem's skill can start both automatically; doubled wakes carry no " +
+        "prompts you each time the watch starts. If Claude says it has none, the other two routes need no Monitor tool, and " +
+        "Bash permission rules do not affect them. You can install the Tandem plugin, which wakes Claude with " +
+        "no flag on Claude Code 2.1.333 or later (`claude plugin list` to check) — start `claude` from a " +
+        "terminal if you do, since its tools need the Node on that shell's PATH — or register the " +
+        "channel shim with `tandem setup --apply --with-channel-shim` and start Claude Code with " +
+        "`--dangerously-load-development-channels server:tandem-channel` (that flag is the " +
+        "shim's only opt-in — there is no wizard equivalent — so it needs the npm package, " +
+        "which the desktop app does not install). Choose one setup route where possible. When the plugin and built-in Monitor are both available, " +
+        "using Tandem can start both automatically; doubled wakes carry no " +
         "content and the inbox de-duplicates, but they can waste a turn. Ask Claude to stop " +
         "its built-in watch with `TaskStop` if that happens.",
       data,

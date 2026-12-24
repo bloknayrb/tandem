@@ -53,7 +53,13 @@ const WORKFLOW_DIR = path.join(ROOT, ".github/workflows");
 
 // ADR-051 rule 3. A new workflow file fails this until it is added here, which
 // is what stops one arriving unpinned.
-const WORKFLOW_FILES = ["ci.yml", "claude-code-review.yml", "publish.yml", "tauri-release.yml"];
+const WORKFLOW_FILES = [
+  "ci.yml",
+  "claude-code-review.yml",
+  "plugin-archive.yml",
+  "publish.yml",
+  "tauri-release.yml",
+];
 
 // The complete inventory of third-party actions this repo executes. Editing it
 // means adding or removing a dependency that runs with repository secrets, which

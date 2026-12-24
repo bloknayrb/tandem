@@ -10,7 +10,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/doctor.ts": {
-      "lines": 4119,
+      "lines": 4108,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/mcp-stdio.ts": {
@@ -42,7 +42,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/IntegrationWizardModal.svelte": {
-      "lines": 2456,
+      "lines": 2453,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/settings-tabs/SettingsModelsTab.svelte": {

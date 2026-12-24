@@ -256,7 +256,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
     note: CLAUDE_CODE,
   },
   "real-time-updates": {
-    words: "realtime, push, channel, plugin install, watch, monitor",
+    words: "realtime, push, channel, plugin install, watch, monitor, wake",
     note: CLAUDE_CODE,
   },
 

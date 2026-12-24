@@ -25,8 +25,8 @@
  * path produces.
  *
  * Deliberately avoids "every session" in any form. The plugin genuinely does
- * apply to every session once installed, but it arms on skill dispatch rather
- * than at session start, and `tests/docs/monitor-arming-claims.test.ts` scores
+ * apply to every session once installed, but it wakes only after a
+ * Tandem tool was used, not from session start, and `tests/docs/monitor-arming-claims.test.ts` scores
  * that claim per LINE — a sentence that reads honestly here is one wrap away
  * from an unqualified promise. Saying when it starts and leaving the scope
  * implied is both shorter and not the thing that keeps breaking. (This file is
@@ -143,15 +143,12 @@ async function copyPluginCommands(): Promise<void> {
     you each time the watch starts.
   </p>
   <p>
-    <strong>The Tandem plugin</strong> needs no flag either. It starts watching the first time
-    Claude uses Tandem's skill, so ask for Tandem by name rather than expecting it to be listening
-    beforehand, and launch <code class="pr-code-inline">claude</code> from a terminal so it can
-    find Node. It reads the same per-account gate as the built-in Monitor (and has the same version
-    floor on those setups), so it cannot cover for
-    that gate being off — but it does not need Git Bash, and Bash permission rules do not affect
-    it. It also needs Claude Code 2.1.212 or
-    newer: on anything older the install succeeds and the monitor simply never runs, with nothing
-    to tell you so.
+    <strong>The Tandem plugin</strong> needs no flag, no Monitor tool and no Git Bash. It starts
+    listening after Claude's first successful use of a Tandem tool in a session, so ask for Tandem by
+    name rather than expecting it to be listening beforehand, and launch
+    <code class="pr-code-inline">claude</code> from a terminal so its tools can find Node. It wakes
+    Claude on Claude Code 2.1.333 or newer: on anything older the plugin's tools work and nothing
+    wakes Claude.
   </p>
   <!-- #1390: shown rather than run — see `CLAUDE_PLUGIN_INSTALL_COMMANDS` for
        why. Before this they were printed by `tandem setup` alone, which a

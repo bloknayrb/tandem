@@ -1,0 +1,34 @@
+name: Plugin archive
+
+# What `.claude-plugin/marketplace.json` tells Claude Code to install is a zip on
+# a GitHub Release, uploaded by hand-run `scripts/plugin-archive.mjs pin`. This
+# checks it from the outside: the zip still has the digest marketplace.json
+# names, and its files are the ones npm published for that version. Weekly too,
+# because an asset can be deleted or replaced with no commit. Not a required
+# check: it needs npm and GitHub's download host to answer.
+
+on:
+  pull_request:
+    paths:
+      - ".claude-plugin/marketplace.json"
+      - "scripts/plugin-archive.mjs"
+      - ".github/workflows/plugin-archive.yml"
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: node scripts/plugin-archive.mjs verify

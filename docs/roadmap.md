@@ -39,7 +39,6 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 - **`.pmd` saves:** a bold or italic that can't be written blocks the whole save (#2799), and a save
   drops the file's recorded page layout (no issue yet).
 - **A leaked licence key stays revoked after a restore** (#2744).
-- **Claude Code mods as a wake path** (#2015): one experiment, then keep or drop.
 
 ## 1.5: editing a .pmd on its pages, and reviewing direct edits
 
@@ -53,6 +52,8 @@ None of these has an issue yet; file one when its work starts.
 - **Reviewing what the AI changed directly,** as an option you can choose: step through its direct edits
   and keep each one or put it back. Today only a suggestion waits for Accept; a direct edit just gets
   the AI's color.
+- **Remove the old plugin monitor** (`src/monitor/`, `tandem monitor`): the Claude Code plugin stopped using
+  it in 1.3 (#2015). Until then it keeps plugins that were not updated yet waking Claude.
 
 ## 1.6: cloud model keys
 
@@ -108,7 +109,6 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 |---|---|---|
 | monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
 | 2026-11-30 (**overdue**) | #1687 | Converge the lifecycle result families |
-| 2026-12-15 (**overdue**) | #2015 | Claude Code mods as a push path (in 1.4 above) |
 | 2027-01-27 | #2581 | Earliest end of fixes for MCP SDK v1 (in 1.3 above) |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
@@ -159,7 +159,7 @@ tools. Other clients are best-effort: compatible with the MCP contract, but not 
 
 Four push paths wake a Claude session, and none is the default at setup:
 - **[Self-armed `/api/wake` watch](glossary.md#wake-watch)** (ADR-049). It is recommended first, but only where Claude Code offers a Monitor tool.
-- **[Plugin monitor](glossary.md#plugin-monitor).**
+- **[Plugin wake](glossary.md#plugin-wake)**: a Claude Code mod in the Tandem plugin.
 - **Opt-in [channel shim](glossary.md#channel-shim)** (`--with-channel-shim`), which is the fallback.
 - **[Supervisor](glossary.md#supervisor) stdin**, for auto-launched sessions.
 

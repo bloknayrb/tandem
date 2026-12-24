@@ -49,6 +49,7 @@ const NUMBER_WORDS = [
   "Nineteen",
   "Twenty",
   "Twenty-one",
+  "Twenty-two",
 ];
 
 /**

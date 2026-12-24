@@ -97,19 +97,13 @@ Not intended for direct user invocation — a `tandem-channel` MCP entry wires i
 
 ### `tandem monitor`
 
-Runs the Tandem [plugin monitor](glossary.md#plugin-monitor): subscribes to `/api/events` and writes a payload-free wake line to stdout for Claude Code to surface as a notification (the event's type only — the details come from `tandem_checkInbox`). This is the flagless alternative to the [channel shim](glossary.md#channel-shim) — it needs no `--dangerously-load-development-channels` — under four conditions.
-
-It **starts on first use of the Tandem skill**, not at session start: the manifest arms it with `on-skill-invoke`, so a session that never mentions Tandem never spawns it (#1354). It requires **Claude Code 2.1.212 or newer** (on older versions the plugin installs fine and the monitor simply never runs, with nothing to say so). And it must be able to resolve Node from the PATH Claude Code itself was started with: monitors are spawned through a non-login shell, so a GUI-launched Claude Code often cannot run it and reports `exit 127`. Start `claude` from a terminal. Node.js 22.12.0 or newer must be installed at all: the desktop app's own Node is not on that PATH, so a desktop-only machine cannot run the plugin ([Plugin tools missing: Node.js not found](troubleshooting.md#plugin-tools-missing-nodejs-not-found)).
-
-The fourth condition is the one nobody can act on: the plugin monitor sits behind the same remote, per-account Claude Code feature gate as Claude Code's own `Monitor` tool, and that gate **defaults to off**. Both read the identical gate — see [ADR-049](decisions.md) and its 2026-08-09 amendment, plus [docs/spikes/plugin-monitor-tty-activation.md](spikes/plugin-monitor-tty-activation.md). It is not observable from Tandem's source and no `tandem doctor` check can assert it, which is why the plugin monitor cannot cover for an account where that gate is off. The channel shim is the fallback that can. (A session can also lack the `Monitor` tool because a permission rule denies every Bash command; the plugin monitor doesn't follow those rules and still runs.)
-
-Neither this nor the channel shim is involved in a session Tandem auto-launches; those are woken over the [supervisor](glossary.md#supervisor)'s stdin ([ADR-047](decisions.md#adr-047-claude-code-push-transport-activation)).
+Kept for Tandem plugins from before Tandem 1.3, whose manifest runs it as `npx -y tandem-editor@<version> monitor`. Newer plugins wake Claude with their own [plugin wake](glossary.md#plugin-wake) and never start it. It subscribes to `/api/events` and writes one line to stdout per event, for Claude Code to surface as a notification. Those plugins start it on first use of the Tandem skill, on Claude Code 2.1.212 or newer, where Claude Code offers a Monitor tool. If it reports `exit 127`, see [Troubleshooting](troubleshooting.md#plugin-monitor-reports-script-failed-exit-127).
 
 ```bash
 tandem monitor
 ```
 
-Not intended for direct user invocation — the plugin's `experimental.monitors[]` entry runs it as `npx -y tandem-editor@<version> monitor`. Reads `TANDEM_URL` to find the local server. Do not run this *and* the channel shim: each delivers independently, so a session with both receives every event twice.
+Not intended for direct user invocation. Reads `TANDEM_URL` to find the local server. Do not run it *and* the channel shim: each delivers independently, so a session with both receives every event twice.
 
 Each line it prints is a **wake, not a report**: the event type and an instruction to call `tandem_checkInbox`, never the annotation body, chat text, document slice or filename. That matches [ADR-049](decisions.md) decision 2, which every other push path already follows — a line here becomes an unsolicited model turn, and a model that answers from a payload never polls, so the item is never marked surfaced. The full event is still read inside the monitor process to attribute the "Claude is working" indicator to a document; it just does not reach the model.
 
@@ -250,4 +244,4 @@ Prints usage and exits.
 - [Connecting an AI map](maps/connecting-ai.md): the setup routes `tandem setup` is one of.
 - [How licensing works](licensing-explained.md): background for `tandem activate` and `tandem license`.
 - [CONTRIBUTING](../CONTRIBUTING.md): how the npm run scripts fit into building and checking a change.
-- [Glossary](glossary.md): Hocuspocus, the channel shim, the plugin monitor and other terms used here.
+- [Glossary](glossary.md): Hocuspocus, the channel shim, the plugin wake and other terms used here.

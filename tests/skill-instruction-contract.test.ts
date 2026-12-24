@@ -215,7 +215,10 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // Also 50: #2782 adds the lost-connection bullet to Error Recovery (Claude Code
   // reconnects after a Tandem restart, so `/mcp` is the last resort there) and scopes the
   // absent-tools section to a session with no tools now. Outside the wake section.
-  expect(skill).toMatch(/^version:\s*50$/m);
+  // 51 is the plugin's own wake (#2015), INSIDE the wake section: the plugin starts a turn with
+  // one fixed sentence instead of a monitor event. The skill says that turn is not the user, and
+  // that it proves the plugin wakes this session, so no watch is armed beside it.
+  expect(skill).toMatch(/^version:\s*51$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -299,13 +302,19 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // Measured: a server-side close arrives as `[WebSocket closed: …]`, with no re-arm prompt.
   // Re-arming on it would reconnect into a dead or restarted server on every close.
   expect(wake).toMatch(
-    /Nothing else is a reason to arm again:\n- a wake\n- a socket close \(`\[WebSocket closed: …\]`, which is what a Tandem restart looks like\)\n- a failed arm\n- an event from any other monitor, including the Tandem plugin's own/i,
+    /Nothing else is a reason to arm again:\n- a wake\n- a socket close \(`\[WebSocket closed: …\]`, which is what a Tandem restart looks like\)\n- a failed arm\n- an event from any other monitor, or a message from the Tandem plugin/i,
   );
   expect(wake).toMatch(/After a socket close, say once that the watch ended and keep polling/i);
   // A single-prompt run caps the deadline at 10 minutes, so the 30-minute value is scoped.
   expect(wake).toMatch(/watches cap at 10 minutes, so use `timeout_ms: 600000`/i);
   // Precedence: a visible launcher clause beats an expiry notice, so a launched session that
   // wrongly armed stands down instead of reading the notice as proof it was hand-started.
+  // The skill keys on how the plugin's message begins, so the two files must agree.
+  const opening = "Automatic message from the Tandem plugin";
+  expect(readRepoText("hooks/tandem-wake.js")).toContain(`"${opening}: `);
+  expect(wake).toContain(`**A message that begins "${opening}" is a wake`);
+  expect(wake).toMatch(/if it returns nothing new, end your turn without a message/i);
+  expect(wake).toMatch(/proves the plugin wakes this session, so do not arm a watch from then on/i);
   expect(wake).toMatch(/A turn saying Tandem launched you or wakes you directly wins/i);
   expect(wake).toMatch(/If the re-arm itself fails, say so once and stop trying/i);
   // The launcher test, stated where arming is decided rather than three paragraphs below it.
@@ -349,7 +358,7 @@ function expectPerSessionAutoArmContract(skill: string): void {
     /a rule that denies every Bash command \(`Bash` or `Bash\(\*\)`\) removes the Monitor tool/i,
   );
   expect(wake).toMatch(/a rule that asks about every Bash command prompts the user each time/i);
-  expect(wake).toMatch(/The plugin monitor does not follow those rules/i);
+  expect(wake).toMatch(/its own wake needs neither the Monitor tool nor Git Bash/i);
   expect(wake).toMatch(/offer them as possibilities, never as the reason/i);
   expect(wake).toMatch(
     /A prompt the user declines and a refused call both count as a failed attempt/i,
@@ -505,11 +514,10 @@ describe("shipped Tandem skill instruction contract", () => {
     expect(text).toMatch(
       /(?:built-in )?Monitor tool(?:(?!\n\n)[\s\S]){0,250}(?:needs|requires|wants) Git Bash|on Windows(?:(?!\n\n)[\s\S]){0,150}(?:needs|requires|wants) Git Bash/i,
     );
-    expect(text).toMatch(
-      /plugin monitor shares (?:that|the) (?:same )?per-account (?:feature )?gate/i,
-    );
-    expect(text).toMatch(/plugin monitor does not require Git Bash on Windows/i);
-    expect(text).toMatch(/PowerShell/i);
+    // The plugin wakes without a Monitor tool since 1.3 (#2015), so it is a
+    // way round both. Telling a reader it shares the gate would be false now.
+    expect(text).toMatch(/plugin(?:(?!\n\n)[\s\S]){0,200}neither the Monitor tool nor Git Bash/i);
+    expect(text).not.toMatch(/plugin monitor shares/i);
   });
 
   // #2302: Claude Code 2.1.310 added the Monitor tool and plugin monitors on
@@ -640,7 +648,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "50", bodyHash: "7c5f5859d029" });
+    ).toEqual({ version: "51", bodyHash: "7fa5f2ab48c1" });
   });
 
   // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310
@@ -751,7 +759,7 @@ describe("shipped Tandem skill instruction contract", () => {
       // The bare spawn error is keyed on the plugin, so an npm user's moved install is not
       // told to uninstall a plugin they do not have.
       expect(branch).toMatch(
-        /`tandem:tandem`\) and the failure reads `Failed to spawn process: No such file or directory`/,
+        /`tandem:tandem`\) and the failure names `node` in the same way or reads `Failed to spawn process: No such file or directory`/,
       );
       const step3 = absent.slice(absent.indexOf("**3. If the tools are still absent"));
       expect(step3).toMatch(/`tandem:tandem`[\s\S]*do\s+not suggest `tandem setup --apply`/);

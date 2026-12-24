@@ -7,7 +7,7 @@ Common first-launch and runtime issues, with diagnostic steps.
 **Contents**
 
 - **Setup and connection:** [Quick diagnostic](#quick-diagnostic) · [Windows SmartScreen warning](#windows-smartscreen-warning) · ["MCP failed to connect"](#claude-code-says-mcp-failed-to-connect) · [Connected but tools fail](#mcp-shows-connected-but-tandem-tools-fail) · [Claude doesn't know Tandem](#claude-doesnt-seem-to-know-what-tandem-is) · [Tandem can't start Claude on Windows](#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal) · ["Set up Claude Code" when it is installed](#tandem-says-set-up-claude-code-but-claude-code-is-already-installed) · [Port already in use](#port-already-in-use) · [`TANDEM_BIND_HOST` refused](#tandem_bind_host-is-not-supported-in-this-version)
-- **Claude isn't reacting:** [A message or comment got no response](#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) · [No hello from Tandem's Claude](#tandems-claude-didnt-say-hello) · [Channel shim fails to start](#channel-shim-fails-to-start) · [Plugin install: "unsafe location"](#claude-plugin-install-fails-command-git-not-found-or-is-in-an-unsafe-location-current-directory) · [Plugin monitor exit 127](#plugin-monitor-reports-script-failed-exit-127) · [Plugin tools missing: Node.js not found](#plugin-tools-missing-nodejs-not-found) · [Claude Desktop: failed to spawn](#failed-to-spawn-process-no-such-file-or-directory-claude-desktop) · [Plugin install fails to clone](#claude-plugin-install-fails-to-clone-ssh-vs-https) · [Stale global `tandem-editor`](#stale-global-tandem-editor-shadows-the-pinned-version)
+- **Claude isn't reacting:** [A message or comment got no response](#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) · [No hello from Tandem's Claude](#tandems-claude-didnt-say-hello) · [Channel shim fails to start](#channel-shim-fails-to-start) · [Plugin install: "unsafe location"](#claude-plugin-install-fails-command-git-not-found-or-is-in-an-unsafe-location-current-directory) · [The plugin doesn't wake Claude](#the-plugin-doesnt-wake-claude) · [Plugin monitor exit 127](#plugin-monitor-reports-script-failed-exit-127) · [Plugin tools missing: Node.js not found](#plugin-tools-missing-nodejs-not-found) · [Claude Desktop: failed to spawn](#failed-to-spawn-process-no-such-file-or-directory-claude-desktop) · [Plugin install fails to clone](#claude-plugin-install-fails-to-clone-ssh-vs-https) · [Stale global `tandem-editor`](#stale-global-tandem-editor-shadows-the-pinned-version)
 - **Local models:** [A local model doesn't answer](#a-local-model-doesnt-answer)
 - **Editor and documents:** [Server unavailable / lost connection](#editor-shows-server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) · [Empty editor](#empty-editor-with-no-document) · [A link won't open](#a-link-in-the-document-wont-open) · [Double-clicking a file does nothing](#double-clicking-a-file-does-nothing) · [Settings are read-only](#settings-say-they-are-read-only) · ["May not have finished updating"](#tandem-may-not-have-finished-updating) · [A document will not open](#a-document-will-not-open--a-tab-did-not-come-back) · [Recovering a previous version](#recovering-a-previous-version-of-a-document)
 - **Resetting and reporting:** [Reset session state](#reset-session-state) · [Reading server logs](#reading-server-logs) · [Sharing diagnostics](#sharing-diagnostics)
@@ -260,9 +260,9 @@ Either way, look for the push line. `No real-time push consumer attached` means 
 
 **Fix it** — three setup routes; choose one setup route where possible.
 
-*The quickest, where it is available:* **ask Claude to watch for updates.** It needs nothing installed, but it does need a Claude Code that offers a `Monitor` tool — enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; on Windows it also wants Git Bash. Your own permission rules count too: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (until you answer, Claude isn't woken); `/permissions` in Claude Code lists them. The plugin monitor shares the same per-account feature gate (and the same version floor on those setups), so it cannot help when that gate is off. But the plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, and those Bash rules don't affect it, so it may help when either of those is what's in the way. The [channel shim](glossary.md#channel-shim) further down needs none of this. Tandem's bundled skill tells Claude how to open a watch on Tandem's [wake stream](glossary.md#wake-watch), which wakes it whenever you comment or send a message. No install, no flag, and it lasts only for that session. If Claude says it cannot, check that the session actually has Tandem's MCP tools (`/mcp` lists them), that your Claude Code offers a `Monitor` tool, and that Tandem reports a `wakeUrl` — `tandem_status`, `tandem_open` and `tandem_scratchpad` all return one, the watch has nothing to attach to without it, and stdio-mode Tandem reports none. The current bundled skill tells a hand-started session to try once on the first response carrying one, and to re-arm that same watch when Claude Code ends it at its 30-minute deadline. Asking directly is recovery if that attempt was skipped or the watch ended, for example after Tandem restarted. It is not a subscriber-count override.
+*The quickest, where it is available:* **ask Claude to watch for updates.** It needs nothing installed, but it does need a Claude Code that offers a `Monitor` tool — enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; on Windows it also wants Git Bash. Your own permission rules count too: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (until you answer, Claude isn't woken); `/permissions` in Claude Code lists them. The Tandem plugin and the [channel shim](glossary.md#channel-shim), both further down, need neither the Monitor tool nor Git Bash, and those rules don't affect them. Tandem's bundled skill tells Claude how to open a watch on Tandem's [wake stream](glossary.md#wake-watch), which wakes it whenever you comment or send a message. No install, no flag, and it lasts only for that session. If Claude says it cannot, check that the session actually has Tandem's MCP tools (`/mcp` lists them), that your Claude Code offers a `Monitor` tool, and that Tandem reports a `wakeUrl` — `tandem_status`, `tandem_open` and `tandem_scratchpad` all return one, the watch has nothing to attach to without it, and stdio-mode Tandem reports none. The current bundled skill tells a hand-started session to try once on the first response carrying one, and to re-arm that same watch when Claude Code ends it at its 30-minute deadline. Asking directly is recovery if that attempt was skipped or the watch ended, for example after Tandem restarted. It is not a subscriber-count override.
 
-*Or* install the Tandem plugin, which registers a [plugin monitor](glossary.md#plugin-monitor) that needs no flag — every `claude` you start afterwards picks it up (`claude plugin list` to check whether you already have it). It starts watching when Claude first uses Tandem's skill in a session, so ask for Tandem by name; if you have been chatting about something else, it is not listening yet. Start `claude` from a terminal window: the monitor runs with whatever program path that session was given, and a Claude Code launched from a desktop icon may have no usable Node on it. That failure shows up as [`exit 127`](#plugin-monitor-reports-script-failed-exit-127).
+*Or* install the Tandem plugin, whose [wake](glossary.md#plugin-wake) needs no flag — every `claude` you start afterwards picks it up (`claude plugin list` to check whether you already have it). It starts listening after Claude's first successful use of a Tandem tool in a session, so ask for Tandem by name; if you have been chatting about something else, it is not listening yet. It needs Claude Code 2.1.333 or newer. If it is installed and nothing happens, see [The plugin doesn't wake Claude](#the-plugin-doesnt-wake-claude).
 
 *Or* register the channel shim and start Claude Code with the channel flag:
 
@@ -273,16 +273,15 @@ claude --dangerously-load-development-channels server:tandem-channel
 
 Both halves are needed. The shim is **not registered by default** — so on a fresh setup the flag alone names a server that is not in your config. (If you configured it before that changed, your existing entry is untouched and the flag alone is still enough.) The flag has to be on every session: it is not remembered, and it only works in an interactive session, so it does nothing in `claude -p`. There is also no way to make it unnecessary — Claude Code's channel allowlist covers plugins only, and `tandem-channel` is a plain MCP server, so no listing exists that Tandem could apply for. The desktop app does not install the `tandem` command, so if you have only the desktop app, install the npm package first (`npm install -g tandem-editor`, which needs Node.js 22.12.0 or newer) rather than running the setup once through `npx`: the shim entry records the path the setup ran from, and npm can clear its `npx` cache.
 
-**Avoid configuring more than one route.** Each can deliver independently. Note that `No real-time push consumer attached` cannot tell you which one is missing — they all attach to the same stream — so pick the one you meant to be using. Plugin sessions are the exception you cannot always prevent: first skill use can start both the packaged monitor and a built-in watch automatically.
+**Avoid configuring more than one route.** Each can deliver independently. Note that `No real-time push consumer attached` cannot tell you which one is missing — they all attach to the same stream — so pick the one you meant to be using. Plugin sessions are the exception you cannot always prevent: first use can start both the plugin's wake and a built-in watch automatically.
 
-Two combinations can arise without you enabling anything twice. They may make Claude wake twice for one comment, though host rate limiting can hide the overlap. In both, nothing is lost and no reply is duplicated: the inbox de-duplicates, so the cost is a wasted turn.
+One combination can arise without you enabling anything twice, and may make Claude wake twice for one comment. Nothing is lost and no reply is duplicated: the inbox de-duplicates, so the cost is a wasted turn.
 
-- **The plugin monitor plus a self-armed watch.** A plugin-only or double-installed session whose Claude Code offers the built-in Monitor can start both automatically on first skill use: dispatching the skill starts the packaged monitor, while the same skill body tells Claude to arm its built-in watch without trusting the process-global subscriber count. Other sessions and inert shims can occupy that count, so it cannot prove this session is covered. If doubled wakes make the overlap visible, the skill tells Claude to stop its own watch with `TaskStop`; host rate limiting can hide the duplication, so the safe contract is that wakes carry no content and `tandem_checkInbox` de-duplicates what Claude reads. To avoid the extra wake cost entirely, uninstall the plugin and keep the session watch, or keep the plugin and ask Claude to stop its watch.
-- **The plugin monitor twice over.** The plugin declares two monitors because the skill can be installed twice — once by the plugin, once by `tandem setup --apply` — and which name a `/tandem` dispatch resolves to depends on which copies exist. A session that dispatches *both* `/tandem` and `/tandem:tandem` arms both. Use one name per session. This one cannot be fixed in the plugin: Claude Code requires a plugin's monitor names to be unique, so the two entries cannot be collapsed into one that arms only once.
+- **The plugin plus a self-armed watch.** A plugin-only or double-installed session whose Claude Code offers the built-in Monitor can start both automatically on first use: the plugin starts listening after the first Tandem tool call, and the skill tells Claude to arm its built-in watch. The plugin's message says who sent it ("Automatic message from the Tandem plugin"), and the skill tells Claude to stop its own watch with `TaskStop` when it sees one, so the overlap ends after the first wake. If wakes keep arriving twice, ask Claude to stop its watch. A plugin from before Tandem 1.3 declares two monitors, which can also overlap each other; update it.
 
 **Meanwhile, nothing is lost.** Your message is saved and Claude sees it the next time it calls `tandem_checkInbox`. If Claude is mid-task, asking it to "check your inbox" surfaces everything immediately.
 
-**None of the three applies to Claude Desktop**, and it is the one case where there is nothing to configure. All of them are Claude Code mechanisms: the channel shim is a node subprocess Claude Code spawns, the plugin monitor rides Claude Code's plugin host, and the self-armed watch uses a Claude Code tool. For a Claude Desktop target the setup wizard writes an MCP entry and nothing else — deliberately — and its Done screen now says so on that target's row rather than leaving you to find out by being ignored. Push there does not fail; it does not exist. Nothing is lost either way: as above, your comments and messages are saved and Claude Desktop sees them the next time it calls `tandem_checkInbox`, so asking it to "check your inbox" is the workflow rather than a workaround (#1299).
+**None of the three applies to Claude Desktop**, and it is the one case where there is nothing to configure. All of them are Claude Code mechanisms: the channel shim is a node subprocess Claude Code spawns, the plugin's wake runs inside Claude Code, and the self-armed watch uses a Claude Code tool. For a Claude Desktop target the setup wizard writes an MCP entry and nothing else — deliberately — and its Done screen now says so on that target's row rather than leaving you to find out by being ignored. Push there does not fail; it does not exist. Nothing is lost either way: as above, your comments and messages are saved and Claude Desktop sees them the next time it calls `tandem_checkInbox`, so asking it to "check your inbox" is the workflow rather than a workaround (#1299).
 
 **One caveat `tandem doctor` cannot resolve for you.** If a consumer *is* attached, that proves events reach the shim — not that Claude sees them. A session started without the flag still runs a channel shim that receives every event and discards it, because whether the channel is honored is decided inside Claude Code and never reported back. If push looks attached and Claude still isn't reacting, start the session with the flag explicitly rather than assuming the config alone is enough.
 
@@ -373,6 +372,10 @@ The `tandem-channel` entry spawns a subprocess. Most failures fall into two buck
 
 ## `claude plugin install` fails: "Command 'git' not found or is in an unsafe location (current directory)"
 
+Tandem's [install commands](../README.md#plugin-install) need no git since 1.3. If you see this
+message, you probably typed the older `claude plugin marketplace add bloknayrb/tandem`, or a
+marketplace added that way is being updated.
+
 This message is misleading in the common case — you probably *do* have git.
 
 Claude Code resolves bare-name tools through your PATH (confirmed for `git` and `npm`) and then
@@ -396,9 +399,35 @@ Then retry the install. The same guard applies to `npm` and `npx`, so if a plugi
 commands fail with "not found" while you can run them yourself in the same shell, check
 where you launched Claude from before anything else.
 
+## The plugin doesn't wake Claude
+
+The Tandem plugin is installed and its tools work, but Claude doesn't react when you comment or
+write in Tandem. In the order worth checking:
+
+1. **Claude has not used Tandem in this session yet**, or you ran `/clear` since. The plugin listens
+   only after a Tandem tool has worked, so ask Claude to check the Tandem inbox once.
+2. **Claude Code is older than 2.1.333.** Check with `claude --version`, and update with
+   `claude update`. Versions from before Claude Code's mods were released may say at the start that
+   the plugin's "hooks module did not load". The plugin's tools still work there.
+3. **You pressed Esc.** Claude Code then lets no plugin start a turn until you write something.
+4. **A proxy.** Claude Code sends the plugin's requests through `HTTP_PROXY` when it is set, even
+   to this computer. Start it with `NO_PROXY=127.0.0.1` as well.
+5. **Tandem is not at `http://127.0.0.1:3479`.** The plugin uses only that address.
+6. **You haven't written in that session for 12 hours**, or Claude was woken 60 times within the last
+   hour. Write something, or wait.
+7. **Your organization turned plugins' hooks off** (`disableAllHooks` or `allowManagedHooksOnly` in
+   Claude Code's settings).
+
+Solo mode pushes only chat messages, and a document or chat message that belongs to another Claude
+wakes that one. Your comments are never lost: Claude sees them at its next `tandem_checkInbox`.
+
 ## Plugin monitor reports "script failed (exit 127)"
 
-Exit 127 is command-not-found. The published plugin's monitor runs
+**This is about a plugin from before Tandem 1.3.** Newer ones have no monitor. Update it with
+`claude plugin marketplace update tandem-editor`, then `claude plugin update tandem@tandem-editor`
+(this needs Claude Code 2.1.250 or newer), and restart Claude Code.
+
+Exit 127 is command-not-found. That plugin's monitor runs
 `npx -y tandem-editor@<version> monitor`, so this fires when `npx` isn't resolvable from
 the plugin host.
 
@@ -413,19 +442,10 @@ OS default (on macOS, roughly `/usr/bin:/bin:/usr/sbin:/sbin`), which contains n
 A useful tell: if `claude` itself lives somewhere like `~/.local/bin` and isn't on your PATH
 either, you are looking at the same cause.
 
-Two things worth knowing:
+**Nothing is lost.** This only disables *push*. Your edits, comments and chat still reach
+Claude on its next `tandem_checkInbox`.
 
-- **Nothing is lost.** This only disables *push*. Your edits, comments and chat still reach
-  Claude on its next `tandem_checkInbox`.
-- **It no longer fires in sessions that have nothing to do with Tandem.** It used to: plugin
-  monitors were spawned in every session regardless of what you were working on, so a
-  monitor that could not run reported this failure in all of them. Tandem's monitor now
-  starts only when Claude first uses the Tandem skill in a session, so you should see this
-  where it is informative — you asked for Tandem and push is not available — and nowhere
-  else. If you are still seeing it in unrelated sessions, the plugin is from before this
-  change; reinstall it.
-
-**Fixes, in order of preference:**
+**If you can't update the plugin**, in order of preference:
 
 1. **Start Claude Code from a terminal** rather than a GUI launcher. It then inherits the
    PATH your shell already has, and `npx` resolves.
@@ -436,14 +456,11 @@ Two things worth knowing:
    exposes no per-monitor disable, so this is the only way to stop the message — and it
    also removes the Tandem skill the plugin ships.
 
-The plugin's MCP entries use `npx` too, so on a machine where the monitor cannot start they
+That plugin's MCP entries use `npx` too, so on a machine where the monitor cannot start they
 are not working either: see [Plugin tools missing: Node.js not found](#plugin-tools-missing-nodejs-not-found),
 which also covers a machine with no Node.js at all.
 
-There is no fix Tandem can ship in the plugin manifest for this: the monitor command is one
-static string used on every platform, and a form that picks up a login shell's PATH
-(`sh -lc '…'`) does not exist on Windows, where the same `shell: true` resolves to
-`cmd.exe`. The entries Tandem's *own* setup writes are a different story — those no longer
+The entries Tandem's *own* setup writes are a different story — those no longer
 go through `npx` at all; see [the Claude Desktop section](#failed-to-spawn-process-no-such-file-or-directory-claude-desktop).
 
 ## Plugin tools missing: Node.js not found
@@ -452,9 +469,10 @@ You installed the Tandem plugin (`claude plugin install tandem@tandem-editor`), 
 running (its editor opens and `http://127.0.0.1:3479/health` answers), but Claude Code has no
 `tandem_*` tools. Claude may wrongly tell you Tandem isn't running.
 
-**Cause:** every part of the plugin (its `tandem` MCP server, its `tandem-channel` entry and
-its monitor) starts through `npx -y tandem-editor@<version> …`, so it needs Node.js 22.12.0 or
-newer on the PATH Claude Code was started with. Two ways to lack it:
+**Cause:** the plugin's two servers (`tandem` and `tandem-channel`) run with `node`, so it needs
+Node.js 22.12.0 or newer on the PATH Claude Code was started with. A plugin from before Tandem 1.3
+starts them through `npx -y tandem-editor@<version> …` instead, which also needs npm and its
+registry. Two ways to lack Node:
 
 - **No Node.js at all.** The desktop app ships its own Node, but it is not on a PATH Claude
   Code can reach, and the desktop app does not install a `tandem` command either. With only
@@ -470,16 +488,16 @@ newer on the PATH Claude Code was started with. Two ways to lack it:
   example `Failed to spawn process: No such file or directory`. Older versions may show the real
   error only on the first failure, and after that only that the connection was skipped because
   of a recent cached failure.
-- Once Claude uses the Tandem skill, the monitor reports `script failed (exit 127)` with
+- With a plugin from before Tandem 1.3, once Claude uses the Tandem skill, its monitor reports `script failed (exit 127)` with
   `npx: command not found` on macOS and Linux, or `'npx' is not recognized as an internal or
   external command` on Windows.
 
 **Fixes:**
 
 1. **Install Node.js 22.12.0 or newer**, then start Claude Code again from a new terminal
-   window, so it picks up the new PATH. If Node is already there and the plugin still fails,
-   `npx` may be unable to download `tandem-editor` (offline, or a proxy or firewall blocking
-   the npm registry).
+   window, so it picks up the new PATH. If Node is already there and a plugin from before Tandem
+   1.3 still fails, `npx` may be unable to download `tandem-editor` (offline, or a proxy or
+   firewall blocking the npm registry): update the plugin.
 2. **Desktop app only, and you'd rather not install Node:** remove the plugin
    (`claude plugin uninstall tandem@tandem-editor`), then connect Claude Code through Tandem's
    **Settings → AI Assistant**. Restart Claude Code. Real-time updates then come from the
@@ -562,7 +580,7 @@ your Applications folder and reopen it. `tandem doctor` names this explicitly.
 **Entries Tandem does not manage still use `npx`**, and cannot be fixed this way — a static
 manifest cannot carry a path that only makes sense on one machine:
 
-- the **Tandem plugin**'s two MCP servers and two monitors (see the previous section),
+- the **Tandem plugin** from before Tandem 1.3 (see the previous section),
 - the **Cowork** guest registry, where a host path would be meaningless anyway. (Only a version that offered Cowork setup wrote entries there; it [ships dark](glossary.md#cowork-setup) since ADR-055.)
 
 For those, the remedies are the same as the exit-127 section: start the client from a
@@ -593,6 +611,8 @@ entries it owns:
 
 ## `claude plugin install` fails to clone (SSH vs HTTPS)
 
+This is about plugins from before Tandem 1.3, and about a marketplace added as `bloknayrb/tandem`. The current [install commands](../README.md#plugin-install) use no git, so with neither set up yet, use those instead.
+
 Claude Code clones GitHub-hosted plugins over SSH (`git@github.com:…`) by default. If you haven't added an SSH key to your GitHub account, the clone fails with a permission/authentication error even though the repo is public and reachable over HTTPS in a browser.
 
 Two workarounds:
@@ -610,7 +630,7 @@ Two workarounds:
 
 Symptoms: after upgrading, Claude Code reports "Server disconnected" / "Could not attach," or Tandem behaves like an older build, even though the plugin manifest pins an exact version.
 
-Cause: a previously installed global (`npm install -g tandem-editor`) shadows the exact-pinned `npx -y tandem-editor@<version>` spec the plugin and generated config use — `npm exec` silently reuses the already-installed global instead of fetching the pinned version (#1177, [ADR context](decisions.md)).
+Cause: a previously installed global (`npm install -g tandem-editor`) shadows the exact-pinned `npx -y tandem-editor@<version>` spec that a plugin from before Tandem 1.3 and generated config use — `npm exec` silently reuses the already-installed global instead of fetching the pinned version (#1177, [ADR context](decisions.md)).
 
 Fix — remove the stale global so `npx` fetches the pinned version:
 

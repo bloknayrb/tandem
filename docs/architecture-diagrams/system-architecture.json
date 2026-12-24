@@ -24,7 +24,7 @@
     { "id": "localfiles", "type": "database", "label": "Local Files", "sublabel": ".md .txt .html (.docx dark)", "pos": [320, 350], "size": [200, 64] },
     { "id": "eventqueue", "type": "messagebus", "label": "Event Queue + SSE", "sublabel": "Y.Map observers, fan-out", "pos": [700, 40], "size": [200, 64], "sources": [{ "path": "src/server/events/queue.ts" }] },
     { "id": "wakesocket", "type": "backend", "label": "Wake Socket", "sublabel": "/api/wake ws, self-armed", "tag": "default", "pos": [620, 250], "size": [170, 64], "sources": [{ "path": "src/server/events/wake-socket.ts" }] },
-    { "id": "pluginmonitor", "type": "backend", "label": "Plugin Monitor", "sublabel": "on-skill-invoke, flagless", "pos": [800, 250], "size": [170, 64], "sources": [{ "path": "src/monitor/index.ts" }] },
+    { "id": "pluginmonitor", "type": "backend", "label": "Plugin Wake", "sublabel": "Claude Code mod, flagless", "pos": [800, 250], "size": [170, 64], "sources": [{ "path": "hooks/tandem-wake.js" }] },
     { "id": "channelshim", "type": "backend", "label": "Channel Shim", "sublabel": "opt-in --with-channel-shim", "pos": [980, 250], "size": [170, 64], "sources": [{ "path": "src/channel/index.ts" }] },
     { "id": "supervisor", "type": "backend", "label": "Supervisor", "sublabel": "auto-launch stdin wake", "pos": [1160, 250], "size": [170, 64], "sources": [{ "path": "src/server/launcher/supervisor.ts" }] },
     { "id": "claude", "type": "external", "label": "Claude Code", "sublabel": "MCP client: stdio bridge or HTTP", "pos": [875, 350], "size": [200, 90] }
@@ -50,7 +50,7 @@
   "cards": [
     { "dot": "cyan", "title": "Editor", "items": ["Tauri desktop: Rust host + Node sidecar + WebView", "Browser: npm global install serves the same Tiptap editor"] },
     { "dot": "emerald", "title": "Tandem Server", "items": ["Hocuspocus WS :3478 syncs the Y.Doc CRDT", "MCP HTTP :3479 serves tools + /api routes", "File watcher keeps disk and Y.Doc converged"] },
-    { "dot": "violet", "title": "Four Wake Paths", "items": ["Self-armed /api/wake ws — the default, no install or flag", "Plugin monitor — flagless, arms on-skill-invoke", "Channel shim — opt-in, needs --with-channel-shim", "Supervisor — writes auto-launched sessions' stdin directly"] },
+    { "dot": "violet", "title": "Four Wake Paths", "items": ["Self-armed /api/wake ws — the default, no install or flag", "Plugin wake — a Claude Code mod, no flag", "Channel shim — opt-in, needs --with-channel-shim", "Supervisor — writes auto-launched sessions' stdin directly"] },
     { "dot": "amber", "title": "Pull wins", "items": ["tandem_checkInbox is authoritative over all four wake paths", "A wake only tells Claude to poll — it never carries the payload"] }
   ]
 }

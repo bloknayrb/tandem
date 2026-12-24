@@ -1585,7 +1585,7 @@ The channel API endpoints expose real-time events from the editor as an SSE stre
 
 ### GET /api/events
 
-SSE (Server-Sent Events) stream of `TandemEvent` objects. The channel shim connects here and forwards events to Claude Code as `notifications/claude/channel`; the [plugin monitor](glossary.md#plugin-monitor) is a second consumer of this same stream, writing a payload-free wake line — the event's `type` and nothing else — to stdout as a plugin notification (#1354). It reads the full stream rather than `?filter=wake` only because its awareness flush needs `event.documentId`; the payload never leaves the monitor process.
+SSE (Server-Sent Events) stream of `TandemEvent` objects. The channel shim connects here and forwards events to Claude Code as `notifications/claude/channel`; the [plugin wake](glossary.md#plugin-wake) reads the same stream with `?filter=wake` and uses nothing from it but the fact that something arrived. Plugins from before Tandem 1.3 run a monitor on the full stream, which writes the event's `type` and nothing else to stdout (#1354).
 
 **Headers:**
 - `Accept: text/event-stream`
@@ -1603,7 +1603,7 @@ data: {"id":"evt_1710936000000_a1b2c3","type":"chat:message","timestamp":1710936
 
 **With multi-session ownership on** (#2358 PR 4a, ADR-054; on since the flip, and a build with it off does neither): a stream whose `X-Claude-Session-Id` maps to an owner record gets only the events of documents that record holds or nobody holds, chat that record owns or may claim, and document-less events; a stream with no header, or one that maps to no record, gets the whole stream as above. Every stream also gets a payload-free nudge when work changes hands between sessions — `event: ownership-changed` followed by `data: {}`, with **no `id:` line**, so it never moves `Last-Event-ID`. It is not a `TandemEvent`: a direct subscriber should treat it as "call `tandem_checkInbox`", not parse `{}` as an event.
 
-**While Tandem is unlicensed** (#1521) this answers `403` with `{ error: "LICENSE_REQUIRED", kind, message }` before any frame — a `Last-Event-ID` replays nothing — and a live stream is ended by the next event pushed while refused. The shared consumer (shim and monitor) treats that 403 as a licence refusal, not an outage: it retries every 5 minutes, reports no `channel-error`, and the plugin monitor prints the refusal once on stdout. Events pushed while refused are still buffered, and replay to the first consumer admitted after activation.
+**While Tandem is unlicensed** (#1521) this answers `403` with `{ error: "LICENSE_REQUIRED", kind, message }` before any frame — a `Last-Event-ID` replays nothing — and a live stream is ended by the next event pushed while refused. The shared consumer (shim and monitor) treats that 403 as a licence refusal, not an outage: it retries every 5 minutes, reports no `channel-error`, and the monitor of a plugin from before 1.3 prints the refusal once on stdout. The plugin wake lets go of the stream and says nothing; its next chance is the next Tandem tool that works. Events pushed while refused are still buffered, and replay to the first consumer admitted after activation.
 
 Events are only emitted for editor-originated Y.Map changes (MCP-originated writes are filtered via origin tagging). Keepalives are sent every 15 seconds. The event buffer holds up to 200 events or 60 seconds of history for reconnection replay.
 
@@ -1611,7 +1611,7 @@ Events are only emitted for editor-originated Y.Map changes (MCP-originated writ
 
 ### POST /api/channel-awareness
 
-Push-consumer heartbeat: a channel shim or plugin monitor reports that it received an SSE event. Recorded server-side for diagnostics (`/health`'s loopback-only `push` field, and `tandem doctor`) and **never rendered as Claude's presence**.
+Push-consumer heartbeat: a channel shim (or the monitor of a plugin from before 1.3) reports that it received an SSE event. Recorded server-side for diagnostics (`/health`'s loopback-only `push` field, and `tandem doctor`) and **never rendered as Claude's presence**.
 
 Not literally one post per event: the consumer debounces (a burst collapses to one), and it is skipped entirely for annotation traffic that Solo mode suppresses, because that filter sits above the heartbeat. So a healthy attached consumer in Solo reports no events until a chat message arrives.
 
@@ -1670,7 +1670,7 @@ The shim gives this best-effort report a 3-second deadline.
 
 ### GET /api/notify-stream
 
-SSE (Server-Sent Events) stream of toast notifications for the editor. Separate from `GET /api/events` (which pushes Y.Map events to the channel shim and the plugin monitor). Used for ephemeral notifications like annotation range failures and save errors.
+SSE (Server-Sent Events) stream of toast notifications for the editor. Separate from `GET /api/events` (which pushes Y.Map events to the channel shim and the plugin wake). Used for ephemeral notifications like annotation range failures and save errors.
 
 **Headers:**
 - `Accept: text/event-stream`
@@ -1727,7 +1727,7 @@ CLI **2.1.141** fixed `claude mcp` list/get/add printing secrets to the terminal
 
 - [Connecting an AI map](maps/connecting-ai.md): setup routes and real-time updates, with this reference in context.
 - [Integrations](integrations.md): which clients work, and the one-screen summary of the tools.
-- [Architecture](architecture.md): how tool calls, channel push and the plugin monitor move through the server.
+- [Architecture](architecture.md): how tool calls, channel push and the plugin wake move through the server.
 - [Workflows](workflows.md): real sessions with the tool calls in them.
 - [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration): the MCP-first integration policy.
 - [ADR-045](decisions.md#adr-045-mcp-transport-multiplexing--one-mcpserver-per-session-keyed-by-mcp-session-id): one MCP server per client session.

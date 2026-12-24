@@ -31,8 +31,9 @@
  *     another hand-written copy of the npx tuple, so its subcommand is pinned
  *     to `src/shared/integrations/npx-entry-spec.ts`.
  *
- *   - `.claude-plugin/marketplace.json` — the plugin entry's `source.ref`, the
- *     release tag the marketplace installs the plugin from. Without it the
+ *   - `.claude-plugin/marketplace.json` — the plugin entry's `source`: the
+ *     release tag, or that release's plugin zip (`scripts/plugin-archive.mjs`),
+ *     that the marketplace installs. With neither the
  *     plugin installs from the default branch, which under the licensor's
  *     2026-10-09 decision (A7: a version of the Licensed Work is a published
  *     release) is a copy that belongs to no version. This surface is the one exception to
@@ -48,6 +49,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { pinnedVersion as marketplaceVersion } from "../../scripts/plugin-archive.mjs";
 import { TANDEM_STDIO_NPX_ARGS } from "../../src/shared/integrations/npx-entry-spec.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
@@ -64,7 +66,6 @@ const plugin = JSON.parse(readFileSync(join(repoRoot, ".claude-plugin/plugin.jso
   name: string;
   version: string;
   mcpServers: Record<string, { command?: string; args?: string[] }>;
-  experimental?: { monitors?: Array<{ command?: string }> };
 };
 
 const cargoToml = readFileSync(join(repoRoot, "src-tauri/Cargo.toml"), "utf8");
@@ -87,7 +88,7 @@ const serverJson = JSON.parse(readFileSync(join(repoRoot, "server.json"), "utf8"
 
 const marketplace = JSON.parse(
   readFileSync(join(repoRoot, ".claude-plugin/marketplace.json"), "utf8"),
-) as { plugins: Array<{ name: string; source?: { ref?: string } }> };
+) as { plugins: Array<{ name: string; source?: unknown }> };
 
 /** Every `## [x.y.z]` release heading in CHANGELOG.md, newest first. */
 const changelogVersions = [
@@ -133,16 +134,6 @@ function cargoPackageVersion(toml: string): string {
 function pinnedVersion(args: string[] | undefined): string | undefined {
   const spec = args?.find((a) => a.startsWith("tandem-editor@"));
   return spec?.slice("tandem-editor@".length);
-}
-
-/**
- * Extract the `tandem-editor@<version>` pin from a shell-STRING command.
- * `experimental.monitors[]` entries carry a single `command` string
- * (`npx -y tandem-editor@<v> monitor`), NOT a `command`+`args[]` pair, so the
- * `args`-array walker above can't see them — a monitor pin would silently rot.
- */
-function pinnedVersionFromCommand(command: string | undefined): string | undefined {
-  return command?.match(/tandem-editor@(\S+)/)?.[1];
 }
 
 describe("plugin/version pin drift guard", () => {
@@ -213,31 +204,12 @@ describe("plugin/version pin drift guard", () => {
     }
   });
 
-  it("every plugin.json experimental.monitors npx entry pins the package.json version", () => {
-    // The monitor ships via `npx -y tandem-editor@<v> monitor` because dist/ is
-    // gitignored — a github plugin clone carries no built monitor binary, while
-    // npm ships dist, so npx delivers it. The pin lives in a shell-string
-    // `command`, invisible to the mcpServers args-walker above, so it needs its
-    // own guard or it silently rots on the next release bump.
-    const monitors = plugin.experimental?.monitors ?? [];
-    const npxMonitors = monitors.filter((m) => m.command?.includes("tandem-editor"));
-    // Guards against the pin being dropped to a bare `tandem-editor`, or the
-    // npx monitor entry disappearing entirely.
-    expect(npxMonitors.length).toBeGreaterThan(0);
-    for (const m of npxMonitors) {
-      expect(
-        pinnedVersionFromCommand(m.command),
-        `monitor command "${m.command}" must pin tandem-editor@${expected}`,
-      ).toBe(expected);
-    }
-  });
-
   it("marketplace.json pins the plugin to a published stable release tag, at most one release behind", () => {
     // Not equality with package.json, on purpose. The ref must never name a
     // tag that does not exist yet, and the tag is cut from master AFTER the
     // version-bump PR merges, so the bump PR has to leave the ref on the
     // previous release. The release skill bumps it in a follow-up once the
-    // new release is published and on npm (the tagged plugin.json pins
+    // new release is published and on npm (the zip is made from npm, and the tagged plugin.json pins
     // `npx tandem-editor@<that version>`, so an earlier ref bump would ship a
     // plugin whose MCP server cannot be fetched). Tightening this to equality
     // would turn every release-bump PR red.
@@ -250,10 +222,11 @@ describe("plugin/version pin drift guard", () => {
     // exists. CI's checkout is depth-1 and tagless, so the CHANGELOG heading
     // stands in for "this version was released".
     const entry = marketplace.plugins.find((p) => p.name === plugin.name);
-    const ref = entry?.source?.ref;
-    expect(ref, "marketplace.json's plugin entry must set source.ref").toBeDefined();
-    const refVersion = /^v(\d+\.\d+\.\d+)$/.exec(ref ?? "")?.[1];
-    expect(refVersion, `source.ref "${ref}" must be a stable v<x.y.z> release tag`).toBeDefined();
+    const refVersion = marketplaceVersion(entry?.source);
+    expect(
+      refVersion,
+      "marketplace.json must name a stable v<x.y.z> tag, or that release's zip and its sha256",
+    ).toBeDefined();
 
     const current = changelogVersions.indexOf(expected);
     expect(current, `CHANGELOG.md has no ## [${expected}] heading`).toBeGreaterThanOrEqual(0);
@@ -273,9 +246,8 @@ describe("plugin/version pin drift guard", () => {
 
   it("marketplace.json never pins the plugin to a withdrawn release", () => {
     // The runbook's "don't point the ref at vBAD", enforced.
-    const ref = marketplace.plugins.find((p) => p.name === plugin.name)?.source?.ref;
-    const withdrawn = WITHDRAWN_RELEASES.map((r) => `v${r.version}`);
-    expect(withdrawn).not.toContain(ref);
+    const source = marketplace.plugins.find((p) => p.name === plugin.name)?.source;
+    expect(WITHDRAWN_RELEASES.map((r) => r.version)).not.toContain(marketplaceVersion(source));
   });
 
   it("a withdrawn previous release lets the ref stay on the one before it (positive control)", () => {

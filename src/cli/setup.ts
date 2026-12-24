@@ -166,7 +166,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
   if (opts.withChannelShim && !validateChannelShimPrereq(CHANNEL_DIST)) {
     console.error(
       `Error: --with-channel-shim requires dist/channel/index.js at ${CHANNEL_DIST}\n` +
-        `Run 'npm run build' first, or drop --with-channel-shim to use the plugin monitor.`,
+        `Run 'npm run build' first, or drop --with-channel-shim and use the Tandem plugin.`,
     );
     process.exit(1);
   }
@@ -640,18 +640,9 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
  */
 export function printPushStatus(shimRegisteredFor: string[]): void {
   const pluginManifest = join(PACKAGE_ROOT, ".claude-plugin", "plugin.json");
-  // `--plugin-dir` DOES activate the monitor. The previous copy here said it
-  // did not, citing a 2026-08-06 null on 2.1.223; that null was the print-mode
-  // confound, and F1/F6/F8/F10 in `plugin-monitor-tty-activation.md` each
-  // armed a manifest monitor through `--plugin-dir` on 2.1.226 in an
-  // interactive session. (Not F7 — its whole result is a null: the bare
-  // dispatch selected the non-plugin copy and no marker appeared. It is the
-  // reason there are two entries, not evidence that one armed.) Claiming less
-  // than the truth here is still a wrong claim: it told developers a working
-  // path was dead.
   const devInstructions = existsSync(pluginManifest)
     ? `  For development you can load the package directly — skill, MCP entries\n` +
-      `  and the monitor, in an interactive session:\n\n` +
+      `  and the wake, in an interactive session:\n\n` +
       `    claude --plugin-dir ${PACKAGE_ROOT}\n\n`
     : "";
 
@@ -690,18 +681,14 @@ export function printPushStatus(shimRegisteredFor: string[]): void {
       "  turned off, it also needs Claude Code 2.1.310 or later; on Windows it also\n" +
       "  needs Git Bash. A Claude Code permission rule that denies every Bash\n" +
       "  command removes the tool too, and one that asks about every Bash command\n" +
-      "  prompts you each time the watch starts. If Claude says it has none, the\n" +
-      "  channel shim below is the option that never needs it.\n\n" +
+      "  prompts you each time the watch starts. The channel shim and the plugin\n" +
+      "  below never need the tool, and Bash permission rules do not affect them.\n\n" +
       status +
-      "  A Tandem plugin is also published (skill + MCP + a real-time monitor that\n" +
-      "  needs no flag on Claude Code 2.1.212+ interactive sessions). The monitor\n" +
-      "  starts when Claude first uses the Tandem skill in a session, not at session\n" +
-      "  start — so ask for Tandem by name rather than expecting it to be listening.\n" +
-      "  It also needs Node on the PATH Claude Code itself started with (start\n" +
-      "  `claude` from a terminal), and it shares the built-in Monitor tool's\n" +
-      "  per-account gate (and the same version floor on those setups) — so it\n" +
-      "  cannot stand in when that gate is off. Bash permission rules do not affect\n" +
-      "  it.\n" +
+      "  A Tandem plugin is also published (skill, MCP tools and a wake that needs no\n" +
+      "  flag on Claude Code 2.1.333+ interactive sessions). It starts listening\n" +
+      "  after Claude's first successful use of a Tandem tool in a session — so ask\n" +
+      "  for Tandem by name. Its tools need Node on the PATH Claude Code itself\n" +
+      "  started with (start `claude` from a terminal).\n" +
       "  Use one or the other — both active in one session deliver every event twice:\n\n" +
       CLAUDE_PLUGIN_INSTALL_COMMANDS.map((cmd) => `    ${cmd}\n`).join("") +
       "\n" +
