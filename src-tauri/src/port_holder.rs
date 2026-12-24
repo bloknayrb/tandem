@@ -72,7 +72,7 @@ fn describe_process(pid: u32, name: Option<&str>) -> String {
 const PORT_HELD_PREFIX: &str = "[Tandem] PORT_HELD ";
 
 /// What `start_sidecar` returns when the server stopped at a held port.
-pub(crate) const PORT_HELD_ERROR: &str = "Another program is using a port Tandem needs.";
+pub(crate) const PORT_HELD_ERROR: &str = "A port Tandem needs is in use.";
 
 /// The holders the latest server start reported before it gave up. Empty when
 /// it did not stop for that reason.

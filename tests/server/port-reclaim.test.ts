@@ -171,9 +171,44 @@ describe("reclaimPorts", () => {
     expect(stuck.ended).toEqual([50]);
   });
 
-  it("reports a leftover that will not end, after trying once", async () => {
+  // It closes the port that answers first, then saves with the other still open.
+  it("waits for a closing Tandem that no longer answers", async () => {
+    const pc = computer(
+      [
+        { port: WS, pid: 50, name: "node", leavesAt: 6_000 },
+        { port: MCP, pid: 50, name: "node", leavesAt: 600 },
+      ],
+      { health: async () => (pc.elapsed() < 600 ? { pid: 50, closing: true } : null) },
+    );
+    expect(await reclaimPorts([WS, MCP], pc.deps)).toEqual([]);
+    expect(pc.ended).toEqual([]);
+  });
+
+  it("gives a stranger its few seconds from when it stands alone in the way", async () => {
+    const pc = computer(
+      [
+        { port: MCP, pid: 50, name: "node", leavesAt: 5_000 },
+        { port: MCP, pid: 60, name: "python", leavesAt: 6_000 },
+      ],
+      { health: async () => (pc.elapsed() < 5_000 ? { pid: 50, closing: true } : null) },
+    );
+    expect(await reclaimPorts([MCP], pc.deps)).toEqual([]);
+  });
+
+  it("ends a leftover that holds both ports only once", async () => {
+    const pc = computer([
+      { port: WS, pid: 50, name: "node-sidecar" },
+      { port: MCP, pid: 50, name: "node-sidecar" },
+    ]);
+    expect(await reclaimPorts([WS, MCP], pc.deps)).toEqual([]);
+    expect(pc.ended).toEqual([50]);
+  });
+
+  it("reports a leftover that will not end, after trying once, by a name people know", async () => {
     const pc = computer([{ port: MCP, pid: 50, name: "node-sidecar", protected: true }]);
-    expect(await reclaimPorts([MCP], pc.deps)).toHaveLength(1);
+    expect(await reclaimPorts([MCP], pc.deps)).toEqual([
+      { port: MCP, pid: 50, name: "the Tandem desktop app" },
+    ]);
     expect(pc.ended).toEqual([50]);
   });
 
@@ -330,7 +365,7 @@ describe("with real processes", () => {
 describe("portHeldLines", () => {
   it("names each holder for the user and hands the same list to the desktop shell", () => {
     const holders = [
-      { port: WS, pid: 9, name: "node-sidecar.exe" },
+      { port: WS, pid: 9, name: "the Tandem desktop app" },
       { port: MCP, pid: null, name: null },
     ];
     const [human, machine] = portHeldLines(holders);

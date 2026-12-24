@@ -45,8 +45,9 @@ const RELEASE_TIMEOUT_MS = 15_000;
 /** The marker `/health` carries, so no other program's health check passes for ours. */
 export const HEALTH_APP_ID = "tandem";
 
-/** What a running Tandem that is not the desktop app's is called in a report. */
+/** What a report calls a Tandem, whose program name would not say what to close. */
 const RUNNING_TANDEM = "another Tandem";
+const DESKTOP_TANDEM = "the Tandem desktop app";
 
 /** A program on one of the ports. `pid` and `name` are null when the system won't say. */
 export interface PortHolder {
@@ -99,29 +100,40 @@ export async function reclaimPorts(
   ports: readonly number[],
   deps: ReclaimDeps,
 ): Promise<PortHolder[]> {
-  const results = await Promise.all(ports.map((port) => reclaimPort(port, deps)));
+  const seen: Seen = { ended: new Set(), closing: new Set() };
+  const results = await Promise.all(ports.map((port) => reclaimPort(port, deps, seen)));
   return results.flat();
 }
 
-async function reclaimPort(port: number, deps: ReclaimDeps): Promise<PortHolder[]> {
+/** What one start has learned about processes, shared by its ports: one Tandem holds both. */
+interface Seen {
+  ended: Set<number>;
+  /** Said that it was closing. It stops answering before it lets go of its last port. */
+  closing: Set<number>;
+}
+
+async function reclaimPort(port: number, deps: ReclaimDeps, seen: Seen): Promise<PortHolder[]> {
   const start = deps.now();
-  const ended = new Set<number>();
+  let blockedSince: number | null = null;
   for (;;) {
     if (await deps.canBind(port)) return [];
-    const { ours, others, closing, hidden } = await classify(port, deps);
-    const waited = deps.now() - start;
+    const { ours, others, hidden } = await classify(port, deps, seen);
+    const now = deps.now();
+    const waited = now - start;
 
-    if (ours.length > 0 && (!closing || waited >= RELEASE_TIMEOUT_MS / 2)) {
-      for (const { pid } of ours) {
-        if (ended.has(pid)) continue;
-        ended.add(pid);
-        console.error(`[Tandem] Ending a leftover Tandem (PID ${pid}) on port ${port}`);
-        await deps.end(pid);
-      }
+    for (const { pid } of ours) {
+      const saving = seen.closing.has(pid) && waited < RELEASE_TIMEOUT_MS / 2;
+      if (saving || seen.ended.has(pid)) continue;
+      seen.ended.add(pid);
+      console.error(`[Tandem] Ending a leftover Tandem (PID ${pid}) on port ${port}`);
+      await deps.end(pid);
     }
 
+    // Counted from when a stranger stands alone in the way, not from the start:
+    // a Tandem that is going may leave a moment when nobody is listed.
     const blocked = ours.length === 0 && (others.length > 0 || hidden);
-    if (blocked && waited >= FOREIGN_GRACE_MS) {
+    blockedSince = blocked ? (blockedSince ?? now) : null;
+    if (blockedSince !== null && now - blockedSince >= FOREIGN_GRACE_MS) {
       return others.length > 0 ? others : [{ port, pid: null, name: null }];
     }
     // `ours` that would not end (another account's, say) is the user's to close.
@@ -131,25 +143,26 @@ async function reclaimPort(port: number, deps: ReclaimDeps): Promise<PortHolder[
   }
 }
 
-async function classify(port: number, deps: ReclaimDeps) {
+async function classify(port: number, deps: ReclaimDeps, seen: Seen) {
   const [{ pids, hidden }, health] = await Promise.all([deps.listeners(port), deps.health()]);
-  const closing = health?.closing === true;
+  if (health?.closing) seen.closing.add(health.pid);
   const ours: (PortHolder & { pid: number })[] = [];
   const others: PortHolder[] = [];
   for (const pid of pids) {
     // Never this process, whatever the lookup says.
     if (pid === process.pid) continue;
-    const name = await deps.executableName(pid);
-    const answers = health?.pid === pid;
-    if ((answers && closing) || (deps.desktop && isDesktopSidecarName(name))) {
+    const exe = await deps.executableName(pid);
+    const sidecar = isDesktopSidecarName(exe);
+    const name = sidecar ? DESKTOP_TANDEM : exe;
+    if (seen.closing.has(pid) || (deps.desktop && sidecar)) {
       ours.push({ port, pid, name });
     } else {
       // A Tandem started from a terminal is somebody's, with their documents
       // open. It runs as plain `node`, which would not tell the user what to close.
-      others.push({ port, pid, name: answers ? RUNNING_TANDEM : name });
+      others.push({ port, pid, name: health?.pid === pid && !sidecar ? RUNNING_TANDEM : name });
     }
   }
-  return { ours, others, hidden, closing };
+  return { ours, others, hidden };
 }
 
 /** Read a Tandem's `/health`, or null for silence and for any other program's answer. */
@@ -252,8 +265,7 @@ export const PORT_HELD_PREFIX = "[Tandem] PORT_HELD ";
 export function portHeldLines(holders: readonly PortHolder[]): string[] {
   const who = holders.map(({ port, pid, name }) => {
     if (pid === null) return `another program is using port ${port}`;
-    const program = isDesktopSidecarName(name) ? "the Tandem desktop app" : name;
-    return `${program ?? "another program"} (PID ${pid}) is using port ${port}`;
+    return `${name ?? "another program"} (PID ${pid}) is using port ${port}`;
   });
   return [
     `[Tandem] Tandem could not start: ${who.join(", and ")}. ` +

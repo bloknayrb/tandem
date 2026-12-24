@@ -130,9 +130,16 @@ impl<'a> ColdStartFile<'a> {
         Self { state, path }
     }
 
-    /// The path to hand the attempt about to start, if it is still ours.
-    pub(crate) fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+    /// The variable to start the next attempt with: the file, if it is still
+    /// ours, or else no welcome document while files are waiting, or it would
+    /// open beside them. A later attempt never gets the file itself: one that
+    /// takes the server down would then stop every start.
+    pub(crate) fn env(&self) -> Option<(&'static str, String)> {
+        if let Some(path) = &self.path {
+            return Some(("TANDEM_OPEN_FILE", path.to_string_lossy().into_owned()));
+        }
+        let waiting = !self.state.lock("start env").is_empty();
+        waiting.then(|| ("TANDEM_NO_SAMPLE", "1".to_string()))
     }
 
     /// The attempt carrying the file is healthy: the server has it now, and
@@ -316,7 +323,8 @@ mod tests {
         // An early return from `start_sidecar`, before or after attempt 0.
         let state = fresh_state();
         let cold = ColdStartFile::new(&state, Some(file.clone()));
-        assert_eq!(cold.path(), Some(file.as_path()));
+        let path = file.to_string_lossy().into_owned();
+        assert_eq!(cold.env(), Some(("TANDEM_OPEN_FILE", path)));
         drop(cold);
         assert_eq!(*state.0.lock().unwrap(), vec![file.clone()]);
 
@@ -325,7 +333,7 @@ mod tests {
         let state = fresh_state();
         let mut cold = ColdStartFile::new(&state, Some(file.clone()));
         cold.queue();
-        assert_eq!(cold.path(), None);
+        assert_eq!(cold.env(), Some(("TANDEM_NO_SAMPLE", "1".to_string())));
         cold.queue();
         drop(cold);
         assert_eq!(*state.0.lock().unwrap(), vec![file.clone()]);
@@ -335,6 +343,7 @@ mod tests {
         let state = fresh_state();
         let mut cold = ColdStartFile::new(&state, Some(file));
         cold.delivered();
+        assert_eq!(cold.env(), None);
         drop(cold);
         assert!(state.0.lock().unwrap().is_empty());
     }

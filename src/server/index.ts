@@ -534,7 +534,7 @@ async function main() {
   // have used up a notice that is shown once.
   if (transportMode === "http") {
     const held = await reclaimPorts([wsPort, mcpPort], systemReclaimDeps(mcpPort));
-    if (held.length > 0) exitOnHeldPorts(held);
+    if (held.length > 0) return exitOnHeldPorts(held);
   }
 
   // Prune stale `.claude.json` backups left over from a previous run.
@@ -1022,7 +1022,7 @@ async function main() {
     // naturally below via docCount() === 0.
     await maybeOpenStartupFile(process.env.TANDEM_OPEN_FILE);
 
-    // Auto-open sample/welcome.md when no documents are open (fresh install or empty restored session).
+    // Auto-open welcome.md when nothing is open. The desktop shell says no when files wait for this start.
     if (docCount() === 0 && !process.env.TANDEM_NO_SAMPLE) {
       const samplePath = resolveWelcomeSamplePath(); // also Replay tutorial's target (#2605)
       try {
@@ -1205,7 +1205,7 @@ async function main() {
         console.error(`[Tandem] Another Tandem is serving :${mcpPort} — leaving :${wsPort} alone`);
       } else {
         const held = await reclaimPorts([wsPort], systemReclaimDeps(mcpPort));
-        if (held.length > 0) exitOnHeldPorts(held);
+        if (held.length > 0) return exitOnHeldPorts(held);
       }
       // Decision 11's boot record point (#1123 A2), immediately before bind;
       // a no-op unless the flag's block wired the local period.

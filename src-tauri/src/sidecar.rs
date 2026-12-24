@@ -2067,9 +2067,10 @@ pub(crate) async fn start_sidecar(
         }
 
         // Cold-start file open from OS file association (Windows/Linux argv).
-        // Only the first attempt has one; after that it waits in `PendingOpens`.
-        if let Some(p) = cold_start.path() {
-            cmd = cmd.env("TANDEM_OPEN_FILE", p.to_string_lossy().as_ref());
+        // Only the first attempt has one; after that it waits in `PendingOpens`,
+        // and the server opens no welcome document beside it.
+        if let Some((name, value)) = cold_start.env() {
+            cmd = cmd.env(name, value);
         }
 
         clear_reported_holders();
