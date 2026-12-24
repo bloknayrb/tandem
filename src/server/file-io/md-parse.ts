@@ -372,6 +372,26 @@ export function readPmdViewInWorker(
   );
 }
 
+/**
+ * List a `.pmd`'s comments in the worker, placed in the edited tree the caller
+ * holds. Resolves with `FileComments` as JSON.
+ */
+export function listPmdCommentsInWorker(
+  text: string,
+  editedJson: string,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue(text.length + editedJson.length, merged, (limits, budgetCut) =>
+    runInWorker(
+      { kind: "pmd-comments", text, editedJson, ...wire(limits) },
+      limits,
+      budgetCut,
+      "Portable Markdown file",
+    ),
+  );
+}
+
 /** Most comments (replies included) a `.pmd` save will remap. */
 export const MAX_PMD_SAVE_COMMENTS = 2000;
 

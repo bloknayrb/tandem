@@ -54,8 +54,7 @@ None of these has an issue yet; file one when its work starts.
 - **The pages become the editor:** paragraphs and headings first, then lists, quotes and tables.
   Building starts once 1.3 is out. macOS gets it only after the fidelity check passes on a Mac.
 - **PDF export** of those pages.
-- **Comments in the file:** a `.pmd`'s own comments show in the margin as private notes, and Tandem's
-  comments are written into the file.
+- **Tandem's comments written into a `.pmd` file.** (The file's own comments already show in the margin.)
 - **Reviewing what the AI changed directly,** as an option you can choose: step through its direct edits
   and keep each one or put it back. Today only a suggestion waits for Accept; a direct edit just gets
   the AI's color.

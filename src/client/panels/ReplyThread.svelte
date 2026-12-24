@@ -3,6 +3,7 @@ import { untrack } from "svelte";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
 import { AI_OFF_TITLE } from "../utils/license-ui";
+import { isFileComment } from "./annotation-context-menu";
 import CommentThread from "./CommentThread.svelte";
 import { discloseUnfold } from "./cardMotion";
 import { TEXTAREA_STYLE } from "./panel-styles";
@@ -281,6 +282,11 @@ async function handleSendReply() {
             placeholder="Write a reply..."
             style={TEXTAREA_STYLE}
           ></textarea>
+          {#if isFileComment(annotation)}
+            <p style="margin: 2px 0; font-size: var(--tandem-text-xs); color: var(--tandem-fg-subtle);">
+              Only you see this. It isn't saved in the file.
+            </p>
+          {/if}
           <div style="display: flex; gap: 2px; margin-top: 2px;">
             <button
               data-testid="reply-send-btn-{annotationId}"

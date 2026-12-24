@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A Portable Markdown file's own comments show in the margin.** A `.pmd` can hold comments, answers and highlighted passages from the people who worked on it. Tandem now shows each one beside its text as a private note with its writer's name: Claude can't see it unless you send it, and Tandem never changes it in the file. "Hide" takes one out of your margin. When the file changes, the notes follow.
 - **Math in a Markdown file is drawn.** A LaTeX formula, `$e^{i\pi} + 1 = 0$` in a sentence or a `$$` block on its own lines, now shows as math instead of as its source. Click it, or move the caret into it, to edit the source; a block keeps its drawing underneath while you type. Type `$$` and press Enter, or pick **Math block** from the `/` menu, to start a block. The Markdown shortcuts stand aside inside a formula, so `*` and `_` stay as typed. A formula that can't be drawn stays as its source, underlined, with the reason on hover; formulas that define their own macros (`\newcommand`, `\def`) are not drawn. Everything needed ships with Tandem, so it works offline.
 - **The bundled Tandem skill is now version 49.** It tells Claude how to write a formula in a Markdown file. A Tandem server started after the update refreshes the installed skill.
 - **Find a setting.** A search field at the top of Settings finds a setting by its name, its old name or everyday words such as "bigger text" or "stop sounds", says which page it is on, and takes you to it.

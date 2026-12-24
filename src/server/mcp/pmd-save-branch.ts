@@ -9,6 +9,7 @@ import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/const
 import { withMcp } from "../../shared/origins.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
+import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
@@ -61,6 +62,9 @@ export async function savePmdBranch(
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
+  // A comment whose place was not known while the text differed from the file's
+  // has one again, and the save may have moved others.
+  syncFileComments(id, docState.filePath);
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

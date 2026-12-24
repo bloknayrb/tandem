@@ -2,7 +2,8 @@
  * Worker entry for `md-parse.ts` (#2610): parse one markdown string and post
  * the tree back as JSON, or a refusal when it nests too deeply. It also runs
  * the two Portable Markdown jobs whose cost an untrusted file controls:
- * reading a `.pmd` (`pmd-load`) and merging an edit back into one (`pmd-save`).
+ * reading a `.pmd` (`pmd-load`), listing its comments (`pmd-comments`) and
+ * merging an edit back into one (`pmd-save`).
  *
  * Bundled as its own tsup entry, `dist/server/file-io/md-parse-worker.js`, so it
  * imports the parsers and nothing else: no server module with an import-time
@@ -17,6 +18,7 @@ import type { PmdViewData } from "../../shared/pmd/view-data.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import { readImageAssets } from "./pmd/assets.js";
+import { listComments } from "./pmd/comment-list.js";
 import { countComments } from "./pmd/comments.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
@@ -48,6 +50,7 @@ export type WorkerRequest =
   | ({ kind: "md"; text: string; math: boolean } & Limits)
   | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
+  | ({ kind: "pmd-comments"; text: string; editedJson: string } & Limits)
   | ({ kind: "pmd-save"; diskText: string; editedJson: string; maxComments: number } & Limits);
 
 /** What `pmd-load` answers with, as JSON. */
@@ -94,6 +97,12 @@ export function reply(message: WorkerRequest): WorkerReply {
       return pmdLoad(message);
     case "pmd-save":
       return pmdSave(message);
+    case "pmd-comments": {
+      const parsed = parseContainer(message.text);
+      if (!parsed.ok) return { ok: false, pmdFile: parsed.error };
+      const listed = listComments(parsed.container, JSON.parse(message.editedJson) as Root);
+      return capped(JSON.stringify(listed), message.maxReplyChars);
+    }
     case "pmd-view": {
       const parsed = parseContainer(message.text);
       if (!parsed.ok) return { ok: false, pmdFile: parsed.error };

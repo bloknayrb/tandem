@@ -45,18 +45,38 @@ export function spotRange(
   spot: PmdSaveSpot,
 ): { from: number; to: number } | undefined {
   if (JSON.stringify(yDocToMdast(doc)) !== edited) return undefined;
-  const path = elementPath(doc.getXmlFragment("default"), spot.path);
-  if (!path) return undefined;
-  const blocks = collectBlocks(doc).filter((b) => path.every((at, k) => b.path[k] === at));
+  const found = placeFinder(doc)(spot);
+  return found && { from: found.from, to: found.to };
+}
+
+/** A place in the edited tree: a block, or some characters of its text. */
+export interface TreePlace {
+  path: number[];
+  range?: { from: number; to: number; length: number };
+}
+
+/**
+ * Finds places of the edited tree in `doc`, as flat offsets. `exact`: the
+ * characters asked for, not the whole block. Reads the document once, so the
+ * finder is good only until it changes.
+ */
+export function placeFinder(doc: Y.Doc) {
+  const root = doc.getXmlFragment("default");
   // A cell's text is its non-blank blocks, so a blank one beside the text doesn't count.
   const text = extractText(doc);
-  const filled = blocks.filter((b) => text.slice(b.from, b.to).trim() !== "");
-  const [first, last] = [filled[0], filled.at(-1)];
-  if (!first || !last) return undefined;
-  const { range } = spot;
-  const exact = range !== undefined && first === last && first.to - first.from === range.length;
-  if (exact) return { from: first.from + range.from, to: first.from + range.to };
-  return { from: first.from, to: last.to };
+  const all = collectBlocks(doc).filter((b) => text.slice(b.from, b.to).trim() !== "");
+  const find = ({ path, range }: TreePlace) => {
+    const inTree = elementPath(root, path);
+    if (!inTree) return undefined;
+    const blocks = all.filter((b) => inTree.every((at, k) => b.path[k] === at));
+    const [first, last] = [blocks[0], blocks.at(-1)];
+    if (!first || !last) return undefined;
+    if (range !== undefined && first === last && first.to - first.from === range.length) {
+      return { from: first.from + range.from, to: first.from + range.to, exact: true };
+    }
+    return { from: first.from, to: last.to, exact: false };
+  };
+  return Object.assign(find, { first: () => all[0]?.from ?? 0 });
 }
 
 /** The child indexes in the Y tree of the element an mdast path names. */

@@ -44,6 +44,7 @@ import type { PmdSavePayload, PmdSaveRefusalKind } from "../file-io/md-parse-wor
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
 import type { PmdNotice } from "../file-io/pmd/file.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
+import { readRegularFile } from "../file-io/regular-file.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { resolveAppDataDir } from "../platform.js";
 import { getDocument } from "../yjs/provider.js";
@@ -103,23 +104,13 @@ export interface PmdSaveInput {
 }
 
 /** Read a file that must be a regular file within the size limit, through one handle. */
-async function readRegularFile(filePath: string): Promise<Buffer> {
-  // Non-blocking, so opening a FIFO returns at once and the regular-file check
-  // below refuses it, instead of open() waiting for a writer while the save
-  // lock is held. (Windows has no such flag and no FIFO at a file path.)
-  const handle = await fsp.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-  try {
-    const st = await handle.stat();
-    if (!st.isFile() || st.size > MAX_FILE_SIZE) {
-      throw new PmdSaveRefusal(
-        `The file on disk is no longer a Portable Markdown file Tandem can save into. ${EXPORT_HINT}`,
-        "PMD_DISK_INVALID",
-      );
-    }
-    return await handle.readFile();
-  } finally {
-    await handle.close();
-  }
+async function readDisk(filePath: string): Promise<Buffer> {
+  const bytes = await readRegularFile(filePath);
+  if (bytes) return bytes;
+  throw new PmdSaveRefusal(
+    `The file on disk is no longer a Portable Markdown file Tandem can save into. ${EXPORT_HINT}`,
+    "PMD_DISK_INVALID",
+  );
 }
 
 function isMissing(err: unknown): boolean {
@@ -255,7 +246,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   const generation = contentGeneration(doc);
 
   // 2. The disk bytes, unless the file went away since the caller's stat.
-  const diskBytes = await readRegularFile(docState.filePath).catch(nullIfMissing);
+  const diskBytes = await readDisk(docState.filePath).catch(nullIfMissing);
   if (diskBytes === null) return SOURCE_GONE;
   let diskText: string;
   try {
@@ -287,7 +278,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   let st: fs.Stats;
   try {
     st = await fsp.stat(docState.filePath);
-    again = await readRegularFile(docState.filePath);
+    again = await readDisk(docState.filePath);
   } catch (err) {
     // Gone, renamed or replaced while the merge ran: an external change.
     if (isMissing(err)) return SOURCE_GONE;

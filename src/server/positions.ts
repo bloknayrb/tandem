@@ -140,7 +140,11 @@ export interface FlatRangeOpts {
  * length comparison is a sufficient guard — it is a claim about what these three
  * callers write, not a general one.
  */
-export type HoistTag = "docx-capture/score" | "docx-comments/inject" | "reload/remap";
+export type HoistTag =
+  | "docx-capture/score"
+  | "docx-comments/inject"
+  | "pmd-comments"
+  | "reload/remap";
 
 /** Options shared by `validateRange` and `anchoredRange`. */
 export interface RangeValidationOpts extends FlatRangeOpts {
