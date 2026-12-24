@@ -7,7 +7,7 @@ aliases: [Performance gate results, Perf gate, Performance gate runs]
 
 [Home](README.md) › [Releases and operations](maps/releases-and-ops.md)
 
-The v1.0 performance gate (see [roadmap.md](roadmap.md) §"Performance gate") is
+The v1.0 performance gate (see [roadmap-v1.md](roadmap-v1.md) §"Performance gate") is
 a measurement, not a boolean, so its output is recorded here rather than inline
 in the roadmap the way the security gate's one-line verdict is. Numbers only
 mean something compared against other numbers, and that needs a table.
@@ -447,7 +447,7 @@ it).
 This document's own historical rows above (`§Harness configuration`-adjacent
 table, and "What the accept measurement actually spends") describe the OLD
 definition; they are left as the historical record of what run 1/2 actually
-measured, not restated. `docs/roadmap.md` §"Performance gate" does not define
+measured, not restated. `docs/roadmap-v1.md` §"Performance gate" does not define
 "reflected" at all — its pass condition (annotation create/accept reflects in
 the editor < 500ms) is definition-agnostic — so there is no old definition
 there to leave as a record; it is corrected separately to point here now that
@@ -507,7 +507,7 @@ above).
 ## Related
 
 - [Releases and operations map](maps/releases-and-ops.md) — the other v1.0 gates and the release process.
-- [Roadmap: v1.0 exit criteria](roadmap.md#v100-exit-criteria) — where the performance gate's pass conditions are set.
+- [Roadmap: v1.0 exit criteria](roadmap-v1.md#v100-exit-criteria) — where the performance gate's pass conditions are set.
 - [Accessibility gate results](a11y-gate-results.md) — the sibling gate's recorded runs.
 - [Architecture](architecture.md) — the data flows an annotation round-trip measures.
 - [Glossary: reserved harness ports](glossary.md#reserved-harness-ports) — why the perf run coexists with a running Tandem.
