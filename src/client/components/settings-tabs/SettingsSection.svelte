@@ -6,6 +6,7 @@ import {
   type SettingsSectionId,
   sectionHeadingId,
 } from "../../settings/destinations";
+import { settingsNav } from "../../settings/nav";
 
 /**
  * One section of a settings page: a heading a jump can land on, and what it
@@ -21,12 +22,24 @@ interface Props extends Omit<HTMLAttributes<HTMLElement>, "id"> {
   level?: 3 | 4;
   /** Shown at the end of the heading's row: a current value, a reset button. */
   aside?: Snippet;
+  /** False while its controls can't be shown. An ordinary visit then leaves the
+   * whole section out. */
+  ready?: boolean;
+  /**
+   * Why it isn't ready, for a visit that asked for this section. The heading is
+   * the same element before and after, so focus on it survives the answer.
+   */
+  unready?: Snippet;
   children?: Snippet;
 }
 
-let { id, level = 3, aside, children, ...rest }: Props = $props();
+let { id, level = 3, aside, ready = true, unready, children, ...rest }: Props = $props();
+
+const nav = settingsNav();
+const explaining = $derived(!ready && unready !== undefined && nav?.requested === id);
 </script>
 
+{#if ready || explaining}
 <section data-settings-section={id} {...rest}>
   <div class="settings-section-head">
     <svelte:element
@@ -39,10 +52,15 @@ let { id, level = 3, aside, children, ...rest }: Props = $props();
     >
       {SETTINGS_SECTIONS[id].label}
     </svelte:element>
-    {@render aside?.()}
+    {#if ready}{@render aside?.()}{/if}
   </div>
-  {@render children?.()}
+  {#if ready}
+    {@render children?.()}
+  {:else}
+    <div class="settings-hint" role="status">{@render unready?.()}</div>
+  {/if}
 </section>
+{/if}
 
 <style>
   .settings-section-head {

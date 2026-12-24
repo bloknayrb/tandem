@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * "Tandem's Claude" in Settings → AI Assistant (#2195): how Tandem's own
- * background Claude starts, and how long it runs.
+ * background Claude starts, and how long it runs. The host puts it in its section.
  *
  * Four rules this component exists to keep:
  *   - **Partial saves.** Each control sends only its own field. A whole-object
@@ -44,7 +44,7 @@ import {
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { API_BASE } from "../../utils/fileUpload";
 import "../warning-box.css";
-import SettingsSection from "./SettingsSection.svelte";
+import SettingsLink from "./SettingsLink.svelte";
 
 interface Props {
   /** The setup wizard's v1.0 walkthrough (#2198): the start choice alone,
@@ -303,8 +303,7 @@ function commitIdleMinutes(): void {
 const controlsDisabled = $derived(settings === null || readOnly);
 </script>
 
-<SettingsSection id="tandem-claude" data-testid="settings-modal-tandem-claude">
-<div class="tc-section">
+<div class="tc-section" data-testid="settings-modal-tandem-claude">
   <div class="settings-hint" data-testid="settings-modal-tandem-claude-disclosure">
     Tandem's Claude is a Claude Code session that Tandem runs in the background, so it can answer
     your chat and comments.
@@ -354,9 +353,9 @@ const controlsDisabled = $derived(settings === null || readOnly);
       data-testid="settings-modal-tandem-claude-bind-failed"
     >
       Tandem's Claude couldn't connect its Tandem tools, so it isn't holding your documents or
-      answering for them. Starting it again won't fix this: reopen the integration wizard to
-      set Claude Code up again{#if isTauriRuntime()}.{:else}, or run <code>tandem doctor</code> in a
-        terminal to see what's wrong.{/if}
+      answering for them. Starting it again won't fix this. Set Claude Code up again with the
+      integration wizard{#if !isTauriRuntime()}, or run <code>tandem doctor</code> in a terminal to
+        see what's wrong{/if}. The wizard is at the top of this page: <SettingsLink to="connect-app" />.
     </div>
   {/if}
   {#if !startModeOnly && accessDenied}
@@ -470,7 +469,6 @@ const controlsDisabled = $derived(settings === null || readOnly);
     </div>
   {/if}
 </div>
-</SettingsSection>
 
 <style>
   .tc-section {

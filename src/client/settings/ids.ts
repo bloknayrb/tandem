@@ -7,7 +7,6 @@
  */
 import type { Component } from "svelte";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte";
-import type { SettingsSectionId } from "./destinations";
 import type { HelpActions } from "./help-actions.svelte";
 
 /** Stable page ids. Callers and `settings-modal-tab-<id>` selectors rely on them. */
@@ -63,12 +62,6 @@ export interface SettingsTabContext {
   /** Changelog, documentation, license text and Replay. The dialog owns them, so one still
    * running when its page goes away can report how it ended. */
   help?: HelpActions;
-  /**
-   * The section the user was just sent to. A page draws that section's heading
-   * even when it would leave the section out, so the jump has somewhere to land
-   * and the page can say why the control is missing.
-   */
-  requestedSection?: SettingsSectionId | null;
 }
 
 /**

@@ -190,8 +190,15 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
   <SettingsLinks to={["claude-folder"]} />
 </SettingsSection>
 
-{#if isTauri && (autostartStatus !== null || ctx.requestedSection === "startup")}
-  <SettingsSection id="startup">
+{#if isTauri}
+  <SettingsSection id="startup" ready={autostartStatus !== null}>
+    {#snippet unready()}
+      <span data-testid="network-autostart-unread">
+        {autostart.loadFailed
+          ? "Tandem couldn't read this computer's startup setting. Close and reopen Settings to try again."
+          : "Checking this computer's startup setting…"}
+      </span>
+    {/snippet}
     {#if autostartStatus !== null}
       <label
         style="display: flex; align-items: flex-start; gap: var(--tandem-space-2); padding: var(--tandem-space-2) var(--tandem-space-3); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface); {disabledControlStyle(
@@ -232,14 +239,6 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
           {autostart.error}
         </div>
       {/if}
-    {:else}
-      <!-- Only for someone sent here: ordinary browsing leaves the section out
-           until the OS has answered. -->
-      <div data-testid="network-autostart-unread" class="settings-hint" role="status">
-        {autostart.loadFailed
-          ? "Tandem couldn't read this computer's startup setting. Close and reopen Settings to try again."
-          : "Checking this computer's startup setting…"}
-      </div>
     {/if}
   </SettingsSection>
 {/if}

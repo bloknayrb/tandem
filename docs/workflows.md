@@ -386,7 +386,7 @@ Only pending annotations can be edited — accepted or dismissed annotations are
 1. `tandem_checkInbox` hands Claude nothing: its answer carries only a status line saying chat is answered by a local model and that Claude should finish the step it is on and take no new work from Tandem
 2. Nothing wakes Claude, and Tandem does not start its own Claude
 3. Claude can still read the document and its annotations with its tools, including the local model's comments and replies
-4. Chat sent while the local model answered is not handed to Claude afterwards. Once chat is switched back to Claude, the inbox delivers new items as before
+4. Chat sent while the local model answered is not handed to Claude afterwards. Once chat is switched back to **Connected assistant**, the inbox delivers new items as before
 
 **Tip:** Always `tandem_save()` before ending a session to persist edits to disk.
 

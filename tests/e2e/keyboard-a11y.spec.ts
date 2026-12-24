@@ -353,7 +353,7 @@ test("no radiogroup container is itself a tab stop (#1778)", async ({ page }) =>
   await page.keyboard.press("Control+Comma");
   await expect(page.locator("[data-testid='settings-modal']")).toBeVisible({ timeout: 5_000 });
 
-  for (const tabId of ["appearance", "editor", "collaboration"]) {
+  for (const tabId of ["appearance", "editor", "collaboration", "claude-code", "models"]) {
     await page.locator(`[data-testid='settings-modal-tab-${tabId}']`).click();
     await expect(page.locator('[role="radiogroup"]').first()).toBeVisible({ timeout: 5_000 });
     await expect(page.locator('[role="radiogroup"][tabindex="0"]')).toHaveCount(0);

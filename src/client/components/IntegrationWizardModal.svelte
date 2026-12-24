@@ -77,6 +77,7 @@ import {
 import LiveRegion from "./LiveRegion.svelte";
 import OpencodeInstallHint from "./OpencodeInstallHint.svelte";
 import PushRoutesInfo from "./PushRoutesInfo.svelte";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 import SettingsTandemClaudeSection from "./settings-tabs/SettingsTandemClaudeSection.svelte";
 
 interface Props {
@@ -1290,10 +1291,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                  before they close it (#1022). -->
             {#if walkthrough && picksClaudeCode && !wizard.detecting}
               <div class="iw-start-mode" data-testid="integration-wizard-start-mode">
-                <SettingsTandemClaudeSection
-                  startModeOnly
-                  onBusyChange={(busy) => (startModeBusy = busy)}
-                />
+                <SettingsSection id="tandem-claude">
+                  <SettingsTandemClaudeSection startModeOnly onBusyChange={(busy) => (startModeBusy = busy)} />
+                </SettingsSection>
               </div>
             {/if}
             <p

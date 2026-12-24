@@ -1093,7 +1093,7 @@ $effect(() => {
     // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
     // ternary: `chip` has six non-null members, and a `=== "connect"` test once
     // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun);
+    const toast = noticeAction(notice, noun, acp.active ? "OpenCode" : "Claude");
     const cta = toast.cta;
     notifications.push(
       {

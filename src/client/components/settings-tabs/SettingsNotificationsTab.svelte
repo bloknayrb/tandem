@@ -293,7 +293,11 @@ function sendTest(): void {
   </button>
   {#if testBlocked}
     <div id="notifications-test-hint" class="settings-hint">
-      Your browser has to allow notifications from Tandem first. See <SettingsLink to="replies" />.
+      {#if permission === "unsupported"}
+        This browser doesn't support notifications.
+      {:else}
+        Your browser has to allow notifications from Tandem first. See <SettingsLink to="replies" />.
+      {/if}
     </div>
   {/if}
 </SettingsSection>

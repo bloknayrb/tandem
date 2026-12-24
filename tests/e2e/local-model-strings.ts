@@ -16,14 +16,14 @@ export { nameFallback, providerHeading } from "../../src/shared/models/provider-
 
 /** `FIRST_LOCAL_MODEL_TOAST_TEXT`, `src/client/hooks/useChatAnswerer.svelte.ts`. */
 export const FIRST_LOCAL_MODEL_TOAST_TEXT =
-  "Chat is still set to Claude. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models & chat.";
+  "Chat is still set to Connected assistant. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models & chat.";
 
 /** `USE_IT_FOR_CHAT_LABEL`, `src/client/hooks/useChatAnswerer.svelte.ts`. */
 export const USE_IT_FOR_CHAT_LABEL = "Use it for chat";
 
 /** `ANSWERER_LOCAL_NOTICE`, `src/server/models/chat-answerer.ts`. */
 export const ANSWERER_LOCAL_NOTICE =
-  "Your chat was set to be answered by a local model. If you did not do this, set who answers your chat back to Claude in Settings → Models & chat.";
+  "Your chat was set to be answered by a local model. If you did not do this, set who answers your chat back to Connected assistant in Settings → Models & chat.";
 
 /** `UNAVAILABLE_TITLE`, `src/client/components/ModelEditModal.svelte`. */
 export const MODEL_UNAVAILABLE_TITLE = "Model unavailable";
@@ -31,9 +31,9 @@ export const MODEL_UNAVAILABLE_TITLE = "Model unavailable";
 /** `UNAVAILABLE_TEXT` in `ModelEditModal.svelte`, and the Models tab row's sentence. */
 export const MODEL_UNAVAILABLE_TEXT = "This provider can't be used in Tandem.";
 
-/** The "Who answers your chat" status line for Claude, `SettingsModelsTab.svelte`. */
+/** The "Who answers your chat" status line for Connected assistant, `SettingsChatAnswerer.svelte`. */
 export const CHAT_ANSWERER_CLAUDE_STATUS =
-  "Chat is set to Claude. Local models are not sent your chat.";
+  "Chat is set to Connected assistant. Local models are not sent your chat.";
 
 /**
  * The Models tab's line when a cloud Default (enabled, named) keeps local
@@ -46,7 +46,9 @@ export function defaultIsCloudLine(name: string): string {
 
 // --- #1123 PR 8b: chat against a stubbed local model ---------------------------
 
-export { LOCAL_COMMENT_INFO_TEXT } from "../../src/client/status/addressed-ai-notice.js";
+import { localCommentInfoText } from "../../src/client/status/addressed-ai-notice.js";
+
+export const LOCAL_COMMENT_INFO_TEXT = localCommentInfoText("Claude");
 
 /** `LOCAL_PERIOD_STATUS_LINE`, `src/server/mcp/awareness.ts`. */
 export const LOCAL_PERIOD_STATUS_LINE =

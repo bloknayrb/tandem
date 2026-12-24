@@ -8,6 +8,10 @@ export interface HelpAction {
   run: () => Promise<void>;
 }
 
+/** The server did not answer, which is not the same as a file it does not have. */
+export const DETAILS_UNREAD =
+  "Tandem couldn't read this copy's details. Close and reopen Settings to try again.";
+
 type Outcome = { ok: true } | { ok: false; error: string };
 
 export interface HelpActions {
@@ -17,6 +21,8 @@ export interface HelpActions {
   readonly replay: HelpAction;
   /** False until the app's details, which name the files, have been read. */
   readonly ready: boolean;
+  /** Whether reading those details failed. */
+  readonly unread: boolean;
   /** Whether this copy's license text is a file `/api/open` accepts. */
   readonly licenseOpenable: boolean;
   /** Where the license text is, for a copy that can't open it from here. */
@@ -89,9 +95,15 @@ export function createHelpActions(opts: {
     return p && hasOpenableExtension(p) ? p : undefined;
   });
 
+  /** Why a file has no path to open. */
+  const noPath = (missing: string): Outcome => ({
+    ok: false,
+    error: opts.appInfo.info === null ? DETAILS_UNREAD : missing,
+  });
+
   async function handleViewChangelog(): Promise<Outcome> {
     const filePath = opts.appInfo.info?.changelogPath;
-    if (!filePath) return { ok: false, error: "Changelog file not found." };
+    if (!filePath) return noPath("Changelog file not found.");
     return openServerPath(filePath, {
       readOnly: true,
       notFoundMessage: "Changelog file not found.",
@@ -101,7 +113,7 @@ export function createHelpActions(opts: {
 
   async function handleViewDocumentation(): Promise<Outcome> {
     const filePath = opts.appInfo.info?.workflowsPath;
-    if (!filePath) return { ok: false, error: "Documentation file not found." };
+    if (!filePath) return noPath("Documentation file not found.");
     return openServerPath(filePath, {
       readOnly: true,
       notFoundMessage: "Documentation file not found.",
@@ -142,6 +154,9 @@ export function createHelpActions(opts: {
     replay,
     get ready() {
       return !opts.appInfo.loading;
+    },
+    get unread() {
+      return !opts.appInfo.loading && opts.appInfo.info === null;
     },
     get licenseOpenable() {
       return licensePath !== undefined;

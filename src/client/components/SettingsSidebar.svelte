@@ -107,7 +107,12 @@ export function focusCurrent(): void {
   </nav>
 
   <div class="settings-modal-sidebar-foot" data-testid="settings-modal-sidebar-footer">
-    <div class="settings-modal-sidebar-status" data-testid="settings-modal-mcp-status">
+    <!-- Hidden: the dialog's own announcer says the same words. -->
+    <div
+      class="settings-modal-sidebar-status"
+      data-testid="settings-modal-mcp-status"
+      aria-hidden="true"
+    >
       <span class="settings-modal-status-dot" data-state={syncState}></span>
       <span>{SYNC_TEXT[syncState]}</span>
     </div>

@@ -25,7 +25,7 @@ afterEach(() => {
 
 /** The pre-3b-2e2 component's rendered markup at a three-minute stall. */
 const BEFORE_3B_2E2 =
-  '<!----><div data-testid="wake-stall-live" role="status" aria-live="polite"><!----><div class="tandem-banner tandem-banner--info" data-testid="wake-stall-banner"><span class="tandem-banner__message">Claude hasn\'t picked this up for 3 minutes. Your message is queued — it\'ll be seen the next\n        time Claude checks in.</span></div><!----></div>';
+  '<!----><div data-testid="wake-stall-live" role="status" aria-live="polite"><!----><div class="tandem-banner tandem-banner--info" data-testid="wake-stall-banner"><span class="tandem-banner__message">Your AI hasn\'t picked this up for 3 minutes. Your message is queued — it\'ll be seen the next\n        time it checks in.</span></div><!----></div>';
 
 describe("WakeStallBanner wording", () => {
   it("flag off (no `keyed`): the markup is exactly the pre-3b-2e2 component's", () => {
@@ -46,7 +46,7 @@ describe("WakeStallBanner wording", () => {
     });
     const banner = container.querySelector("[data-testid='wake-stall-banner']");
     expect(banner?.textContent).toBe(
-      "Claude hasn't picked this up for 3 minutes. Your message is still waiting.",
+      "Your AI hasn't picked this up for 3 minutes. Your message is still waiting.",
     );
     expect(banner?.textContent).not.toMatch(/checks in|next time|queued|soon/);
   });
@@ -57,7 +57,7 @@ describe("WakeStallBanner wording", () => {
     });
     expect(container.innerHTML).toBe(
       BEFORE_3B_2E2.replace(
-        "Your message is queued — it'll be seen the next\n        time Claude checks in.",
+        "Your message is queued — it'll be seen the next\n        time it checks in.",
         "Your message is still waiting.",
       ),
     );

@@ -168,7 +168,7 @@ describe("shape and the known states (R2.1, R2.8)", () => {
     const v = await mounted(known("claude"));
     expect(v.getByText("Who answers your chat")).toBeTruthy();
     expect(v.getByRole("radiogroup")).toBeTruthy();
-    expect(v.radio("claude").textContent?.trim()).toBe("Claude");
+    expect(v.radio("claude").textContent?.trim()).toBe("Connected assistant");
     expect(v.radio("local").textContent?.trim()).toBe("Local model");
     expect(v.radio("claude").getAttribute("aria-checked")).toBe("true");
     expect(v.radio("local").getAttribute("aria-checked")).toBe("false");
@@ -182,28 +182,28 @@ describe("shape and the known states (R2.1, R2.8)", () => {
     [
       "known Claude",
       known("claude"),
-      "Chat is set to Claude. Local models are not sent your chat.",
+      "Chat is set to Connected assistant. Local models are not sent your chat.",
     ],
     ["known local, usable", known("local"), `Chat is set to your local model. ${LOCAL_SENTENCE}`],
     [
       "known local, none",
       known("local", "none"),
-      `Chat is set to your local model, but no local model can be used now. Turn on a local model and mark it Default, or set chat to Claude. ${LOCAL_SENTENCE}`,
+      `Chat is set to your local model, but no local model can be used now. Turn on a local model and mark it Default, or set chat to Connected assistant. ${LOCAL_SENTENCE}`,
     ],
     [
       "known local, no-default-chosen",
       known("local", "no-default-chosen"),
-      `Chat is set to your local model, but none of your enabled local models is marked Default, so none can be used. Mark one as Default, or set chat to Claude. ${LOCAL_SENTENCE}`,
+      `Chat is set to your local model, but none of your enabled local models is marked Default, so none can be used. Mark one as Default, or set chat to Connected assistant. ${LOCAL_SENTENCE}`,
     ],
     [
       "known local, endpoint-rejected",
       known("local", "endpoint-rejected"),
-      `Chat is set to your local model, but its Endpoint was not accepted, so it can't be used. Edit the model, or set chat to Claude. ${LOCAL_SENTENCE}`,
+      `Chat is set to your local model, but its Endpoint was not accepted, so it can't be used. Edit the model, or set chat to Connected assistant. ${LOCAL_SENTENCE}`,
     ],
     [
       "known local, no-endpoint",
       known("local", "no-endpoint"),
-      `Chat is set to your local model, but it has no Endpoint saved, so it can't be used. Edit the model, or set chat to Claude. ${LOCAL_SENTENCE}`,
+      `Chat is set to your local model, but it has no Endpoint saved, so it can't be used. Edit the model, or set chat to Connected assistant. ${LOCAL_SENTENCE}`,
     ],
     [
       "known local, the check threw",
@@ -336,7 +336,7 @@ describe("keys and sends (R2.2, R2.3)", () => {
     const err = v.getByTestId("chat-answerer-error");
     expect(err.getAttribute("role")).toBe("alert");
     expect(err.textContent?.trim()).toBe(
-      "Chat could not be set to your local model. It is still set to Claude.",
+      "Chat could not be set to your local model. It is still set to Connected assistant.",
     );
   });
 
@@ -384,11 +384,11 @@ describe("not known (R2.5)", () => {
     expect(v.queryByTestId("chat-answerer-load-error")).toBeNull();
   });
 
-  it("'Set chat to Claude' is offered while not known, sends Claude, and hands focus to the group", async () => {
+  it("'Use connected assistant for chat' is offered while not known, sends Claude, and hands focus to the group", async () => {
     const v = mount();
     await (await held.request(1)).fail();
     const button = v.getByTestId("chat-answerer-use-claude");
-    expect(button.textContent?.trim()).toBe("Set chat to Claude");
+    expect(button.textContent?.trim()).toBe("Use connected assistant for chat");
     button.focus();
     await fireEvent.click(button);
     await drain();
@@ -411,7 +411,7 @@ describe("not known (R2.5)", () => {
 describe("refused, unreadable and unavailable (R2.6, R2.7)", () => {
   const REFUSED = `This page can't show what chat is set to, because Tandem could not confirm it as Tandem's own window. To see or change it, use the Tandem desktop app, or open Tandem at ${MCP_BASE_URL} in an up-to-date browser.`;
 
-  it("refused: the line, neither checked, the button; its 200 says 'Chat was set to Claude.' and keeps both", async () => {
+  it("refused: the line, neither checked, the button; its 200 says 'Chat was set to Connected assistant.' and keeps both", async () => {
     const v = await mounted({ code: "OWN_WINDOW_ONLY" }, 403);
     expect(v.getByTestId("chat-answerer-refused").textContent).toBe(REFUSED);
     expect(v.radio("claude").getAttribute("aria-checked")).toBe("false");
@@ -421,7 +421,7 @@ describe("refused, unreadable and unavailable (R2.6, R2.7)", () => {
     await (await held.request(3)).answer(403, { code: "OWN_WINDOW_ONLY" });
     const done = v.getByTestId("chat-answerer-set-claude-done");
     expect(done.getAttribute("role")).toBe("status");
-    expect(done.textContent?.trim()).toBe("Chat was set to Claude.");
+    expect(done.textContent?.trim()).toBe("Chat was set to Connected assistant.");
     expect(v.getByTestId("chat-answerer-refused")).toBeTruthy();
     expect(v.radio("claude").getAttribute("aria-checked")).toBe("false");
     expect(v.getByTestId("chat-answerer-use-claude")).toBeTruthy();
@@ -481,7 +481,7 @@ describe("outcome lines (R2.4)", () => {
     });
     await (await held.request(3)).answer(200, known("local"));
     expect(v.getByTestId("chat-answerer-error").textContent?.trim()).toBe(
-      "Chat is set to your local model now, but this change could not be saved, so chat may be set to Claude again after Tandem restarts.",
+      "Chat is set to your local model now, but this change could not be saved, so chat may be set to Connected assistant again after Tandem restarts.",
     );
     v.unmount();
     const again = mount();
@@ -509,7 +509,7 @@ describe("review fixes", () => {
   });
 });
 
-describe("'Chat was set to Claude.' is never left unsaid (UX review)", () => {
+describe("'Chat was set to Connected assistant.' is never left unsaid (UX review)", () => {
   it("pressed while the first read is still pending, then a refused re-read: the line", async () => {
     const v = mount();
     const first = await held.request(1);
@@ -519,7 +519,7 @@ describe("'Chat was set to Claude.' is never left unsaid (UX review)", () => {
     await posts()[0].answer(200, { answerer: "claude", persisted: true });
     await (await held.request(3)).answer(403, { code: "OWN_WINDOW_ONLY" });
     expect(v.getByTestId("chat-answerer-set-claude-done").textContent?.trim()).toBe(
-      "Chat was set to Claude.",
+      "Chat was set to Connected assistant.",
     );
   });
 
@@ -531,7 +531,7 @@ describe("'Chat was set to Claude.' is never left unsaid (UX review)", () => {
     await posts()[0].answer(200, { answerer: "claude", persisted: true });
     await (await held.request(3)).fail();
     expect(v.getByTestId("chat-answerer-set-claude-done").textContent?.trim()).toBe(
-      "Chat was set to Claude.",
+      "Chat was set to Connected assistant.",
     );
     expect(v.getByTestId("chat-answerer-load-error")).toBeTruthy();
   });
@@ -548,7 +548,7 @@ describe("'Chat was set to Claude.' is never left unsaid (UX review)", () => {
 // #1123, the test-hardening PR, R4.3: the two lines in the gapped description
 // column take LiveRegion's announcer shape (its header: the host shape is only
 // for a parent with no `gap`).
-describe("'Checking…' and 'Chat was set to Claude.' as announcers (R4.3)", () => {
+describe("'Checking…' and 'Chat was set to Connected assistant.' as announcers (R4.3)", () => {
   const column = (v: ReturnType<typeof mount>) => {
     const el = v.container.querySelector<HTMLElement>("#chat-answerer-description");
     if (!el) throw new Error("no #chat-answerer-description");
@@ -607,11 +607,11 @@ describe("'Checking…' and 'Chat was set to Claude.' as announcers (R4.3)", () 
     expect(column(v).textContent).not.toContain("Checking…");
   });
 
-  it("'Chat was set to Claude.': the announcer holds it and an aria-hidden visible copy is in the column", async () => {
+  it("'Chat was set to Connected assistant.': the announcer holds it and an aria-hidden visible copy is in the column", async () => {
     const v = await mounted({ code: "OWN_WINDOW_ONLY" }, 403);
     const announcer = v.getByTestId("chat-answerer-set-claude-done");
     expect(announcer.textContent).toBe("");
-    expect(visible(v, "Chat was set to Claude.")).toHaveLength(0);
+    expect(visible(v, "Chat was set to Connected assistant.")).toHaveLength(0);
     await fireEvent.click(v.getByTestId("chat-answerer-use-claude"));
     await drain();
     await posts()[0].answer(200, { answerer: "claude", persisted: true });
@@ -619,8 +619,8 @@ describe("'Checking…' and 'Chat was set to Claude.' as announcers (R4.3)", () 
     // The same node, mounted before the line, now holds it: its arrival is a
     // mutation of a region already in the tree (a remount would fail here).
     expect(v.getByTestId("chat-answerer-set-claude-done")).toBe(announcer);
-    expect(announcer.textContent).toBe("Chat was set to Claude.");
-    expect(visible(v, "Chat was set to Claude.")).toHaveLength(1);
+    expect(announcer.textContent).toBe("Chat was set to Connected assistant.");
+    expect(visible(v, "Chat was set to Connected assistant.")).toHaveLength(1);
   });
 
   it("'Checking…' after a failed read's Retry arrives in the announcer already mounted", async () => {
@@ -688,7 +688,7 @@ describe("a cloud or switched-off default beside an enabled local model (R1.6)",
     expect(el.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The existing lines are unchanged.
     expect(v.getByTestId("chat-answerer-status").textContent?.trim()).toBe(
-      "Chat is set to Claude. Local models are not sent your chat.",
+      "Chat is set to Connected assistant. Local models are not sent your chat.",
     );
   });
 

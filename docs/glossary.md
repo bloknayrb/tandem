@@ -104,15 +104,16 @@ Chat is never held in Solo mode. See [Chat](user-guide.md#chat) and
 ## Local-model collaborator
 
 Letting a model on your computer or local network (Ollama, LM Studio, llama.cpp or another OpenAI-compatible server)
-answer chat instead of Claude and, if you allow it, comment and suggest changes. On from v0.32.0,
+answer chat instead of the assistant you connect and, if you allow it, comment and suggest changes. On from v0.32.0,
 in Settings → **Models & chat**. See [User guide → Local models](user-guide.md#local-models) and
 [ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11).
 
 ## Who answers your chat
 
-The switch in Settings → **Models & chat** that decides whether Claude or your local model answers the
-chat panel. It starts on Claude. While it is set to the local model, the title bar shows the
-model's name, the status pill reads "Chat: your local model", and Tandem's Claude is not started.
+The switch in Settings → **Models & chat** that decides whether **Connected assistant** (an app you
+connect, or the assistant Tandem runs for you) or **Local model** answers the chat panel. It starts on
+Connected assistant. While it is set to the local model, the title bar shows the
+model's name, the status pill reads "Chat: your local model", and Tandem's own assistant is not started.
 See [Local models](user-guide.md#local-models).
 
 ## Default model

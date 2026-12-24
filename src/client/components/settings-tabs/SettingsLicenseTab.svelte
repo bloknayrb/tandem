@@ -10,6 +10,7 @@ import {
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { deactivateLicenseClient } from "../../hooks/useLicense";
 import { licenseStore } from "../../hooks/useLicense.svelte";
+import { DETAILS_UNREAD } from "../../settings/help-actions.svelte";
 import LicenseActivateForm from "../LicenseActivateForm.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsActionButton from "./SettingsActionButton.svelte";
@@ -295,6 +296,8 @@ async function confirmRemove(): Promise<void> {
     <div class="settings-hint license-path" data-testid="license-terms-path" data-allow-context-menu>
       The text is in this file: <code>{ctx.help.licensePath}</code>
     </div>
+  {:else if ctx.help?.unread}
+    <div class="settings-hint">{DETAILS_UNREAD}</div>
   {:else if ctx.help?.ready}
     <div class="settings-hint">Tandem couldn't find the license file for this copy.</div>
   {/if}
