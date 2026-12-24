@@ -28,7 +28,7 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 - **Fixes:** a `.pmd` save that rewrote HTML tags (#2788), and a plain message when another program
   holds Tandem's port (#2833).
 - **Word support is removed** (#2801). It has been off since 0.28.
-- **MCP SDK v2** (#1505, #2796), with the same protocol on the wire. Needs a run with Claude Desktop and the desktop app.
+- **MCP SDK v2** (#2796), with the same protocol on the wire. Needs a run with Claude Desktop and the desktop app.
 - **Node 26 in the desktop app, macOS 13.5 or later** (#2742, #2794). Node 22 ends on 2027-04-30.
   Needs a run on a real Mac.
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
@@ -73,7 +73,9 @@ Not scheduled, in no order.
 - **Opening `.tex` files.** 1.3 covers formulas inside Markdown.
 - **Which AI wrote a comment** (#2115, #2455). Every MCP client is stored as author `"claude"`.
 - **Making a read-only document editable** (#1590).
-- **Linux AppImage sound** (#2575) and **focus after a notification closes** (#2489).
+- **Linux AppImage sound** (#2575), and notifications: focus is lost when one closes, and a screen reader
+  may not announce a new one (#2489).
+- **Exporting an annotated document as PDF**, for formats other than `.pmd`.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.
 - **Dependency majors:** hocuspocus 4 (#2099) and TypeScript 7 (#1857).
 - **Serving the new MCP protocol** alongside the old one (#1505), and what depends on it: event
@@ -91,6 +93,15 @@ Not scheduled, in no order.
   Linux tray on GNOME without a StatusNotifier host, where closing the window can leave no way back but
   the app grid (noted in #2359).
 - **A standalone mode** with a direct Anthropic API connection and no MCP client.
+- **Open issues carried over from the v1.0 list:**
+  - Claude: #2286 (tools in `default` permission mode; fixed, a desktop run owed), #2484 (an acknowledged
+    chat message left unanswered), #2041 (Windows gives Claude no time to finish on a forced shutdown),
+    #2186 (a beta tester's messages not reaching Claude Desktop), #1354 and #1704 (setup paths that
+    can't work), #2515 (troubleshooting copy).
+  - Desktop: #2160 (start-at-login can register for every Windows user), #2161 (crash-report scrubbing
+    is accepted; a real-crash check is owed).
+  - Large documents: #2610. Large Markdown is refused instead of freezing Tandem; the parser is still slow.
+  - Licensing and tests: #2244 (Paddle sandbox checks), #1911 (cold-cache test timeouts).
 - **Also open:** more AI clients validated, server auto-stop on idle, an authorship gutter, author avatars,
   compact density, a mobile layout, a PWA, spreadsheets, drawing, and a code editing mode.
 
@@ -108,7 +119,7 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 
 | Date | Issue | Checkpoint |
 |---|---|---|
-| monthly | #1506 | Has Claude Code gone modern-only? |
+| monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
 | 2026-11-30 (**overdue**) | #1687 | Converge the lifecycle result families |
 | 2026-12-01 (**overdue**) | #1712 | Verify the app.css citations in the design-spec docs |
 | 2026-12-15 (**overdue**) | #2015 | Claude Code mods as a push path (in 1.4 above) |
@@ -120,7 +131,7 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 | 2027-02-26 | #1633 | ui-inspector screenshots on Windows |
 | 2027-02-27 | #2593, #2600 | Context audit; the Dependabot knip hold |
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
-| 2027-03-13 | #1363 | Native theme push on Linux |
+| 2027-03-13 | #1363 | Native theme push on Linux; sooner if tao in `src-tauri/Cargo.lock` passes 0.37.1 |
 | 2027-03-17 | #2752 | Whether to widen the audience beyond Claude users |
 | 2027-03-31 | #2742 | Node 26 in the desktop app (in 1.3 above) |
 | 2027-04-22 | #2278 | Accepted: Windows DACL and ownership not kept on save |
@@ -138,6 +149,13 @@ shows one, delete its line here.
 
 - **macOS on real hardware:** install, update and first-run setup (#2034), and stopping Tandem's Claude
   with the app (#1994).
+- **Setup on every platform:** the first-run wizard with the operating system's key store, and the tutorial,
+  in the desktop app.
+- **Claude Code versions:** the connect, wake and reply loop on the current release and the previous minor
+  (with #1506's monthly check).
+- **Licensing on a real build:** a trial that expires mid-session, and activating a real key (#2204). The
+  open items of [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay) are listed there.
+- **The in-app update on Linux**, and the banner for an update that may have failed.
 - **Screen readers:** full Narrator and VoiceOver walkthroughs ([a11y-gate-results.md](a11y-gate-results.md)).
 - **A local model with the network off**, end to end with Ollama.
 - **The observer soak:** six documents, an hour, network drops.

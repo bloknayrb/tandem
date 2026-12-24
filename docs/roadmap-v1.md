@@ -1,9 +1,10 @@
-# Roadmap to v1.0 (as it stood on 2026-12-24)
+# Roadmap to v1.0 (last reconciled 2026-12-13)
 
 [Home](README.md) › [Releases and operations](maps/releases-and-ops.md)
 
 > **v1.0.0 shipped on 2026-12-10.** This is the part of `docs/roadmap.md` that led up to it, moved
-> here on 2026-12-24 and not updated since, so its statuses are out of date and "above" and "below"
+> here on 2026-12-24 without being re-checked. Its statuses were last reconciled on 2026-12-13, and many
+> are older, so they are out of date and "above" and "below"
 > refer to the old file. Two things in it still count: the
 > [exit criteria](#v100-exit-criteria) define the performance and accessibility gates the result
 > files point to, and what 1.0 shipped without checking is listed in
@@ -16,7 +17,7 @@
 
 ### Where v1.0 stands
 
-_As of the move on 2026-12-24. Superseded by [roadmap.md](roadmap.md)._
+_Last reconciled 2026-12-13, much of it from before v1.0 shipped. Superseded by [roadmap.md](roadmap.md)._
 
 Document ownership (#2358) is built and on since v0.33.0 (released 2026-12-02). What
 remains is the licence gate's last checks, the commercial setup, hardware verification, and
@@ -90,7 +91,7 @@ below still stand before v1.0 either way.
 
 ### Decisions still owed
 
-_As of the move on 2026-12-24. Superseded by [roadmap.md](roadmap.md)._
+_Last reconciled 2026-12-13, much of it from before v1.0 shipped. Superseded by [roadmap.md](roadmap.md)._
 
 | Question | Where | Why it blocks |
 |---|---|---|
@@ -109,7 +110,7 @@ tags in this repo. So wherever a criterion below says "at RC", run it on that bu
 
 ### Dated checkpoints
 
-_As of the move on 2026-12-24. Superseded by [roadmap.md](roadmap.md)._
+_Last reconciled 2026-12-13, much of it from before v1.0 shipped. Superseded by [roadmap.md](roadmap.md)._
 
 These are recorded here so they surface. Each one has a tracked issue, and at its date the
 outcome is keep, replace or retire.
@@ -130,7 +131,7 @@ outcome is keep, replace or retire.
 
 ### Open work that bears on v1.0
 
-_As of the move on 2026-12-24. Superseded by [roadmap.md](roadmap.md)._
+_Last reconciled 2026-12-13, much of it from before v1.0 shipped. Superseded by [roadmap.md](roadmap.md)._
 
 This is a selection, not the full open list: issues judged on 2026-09-28 (and, for those filed since, on 2026-10-20, 2026-10-28, 2026-11-23 or 2026-12-08) to affect
 correctness, security, install or a named gate. Not all of them block. Triage each group
