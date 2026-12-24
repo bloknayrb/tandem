@@ -172,6 +172,8 @@ test.afterEach(async ({ page }) => {
 test("a chat is answered by the local model, labelled with its name; Claude's reply reads Claude", async ({
   page,
 }) => {
+  // The line above the message box names it, whoever owns the document (#2778).
+  await expect(page.locator("[data-testid='chat-owner-line']")).toHaveText("→ Your local model");
   await sendChat(page, "hello local model");
 
   // The positive anchor: the stub was asked, with the text and the model id.

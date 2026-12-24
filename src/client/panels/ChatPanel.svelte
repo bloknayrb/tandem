@@ -135,7 +135,7 @@ interface Props {
    * always null while ownership is off.
    */
   ownerLineTakeBack: string | null;
-  onOwnerLineRemedy: (remedy: "start" | "settings") => void;
+  onOwnerLineRemedy: (remedy: NonNullable<ComposerLine["remedy"]>) => void;
   /**
    * #2358 PR 5e: each unanswered message's published pickup clock (its
    * `since`, ownership design §6.5), which the pickup row counts from; empty
@@ -269,7 +269,7 @@ $effect(() => {
 let now = $state(Date.now());
 // Either row replaces the pickup row (one answer to "what is happening with my
 // message"); the template and the live region put the resume row first.
-const acpActive = $derived(acpControls?.active === true);
+const acpActive = $derived(acpControls?.active === true && !localPeriod);
 const pickup = $derived(
   tandemClaudeResume || tandemClaudeGreetingLate
     ? null
@@ -910,7 +910,7 @@ async function exportChat() {
       {/if}
     </div>
   {/if}
-  <AcpChatControls controls={acpControls} {aiDisabled} />
+  <AcpChatControls controls={acpControls} {aiDisabled} {localPeriod} />
   <div class="chat-input-area">
     <textarea
       bind:this={internalInputEl}
