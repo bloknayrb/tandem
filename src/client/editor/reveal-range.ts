@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { type FlatOffset, toFlatOffset } from "../../shared/positions/types";
 import { flatOffsetToPmPos } from "../positions";
-import { setRevealFlash } from "./extensions/reveal-flash";
+import { REVEAL_FLASH_CLASS, setRevealFlash } from "./extensions/reveal-flash";
 
 /**
  * Show the user a RANGE (annotation card click, annotation next/prev, chat
@@ -47,9 +47,11 @@ export function revealRange(
   centre(editor, from, behavior);
 }
 
+/** Centre the tinted text: its paragraph can be taller than the window. */
 function centre(editor: Editor, pos: number, behavior: ScrollBehavior): void {
   const { node } = editor.view.domAtPos(pos);
-  const el = node instanceof HTMLElement ? node : node.parentElement;
+  const block = node instanceof HTMLElement ? node : node.parentElement;
+  const el = editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`) ?? block;
   el?.scrollIntoView({ behavior, block: "center" });
 }
 

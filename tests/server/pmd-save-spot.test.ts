@@ -6,11 +6,11 @@
  * the message must hold none of the document's text, since Claude reads it.
  */
 import type { PhrasingContent, Root, RootContent } from "mdast";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { spotMessage, spotRange } from "../../src/server/documents/pmd-save-spot.js";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { saveBody } from "../../src/server/file-io/pmd/locate.js";
+import { LOCATE_LIMITS, saveBody } from "../../src/server/file-io/pmd/locate.js";
 import { PmdSaveError, type PmdSaveSpot } from "../../src/server/file-io/pmd/save-error.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { mulberry32 } from "../helpers/prng.js";
@@ -129,6 +129,34 @@ describe("the spot of a refused save", () => {
     expect(got?.spot.count).toBe(3);
     expect(got?.at).toBe("(a)");
     expect(spotMessage(got?.spot as PmdSaveSpot)).toContain("the first of 3 such places");
+  });
+
+  describe("when time runs out", () => {
+    const { searchMs, mergeMs } = LOCATE_LIMITS;
+    afterEach(() => {
+      Object.assign(LOCATE_LIMITS, { searchMs, mergeMs });
+      vi.restoreAllMocks();
+    });
+    const faulty = (n: number) =>
+      para(...Array.from({ length: n }, () => [text("v"), marked("emphasis", text("(a)"))]).flat());
+
+    it("keeps what it found in the paragraph it was in, and says there may be more", () => {
+      // A clock that moves only when read: the search stops after a fixed number of tries.
+      let now = 0;
+      vi.spyOn(Date, "now").mockImplementation(() => now++);
+      Object.assign(LOCATE_LIMITS, { searchMs: 400 });
+      const got = save([faulty(200)]);
+      expect(got?.at).toBe("(a)");
+      expect(got?.spot).toMatchObject({ cause: "around", mark: "emphasis", partial: true });
+      expect(got?.spot.count).toBeGreaterThan(1);
+      expect(got?.spot.count).toBeLessThan(200);
+      expect(spotMessage(got?.spot as PmdSaveSpot)).toContain("the first of at least ");
+    });
+
+    it("does not search after a slow merge", () => {
+      Object.assign(LOCATE_LIMITS, { mergeMs: -1 });
+      expect(() => save([faulty(1)])).toThrow("refused without a spot");
+    });
   });
 
   it("passes over text the file already holds", () => {

@@ -294,6 +294,8 @@ describe("revealSpot", () => {
     const target = rangeOf(editor, "brown fox");
     const caret = rangeOf(editor, "Second").from;
     editor.commands.setTextSelection(caret);
+    const input = document.body.appendChild(document.createElement("input"));
+    input.focus();
     const flat = {
       from: pmPosToFlatOffset(editor.state.doc, toPmPos(target.from)),
       to: pmPosToFlatOffset(editor.state.doc, toPmPos(target.to)),
@@ -302,8 +304,17 @@ describe("revealSpot", () => {
     expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
     expect(editor.state.selection.from).toBe(caret);
     expect(editor.state.selection.empty).toBe(true);
-    expect(editor.view.hasFocus()).toBe(false);
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(input);
+    input.remove();
+    // The text itself, since its paragraph can be taller than the window.
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts;
+    expect(scrolled.map((el) => (el as Element).textContent)).toEqual(["brown fox"]);
+  });
+
+  it("is only for the document on screen", () => {
+    const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf-8");
+    expect(app.match(/revealSpot\(/g)).toHaveLength(1);
+    expect(app).toContain("id === yjsSync.activeTabId && revealSpot(editor, range)");
   });
 
   it("does nothing without an editor", () => {

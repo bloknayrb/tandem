@@ -154,7 +154,11 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
     );
     await expect(triggerSave("doc-1")).resolves.toBe(false);
     expect(
-      notified(notify, "error", "Save failed: The document could not be saved. (EACCES)"),
+      notified(
+        notify,
+        "error",
+        "Save failed for doc.md: The document could not be saved. (EACCES)",
+      ),
     ).toBe(true);
     vi.unstubAllGlobals();
   });
@@ -175,7 +179,9 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
       ),
     );
     await expect(triggerSave("doc-1")).resolves.toBe(false);
-    expect(notified(notify, "error", "Save failed: The document could not be saved.")).toBe(true);
+    expect(
+      notified(notify, "error", "Save failed for doc.md: The document could not be saved."),
+    ).toBe(true);
     expect(notified(notify, "error", "(UNKNOWN)")).toBe(false);
     vi.unstubAllGlobals();
   });
@@ -184,7 +190,7 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
     const reason = "Tandem is busy. Try saving again in a moment.";
     vi.stubGlobal("fetch", vi.fn(fetchWith({ status: "error", reason, errorCode: "PARSE_BUSY" })));
     await expect(triggerSave("doc-1")).resolves.toBe(false);
-    expect(notified(notify, "error", `Save failed: ${reason}`)).toBe(true);
+    expect(notified(notify, "error", `Save failed for doc.md: ${reason}`)).toBe(true);
     expect(notified(notify, "error", "(PARSE_BUSY)")).toBe(false);
     vi.unstubAllGlobals();
   });
@@ -197,7 +203,7 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
       vi.fn(fetchWith({ status: "error", reason, errorCode: "VERIFY_BLOCKED" })),
     );
     await expect(triggerSave("doc-1")).resolves.toBe(false);
-    expect(notified(notify, "error", `Save failed: ${reason}`)).toBe(true);
+    expect(notified(notify, "error", `Save failed for doc.md: ${reason}`)).toBe(true);
     expect(notified(notify, "error", "(VERIFY_BLOCKED)")).toBe(false);
     vi.unstubAllGlobals();
   });
@@ -355,13 +361,34 @@ describe("a refused .pmd save (#2799)", () => {
       }),
     );
     expect(await triggerSave("doc-1")).toBe(false);
-    expect(notify).toHaveBeenCalledExactlyOnceWith("error", "Save failed: Put a space there.", {
-      type: "save-error",
-      errorCode: "PMD_SAVE_REFUSED",
-      documentId: "doc-1",
-      id: "n-1",
-      dedupKey: "manual:doc-1",
-    });
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      "error",
+      "Save failed for notes.md: Put a space there.",
+      {
+        type: "save-error",
+        errorCode: "PMD_SAVE_REFUSED",
+        documentId: "doc-1",
+        id: "n-1",
+        dedupKey: "manual:doc-1",
+      },
+    );
     expect(revealInDocument).toHaveBeenCalledExactlyOnceWith("doc-1", spot);
+  });
+
+  it.each([
+    ["doc-1", "Save failed for a.pmd: No."],
+    ["doc-2", "Save failed: No."],
+  ])("names the file while its tab is the active one (%s)", async (active, message) => {
+    const notify = vi.fn();
+    executor = mountActionExecutor(
+      makeActionDeps({
+        notify,
+        getActiveTabId: () => active,
+        getActiveDocumentPath: () => "C:\\docs\\a.pmd",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchWith({ status: "error", reason: "No." }));
+    await triggerSave("doc-1");
+    expect(notify.mock.calls[0]?.[1]).toBe(message);
   });
 });
