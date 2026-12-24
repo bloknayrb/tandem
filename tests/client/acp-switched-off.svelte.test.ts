@@ -104,6 +104,7 @@ describe("the managed agent switched off (ADR-060)", () => {
           onDecidePermission: () => {},
         },
         aiDisabled: false,
+        localPeriod: false,
         enabled: false,
       },
     });
