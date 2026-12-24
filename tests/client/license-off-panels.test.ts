@@ -24,7 +24,8 @@ import * as Y from "yjs";
 import type { Annotation } from "../../src/shared/types";
 import { range } from "../helpers/positions";
 
-const invoke = vi.fn(async () => undefined);
+// No entries: the themed menu (#1370) asks for its items and draws nothing.
+const invoke = vi.fn(async (): Promise<unknown> => []);
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 let menuHandler: ((e: { payload?: { id?: string } }) => void) | null = null;
@@ -79,7 +80,7 @@ const IMPORTED = ann("i1", "import", "note");
 const byTestId = <T extends HTMLElement = HTMLButtonElement>(c: HTMLElement, id: string) =>
   c.querySelector<T>(`[data-testid='${id}']`);
 
-/** Right-click a card and return the `show_annotation_context_menu` request. */
+/** Right-click a card and return the `annotation_context_menu_items` request. */
 async function menuRequestFor(container: HTMLElement, id: string) {
   invoke.mockClear();
   // Right-click INSIDE the card (its Reply button), so the event bubbles through
@@ -90,7 +91,7 @@ async function menuRequestFor(container: HTMLElement, id: string) {
   await fireEvent.contextMenu(card);
   await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
   const [cmd, args] = invoke.mock.calls[0] as unknown as [string, { req: Record<string, boolean> }];
-  expect(cmd).toBe("show_annotation_context_menu");
+  expect(cmd).toBe("annotation_context_menu_items");
   return args.req;
 }
 

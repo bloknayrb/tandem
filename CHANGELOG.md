@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The margin's dots in a narrow window can be used.** A dot opens its comment in the Annotations panel, by mouse or with Enter, and Esc goes back to the dot. Dots on the same line sit apart instead of on top of each other. (#928)
+- **The desktop app's right-click menus wear Tandem's theme (#1370).** The menus on a tab and on a comment card, and on Windows the one in the text, are now drawn in the theme you picked, warm and Console included; the system could only offer light or dark. They work as before, by mouse and keyboard. With Windows High Contrast on, the system's own menus stay. The first time you use Paste in the menu, Windows may ask whether Tandem can read the clipboard.
 - **The strip of a closed side panel shows more.** The outline's ticks now cover the whole document instead of its first 12 headings, and the section you are reading is marked. The comment dots are the open comments only, in document order, with a count when there are more than 12. The marks are no longer cut off at the strip's edge.
 - **Settings is reorganized into 12 pages in three groups**: Preferences (General, Appearance, Editor, Panels & annotations, Accessibility, Notifications, Shortcuts), AI (AI Assistant, Models & chat) and System & help (Server, License, Help & about). Each page is split into named sections, with links between related ones. Nothing you have set changes. Among the moves: your display name, the default folder and Start Tandem at login are on General; text size, line width and both toolbars are on Editor; Reduce motion is on Accessibility; diagnostics, the changelog and Replay tutorial are on Help & about. What was called Network is now Server.
 - **Buttons and notices that open Settings go to the section they are about**, not only to its page.
@@ -26,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A right-click table command does nothing in a document that turned read-only while the menu was open.** It used to change the table.
+- **"Paste as Raw Text" says so when Tandem isn't allowed to read the clipboard.** It used to do nothing.
 - **The desktop right-click menu can comment on a read-only document.** Ask AI, Comment to AI and Private Note were greyed out there, although the toolbar allowed them.
 - **Scratchpads come back when Tandem restarts (#2361).** The scratchpads you had open reopen with their text and annotations, after a normal close, an update or a crash. Before, only your files reopened, and a scratchpad's text turned up in the next new scratchpad you opened, without its annotations, and only one of them if you had several. Tandem now saves a scratchpad within a few seconds of a change. Changes it hadn't received when it stopped open in a scratchpad of their own.
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.

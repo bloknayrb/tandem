@@ -1855,7 +1855,7 @@ pub fn run() {
             setup_overlay_titlebar,
             native_theme::get_app_theme,
             native_theme::set_native_theme,
-            sentry_enabled,
+            sentry_reporting::sentry_enabled,
             cowork_commands::cowork_toggle_integration,
             cowork_commands::cowork_rescan,
             cowork_commands::cowork_get_status,
@@ -1868,6 +1868,9 @@ pub fn run() {
             pending_update::get_pending_update_hint,
             check_for_update_now,
             show_in_file_manager,
+            context_menu::context_menu_items,
+            context_menu::tab_context_menu_items,
+            context_menu::annotation_context_menu_items,
             context_menu::show_context_menu,
             context_menu::show_tab_context_menu,
             context_menu::show_annotation_context_menu,
@@ -2370,15 +2373,6 @@ fn setup_overlay_titlebar(window: tauri::WebviewWindow) -> Result<(), String> {
             .map_err(|e| format!("create_overlay_titlebar failed: {e}"))?;
     }
     Ok(())
-}
-
-/// Whether opt-in crash reporting (#921) is active. The WebView calls this to
-/// decide whether to initialise `@sentry/browser`; it can't read the
-/// `TANDEM_SENTRY_DSN` env var itself. Returns `false` (default posture) unless
-/// the operator configured a DSN at launch.
-#[tauri::command]
-fn sentry_enabled() -> bool {
-    sentry_reporting::is_enabled()
 }
 
 /// Returns the set of keyboard shortcuts that should be blocked in the Tauri

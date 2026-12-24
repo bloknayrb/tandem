@@ -1,8 +1,8 @@
-// Action dispatch for the native editor context menu — issue #923.
+// Action dispatch for the editor context menu — issue #923.
 //
-// Maps a closed `ContextMenuActionId` (emitted by Rust) to a Tiptap/Yjs
-// command. Native clipboard (Cut/Copy/Paste/Select All) never reaches here —
-// those are OS `PredefinedMenuItem`s. Everything here must hit ProseMirror so it
+// Maps a closed `ContextMenuActionId` (emitted by Rust, or picked in the themed menu) to a Tiptap/Yjs
+// command. Cut/Copy/Paste/Select All never reach here: they are OS
+// `PredefinedMenuItem`s, or `edit-commands.ts` in the themed menu. Everything here must hit ProseMirror so it
 // syncs through y-prosemirror identically to the keyboard path.
 //
 // The selection is already set to the click point (by `install.ts` via
@@ -20,19 +20,30 @@ import type { ContextMenuActionId } from "./types";
 // augmentations live in their extension packages, which aren't imported by the
 // pure-`.ts` tsc program — so we intersect them onto the chain here rather than
 // pulling the extensions in at runtime. `.focus()` is applied in the helper.
-type CtxChain = ReturnType<Editor["chain"]> & {
-  addRowBefore: () => CtxChain;
-  addRowAfter: () => CtxChain;
-  addColumnBefore: () => CtxChain;
-  addColumnAfter: () => CtxChain;
-  deleteRow: () => CtxChain;
-  deleteColumn: () => CtxChain;
-  mergeCells: () => CtxChain;
-  splitCell: () => CtxChain;
-  deleteTable: () => CtxChain;
-  extendMarkRange: (markName: string) => CtxChain;
-  unsetLink: () => CtxChain;
-};
+type CtxChain = ReturnType<Editor["chain"]> &
+  Record<TableCommand, () => CtxChain> & {
+    extendMarkRange: (markName: string) => CtxChain;
+    unsetLink: () => CtxChain;
+  };
+
+type TableActionId = Extract<ContextMenuActionId, `ctx:table:${string}`>;
+
+const TABLE_COMMANDS = {
+  "ctx:table:insertRowAbove": "addRowBefore",
+  "ctx:table:insertRowBelow": "addRowAfter",
+  "ctx:table:insertColLeft": "addColumnBefore",
+  "ctx:table:insertColRight": "addColumnAfter",
+  "ctx:table:deleteRow": "deleteRow",
+  "ctx:table:deleteCol": "deleteColumn",
+  "ctx:table:mergeCells": "mergeCells",
+  "ctx:table:splitCell": "splitCell",
+  "ctx:table:deleteTable": "deleteTable",
+} as const satisfies Record<TableActionId, string>;
+type TableCommand = (typeof TABLE_COMMANDS)[TableActionId];
+
+function isTableAction(id: ContextMenuActionId): id is TableActionId {
+  return id.startsWith("ctx:table:");
+}
 
 function ctxChain(editor: Editor): CtxChain {
   return editor.chain().focus() as CtxChain;
@@ -48,6 +59,7 @@ export interface DispatchDeps {
   readClipboardText: () => Promise<string | null>;
   /** Write text to the clipboard (Copy Link). */
   writeClipboardText: (text: string) => Promise<void>;
+  onPasteBlocked?: () => void;
   focusChat?: () => void;
   composeAnnotation?: (kind: "comment" | "note") => void;
   editLink?: () => void;
@@ -118,6 +130,25 @@ function resolveLiveLinkHref(editor: Editor, deps: DispatchDeps): string | null 
   return typeof href === "string" ? sanitizeHrefForPaste(href) : null;
 }
 
+async function pastePlain(deps: DispatchDeps): Promise<void> {
+  const { editor } = deps;
+  if (editor.isDestroyed || !editor.isEditable) return;
+  const { selection } = editor.state;
+  const text = await deps.readClipboardText();
+  if (text === null) deps.onPasteBlocked?.();
+  if (!text) return;
+  // The permission prompt can stay open while the document moves on.
+  if (editor.isDestroyed || !editor.isEditable) return;
+  if (!editor.state.selection.eq(selection)) return;
+  // Reuse the exact plain-paste semantics of Ctrl+Shift+V (paragraph split
+  // + active marks) rather than a raw insertText, so the two entry points
+  // never diverge. View dispatch syncs through y-prosemirror.
+  const { state, view } = editor;
+  const slice = buildPlainTextSlice(text, state.schema, state.selection.$from.marks());
+  view.dispatch(state.tr.replaceSelection(slice).scrollIntoView());
+  view.focus();
+}
+
 /**
  * Run the editor command for an emitted action id. Unknown ids are dropped by
  * the caller (`isContextMenuActionId`) before reaching here, but the `default`
@@ -133,48 +164,15 @@ export async function dispatchContextAction(
     return;
   }
 
-  switch (id) {
-    case "ctx:pastePlain": {
-      if (editor.isDestroyed || !editor.isEditable) return;
-      const text = await deps.readClipboardText();
-      if (!text) return;
-      // Reuse the exact plain-paste semantics of Ctrl+Shift+V (paragraph split
-      // + active marks) rather than a raw insertText, so the two entry points
-      // never diverge. View dispatch syncs through y-prosemirror.
-      const { state, view } = editor;
-      const slice = buildPlainTextSlice(text, state.schema, state.selection.$from.marks());
-      view.dispatch(state.tr.replaceSelection(slice).scrollIntoView());
-      view.focus();
-      return;
-    }
+  if (isTableAction(id)) {
+    // The menu can be held open while the document closes or turns read-only.
+    if (!editor.isDestroyed && editor.isEditable) ctxChain(editor)[TABLE_COMMANDS[id]]().run();
+    return;
+  }
 
-    case "ctx:table:insertRowAbove":
-      ctxChain(editor).addRowBefore().run();
-      return;
-    case "ctx:table:insertRowBelow":
-      ctxChain(editor).addRowAfter().run();
-      return;
-    case "ctx:table:insertColLeft":
-      ctxChain(editor).addColumnBefore().run();
-      return;
-    case "ctx:table:insertColRight":
-      ctxChain(editor).addColumnAfter().run();
-      return;
-    case "ctx:table:deleteRow":
-      ctxChain(editor).deleteRow().run();
-      return;
-    case "ctx:table:deleteCol":
-      ctxChain(editor).deleteColumn().run();
-      return;
-    case "ctx:table:mergeCells":
-      ctxChain(editor).mergeCells().run();
-      return;
-    case "ctx:table:splitCell":
-      ctxChain(editor).splitCell().run();
-      return;
-    case "ctx:table:deleteTable":
-      ctxChain(editor).deleteTable().run();
-      return;
+  switch (id) {
+    case "ctx:pastePlain":
+      return pastePlain(deps);
 
     case "ctx:link:open": {
       const href = resolveLiveLinkHref(editor, deps);
