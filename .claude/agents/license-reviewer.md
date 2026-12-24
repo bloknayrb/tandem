@@ -55,7 +55,7 @@ release keeps the terms it shipped with.
    `reaper/Cargo.toml`, `.claude-plugin/plugin.json`, `tests/cli/license.test.ts`,
    `src/shared/constants.ts`, `src/cli/license.ts`, `src/server/license/license-state.ts`, in-app copy under `src/client/`, and the issuance
    Worker's email text (`infra/license-issuance-worker/src/worker.ts`). Search for others.
-   `CHANGELOG.md`, `docs/roadmap-history.md` and `docs/superpowers/specs/` are history: report, never edit.
+   `CHANGELOG.md`, `docs/roadmap-history.md`, `docs/roadmap-v1.md` and `docs/superpowers/specs/` are history: report, never edit.
 
 ## Disposition
 

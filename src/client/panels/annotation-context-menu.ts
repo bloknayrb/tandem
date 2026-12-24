@@ -4,8 +4,8 @@
 // the Tauri IPC boundary is BOOLEANS ONLY (no annotation id, no content — the id stays
 // webview-side in the gesture singleton), the action ids are a closed `ctx:annotation:*`
 // set, and the heavy wiring (DOM listeners, invoke, the shared gesture singleton) lives
-// in `annotation-context-menu-host.ts` + the panel components. Kept import-light (only
-// the `Annotation` type) so it unit-tests without a DOM or Tauri.
+// in `annotation-context-menu-host.ts` + the panel components. Kept import-light
+// so it unit-tests without a DOM or Tauri.
 //
 // The gating PREDICATES below are the single source of truth shared by this menu AND the
 // existing in-card buttons (the panels pass each handler only when the matching predicate
@@ -16,6 +16,7 @@
 import { isPrivateReplyMarker } from "../../shared/sanitize";
 import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
+import { otherAgent } from "../status/tandem-agent.svelte";
 
 /**
  * Closed set of annotation action ids Rust may emit back over `context-menu-action`.
@@ -221,6 +222,8 @@ export interface AnnotationContextMenuRequest {
   canRemove: boolean;
   /** Remove item label: note → "Archive", else → "Remove". */
   isNote: boolean;
+  /** Send item label: "Send to OpenCode" while Tandem runs it, else "Send to Claude". */
+  toOpenCode: boolean;
 }
 
 /**
@@ -247,6 +250,7 @@ export function buildAnnotationMenuContext(
     canCopy: canCopy(a),
     canRemove: canRemove(a) && !needsRemoveConfirm(a, replyCount),
     isNote: a.type === "note",
+    toOpenCode: otherAgent() !== null,
   };
 }
 

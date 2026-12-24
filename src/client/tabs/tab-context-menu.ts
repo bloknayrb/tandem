@@ -6,6 +6,7 @@
 // it unit-tests without a DOM or Tauri.
 
 import { isScratchpadPath, isUploadPath } from "../../shared/paths";
+import { otherAgent } from "../status/tandem-agent.svelte";
 
 /**
  * Closed set of tab action ids Rust may emit back over `context-menu-action`.
@@ -66,6 +67,8 @@ export interface TabContextMenuRequest {
   ownerRelease: boolean;
   /** Selects Release's fixed "back to Tandem's Claude" label over "unassigned". */
   ownerReleaseToTandem: boolean;
+  /** Tandem runs OpenCode, so that label names it instead. */
+  tandemRunsOpenCode: boolean;
   /** The Assign leaf (it opens the badge's popover) is present. */
   ownerAssign: boolean;
 }
@@ -133,6 +136,7 @@ export function buildTabMenuContext(
     sourceViewActive: !!tab && sourceViewActive,
     ownerRelease: !!tab && owner.release,
     ownerReleaseToTandem: !!tab && owner.release && owner.releaseToTandem,
+    tandemRunsOpenCode: otherAgent() !== null,
     ownerAssign: !!tab && owner.assign,
   };
 }

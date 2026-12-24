@@ -67,6 +67,7 @@ import { resolveWelcomeSamplePath } from "../sample-path.js";
 import type { AcpBindCandidate } from "../sessions/acp-handle-bind.js";
 import { runWithMcpContext } from "../sessions/context.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
+import { isOwnAgentConnection } from "../sessions/own-connection.js";
 import {
   type BindCandidate,
   confirmBind,
@@ -880,11 +881,10 @@ export async function startMcpServerHttp(
   };
   const buildServer = () => createMcpServer(diagnosticsDeps);
   const registry = createMcpSessionRegistry<McpServer, StreamableHTTPServerTransport>({
-    // Ownership (#2358): a transport leaving the registry re-judges its record's
-    // attachment (ownership design §3.4). A no-op while ownership is off.
+    isOwnAgent: isOwnAgentConnection,
+    // Ownership (#2358, design §3.4): re-judge the record; drop the bind (PR 3a, R3.4).
     onRemoved: (entry) => {
       noteTransportChanged(entry.ownerId);
-      // PR 3a (R3.4): a removed transport's bind fact goes with it.
       if (entry.boundSpawn !== undefined) noteBoundTransportRemoved(entry.sessionId);
       noteAcpTransportClosed(entry.sessionId);
     },
@@ -1400,12 +1400,9 @@ export async function startMcpServerHttp(
     });
   }
 
-  // --- Models registry secrets endpoints (#659) ---
-  // Outbound third-party API keys (Anthropic, OpenAI, Gemini, etc.) live in
-  // the OS keychain under a separate `tandem-models` service so they can't
-  // accidentally collide with inbound MCP-client auth tokens. Same security
-  // gates as the integration secret routes (origin allowlist +
-  // loopback-for-mutation, 503 on keychain unavailability).
+  // --- Models registry endpoints ---
+  // The keychain is here only to delete a cloud key an earlier version saved
+  // (#659); a local model's key goes in `model-keys.json` (#2778).
   registerModelsRoutes(app, largeBody, lanAwareApiMiddleware, {
     keychain: createKeychain({ service: KEYCHAIN_SERVICE_MODELS }),
     ownWindow: modelsOwnWindow,
@@ -1439,8 +1436,9 @@ export async function startMcpServerHttp(
   app.use(bodyErrorHandler);
 
   return new Promise<Server>((resolve, reject) => {
-    const httpServer = app.listen(port, host, () => {
-      httpServer.removeListener("error", reject);
+    const httpServer = app.listen(port, host, (err?: Error) => {
+      // Express 5 calls this for a FAILED bind too, with the error.
+      if (err) return reject(err);
       httpServer.on("error", (err: Error) => console.error("[Tandem] HTTP server error:", err));
       // What the listener is REALLY bound to, not the configured values: a
       // caller that listens on port 0 must not make `http://127.0.0.1:0` an
@@ -1459,6 +1457,5 @@ export async function startMcpServerHttp(
       console.error(`[Tandem] MCP HTTP server on http://${host}:${port}/mcp`);
       resolve(httpServer);
     });
-    httpServer.on("error", reject);
   });
 }

@@ -31,9 +31,9 @@ export function apiIntegrationsSecretPath(ref: string): string {
   return `/api/integrations/secrets/${encodeURIComponent(ref)}`;
 }
 
-/** Models registry's keychain secrets path (#659). Separate route, separate
- * keychain service (`tandem-models`), so outbound third-party API keys
- * don't share a namespace with inbound MCP-client tokens. */
+/** Where a local model's API key is saved and removed (#659, #2778). The server
+ * keeps it in `model-keys.json`; DELETE also clears a cloud key an earlier
+ * version put in the keychain (`tandem-models`). */
 export function apiModelsSecretPath(ref: string): string {
   return `/api/models/secrets/${encodeURIComponent(ref)}`;
 }

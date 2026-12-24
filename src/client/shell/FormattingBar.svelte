@@ -37,7 +37,7 @@ interface Props {
     showNotes?: boolean;
     decorationsMuted?: boolean;
   }) => void;
-  /** Open Settings → Appearance (the canonical home for these toggles). */
+  /** Open Settings → Panels & annotations (the canonical home for these toggles). */
   onOpenSettings?: () => void;
   /**
    * #1705/#1706: the Display menu's two presets, read from settings by App.

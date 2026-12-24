@@ -208,14 +208,23 @@ export async function atomicWriteConfigFile(filePath: string, content: string): 
 
   const fh = await fs.promises.open(tmp, "wx", 0o600);
   try {
-    await fh.writeFile(content, "utf8");
-    // Durable before the rename publishes it; a filesystem that refuses fsync
-    // keeps the unflushed write, as `atomicWrite` does.
-    await fh.sync().catch((err: unknown) => {
-      if (!isFlushUnsupported(err)) throw err;
+    try {
+      await fh.writeFile(content, "utf8");
+      // Durable before the rename publishes it; a filesystem that refuses fsync
+      // keeps the unflushed write, as `atomicWrite` does.
+      await fh.sync().catch((err: unknown) => {
+        if (!isFlushUnsupported(err)) throw err;
+      });
+    } finally {
+      await fh.close();
+    }
+  } catch (err) {
+    // The content may hold a secret: don't leave part of it behind. After the
+    // close, because Windows won't delete an open file.
+    await fs.promises.unlink(tmp).catch(() => {
+      /* best-effort tmp cleanup */
     });
-  } finally {
-    await fh.close();
+    throw err;
   }
 
   try {

@@ -302,6 +302,9 @@ pub(crate) struct TabContextMenuRequest {
     /// Selects Release's fixed "back to Tandem's Claude" label.
     #[serde(default)]
     owner_release_to_tandem: bool,
+    /// Tandem runs OpenCode, so that label names it instead.
+    #[serde(default)]
+    tandem_runs_open_code: bool,
     /// The Assign leaf is present; it opens the owner badge's popover.
     #[serde(default)]
     owner_assign: bool,
@@ -309,11 +312,11 @@ pub(crate) struct TabContextMenuRequest {
 
 /// Release's fixed labels: where the document goes (ownership design §10.2).
 /// The popover carries the longer "unassigned" sentence.
-fn owner_release_label(to_tandem: bool) -> &'static str {
-    if to_tandem {
-        "Release — Back to Tandem's Claude"
-    } else {
-        "Release — Unassigned"
+fn owner_release_label(to_tandem: bool, open_code: bool) -> &'static str {
+    match (to_tandem, open_code) {
+        (true, true) => "Release — Back to OpenCode",
+        (true, false) => "Release — Back to Tandem's Claude",
+        (false, _) => "Release — Unassigned",
     }
 }
 
@@ -376,7 +379,7 @@ fn build_tab_context_menu_spec(req: &TabContextMenuRequest, target_os: &str) -> 
     if req.owner_release {
         owner.push(CtxItem::Custom(
             "ctx:tab:release",
-            owner_release_label(req.owner_release_to_tandem),
+            owner_release_label(req.owner_release_to_tandem, req.tandem_runs_open_code),
             true,
         ));
     }
@@ -426,6 +429,10 @@ pub(crate) struct AnnotationContextMenuRequest {
     can_remove: bool,
     /// Remove item label: note → "Archive", else → "Remove".
     is_note: bool,
+    /// Send item label: OpenCode while Tandem runs it, else Claude. `default` for
+    /// a webview that predates the field, as `can_resolve` above.
+    #[serde(default)]
+    to_open_code: bool,
 }
 
 fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec<CtxItem> {
@@ -446,7 +453,11 @@ fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec
         (
             req.can_send_to_claude,
             "ctx:annotation:sendToClaude",
-            "Send to Claude",
+            if req.to_open_code {
+                "Send to OpenCode"
+            } else {
+                "Send to Claude"
+            },
         ),
     ]
     .into_iter()
@@ -746,6 +757,7 @@ mod tab_context_menu_tests {
             source_view_active: false,
             owner_release: false,
             owner_release_to_tandem: false,
+            tandem_runs_open_code: false,
             owner_assign: false,
         }
     }
@@ -794,6 +806,12 @@ mod tab_context_menu_tests {
             Some("Release — Back to Tandem's Claude")
         );
         assert_eq!(enabled_of(&spec, "ctx:tab:assign"), Some(true));
+
+        r.tandem_runs_open_code = true;
+        assert_eq!(
+            label_of(&build_tab_context_menu_spec(&r, "linux"), "ctx:tab:release"),
+            Some("Release — Back to OpenCode")
+        );
 
         r.owner_release_to_tandem = false;
         r.owner_assign = false;
@@ -918,6 +936,7 @@ mod annotation_context_menu_tests {
             can_copy: false,
             can_remove: false,
             is_note: false,
+            to_open_code: false,
         }
     }
 
@@ -1104,6 +1123,23 @@ mod annotation_context_menu_tests {
         assert!(separators_well_formed(&spec));
     }
 
+    #[test]
+    fn send_item_names_the_agent_tandem_runs() {
+        let mut r = none();
+        r.can_send_to_claude = true;
+        let label = |r: &AnnotationContextMenuRequest| {
+            build_annotation_context_menu_spec(r)
+                .iter()
+                .find_map(|i| match i {
+                    CtxItem::Custom("ctx:annotation:sendToClaude", label, _) => Some(*label),
+                    _ => None,
+                })
+        };
+        assert_eq!(label(&r), Some("Send to Claude"));
+        r.to_open_code = true;
+        assert_eq!(label(&r), Some("Send to OpenCode"));
+    }
+
     /// `#[serde(default)]` pin (#2360): a request without `canResolve` must still
     /// deserialize, as `false`, or the menu silently never opens.
     #[test]
@@ -1120,6 +1156,7 @@ mod annotation_context_menu_tests {
         }))
         .expect("a request without canResolve should deserialize");
         assert!(!r.can_resolve);
+        assert!(!r.to_open_code);
     }
 
     #[test]
@@ -1204,7 +1241,7 @@ mod context_menu_id_space_tests {
         }
 
         for target_os in ["macos", "windows", "linux"] {
-            for flags in 0u16..8192 {
+            for flags in 0u16..16384 {
                 walk(
                     &build_tab_context_menu_spec(
                         &TabContextMenuRequest {
@@ -1221,6 +1258,7 @@ mod context_menu_id_space_tests {
                             owner_release: flags & 1024 != 0,
                             owner_release_to_tandem: flags & 2048 != 0,
                             owner_assign: flags & 4096 != 0,
+                            tandem_runs_open_code: flags & 8192 != 0,
                         },
                         target_os,
                     ),
@@ -1229,7 +1267,7 @@ mod context_menu_id_space_tests {
             }
         }
 
-        for flags in 0u16..512 {
+        for flags in 0u16..1024 {
             walk(
                 &build_annotation_context_menu_spec(&AnnotationContextMenuRequest {
                     can_resolve: flags & 256 != 0,
@@ -1241,6 +1279,7 @@ mod context_menu_id_space_tests {
                     can_copy: flags & 32 != 0,
                     can_remove: flags & 64 != 0,
                     is_note: flags & 128 != 0,
+                    to_open_code: flags & 512 != 0,
                 }),
                 &mut ids,
             );

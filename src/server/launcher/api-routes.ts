@@ -94,6 +94,7 @@ import type { IntegrationsStore } from "../integrations/storage.js";
 import { type AiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import { previewCwdDrift } from "./cwd-preview.js";
+import { reaperMissingText } from "./reaper-path.js";
 import { readLauncherSettings, SettingsNewerError, updateLauncherSettings } from "./settings.js";
 import {
   LicenseRefusedError,
@@ -1222,13 +1223,12 @@ function sendUnexpected(res: Response, err: unknown, label: string): void {
   if (!(err instanceof RunFileGuardError)) console.error(`[Launcher routes] ${label}:`, err);
   if (res.headersSent) return;
   const detail = err instanceof Error ? err.message : String(err);
-  // The missing-reaper throw is the one well-known, user-actionable failure.
-  // Give it a stable code + friendly hint rather than a raw path.
+  // The one well-known, user-actionable failure gets a stable code and a hint.
   if (detail.includes(REAPER_NOT_FOUND_MARKER)) {
     res.status(500).json({
       error: "INTERNAL_ERROR",
       code: LAUNCHER_ERROR_REAPER_NOT_FOUND,
-      message: "Claude launcher binary missing — reinstall Tandem to restore it.",
+      message: reaperMissingText(err),
     });
     return;
   }

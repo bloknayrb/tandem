@@ -765,7 +765,7 @@ function warnClaudeCodeHttpFallback(): void {
   }
   console.error(
     `[Tandem] Claude Code's 'tandem' entry stays direct HTTP: ${why}. ` +
-      "Run 'tandem doctor' (desktop: Settings → About → Copy Diagnostics) for what that costs.",
+      "Run 'tandem doctor' (desktop: Settings → Help & about → Copy diagnostics) for what that costs.",
   );
 }
 

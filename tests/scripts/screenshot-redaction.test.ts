@@ -207,13 +207,13 @@ const COPY_SAMPLES: ReadonlyArray<{
 }> = [
   {
     account: "home",
-    copy: "Folder where Claude launches. Defaults to your home directory if empty.",
-    source: "src/client/components/settings-tabs/SettingsClaudeCodeTab.svelte",
+    copy: "The folder Tandem's Claude starts in. Leave blank for your home folder.",
+    source: "src/client/components/settings-tabs/SettingsClaudeFolder.svelte",
   },
   {
     account: "home",
-    copy: "Working directory must be a folder inside your home directory.",
-    source: "src/client/components/settings-tabs/SettingsClaudeCodeTab.svelte",
+    copy: "Claude's working folder must be inside your home folder.",
+    source: "src/client/components/settings-tabs/SettingsClaudeFolder.svelte",
   },
   {
     account: "admin",
@@ -452,10 +452,10 @@ describe("the capture spec's DOM walk, run against a real document", () => {
     // both a path node and a prose node. The pre-fix walk rewrote both.
     const html =
       '<span class="itc-path">/home/home/.claude.json</span>' +
-      "<p>Folder where Claude launches. Defaults to your home directory if empty.</p>";
+      "<p>The folder Tandem's Claude starts in. Leave blank for your home folder.</p>";
     expect(render(html, "/home/home")).toBe(
       '<span class="itc-path">/home/you/.claude.json</span>' +
-        "<p>Folder where Claude launches. Defaults to your home directory if empty.</p>",
+        "<p>The folder Tandem's Claude starts in. Leave blank for your home folder.</p>",
     );
   });
 

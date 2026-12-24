@@ -34,6 +34,15 @@ export function tandemAgentName(): TandemAgentName {
   return otherAgent() === null ? "Tandem's Claude" : "OpenCode";
 }
 
+/**
+ * Who a comment, or a note sent on, goes to (ADR-060 D1): OpenCode while Tandem
+ * runs it, otherwise the label the caller has for Claude. Never for a byline: a
+ * record names who wrote it, whichever agent is chosen now.
+ */
+export function recipientName(claudeLabel: string): string {
+  return otherAgent() === null ? claudeLabel : "OpenCode";
+}
+
 /** Whether a published holder is the agent Tandem runs, whichever it is. */
 export function isTandemAgentKind(kind: string | null | undefined): boolean {
   return kind === "Tandem's Claude" || kind === "OpenCode";

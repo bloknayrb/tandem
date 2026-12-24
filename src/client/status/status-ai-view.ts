@@ -484,7 +484,7 @@ export const LOCAL_CHAT_SENTENCE: Record<LocalChatLabel, string> = {
   local:
     "Chat is set to your local model. Tandem does not send Claude the chat messages you send while it is, then or later.",
   unusable:
-    "Chat is set to your local model, but no local model can be used now (see Settings → Models). Tandem does not send Claude the chat messages you send while it is, then or later.",
+    "Chat is set to your local model, but no local model can be used now (see Settings → Models & chat). Tandem does not send Claude the chat messages you send while it is, then or later.",
 };
 
 /** Where today's title says document sync is down (R7.4), worded about

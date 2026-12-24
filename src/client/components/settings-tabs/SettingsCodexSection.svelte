@@ -1,8 +1,8 @@
 <script lang="ts">
 /**
  * "Codex" in Settings → AI Assistant: whether Tandem may start a turn in a
- * Codex session the user has open. Rendered only once the server has answered,
- * so a failed read never shows a guess as the saved choice.
+ * Codex session the user has open. The setting shows only once the server has
+ * answered, so a failed read never shows a guess as the saved choice.
  */
 import { onMount } from "svelte";
 import {
@@ -12,6 +12,7 @@ import {
   type CodexWakeResponse,
 } from "../../../shared/codex/contract";
 import { API_BASE } from "../../utils/fileUpload";
+import SettingsSection from "./SettingsSection.svelte";
 
 const PROBLEM_COPY: Record<CodexWakeProblem, string> = {
   "not-found":
@@ -21,6 +22,7 @@ const PROBLEM_COPY: Record<CodexWakeProblem, string> = {
 };
 
 let status = $state<CodexWakeResponse | null>(null);
+let unread = $state(false);
 let saving = $state(false);
 let error = $state<string | null>(null);
 
@@ -38,8 +40,9 @@ onMount(() => {
       const res = await fetch(`${API_BASE}${API_CODEX_WAKE}`, { signal: controller.signal });
       if (res.ok) status = parse(await res.json());
     } catch {
-      // Not shown: the section stays hidden rather than guess.
+      // Said below, to a visit that asked for this section.
     }
+    if (!controller.signal.aborted) unread = status === null;
   })();
   return () => controller.abort();
 });
@@ -72,9 +75,12 @@ async function change(input: HTMLInputElement) {
 }
 </script>
 
-{#if status}
+<SettingsSection id="codex" ready={status !== null}>
+  {#snippet unready()}
+    {unread ? "Tandem couldn't read this setting." : "Checking this setting…"}
+  {/snippet}
+  {#if status}
   <div class="codex-section" data-testid="settings-modal-codex">
-    <div class="settings-section-label">Codex</div>
     <label class="codex-option">
       <input
         type="checkbox"
@@ -104,7 +110,8 @@ async function change(input: HTMLInputElement) {
       <div role="alert" class="codex-error" data-testid="settings-modal-codex-error">{error}</div>
     {/if}
   </div>
-{/if}
+  {/if}
+</SettingsSection>
 
 <style>
   .codex-section {

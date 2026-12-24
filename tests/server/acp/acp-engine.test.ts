@@ -21,7 +21,10 @@ import {
 } from "../../../src/server/acp/supervisor.js";
 import { ACP_WAKE_PROMPT } from "../../../src/server/acp/turns.js";
 import type { AcpNotice } from "../../../src/server/acp/wake.js";
-import { resolveLauncherReaperPath } from "../../../src/server/launcher/reaper-path.js";
+import {
+  ReaperNeedsDesktopAppError,
+  resolveLauncherReaperPath,
+} from "../../../src/server/launcher/reaper-path.js";
 import { childEnv } from "../../../src/server/launcher/supervisor.js";
 import {
   ACP_UNBOUND_GRACE_MS,
@@ -551,6 +554,86 @@ describe.skipIf(!realReaperBuilt())("the managed agent under the real reaper", (
       // Signed in meanwhile: the next message is enough.
       sup.wake({ direct: true, work: true });
       await eventually(() => expect(prompts()).toHaveLength(2));
+    });
+
+    it("says when a usage limit is reached, stops, and says if edits were already made", async () => {
+      const refused = { error: "Internal error: no", data: { errorName: "provider.quota" } };
+      create({ turns: [[{ tool: "tandem_comment" }, refused]] });
+      sup.gateOpened();
+      const stopped = { kind: "stopped", failure: { code: "usage-limit" }, changed: true };
+      await eventually(() => expect(notices).toEqual([stopped]));
+      await settled();
+      expect(prompts()).toHaveLength(1);
+      expect(sup.status()).toMatchObject({ state: "error", lastError: "usage-limit" });
+      expect(starts().filter(alive)).toEqual([]);
+      expect(reOwed).toBe(1);
+      // Another AI may be the one written to; Start always works.
+      otherAi = true;
+      sup.wake({ direct: true, work: true });
+      await settled();
+      expect(prompts()).toHaveLength(1);
+      await sup.start();
+      await eventually(() => expect(prompts()).toHaveLength(2));
+    });
+
+    const retry = (value: unknown) => ({
+      raw: { sessionUpdate: "session_info_update", _meta: { "opencode/retry": value } },
+    });
+    const limit = retry({ attempt: 1, error: { type: "provider.rate-limit", status: 429 } });
+
+    it("does not blame a limit when the try after it is only slow", async () => {
+      create(
+        { turns: [[limit, retry(null), { hang: true }], []] },
+        { turnTimings: { quietMs: 200, toolMs: 5_000, cancelMs: 5_000 } },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(2));
+      expect(sup.status().lastError).not.toBe("usage-limit");
+    });
+
+    it("gives a try its full time after a long wait", async () => {
+      create(
+        { turns: [[limit, { sleep: 500 }, retry(null), { sleep: 500 }]] },
+        { turnTimings: { quietMs: 800, toolMs: 5_000, cancelMs: 5_000 } },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      await eventually(() => expect(state()).toBe("ready"));
+      expect(log().some((e) => e.cancel)).toBe(false);
+    });
+
+    it("counts a finished edit whose update also carries a retry", async () => {
+      const refused = { error: "Internal error: no", data: { errorName: "provider.quota" } };
+      create({ turns: [[{ tool: "tandem_comment", _meta: limit.raw._meta }, refused]] });
+      sup.gateOpened();
+      await eventually(() => expect(notices).toHaveLength(1));
+      expect(notices[0]).toMatchObject({ changed: true });
+    });
+
+    it("ends a turn that does nothing but retry its model", async () => {
+      const again = Array.from({ length: 40 }, () => [limit, { sleep: 25 }, retry(null)]).flat();
+      create(
+        { turns: [[...again, { hang: true }]] },
+        { turnTimings: { quietMs: 300, toolMs: 5_000, cancelMs: 200 } },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("usage-limit"));
+      expect(prompts()).toHaveLength(1);
+    });
+
+    it("tells an install without the desktop app's helper that it can't run the agent", async () => {
+      create(
+        {},
+        {
+          reaperPath: () => {
+            throw new ReaperNeedsDesktopAppError();
+          },
+        },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("needs-desktop-app"));
+      expect(sup.launcherFacts().startable).toBe(false);
+      expect(sup.status().lastErrorDetail).toBeUndefined();
     });
 
     it("stops a run that never connects back", async () => {

@@ -57,22 +57,22 @@ const COMMAND = "npm run check:links";
 const SCRIPT = "node scripts/check-doc-links.mjs";
 
 function checkJob(): Job {
-  const job = workflow.jobs.check;
-  if (!job) throw new Error(".github/workflows/ci.yml has no `check` job");
+  const job = workflow.jobs["check-static"];
+  if (!job) throw new Error(".github/workflows/ci.yml has no `check-static` job");
   return job;
 }
 
 /** Throws rather than returning -1, so an ordering assertion cannot pass vacuously. */
 function stepIndex(label: string, predicate: (s: Step) => boolean): number {
   const index = (checkJob().steps ?? []).findIndex(predicate);
-  if (index < 0) throw new Error(`.github/workflows/ci.yml: \`check\` has no step ${label}`);
+  if (index < 0) throw new Error(`.github/workflows/ci.yml: \`check-static\` has no step ${label}`);
   return index;
 }
 
 const isLinkStep = (s: Step) => s.run?.includes("check:links") ?? false;
 
 describe("check:links CI wiring", () => {
-  it("runs in `check` as a bare command", () => {
+  it("runs in `check-static` as a bare command", () => {
     const step = checkJob().steps?.[stepIndex(COMMAND, isLinkStep)];
     // Exact equality subsumes the exit-code-masking family (`|| true`, `; true`,
     // `set +e &&`, a trailing pipe) in one assertion.
@@ -144,6 +144,7 @@ describe("check:links inputs", () => {
       },
       { path: "docs/spikes/", except: ["docs/spikes/README.md"] },
       { path: "docs/roadmap-history.md" },
+      { path: "docs/roadmap-v1.md" },
       { path: "docs/v10-triage.md" },
     ]);
   });

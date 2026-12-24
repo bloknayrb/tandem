@@ -216,6 +216,7 @@ editor-root
 editor-scroll-container
 editor-scroll-pill
 editor-scroll-pill-thumb
+editor-show-soft-breaks
 editor-smart-typography
 editor-source-line-wrap
 editor-spellcheck-toggle
@@ -391,6 +392,7 @@ license-status-live-region
 license-status-pill
 license-status-unavailable
 license-support-link
+license-terms-path
 license-trial-banner
 license-trial-beta
 license-trial-buy
@@ -413,6 +415,8 @@ margin-bubble-{*}
 margin-column-{*}
 margin-leaders-{*}
 margin-pin-btn-{*}
+math-drawn
+math-preview
 mode-solo-btn
 mode-tandem-btn
 mode-toggle
@@ -422,6 +426,8 @@ model-delete-btn-{*}
 model-delete-cancel-{*}
 model-delete-confirm-{*}
 model-edit-apikey
+model-edit-apikey-hint
+model-edit-apikey-remove-btn
 model-edit-apikey-replace-btn
 model-edit-btn-{*}
 model-edit-cancel
@@ -452,7 +458,9 @@ models-reload-btn
 models-save-error
 network-autostart-error
 network-autostart-toggle
+network-autostart-unread
 network-degraded-delay-slider
+network-http-port
 network-restart-sidecar
 network-retry-strategy
 new-tab-browse
@@ -549,9 +557,13 @@ settings-default-save-folder
 settings-default-save-folder-input
 settings-default-save-folder-pick
 settings-default-save-folder-reset
+settings-link-{*}
+settings-managed-agent-checking
 settings-managed-agent-error
 settings-managed-agent-section
+settings-managed-agent-unavailable
 settings-margin-annotations
+settings-marks-muted
 settings-modal
 settings-modal-app-info-footer
 settings-modal-changelog-error
@@ -587,6 +599,7 @@ settings-modal-shortcuts-list
 settings-modal-sidebar-footer
 settings-modal-sidebar-version
 settings-modal-solo-rail-hidden-toggle
+settings-modal-sync-announcer
 settings-modal-tab-{*}
 settings-modal-tandem-claude
 settings-modal-tandem-claude-absent
@@ -607,12 +620,17 @@ settings-modal-view-changelog-btn
 settings-modal-view-documentation-btn
 settings-modal-view-license-btn
 settings-modal-working-directory
+settings-modal-working-directory-discard
 settings-modal-working-directory-ignored
 settings-modal-working-directory-input
+settings-modal-working-directory-keep
+settings-modal-working-directory-leave
 settings-modal-working-directory-load-error
 settings-modal-working-directory-pick
 settings-modal-working-directory-reset
 settings-modal-working-directory-save
+settings-modal-working-directory-saving
+settings-modal-working-directory-unready
 settings-opencode-acp-controls
 settings-opencode-acp-state
 settings-opencode-mode-{*}
@@ -621,6 +639,12 @@ settings-opencode-start
 settings-opencode-stop
 settings-opencode-stopped
 settings-readonly-banner
+settings-search-announcer
+settings-search-clear
+settings-search-input
+settings-search-none
+settings-search-result
+settings-search-results
 shortcut-conflict-{*}
 shortcut-edit-{*}
 shortcut-recording-{*}

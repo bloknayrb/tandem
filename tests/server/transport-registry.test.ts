@@ -308,6 +308,41 @@ describe("open SSE streams pin a session against the reaper", () => {
   });
 });
 
+describe("the cap and the agent Tandem runs", () => {
+  const isOwnAgent = (e: { acpSpawn?: number }) => e.acpSpawn !== undefined;
+
+  it("spares the agent's quiet connection however many newer ones arrive", async () => {
+    const c = clock();
+    const reg = createMcpSessionRegistry({ maxSessions: 4, now: c.now, isOwnAgent });
+    await reg.add({ sessionId: "agent", server: fakeServer(), transport: {}, acpSpawn: 1 });
+    for (let i = 0; i < 20; i++) {
+      c.advance(1);
+      await reg.add({ sessionId: `other-${i}`, server: fakeServer(), transport: {} });
+    }
+    expect(reg.list().map((e) => e.sessionId)).toEqual([
+      "agent",
+      "other-17",
+      "other-18",
+      "other-19",
+    ]);
+  });
+
+  it("spares at most half the slots, and keeps to the cap when every entry is the agent's", async () => {
+    const c = clock();
+    const reg = createMcpSessionRegistry({ maxSessions: 4, now: c.now, isOwnAgent });
+    for (let i = 0; i < 6; i++) {
+      c.advance(1);
+      await reg.add({ sessionId: `own-${i}`, server: fakeServer(), transport: {}, acpSpawn: 1 });
+    }
+    expect(reg.size).toBe(4);
+    for (let i = 0; i < 6; i++) {
+      c.advance(1);
+      await reg.add({ sessionId: `other-${i}`, server: fakeServer(), transport: {} });
+    }
+    expect(reg.list().map((e) => e.sessionId)).toEqual(["own-4", "own-5", "other-4", "other-5"]);
+  });
+});
+
 describe("countDistinctClients", () => {
   it("counts entries sharing a Claude session id once, case-insensitively", () => {
     expect(

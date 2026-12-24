@@ -318,7 +318,10 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // unlinking it. Both destinations are inside Tandem's OWN annotations dir —
   // no Claude config file is reachable from either — so this is a census
   // update, not a widening of the accepted scope in docs/security.md.
-  "src/server/annotations/store.ts": 7,
+  "src/server/annotations/store.ts": 6,
+  // The `fs.copyFile` above, moved out of store.ts with `preservePartialEnvelope`
+  // (#2777). Same destination, no scope change.
+  "src/server/annotations/partial-envelope.ts": 1,
   // #2009: rename recovery's bounded READ of its target envelope's head, an
   // `fs.open(file, "r")`. The idiom list counts every `fs.open`
   // conservatively; this one writes nothing, and never a Claude config, so the
@@ -424,6 +427,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // through `atomicWriteConfigFile`. Tandem's OWN app-data root, never a Claude
   // or Codex config file, so the accepted #1599 scope is unchanged.
   "src/server/codex-wake/setting.ts": 1,
+  // `model-keys.json`, a local model's API keys (#2778).
+  "src/server/models/model-keys.ts": 1,
   // 4th is `touchSession`, which rewrites one metadata field of a session
   // record in SESSION_DIR; 5th is `restampMovedSession`'s `atomicWrite`, which
   // rewrites the stored path of a session moved from a short spelling's key

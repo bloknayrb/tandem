@@ -113,12 +113,6 @@ describe("ModelEditModal — only local providers are offered", () => {
     });
   }
 
-  it("a local provider uses the endpoint field, not an API key", () => {
-    const { queryByTestId } = mountAdd();
-    expect(queryByTestId("model-edit-endpoint")).not.toBeNull();
-    expect(queryByTestId("model-edit-apikey")).toBeNull();
-  });
-
   it("requires an endpoint before a new local model can be saved", async () => {
     const { getByTestId } = mountAdd();
     const save = () => getByTestId("model-edit-save") as HTMLButtonElement;
@@ -889,7 +883,7 @@ describe("ModelEditModal — the stranded-Escape branch inside Settings' own dia
 
 describe("ModelEditModal — the network-address line (#2778)", () => {
   const LINE =
-    "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.";
+    "This is a local network address. Anything Tandem sends to this model, including your messages, your document's text and any API key, travels over plain http, without encryption.";
   const HINT = "model-edit-endpoint-hint";
   const NOTICE = "model-edit-endpoint-lan-notice";
 
@@ -927,5 +921,110 @@ describe("ModelEditModal — the network-address line (#2778)", () => {
       enabled: true,
     });
     expect(v.getByTestId(NOTICE).textContent?.trim()).toBe(LINE);
+  });
+});
+
+// #2778: the optional API key.
+describe("ModelEditModal — the API key", () => {
+  const LAN = "http://192.168.1.50:11434";
+  const saved: ModelRegistryEntry = {
+    id: "e1",
+    provider: "local-other",
+    displayName: "Mine",
+    modelId: "m",
+    endpoint: LAN,
+    apiKeyRef: "ref-abcd",
+    enabled: true,
+  };
+  type Mounted = ReturnType<typeof mountEntry>;
+  const { apiKeyRef: _ref, ...keyless } = saved;
+  const type = (v: Mounted, field: string, value: string) =>
+    fireEvent.input(v.getByTestId(`model-edit-${field}`), { target: { value } });
+  const press = (v: Mounted, button: string) =>
+    fireEvent.click(v.getByTestId(`model-edit-apikey-${button}-btn`));
+  async function sentKey(v: Mounted): Promise<unknown> {
+    await fireEvent.submit(v.getByTestId("model-edit-save").closest("form") as HTMLFormElement);
+    expect(v.onSave).toHaveBeenCalledTimes(1);
+    const data = v.onSave.mock.calls[0]?.[0] as Record<string, unknown>;
+    return "plaintextApiKey" in data ? data.plaintextApiKey : "absent";
+  }
+
+  it("is optional: blank sends none, and the field is a described password field", async () => {
+    const v = mountEntry(keyless);
+    const field = v.getByLabelText("API key (optional)") as HTMLInputElement;
+    expect(field.type).toBe("password");
+    expect(field.getAttribute("aria-describedby")).toBe("model-edit-apikey-hint");
+    expect(await sentKey(v)).toBe("absent");
+  });
+
+  it("sends a typed key, trimmed", async () => {
+    const v = mountEntry(keyless);
+    await type(v, "apikey", "  sk-1 ");
+    expect(await sentKey(v)).toBe("sk-1");
+  });
+
+  it("says why a key that can't be sent stops Save", async () => {
+    const v = mountEntry(keyless);
+    await type(v, "apikey", "sk 1");
+    expect(norm(v.getByTestId("model-edit-save-reason").textContent)).toBe(
+      "The API key can't contain spaces or special characters. Check it and paste it again.",
+    );
+    expect(v.getByTestId("model-edit-save").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("shows a saved key as saved, never its reference, and keeps it", async () => {
+    const v = mountEntry(saved);
+    expect(v.queryByTestId("model-edit-apikey")).toBeNull();
+    expect(v.container.innerHTML).not.toContain("abcd");
+    expect(await sentKey(v)).toBe("absent");
+  });
+
+  it("Replace: a new key is sent, and a blank field keeps the old one", async () => {
+    const v = mountEntry(saved);
+    await press(v, "replace");
+    await type(v, "apikey", "sk-2");
+    expect(await sentKey(v)).toBe("sk-2");
+    cleanup();
+    const w = mountEntry(saved);
+    await press(w, "replace");
+    expect(await sentKey(w)).toBe("absent");
+  });
+
+  it("Remove: null is sent, and it can be undone before Save", async () => {
+    const v = mountEntry(saved);
+    await press(v, "remove");
+    expect(v.getByText("Removed when you save")).toBeTruthy();
+    expect(await sentKey(v)).toBe(null);
+    cleanup();
+    const w = mountEntry(saved);
+    await press(w, "remove");
+    await press(w, "remove");
+    expect(await sentKey(w)).toBe("absent");
+  });
+
+  it("another server's address asks for its key; the old address brings the saved one back", async () => {
+    const v = mountEntry(saved);
+    const hint = () => norm(v.getByTestId("model-edit-apikey-hint").textContent);
+    await type(v, "endpoint", "http://192.168.1.51:11434");
+    expect(v.queryByTestId("model-edit-apikey")).not.toBeNull();
+    expect(hint()).toMatch(/saved key was for the previous address/);
+    await type(v, "endpoint", "http://192.168.1.5");
+    await type(v, "endpoint", `${LAN}/v1`);
+    expect(v.queryByTestId("model-edit-apikey")).toBeNull();
+    expect(hint()).not.toMatch(/previous address/);
+  });
+
+  it("a half-typed address is not yet another server", async () => {
+    const v = mountEntry(saved);
+    await type(v, "endpoint", "http://");
+    expect(v.queryByTestId("model-edit-apikey")).toBeNull();
+  });
+
+  it("a key typed for another address stays visible back at the first one", async () => {
+    const v = mountEntry(saved);
+    await type(v, "endpoint", "http://192.168.1.51:11434");
+    await type(v, "apikey", "sk-2");
+    await type(v, "endpoint", LAN);
+    expect((v.getByTestId("model-edit-apikey") as HTMLInputElement).value).toBe("sk-2");
   });
 });

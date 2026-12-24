@@ -82,7 +82,7 @@ const HINT: Readonly<Record<string, string>> = {
 const S1 =
   "Tandem can use a model server on this computer or your local network that offers the OpenAI-compatible chat API, such as Ollama, LM Studio or llama.cpp. Hugging Face models can be used through one of these if the server runs them. Tandem does not download models.";
 const S2 =
-  'When Tandem sends your local model a message, it includes your document\'s text when the document is short, tools for reading your document, and, in Tandem mode if you allow it under "Local models and your document", tools for adding comments and suggestions. Tandem reads the reply as a stream. A server or model that does not support tool calling may fail. Models differ in how well they do this.';
+  'When Tandem sends your local model a message, it includes your document\'s text when the document is short, tools for reading your document, and, in Tandem mode if you allow it under "Local comments & suggestions", tools for adding comments and suggestions. Tandem reads the reply as a stream. A server or model that does not support tool calling may fail. Models differ in how well they do this.';
 
 describe("ModelEditModal — every local provider", () => {
   for (const p of LOCAL_MODEL_PROVIDERS) {

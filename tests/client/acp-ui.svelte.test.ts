@@ -312,6 +312,175 @@ describe("SettingsManagedAgentSection", () => {
     await waitFor(() => expect(find("settings-opencode-stopped")).not.toBeNull());
     vi.useRealTimers();
   });
+
+  it("does not switch to the assistant already chosen", async () => {
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify(makeStatus())));
+    const { container } = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const option = container.querySelector("[data-testid='managed-agent-option-opencode']")!;
+    await waitFor(() => expect(option.getAttribute("aria-checked")).toBe("true"));
+    await fireEvent.click(option);
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+  });
+
+  it("shows a failed read beside the choice, even after a startup button worked", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let readStatus = 200;
+    fetchSpy.mockImplementation(
+      async (_url, init) =>
+        new Response(JSON.stringify(makeStatus()), {
+          status: init?.method === "POST" ? 200 : readStatus,
+        }),
+    );
+    const { container } = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const find = (id: string) => container.querySelector(`[data-testid='${id}']`);
+    await waitFor(() => expect(find("settings-opencode-start")).not.toBeNull());
+    await fireEvent.click(find("settings-opencode-start")!);
+    readStatus = 500;
+    await vi.advanceTimersByTimeAsync(4_000);
+    await waitFor(() => expect(find("settings-managed-agent-error")).not.toBeNull());
+    expect(
+      find("settings-managed-agent-error")?.closest(
+        "[data-testid='settings-opencode-acp-controls']",
+      ),
+    ).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("reports a failure in the section whose button was pressed", async () => {
+    fetchSpy.mockImplementation(async (_url, init) =>
+      init?.method === "POST"
+        ? new Response(JSON.stringify({ message: "Refused." }), { status: 500 })
+        : new Response(JSON.stringify(makeStatus()), { status: 200 }),
+    );
+    const { container } = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const find = (id: string) => container.querySelector(`[data-testid='${id}']`);
+    const reportedInStartup = () =>
+      find("settings-managed-agent-error")?.closest(
+        "[data-testid='settings-opencode-acp-controls']",
+      ) != null;
+    await waitFor(() => expect(find("settings-opencode-start")).not.toBeNull());
+
+    await fireEvent.click(find("settings-opencode-start")!);
+    await waitFor(() => expect(find("settings-managed-agent-error")).not.toBeNull());
+    expect(reportedInStartup()).toBe(true);
+
+    await fireEvent.click(find("managed-agent-option-claude")!);
+    await waitFor(() => expect(reportedInStartup()).toBe(false));
+    expect(find("settings-managed-agent-error")).not.toBeNull();
+  });
+
+  it("says why the choice is unknown when the server fails or has no such setting", async () => {
+    fetchSpy.mockImplementation(async () => new Response("{}", { status: 500 }));
+    const { container, unmount } = render(SettingsManagedAgentSection, {
+      props: { enabled: true },
+    });
+    const find = (id: string) => container.querySelector(`[data-testid='${id}']`);
+    await waitFor(() =>
+      expect(find("settings-managed-agent-error")?.textContent).toContain("HTTP 500"),
+    );
+    expect(find("settings-managed-agent-unavailable")).toBeNull();
+    unmount();
+
+    fetchSpy.mockImplementation(async () => new Response("{}", { status: 404 }));
+    const second = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const findSecond = (id: string) => second.container.querySelector(`[data-testid='${id}']`);
+    await waitFor(() =>
+      expect(findSecond("settings-managed-agent-unavailable")?.textContent).toContain(
+        "isn't available",
+      ),
+    );
+    expect(findSecond("settings-managed-agent-error")).toBeNull();
+
+    // A press would only trade the explanation for an HTTP error.
+    const option = findSecond("managed-agent-option-opencode")!;
+    expect(option.getAttribute("aria-disabled")).toBe("true");
+    await fireEvent.click(option);
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+    expect(findSecond("settings-managed-agent-unavailable")).not.toBeNull();
+  });
+});
+
+describe("createAcpStatusStore", () => {
+  const fetchSpy = vi.fn<typeof fetch>();
+  let origFetch: typeof fetch;
+
+  beforeEach(() => {
+    fetchSpy.mockReset();
+    origFetch = globalThis.fetch;
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  it("tells a failed read, a missing route and an answer apart", async () => {
+    let status = 500;
+    fetchSpy.mockImplementation(
+      async () =>
+        new Response(JSON.stringify(status === 200 ? makeStatus() : { message: "C:\\secret" }), {
+          status,
+        }),
+    );
+    let store!: ReturnType<typeof createAcpStatusStore>;
+    const dispose = $effect.root(() => {
+      store = createAcpStatusStore({ enabled: true, pollMs: 0 });
+    });
+
+    await store.refresh();
+    expect(store.error).toContain("HTTP 500");
+    // The server's own text can carry a path; only the code is shown.
+    expect(store.error).not.toContain("secret");
+    expect(store.unavailable).toBe(false);
+
+    status = 404;
+    await store.refresh();
+    expect(store.unavailable).toBe(true);
+    expect(store.error).toBeNull();
+
+    status = 200;
+    await store.refresh();
+    expect(store.status?.managedAgent).toBe("opencode");
+    expect(store.unavailable).toBe(false);
+    expect(store.error).toBeNull();
+
+    // A later failure keeps the last known answer beside the reason.
+    status = 503;
+    await store.refresh();
+    expect(store.status?.managedAgent).toBe("opencode");
+    expect(store.error).toContain("HTTP 503");
+
+    store.destroy();
+    dispose();
+  });
+
+  it("keeps the reason an action failed over a failed read, until an action works", async () => {
+    let refused = true;
+    let readStatus = 503;
+    fetchSpy.mockImplementation(async (_url, init) => {
+      if (init?.method !== "POST") return new Response("{}", { status: readStatus });
+      return refused
+        ? new Response(JSON.stringify({ message: "OpenCode isn't installed." }), { status: 500 })
+        : new Response("{}", { status: 200 });
+    });
+    let store!: ReturnType<typeof createAcpStatusStore>;
+    const dispose = $effect.root(() => {
+      store = createAcpStatusStore({ enabled: true, pollMs: 0 });
+    });
+    await store.start();
+    await store.refresh();
+    expect(store.error).toBe("OpenCode isn't installed.");
+
+    refused = false;
+    await store.stop();
+    expect(store.error).toContain("HTTP 503");
+    // The newest read's reason, not the first one's.
+    readStatus = 500;
+    await store.refresh();
+    expect(store.error).toContain("HTTP 500");
+    store.destroy();
+    dispose();
+  });
 });
 
 describe("createAcpPermissionsStore", () => {

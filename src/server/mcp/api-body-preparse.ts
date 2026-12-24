@@ -47,8 +47,8 @@
  * handler-level `assertOriginAllowlisted` / `assertLoopbackForMutation` still
  * run after the parse, exactly as before.
  *
- * **Two exceptions: the three local-model settings POSTs and the Codex wake
- * setting's** (kind `models-own-window`, #2404) **and the licence activate and deactivate**
+ * **Two exceptions: the four local-model POSTs and the Codex wake setting's** (kind
+ * `models-own-window`, #2404) **and the licence activate and deactivate**
  * (kinds `license` and `license-remove`, #2707). For those the origin decision
  * is made in THIS router, between `mw` and the parser, so a request that is not
  * from Tandem's own window (or, for the licence, an Origin-less local caller)
@@ -167,14 +167,14 @@ export type RouteBodyKind =
  * - `license-remove` (deactivate, 100 kB after the own-window test, #2707):
  *   `small`'s parser behind the same own-window test, and not the activate
  *   chain, whose 413 speaks of a licence key.
- * - `small` (100 kB): ids, flags, a path, a config or an 8 KiB secret.
+ * - `small` (100 kB): ids, flags, a path, a config or a secret.
  *   100 kB is the ceiling these routes already had under the SDK's parser, so
  *   they see no change. Listed explicitly rather than left to the SDK, so the
  *   limit does not depend on an SDK default and this table stays complete.
  *
- * - `models-own-window` (100 kB, after the own-window test): the three POSTs
- *   that decide what a local model does (#2404), and the "wake Codex" setting. Their `Origin` must be one of
- *   Tandem's own page origins, and that is decided HERE, before the parser, so
+ * - `models-own-window` (100 kB, after the own-window test): the four
+ *   local-model POSTs (#2404, #2778) and the "wake Codex" setting. Their `Origin` must be one of Tandem's
+ *   own page origins, and that is decided HERE, before the parser, so
  *   a refused request's body is never read. The handlers decide again.
  * - `acp-own-window` (100 kB, after `acpOwnWindowGate`): the mutating ACP
  *   routes (ADR-060). Passes through while `!acpEnabled()` so dark builds
@@ -213,7 +213,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_MODELS_LOCAL_SETTINGS]: "models-own-window",
   [API_MODELS_CHAT_ANSWERER]: "models-own-window",
   [API_CODEX_WAKE]: "models-own-window",
-  [API_MODELS_SECRET]: "small",
+  [API_MODELS_SECRET]: "models-own-window",
   [API_ACP_START]: "acp-own-window",
   [API_ACP_STOP]: "acp-own-window",
   [API_ACP_RELAUNCH]: "acp-own-window",
@@ -248,8 +248,8 @@ export interface ApiBodyPreParserDeps {
   largeBody: Handler;
   /**
    * `ownWindowGate(policy)` from `models/own-window.ts`: refuses a request to
-   * the three local-model settings POSTs that is not from Tandem's own window
-   * (#2404), before its body is parsed. Required, so the three routes cannot be
+   * the four local-model POSTs that is not from Tandem's own window
+   * (#2404), before its body is parsed. Required, so the four routes cannot be
    * registered here without it.
    */
   modelsOwnWindowGate: Handler;

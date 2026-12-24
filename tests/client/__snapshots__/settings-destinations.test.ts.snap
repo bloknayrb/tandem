@@ -1,0 +1,217 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`where each control is > every control on about, in order 1`] = `
+[
+  "settings-modal-view-changelog-btn",
+  "settings-modal-view-documentation-btn",
+  "settings-modal-copy-diagnostics-btn",
+  "settings-modal-open-log-folder-btn",
+  "settings-modal-report-bug-link",
+  "settings-link-document-sync",
+]
+`;
+
+exports[`where each control is > every control on accessibility, in order 1`] = `
+[
+  "high-contrast-toggle",
+  "reduce-motion-toggle",
+  "annotation-patterns-toggle",
+  "settings-link-text-marks",
+  "settings-link-document-text",
+  "settings-link-scrolling",
+  "settings-link-customize-shortcuts",
+]
+`;
+
+exports[`where each control is > every control on appearance, in order 1`] = `
+[
+  "theme-light-btn",
+  "theme-warm-btn",
+  "theme-dark-btn",
+  "theme-system-btn",
+  "theme-console-btn",
+  "settings-link-console-sounds",
+  "accent-hue-slider",
+  "settings-link-contrast",
+  "density-compact-btn",
+  "density-cozy-btn",
+  "density-spacious-btn",
+  "settings-link-document-text",
+  "settings-link-toolbars",
+  "settings-link-scrolling",
+  "appearance-uniform-tab-width",
+  "settings-link-side-panels",
+]
+`;
+
+exports[`where each control is > every control on claude-code, in order 1`] = `
+[
+  "settings-link-connection-details",
+  "settings-modal-open-integration-wizard",
+  "settings-link-chat-answerer",
+  "settings-link-tandem-claude",
+  "settings-link-claude-folder",
+  "settings-link-real-time-updates",
+  "managed-agent-option-claude",
+  "managed-agent-option-opencode",
+  "settings-modal-tandem-claude-start-auto",
+  "settings-modal-tandem-claude-start-on-click",
+  "settings-modal-tandem-claude-start-off",
+  "settings-modal-tandem-claude-lifetime-always",
+  "settings-modal-tandem-claude-lifetime-idle",
+  "settings-modal-tandem-claude-idle-minutes",
+  "settings-modal-working-directory-input",
+  "settings-modal-working-directory-save",
+  "settings-modal-working-directory-pick",
+  "settings-modal-working-directory-reset",
+  "settings-modal-dwell-time-slider",
+  "settings-link-toolbars",
+  "integration-wizard-plugin-copy",
+  "settings-modal-codex-wake",
+]
+`;
+
+exports[`where each control is > every control on collaboration, in order 1`] = `
+[
+  "default-tab-chat-btn",
+  "default-tab-annotations-btn",
+  "appearance-rail-hover-reveal",
+  "settings-modal-solo-rail-hidden-toggle",
+  "settings-modal-margin-view-toggle",
+  "settings-modal-margin-hide-with-panel-toggle",
+  "appearance-show-authorship",
+  "appearance-show-comments",
+  "appearance-show-highlights",
+  "appearance-show-notes",
+  "settings-link-annotation-patterns",
+  "settings-link-replies",
+  "settings-link-display-name",
+]
+`;
+
+exports[`where each control is > every control on editor, in order 1`] = `
+[
+  "settings-link-toolbars",
+  "settings-link-typing",
+  "settings-link-markdown",
+  "settings-link-scrolling",
+  "text-size-s-btn",
+  "text-size-m-btn",
+  "text-size-l-btn",
+  "editor-font-sans-btn",
+  "editor-font-serif-btn",
+  "editor-font-mono-btn",
+  "editor-measure-narrow",
+  "editor-measure-comfortable",
+  "editor-measure-wide",
+  "editor-measure-full",
+  "font-by-extension-md-sans",
+  "font-by-extension-md-serif",
+  "font-by-extension-md-mono",
+  "font-by-extension-html-sans",
+  "font-by-extension-html-serif",
+  "font-by-extension-html-mono",
+  "font-by-extension-txt-sans",
+  "font-by-extension-txt-serif",
+  "font-by-extension-txt-mono",
+  "font-by-extension-reset",
+  "appearance-formatting-bar",
+  "settings-modal-selection-toolbar-toggle",
+  "settings-link-selection-delay",
+  "editor-spellcheck-toggle",
+  "editor-smart-typography",
+  "appearance-show-raw-markdown",
+  "editor-show-soft-breaks",
+  "editor-source-line-wrap",
+  "appearance-scroll-pill",
+  "settings-link-text-marks",
+  "settings-link-margin-cards",
+  "settings-link-default-folder",
+]
+`;
+
+exports[`where each control is > every control on general, in order 1`] = `
+[
+  "settings-modal-display-name",
+  "settings-default-save-folder-input",
+  "settings-default-save-folder-pick",
+  "settings-default-save-folder-reset",
+  "settings-link-claude-folder",
+  "network-autostart-toggle",
+]
+`;
+
+exports[`where each control is > every control on license, in order 1`] = `
+[
+  "license-activate-input",
+  "license-activate-submit",
+  "license-buy-link",
+  "license-beta-link",
+  "license-support-link",
+]
+`;
+
+exports[`where each control is > every control on models, in order 1`] = `
+[
+  "chat-answerer-claude",
+  "chat-answerer-local",
+  "chat-answerer-use-claude",
+  "settings-link-connect-app",
+  "settings-link-local-suggestions",
+  "model-add-btn",
+  "local-model-editing-toggle",
+  "local-model-editing-force-off-pending",
+]
+`;
+
+exports[`where each control is > every control on network, in order 1`] = `
+[
+  "network-restart-sidecar",
+  "settings-link-troubleshooting",
+  "settings-link-connect-app",
+  "settings-link-startup",
+  "network-degraded-delay-slider",
+  "network-retry-strategy",
+]
+`;
+
+exports[`where each control is > every control on notifications, in order 1`] = `
+[
+  "notifications-enable-toggle",
+  "notifications-content-select",
+  "notifications-flash-toggle",
+  "notifications-visible-toggle",
+  "notifications-sound-select",
+  "notifications-sound-preview",
+  "notifications-volume-slider",
+  "console-sounds-toggle",
+  "console-sounds-volume",
+  "notifications-test-button",
+]
+`;
+
+exports[`where each control is > every control on shortcuts, in order 1`] = `
+[
+  "shortcuts-reset-all",
+  "shortcut-edit-save",
+  "shortcut-edit-save-as",
+  "shortcut-edit-focus-chat",
+  "shortcut-edit-toggle-source-view",
+  "shortcut-edit-settings",
+  "shortcut-edit-toggle-palette",
+  "shortcut-edit-new-scratchpad",
+  "shortcut-edit-close-tab",
+  "shortcut-edit-open-file",
+  "shortcut-edit-toggle-mode",
+  "shortcut-edit-reopen-closed-tab",
+  "shortcut-edit-comment-on-selection",
+  "shortcut-edit-toggle-authorship",
+  "shortcut-edit-toggle-left-panel",
+  "shortcut-edit-toggle-right-panel",
+  "shortcut-edit-annotation-next",
+  "shortcut-edit-annotation-prev",
+  "shortcut-edit-select-block",
+  "shortcut-edit-new-tab-menu",
+  "shortcut-edit-toggle-formatting-bar",
+]
+`;

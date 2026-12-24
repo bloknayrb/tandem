@@ -136,6 +136,15 @@ export interface McpSessionRegistryOptions<S extends ClosableServer, T> {
    * did — except it now takes 16 sessions to get there instead of 2.
    */
   maxSessions?: number;
+  /**
+   * Whether an entry is the agent Tandem itself runs. The cap spares such
+   * entries, up to half the slots: a client that keeps opening connections
+   * would otherwise push out an agent that is quiet because it is thinking,
+   * and one that cannot reconnect is then stopped in the middle of its answer.
+   * Past half, the least recently used of them are ordinary, so the cap always
+   * finds something to close.
+   */
+  isOwnAgent?: (entry: McpSessionEntry<S, T>) => boolean;
   /** Idle time after which `reapIdle()` closes a session. */
   idleTtlMs?: number;
   /** Injectable clock for tests. */
@@ -392,12 +401,12 @@ export function createMcpSessionRegistry<S extends ClosableServer, T>(
   /** Edge-trigger for the pinned-skip log in `reapIdle` — see the comment there. */
   let lastPinnedSkipCount = 0;
 
+  /** The least recently used entry that the cap may close. */
   function lruEntry(): McpSessionEntry<S, T> | undefined {
-    let oldest: McpSessionEntry<S, T> | undefined;
-    for (const entry of sessions.values()) {
-      if (!oldest || entry.lastSeenAt < oldest.lastSeenAt) oldest = entry;
-    }
-    return oldest;
+    const oldestFirst = [...sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt);
+    const own = oldestFirst.filter((e) => opts.isOwnAgent?.(e));
+    const spared = new Set(own.slice(Math.max(0, own.length - Math.floor(maxSessions / 2))));
+    return oldestFirst.find((e) => !spared.has(e));
   }
 
   return {
@@ -411,7 +420,7 @@ export function createMcpSessionRegistry<S extends ClosableServer, T>(
         const victim = lruEntry();
         if (!victim) break;
         console.error(
-          `[Tandem] MCP session cap (${maxSessions}) reached — evicting least-recently-used session ` +
+          `[Tandem] MCP session cap (${maxSessions}) reached — evicting session ` +
             `${sessionIdForLog(victim.sessionId)} (${victim.openStreams} open stream(s))`,
         );
         await closeEntry(victim, "lru");

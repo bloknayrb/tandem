@@ -21,6 +21,7 @@ import {
   type LauncherRoutesDeps,
   registerLauncherRoutes,
 } from "../../../src/server/launcher/api-routes.js";
+import { ReaperNeedsDesktopAppError } from "../../../src/server/launcher/reaper-path.js";
 import { SettingsNewerError } from "../../../src/server/launcher/settings.js";
 import type { RespawnResult, Supervisor } from "../../../src/server/launcher/supervisor.js";
 import { TAURI_HOSTNAME } from "../../../src/shared/constants.js";
@@ -484,6 +485,16 @@ describe("POST /api/launcher/relaunch", () => {
     // must NOT double up the label here.
     expect(body.message).toBe("boom detail from supervisor");
     expect(body.message).not.toBe("relaunch failed");
+  });
+
+  it("does not tell an install that never had the reaper to reinstall", async () => {
+    const res = await relaunchThatThrows(
+      new ReaperNeedsDesktopAppError("tandem-reaper binary not found (checked /x)"),
+    );
+    const body = res.body as { code: string; message: string };
+    expect(body.code).toBe(LAUNCHER_ERROR_REAPER_NOT_FOUND);
+    expect(body.message).toContain("desktop app");
+    expect(body.message).not.toMatch(/reinstall/i);
   });
 
   it("maps the missing-reaper throw to REAPER_NOT_FOUND with a friendly hint", async () => {

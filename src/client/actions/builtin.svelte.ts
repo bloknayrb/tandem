@@ -918,7 +918,7 @@ async function relaunchConfirmed(
   if (!cwd && cwdRequired) {
     d.notify(
       "warning",
-      "Active document isn't saved to a folder. Set a working directory in Settings → Claude Code.",
+      "Active document isn't saved to a folder. Set Claude's working folder in Settings → AI Assistant.",
     );
     return;
   }
@@ -936,9 +936,9 @@ async function relaunchConfirmed(
   // conditionally, because a same-folder relaunch now resumes.
   const prompt = cwd
     ? cwdRequired
-      ? `Restart Claude in:\n${cwd}\n\nYour current task will be interrupted, and this becomes Claude's working directory for future restarts. If the current conversation was started in another folder, it is replaced with a new one.`
-      : `Restart Claude in:\n${cwd}\n\nIf that folder isn't usable, Claude restarts in its configured directory instead.\n\nYour current task may be interrupted.`
-    : "Restart Claude in its configured working directory.\n\nYour current task may be interrupted.";
+      ? `Restart Claude in:\n${cwd}\n\nYour current task will be interrupted, and this becomes Claude's working folder for future restarts. If the current conversation was started in another folder, it is replaced with a new one.`
+      : `Restart Claude in:\n${cwd}\n\nIf that folder isn't usable, Claude restarts in its configured folder instead.\n\nYour current task may be interrupted.`
+    : "Restart Claude in its configured working folder.\n\nYour current task may be interrupted.";
   if (!(await confirmDialog(prompt))) return;
   const labels = {
     failPrefix: "Relaunch failed",
