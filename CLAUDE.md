@@ -165,13 +165,13 @@ attached-and-inert and suppresses every signal keyed on subscriber count. `src/m
 flagless plugin alternative, arming on `on-skill-invoke` and emitting **payload-free wake
 lines**. `supervisor.ts` wakes auto-launched sessions on the child's stdin (#1266). The
 self-armed `ws` watch on `/api/wake` (ADR-049) needs no install and no flag and is what
-`SKILL.md` and `doctor` recommend first — but it is **not unconditional, and its two
+`SKILL.md` and `doctor` recommend first — but it is **not unconditional, and its
 preconditions are invisible from the server** (the per-account Monitor gate — which on
 Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic off, also needs Claude Code
-2.1.310 or later, #2302 — and Git Bash on Windows). So user-facing copy must say *"where Claude
+2.1.310 or later, #2302 —, Git Bash on Windows, and no permission rule covering every Bash command, #2388). So user-facing copy must say *"where Claude
 Code offers a Monitor tool"* rather than promising one, never "upgrading will not add it", and
 **must name the channel shim as the fallback** — the plugin monitor shares the first
-precondition and cannot cover for it. Evidence: the ADR-049 amendment (2026-08-09, with its 2026-10-28 note) and
+precondition and cannot cover for it. Evidence: the ADR-049 amendment (2026-08-09, with its notes) and
 [docs/spikes/plugin-monitor-tty-activation.md](docs/spikes/plugin-monitor-tty-activation.md).
 **Pull (`tandem_checkInbox`) is always authoritative over all four.**
 

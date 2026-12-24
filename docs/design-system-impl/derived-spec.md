@@ -23,15 +23,16 @@ aliases: [Derived-surface spec, Derived spec]
 
 ## Bundle references (cited throughout)
 
-- **App stylesheet:** OD project "Tandem Design System" UUID
-  `019e2685-a2d8-7b24-8d55-864b738f47be`, file `ui_kits/app/app.css`. Cited
-  as `app.css:NNN` below.
-  > **The `app.css:NNN` line numbers below are UNVERIFIED against this project.**
-  > They were written against the superseded "Tandem Design System (1)" bundle
-  > (`2a0312b0-…`), and repointing the project header does not make them resolve
-  > here. The **selector names** are the reliable half; treat the line numbers as
-  > hints until checked. Tracked with a date in
-  > [#1712](https://github.com/bloknayrb/tandem/issues/1712).
+- **App stylesheet:** `ui_kits/app/app.css` as exported on 2026-05-21 from the
+  project "Tandem Design System (1)" (`2a0312b0-…`), 813 lines. Cited as
+  `app.css:NNN` below.
+  > **The line numbers belong to that export and to no other copy.** All 24
+  > citations here (26 line references) were checked against it on 2026-12-24 and
+  > name the right rule ([#1712](https://github.com/bloknayrb/tandem/issues/1712)).
+  > The export is not in this repository. The project that replaced it, the
+  > Claude Design project "Tandem Design System"
+  > (`019e2685-a2d8-7b24-8d55-864b738f47be`), has a longer `app.css`, so look a
+  > rule up there by its **selector name**.
 - **Root tokens:** `colors_and_type.css` (same project). Token names
   reconciled against production in `token-audit.md`; the audit is the
   authority on which token wins when bundle and production differ.
@@ -57,7 +58,7 @@ Each row:
 ### 3.1 Banner family — D2 Connection, D3 Updater, D4 Review-only
 
 - **Bundle ref.** No dedicated bundle banner component; share the bundle's
-  status-pill recipe (`app.css` `.a9 .pill` at L~480 in `animations/anims.css`
+  status-pill recipe (`app.css` `.a9 .pill` at L487 in `animations/anims.css`
   for the colored-dot affordance) wrapped in a 36px-tall full-width strip
   with the banner family's color from below.
 - **Tokens.** D2 → family `error` (lost connection is an error state).

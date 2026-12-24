@@ -2057,6 +2057,16 @@ describe("evaluatePushPath", () => {
     expect(out?.fix).toMatch(/PowerShell/i);
   });
 
+  it("names the Bash permission rules, and that the plugin does not follow them (#2388)", () => {
+    const fix = evaluatePushPath({ subscribers: 0, eventCount: 0, lastEventAt: null })?.fix;
+    expect(fix).toMatch(/permission rule that denies every Bash command removes the tool/i);
+    expect(fix).toMatch(/asks about every Bash command prompts you/i);
+    expect(fix).toMatch(/plugin monitor[^.]*Bash permission rules do not affect it/i);
+    // A denied Bash rule removes the tool but not the plugin, so "both need that
+    // tool" sent such a reader past the route that works.
+    expect(evaluateAbsentChannelEntry("~/.claude.json")).not.toMatch(/both need that tool/i);
+  });
+
   it("passes without alarm when attached but nothing delivered yet", () => {
     const out = evaluatePushPath({ subscribers: 2, eventCount: 0, lastEventAt: null });
     expect(out?.status).toBe("pass");

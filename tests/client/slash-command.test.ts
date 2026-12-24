@@ -109,13 +109,14 @@ describe("table slash command (#995)", () => {
       const tableCommand = SLASH_COMMANDS.find((command) => command.id === "table");
       tableCommand?.run(editor);
 
-      let tableNode: { type: { name: string }; childCount: number } | null = null;
-      editor.state.doc.descendants((node) => {
-        if (node.type.name === "table") tableNode = node as typeof tableNode & object;
-      });
-      expect(tableNode).not.toBeNull();
-      // 1 header row + 2 body rows = 3 total rows.
-      expect((tableNode as unknown as { childCount: number }).childCount).toBe(3);
+      const table = editor.state.doc.content.content.find((node) => node.type.name === "table");
+      // 1 header row + 2 body rows, 3 cells each (#2631).
+      const rows = table?.content.content.map((row) =>
+        row.content.content.map((cell) => cell.type.name),
+      );
+      const header = ["tableHeader", "tableHeader", "tableHeader"];
+      const body = ["tableCell", "tableCell", "tableCell"];
+      expect(rows).toEqual([header, body, body]);
     } finally {
       editor.destroy();
       container.remove();
