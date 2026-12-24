@@ -48,7 +48,8 @@ import {
   saveDocumentToDisk,
 } from "../../src/server/mcp/document-service.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
-import { cleanupSessions, saveSession } from "../../src/server/session/manager.js";
+import { saveSession } from "../../src/server/session/manager.js";
+import { cleanupSessions } from "../../src/server/session/session-sweep.js";
 import { getDocument } from "../../src/server/yjs/provider.js";
 import { SESSION_MAX_AGE, Y_MAP_AUTHORSHIP } from "../../src/shared/constants.js";
 import { locate } from "../../src/shared/direct-edits/locate.js";

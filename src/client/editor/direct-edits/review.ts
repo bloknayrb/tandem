@@ -276,6 +276,14 @@ export function createDirectEditsReview(
       // The restored text is nobody's new writing, and not the user deleting some.
       tr.setMeta(authorshipPluginKey, { type: "put-back" }).setMeta(SKIP_AUTO_DISMISS_META, true);
       editor.view.dispatch(tr);
+      if (editor.state.doc === state.doc) {
+        // Refused by another plugin, such as the one that keeps a document within its size limit.
+        for (const { range } of done) {
+          restoreColors(ydoc, state.doc, range.from, colors.get(range) ?? []);
+        }
+        refresh();
+        return null;
+      }
       const undoables = done.map(
         ({ record, range }): Undoable => ({
           record,

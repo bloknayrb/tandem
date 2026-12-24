@@ -831,10 +831,10 @@ export interface TandemNotification {
    *  severities outlives the moment it describes and becomes a false claim
    *  about now — state the observation in past tense and reserve future tense
    *  for what remains true (a promise, a pending item, a consequence that has
-   *  not finished happening). Convention only: the lifetime half is enforced
-   *  (`isInfoExpired` in `useNotifications.svelte.ts`), the tense half has no
-   *  lint, test or hook behind it. */
+   *  not finished happening). Only the lifetime half is enforced (`isInfoExpired`). */
   severity: "info" | "warning" | "error";
+  /** The toast stays until the user closes it: it says something they must act on or copy. */
+  stay?: true;
   message: string;
   documentId?: string;
   dedupKey?: string;

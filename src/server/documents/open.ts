@@ -138,6 +138,7 @@ import {
   evictPartialDocStateAndAuthorship,
   loadSessionWithinStateCap,
 } from "./open-state-cap.js";
+import { pathsEqual } from "./paths-equal.js";
 import { clearAndReload, populateDocFromContent } from "./populate.js";
 import {
   activateDocument,
@@ -149,6 +150,7 @@ import {
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
 import { moveStaleAnchors, type StaleAnchors } from "./stale-session-anchors.js";
+import { rescueStrandedEdits, withdrawStrandedNotice } from "./stranded-edits.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
@@ -349,16 +351,6 @@ interface ResolvedPath {
 }
 
 /**
- * Compare two filesystem paths for identity. Case-insensitive on Windows, to
- * match `docIdFromPath`'s lowercasing and the OS's case-insensitive semantics.
- */
-function pathsEqual(a: string, b: string): boolean {
-  const ra = path.resolve(a);
-  const rb = path.resolve(b);
-  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
-}
-
-/**
  * Open a file by its absolute path on disk.
  * Throws on errors (ENOENT, EACCES, EBUSY, etc.) — caller maps to MCP or HTTP responses.
  * Pass `force: true` to reload from disk even if already open (discards unsaved edits;
@@ -438,8 +430,10 @@ interface OpenOptions {
 }
 
 async function openValidated(filePath: string, options?: OpenOptions): Promise<OpenSuccess> {
-  const target = await resolveAndValidatePath(filePath);
-  return serialisedPerId(target.id, () => openResolved(target, options));
+  const target = await resolveAndValidatePath(filePath, options?.fromRestore);
+  const opened = await serialisedPerId(target.id, () => openResolved(target, options));
+  withdrawStrandedNotice(target.resolved);
+  return opened;
 }
 
 async function openResolved(target: ResolvedPath, options?: OpenOptions): Promise<OpenSuccess> {
@@ -974,14 +968,19 @@ export function findOpenTarget(resolved: string): { id: string; existing: OpenDo
  * extension check, size limit), derive format / readOnly / doc ID.
  * stat is used only for the size check and is not returned.
  */
-async function resolveAndValidatePath(filePath: string): Promise<ResolvedPath> {
+async function resolveAndValidatePath(filePath: string, restoring = false): Promise<ResolvedPath> {
   const { resolved, legacyPath } = resolveOpenTarget(filePath);
 
   const ext = path.extname(resolved).toLowerCase();
   assertSupportedExtension(ext);
 
   const stat = await fs.stat(resolved);
-  if (stat.size > MAX_FILE_SIZE) throw fileTooLargeError();
+  if (stat.size > MAX_FILE_SIZE) {
+    const err = fileTooLargeError();
+    // Its session may hold unsaved edits (#2619). A restore collects its own, for after startup.
+    if (!restoring) rescueStrandedEdits(resolved, err);
+    throw err;
+  }
 
   const format = detectFormat(resolved);
   // A format with no path back to disk opens read-only (#1798). `.html` is the

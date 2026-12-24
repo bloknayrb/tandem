@@ -14,8 +14,21 @@ import { isAutoSaveRunning, saveSession, startAutoSave } from "../session/manage
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
-import { getOpenDocs, isStillOpenAs } from "./registry.js";
+import { getOpenDocs, isStillOpenAs, type OpenDoc } from "./registry.js";
 import { ensureScratchpadSaves } from "./scratchpad-saves.js";
+
+/** Write one open document's session, with what a reopen needs to know about its unsaved state. */
+export async function saveDocumentSession(
+  docId: string,
+  { filePath, format }: Pick<OpenDoc, "filePath" | "format">,
+): Promise<void> {
+  const doc = getOrCreateDocument(docId);
+  await saveSession(filePath, format, doc, {
+    dirty: isDirty(docId),
+    conflict: readPendingConflict(doc),
+    stillOpen: () => isStillOpenAs(docId, filePath),
+  });
+}
 
 export function ensureAutoSave(): void {
   if (isAutoSaveRunning()) return;
@@ -35,13 +48,8 @@ export function ensureAutoSave(): void {
     // That is why #1750 reads as "cannot save".
     let failures = 0;
     for (const [docId, state] of getOpenDocs()) {
-      const d = getOrCreateDocument(docId);
       try {
-        await saveSession(state.filePath, state.format, d, {
-          dirty: isDirty(docId),
-          conflict: readPendingConflict(d),
-          stillOpen: () => isStillOpenAs(docId, state.filePath),
-        });
+        await saveDocumentSession(docId, state);
       } catch (err) {
         failures++;
         console.error("[AutoSave] saveSession failed for %s:", state.filePath, err);

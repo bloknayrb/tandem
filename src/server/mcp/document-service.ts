@@ -43,6 +43,7 @@ import {
   markCleanIfUnchanged,
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
+import { warnIfTooLargeToReopen } from "../documents/file-size-notice.js";
 import {
   type KeptBackup,
   reportKeptBackupOnFailure,
@@ -57,7 +58,10 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
+import { leavesEditsBehind, settleFailedRestore } from "../documents/restore-failure.js";
+import { partitionByRestoreWindow, RESTORE_WINDOW_MS } from "../documents/restore-window.js";
 import { restoreScratchpads } from "../documents/scratchpad-session.js";
+import { OPENED_ELSEWHERE, rescueStrandedEdits } from "../documents/stranded-edits.js";
 import {
   inTabOrder,
   type PreviousTabs,
@@ -108,7 +112,6 @@ import {
   saveCtrlSession,
   saveSession,
   stopAutoSave,
-  touchSession,
 } from "../session/manager.js";
 import {
   captureCarriedOverChat,
@@ -632,6 +635,7 @@ export async function saveDocumentToDisk(
       } finally {
         rearmWatch(docState.filePath);
       }
+      warnIfTooLargeToReopen(docState.filePath, output);
     }
     // Mark document clean
     const meta = doc.getMap(Y_MAP_DOCUMENT_META);
@@ -2138,116 +2142,6 @@ export function broadcastStoreReadOnly(readOnly: boolean): void {
 }
 
 /**
- * How far behind the newest session a session may be and still be reopened at
- * startup.
- *
- * **The bound is relative to the newest session, never to the wall clock.**
- * That is what makes it correct for a user who has not opened Tandem in a
- * month: every session written by the same run shares roughly one timestamp, so
- * the whole working set moves together and an absolute age test would throw all
- * of it away.
- *
- * Why the working set clusters that tightly: `ensureAutoSave` rewrites EVERY
- * open document's session on each 60s tick, dirty or not, and `saveCurrentSession`
- * writes all of them again at shutdown. So documents open together are written
- * together, and 30 minutes is ~30 ticks of slack over a spread that is normally
- * one tick wide.
- *
- * What this exists to stop: a session file that entered the directory from
- * somewhere other than the user's own working set. The vitest suite wrote ~40
- * of them into a real user's store, and because a restored document is then
- * autosaved like any other, its mtime kept refreshing and the 30-day
- * `cleanupSessions` GC could never reclaim it — restore-then-autosave made them
- * immortal. Bounding the reopen is what breaks that cycle; the GC then collects
- * them normally.
- */
-const RESTORE_WINDOW_MS = 30 * 60_000;
-
-/**
- * Reopen failures that can clear on their own, and so earn a `touchSession`
- * keeping the record in the next restore window.
- *
- * Everything absent is treated as permanent — notably `UNSUPPORTED_FORMAT` and `FILE_TOO_LARGE`
- * from `resolveAndValidatePath`, which fail identically on every boot. The list is deliberately an
- * ALLOWLIST rather than a denylist of the two known-permanent codes: a new permanent failure mode
- * added to the open path would otherwise silently join the retried-forever set, and the cost of
- * omitting a genuinely transient code is one un-restored tab that is still listed under Recent
- * sessions, while the cost of admitting a permanent one is a session file that the mtime-based GC
- * can never reclaim.
- */
-const TRANSIENT_RESTORE_ERRORS = new Set([
-  "EACCES", // antivirus or another process holding the file
-  "EPERM", // same, as Windows spells it
-  "EBUSY", // locked by another handle
-  "EMFILE", // descriptor table exhausted this boot
-  "ENFILE",
-  "EIO", // transport blip on a network mount
-  "ENETDOWN",
-  "ENETUNREACH",
-  "EHOSTDOWN",
-  "EHOSTUNREACH",
-  "ETIMEDOUT",
-  "EAGAIN",
-  "PARSE_BUSY", // restore's shared .md parse budget was spent before this file's parse began (#2610)
-]);
-
-/**
- * Split `listSessionFilePaths()` output into the sessions startup should reopen
- * and the ones it should leave on disk.
- *
- * Two rules, and the second is load-bearing:
- *
- * 1. Reopen anything within `RESTORE_WINDOW_MS` of the newest session.
- * 2. **Always reopen a session that holds unsaved work**, however old.
- *    `closeDocumentById` deliberately keeps the session of a document closed
- *    with an unresolved external conflict, because it is the only copy of those
- *    edits — and its `lastAccessed` is frozen at close time and never
- *    refreshed, so rule 1 alone would discard precisely the session that was
- *    kept on purpose.
- *
- * Nothing here deletes: a session outside the window stays on disk and stays in
- * `listSessionFilePaths()`, so it is still offered by the Sessions UI. The
- * filtering belongs to the restore decision, NOT to the enumeration — the
- * listing is shared with `listSessionsMetadata`, and narrowing it there would
- * make a recoverable document look like data loss.
- *
- * Returned as ONE partition rather than a predicate called twice. The log line
- * naming what was skipped and the loop deciding what to reopen must describe
- * the same split, and `Date.now()` below means a predicate re-evaluated a
- * moment later can legitimately answer differently.
- *
- * `newest` is derived defensively in two ways, because both failure modes end
- * in the user silently getting one tab back instead of eight:
- *
- * - **`reduce`, not `Math.max(...spread)`.** The bug this bound exists to fix
- *   put 4,469 stray directories in a real app-data store, so the session
- *   directory is not something to assume stays small. A spread large enough to
- *   exceed the argument limit throws `RangeError` out of `restoreOpenDocuments`
- *   and into `index.ts`'s bare `.catch`, which restores nothing at all.
- * - **Clamped to now.** One record stamped in the future — clock skew, an NTP
- *   correction, a session copied from another machine — would otherwise put
- *   `newest` ahead of real time and push every genuine session outside the
- *   window. The clamp is provably one-directional: lowering `newest` can only
- *   shrink `newest - lastAccessed`, so it can only move sessions INTO the
- *   restore set, never out of it.
- */
-function partitionByRestoreWindow(sessions: SessionFileEntry[]): {
-  newest: number;
-  restore: SessionFileEntry[];
-  skip: SessionFileEntry[];
-} {
-  const newestOnDisk = sessions.reduce((max, s) => Math.max(max, s.lastAccessed), 0);
-  const newest = Math.min(Date.now(), newestOnDisk);
-  const restore: SessionFileEntry[] = [];
-  const skip: SessionFileEntry[] = [];
-  for (const session of sessions) {
-    const keep = session.holdsUnsavedWork || newest - session.lastAccessed <= RESTORE_WINDOW_MS;
-    (keep ? restore : skip).push(session);
-  }
-  return { newest, restore, skip };
-}
-
-/**
  * `.docx` ships dark (ADR-053), so a `.docx` session can never reopen. Bryan
  * chose (2026-09-24) to drop that state at upgrade rather than keep it or let
  * it age out: every such session is deleted, and the documents that would have
@@ -2287,13 +2181,22 @@ async function dropDarkDocxSessions(
   });
 }
 
+interface RestoreOptions {
+  /**
+   * An HTTP start that holds the store, the one kind whose notices reach a
+   * window. Gates what must be announced: dropping dark `.docx` sessions
+   * (ADR-053), and copying out edits whose document fails to reopen (#2619).
+   */
+  canTellUser?: boolean;
+}
+
 /**
  * Scan sessions and re-open previously open documents.
  * Called during startup to restore the working set.
  */
 export async function restoreOpenDocuments(
   previousTabs: PreviousTabs | null,
-  options: { dropDarkDocx?: boolean } = {},
+  options: RestoreOptions = {},
 ): Promise<number> {
   const sessions = await listSessionFilePaths();
 
@@ -2312,15 +2215,15 @@ export async function restoreOpenDocuments(
 async function restoreSessions(
   sessions: SessionFileEntry[],
   previousTabs: PreviousTabs | null,
-  options: { dropDarkDocx?: boolean },
+  options: RestoreOptions,
 ): Promise<number> {
   // Partition over EVERY session, `.docx` included, so the window the others
   // are measured against is the same one they had before `.docx` went dark.
-  const partition = partitionByRestoreWindow(sessions);
+  const partition = partitionByRestoreWindow(sessions, previousTabs);
   const { newest } = partition;
   let { restore, skip } = partition;
 
-  if (options.dropDarkDocx && !docxEnabled()) {
+  if (options.canTellUser && !docxEnabled()) {
     const isDocx = (s: SessionFileEntry) =>
       path.extname(s.filePath).toLowerCase() === DOCX_EXTENSION;
     await dropDarkDocxSessions(restore.filter(isDocx), skip.filter(isDocx));
@@ -2343,48 +2246,23 @@ async function restoreSessions(
   }
 
   let restoredCount = 0;
-  for (const { filePath, readOnly } of inTabOrder(restore, previousTabs)) {
+  const stranded: Array<{ filePath: string; err: unknown }> = [];
+  for (const session of inTabOrder(restore, previousTabs)) {
+    const { filePath, readOnly } = session;
     try {
       // Carry the persisted read-only flag back through: without it every
       // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
       // and a read-only tab (View Changelog) comes back writable.
-      await openFromRestore({ filePath, readOnly });
+      const opened = await openFromRestore({ filePath, readOnly });
       restoredCount++;
+      if (leavesEditsBehind(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") {
-        console.error("[Tandem] Skipping deleted file (removing stale session): %s", filePath);
-        deleteSession(filePath).catch((err) => {
-          console.error("[Tandem] Failed to delete stale session for %s:", filePath, err);
-        });
-      } else {
-        console.error("[Tandem] Failed to restore %s:", filePath, err);
-        // Keep the record in the next window, but ONLY for a failure that can
-        // plausibly clear on its own — an antivirus lock, a drive not mounted
-        // yet, a descriptor exhausted. Without this the record keeps its old
-        // `lastAccessed` while every session that DID reopen is autosaved
-        // forward, so the next boot finds it outside the window and never
-        // retries: one momentary lock costs the tab permanently.
-        //
-        // **The allowlist is what keeps this from re-opening the cycle the
-        // window closes.** `resolveAndValidatePath` also throws
-        // `UNSUPPORTED_FORMAT` and `FILE_TOO_LARGE`, which are PERMANENT — a
-        // file over `MAX_FILE_SIZE` fails identically on every boot. Touching
-        // those would rewrite the session file every startup, and
-        // `cleanupSessions` ages records by MTIME, so the 30-day GC could never
-        // reclaim one: restore-then-rewrite, immortal again, by a different
-        // route than restore-then-autosave.
-        //
-        // `newest`, not `Date.now()`: this document did NOT open, so it must
-        // not become the anchor the next boot measures everything else against.
-        // A restored document writes no session until `ensureAutoSave`'s first
-        // 60s tick, so a crash before that tick would leave a failed session
-        // holding the newest stamp on disk and drop the genuinely-restored ones.
-        if (TRANSIENT_RESTORE_ERRORS.has(code ?? "")) await touchSession(filePath, newest);
-      }
+      if (await settleFailedRestore(session, err, newest)) stranded.push({ filePath, err });
     }
   }
 
+  // Only now: each needs a worker, and restore has a deadline.
+  if (options.canTellUser) for (const s of stranded) rescueStrandedEdits(s.filePath, s.err);
   // Documents only have set the window (`newest`); scratchpads bring their own rule.
   restoredCount += await restoreScratchpads(newest, RESTORE_WINDOW_MS, previousTabs);
 

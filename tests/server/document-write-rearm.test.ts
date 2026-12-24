@@ -220,6 +220,13 @@ const CENSUS: Acknowledged[] = [
     reason: "ctrl session file in SESSION_DIR",
   },
   {
+    file: "server/session/session-sweep.ts",
+    key: "markToldOfStrandedEdits",
+    count: 1,
+    rearm: "n/a",
+    reason: "empty marker beside a session file in SESSION_DIR (#2619), never a user document",
+  },
+  {
     file: "server/annotations/store.ts",
     key: "performWrite",
     count: 1,
@@ -475,10 +482,11 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     // legacy-migration completion marker), plus `touchSession` from #1880, plus
     // `restampMovedSession` from #2400 (the moved session's stored path), plus
     // `savePmdToDisk` (a .pmd's explicit save), plus `storeRecord` from #1517
-    // (a closed file's colours, in app data). A `git grep` returns 26 lines;
+    // (a closed file's colours, in app data), plus `markToldOfStrandedEdits`
+    // (#2619). A `git grep` returns 27 lines;
     // the three extra are the definitions at `file-io/index.ts` (×2) and
     // `integrations/apply.ts`, which the walk skips by construction.
-    expect(sites).toHaveLength(23);
+    expect(sites).toHaveLength(24);
   });
 
   it("no write site keys to <module>", () => {

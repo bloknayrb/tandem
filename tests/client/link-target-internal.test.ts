@@ -371,6 +371,8 @@ const MUST_STAY_LIVE = [
   "https://example.com",
   "HTTPS://example.com",
   "https://example.com/a b.md",
+  "docs/my file.md", // #1421
+  "docs/my%20file.md",
   "mailto:a@b.c",
   "ftp://example.com/x",
   // `isSafeExternalHref` accepts this (it starts with `https://`), so `openHref`

@@ -2732,8 +2732,7 @@ function insertChatMessage(message: ChatMessage): boolean {
   if (!chatCanInsert || !targetEditor) return false;
   // A notice row is Tandem's, not a reply: never inserted (#1123 part B, R6.1).
   if (BYO_MODELS_ENABLED && isChatNoticeRow(message)) return false;
-  insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
-  return true;
+  return insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
 }
 
 // Reusable webview-local intents for the native-menu slice. No selection text,
@@ -2824,7 +2823,7 @@ const review = useAnnotationReview({
       message:
         reason === "no-editor"
           ? "Couldn't apply the suggestion — the editor isn't open. Switch out of source view and try again. The annotation was left pending."
-          : "Couldn't apply the suggestion — the text has changed, or the change would merge source with ordinary text. The annotation was left pending.",
+          : "Couldn't apply the suggestion — the text has changed, the change would merge source with ordinary text, or it was too large. The annotation was left pending.",
       dedupKey: `suggestion-apply-failed:${ann.id}`,
       timestamp: Date.now(),
     }),

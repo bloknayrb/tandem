@@ -87,15 +87,20 @@ describe("resolveActiveTabId", () => {
     expect(next).toBe("b");
   });
 
-  it("treats a null lastAppliedEpoch as an advance (epoch differs)", () => {
-    const next = resolveActiveTabId({
-      prev: "a",
+  it("keeps the tab the user was on when the server restarts (the rebuild clears the epoch)", () => {
+    const restarted = {
       serverActiveId: "c",
+      lastServerActiveId: "c",
       serverIds,
-      removedCount: 0,
       serverEpoch: 1,
       lastAppliedEpoch: null,
-    });
-    expect(next).toBe("c");
+    };
+    expect(resolveActiveTabId({ ...restarted, prev: "a", removedCount: 0 })).toBe("a");
+    // Not reopened by the new server: follow it.
+    expect(resolveActiveTabId({ ...restarted, prev: "gone", removedCount: 0 })).toBe("c");
+    // Another document was opened before this window reconnected: follow it.
+    expect(
+      resolveActiveTabId({ ...restarted, serverActiveId: "b", prev: "a", removedCount: 0 }),
+    ).toBe("b");
   });
 });

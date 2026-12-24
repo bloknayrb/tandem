@@ -45,7 +45,8 @@ import {
 import { withMcp } from "../../shared/origins.js";
 import { childrenOf, getElementTextLength, isTextblockName } from "../../shared/positions/ydoc.js";
 import { generateDirectEditId } from "../../shared/utils.js";
-import { getDocument } from "../yjs/provider.js";
+import { sizeIfOver } from "../../shared/yjs-state-size.js";
+import { getDocument, MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 
 /** Finishes a recording once the edit is in the document. */
 export type FinishDirectEdit = () => void;
@@ -146,11 +147,19 @@ function plainJson(place: Place, taken: Located[]): NodeJson[] | null {
 
 const sizeOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
-/** The record as it is kept: without its text once it, or the document's edits together, are too big. */
-function withinLimits(record: DirectEditRecord, others: DirectEditRecord[]): DirectEditRecord {
+/**
+ * The record as it is kept: without its text once it, or the document's edits
+ * together, are too big, or it would take the document past what can be synced.
+ */
+function withinLimits(
+  doc: Y.Doc,
+  record: DirectEditRecord,
+  others: DirectEditRecord[],
+): DirectEditRecord {
   const size = sizeOf(record);
   const total = others.reduce((sum, other) => sum + sizeOf(other), size);
-  if (size <= MAX_DIRECT_EDIT_BYTES && total <= MAX_DIRECT_EDITS_BYTES) return record;
+  const small = size <= MAX_DIRECT_EDIT_BYTES && total <= MAX_DIRECT_EDITS_BYTES;
+  if (small && sizeIfOver(doc, size, MAX_DOCUMENT_STATE_BYTES) === null) return record;
   const { anchors: _none, ...rest } = record;
   return { ...rest, before: null, after: [], prev: "", next: "" };
 }
@@ -202,7 +211,7 @@ function begin(doc: Y.Doc, region: Place, leavesGap: boolean): FinishDirectEdit 
     if (copiesOf(record).length > 1) record.twin = true;
     withMcp(doc, () => {
       for (const old of gone) map.delete(old);
-      map.set(id, withinLimits(record, others));
+      map.set(id, withinLimits(doc, record, others));
       for (const other of alike) {
         if (gone.has(other.id) || other.twin || copiesOf(other).length < 2) continue;
         map.set(other.id, { ...other, twin: true });

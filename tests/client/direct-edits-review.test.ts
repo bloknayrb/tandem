@@ -7,6 +7,7 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Editor, type Extensions } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
+import { Plugin } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -453,6 +454,22 @@ describe("putting back", () => {
     await Promise.resolve();
     expect(rig.doc.getMap(Y_MAP_ANNOTATIONS).get("a")).toMatchObject({ status: "pending" });
   });
+});
+
+it("keeps the edit and its colour when another plugin refuses the put-back", async () => {
+  const rig = open("one two three");
+  await edit(rig, "two", "2");
+  settle(rig);
+  const before = coloured(rig, "claude");
+  expect(before).toEqual(["2"]);
+  let refuse = true;
+  rig.editor.registerPlugin(new Plugin({ filterTransaction: (tr) => !(refuse && tr.docChanged) }));
+  expect(rig.review.putBack(ids(rig))).toBeNull();
+  expect(ids(rig)).toHaveLength(1);
+  expect(coloured(rig, "claude")).toEqual(before);
+  refuse = false;
+  expect(rig.review.putBack(ids(rig))).toMatchObject({ count: 1 });
+  expect(extractText(rig.doc)).toBe("one two three");
 });
 
 describe("a file's front matter", () => {
