@@ -54,6 +54,8 @@ permissions:
 # A newer push to a pull request cancels that PR's older run, so outdated runs
 # stop holding machines. Every other event gets a group of its own: a run on
 # master, in a merge queue or started by hand is never cancelled by a later one.
+# A re-run joins the group too, so re-running a PR's OLD run cancels its current
+# one: re-run only the latest.
 # Pinned by tests/scripts/mac-runners-wiring.test.ts.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -194,12 +196,15 @@ jobs:
 
   # The Rust and reaper tests on Apple silicon, which most Mac users have and the
   # release builds ship. PRs run them on Intel Macs only (see rust-test), so this
-  # runs once per push to master. Advisory: GitHub may have no such machine free,
-  # and then this shows as cancelled on master; re-run it when that matters.
+  # runs once per push to master, or on a run started by hand. Advisory: GitHub may
+  # have no such machine free, and then this shows as cancelled. The release skill
+  # wants it green on the commit that gets tagged.
   # It must stay below `reaper-build`, the job `reaper-test-wiring.test.ts` pins.
   macos-arm64:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
+    # A hung test would otherwise hold the machine for GitHub's six-hour default.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

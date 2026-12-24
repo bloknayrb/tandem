@@ -16,10 +16,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * never reports.
  */
 
-type Step = { run?: string; if?: unknown; "continue-on-error"?: unknown };
+type Step = { name?: string; run?: string; if?: unknown; "continue-on-error"?: unknown };
 type Job = {
   if?: unknown;
   "runs-on"?: unknown;
+  "timeout-minutes"?: unknown;
   "continue-on-error"?: unknown;
   name?: unknown;
   strategy?: { matrix?: { os?: string[] } };
@@ -47,7 +48,8 @@ describe("CI's Mac machines", () => {
     const job = ci.jobs["macos-arm64"];
     expect(job, "nothing tests Apple silicon before a release").toBeDefined();
     expect(job["runs-on"]).toBe("macos-latest");
-    expect(job.if).toBe("github.event_name == 'push'");
+    expect(job.if).toBe("github.event_name == 'push' || github.event_name == 'workflow_dispatch'");
+    expect(job["timeout-minutes"], "a hung test would hold a scarce machine for hours").toBe(45);
     expect(job["continue-on-error"]).toBeUndefined();
     for (const run of [
       "cargo test --manifest-path src-tauri/Cargo.toml",
@@ -58,6 +60,15 @@ describe("CI's Mac machines", () => {
       expect(step?.if).toBeUndefined();
       expect(step?.["continue-on-error"]).toBeUndefined();
     }
+  });
+
+  it("the Apple silicon job makes the same resource stubs as rust-test", () => {
+    // It never runs on a PR, so a resource added to one list alone would pass
+    // every check and then break this job on master.
+    const stubs = (id: string) =>
+      ci.jobs[id].steps.find((s) => s.name === "Create stubs for tauri_build resource checks")?.run;
+    expect(stubs("rust-test")).toContain("touch");
+    expect(stubs("macos-arm64")).toBe(stubs("rust-test"));
   });
 });
 
