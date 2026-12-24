@@ -42,13 +42,15 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 
 - **Tandem's own Claude against current Claude Code:** #2727, #2678, #2387, #2339 and the rest of #2145,
   tested together and decided once. #2479 (it inherits every API key in the environment) belongs with them.
+- **Export your comments from the app.** Today only an AI client can, through `tandem_exportAnnotations`,
+  so someone without a licence can't get a review out (no issue yet).
 - **One access token per computer** (#2570).
 - **`.pmd` saves:** a bold or italic that can't be written blocks the whole save (#2799), and a save
   drops the file's recorded page layout (no issue yet).
 - **A leaked licence key stays revoked after a restore** (#2744).
 - **Claude Code mods as a wake path** (#2015): one experiment, then keep or drop.
 
-## 1.5: editing a .pmd on its pages
+## 1.5: editing a .pmd on its pages, and reviewing direct edits
 
 None of these has an issue yet; file one when its work starts.
 
@@ -57,6 +59,9 @@ None of these has an issue yet; file one when its work starts.
 - **PDF export** of those pages.
 - **Comments in the file:** a `.pmd`'s own comments show in the margin as private notes, and Tandem's
   comments are written into the file.
+- **Reviewing what the AI changed directly,** as an option you can choose: step through its direct edits
+  and keep each one or put it back. Today only a suggestion waits for Accept; a direct edit just gets
+  the AI's color.
 
 ## 1.6: cloud model keys
 
