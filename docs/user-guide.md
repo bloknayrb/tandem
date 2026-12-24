@@ -127,7 +127,7 @@ The editor replaces the usual scrollbar with a slim pill in the right gutter. It
 
 ### Outline Panel (left)
 
-The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. Toggle it with `Alt+Shift+Left`.
+The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. In a long document each tick stands for several headings, and the section you are reading is marked. The right panel's strip has a dot for each open comment, in document order, and a count when there are more than 12. Toggle it with `Alt+Shift+Left`.
 
 ![The outline rail listing every heading in the open document, with a search box above it](screenshots/12-outline-rail.png)
 

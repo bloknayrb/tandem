@@ -3247,7 +3247,8 @@ function dismissModelPicker() {
             {editor}
             ydoc={activeTab?.ydoc ?? null}
             headings={headingsState.headings}
-            onSectionChange={consoleTheme ? (i: number) => { sectionIndex = i; } : undefined}
+            onSectionChange={(i: number) => { sectionIndex = i; }}
+            showPositions={consoleTheme}
             visible={true}
           />
           {#if consoleTheme}
@@ -3266,6 +3267,7 @@ function dismissModelPicker() {
           collapsed={!effectiveLeftVisible}
           kind="outline"
           headingLevels={headingsState.headings.map((h) => h.level)}
+          activeHeading={sectionIndex}
           onActivate={toggleLeftPanel}
         />
       </div>

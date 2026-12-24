@@ -1262,6 +1262,7 @@
   letter-spacing: 0.06em;
 }
 :root[data-theme="console"] .peek-strip-right .peek-chevron {
+  width: auto;
   display: grid;
   place-items: end center;
   padding-bottom: 10px;
@@ -1301,6 +1302,7 @@
   background: var(--tandem-lcars-bluegrey);
 }
 :root[data-theme="console"] .peek-strip-right .peek-content {
+  width: auto;
   order: 2;
   padding: 0;
   max-height: max(30px, 22%);
@@ -1315,6 +1317,10 @@
   flex: 0 0 30px;
   width: 100%;
   background: var(--tandem-lcars-tan);
+}
+/* The tan cell above already carries the count. */
+:root[data-theme="console"] .peek-strip-right .peek-count {
+  display: none;
 }
 :root[data-theme="console"] .peek-strip-right .peek-dot {
   width: 100%;
