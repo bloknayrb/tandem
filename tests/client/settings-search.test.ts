@@ -7,7 +7,7 @@
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { loadSettings, type TandemSettings } from "../../src/client/hooks/useTandemSettings";
 import { createTandemSettings } from "../../src/client/hooks/useTandemSettings.svelte";
 import {
@@ -537,6 +537,9 @@ describe("the search field", () => {
     const says = () => get("license-remove-section").textContent;
     expect(says()).toContain("Checking for a license");
     const heading = document.activeElement;
+    onTestFinished(() =>
+      licenseStore.set({ gateActive: false, status: "licensed", updateWindowCurrent: false }),
+    );
     licenseStore.set({ gateActive: true, status: "trial", updateWindowCurrent: false });
     await waitFor(() => expect(says()).toContain("There is no license on this device to remove."));
     expect(document.activeElement).toBe(heading);
