@@ -1,8 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import * as Y from "yjs";
-import { API_STORE_RECLAIM_LOCK } from "../../shared/api-paths";
 import { BYO_MODELS_ENABLED, Y_MAP_ANNOTATION_REPLIES } from "../../shared/constants";
 import type { Annotation, AnnotationReply, TandemMode } from "../../shared/types";
 import { isPendingReviewTarget } from "../../shared/types";
@@ -12,9 +11,8 @@ import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { type AnnotationSortMode, sortAnnotations } from "../hooks/useAnnotationOrder.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
+import type { CardFocusRequest } from "../layout/comment-reveal.svelte";
 import { AI_FILTER_LABEL } from "../utils/agentLabel";
-import { warningStateColors } from "../utils/colors";
-import { API_BASE } from "../utils/fileUpload";
 import AnnotationCard from "./AnnotationCard.svelte";
 import AnnotationsHeader from "./AnnotationsHeader.svelte";
 import {
@@ -41,8 +39,11 @@ import {
 } from "./annotation-context-menu-host";
 import BatchPromoteBar from "./BatchPromoteBar.svelte";
 import BulkActions from "./BulkActions.svelte";
+import { scrollCardIntoList } from "./card-scroll";
 import type { FilterAuthor, FilterStatus, FilterType } from "./FilterBar.svelte";
 import FilterBar from "./FilterBar.svelte";
+import { createReviewSelection } from "./review-selection.svelte";
+import StoreReadOnlyBanner from "./StoreReadOnlyBanner.svelte";
 import type { UseAnnotationReviewReturn } from "./useAnnotationReview.svelte";
 
 interface Props {
@@ -74,6 +75,8 @@ interface Props {
   tandemMode?: TandemMode;
   /** Open the export dialog for this document. */
   onExport?: () => void;
+  /** #928: scroll this card into view and focus it, once per `nonce`. */
+  cardFocusRequest?: CardFocusRequest | null;
 }
 
 let {
@@ -95,42 +98,10 @@ let {
   review,
   tandemMode = "tandem",
   onExport,
+  cardFocusRequest = null,
 }: Props = $props();
 
 const scrollBehavior: ScrollBehavior = $derived(reduceMotion ? "auto" : "smooth");
-
-const STORE_READ_ONLY_DISMISS_KEY = "tandem:storeReadOnlyBannerDismissed";
-
-function readStoreReadOnlyDismissed(): boolean {
-  try {
-    return localStorage.getItem(STORE_READ_ONLY_DISMISS_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-let storeReadOnlyDismissed = $state(readStoreReadOnlyDismissed());
-
-$effect(() => {
-  if (!storeReadOnly) {
-    storeReadOnlyDismissed = false;
-    storeReclaimError = null;
-    try {
-      localStorage.removeItem(STORE_READ_ONLY_DISMISS_KEY);
-    } catch {
-      // storage unavailable
-    }
-  }
-});
-
-function handleStoreReadOnlyDismiss() {
-  try {
-    localStorage.setItem(STORE_READ_ONLY_DISMISS_KEY, "true");
-  } catch {
-    // storage unavailable
-  }
-  storeReadOnlyDismissed = true;
-}
 
 // Sort mode (#1056): default is document-anchor position; "chronological"
 // (oldest first) is the opt-in alternative. Persisted like the other panel
@@ -154,35 +125,6 @@ function toggleSortMode() {
     localStorage.setItem(ANNOTATION_SORT_MODE_KEY, sortMode);
   } catch {
     // storage unavailable — in-memory only for this session
-  }
-}
-
-// Reclaim button state (#1077). On success the server broadcasts
-// storeReadOnly=false via the ctrl Y.Map, which clears the banner (and this
-// error, via the effect above) reactively — no local success handling needed.
-let storeReclaiming = $state(false);
-let storeReclaimError = $state<string | null>(null);
-
-async function handleStoreReclaim() {
-  if (storeReclaiming) return;
-  storeReclaiming = true;
-  storeReclaimError = null;
-  try {
-    const res = await fetch(`${API_BASE}${API_STORE_RECLAIM_LOCK}`, { method: "POST" });
-    if (!res.ok) {
-      let message = "Could not reclaim the annotation store lock.";
-      try {
-        const body = (await res.json()) as { message?: unknown };
-        if (typeof body?.message === "string" && body.message) message = body.message;
-      } catch {
-        // Non-JSON error body — keep the generic message.
-      }
-      storeReclaimError = message;
-    }
-  } catch {
-    storeReclaimError = "Could not reach the Tandem server.";
-  } finally {
-    storeReclaiming = false;
   }
 }
 
@@ -239,6 +181,11 @@ $effect(() => {
   void filterAuthor;
   void filterStatus;
   void documentId;
+  // A different set of picked cards, or entering or leaving select mode, is a
+  // different question (#989). `selectionKey` is a string, so a comment that
+  // arrives without changing the picks does not re-run this.
+  void selection.active;
+  void selection.selectionKey;
   bulkConfirmRequested = null;
 });
 
@@ -259,10 +206,15 @@ $effect(() => {
 // permanently unsettable. This effect reads ONLY documentId.
 $effect(() => {
   void documentId;
+  selection.stop();
+  clearFilters();
+});
+
+function clearFilters(): void {
   filterType = "all";
   filterAuthor = "all";
   filterStatus = "all";
-});
+}
 
 // Replies: observe Y.Map(annotationReplies)
 let repliesMap = $state(new Map<string, AnnotationReply[]>());
@@ -335,6 +287,18 @@ const filteredData = $derived.by(() => {
   return { filtered, pending, reviewPending, resolved, allPending, reviewAllPending };
 });
 
+// #989: select mode. An unpromoted import is left out: its card's own checkbox
+// picks it for "Send to Claude", and one card cannot carry two.
+const selection = createReviewSelection(() =>
+  filteredData.reviewPending.filter((a) => !(a.author === "import" && a.type === "note")),
+);
+
+/** What Accept / Dismiss would act on: the picks in select mode, else all shown. */
+const bulkTargets = $derived.by(() => {
+  if (selection.active) return selection.selected;
+  return filteredData.reviewPending.length > 1 ? filteredData.reviewPending : [];
+});
+
 // The structural backstop for the armed bulk confirm, mirroring promoteConfirm's
 // `size > 0` term (#1444). BulkActions renders nothing below two pending review
 // targets, so an arm can outlive its own bar: arm "Accept All (2)", let Claude
@@ -346,19 +310,19 @@ const filteredData = $derived.by(() => {
 // without the mask the bar gets one frame in the confirm branch, which is a
 // frame in which the focus effect above can fire. The threshold is the same
 // count as the {#if} in BulkActions.svelte.
-const bulkConfirm = $derived(filteredData.reviewPending.length > 1 ? bulkConfirmRequested : null);
+const bulkConfirm = $derived(bulkTargets.length > 0 ? bulkConfirmRequested : null);
 
 // ...and the reset the mask is a backstop for. Masking alone would only hide the
 // flag while the bar is down: cross back over the threshold and it returns,
 // re-mounting into the confirm branch with nothing armed. The second reset site,
 // alongside the documentId/filter effect above.
 //
-// Reading `reviewPending.length` here does NOT make this an annotations-keyed
-// reset — the write is on the <= 1 branch only, which is precisely where there
-// is no bar to keep armed. An arriving comment moves the length from 2 to 3 and
+// Reading `bulkTargets.length` here does NOT make this an annotations-keyed
+// reset — the write is on the empty branch only, which is precisely where there
+// is nothing to confirm. An arriving comment moves the length from 2 to 3 and
 // this effect writes nothing, so the armed confirm survives it (#1772).
 $effect(() => {
-  if (filteredData.reviewPending.length <= 1) bulkConfirmRequested = null;
+  if (bulkTargets.length === 0) bulkConfirmRequested = null;
 });
 
 const agentLabel = createAgentLabel();
@@ -407,6 +371,32 @@ const filterLabel = $derived.by(() => {
 // `review` is a prop now (lifted to App.svelte) — see App.svelte for the single
 // useAnnotationReview() instantiation that both rails share.
 
+/** This panel's card. The margin renders cards under the same test id. */
+function panelCard(id: string): HTMLElement | null {
+  return scrollContainerEl?.querySelector(`[data-testid="annotation-card-${id}"]`) ?? null;
+}
+
+function showCard(card: HTMLElement, behavior: ScrollBehavior): void {
+  if (scrollContainerEl) scrollCardIntoList(scrollContainerEl, card, behavior);
+}
+
+// #928: a margin dot was pressed.
+$effect(() => {
+  const request = cardFocusRequest;
+  if (request) untrack(() => void focusCard(request));
+});
+
+async function focusCard({ id, documentId: requestedIn, nonce }: CardFocusRequest) {
+  if (requestedIn !== documentId) return;
+  if (!filteredData.pending.some((a) => a.id === id)) clearFilters();
+  await tick();
+  if (cardFocusRequest?.nonce !== nonce || requestedIn !== documentId) return;
+  const card = panelCard(id);
+  if (!card) return;
+  showCard(card, "auto");
+  card.focus({ preventScroll: true });
+}
+
 // Scroll container reset on filter change
 let didMountFilters = false;
 $effect(() => {
@@ -425,9 +415,9 @@ $effect(() => {
   // changes should trigger scroll-reset logic).
   untrack(() => {
     if (activeAnnotationId) {
-      const card = document.querySelector(`[data-testid="annotation-card-${activeAnnotationId}"]`);
+      const card = panelCard(activeAnnotationId);
       if (card) {
-        card.scrollIntoView({ block: "center" });
+        showCard(card, "auto");
         return;
       }
       console.warn(
@@ -452,14 +442,14 @@ $effect(() => {
     (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   const timer = setTimeout(() => {
-    const card = document.querySelector(`[data-testid="annotation-card-${aid}"]`);
+    const card = panelCard(aid);
     if (!card) {
       console.warn(
         `[tandem] SidePanel: active annotation ${aid} not found after 50ms delay; scroll-to-card skipped`,
       );
       return;
     }
-    card.scrollIntoView({ behavior: sb, block: "nearest" });
+    showCard(card, sb);
     if (motionOff) return;
     card.classList.add("tandem-annotation-flash");
     // The card root now also carries the cardMotion in/out transitions. Svelte 5
@@ -601,7 +591,11 @@ $effect(() => {
 $effect(() => subscribeAnnotationActions());
 
 function handleBulk(status: "accepted" | "dismissed") {
-  for (const ann of filteredData.reviewPending) review.resolveAnnotation(ann.id, status);
+  // Bottom-up, from a snapshot: an accepted rewrite changes the text after it.
+  const ids = [...bulkTargets].sort((a, b) => b.range.from - a.range.from).map((a) => a.id);
+  // Let go of the open card first, or each one resolved advances to the next.
+  if (activeAnnotationId && ids.includes(activeAnnotationId)) onActiveAnnotationChange(null);
+  for (const id of ids) review.resolveAnnotation(id, status);
   bulkConfirmRequested = null;
 }
 
@@ -698,47 +692,7 @@ function handleRailBackgroundClick(e: MouseEvent) {
   use:scrollFade={"y"}
   style="width: 100%; background: var(--tandem-surface-muted); display: flex; flex-direction: column; overflow-y: auto;"
 >
-  <!-- Store read-only banner: shown when the annotation store is locked by another Tandem instance -->
-  {#if storeReadOnly && !storeReadOnlyDismissed}
-    <div
-      data-testid="store-readonly-banner"
-      style="padding: 10px 14px; margin: 10px 14px 0; background: {warningStateColors.background}; border: 1px solid {warningStateColors.border}; border-radius: var(--tandem-r-4); font-size: var(--tandem-text-xs); color: {warningStateColors.color}; display: flex; flex-direction: column; gap: var(--tandem-space-2);"
-    >
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
-        <span>
-          Annotation store is read-only — another Tandem instance holds the lock. Annotations
-          won't be saved. Close the other instance, or reclaim the lock if no other instance is
-          running.
-        </span>
-        <div style="display: flex; flex-shrink: 0; gap: var(--tandem-space-1);">
-          <button
-            data-testid="store-readonly-reclaim"
-            onclick={handleStoreReclaim}
-            disabled={storeReclaiming}
-            style="flex-shrink: 0; font-size: var(--tandem-text-xs); padding: 2px 8px; border: 1px solid {warningStateColors.border}; border-radius: var(--tandem-r-2); background: none; color: {warningStateColors.color}; cursor: {storeReclaiming ? 'wait' : 'pointer'}; font-weight: 500;"
-          >
-            {storeReclaiming ? "Reclaiming…" : "Reclaim"}
-          </button>
-          <button
-            data-testid="store-readonly-dismiss"
-            onclick={handleStoreReadOnlyDismiss}
-            style="flex-shrink: 0; font-size: var(--tandem-text-xs); padding: 2px 8px; border: none; border-radius: var(--tandem-r-2); background: none; color: {warningStateColors.color}; cursor: pointer; font-weight: 500;"
-          >
-            Dismiss
-          </button>
-        </div>
-      </div>
-      {#if storeReclaimError}
-        <div
-          data-testid="store-readonly-reclaim-error"
-          role="alert"
-          style="font-size: var(--tandem-text-2xs); color: var(--tandem-error-fg-strong);"
-        >
-          {storeReclaimError}
-        </div>
-      {/if}
-    </div>
-  {/if}
+  <StoreReadOnlyBanner {storeReadOnly} />
 
   <AnnotationsHeader
     pendingCount={filteredData.allPending.length}
@@ -761,11 +715,7 @@ function handleRailBackgroundClick(e: MouseEvent) {
     onSetFilterType={(v) => { filterType = v; }}
     onSetFilterAuthor={(v) => { filterAuthor = v; }}
     onSetFilterStatus={(v) => { filterStatus = v; }}
-    onClearFilters={() => {
-      filterType = "all";
-      filterAuthor = "all";
-      filterStatus = "all";
-    }}
+    onClearFilters={clearFilters}
   />
 
   <!-- Apply as tracked changes (docx only) -->
@@ -797,6 +747,7 @@ function handleRailBackgroundClick(e: MouseEvent) {
     onCancel={() => (bulkConfirmRequested = null)}
     onRequestAccept={() => (bulkConfirmRequested = "accept")}
     onRequestDismiss={() => (bulkConfirmRequested = "dismiss")}
+    {selection}
     {reduceMotion}
   />
 
@@ -854,6 +805,8 @@ function handleRailBackgroundClick(e: MouseEvent) {
           onToggleSelect={ann.author === "import" && ann.type === "note"
             ? toggleImportSelection
             : undefined}
+          picked={selection.has(ann.id)}
+          onTogglePick={selection.offers(ann.id) ? selection.toggle : undefined}
           {aiDisabled}
         />
       {/each}

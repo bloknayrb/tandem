@@ -115,7 +115,7 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 
 **Desktop app only** — these are real OS menus. The browser build shows its browser's own menu in the document and nothing in the app chrome.
 
-- **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, three more items appear: **Ask AI about selection…**, **Comment to AI…**, and **Private Note…**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
+- **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, four more items appear: **Ask AI about selection…**, **Comment to AI…**, **Private Note…**, and a **Highlight** submenu with the four colors and **Remove Highlight**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
 - **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode, all three say **OpenCode** instead.
 
@@ -127,7 +127,7 @@ The editor replaces the usual scrollbar with a slim pill in the right gutter. It
 
 ### Outline Panel (left)
 
-The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. Toggle it with `Alt+Shift+Left`.
+The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. In a long document each tick stands for several headings, and the section you are reading is marked. The right panel's strip has a dot for each open comment, in document order, and a count when there are more than 12. Toggle it with `Alt+Shift+Left`.
 
 ![The outline rail listing every heading in the open document, with a search box above it](screenshots/12-outline-rail.png)
 
@@ -137,7 +137,7 @@ The right panel toggles between two views. Toggle the panel itself with `Alt+Shi
 
 Either rail can be resized by dragging the thin strip between it and the document. The strip is also keyboard-operable: tab to it and use the arrow keys.
 
-**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
+**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons, and **Select…** to pick just some, appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
 
 **Chat** — Freeform messaging with your AI. See the [Chat](#chat) section for details.
 
@@ -450,13 +450,15 @@ Annotations can be reviewed without leaving the keyboard:
 
 You can also enable the **margin view** (Settings → Panels & annotations → **Show annotations in the margins**) to see annotation cards beside the text they reference. By default the margins step aside while the side panel is pinned open, so the cards show in one place at a time: close the panel to bring them back, or untick **Hide margin cards when the side panel is pinned open** to see both. A panel that slides out over the editor without being pinned (on hover, or when Tandem opens the chat for you) leaves the margins in place, and opening the outline on the left never hides them.
 
-The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a bare tick mark, to nothing at all. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
+The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a small dot, to nothing at all. A dot opens its comment in the side panel when you click it (or press `Enter` on it); `Esc` closes the panel again. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
 
 Either way, click a card to expand it while it's selected, or click its chevron to keep it expanded even after you select something else. Cards also widen to use empty margin space when you collapse or narrow a side rail.
 
 ### Bulk Actions
 
 **Accept All** and **Dismiss All** buttons appear in the side panel header when multiple annotations are pending. A confirmation step is required before executing. When filters are active, bulk actions only affect the filtered annotations (e.g., "Accept 3 of 12 pending?").
+
+To act on only some of them, click **Select…** beside those buttons. Each pending annotation gets a checkbox; tick the ones you want (the box at the top ticks them all), then click **Accept** or **Dismiss** and confirm. A suggestion that can't be applied because its text has changed stays in the list, still ticked. **Done** leaves select mode.
 
 ### Exporting Comments
 

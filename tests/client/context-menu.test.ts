@@ -7,6 +7,7 @@ import {
   type ContextMenuActionId,
   isContextMenuActionId,
 } from "../../src/client/editor/context-menu/types";
+import { HIGHLIGHT_COLORS } from "../../src/shared/constants";
 
 // ---- detectContext --------------------------------------------------------
 
@@ -178,6 +179,7 @@ function baseDeps(editor: never) {
     focusChat: vi.fn(),
     composeAnnotation: vi.fn(),
     editLink: vi.fn(),
+    applyHighlight: vi.fn(),
     isAiDisabled: vi.fn(() => false),
   };
 }
@@ -208,6 +210,26 @@ describe("dispatchContextAction", () => {
     ];
     for (const [id, cmd] of cases) {
       expect((await run(id)).chainCalls).toContain(cmd);
+    }
+  });
+
+  it("maps each highlight id to its color, in a read-only document too", async () => {
+    const cases: [ContextMenuActionId, string | null][] = [
+      ["ctx:highlight:yellow", "yellow"],
+      ["ctx:highlight:green", "green"],
+      ["ctx:highlight:blue", "blue"],
+      ["ctx:highlight:pink", "pink"],
+      ["ctx:highlight:none", null],
+    ];
+    // A color added to the picker must get a menu item.
+    expect(cases.flatMap(([, color]) => color ?? []).sort()).toEqual(
+      Object.keys(HIGHLIGHT_COLORS).sort(),
+    );
+    for (const [id, color] of cases) {
+      const { deps } = await run(id, {}, { editable: false });
+      expect(deps.applyHighlight).toHaveBeenCalledExactlyOnceWith(color);
+      const destroyed = await run(id, {}, { destroyed: true });
+      expect(destroyed.deps.applyHighlight).not.toHaveBeenCalled();
     }
   });
 

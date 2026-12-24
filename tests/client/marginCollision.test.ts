@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_GAP,
+  PIP_GAP_PX,
+  PIP_HEIGHT_PX,
   pruneMissing,
   resolveCollisions,
+  spreadPips,
 } from "../../src/client/panels/marginCollision";
 
 describe("resolveCollisions", () => {
@@ -199,5 +202,71 @@ describe("pruneMissing — shared by the heights Map and the pins Set", () => {
       { id: "b", top: 0, height: 10 },
     ]);
     expect(twoTight.get("b")).toBe(10 + DEFAULT_GAP);
+  });
+});
+
+describe("spreadPips", () => {
+  const size = { height: 20, gap: 0 };
+
+  it("leaves dots alone when their lines are far enough apart", () => {
+    const pips = [
+      { id: "b", top: 100 },
+      { id: "a", top: 40 },
+    ];
+    expect([...spreadPips(pips, size)]).toEqual([
+      ["a", 40],
+      ["b", 100],
+    ]);
+  });
+
+  it("centres a same-line run on its line instead of stacking it below", () => {
+    const tops = spreadPips(
+      ["a", "b", "c"].map((id) => ({ id, top: 100 })),
+      size,
+    );
+    expect([...tops]).toEqual([
+      ["a", 80],
+      ["b", 100],
+      ["c", 120],
+    ]);
+  });
+
+  it("stops at the top of the column", () => {
+    const tops = spreadPips(
+      ["a", "b", "c"].map((id) => ({ id, top: 5 })),
+      size,
+    );
+    expect([...tops.values()]).toEqual([0, 20, 40]);
+  });
+
+  it("merges a run that spreads into its neighbour", () => {
+    // Alone, a+b would sit at 90 and 110, over c at 121.
+    const tops = spreadPips(
+      [
+        { id: "a", top: 100 },
+        { id: "b", top: 100 },
+        { id: "c", top: 121 },
+      ],
+      size,
+    );
+    expect([...tops.values()]).toEqual([87, 107, 127]);
+  });
+
+  it("never overlaps, keeps line order, and skips an unplaced dot", () => {
+    // A fixed pseudo-random spread, dense enough to merge runs repeatedly.
+    let seed = 7;
+    const pips = Array.from({ length: 60 }, (_, i) => {
+      seed = (seed * 48271) % 2147483647;
+      return { id: `p${i}`, top: seed % 900 };
+    });
+    const tops = spreadPips([...pips, { id: "lost", top: Number.NaN }]);
+    expect(tops.has("lost")).toBe(false);
+    const order = [...pips].sort((a, b) => a.top - b.top).map((p) => p.id);
+    expect([...tops.keys()]).toEqual(order);
+    const placed = [...tops.values()];
+    expect(placed[0]).toBeGreaterThanOrEqual(0);
+    for (let i = 1; i < placed.length; i++) {
+      expect(placed[i] - placed[i - 1]).toBeGreaterThanOrEqual(PIP_HEIGHT_PX + PIP_GAP_PX - 1e-6);
+    }
   });
 });

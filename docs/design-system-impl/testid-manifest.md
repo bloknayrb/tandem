@@ -223,14 +223,16 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - Suggestion + import variants: `suggestion-diff-{*}`,
   `suggestion-original-truncated-{*}` (the original was stored cut at 200
   characters, so the comparison is partial),
-  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`
+  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`, `annotation-pick-checkbox-{*}`
 - Margin column: `margin-column-{*}`, `margin-bubble-{*}`, `margin-anchor-dot`
   (the leader line's anchor dot),
   `margin-leaders-{*}`, `margin-pin-btn-{*}` (pin a crowd-minimized card open;
   lives on the bubble wrapper, not in the card header, so it never appears in
   the side rail)
 - Batch + bulk: `batch-promote-{bar,count,clear,confirm,commit,cancel}`,
-  `bulk-{confirm,cancel,accept,dismiss}-btn`. Since #1444 the batch promote is
+  `bulk-{confirm,cancel,accept,dismiss}-btn`, and select mode (#989)
+  `bulk-{select,select-done,accept-selected,dismiss-selected}-btn`,
+  `bulk-select-all`, `bulk-selected-count`. Since #1444 the batch promote is
   two-step, and `batch-promote-confirm` names the button that **requests** the
   confirm while `batch-promote-commit` is the one that performs it — the name
   drifted from the meaning, and it was kept anyway because this set may gain a

@@ -277,7 +277,7 @@ Each accepted suggestion applies its text change automatically. After accepting 
 
 `Alt+]` and `Alt+[` are remappable in **Settings → Shortcuts**. Accept and dismiss are not.
 
-For bulk operations, use **Accept All** or **Dismiss All** in the side panel header. These require a confirmation step. When filters are active, bulk actions only affect the filtered annotations (e.g. "Accept 3 of 12 pending?").
+For bulk operations, use **Accept All** or **Dismiss All** in the side panel header. These require a confirmation step. When filters are active, bulk actions only affect the filtered annotations (e.g. "Accept 3 of 12 pending?"). To act on only some, click **Select…** and tick them.
 
 ### Solo / Tandem Mode
 
