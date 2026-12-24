@@ -13,7 +13,7 @@
 
 **A Markdown editor for the files on your disk, with Claude Code or Claude Desktop working on them in place.**
 
-Claude can already edit your files. Tandem is where you talk it over: comment on a sentence the way you would in a shared doc, and Claude's suggested rewrites wait beside your text until you accept or dismiss them.
+Claude Code can already edit your files. Tandem is where you talk it over: comment on a sentence the way you would in a shared doc, and Claude's suggested rewrites wait beside your text until you accept or dismiss them.
 
 ## Why I built this
 

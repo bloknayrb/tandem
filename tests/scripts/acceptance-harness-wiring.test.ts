@@ -14,6 +14,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { WAKE_URL_PRODUCERS } from "../../src/server/mcp/wake-url.js";
 import { claudeMdFiles } from "../docs/claude-md-files.js";
+import { timeoutMs } from "../helpers/timing.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -338,7 +339,12 @@ describe("acceptance-harness runner is fail-closed", () => {
  * is not optional: without it, a runner that unconditionally exited 1 would
  * satisfy every negative case here.
  */
-describe("acceptance-harness runner rejects suites that evaluated nothing", () => {
+describe("acceptance-harness runner rejects suites that evaluated nothing", {
+  // Each case starts a Python interpreter, which on a loaded Windows runner has
+  // taken more than the default 15 s (#2398). How long it takes is not the
+  // property under test.
+  timeout: timeoutMs(60_000, 120_000),
+}, () => {
   const workspaces: string[] = [];
   afterAll(() => {
     for (const dir of workspaces) rmSync(dir, { recursive: true, force: true });

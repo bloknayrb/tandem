@@ -137,15 +137,11 @@ export const DEFAULT_BINDINGS: Record<RemappableShortcutId, ShortcutChord> = {
  *     listener matches on `e.key`; we translate to `e.code`: Ctrl+0 → Digit0,
  *     zoom-in (`+`/`=`, incl. `Ctrl+Shift+=`) → Equal, zoom-out (`-`/`_`,
  *     incl. `Ctrl+Shift+-`) → Minus.
- *  2. Tiptap / editor keymaps (StarterKit + extension-link). These live inside
- *     the extensions' own `addKeyboardShortcuts()` internals with no
- *     machine-readable export, so this slice is a REVIEWED, version-pinned
- *     constant (`@tiptap/starter-kit` + `@tiptap/extension-link` in
- *     package.json). A Tiptap MAJOR bump requires re-auditing this list. The
- *     Tiptap heading (`Ctrl+Alt+1..6`) and list (`Ctrl+Shift+7/8`) chords are
- *     omitted because the matcher's pick-tab family already claims every
- *     `Ctrl+Digit1..9`, so `claimedByFixedShortcut` covers them. (`Ctrl+Digit0`
- *     is NOT pick-tab — it is reserved separately below as Reset zoom.)
+ *  2. Tiptap / editor keymaps. Written by hand, because the shortcut settings
+ *     must not load the editor's extensions; `editor-shortcut-overlap.test.ts`
+ *     reads every extension's shortcuts and fails when one is missing here. The
+ *     heading (`Ctrl+Alt+1..6`) and list (`Ctrl+Shift+7/8`) chords are listed
+ *     because pick-tab claims only the plain `Ctrl+Digit1..9` (#1777, #2802).
  *
  * Note: `Ctrl+Alt+M` is NOT reserved here — it is the default of the
  * remappable `comment-on-selection`, not a separate editor binding.
@@ -165,7 +161,7 @@ export const RESERVED_CHORDS: ReadonlyArray<{ chord: ShortcutChord; label: strin
   { chord: { ctrlOrMeta: true, alt: false, shift: true, code: "Equal" }, label: "Zoom in" },
   { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "Minus" }, label: "Zoom out" },
   { chord: { ctrlOrMeta: true, alt: false, shift: true, code: "Minus" }, label: "Zoom out" },
-  // ---- Tiptap / editor keymaps (reviewed, version-pinned) ----
+  // ---- Tiptap / editor keymaps ----
   { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "KeyB" }, label: "Bold" },
   { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "KeyI" }, label: "Italic" },
   { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "KeyE" }, label: "Inline code" },
@@ -175,6 +171,27 @@ export const RESERVED_CHORDS: ReadonlyArray<{ chord: ShortcutChord; label: strin
   { chord: { ctrlOrMeta: true, alt: false, shift: true, code: "KeyZ" }, label: "Redo" },
   { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "KeyK" }, label: "Add link" },
   { chord: { ctrlOrMeta: true, alt: false, shift: true, code: "KeyB" }, label: "Blockquote" },
+  {
+    chord: { ctrlOrMeta: true, alt: false, shift: true, code: "Digit7" },
+    label: "Numbered list",
+  },
+  {
+    chord: { ctrlOrMeta: true, alt: false, shift: true, code: "Digit8" },
+    label: "Bulleted list",
+  },
+  ...[1, 2, 3, 4, 5, 6].map((level) => ({
+    chord: { ctrlOrMeta: true, alt: true, shift: false, code: `Digit${level}` },
+    label: `Heading ${level}`,
+  })),
+  { chord: { ctrlOrMeta: true, alt: true, shift: false, code: "Digit0" }, label: "Plain text" },
+  { chord: { ctrlOrMeta: true, alt: true, shift: false, code: "KeyC" }, label: "Code block" },
+  { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "KeyU" }, label: "Underline" },
+  { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "Period" }, label: "Superscript" },
+  { chord: { ctrlOrMeta: true, alt: false, shift: true, code: "KeyH" }, label: "Highlight" },
+  ...["Backspace", "Delete"].map((code) => ({
+    chord: { ctrlOrMeta: true, alt: false, shift: false, code },
+    label: "Delete word",
+  })),
 ];
 
 /** Crosswalk from registry action id → RemappableShortcutId for Help / catalog

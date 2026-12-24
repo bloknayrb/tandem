@@ -124,6 +124,14 @@ function isOverridden(
   return overrides ? overrides.has(id) : false;
 }
 
+/**
+ * Ctrl+1..9, by position. No Alt (AltGr {, }, …; #1777) and no Shift: with the
+ * caret in the editor, Ctrl+Shift+7 and +8 make lists (#2802).
+ */
+function isPickTab(e: KeyboardEventLike): boolean {
+  return !e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code);
+}
+
 export function matchShortcut(
   e: KeyboardEventLike,
   overrides?: ReadonlyMap<RemappableShortcutId, ShortcutChord>,
@@ -238,8 +246,8 @@ export function matchShortcut(
       if (!isOverridden("open-file", overrides)) return { id: "open-file" };
     }
 
-    // Ctrl+Digit[1-9] → pick tab. `!altKey` since #1777 (AltGr {, }, …).
-    if (!e.altKey && /^Digit[1-9]$/.test(e.code)) {
+    // Ctrl+Digit[1-9] → pick tab.
+    if (isPickTab(e)) {
       return {
         id: "pick-tab",
         context: { tabIndex: Number(e.code.slice(5)) },
