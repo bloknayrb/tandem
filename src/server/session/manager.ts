@@ -1588,13 +1588,12 @@ export async function cleanupSessions(): Promise<number> {
     return 0;
   }
 
-  const now = Date.now();
+  const oldest = Date.now() - SESSION_MAX_AGE;
   for (const file of files) {
     try {
       const filePath = path.join(SESSION_DIR, file);
       const stat = await fs.stat(filePath);
-      const expired = stat.isFile() && now - stat.mtimeMs > SESSION_MAX_AGE;
-      if (expired && !(await holdsOpenScratchpad(filePath))) {
+      if (stat.isFile() && stat.mtimeMs < oldest && !(await holdsOpenScratchpad(filePath))) {
         await fs.unlink(filePath);
         cleaned++;
       }
