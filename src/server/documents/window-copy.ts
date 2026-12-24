@@ -128,8 +128,9 @@ async function keepAsScratchpad(
 /**
  * Write the user's pending annotations that only `copy` has onto the open
  * document, or answer null when it is not open: which ones the server already
- * had is then unknown here, and the window has counted them. Synchronous from the lookup to the write, so the document cannot be
- * swapped, closed or edited in between.
+ * had is then unknown here, and the window has counted them. Synchronous from
+ * the lookup to the write, so the document cannot be swapped, closed or edited
+ * in between.
  *
  * Only for a document whose deletions are recorded: without tombstones, a
  * comment another window has just deleted looks exactly like one that never

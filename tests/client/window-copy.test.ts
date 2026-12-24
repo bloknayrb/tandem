@@ -108,7 +108,9 @@ function make() {
       if (reports.push(r) === throwOnReport) throw new Error("report failed");
     },
     sleep: async () => {},
-    fetch: (async (url: string) => {
+    fetch: (async (url: string, init: RequestInit) => {
+      // Without a limit, one request that never ends holds up every later copy.
+      expect(init.signal).toBeInstanceOf(AbortSignal);
       sent.push(new URL(url).searchParams);
       const next = answers.shift() ?? { status: 200, body: {} };
       if (next === "unreachable") throw new TypeError("fetch failed");

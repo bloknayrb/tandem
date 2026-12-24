@@ -56,6 +56,12 @@ interface CapturedTab {
 
 interface WindowCopy {
   copyId: string;
+  /**
+   * Shared by the copies of one restart. Once the comments of one ran out of
+   * attempts, the others' get one each. Never applied to text, which this
+   * window has the only copy of.
+   */
+  restart: { commentsGaveUp: boolean };
   documentId: string;
   fileName: string;
   /** The install the text belongs to: another server on this port must not get it. */
@@ -86,6 +92,8 @@ export interface HeldChat {
 const RETRY_MS = 2000;
 /** About a minute of an unreachable, busy or not-yet-ready server. */
 const MAX_ATTEMPTS = 30;
+/** Generous, for a large copy: a request that never ends would hold up every later one. */
+const REQUEST_TIMEOUT_MS = 60_000;
 
 export interface WindowCopies {
   /** Follow a document. Call when its provider is made. */
@@ -110,11 +118,6 @@ export function createWindowCopies(deps: {
   const synced = new Map<string, Y.Doc>();
   let openIds: ReadonlySet<string> | null = null;
   let waiting: WindowCopy[] = [];
-  /**
-   * One copy's comments ran out of attempts, so the rest of this restart's get
-   * one each. Never applied to text, which this window has the only copy of.
-   */
-  let commentsGaveUp = false;
   /** Sent one after another: the server reads one at a time. */
   let sending = Promise.resolve();
   let destroyed = false;
@@ -187,7 +190,7 @@ export function createWindowCopies(deps: {
   /** The server's answer, or null when it could not be asked. */
   async function send(copy: WindowCopy, part: "text" | "comments"): Promise<unknown> {
     const { documentId, copyId } = copy;
-    const attempts = part === "comments" && commentsGaveUp ? 1 : MAX_ATTEMPTS;
+    const attempts = part === "comments" && copy.restart.commentsGaveUp ? 1 : MAX_ATTEMPTS;
     for (let attempt = 0; attempt < attempts && !destroyed; attempt++) {
       if (attempt > 0) await sleep(RETRY_MS);
       const installId = deps.getInstallId();
@@ -198,6 +201,7 @@ export function createWindowCopies(deps: {
           method: "POST",
           headers: { "Content-Type": "application/octet-stream" },
           body: copy.state,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (res.ok) return await res.json();
         if (res.status !== 409 && res.status !== 503) {
@@ -208,7 +212,7 @@ export function createWindowCopies(deps: {
         console.warn("[window-copy] could not reach the server, trying again:", err);
       }
     }
-    if (part === "comments") commentsGaveUp = true;
+    if (part === "comments") copy.restart.commentsGaveUp = true;
     return null;
   }
 
@@ -272,7 +276,7 @@ export function createWindowCopies(deps: {
         };
       }
       openIds = null;
-      commentsGaveUp = false;
+      const restart = { commentsGaveUp: false };
       synced.clear();
       for (const tab of tabs) {
         // The dirty mirror covers text the server had but had not saved.
@@ -282,6 +286,7 @@ export function createWindowCopies(deps: {
         if (!unsaved && comments.length === 0) continue;
         waiting.push({
           copyId: crypto.randomUUID(),
+          restart,
           documentId: tab.id,
           fileName: tab.fileName,
           installId: controlInstallId,
