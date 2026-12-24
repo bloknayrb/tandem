@@ -25,15 +25,11 @@ import { isLoopback } from "../auth/middleware.js";
 import { assertLoopbackForMutation } from "../integrations/api-routes.js";
 import { aiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
 import type { Handler } from "../mcp/routes/_shared.js";
-import {
-  mayReadOwnWindowSetting,
-  type OwnWindowPolicy,
-  refuseNotOwnWindow,
-} from "../models/own-window.js";
+import { mayReadOwnWindowSetting, type OwnWindowPolicy } from "../models/own-window.js";
 import { acpEnabled } from "./acp-flag.js";
 import type { AcpSettingsStore } from "./acp-settings.js";
 import type { AgentSwitchResult } from "./agent-switch.js";
-import { verifyDesktopAcpToken } from "./desktop-token.js";
+import { refuseAcpNotOwnWindow, verifyDesktopAcpToken } from "./desktop-token.js";
 import { getManagedAgent } from "./managed-agent.js";
 import type { AcpStartResult, AcpSupervisor } from "./supervisor.js";
 
@@ -73,7 +69,7 @@ function requireOwnWindowPost(req: Request, res: Response, ownWindow: OwnWindowP
   }
   if (assertLoopbackForMutation(req, res)) return true;
   if (ownWindow.classify(req) === null || !verifyDesktopAcpToken(req)) {
-    refuseNotOwnWindow(res);
+    refuseAcpNotOwnWindow(res);
     return true;
   }
   return false;
@@ -90,14 +86,14 @@ function requireOwnWindowRead(
     return true;
   }
   if (!isLoopback(req.socket.remoteAddress)) {
-    refuseNotOwnWindow(res);
+    refuseAcpNotOwnWindow(res);
     return true;
   }
   if (
     !mayReadOwnWindowSetting(ownWindow, req) ||
     !verifyDesktopAcpToken(req, { allowQueryParam: allowQueryToken })
   ) {
-    refuseNotOwnWindow(res);
+    refuseAcpNotOwnWindow(res);
     return true;
   }
   return false;

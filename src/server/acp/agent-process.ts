@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import type { AcpErrorCode } from "../../shared/acp/contract.js";
+import { ReaperNeedsDesktopAppError } from "../launcher/reaper-path.js";
 import { loopbackBaseUrl } from "../launcher/run-files.js";
 import { type AcpSpawnBind, endAcpSpawn, registerAcpSpawn } from "../sessions/acp-handle-bind.js";
 import type { AcpAgentAdapter, AcpSpawnContext } from "./adapters/types.js";
@@ -228,15 +229,19 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     bound: Promise<void>,
     asked: number,
   ): Promise<Spawned> => {
-    const context = spawnContext(bind, emptyWorkdir());
-    const launch = await deps.adapter.resolveLaunch(context);
-    if (!launch.ok) throw new StartError({ code: launch.code, detail: launch.detail });
+    // First: nobody should install OpenCode only to learn this install can't run it.
     let reaper: string;
     try {
       reaper = deps.reaperPath();
     } catch (err) {
+      if (err instanceof ReaperNeedsDesktopAppError) {
+        throw new StartError({ code: "needs-desktop-app" });
+      }
       throw new StartError({ code: "reaper-missing", detail: errorText(err) });
     }
+    const context = spawnContext(bind, emptyWorkdir());
+    const launch = await deps.adapter.resolveLaunch(context);
+    if (!launch.ok) throw new StartError({ code: launch.code, detail: launch.detail });
     if (asked !== stopCount) throw new StartError({ code: "stopped" });
     if (!deps.mayStart()) throw new StartError({ code: "gate-closed" });
 

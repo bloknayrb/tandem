@@ -1,7 +1,7 @@
 import type { AcpStartMode } from "../../shared/acp/contract.js";
 import type { AcpRun, AcpStartFailure } from "./agent-process.js";
 import { type AcpGate, startsUnasked } from "./gates.js";
-import type { AcpTurnFailure, AcpTurnResult } from "./turns.js";
+import { type AcpTurnFailure, type AcpTurnResult, isProviderRefusal } from "./turns.js";
 
 /**
  * When the managed agent runs, and when it is given a turn (ADR-060).
@@ -37,7 +37,7 @@ export interface AcpWake {
 export type AcpNotice =
   | { kind: "no-answer" }
   | { kind: "turn-failed"; reason: AcpTurnFailure; changed: boolean }
-  | { kind: "stopped"; failure: AcpStartFailure };
+  | { kind: "stopped"; failure: AcpStartFailure; changed?: true };
 
 export interface AcpWakeDeps {
   gate: () => AcpGate | null;
@@ -96,6 +96,7 @@ const REPAIRABLE: ReadonlySet<AcpStartFailure["code"]> = new Set([
   "unsupported-version",
   "reaper-missing",
   "auth-required",
+  "usage-limit",
   "workdir-not-empty",
 ]);
 
@@ -127,11 +128,11 @@ export function createAcpWaker(deps: AcpWakeDeps): AcpWaker {
     }, deps.retryMs ?? RETRY_MS);
   };
 
-  const giveUp = (failure: AcpStartFailure): void => {
+  const giveUp = (failure: AcpStartFailure, changed = false): void => {
     error = failure;
     owed = false;
     cancelRetry();
-    deps.notify({ kind: "stopped", failure });
+    deps.notify({ kind: "stopped", failure, ...(changed ? { changed } : {}) });
   };
 
   /** Count a passing failure; true while another try is still allowed. */
@@ -185,7 +186,10 @@ export function createAcpWaker(deps: AcpWakeDeps): AcpWaker {
       return;
     }
     deps.reOwe();
-    if (outcome.reason === "auth-required") return giveUp({ code: outcome.reason });
+    if (isProviderRefusal(outcome.reason)) {
+      retried = false;
+      return giveUp({ code: outcome.reason }, changed);
+    }
     // An edit already made would be made twice.
     if (retried || changed) {
       retried = false;

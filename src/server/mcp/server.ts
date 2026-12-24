@@ -64,6 +64,7 @@ import { resolveWelcomeSamplePath } from "../sample-path.js";
 import type { AcpBindCandidate } from "../sessions/acp-handle-bind.js";
 import { runWithMcpContext } from "../sessions/context.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
+import { isOwnAgentConnection } from "../sessions/own-connection.js";
 import {
   type BindCandidate,
   confirmBind,
@@ -874,11 +875,10 @@ export async function startMcpServerHttp(
   };
   const buildServer = () => createMcpServer(diagnosticsDeps);
   const registry = createMcpSessionRegistry<McpServer, StreamableHTTPServerTransport>({
-    // Ownership (#2358): a transport leaving the registry re-judges its record's
-    // attachment (ownership design §3.4). A no-op while ownership is off.
+    isOwnAgent: isOwnAgentConnection,
+    // Ownership (#2358, design §3.4): re-judge the record; drop the bind (PR 3a, R3.4).
     onRemoved: (entry) => {
       noteTransportChanged(entry.ownerId);
-      // PR 3a (R3.4): a removed transport's bind fact goes with it.
       if (entry.boundSpawn !== undefined) noteBoundTransportRemoved(entry.sessionId);
       noteAcpTransportClosed(entry.sessionId);
     },

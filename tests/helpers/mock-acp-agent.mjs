@@ -86,7 +86,12 @@ async function useTool(step) {
       return;
     }
   }
-  update({ sessionUpdate: "tool_call_update", toolCallId, status: step.status ?? "completed" });
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId,
+    status: step.status ?? "completed",
+    _meta: step._meta,
+  });
 }
 
 async function play(step) {
@@ -116,7 +121,7 @@ async function onPrompt(id, params) {
   log({ prompt: params.prompt.map((b) => b.text).join("") });
   for (const step of takeTurn()) {
     if (step.error) {
-      send({ id, error: { code: -32000, message: step.error } });
+      send({ id, error: { code: -32000, message: step.error, data: step.data } });
       return;
     }
     await play(step);

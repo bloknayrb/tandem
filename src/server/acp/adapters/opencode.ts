@@ -5,13 +5,13 @@ import { promisify } from "node:util";
 
 import { TANDEM_ACP_HANDLE_HEADER } from "../../../shared/acp/contract.js";
 import { resolveOpencodeLaunch } from "../../../shared/integrations/detect-opencode-cli.js";
+import { classifyOpencodeError, needsSignIn, opencodeRetry } from "./opencode-errors.js";
 import { opencodeArgs, opencodeEnv } from "./opencode-policy.js";
 import type { AcpAgentAdapter, AcpLaunchResolution, AcpSpawnContext } from "./types.js";
 
 /** OpenCode over ACP (ADR-060), checked against 1.19.6 and 2.6.6. */
 
 const VERSION_TIMEOUT_MS = 15_000;
-const AUTH_ERROR_RE = /auth|api.?key|login|unauthenticated|credential|unauthorized/i;
 
 const run = promisify(execFile);
 let lastVersion: { key: string; text: string } | undefined;
@@ -107,6 +107,8 @@ export function createOpenCodeAdapter(opts: OpenCodeAdapterOptions = {}): AcpAge
     },
     // Where OpenCode sends a call to a tool it does not offer.
     isHarmlessTool: ({ title, name }) => (name ?? title) === "invalid",
-    classifyExit: (stderrTail) => (AUTH_ERROR_RE.test(stderrTail) ? "auth-required" : "crashed"),
+    classifyExit: (stderrTail) => (needsSignIn(stderrTail) ? "auth-required" : "crashed"),
+    classifyTurnError: classifyOpencodeError,
+    modelRetry: opencodeRetry,
   };
 }

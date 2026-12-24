@@ -8,4 +8,12 @@ describe("acpStoppedText", () => {
     expect(text).toContain("expired");
     expect(text).toContain("replace the key");
   });
+
+  it("has words of its own for each reason the user can act on", () => {
+    const unknown = acpStoppedText(undefined);
+    for (const code of ["needs-desktop-app", "usage-limit"]) {
+      expect(acpStoppedText(code)).not.toBe(unknown);
+    }
+    expect(acpStoppedText("needs-desktop-app")).not.toMatch(/reinstall/i);
+  });
 });
