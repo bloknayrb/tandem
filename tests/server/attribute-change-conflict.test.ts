@@ -12,7 +12,10 @@ import * as Y from "yjs";
 import { readPendingConflict } from "../../src/server/documents/conflict.js";
 import { resetForTesting as resetDirtyState } from "../../src/server/documents/dirty.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
-import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
+import {
+  reloadDocumentFromMarkdown,
+  resolveExternalConflict,
+} from "../../src/server/documents/reload-family.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
 import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -37,9 +40,10 @@ function type(doc: Y.Doc, text: string): void {
   });
 }
 
-async function openDirty() {
+async function openDirty(mode = 0o644) {
   await fs.writeFile(file, "Original.\n");
   await fs.utimes(file, OLD, OLD);
+  await fs.chmod(file, mode);
   const { documentId: id } = await openFromDisk(file);
   const doc = getOrCreateDocument(id);
   type(doc, "Unsaved.");
@@ -69,9 +73,9 @@ async function refuseSave(id: string) {
 
 /** Edits whose save was refused because the file is read-only. */
 async function refused() {
-  const { id, doc } = await openDirty();
-  await fs.chmod(file, 0o444);
+  const { id, doc } = await openDirty(0o444);
   await refuseSave(id);
+  await new Promise((resolve) => setTimeout(resolve, 2100)); // The user goes to Properties.
   await fs.chmod(file, 0o644);
   return { id, doc };
 }
@@ -118,6 +122,25 @@ describe("after a save refused by a read-only file", () => {
     await fs.writeFile(file, "0riginal.\n");
     await fs.utimes(file, OLD, OLD);
     await refuseSave(id);
+    await settle();
+    expect(readPendingConflict(doc)).toBeDefined();
+  });
+
+  it("a first refused save does not adopt one either", async () => {
+    const { id, doc } = await openDirty();
+    await fs.writeFile(file, "0riginal.\n");
+    await fs.utimes(file, OLD, OLD);
+    await refuseSave(id);
+    await settle();
+    expect(readPendingConflict(doc)).toBeDefined();
+  });
+
+  it("nor does the refused save of a source-view commit", async () => {
+    const { id, doc } = await openDirty();
+    await fs.writeFile(file, "Theirs.\n");
+    vi.spyOn(fs, "access").mockRejectedValue(Object.assign(new Error("stub"), { code: "EPERM" }));
+    await reloadDocumentFromMarkdown(id, "Committed.\n");
+    vi.restoreAllMocks();
     await settle();
     expect(readPendingConflict(doc)).toBeDefined();
   });

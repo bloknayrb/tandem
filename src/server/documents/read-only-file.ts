@@ -40,6 +40,7 @@ import {
 import { withInternal } from "../../shared/origins.js";
 import type { ReadOnlyFileState } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
+import { hasPendingDelivery } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 
 interface Episode {
@@ -58,7 +59,14 @@ interface RefusedVersion {
   hash: string;
 }
 
-const refusedVersions = new Map<string, RefusedVersion>();
+const refusedVersions = new Map<string, RefusedVersion & { notedAt: number }>();
+/** Counts `forgetRefusedVersion` calls, so a read that one overtakes records nothing. */
+let forgotten = 0;
+/**
+ * A watcher event this soon after the record may be about a write from before
+ * it, which the record then holds: too soon to be the user clearing Read-only.
+ */
+const SETTLE_MS = 2000;
 
 const episodes = new Map<string, Episode>();
 const approvals = new Map<string, string>();
@@ -173,31 +181,35 @@ async function versionOf(filePath: string): Promise<RefusedVersion | null> {
 
 /**
  * Remember the version a refused save would have replaced. The first one stands
- * until a save, a reload or a conflict: a later autosave tick must not adopt an
- * edit whose watcher event is still on its way.
+ * until a save, a reload or a conflict. An edit whose watcher event is still on
+ * its way must not be adopted: none is recorded while one waits, and
+ * `isRefusedVersion` distrusts a record younger than `SETTLE_MS`.
  */
 async function noteRefusedVersion(id: string, doc: Y.Doc, filePath: string): Promise<void> {
-  if (refusedVersions.get(id)?.filePath === filePath) return;
+  if (refusedVersions.get(id)?.filePath === filePath || hasPendingDelivery(filePath)) return;
+  const before = forgotten;
   const version = await versionOf(filePath);
   const savedAt = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION);
   // The save guard's own test, asked again of the bytes just read: a newer write is another
   // program's, not the version the save accepted.
   const accepted =
     version !== null && typeof savedAt === "number" && version.mtimeMs <= savedAt + 1000;
-  if (accepted && episodes.has(id)) refusedVersions.set(id, version);
-  else refusedVersions.delete(id);
+  if (accepted && episodes.has(id) && forgotten === before) {
+    refusedVersions.set(id, { ...version, notedAt: Date.now() });
+  }
 }
 
 /** Does the disk still hold it, so that a watcher event was about attributes only? */
 export async function isRefusedVersion(id: string, filePath: string): Promise<boolean> {
   const refused = refusedVersions.get(id);
-  if (refused?.filePath !== filePath) return false;
+  if (refused?.filePath !== filePath || Date.now() - refused.notedAt < SETTLE_MS) return false;
   const now = await versionOf(filePath);
   return now?.mtimeMs === refused.mtimeMs && now.hash === refused.hash;
 }
 
 /** A conflict was raised or the content replaced: the edits no longer sit on that version. */
 export function forgetRefusedVersion(id: string): void {
+  forgotten++;
   refusedVersions.delete(id);
 }
 
