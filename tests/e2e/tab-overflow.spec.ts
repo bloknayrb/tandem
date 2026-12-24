@@ -60,6 +60,26 @@ test("multiple tabs appear", async ({ page }) => {
   await expect(sample2).toBeVisible();
 });
 
+test("a newly opened tab ends up in view when the strip is full", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto("/");
+  const strip = page.locator("[data-testid='tab-scroll-container']");
+  for (let i = 0; i < 10; i++) {
+    const name = `a-longer-document-name-${i}.md`;
+    fs.writeFileSync(path.join(tmpDir, name), `# ${name}\n`);
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, name) });
+    const active = page.locator('[role="tab"][data-active="true"]');
+    await expect(active).toContainText(name);
+    // Past the tab's opening animation and the scroll that follows it.
+    await page.waitForTimeout(900);
+    const [tab, box] = [await active.boundingBox(), await strip.boundingBox()];
+    if (!tab || !box) throw new Error("tab strip not laid out");
+    expect(tab.x + tab.width, name).toBeLessThanOrEqual(box.x + box.width + 1);
+  }
+  // The strip did overflow, so the check above meant something.
+  expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
 test("keyboard reorder with Alt+Arrow swaps tabs", async ({ page }) => {
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample2.md") });

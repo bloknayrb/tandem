@@ -187,7 +187,7 @@ export default defineConfig({
         TANDEM_APP_DATA_DIR: PERF_APP_DATA_DIR,
         TANDEM_NO_SAMPLE: "1",
         // Own pair (#1492): the built server no longer boots onto the product
-        // ports, where its freePort() SIGKILLed a running desktop Tandem.
+        // ports, where it would collide with a running desktop Tandem.
         TANDEM_PORT: String(PERF_WS_PORT),
         TANDEM_MCP_PORT: String(PERF_MCP_PORT),
       },

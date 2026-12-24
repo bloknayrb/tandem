@@ -41,7 +41,7 @@ import { unwatchAll } from "./file-watcher.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
 import { armFirstRunGreeting, isGreetingOwed, markGreeted } from "./launcher/greeting.js";
 import { resolveInitialLauncherReason } from "./launcher/initial-reason.js";
-import { exitOnStartupFailure } from "./listen-failure.js";
+import { exitOnHeldPorts, exitOnStartupFailure } from "./listen-failure.js";
 import {
   localModelResolvesNow,
   startLocalModelCollaborator,
@@ -87,15 +87,14 @@ import {
 } from "./ownership-publish.js";
 import {
   decideStartupAction,
-  freePort,
   isTauriSidecar,
   LAST_SEEN_VERSION_FILE,
   probeTandemInstance,
   resolveAppDataDir,
   resolveProbeHost,
   SESSION_DIR,
-  waitForPort,
 } from "./platform.js";
+import { reclaimPorts, systemReclaimDeps } from "./port-reclaim.js";
 import { resolveWelcomeSamplePath } from "./sample-path.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
@@ -473,8 +472,8 @@ async function main() {
   await initSidecarCrashReporting();
 
   // #1758 — identify the holder of :<mcpPort> BEFORE anything mutates state.
-  // `freePort` (further down) looks up a listening PID and SIGKILLs it; it
-  // cannot ask whether that PID is a healthy Tandem serving a human. So an
+  // `reclaimPorts` (further down) ends a Tandem it finds on the ports; it
+  // does not ask whether that one is healthy and serving a human. So an
   // npm `tandem` from a terminal used to kill the desktop app's sidecar out
   // from under the user's open documents, leaving the read-only second
   // instance as the survivor.
@@ -492,9 +491,8 @@ async function main() {
     if (action === "refuse" && probe) {
       // The message names ALL THREE variables deliberately. An either/or
       // invites the user to move only the MCP port; the probe then finds that
-      // port free, startup proceeds, and `freePort(wsPort)` SIGKILLs the
-      // desktop's Hocuspocus on the other one — `freePort` keys on the port,
-      // not the bind address.
+      // port free, startup proceeds, and the start then stops at the
+      // other one, which the desktop still holds.
       // `probe.host` is the address actually asked, which is the bind host when
       // `TANDEM_BIND_HOST` moved it off loopback (only while `LAN_BIND_ENABLED`
       // is lit) — naming 127.0.0.1 there would
@@ -530,6 +528,15 @@ async function main() {
       console.error(refusalMessage(appDataDir, claim.refused, flavor));
       process.exit(1);
     }
+  }
+
+  // Free the ports before anything else is written or locked. A leftover Tandem
+  // can still hold the store lock, and the lock wait below is as long as the
+  // desktop shell waits for a start; and a start that has to stop here must not
+  // have used up a notice that is shown once.
+  if (transportMode === "http") {
+    const held = await reclaimPorts([wsPort, mcpPort], systemReclaimDeps(mcpPort));
+    if (held.length > 0) exitOnHeldPorts(held);
   }
 
   // Prune stale `.claude.json` backups left over from a previous run.
@@ -974,15 +981,6 @@ async function main() {
         ),
       );
 
-    // HTTP mode: no startup-order constraint — start both concurrently
-    freePort(wsPort);
-    freePort(mcpPort);
-    try {
-      await Promise.all([waitForPort(wsPort), waitForPort(mcpPort)]);
-    } catch (err) {
-      console.error(`[Tandem] ${err instanceof Error ? err.message : err} — proceeding anyway`);
-    }
-
     // Both blocks below must run BEFORE servers start — the browser auto-opens
     // when MCP binds, and a stale tab reconnecting can CRDT-merge an old
     // openDocuments list that lacks the new tab, closing it.
@@ -1208,18 +1206,8 @@ async function main() {
         // process exits: see `exitOnStartupFailure` for why it must not live on.
         console.error(`[Tandem] Another Tandem is serving :${mcpPort} — leaving :${wsPort} alone`);
       } else {
-        freePort(wsPort);
-        // Only after a kill is there anything to wait FOR: `waitForPort` polls
-        // for the port to come free. On the `skip-freeport` arm we have just
-        // decided to leave it occupied, so the poll was guaranteed to burn its
-        // whole timeout and then proceed anyway (review round 2) — pure startup
-        // latency on every stdio launch alongside a running desktop, which is
-        // the exact case this branch exists to serve.
-        try {
-          await waitForPort(wsPort);
-        } catch (err) {
-          console.error(`[Tandem] ${err instanceof Error ? err.message : err} — proceeding anyway`);
-        }
+        const held = await reclaimPorts([wsPort], systemReclaimDeps(mcpPort));
+        if (held.length > 0) exitOnHeldPorts(held);
       }
       // Decision 11's boot record point (#1123 A2), immediately before bind;
       // a no-op unless the flag's block wired the local period.

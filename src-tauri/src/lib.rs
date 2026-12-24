@@ -35,15 +35,19 @@ mod autostart;
 // platform `autostart.rs` uses `tauri-plugin-autostart`.
 #[cfg(target_os = "windows")]
 mod autostart_win;
+mod comments_export;
 mod context_menu;
 mod cowork_commands;
 mod desktop_acp_token;
 mod file_open;
+mod health_body;
 mod native_theme;
 mod notifications;
 // The updater's macOS floor guard (#2687).
 mod os_floor;
 mod pending_update;
+mod port_holder;
+use port_holder::{port_holders_for_dialog, reported_holders, server_error_message, PortHolder};
 mod update_dialogs;
 use update_dialogs::{
     show_up_to_date_dialog, show_update_available_dialog, show_update_error_dialog,
@@ -69,7 +73,7 @@ mod uninstall_scrub;
 // an in-flight guard replacing the serialization the main thread used to provide
 // for free — where they could not be unit-tested locally. `#[allow(dead_code)]`
 // on `bounded_command` covers macOS release builds, where nothing calls it —
-// scoped with `cfg_attr` (as `sidecar.rs`'s `PortHolder` is) so that on Windows
+// scoped with `cfg_attr` (as `port_holder.rs`'s `PortHolder` is) so that on Windows
 // (`firewall.rs`) and Linux (`sidecar_anchor.rs`'s reaper probe, #1988), where
 // the module IS live, a genuinely unused helper added later still warns.
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
@@ -198,10 +202,10 @@ use tauri_plugin_updater::UpdaterExt;
 use tauri_plugin_window_state::StateFlags;
 
 use crate::sidecar::{
-    build_http_client, port_holder_for_dialog, shutdown_sidecar_on_exit, start_sidecar,
-    stop_sidecar_gracefully, wait_for_port_release, PortHolder, GRACEFUL_SHUTDOWN_DEADLINE_SECS,
-    HTTP_CLIENT_TIMEOUT, MCP_PORT, POST_KILL_PORT_RELEASE_SECS, RestartGate,
-    ShuttingDownGuard as SidecarShuttingDownGuard, SidecarState, SpawnOutcome, WS_PORT,
+    build_http_client, shutdown_sidecar_on_exit, start_sidecar, stop_sidecar_gracefully,
+    wait_for_port_release, GRACEFUL_SHUTDOWN_DEADLINE_SECS, HTTP_CLIENT_TIMEOUT,
+    POST_KILL_PORT_RELEASE_SECS, RestartGate, SidecarState,
+    ShuttingDownGuard as SidecarShuttingDownGuard, SpawnOutcome,
 };
 #[cfg(target_os = "windows")]
 use crate::sidecar::{wait_for_sidecar_unlock, SIDECAR_UNLOCK_DEADLINE_SECS};
@@ -583,7 +587,7 @@ pub(crate) enum OpenRoute {
 /// A keyring read is an XPC round-trip to `securityd` that can *write* on first
 /// run; the callers below run on a tokio worker (or, for the Apple-Event batch,
 /// used to run on the main event-loop thread), and neither is a place to block
-/// synchronously. Mirrors `port_holder_for_dialog`'s `spawn_blocking` shape.
+/// synchronously. Mirrors `look_up_port_holder`'s (`port_holder.rs`) `spawn_blocking` shape.
 async fn best_effort_token_off_thread(context: &'static str) -> Option<String> {
     match tauri::async_runtime::spawn_blocking(move || best_effort_token(context)).await {
         Ok(token) => token,
@@ -1444,8 +1448,8 @@ pub fn run() {
                         );
                         // Ask the OS what is actually holding the port instead of
                         // telling the user to go find out.
-                        let holder = port_holder_for_dialog().await;
-                        show_server_error_dialog(&handle, &e, holder, true);
+                        let holders = port_holders_for_dialog().await;
+                        show_server_error_dialog(&handle, &e, holders, true);
                         return;
                     }
                 }
@@ -1813,7 +1817,7 @@ pub fn run() {
             setup_overlay_titlebar,
             native_theme::get_app_theme,
             native_theme::set_native_theme,
-            sentry_enabled,
+            sentry_reporting::sentry_enabled,
             cowork_commands::cowork_toggle_integration,
             cowork_commands::cowork_rescan,
             cowork_commands::cowork_get_status,
@@ -1825,6 +1829,7 @@ pub fn run() {
             startup_rejection::get_startup_rejection,
             pending_update::get_pending_update_hint,
             check_for_update_now,
+            comments_export::save_comments_export,
             show_in_file_manager,
             context_menu::show_context_menu,
             context_menu::show_tab_context_menu,
@@ -1906,22 +1911,20 @@ fn attach_main_window_or_warn<R: tauri::Runtime>(
 /// sidecar's port hasn't released yet. Two things it does that the previous
 /// version did not:
 ///
-/// 1. **Names the holder.** `holder` comes from `describe_port_holder`, so the
-///    message says "Port 3479 appears to be held by node.exe (PID 12345)"
+/// 1. **Names the holders.** `holders` come from the server's own report, or
+///    from `describe_port_holder` when it made none, so the message says "Port 3479 appears to be held by node.exe (PID 12345)"
 ///    instead of asking the user to run `netstat` themselves.
-/// 2. **Offers a retry** (`allow_retry`), which re-runs `start_sidecar` — whose
-///    freshly spawned sidecar calls `freePort()` on both ports as its first act.
-///    The kill therefore stays in `src/server/platform.ts`, its single owner; a
-///    second `taskkill` implementation here would duplicate that logic AND add a
-///    PID-reuse race whose bad outcome is killing the wrong process. Note this
-///    dialog only appears after `start_sidecar` already ran that same
-///    `freePort()` up to MAX_RESTARTS+1 times without success — the retry's
-///    real new leverage is elapsed time, not a fresh kill mechanism, so the
-///    message text says "try to end", not "will end".
+/// 2. **Offers a retry** (`allow_retry`), which re-runs `start_sidecar`. Ending a
+///    leftover Tandem stays in the server (`src/server/port-reclaim.ts`), its
+///    single owner; a second `taskkill` here would add a PID-reuse race whose bad
+///    outcome is ending the wrong process. Any other program is the user's to
+///    close, and the text says so.
 ///
-/// `allow_retry: false` on the second showing — an unbounded retry loop at ~2
-/// minutes a cycle is worse than an honest dead end, and the dead end names the
-/// real remaining exit (Settings → Server → Restart server).
+/// `allow_retry: false` on the second showing, because an unbounded retry loop at
+/// ~2 minutes a cycle is worse than an honest dead end, and the dead end names the
+/// real remaining exit (Settings → Server → Restart server). Except while a
+/// program holds the port: that start fails in seconds, and works once the user
+/// has closed the program.
 ///
 /// Non-blocking `.show(cb)` deliberately: `blocking_show()` from inside a
 /// `tauri::async_runtime::spawn` task parks this task's worker (see
@@ -1929,62 +1932,15 @@ fn attach_main_window_or_warn<R: tauri::Runtime>(
 /// lets the retry spawn async work. Note the callback's `bool` is `true` only
 /// for the first (OK) label — Esc and the title-bar X both arrive as `false`,
 /// i.e. as Close.
-fn show_server_error_dialog(
+pub(crate) fn show_server_error_dialog(
     app: &tauri::AppHandle,
     error: &str,
-    holder: Option<PortHolder>,
+    holders: Vec<PortHolder>,
     allow_retry: bool,
 ) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-    let mut message = format!("Tandem's server failed to start.\n\nError: {error}\n\n");
-    match &holder {
-        Some(h) => message.push_str(&h.message()),
-        None => message.push_str(&format!(
-            "Ports {WS_PORT} and {MCP_PORT} must be free for Tandem's server to start."
-        )),
-    }
-    if allow_retry {
-        // Say what the retry will actually DO. When we have identified a live
-        // process, retrying attempts to terminate it — "free the port" does
-        // not read as "end node.exe, discarding its unsaved state" to a
-        // non-technical user, and the likeliest collision in this codebase's
-        // own workflow is a dev server the user cares about. "Attempts" rather
-        // than a flat promise: by the time this dialog shows, `start_sidecar`
-        // has already run `freePort()` against this same holder up to
-        // MAX_RESTARTS+1 times without success, so a holder that survived all
-        // of those (elevated/protected, or something that respawns) may well
-        // survive one more — don't claim certainty the mechanism hasn't earned.
-        // When the port is merely in TIME_WAIT there is nothing to kill and
-        // the retry works only because time passed; promising to "free the
-        // port" there would be a lie.
-        // A listener Windows hides the owner of (#2343) is still running, so
-        // neither "will try to end" nor "once Windows has released the port"
-        // is true of it: only the user can close it.
-        let hidden_port = match &holder {
-            Some(PortHolder::HiddenListener { port }) => Some(*port),
-            _ => None,
-        };
-        match (holder.as_ref().and_then(|h| h.killable_process()), hidden_port) {
-            (Some(proc), _) => message.push_str(&format!(
-                "\n\nRetry Server Start will try to end {proc} and start Tandem's server again. \
-                 This can take up to two minutes."
-            )),
-            (None, Some(port)) => message.push_str(&format!(
-                "\n\nClose the program using port {port}, then choose Retry Server Start. \
-                 This can take up to two minutes."
-            )),
-            (None, None) => message.push_str(
-                "\n\nRetry Server Start will try again, which usually succeeds once Windows \
-                 has released the port. This can take up to two minutes.",
-            ),
-        }
-    } else {
-        message.push_str(
-            "\n\nClose this dialog, then use Settings \u{2192} Server \u{2192} Restart server \
-             to try again.",
-        );
-    }
+    let message = server_error_message(error, &holders, allow_retry);
 
     let mut builder = app
         .dialog()
@@ -2041,7 +1997,7 @@ fn show_server_error_dialog(
                     show_server_error_dialog(
                         &handle,
                         "A server restart is already in progress",
-                        None,
+                        Vec::new(),
                         false,
                     );
                     return;
@@ -2089,21 +2045,30 @@ fn show_server_error_dialog(
                             show_server_error_dialog(
                                 &handle,
                                 "The server can't be started right now — an update is being installed. Try again once it finishes.",
-                                None,
+                                Vec::new(),
                                 false,
                             );
                         }
                     }
                     Err(e) => {
                         log::error!("Server-start retry failed: {e}");
-                        // Terminal: the second dialog is `allow_retry = false`.
+                        // Terminal, because the second dialog is
+                        // `allow_retry = false`, unless a program holds the port:
+                        // that start fails in seconds and works once the user has
+                        // closed the program, so the retry stays on offer.
+                        let retry = !reported_holders().is_empty();
                         report_pending_opens_with(
                             handle.state::<PendingOpens>().inner(),
-                            true,
-                            |code| surface_startup_rejection(&handle, code),
+                            !retry,
+                            |code| {
+                                // Not while the retry that would open them is on offer.
+                                if !retry {
+                                    surface_startup_rejection(&handle, code);
+                                }
+                            },
                         );
-                        let holder = port_holder_for_dialog().await;
-                        show_server_error_dialog(&handle, &e, holder, false);
+                        let holders = port_holders_for_dialog().await;
+                        show_server_error_dialog(&handle, &e, holders, retry);
                     }
                 }
             });
@@ -2323,15 +2288,6 @@ fn setup_overlay_titlebar(window: tauri::WebviewWindow) -> Result<(), String> {
             .map_err(|e| format!("create_overlay_titlebar failed: {e}"))?;
     }
     Ok(())
-}
-
-/// Whether opt-in crash reporting (#921) is active. The WebView calls this to
-/// decide whether to initialise `@sentry/browser`; it can't read the
-/// `TANDEM_SENTRY_DSN` env var itself. Returns `false` (default posture) unless
-/// the operator configured a DSN at launch.
-#[tauri::command]
-fn sentry_enabled() -> bool {
-    sentry_reporting::is_enabled()
 }
 
 /// Returns the set of keyboard shortcuts that should be blocked in the Tauri
@@ -3571,23 +3527,23 @@ mod url_constants_tests {
         );
     }
 
-    // HEALTH_TIMEOUT times a wait that happens INSIDE the sidecar: waitForPort
-    // in src/server/platform.ts polls up to 15s for the TCP port to release
+    // HEALTH_TIMEOUT times a wait that happens INSIDE the sidecar: reclaimPorts
+    // in src/server/port-reclaim.ts waits up to 15s for the TCP port to release
     // before the server can bind and answer /health. If this drops back to 15s
     // the shell kills sidecars that were legitimately waiting — the post-update
     // "Server failed to start after 3 restart attempts" failure.
     //
     // This can only pin ITS half of the coupling; Rust cannot read the TS
-    // default. The other half is pinned by "defaults to a 15s ceiling" in
-    // tests/server/platform.test.ts. Raising waitForPort's default without
+    // default. The other half is pinned by "gives up quietly after 15s" in
+    // tests/server/port-reclaim.test.ts. Raising that wait without
     // raising this constant leaves BOTH tests green and reopens the bug —
     // the two must move together.
     #[test]
     fn health_timeout_exceeds_sidecar_port_wait() {
         assert!(
             HEALTH_TIMEOUT.as_secs() >= 30,
-            "HEALTH_TIMEOUT ({}s) must stay well above waitForPort's 15s default \
-             in src/server/platform.ts",
+            "HEALTH_TIMEOUT ({}s) must stay well above reclaimPorts' 15s wait \
+             in src/server/port-reclaim.ts",
             HEALTH_TIMEOUT.as_secs()
         );
     }

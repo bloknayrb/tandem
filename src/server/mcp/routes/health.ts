@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { isLoopback } from "../../auth/middleware.js";
 import { applyAiRefusal, type DeliveryState } from "../../events/delivery-state.js";
+import { HEALTH_APP_ID } from "../../port-reclaim.js";
 import type { Handler } from "./_shared.js";
 
 export interface HealthHandlerDeps {
@@ -182,6 +183,9 @@ export function makeHealthHandler(deps: HealthHandlerDeps): Handler {
       status: deps.isShuttingDown() ? "shutting-down" : "ok",
       version: deps.version,
       transport: "http",
+      // Before a start ends a leftover Tandem, this is what tells it from any
+      // other program that answers `/health` (`port-reclaim.ts`).
+      app: HEALTH_APP_ID,
     };
 
     if (isLoopback(req.socket.remoteAddress)) {

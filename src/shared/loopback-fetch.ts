@@ -26,7 +26,8 @@
  * preflight, `authFetch` (the channel shim, the monitor and the SSE consumer),
  * `tandem rotate-token`, the licence commands (`tandem activate` / `deactivate`),
  * and the start-up instance probe (`probeHealthOnce`), which decides whether
- * `freePort` may kill a port's listener (#1758). `localOrLanFetch` is used by
+ * a start may go ahead beside whatever holds the port (#1758), and the
+ * start-up port check (`port-reclaim.ts`), which may end what answers. `localOrLanFetch` is used by
  * the local-model client (`ollama-client.ts`), whose POST carries the chat
  * prompt and so the document's text. Redirects are not touched: the caller's
  * `redirect` mode passes through.
