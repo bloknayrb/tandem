@@ -284,7 +284,7 @@ async function handleSendReply() {
           ></textarea>
           {#if isFileComment(annotation)}
             <p style="margin: 2px 0; font-size: var(--tandem-text-xs); color: var(--tandem-fg-subtle);">
-              Only you see this. It isn't saved in the file.
+              Claude doesn't see this here. It goes into the file only if you put your comments in it.
             </p>
           {/if}
           <div style="display: flex; gap: 2px; margin-top: 2px;">

@@ -72,3 +72,59 @@ test("a file's comments show in the margin, and follow the file", async ({ page 
   await expect(question).toHaveCount(0);
   await expect(card("Reads well.")).toBeHidden();
 });
+
+test("asked once, Claude's comment and an answer to a colleague go into the file", async ({
+  page,
+}) => {
+  const filePath = path.join(tmpDir, "plan.pmd");
+  const before = file("Is Friday safe?");
+  fs.writeFileSync(filePath, before, "utf-8");
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  const question = page
+    .locator('[data-testid^="annotation-card-"]')
+    .filter({ hasText: "Is Friday safe?" });
+  await expect(question).toHaveCount(1, { timeout: 15_000 });
+  const at = "# The plan\nWe ship on Friday.\n".length;
+  const made = (await mcp.callTool("tandem_comment", {
+    from: at,
+    to: at + "Then we rest.".length,
+    text: "For how long?",
+  })) as { data: { annotationId: string } };
+  await question.click();
+  await question.locator('[data-testid^="reply-btn-"]').click();
+  await question.locator('[data-testid^="reply-input-"]').fill("Yes, the release is small.");
+  await question.locator('[data-testid^="reply-send-btn-"]').click();
+  await expect(question).toContainText("2 replies");
+
+  const banner = page.getByTestId("pmd-comments-banner");
+  await expect(banner).toHaveCount(0);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(banner).toContainText("aren't in plan.pmd.");
+  expect(fs.readFileSync(filePath, "utf-8")).toBe(before);
+
+  await page.getByTestId("pmd-comments-name").fill("Bryan");
+  await page.getByTestId("pmd-comments-in-btn").click();
+  await expect(banner).toHaveCount(0);
+  const after = fs.readFileSync(filePath, "utf-8");
+  expect(after).toMatch(/at=5 quote="Then we rest\." by=Assistant [^}]+\}\nFor how long\?/);
+  expect(after).toMatch(/re=q by=Bryan [^}]+\}\nYes, the release is small\./);
+  // Every comment that was there still is, and the margin shows none twice.
+  expect(after.startsWith(before.slice(0, before.indexOf("%PMD:end")).trimEnd())).toBe(true);
+  await expect(question).toHaveCount(1);
+  await expect(
+    page.locator('[data-testid^="annotation-card-"]').filter({ hasText: "For how long?" }),
+  ).toHaveCount(1);
+
+  // Dismissed, it is done with: the next save takes it out, without asking.
+  await mcp.callTool("tandem_resolveAnnotation", {
+    id: made.data.annotationId,
+    action: "dismiss",
+  });
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect
+    .poll(() => fs.readFileSync(filePath, "utf-8"), { timeout: 10_000 })
+    .not.toContain("For how long?");
+  await expect(banner).toHaveCount(0);
+});
