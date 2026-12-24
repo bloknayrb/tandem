@@ -155,10 +155,56 @@ test("a comment on a formula marks the drawing, and a click on it opens the comm
   await expect(mark).toHaveCount(1);
   await expect(mark).not.toHaveCSS("border-bottom-style", "none");
   const id = await mark.getAttribute("data-annotation-id");
+  // Solo fades a comment's mark once: the cards' own fade must not add to it.
+  await page.getByTestId("mode-solo-btn").click();
+  await expect(mark).toHaveCSS("opacity", "0.45");
+  await expect(mark).toHaveCSS("filter", "none");
+  await page.getByTestId("mode-tandem-btn").click();
   await mark.click();
   await expect(
     page.locator(`[data-annotation-id="${id}"].tandem-annotation-active`),
   ).not.toHaveCount(0);
+});
+
+test("a formula that fits has nothing to scroll", async ({ page }) => {
+  // Playwright's Chromium hides scrollbars; Windows would draw one under each of these.
+  const formulas = [
+    "x_i",
+    "a_{ij}",
+    "2x_i+_j",
+    String.raw`\sqrt{x}`,
+    String.raw`\hat{y}_j`,
+    String.raw`\sqrt[3]{x_{i_j}}`,
+    "x^2",
+  ];
+  fs.writeFileSync(filePath, formulas.map((f) => `Say $${f}$ now.\n`).join("\n"), "utf-8");
+  await mcp.callTool("tandem_open", { filePath, force: true });
+  await openEditor(page);
+  await expect(drawn(page)).toHaveCount(formulas.length);
+  const over = () =>
+    drawn(page).evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth));
+  for (const size of ["13px", "16px", "24px"]) {
+    await page
+      .locator(".tandem-editor")
+      .first()
+      .evaluate((e, s) => {
+        (e as HTMLElement).style.setProperty("--tandem-editor-font-size", s);
+      }, size);
+    expect(await over()).toEqual(formulas.map(() => 0));
+  }
+});
+
+test("Enter at the end of a block shows the new line at once", async ({ page }) => {
+  await openEditor(page);
+  await drawn(page).last().click();
+  const source = page.locator(".math-editing");
+  const height = async () => (await source.boundingBox())?.height ?? 0;
+  const before = await height();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect.poll(height).toBeGreaterThan(before + 10);
+  await page.keyboard.type("+ x");
+  expect(await source.textContent()).toMatch(/\\end\{pmatrix\}\n\+ x$/);
 });
 
 test("a formula wider than the page scrolls in its own box, on the line's baseline", async ({

@@ -1064,7 +1064,10 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   overflow-y: hidden;
   /* `\\[50em]` a thousand times over would push the rest of the document out of reach. */
   max-height: 300em;
-  padding: 0.1em 0.05em;
+  /* KaTeX lets the end of an index or a root hang 2px out of its box. Without room for
+     it the box scrolls, and Windows draws a scrollbar. The margin takes the room back. */
+  padding: 0.1em calc(0.05em + 3px) 0.1em 0.05em;
+  margin-right: -3px;
   cursor: text;
   text-transform: none;
   letter-spacing: normal;
@@ -1094,6 +1097,7 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   overflow-x: auto;
   overflow-y: hidden;
   padding: var(--tandem-space-2) 0;
+  margin-right: 0;
   font-family: var(--tandem-editor-font-family);
   font-size: var(--tandem-editor-font-size, 16px);
   line-height: 1.6;
@@ -1129,10 +1133,8 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
   pointer-events: none;
 }
 .tandem-editor .math-preview {
-  display: block;
-  margin-top: var(--tandem-space-2);
-  padding-top: var(--tandem-space-2);
-  border-top: 1px dashed var(--tandem-border-strong);
+  padding: var(--tandem-space-2) var(--tandem-space-3);
+  border-bottom: 1px dashed var(--tandem-border-strong);
   user-select: none;
   cursor: default;
 }

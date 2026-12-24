@@ -473,9 +473,11 @@
       /* `filter: opacity()` is used instead of plain `opacity:` so the fade
          composes with cards that already carry an inline opacity (e.g.
          accepted cards at 0.6) rather than being clamped by it. Highlights
-         are intentionally excluded — they're user-owned color flags. */
-      [data-tandem-mode="solo"] [data-annotation-type="comment"],
-      [data-tandem-mode="solo"] [data-annotation-type="note"],
+         are intentionally excluded — they're user-owned color flags.
+         Cards only: the marks in the text carry the same attribute and have
+         their own fade below, and the two together left 20%. */
+      [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
+      [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
       [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
       [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble {
         filter: opacity(0.45);
@@ -487,15 +489,15 @@
          the guard would silently do nothing. `filter`/`transition` need no
          vendor prefix, which matters here because this file's <style> is
          emitted verbatim (nothing autoprefixes index.html). */
-      body.tandem-reduce-motion [data-tandem-mode="solo"] [data-annotation-type="comment"],
-      body.tandem-reduce-motion [data-tandem-mode="solo"] [data-annotation-type="note"],
+      body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
+      body.tandem-reduce-motion [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
       body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
       body.tandem-reduce-motion [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble {
         transition: none;
       }
       @media (prefers-reduced-motion: reduce) {
-        [data-tandem-mode="solo"] [data-annotation-type="comment"],
-        [data-tandem-mode="solo"] [data-annotation-type="note"],
+        [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="comment"],
+        [data-tandem-mode="solo"] .tandem-annotation-card[data-annotation-type="note"],
         [data-tandem-mode="solo"] [data-testid="margin-column-left"] .margin-bubble,
         [data-tandem-mode="solo"] [data-testid="margin-column-right"] .margin-bubble {
           transition: none;

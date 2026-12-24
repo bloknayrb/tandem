@@ -102,10 +102,14 @@ function drawnWidget(item: MathItem, el: HTMLElement, covers: Attrs[]): Decorati
   });
 }
 
-/** Under a block's source while it is edited: the drawing, or what is wrong with it. */
+/**
+ * Under a block's source while it is edited: the drawing, or what is wrong with it.
+ * After the block, not in it: a box behind the last line hides a line just opened
+ * with Enter, and the End key lands behind the box.
+ */
 function previewWidget(item: MathItem, drawing: MathDrawing): Decoration {
   const make = (): HTMLElement => {
-    const root = document.createElement("span");
+    const root = document.createElement("div");
     root.dataset.testid = "math-preview";
     root.contentEditable = "false";
     if ("el" in drawing) {
@@ -117,8 +121,8 @@ function previewWidget(item: MathItem, drawing: MathDrawing): Decoration {
     }
     return root;
   };
-  return Decoration.widget(item.to, make, {
-    side: 1,
+  return Decoration.widget(item.to + 1, make, {
+    side: -1,
     ignoreSelection: true,
     marks: [],
     key: `math-preview:${"el" in drawing}:${item.source}`,

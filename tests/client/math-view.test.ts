@@ -143,7 +143,7 @@ describe("what a document draws", () => {
   it("keeps a block's drawing under its source while it is edited, or says what is wrong", async () => {
     const { editor, $ } = await drawnEditor([block("y"), para("end")]);
     editor.commands.setTextSelection(2);
-    expect($(".math-editing .math-preview .katex")).toHaveLength(1);
+    expect($(".math-editing + .math-preview .katex")).toHaveLength(1);
     type(editor, "{");
     expect($(".math-preview .katex")).toHaveLength(0);
     expect($(".math-problem")[0].textContent).toMatch(/Expected '}'/);
