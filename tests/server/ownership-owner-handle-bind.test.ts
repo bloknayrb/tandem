@@ -325,7 +325,7 @@ describe("flag on: the bind fact (R3)", () => {
     const origError = console.error as unknown as (...a: unknown[]) => void;
     vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
       const line = args.map(String).join(" ");
-      if (line.includes("evicting least-recently-used")) endSpawn(spawn);
+      if (line.includes("cap (16) reached — evicting")) endSpawn(spawn);
       logs.push(line);
       void origError;
     });
@@ -383,7 +383,7 @@ describe("rule 0 with the own-spawn seam set: the record is chosen after the bin
     for (let i = 0; i < 16; i++) await initialize({});
     vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
       const line = args.map(String).join(" ");
-      if (line.includes("evicting least-recently-used")) endSpawn(spawn);
+      if (line.includes("cap (16) reached — evicting")) endSpawn(spawn);
       logs.push(line);
     });
     const id = await initialize(withHandle(LIVE, SID));
