@@ -3320,20 +3320,17 @@ export function evaluatePushPath(push: unknown): EvalOutcome | null {
         "Bash command removes the tool too, and one that asks about every Bash command " +
         "prompts you each time the watch starts. If Claude says it has none, the channel shim " +
         "below is the option that always avoids Monitor. The plugin monitor shares that " +
-        "per-account feature gate (and the same version floor on those setups), so it will " +
-        "not help if the gate is off; however, the " +
-        "plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, " +
-        "and Bash permission rules do not affect it, so it can help when one of those is the " +
-        "cause. You can install the " +
-        "Tandem plugin, which registers a monitor " +
-        "needing no flag (`claude plugin list` to check) — start `claude` from a terminal " +
-        "if you do, since the monitor inherits that shell's PATH and cannot find Node " +
-        "without it — or register the channel shim with " +
-        "`tandem setup --apply --with-channel-shim` and start Claude Code with " +
-        "`--dangerously-load-development-channels server:tandem-channel` (that flag is the " +
-        "shim's only opt-in — there is no wizard equivalent — so it needs the npm package, " +
-        "which the desktop app does not install). Choose one setup " +
-        "route where possible. When the plugin and built-in Monitor are both available, " +
+        "per-account feature gate (and the same version floor on those setups), so it will not " +
+        "help if the gate is off; however, the plugin monitor does not require Git Bash on " +
+        "Windows and can fall back to PowerShell, and Bash permission rules do not affect it, " +
+        "so it can help when one of those is the cause. You can install the Tandem plugin, " +
+        "which registers a monitor needing no flag (`claude plugin list` to check) — start " +
+        "`claude` from a terminal if you do, since the monitor inherits that shell's PATH and " +
+        "cannot find Node without it — or register the channel shim with `tandem setup --apply " +
+        "--with-channel-shim` and start Claude Code with `--dangerously-load-development-channels " +
+        "server:tandem-channel` (that flag is the shim's only opt-in — there is no wizard " +
+        "equivalent — so it needs the npm package, which the desktop app does not install). " +
+        "Choose one setup route where possible. When the plugin and built-in Monitor are both available, " +
         "invoking Tandem's skill can start both automatically; doubled wakes carry no " +
         "content and the inbox de-duplicates, but they can waste a turn. Ask Claude to stop " +
         "its built-in watch with `TaskStop` if that happens.",
