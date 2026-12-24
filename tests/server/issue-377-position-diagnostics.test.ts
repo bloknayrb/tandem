@@ -74,7 +74,8 @@ import type { Annotation } from "../../src/shared/types.js";
 import { makeDoc, makeMarkdownDoc } from "../helpers/ydoc-factory.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const roadmapPath = path.resolve(__dirname, "../../docs/roadmap.md");
+// The frozen snapshot, not the live roadmap: these tests need its exact list items to stay put.
+const roadmapPath = path.resolve(__dirname, "../../docs/roadmap-history.md");
 
 let doc: Y.Doc;
 
