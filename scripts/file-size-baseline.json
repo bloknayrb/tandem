@@ -22,11 +22,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/App.svelte": {
-      "lines": 4588,
+      "lines": 4575,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/actions/builtin.svelte.ts": {
-      "lines": 1526,
+      "lines": 1514,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/ActivityTray.svelte": {
@@ -198,11 +198,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document-service.ts": {
-      "lines": 2404,
+      "lines": 2395,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document.ts": {
-      "lines": 1933,
+      "lines": 1931,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/server.ts": {
