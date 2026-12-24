@@ -100,8 +100,7 @@ Not scheduled, in no order.
     chat message left unanswered), #2041 (Windows gives Claude no time to finish on a forced shutdown),
     #2186 (a beta tester's messages not reaching Claude Desktop), #1354 and #1704 (setup paths that
     can't work), #2515 (troubleshooting copy).
-  - Desktop: #2160 (start-at-login can register for every Windows user), #2161 (crash-report scrubbing
-    is accepted; a real-crash check is owed).
+  - Desktop: #2160 (start-at-login can register for every Windows user).
   - Large documents: #2610. Large Markdown is refused instead of freezing Tandem; the parser is still slow.
   - Licensing and tests: #2244 (Paddle sandbox checks), #1911 (cold-cache test timeouts).
 - **Also open:** more AI clients validated, server auto-stop on idle, an authorship gutter, author avatars,

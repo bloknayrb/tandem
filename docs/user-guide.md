@@ -884,7 +884,7 @@ Verify the file path exists and is readable. The server logs (terminal where you
 
 If you sent a chat message or left a comment and Claude did nothing, start with [I sent a chat message (or left a comment) and nothing happened](troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened): it explains what the status bar's AI label means and walks through the real-time routes.
 
-Make sure Claude Code is running and connected. Check `tandem_status` from Claude Code — if it returns an error, Claude can't reach the server. Run `/mcp` in Claude Code to reconnect.
+Make sure Claude Code is running and connected. Check `tandem_status` from Claude Code — if it returns an error, Claude can't reach the server. Start Tandem if it is closed, then ask again: Claude Code normally reconnects on its next Tandem call, which can take up to half a minute. If it still fails, or you just updated the desktop app on Windows, run `/mcp` in Claude Code. If Claude was watching for your comments and chat before Tandem restarted, ask it to watch again.
 
 If using channels, the server must be running before Claude Code starts. If you restarted the server, restart Claude Code or run `/mcp`. Channel timeout messages such as `/api/events timed out after 10000ms`, `SSE inactivity timeout`, or `/api/channel-reply timed out after 5000ms` mean the server accepted a connection but stopped responding; restart Tandem and reconnect Claude.
 
