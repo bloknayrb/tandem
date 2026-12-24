@@ -60,8 +60,8 @@ describe("npm tarball", () => {
     expect(pkg.files).toContain("!dist/desktop");
   });
 
-  it("CI `check` verifies the tarball contents after the build", () => {
-    const check = workflow(".github/workflows/ci.yml").jobs.check;
+  it("CI `check-static` verifies the tarball contents after the build", () => {
+    const check = workflow(".github/workflows/ci.yml").jobs["check-static"];
     const build = stepIndex(check, (s) => s.run === "npm run build");
     const verify = stepIndex(check, (s) => s.run === `${GEN} verify-pack`);
     expect(build).toBeGreaterThanOrEqual(0);
@@ -69,9 +69,9 @@ describe("npm tarball", () => {
     expectUnconditional(check, check.steps[verify]);
   });
 
-  it("CI `check` runs the desktop crate checks for every release target, on every PR", () => {
+  it("CI `check-static` runs the desktop crate checks for every release target, on every PR", () => {
     // Desktop mode otherwise first runs inside the tag-triggered release matrix.
-    const check = workflow(".github/workflows/ci.yml").jobs.check;
+    const check = workflow(".github/workflows/ci.yml").jobs["check-static"];
     const crates = stepIndex(check, (s) => s.run === `${GEN} check-crates`);
     expect(crates).toBeGreaterThanOrEqual(0);
     expectUnconditional(check, check.steps[crates]);
