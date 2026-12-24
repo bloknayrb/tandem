@@ -636,6 +636,7 @@ export function createModels(): ModelsState {
       }
       // Set by every `apply` run: the 409 re-run may meet a different entry.
       let oldRef: string | undefined;
+      let sentRef: string | undefined;
       const outcome = await writeThrough(
         () => {
           _models = _models.map((m) => {
@@ -643,16 +644,18 @@ export function createModels(): ModelsState {
             oldRef = m.apiKeyRef;
             const { apiKeyRef: _replaced, ...next } = { ...m, ...patch };
             const keep = plaintextApiKey === undefined && sameServer(m.endpoint, next.endpoint);
-            const ref = newRef ?? (keep ? oldRef : undefined);
-            return ref === undefined ? next : { ...next, apiKeyRef: ref };
+            sentRef = newRef ?? (keep ? oldRef : undefined);
+            return sentRef === undefined ? next : { ...next, apiKeyRef: sentRef };
           });
         },
         {
           landed: () => {
             const saved = _models.find((m) => m.id === id);
-            if (!saved || (newRef && saved.apiKeyRef !== newRef)) return false;
-            return Object.entries({ ...saved, ...patch }).every(
-              ([field, value]) => saved[field as keyof ModelRegistryEntry] === value,
+            if (!saved) return false;
+            // The key too: a save that removes one may change nothing else.
+            return Object.entries({ ...patch, apiKeyRef: sentRef }).every(
+              ([field, value]) =>
+                JSON.stringify(saved[field as keyof ModelRegistryEntry]) === JSON.stringify(value),
             );
           },
         },

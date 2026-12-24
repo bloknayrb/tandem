@@ -607,6 +607,7 @@ describe("models store — keychain ordering on failed writes (terminal-only del
       const [oldRef, newRef] = rec.stored();
       expect(models.models[0]).toMatchObject({ displayName: "B", apiKeyRef: newRef });
 
+      expect(await models.updateModel(id, { params: { temperature: 0.2 } })).toBe(true);
       expect(await models.setDefault(id)).toBe(true);
       await models.toggleEnabled(id);
       expect(models.models[0].enabled).toBe(false);
@@ -618,6 +619,30 @@ describe("models store — keychain ordering on failed writes (terminal-only del
       const deleted = rec.ops.filter((o) => o.method === "DELETE").map((o) => o.ref);
       expect(deleted).toEqual([oldRef, newRef]);
     });
+  });
+
+  it("a lost save that did not land is never reported as saved, removing a key included", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const models = createModels();
+    const id = (await models.addModel(
+      { provider: "local-other", displayName: "A", modelId: "m", enabled: true },
+      "secret",
+    )) as string;
+    serverFile = { ...serverFile, models: [...models.models], defaultModelId: id };
+    const rec = recordingFetch(false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: { method?: string }) =>
+        init?.method === "POST"
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : rec.fn(url, init),
+      ),
+    );
+    expect(await models.updateModel(id, { displayName: "A" }, null)).toBe(false);
+    expect(await models.updateModel(id, { params: { temperature: 0.2 } })).toBe(false);
+    expect(models.saveError).toBe("Failed to save model changes.");
+    expect(models.models[0].apiKeyRef).toBeTruthy();
+    expect(rec.ops).toEqual([]);
   });
 
   it("deletes the new key when the connection drops only after a refused save", async () => {

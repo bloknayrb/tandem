@@ -32,6 +32,13 @@ const statusView = $derived(
       )
     : null,
 );
+
+// The stopped text says OpenCode starts when you write to it: not true here.
+const title = $derived.by(() => {
+  if (!localPeriod) return statusView?.detail;
+  if (statusView?.tone === "muted") return LOCAL_PERIOD_DETAIL;
+  return `${statusView?.detail} ${LOCAL_PERIOD_DETAIL}`;
+});
 </script>
 
 {#if statusView && controls}
@@ -41,7 +48,7 @@ const statusView = $derived(
     data-state={controls.status?.state}
     data-tone={statusView.tone}
   >
-    <span class="acp-chat-status" data-testid="acp-chat-status" title={localPeriod ? LOCAL_PERIOD_DETAIL : statusView.detail}>
+    <span class="acp-chat-status" data-testid="acp-chat-status" {title}>
       {statusView.label}
     </span>
     <div class="acp-chat-actions">

@@ -137,6 +137,20 @@ describe("OpenCode is the assistant Tandem runs, but chat is set to the local mo
     expect(container.querySelector("[data-testid='acp-chat-start']")).toBeNull();
   });
 
+  it("the strip still says why OpenCode failed", () => {
+    const status = { ...opencode.status, state: "error", lastError: null };
+    const controls = { ...opencode, status } as unknown as AcpChatControlsData;
+    const title = (localPeriod: boolean) =>
+      renderChat([], { acpControls: controls, localPeriod })
+        .container.querySelector("[data-testid='acp-chat-status']")
+        ?.getAttribute("title");
+    const reason = title(false);
+    expect(reason).toBeTruthy();
+    expect(title(true)).toBe(
+      `${reason} Chat is set to your local model, so OpenCode does not get it.`,
+    );
+  });
+
   it("with chat set to the connected assistant, it does", () => {
     const { container } = renderChat([], { acpControls: opencode });
     expect(composer(container)?.placeholder).toBe("Message OpenCode…");
