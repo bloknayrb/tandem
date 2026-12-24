@@ -10,6 +10,7 @@
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AcpChatControlsData } from "../../src/client/hooks/useAcpAppBridge.svelte";
 import type { LocalPickupInputs } from "../../src/client/panels/chat-pickup";
 import type { ChatMessage } from "../../src/shared/types";
 
@@ -55,6 +56,7 @@ function renderChat(
     noticeAnnouncement?: string;
     claudeCodeOfferEligible?: boolean;
     onInsert?: (m: ChatMessage) => boolean;
+    acpControls?: AcpChatControlsData | null;
   } = {},
 ) {
   return render(ChatPanel, {
@@ -90,6 +92,7 @@ function renderChat(
       messageOwners: new Map(),
       ownershipSummary: null,
       onOwnerLineRemedy: () => {},
+      acpControls: over.acpControls ?? null,
     },
   });
 }
@@ -103,6 +106,57 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("OpenCode is the assistant Tandem runs, but chat is set to the local model (#2778)", () => {
+  const opencode = {
+    active: true,
+    pickup: null,
+    status: { enabled: true, managedAgent: "opencode", state: "stopped", startMode: "auto" },
+    pendingPermissions: [],
+    waitingPermissions: 0,
+    permissionAnnouncement: "",
+    decidingPermissionId: null,
+    permissionError: null,
+    onStart: () => {},
+    onStop: () => {},
+    onCancel: () => {},
+    onDecidePermission: () => {},
+  } as unknown as AcpChatControlsData;
+  const composer = (c: HTMLElement) =>
+    c.querySelector<HTMLTextAreaElement>("[data-testid='chat-composer-input']");
+  const send = (c: HTMLElement) => c.querySelector("[data-testid='chat-send-btn']");
+
+  it("the message box does not name OpenCode, and the strip does not offer to start it", () => {
+    const { container } = renderChat([], { acpControls: opencode, localPeriod: true });
+    expect(composer(container)?.placeholder).toBe("Message your AI…");
+    expect(send(container)?.getAttribute("aria-label")).toBe("Send message");
+    expect(container.querySelector("[data-testid='acp-chat-status']")?.getAttribute("title")).toBe(
+      "Chat is set to your local model, so OpenCode does not get it.",
+    );
+    expect(container.querySelector("[data-testid='acp-chat-start']")).toBeNull();
+  });
+
+  it("the strip still says why OpenCode failed", () => {
+    const status = { ...opencode.status, state: "error", lastError: null };
+    const controls = { ...opencode, status } as unknown as AcpChatControlsData;
+    const title = (localPeriod: boolean) =>
+      renderChat([], { acpControls: controls, localPeriod })
+        .container.querySelector("[data-testid='acp-chat-status']")
+        ?.getAttribute("title");
+    const reason = title(false);
+    expect(reason).toBeTruthy();
+    expect(title(true)).toBe(
+      `${reason} Chat is set to your local model, so OpenCode does not get it.`,
+    );
+  });
+
+  it("with chat set to the connected assistant, it does", () => {
+    const { container } = renderChat([], { acpControls: opencode });
+    expect(composer(container)?.placeholder).toBe("Message OpenCode…");
+    expect(send(container)?.getAttribute("aria-label")).toBe("Send to OpenCode");
+    expect(container.querySelector("[data-testid='acp-chat-start']")).not.toBeNull();
+  });
 });
 
 describe("the local pickup row (R5)", () => {

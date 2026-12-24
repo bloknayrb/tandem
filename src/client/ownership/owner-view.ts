@@ -535,6 +535,10 @@ export const noAiBindFailedText = () =>
   `No AI will answer — ${tandemAgentName()} couldn't connect its Tandem tools (see Settings)`;
 export const NO_AI_TEXT = "No AI will answer";
 
+/** What the line's button does: start Tandem's Claude, or open Settings at
+ *  "Connect an app" (`settings`) or "Who answers your chat" (`chat-answerer`). */
+type ComposerRemedy = "start" | "settings" | "chat-answerer";
+
 export type ComposerLine =
   /**
    * `remedy: "start"` (#2358 PR 5e): some chat message is stale and Start can
@@ -542,7 +546,7 @@ export type ComposerLine =
    * §10.2; Bryan, 2026-11-24, "Yes (Recommended)").
    */
   | { readonly kind: "to"; readonly text: string; readonly remedy?: "start" }
-  | { readonly kind: "none"; readonly text: string; readonly remedy: "start" | "settings" };
+  | { readonly kind: "none"; readonly text: string; readonly remedy?: ComposerRemedy };
 
 function tandemLine(summary: OwnershipSummary | null): ComposerLine | null {
   if (summary === null) return null;
