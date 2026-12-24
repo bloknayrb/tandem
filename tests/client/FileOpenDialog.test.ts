@@ -90,7 +90,7 @@ describe("FileOpenDialog unified (#378)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a Word file by name, without uploading it (ADR-060)", async () => {
+  it("refuses a Word file by name, without uploading it (ADR-061)", async () => {
     const { container, getByText } = render(FileOpenDialog, { onClose: vi.fn() });
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(["zip"], "report.docx");
@@ -123,7 +123,7 @@ describe("FileOpenDialog unified (#378)", () => {
         filters: [
           expect.objectContaining({
             name: "Documents",
-            // Exact, so the absence of docx (ADR-060) is asserted.
+            // Exact, so the absence of docx (ADR-061) is asserted.
             extensions: ["htm", "html", "markdown", "md", "pmd", "txt"],
           }),
         ],

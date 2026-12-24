@@ -93,9 +93,9 @@ describe("OS file associations align with the server's accepted extensions", () 
   });
 });
 
-// Tandem does not open Word documents (ADR-060). Offering Tandem for a file it
+// Tandem does not open Word documents (ADR-061). Offering Tandem for a file it
 // then refuses is the failure this whole file exists for.
-describe("no list claims .docx (ADR-060)", () => {
+describe("no list claims .docx (ADR-061)", () => {
   it("neither tauri.conf.json, the Rust filter nor the server carries it", () => {
     expect(registeredAssociationExts()).not.toContain("docx");
     expect(rustAssocExts()).not.toContain("docx");

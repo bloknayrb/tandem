@@ -832,7 +832,8 @@ describe("session restore", () => {
     await fs.writeFile(alive, "# Active\n");
     await writeSession(alive);
 
-    await restoreOpenDocuments(docHash(path.join(tmpDir, "never-restored.md")));
+    const gone = path.join(tmpDir, "never-restored.md");
+    await restoreOpenDocuments({ paths: [gone], activeId: docHash(gone), activePath: gone });
 
     // The id it was asked to activate is not open, so activation must fall
     // through to whatever the opens themselves established rather than

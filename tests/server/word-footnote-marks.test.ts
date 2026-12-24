@@ -36,7 +36,7 @@ function marks(doc: Y.Doc): string[] {
   return found;
 }
 
-describe("a restored session's Word footnote marks (ADR-060)", () => {
+describe("a restored session's Word footnote marks (ADR-061)", () => {
   // The editor's schema lost the mark, and y-prosemirror deletes the whole text
   // run that carries an unknown one (`editor-schema-marks.test.ts`'s CONTROL).
   it("restoreYDoc drops the mark and keeps the text and every other mark", () => {

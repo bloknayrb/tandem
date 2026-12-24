@@ -494,7 +494,7 @@ Delete or Promote card button.
 Note the first column on the imported row: imported Word comments land as
 `type: "note"`, `audience: "private"`, `author: "import"` (see the
 `injectCommentsAsAnnotations` docblock in
-the removed `.docx` importer, ADR-060), and
+the removed `.docx` importer, ADR-061), and
 `BatchPromoteBar` is what flips all three at once. An earlier revision of this
 table gave that row the AI-visible audience, which read as though an import
 were visible to the AI on arrival. It is not. (The AI-visible audience value

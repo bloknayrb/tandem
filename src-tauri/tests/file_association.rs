@@ -185,7 +185,7 @@ fn key_equals_value_flag_is_skipped_not_parsed() {
 
 #[test]
 fn docx_is_refused() {
-    // Tandem does not open Word files (ADR-060).
+    // Tandem does not open Word files (ADR-061).
     assert!(!app_lib::SUPPORTED_FILE_ASSOC_EXTS.contains(&app_lib::DOCX_FILE_ASSOC_EXT));
     let dir = TempDir::new().unwrap();
     let cwd = std::env::current_dir().unwrap();

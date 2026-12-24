@@ -267,9 +267,10 @@ export type StartupAction = "refuse" | "proceed" | "skip-freeport";
  *   dialog with nothing left to clear it.
  * - A live Tandem, http → `"refuse"`. The issue's case: an npm `tandem` must
  *   not displace the desktop's server under the user's open documents.
- * - A live Tandem, stdio → `"skip-freeport"`. Do NOT exit: an MCP client's init
- *   would fail. Skipping the kill converts "silently killed the desktop" into
- *   "MCP works, Hocuspocus did not bind", which the branch already tolerates.
+ * - A live Tandem, stdio → `"skip-freeport"`. The running Tandem is not killed;
+ *   the WebSocket bind then fails on its port and the stdio process exits with a
+ *   plain message (`listen-failure.ts`). It must not live on without that port:
+ *   it can share the other's app-data directory and would save over its chat.
  * - No probe → `"proceed"`, i.e. today's behaviour with `freePort` intact.
  */
 export function decideStartupAction(input: {

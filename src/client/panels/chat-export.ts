@@ -1,6 +1,7 @@
 import { API_SCRATCHPAD } from "../../shared/api-paths";
 import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { type CapturedAnchor, type ChatMessage, isChatNoticeRow } from "../../shared/types";
+import { agentBylineLabel } from "../utils/agentLabel";
 import { MCP_BASE_URL } from "../utils/backend-ports";
 
 export interface ChatExportDocument {
@@ -52,7 +53,7 @@ export function exportChatMarkdown(
       BYO_MODELS_ENABLED && isChatNoticeRow(message)
         ? "Tandem"
         : message.author === "claude"
-          ? (message.agentIdentity?.displayName ?? claudeLabel)
+          ? agentBylineLabel(message.agentIdentity, claudeLabel, message.clientAttribution)
           : "You";
     const metadata = [`**${author}**`, isoTime(message.timestamp)];
     const fileName = message.documentId ? fileNames.get(message.documentId) : undefined;

@@ -600,6 +600,13 @@ describe("App.svelte refuses to open Settings while the wizard is already showin
     const setIdx = source.indexOf("settingsModalOpen = true;", fnIdx);
     expect(setIdx).toBeGreaterThan(-1);
     expect(guardIdx, "the guard must run before settingsModalOpen is set").toBeLessThan(setIdx);
+
+    // A refused open must leave no target behind for a later one to replay.
+    const lastGuardIdx = source.indexOf("if (modelPickerOpen) return;", fnIdx);
+    const targetIdx = source.indexOf("settingsTarget.request(", fnIdx);
+    expect(lastGuardIdx).toBeGreaterThan(fnIdx);
+    expect(targetIdx, "the target must be set after every guard").toBeGreaterThan(lastGuardIdx);
+    expect(targetIdx).toBeLessThan(setIdx);
   });
 });
 

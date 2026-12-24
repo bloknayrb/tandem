@@ -32,7 +32,7 @@ A copy-paste template lives at [.env.example](../.env.example) in the repo root.
 | `TANDEM_STDIO_BRIDGE_DIST` | unset | Absolute path to the bundled stdio-bridge entry point, injected by the Tauri runtime so `tandem setup --apply` registers the shipped bridge rather than falling back to a bare `npx`. Exact sibling of `TANDEM_CHANNEL_DIST`. Not intended for manual use. |
 | `TANDEM_REAPER_PATH` | unset | Absolute path to the `tandem-reaper` sidecar, injected by the Tauri runtime; the supervisor falls back to its own resolution when unset or when the path does not exist. Not intended for manual use. |
 | `TANDEM_DEFER_LAUNCHER` | unset | Set to `1` by the Tauri runtime on a start-at-login launch, so the auto-launcher holds off until you open the window. **Not the same as `TANDEM_DISABLE_LAUNCHER`:** this one is temporary and self-releasing, and it is ignored unless `TANDEM_TAURI_SIDECAR=1` (otherwise an exported var would permanently disable the launcher on the npm install, which has no way to release it). `TANDEM_DISABLE_LAUNCHER=1` outranks it. Not intended for manual use. |
-| `TANDEM_DISABLE_AUTOSTART` | unset | Set to `1` to make a start-at-login launch behave like an ordinary one — the window shows and the AI launcher is not deferred. Debugging escape hatch; does not remove the OS registration (turn the setting off in Settings → Network for that). Desktop app only. |
+| `TANDEM_DISABLE_AUTOSTART` | unset | Set to `1` to make a start-at-login launch behave like an ordinary one — the window shows and the AI launcher is not deferred. Debugging escape hatch; does not remove the OS registration (turn the setting off in Settings → General for that). Desktop app only. |
 
 ### Binding and authentication
 
@@ -127,7 +127,7 @@ To clear state, quit Tandem first, then delete the relevant subdirectory. See [t
 
 ## Start at login (desktop app)
 
-Settings → Network → **Start Tandem when my computer starts**. Off by default; desktop app only. The npm CLI's `tandem start` is a foreground process with no OS registration to manage.
+Settings → General → **Start Tandem at login**. Off by default; desktop app only. The npm CLI's `tandem start` is a foreground process with no OS registration to manage.
 
 A login launch starts **hidden in the tray** and does **not** launch your AI assistant. Claude Code is spawned the first time you open the window — [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration) §2 grounds auto-launch in the user invoking Tandem, and the OS starting it at login isn't that.
 

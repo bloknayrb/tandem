@@ -33,7 +33,7 @@ export function messageForStartupRejection(code: string): string {
     case "unsupported-extension":
       return "That file type can't be opened in Tandem.";
     case "docx-unsupported":
-      // Tandem doesn't open `.docx` (ADR-060); an OS association left over from
+      // Tandem doesn't open `.docx` (ADR-061); an OS association left over from
       // an earlier install can still hand Tandem one.
       return DOCX_UNSUPPORTED_MESSAGE;
     case "not-a-file":

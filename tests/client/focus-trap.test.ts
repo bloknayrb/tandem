@@ -89,6 +89,58 @@ describe("trapTab", () => {
     expect(e.defaultPrevented).toBe(false);
   });
 
+  // A heading takes focus after a jump but is not a Tab stop, so it is never
+  // the "last" element even when nothing focusable comes after it.
+  it("wraps forward from a focused heading below the last control", () => {
+    const c = mount(
+      `<button id="a">a</button><button id="b">b</button><h3 id="h" tabindex="-1">h</h3>`,
+    );
+    document.getElementById("h")?.focus();
+    const e = tab();
+    trapTab(e, c);
+    expect(e.defaultPrevented).toBe(true);
+    expect(document.activeElement?.id).toBe("a");
+  });
+
+  it("wraps backward from a focused heading above the first control", () => {
+    const c = mount(
+      `<h3 id="h" tabindex="-1">h</h3><button id="a">a</button><button id="b">b</button>`,
+    );
+    document.getElementById("h")?.focus();
+    const e = tab(true);
+    trapTab(e, c);
+    expect(e.defaultPrevented).toBe(true);
+    expect(document.activeElement?.id).toBe("b");
+  });
+
+  it("lets Tab through from a heading that has controls on both sides", () => {
+    const c = mount(
+      `<button id="a">a</button><h3 id="h" tabindex="-1">h</h3><button id="b">b</button>`,
+    );
+    document.getElementById("h")?.focus();
+    for (const shift of [false, true]) {
+      const e = tab(shift);
+      trapTab(e, c);
+      expect(e.defaultPrevented).toBe(false);
+    }
+  });
+
+  it("does not count an unselected radio, which Tab skips, as the last stop", () => {
+    // A roving radio group: only the selected option is a Tab stop.
+    const c = mount(
+      `<button id="a">a</button><button id="on" role="radio" tabindex="0">on</button><button id="off" role="radio" tabindex="-1">off</button>`,
+    );
+    document.getElementById("on")?.focus();
+    const forward = tab();
+    trapTab(forward, c);
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement?.id).toBe("a");
+
+    const back = tab(true);
+    trapTab(back, c);
+    expect(document.activeElement?.id).toBe("on");
+  });
+
   it("ignores non-Tab keys and a null container", () => {
     const c = mount(`<button id="a">a</button>`);
     const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });

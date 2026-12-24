@@ -189,7 +189,7 @@ tandem_open({ filePath: "C:\\Users\\you\\Documents\\progress-report-feb.md" })
 ```
 
 **Notes:**
-- Supported formats: `.md`, `.markdown`, `.txt`, `.html`, `.htm`, `.pmd`. A Portable Markdown `.pmd` opens its body for editing; its other sections stay in the file, and it is written back only on an explicit save (`EXPLICIT_SAVE_FORMATS`), merged into the file as it is on disk then. A `.pmd` the save cannot write back byte-exactly (a BOM, CRLF line ends, no `%PMD:end`) still opens editable, with a notice, and its saves are refused. `.docx` is refused, with a message saying how to save a copy from Word that Tandem can open ([ADR-060](decisions.md#adr-060-word-support-is-dropped)). `.md`/`.txt` auto-save; **`.html`/`.htm` open read-only (#1798)** — they are in neither save set, so nothing can write them back, and opening them editable meant edits that looked accepted and then vanished on tab close. Annotating an `.html` still works. `.markdown` and `.htm` are aliases — `detectFormat` folds them into `md` and `html`; a `.markdown` keeps its own extension on save.
+- Supported formats: `.md`, `.markdown`, `.txt`, `.html`, `.htm`, `.pmd`. A Portable Markdown `.pmd` opens its body for editing; its other sections stay in the file, and it is written back only on an explicit save (`EXPLICIT_SAVE_FORMATS`), merged into the file as it is on disk then. A `.pmd` the save cannot write back byte-exactly (a BOM, CRLF line ends, no `%PMD:end`) still opens editable, with a notice, and its saves are refused. `.docx` is refused, with a message saying how to save a copy from Word that Tandem can open ([ADR-061](decisions.md#adr-061-word-support-is-dropped)). `.md`/`.txt` auto-save; **`.html`/`.htm` open read-only (#1798)** — they are in neither save set, so nothing can write them back, and opening them editable meant edits that looked accepted and then vanished on tab close. Annotating an `.html` still works. `.markdown` and `.htm` are aliases — `detectFormat` folds them into `md` and `html`; a `.markdown` keeps its own extension on save.
 - **Nothing is launched.** Browser auto-open was removed in #477 (`src/cli/start.ts`), and no code path from this tool shows or focuses the desktop window -- `show_main_window` (`src-tauri/src/lib.rs:869`) is reached only from startup, the tray and app menu, a second-instance launch, and macOS's own file-open event. The document appears as a new tab in an editor that is already open. If none is, open one yourself: the desktop app, or the URL `tandem` prints on startup -- `http://127.0.0.1:3479` in a normal install, or `http://127.0.0.1:5173` when you are running the Vite dev server.
 - Opening a file that's already open switches to its tab (returns `alreadyOpen: true`).
 - **Auto-reload:** Open documents are automatically reloaded when the file changes on disk (e.g., Claude's Edit tool, `git pull`). Annotations are preserved. A toast notification appears in the editor.
@@ -425,9 +425,9 @@ Target an item by a flat offset anywhere inside it. Flat text is structurally bl
 { "edited": true, "op": "insertAfter", "insertedCount": 1, "atItemIndex": 2 }
 ```
 
-**Errors:** `READ_ONLY` (read-only document), `FORMAT_ERROR` (a plaintext format, which has no list structure; or `setChecked` on a `.pmd`, whose lists have no checkbox state), `INVALID_RANGE` (offset is not inside a list -- the message names `tandem_edit` and `tandem_appendContent` as the alternatives), `INVALID_ARGUMENT` (missing `markdown` or `checked`), `FILE_TOO_LARGE`, `EMPTY_DOCUMENT`, `NO_DOCUMENT`
+**Errors:** `READ_ONLY` (read-only document), `FORMAT_ERROR` (a plaintext format, which has no list structure), `INVALID_RANGE` (offset is not inside a list -- the message names `tandem_edit` and `tandem_appendContent` as the alternatives), `INVALID_ARGUMENT` (missing `markdown` or `checked`), `FILE_TOO_LARGE`, `EMPTY_DOCUMENT`, `NO_DOCUMENT`
 
-**Format support:** Markdown and `.pmd`; only `setChecked` is Markdown-only. Plaintext formats (`.txt`, `.html`) have no list model at all.
+**Format support:** Markdown and `.pmd`, `setChecked` included (`.pmd` has boxes since spec aad68c6). Plaintext formats (`.txt`, `.html`) have no list model at all.
 
 **No `move` or list-type conversion, deliberately -- and reordering by hand is lossy.** Yjs has no move primitive and `nodeName` is immutable, so relocating an item or switching a list between bulleted and numbered means delete-and-rebuild, which destroys the annotations, authorship and CRDT anchors on everything it touches -- the same loss the range-replace design was rejected for. Composing `remove` + `insertAfter` to reorder has exactly that cost: **the moved item's annotations and authorship do not survive**, and nothing warns you. Prefer leaving the item where it is, or accept the loss knowingly.
 
@@ -1250,7 +1250,7 @@ Read-only and takes **no parameters**. Like every MCP tool it is unreachable whi
 }
 ```
 
-Everything from `osRelease` down is **optional and best-effort** (`collectHostInfo()` in `src/server/mcp/host-info.ts`): `os.cpus()` returns `[]` on some cgroup-restricted hosts and `os.version()` can throw, so any of these keys may be absent. They are deliberately non-identifying — no hostname, username, home path, network interfaces, locale or timezone — because this payload is what "Copy Diagnostics" puts on the clipboard and what the Report-a-bug link prefills into a public issue.
+Everything from `osRelease` down is **optional and best-effort** (`collectHostInfo()` in `src/server/mcp/host-info.ts`): `os.cpus()` returns `[]` on some cgroup-restricted hosts and `os.version()` can throw, so any of these keys may be absent. They are deliberately non-identifying — no hostname, username, home path, network interfaces, locale or timezone — because this payload is what "Copy diagnostics" puts on the clipboard and what the Report-a-bug link prefills into a public issue.
 
 **Notes:**
 - The five source-checkout-only checks (`node-modules`, `dev-repo`, `npm-staleness`, `mcp-json`, `orphaned-vite`) are filtered out and `ok`/`failures`/`warnings`/`summary` recomputed — they read `process.cwd()`, which is arbitrary for a desktop or npm-global install. (`tandem doctor` on the CLI keeps them; there the cwd is meaningful.)
@@ -1271,7 +1271,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | Route | Purpose | Gate beyond the path-wide controls |
 |---|---|---|
 | `GET /health` | Liveness + version. Auth-exempt, payload scrubbed for non-loopback. | public |
-| `GET /api/info` | App metadata for the About panel. | scrubs non-public fields |
+| `GET /api/info` | App metadata for Settings → Help & about. | scrubs non-public fields |
 | `GET /api/diagnostics` | `tandem doctor` report + host info. | loopback-only by hand (403) |
 | `GET /api/notify-stream` | SSE stream of server notifications. | — |
 | `GET /api/mode` · `POST /api/mode/release` | Read / release Solo mode. `POST /api/mode/release` no longer writes the mode key: it answers 409 `MODE_NOT_TANDEM` when the room does not read Tandem, and releases nothing (#1769). A `{"wake": false}` body (#1899, sent by a window that adopted Tandem from another window) clears the held markers without the monitor wake or the Solo-release start-or-wake. | origin + loopback |
@@ -1287,7 +1287,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET /api/document/raw` | Raw document bytes. | loopback-only by hand |
 | `POST /api/document/reload` | Reload the document from disk. | origin + loopback |
 | `GET /api/backups` · `POST /api/backups/restore` · `POST /api/backups/acknowledge` | List / restore snapshots (the Version history); dismiss the kept-edits banner. | origin + loopback on the POSTs; list scrubs paths |
-| `POST /api/replay-tutorial` | Settings → Replay tutorial (#2605): writes the shipped `welcome.md` text (baked into the server bundle) over the welcome document `welcomePath` names, recreating it if missing, opens it and resets the tutorial seeds to pending. Takes no body. The user's copy is snapshotted first and unsaved edits kept; `409 BACKUP_FAILED` if either can't be, leaving the file's text unchanged (it is still opened and made active); `409 CONFLICT` if `welcome.md` was deleted while its tab is open (the tab holds the only copy), or if the file changed (an autosave) or was deleted during the replay (nothing written; left as saved); `404 NOT_FOUND` / `403 PERMISSION_DENIED` when a missing `welcome.md` can't be recreated because the folder above `sample` is missing or not writable. Answers the open result plus `resetSeedIds`. | origin + loopback |
+| `POST /api/replay-tutorial` | Settings → Help & about → Replay tutorial (#2605): writes the shipped `welcome.md` text (baked into the server bundle) over the welcome document `welcomePath` names, recreating it if missing, opens it and resets the tutorial seeds to pending. Takes no body. The user's copy is snapshotted first and unsaved edits kept; `409 BACKUP_FAILED` if either can't be, leaving the file's text unchanged (it is still opened and made active); `409 CONFLICT` if `welcome.md` was deleted while its tab is open (the tab holds the only copy), or if the file changed (an autosave) or was deleted during the replay (nothing written; left as saved); `404 NOT_FOUND` / `403 PERMISSION_DENIED` when a missing `welcome.md` can't be recreated because the folder above `sample` is missing or not writable. Answers the open result plus `resetSeedIds`. | origin + loopback |
 | `GET /api/document/compare` | The compare view: the document as the next save would write it, beside the file on disk (`against=disk`) or a backup by name; the file read capped at 2 MB, the document at 2M characters (`truncated`). `.md`/`.txt` only (ADR-057 PR 4). | loopback-only by hand |
 | `GET /api/pmd/view` | What the editor draws from an open `.pmd`'s other sections: the style's page breaks and number marks (`number-decimal`, `number-group`, `number-minus`), the form's values, the meta's `lang` and the manifest of its checked image assets (`file-io/pmd/assets.ts`). Read from the registered file in the worker, cached until its size or mtime changes; an upload answers the default view, a file past the size cap answers 413 and an unreadable or unparseable one 503 (the editor then keeps the view it has). The editor's alone: no MCP tool or channel route reads it. | loopback-only by hand |
 | `GET /api/pmd/asset` | One checked image asset of an open `.pmd`, by the id and version (`v`, a hash of its bytes) the view's manifest named; 404 for any other, for a file that is gone and for a version whose parse failed; 503 for any other failure (a busy parse queue, a file another program holds open, a worker that exited, the last only once per file version), which the editor retries. Its bytes come from the same parse as the view, held in a 64 MB LRU across documents; the type comes from a fixed table, with `nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'`, `X-Frame-Options: DENY` and `no-store`, and a `no-cors` request from another origin (another page's `<img>`, another loopback port included) is refused when the browser sends `Sec-Fetch-*` headers (CORP still withholds the bytes from one that doesn't). A CORS `fetch` from an allowlisted localhost origin is answered, like every `/api` GET. Concurrent requests for one document share one parse. An upload answers 404. The editor's alone. | loopback-only by hand |
@@ -1305,11 +1305,13 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `POST /api/integrations/walkthrough-confirm` | The v1.0 setup walkthrough's **Keep this setup** (#2198, from the next release; never pending before v1.0). | origin + loopback, a JSON body naming the server version; no nonce |
 | `POST/DELETE /api/integrations/secrets/:ref` | Store or remove an integration secret in the OS keychain. There is no read route. | origin + loopback |
 | `GET /api/integrations/claude-cli-status` · `POST /api/integrations/install-claude-code` | Whether Claude Code is installed; install it. | status: enum-only answer; install: origin + loopback + mutex, no nonce |
-| `GET/POST /api/models` | The models registry (Settings → Models), with an ETag. | POST: Tandem's own window only (exact `Origin`, `src/server/models/own-window.ts`, #2404); GET: own window only while local models are on, LAN-scrubbed |
+| `GET/POST /api/models` | The models registry (Settings → Models & chat), with an ETag. | POST: Tandem's own window only (exact `Origin`, `src/server/models/own-window.ts`, #2404); GET: own window only while local models are on, LAN-scrubbed |
 | `GET/POST /api/models/local-settings` | Whether local models may comment and suggest changes. | loopback; Tandem's own window only |
 | `GET/POST /api/models/chat-answerer` | Who answers chat (`claude` or `local`), and whether a local model would answer now. | loopback; Tandem's own window only |
-| `POST/DELETE /api/models/secrets/:ref` | Store or remove a model provider key in the OS keychain (service `tandem-models`). There is no read route. | origin + loopback |
+| `POST/DELETE /api/models/secrets/:ref` | Store (`{secret, endpoint}`) or remove a local model's API key, in `model-keys.json` in app data. It is sent only to the origin of the `endpoint` it was saved with. There is no read route. | loopback; Tandem's own window only |
 | `GET/POST /api/launcher/*` | Claude launcher status, nonce, relaunch, working directory. | origin + loopback + nonce; relaunch, start-fresh and the deferred start answer 403 `LAUNCHER_UNLICENSED` (with the licence envelope) while Tandem is unlicensed |
+| `GET /api/acp/status` · `GET/POST /api/acp/managed-agent` · `GET/POST /api/acp/settings` | The assistant Tandem runs itself (Claude Code or OpenCode, ADR-060), its state and start mode. | status: loopback-readable, error details only for Tandem's own window; the rest: loopback; Tandem's own window only, plus the per-launch token on desktop |
+| `POST /api/acp/{start,stop,relaunch,cancel}` · `GET /api/acp/permissions` · `GET /api/acp/permissions/stream` · `POST /api/acp/permissions/decide` | Run that OpenCode and answer its cards. | loopback; Tandem's own window only, plus the per-launch token on desktop; start, relaunch and Allow are refused while Tandem is unlicensed |
 | `/api/channel-*`, `DELETE /api/chat` | Channel shim + monitor transport. | carved out of the loopback invariant by name; `POST /api/channel-reply` answers 403 `LICENSE_REQUIRED` while Tandem is unlicensed |
 | `/api/wake` | WebSocket upgrade for the self-armed idle watch (ADR-049). | own Origin guard; never reaches Express; refused 403 (JSON body) while unlicensed, and a live socket is closed `4403 LICENSE_REQUIRED` |
 
@@ -1319,7 +1321,7 @@ The channel routes and `GET /api/events` are documented in [Channel API](#channe
 
 ### GET /api/info
 
-Returns app metadata for the client's About panel and version indicator. Sensitive fields are omitted for non-loopback callers. `tokenRotatedAt` carries one further condition: it describes the auth token file, so it is emitted only when that file is the running server's token source. A desktop install receives its token from the OS keychain via `TANDEM_AUTH_TOKEN` before the sidecar spawns, so the field is omitted there even for a loopback caller (#1946).
+Returns app metadata for the client's Help & about page and version indicator. Sensitive fields are omitted for non-loopback callers. `tokenRotatedAt` carries one further condition: it describes the auth token file, so it is emitted only when that file is the running server's token source. A desktop install receives its token from the OS keychain via `TANDEM_AUTH_TOKEN` before the sidecar spawns, so the field is omitted there even for a loopback caller (#1946).
 
 **Response (200) — loopback caller:**
 ```json
@@ -1367,7 +1369,7 @@ Returns app metadata for the client's About panel and version indicator. Sensiti
 
 ### GET /api/diagnostics
 
-Runs the embedded `tandem doctor` collector and returns the report plus environment metadata. Backs the client's **Settings → About → Copy Diagnostics** button.
+Runs the embedded `tandem doctor` collector and returns the report plus environment metadata. Backs the client's **Settings → Help & about → Copy diagnostics** button.
 
 **Loopback-only, unconditionally** — non-loopback callers get `403` regardless of auth, because the report embeds absolute paths and PIDs. It never contains token material or document content. Home-directory paths are `~`-redacted before they reach the wire (`redactHomePaths`), since this payload also prefills the Report-a-bug issue body; that narrows what leaks into a public issue but does not change the loopback posture. The five source-checkout-only checks (`node-modules`, `dev-repo`, `npm-staleness`, `mcp-json`, `orphaned-vite`) are filtered out of the report with `ok`/`failures`/`warnings`/`summary` recomputed — they read `process.cwd()`, which is arbitrary for a desktop or npm-global install. Concurrent requests share one in-flight collector run (single-flight).
 
@@ -1416,7 +1418,7 @@ Open a file by its absolute path on disk. Equivalent to `tandem_open` but callab
 { "data": { "documentId": "report-a1b2c3", "fileName": "report.md", "format": "md", "readOnly": false, "source": "file", ... } }
 ```
 
-**Errors:** `400 BAD_REQUEST` (missing/non-string `filePath`, and unsupported format -- `UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`), `404 NOT_FOUND` (the wire label; `FILE_NOT_FOUND`/`ENOENT` map to it), `400 INVALID_PATH`, `413 FILE_TOO_LARGE`, `423 FILE_LOCKED` (`EBUSY`, or `EPERM` from a syscall other than `open`), `403 PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`)
+**Errors:** `400 BAD_REQUEST` (missing/non-string `filePath`, and unsupported format -- `UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`), `404 NOT_FOUND` (the wire label; `FILE_NOT_FOUND`/`ENOENT` map to it), `400 INVALID_PATH`, `400 FORMAT_ERROR` (a `.pmd` file that is not valid Portable Markdown), `413 FILE_TOO_LARGE`, `423 FILE_LOCKED` (`EBUSY`, or `EPERM` from a syscall other than `open`), `403 PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`)
 
 ### POST /api/scratchpad
 
@@ -1475,7 +1477,7 @@ Open a file from uploaded content (no disk path). Used by the editor's drag-and-
 
 Uploaded files are always read-only — there is no disk path to save to. The synthetic `upload://` path is used as the session key. `tandem_save` on an uploaded file returns a session-only save.
 
-**Errors:** `400 BAD_REQUEST` -- covers both a malformed body and an unsupported format (`UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`)
+**Errors:** `400 BAD_REQUEST` -- covers both a malformed body and an unsupported format (`UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`); `400 FORMAT_ERROR` (a `.pmd` file that is not valid Portable Markdown)
 
 ### CORS
 

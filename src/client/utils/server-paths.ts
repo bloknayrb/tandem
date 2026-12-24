@@ -29,7 +29,7 @@ export function hasOpenableExtension(filePath: string): boolean {
   return ext !== undefined && SUPPORTED_EXTENSIONS.has(ext);
 }
 
-/** Whether this names a Word file, which gets its own refusal message (ADR-060). */
+/** Whether this names a Word file, which gets its own refusal message (ADR-061). */
 export function isWordFile(fileName: string): boolean {
   return fileName.toLowerCase().endsWith(DOCX_EXTENSION);
 }

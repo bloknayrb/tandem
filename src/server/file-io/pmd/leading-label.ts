@@ -46,6 +46,8 @@ function roughSource(n: PhrasingContent): string {
       return `*${inner}*`;
     case "strong":
       return `**${inner}**`;
+    case "delete":
+      return `~~${inner}~~`;
     case "link":
       return `[${inner}](${n.url})`;
     case "image":

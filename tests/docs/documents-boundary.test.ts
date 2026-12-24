@@ -276,6 +276,9 @@ function tally(edges: Edge[]): string[] {
  * decision someone makes deliberately; that edit is the point of the file.
  */
 const FAN_IN = [
+  // The permission card names the file an open would really reach, so it asks
+  // the opener's own resolver instead of repeating it.
+  "server/acp/permission-view.ts -> server/documents/open.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/dirty.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
@@ -349,6 +352,8 @@ const FAN_IN = [
   // #2273: the read-only-file prompt, the conflict flag's sibling. Its state
   // is server memory the save path, close and the resolve route all consult.
   "server/mcp/document-service.ts -> server/documents/read-only-file.ts (value) x1",
+  // The last run's tab order, read as the restore starts and applied as it opens.
+  "server/mcp/document-service.ts -> server/documents/tab-order.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/watcher.ts (value) x1",
   // The restore path, by its name on the seam. This edge replaced a dynamic
   // import whose only purpose was breaking the cycle; a static edge here is
@@ -516,6 +521,18 @@ const FAN_OUT = [
   "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
+  // PR 2816 review: a file closed at the model-6 upgrade has no session, so its
+  // old text is read from the file and checked against the envelope's hash.
+  "server/documents/stale-session-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/file-io/line-endings.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/file-io/markdown.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/session/manager.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/origins.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/types.ts (type) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
   // #2610: the parse refusals' reasons join the FILE_TOO_LARGE reason union.
   "server/documents/sync-state-cap.ts -> server/file-io/md-parse.ts (type) x1",
@@ -539,7 +556,7 @@ const FAN_OUT = [
   "server/documents/reload-remap.ts -> server/annotations/key-identity.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/legacy-envelope.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/migration-log.ts (value) x1",
-  // One of FIVE edges out of documents/ that point back at mcp/, and the
+  // One of SIX edges out of documents/ that point back at mcp/, and the
   // reason this list is phrased as residue rather than as a contract. Count
   // them from the rows rather than trusting this number — it has been wrong
   // twice: `open.ts -> mcp/document-model.ts`, `open.ts ->

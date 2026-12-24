@@ -66,15 +66,16 @@ The Status column repeats the first status line a record states; a dash means th
 | ADR-049 | The Self-Armed Wake — `ws` Transport, No Arbitration, Payload-Free Frames | Accepted | [Read](#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames) |
 | ADR-050 | `/api` Is Loopback-Only for Non-GET, Enforced at the Mount | Accepted | [Read](#adr-050-api-is-loopback-only-for-non-get-enforced-at-the-mount) |
 | ADR-051 | An Advisory CI Job's Guarantees Are Enforced by a Wiring Test Inside `check` | Accepted | [Read](#adr-051-an-advisory-ci-jobs-guarantees-are-enforced-by-a-wiring-test-inside-check) |
-| ADR-052 | SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor | Closed by ADR-060 | [Read](#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) |
-| ADR-053 | .docx Ships Dark | Superseded by ADR-060 | [Read](#adr-053-docx-ships-dark) |
+| ADR-052 | SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor | Closed by ADR-061 | [Read](#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) |
+| ADR-053 | .docx Ships Dark | Superseded by ADR-061 | [Read](#adr-053-docx-ships-dark) |
 | ADR-054 | Multi-Session Document Ownership — Identity, and Shipping Dark | Accepted (ships dark) | [Read](#adr-054-multi-session-document-ownership--identity-and-shipping-dark) |
 | ADR-055 | Cowork Setup Ships Dark | Accepted | [Read](#adr-055-cowork-setup-ships-dark) |
 | ADR-056 | The Non-Loopback Bind Ships Dark | Accepted | [Read](#adr-056-the-non-loopback-bind-ships-dark) |
 | ADR-057 | Undo, Not Ask: Keep Unsaved Edits a Claude Action Discards | Accepted | [Read](#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards) |
 | ADR-058 | Checks Over Prose; Review Tiered by Risk | Accepted | [Read](#adr-058-checks-over-prose-review-tiered-by-risk) |
 | ADR-059 | End-of-Life Node Lines: Warn, Rotate Yearly, Red Only as a Backstop | Accepted | [Read](#adr-059-end-of-life-node-lines-warn-rotate-yearly-red-only-as-a-backstop) |
-| ADR-060 | Word Support Is Dropped | Accepted | [Read](#adr-060-word-support-is-dropped) |
+| ADR-060 | OpenCode Agent Integration via ACP (Agent Client Protocol) | Accepted | [Read](#adr-060-opencode-agent-integration-via-acp-agent-client-protocol) |
+| ADR-061 | Word Support Is Dropped | Accepted | [Read](#adr-061-word-support-is-dropped) |
 
 ## ADR-001: Tiptap over ProseMirror Direct
 **Decision:** Use Tiptap instead of raw ProseMirror.
@@ -95,7 +96,7 @@ The Status column repeats the first status line a record states; a dash means th
 **Original rationale:** mammoth.js import is lossy (no complex tables, tracked changes, footnotes). Review-only prevents accidental data loss.
 **Supersession (#576):** mammoth import is still lossy, so the data-loss concern is real — but it's addressed by *explicit-save gating* rather than by blocking edits. `.docx` opens writable; edits are held in the Y.Doc and serialized back to `.docx` (body content only — comments/tracked-changes are v1.1) **only on an explicit user/agent save** via the `docx` package (`saveBinary` adapter capability + `atomicWriteBuffer`). Auto-save never writes `.docx` (`BINARY_SAVE_FORMATS` is disjoint from `AUTO_SAVE_FORMATS`). Lossy-import warnings surface at open; export-downgrade warnings surface on save. The export is trust-boundary-gated (scrubbed hyperlinks, inline-only image embeds, no OLE objects, plain-text fallback for unknown nodes). See `src/server/file-io/docx-export.ts`.
 **Engine replacement proposed by ADR-052 (shelved 2026-09-24; `.docx` ships dark under ADR-053):** SuperDoc's engine takes over reading and writing `.docx`, and save becomes a splice into the original file. The explicit-save gate described here stays.
-**See ADR-060:** `.docx` support was removed on 2026-12-22. ADR-053 had already taken it out of releases.
+**See ADR-061:** `.docx` support was removed on 2026-12-22. ADR-053 had already taken it out of releases.
 
 ## ADR-005: Node-Anchored Ranges for Overlays
 **Decision:** Overlays use node-relative anchors (nodeId + offset) instead of character offsets.
@@ -1374,6 +1375,7 @@ Both are silent from the user's perspective today; both end when the integration
 **Scope history (both amendments preserved; neither erases the other):**
 - **2026-06-11 (a), PR #1122:** the full BYO-models registry + adapter moved to v1.1. The registry UI (shipped v0.13.0) had been flag-gated off in v0.14.0 (`BYO_MODELS_ENABLED=false`, #1018/#1022) because no server-side LLM client consumed its config; the accepted consequence was "v1.0 charges while the reachable audience is Claude-Code users."
 - **2026-06-11 (b), Bryan:** the **local-provider slice returns to v1.0** — Ollama / LM Studio / llama.cpp via OpenAI-compatible local endpoints, at **full-collaborator depth** (read document, create/edit annotations via server-resolved quote anchors, propose replacements, chat — a tool-use loop, not chat-only). The **cloud BYO-keys slice (OpenAI/Gemini) stays v1.1**. Supersedes amendment (a)'s consequence: v1.0's reachable audience is Claude users **plus anyone who can run a local model** — and the local path is no longer bounded to "MCP-capable" LLMs (the loop drives non-MCP local endpoints directly).
+- **2026-12-24, Bryan:** the cloud BYO-keys slice **stays committed**. It did not ship in v1.1 and is now planned for **1.6**, after `.pmd` page editing ([roadmap](roadmap.md#16-cloud-model-keys)). Where this ADR, its title or a code comment says v1.1 for the cloud slice, read 1.6.
 
 **Depth bar + fallback — RESOLVED by M0 (2026-06-17):** the kill-gate ran the full quantified bar (≥80% task success / Wilson-95 lower bound ≥70%, ≥20 trials per op + multi-step sequence, quote-anchored schema, 50-page envelope) on a CPU-box ladder (qwen2.5:7b / llama3.1:8b / qwen2.5:14b). **No model cleared the autonomous full-collaborator bar** — blocked by multi-step sequencing and 50-page deep retrieval (≤50% everywhere; the mandatory envelope column failed for all three). The **constrained structured-output fallback** was then measured (single forced call; strict + lenient-resolver + one-retry variants) and **also did not clear all three ops in any one model** under the autonomous bar.
 
@@ -1617,7 +1619,7 @@ His picks, each picked from options (label, then the option's description exactl
 *Owed* (each owed until its closing condition holds):
 - **13.** The E2E Models specs, `settings-models.spec.ts` (including its stale cloud-key tests) and `agent-identity.spec.ts`: owed; closes when both pass in a flag-on E2E run (the E2E change). *(Closed 2026-11-19: see the amendment of that date on E2E for the Models specs below.)*
 - **14.** Enter on the chat-answerer radios: owed; closes when the Enter step in `chat-answerer.spec.ts` passes in a flag-on E2E run. *(Closed 2026-11-19: see the amendment of that date on E2E for the Models specs below.)*
-- **15.** The Default radio group in a real WebView: owed; closes when checked by hand on Windows; macOS and Linux unverified. *(Still owed: the flip merged with it owed by the owner's pick of 2026-11-20 (picked from options, "Merge now, keep it owed"; see the amendment of that date on the flip). The same control passed in installed Microsoft Edge, the engine the desktop window uses, and in E2E, but not in the desktop window itself; it is next checked in the 0.32 release smoke on the built desktop app.)*
+- **15.** The Default radio group in a real WebView: ~~owed; closes when checked by hand on Windows~~ **closed 2026-12-23**: it passed in the installed 1.2.0 desktop app on Windows (results in a comment on PR #2818); macOS and Linux unverified. *(Before that, still owed: the flip merged with it owed by the owner's pick of 2026-11-20 (picked from options, "Merge now, keep it owed"; see the amendment of that date on the flip). The same control passed in installed Microsoft Edge, the engine the desktop window uses, and in E2E, but not in the desktop window itself; it is next checked in the 0.32 release smoke on the built desktop app.)*
 - **17.** The agent label: owed; closes when Claude's replies and comments (P10(1)) and the "Send to" labels and aria-labels (V3) say Claude whatever models are saved, and a local model's name appears only on rows carrying its `agentIdentity`, with tests. *(See the amendment 2026-11-17 (agent labels) below.)* *(Closed 2026-11-20 by the flip: built lit as that amendment records, and the flag is now on; see the amendment of that date on the flip.)*
 - **18.** The refusal text "Claude can only reply to comments that are shared with it" returned to a local model: owed; closes when the text a local model receives does not name Claude. *(Closed 2026-11-18: see the amendment of that date on the reply refusals below.)*
 - **19.** LM Studio (P8): owed; closes when one chat reply and one comment with a small model work on the review session's laptop, or LM Studio is hidden from the edit modal and the first-run picker, its stored value kept valid and its name dropped from the copy, as the 2026-11-11 amendment's owed bullet describes. *(Closed 2026-11-20 on the review session's note on #2503, head `4ece3f58`: LM Studio serving `qwen/qwen3-4b` on the review session's Windows 11 laptop gave one chat reply, labelled with the model's name, and, with commenting on in Tandem mode, one comment anchored on the selected sentence with its card naming the model. The comment carried no suggested replacement. Scripted through installed Edge against a from-source run on throwaway app data; see the amendment of that date on the flip.)*
@@ -1923,7 +1925,7 @@ His picks, each picked from options (label, then the option's description exactl
 - **The flows** (`tests/e2e/local-model-chat.spec.ts`; each test seeds one enabled local entry at the stub, "Stub Ollama", as the Default, and sets chat to the local model from Node):
   - *Answered by the local model* (P10(1)): the stub receives the chat with the model id; the reply bubble's author reads "Stub Ollama"; a `tandem_reply` bubble reads "Claude".
   - *Claude is handed nothing* (part A2, decision 1): after the stub has received the chat, `tandem_checkInbox` answers the local period's status line, `localModelAnswersChat: true` and no chat message.
-  - *The send notice* (SN-P2): with an MCP session live (the status pill reads `local-connected`), a comment's toast reads `LOCAL_COMMENT_INFO_TEXT` exactly.
+  - *The send notice* (SN-P2): with an MCP session live (the status pill reads `local-connected`), a comment's toast reads `localCommentInfoText("Claude")` exactly.
   - *After the switch back* (decision 3 as read by SN-P1): a chat X and a comment C made in the local period, then chat set to Claude and a chat Y: once Y reaches Claude's inbox, C has reached it and X has not, and the stub received no request for Y.
   - *A failure names its cause* (P6): a 404 from the stub shows one alert with `RUN_FAILURE_TEXT["not-found"]` verbatim.
   - *The keyboard* (a describe in `settings-models.spec.ts`; Rulings R-b, R-c and R-d of the amendment on focus into and out of the add-model window): focus on Provider at open, Escape closing at once with focus back on Add; Enter on Save after a rename returning focus to that row's Edit; one save per press (a held POST, a second Enter, "Saving…" and `aria-disabled`, one POST, one row); Delete to Cancel and back, Confirm by keyboard on the only row to the empty state's Add, and on the first of two rows to the second's Delete.
@@ -1951,7 +1953,25 @@ His picks, each picked from options (label, then the option's description exactl
   - **Private LAN IP literals:** RFC 1918 IPv4 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, canonical dotted-decimal only so obfuscated integer/octal/hex/short forms cannot disguise an IP in Settings) or RFC 4193 IPv6 ULA (`fc00::/7`, bracketed with a 4-hex-digit first hextet `/^f[cd][0-9a-f]{2}:/`).
 - **What stays rejected (`NON_LOCAL_HOST` / `NON_HTTP` / `MALFORMED_URL` / `HAS_CREDENTIALS`):** `https://`, `0.0.0.0`, `[::]`, other `127/8` addresses, link-local `169.254.0.0/16` (cloud metadata) and `fe80::/10`, CGNAT `100.64.0.0/10` (shared ISP subscriber space + Alibaba IMDS), IPv4-mapped IPv6 (`[::ffff:...]`), the known cloud metadata addresses inside `fc00::/7` (AWS, Google, Oracle, Scaleway, Akamai; `METADATA_ULA_PREFIXES`), public IPs, and all DNS / `.local` hostnames (no DNS resolution preserves the anti-DNS-rebinding guarantee).
 - **Proxy bypass (`localOrLanFetch`).** `ollama-client.ts` now posts through `localOrLanFetch` (`src/shared/loopback-fetch.ts`), which uses a dedicated proxy-free undici `Agent` (isolated from Tandem's loopback MCP/SSE agent) for loopback and private LAN IP targets so prompts never leak through `HTTP_PROXY` / `NODE_USE_ENV_PROXY=1`, while delegating public targets to `globalThis.fetch` and leaving `loopbackFetch` unchanged for CLI/auth callers.
-- **Accepted trade-offs (#2410 re-accepted in `docs/security.md`).** Plaintext HTTP over the LAN (including roaming same-subnet `192.168.x.x` collisions and on-path LAN MITM), dormant LAN entries in `models.json` becoming active on upgrade (the windows' unencrypted-traffic line shows only when such an entry is edited), and the desktop `tauri.localhost` port 80/443 residual extending to private LAN egress. Local/LAN models still send no API key (`apiKeyRef` remains unread while `/api/models/secrets/:ref` stays on the shared allowlist).
+- **Accepted trade-offs (#2410 re-accepted in `docs/security.md`).** Plaintext HTTP over the LAN (including roaming same-subnet `192.168.x.x` collisions and on-path LAN MITM), dormant LAN entries in `models.json` becoming active on upgrade (the windows' unencrypted-traffic line shows only when such an entry is edited), and the desktop `tauri.localhost` port 80/443 residual extending to private LAN egress. Local/LAN models still send no API key (`apiKeyRef` remains unread while `/api/models/secrets/:ref` stays on the shared allowlist). *(superseded 2026-12-23, next amendment)*
+
+**Amendment 2026-12-23 (an optional API key for a local model, #2778; Bryan's decision).** Supersedes "Local/LAN models still send no API key" above, and the `refused-access` sentence of the 2026-11-19 amendment on clearer failure messages.
+
+- **Why.** A user's server on their network requires `Authorization: Bearer`, and some servers offer no way to turn that off.
+- **What it does.** The add and edit windows have an optional "API key" field. When a key is saved, every request to that model carries it. Left blank, nothing is sent, as before.
+- **Where it is kept.** In `model-keys.json` in Tandem's app-data folder, in plain text and readable only by the user's account (`0600`). Bryan picked this "private file" over the OS keychain, because the npm install has no working keychain and one place serves both installs. `models.json` still holds only the opaque `apiKeyRef`, and no route returns a key.
+- **Where it is sent.** Only to the origin it was typed for (scheme, host and port, with `localhost` read as `127.0.0.1`). Changing an entry's address to another origin asks for the key again. This is what lets the file sit beside `models.json`, which another program can edit.
+- **Who can change it.** `POST` and `DELETE /api/models/secrets/:ref` accept Tandem's own window only, like the other model routes (#2404).
+- **When it goes.** It is deleted when the model is removed, when the user removes or replaces it, and at start for a key no saved model refers to.
+- **Failure copy.** A 401 or 403 now reads "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models."
+- **Not changed.** Cloud providers stay hidden (P4), and a cloud key an earlier version put in the keychain is never read. The risk is recorded under #2410 in `docs/security.md`.
+
+**Amendment 2026-12-23 ("Connected assistant"; Bryan's approval of the Settings reorganization plan).** Changes what the switch for who answers chat is called, and nothing it does.
+
+- **The decision.** The choice named "Claude" under "Who answers your chat" is shown as **Connected assistant**. Since #2764 Tandem can run OpenCode in Claude's place, and any MCP client can be connected, so "Claude" named one of several assistants that choice covers.
+- **What does not change.** The stored value is still `answerer: "claude"`, the route, its body, the `data-testid`s, the default and every rule in the 2026-11-12, 2026-11-13 and 2026-11-15 amendments stand. Decision B6's sentence ("While chat is set to your local model, Tandem does not send Claude the chat messages you send, then or later.") is kept word for word: it is a promise about Claude. Settings adds that a connected app can still read documents and comments, and that during the local period Tandem stops the OpenCode it runs and does not start or wake its own Claude.
+- **What is reworded.** Ruling B-1's two labels are now "Connected assistant" and "Local model". Ruling B-4's button reads "Use connected assistant for chat". Decision B4's confirmation, the switch's outcome lines, the local model's failure messages and the start-up notices say "Connected assistant" where they named the choice. The notice for a change the user did not make now reads "Chat is no longer set to your local model. It is set to Connected assistant. If you did not make this change, check Settings → Models & chat.", with the same cause clauses. Quotations of the older wording above are the record of what was decided then.
+- **What keeps saying Claude.** Text sent to AI clients (the switch-back wake, `LOCAL_PERIOD_STATUS_LINE`), server logs, and sentences that are only about Claude (Tandem's own Claude, comments kept for Claude).
 
 **Cross-references:** #1123 (engineering tracker, M0–M4), #2778 (private LAN IP endpoints), ADR-038 §3, ADR-040 §1/§2/§3, ADR-031 (origins), ADR-026/027 (the `author` model #1123 M3 extends), roadmap Wave 5M / v0.17.0.
 
@@ -1959,7 +1979,7 @@ His picks, each picked from options (label, then the option's description exactl
 
 ## ADR-040: Audience and Monetization (Individuals; Same-Canvas Moat; Free Beta to One-Time License)
 
-**Status:** Accepted (2026-06-12) — Supersedes the institutional-market and undecided-revenue framing in docs/positioning.md. All sections (§1–§6) are now fully accepted following legal counsel draft of the BUSL re-scope. **Amended 2026-08-18 and 2026-08-19 (#1346)** — the §3 gate changes shape from per-tool content-write to a surface gate (unlicensed = plain markdown editor, no AI at all, reads included); the 14-day trial is unchanged. Read both amendments below before reading §3 as current. **Amended 2026-09-08 (#1909)**: §5's evaluation period is 14 days for v1.0+, matching `LICENSE` and the trial. **Note 2026-10-08 (license review)**: see the 2026-10-01 note at the end of §5; the Change Date in `LICENSE` is capped by a fixed date that §5 leaves out. **Amended 2026-10-09 (Bryan, licensor decisions)**: `LICENSE` Parameters rewritten and the 2026-10-08 note superseded; see the 2026-10-09 amendments at the end of §3 (all future updates included, no update window or renewal), §5 and §6. **Amended 2026-10-13 (#1521)**: the surface gate is implemented, still dark. The third amendment, after the second, supersedes or corrects decisions 2, 3, 6, 7, 8 and 9 (and notes that decision 5's copy was rewritten early), and records that Decision F (symmetric read-only) is superseded. **Amended 2026-10-20 (key ceremony)**: the original signing key is retired as lost, every license must carry `keyId`, and licenses carry no `name`; see the 2026-10-20 amendment. **Amended 2026-10-28 (#2231, #1943)**: an installed licence that fails its check keeps the AI features on for a 14-day grace period, superseding decision 4's "no grace period", and a licence can be removed locally (`tandem deactivate`, Settings → License); see the 2026-10-28 amendment. **Amended 2026-12-03 (refunds)**: every buyer gets a 14-day refund for any reason, and a pre-1.0 buyer's window runs to 14 days after 1.0.0 or 104 days after purchase, whichever is sooner; see the last amendment.
+**Status:** Accepted (2026-06-12) — Supersedes the institutional-market and undecided-revenue framing in docs/positioning.md. All sections (§1–§6) are now fully accepted following legal counsel draft of the BUSL re-scope. **Amended 2026-08-18 and 2026-08-19 (#1346)** — the §3 gate changes shape from per-tool content-write to a surface gate (unlicensed = plain markdown editor, no AI at all, reads included); the 14-day trial is unchanged. Read both amendments below before reading §3 as current. **Amended 2026-09-08 (#1909)**: §5's evaluation period is 14 days for v1.0+, matching `LICENSE` and the trial. **Note 2026-10-08 (license review)**: see the 2026-10-01 note at the end of §5; the Change Date in `LICENSE` is capped by a fixed date that §5 leaves out. **Amended 2026-10-09 (Bryan, licensor decisions)**: `LICENSE` Parameters rewritten and the 2026-10-08 note superseded; see the 2026-10-09 amendments at the end of §3 (all future updates included, no update window or renewal), §5 and §6. **Amended 2026-10-13 (#1521)**: the surface gate is implemented, still dark. The third amendment, after the second, supersedes or corrects decisions 2, 3, 6, 7, 8 and 9 (and notes that decision 5's copy was rewritten early), and records that Decision F (symmetric read-only) is superseded. **Amended 2026-10-20 (key ceremony)**: the original signing key is retired as lost, every license must carry `keyId`, and licenses carry no `name`; see the 2026-10-20 amendment. **Amended 2026-10-28 (#2231, #1943)**: an installed licence that fails its check keeps the AI features on for a 14-day grace period, superseding decision 4's "no grace period", and a licence can be removed locally (`tandem deactivate`, Settings → License); see the 2026-10-28 amendment. **Amended 2026-12-03 (refunds)**: every buyer gets a 14-day refund for any reason, and a pre-1.0 buyer's window runs to 14 days after 1.0.0 or 104 days after purchase, whichever is sooner; see the last amendment. **Amended 2026-12-18 (§2 headline wording)**: "no copy-pasting" is retired as a headline; see the note after §2.
 
 *Correction 2026-10-22 (Bryan):* no legal counsel was engaged, so the status line's attribution of the BUSL re-scope to a counsel draft is wrong. The re-scope text was drafted in this repository and approved by Bryan, the licensor. The status line is kept as written; [licensing-terms.md](licensing-terms.md) already says no counsel is being consulted.
 
@@ -2384,7 +2404,10 @@ Three placement details diverge from this ADR's own sketch above and from #1118'
 >   preferring streams would evict a session used a second ago to preserve one idle for 29 minutes.
 >   It is also what stops the pin locking a legitimate client out: the cap-exceeding `initialize`
 >   still evicts rather than being refused, and the bridge's new reconnect makes that eviction
->   recoverable. That pairing is the reason both halves ship together.
+>   recoverable. That pairing is the reason both halves ship together. *(Amended 2026-12-24: the
+>   cap spares the connections of the agent Tandem itself runs, up to half the slots. A managed
+>   agent (ADR-060) does not reconnect, so for it eviction was not recoverable. The cost: while
+>   that agent holds several connections, other clients share the rest, never fewer than half.)*
 >
 > - **The stdio bridge re-initializes on a stale session.** Decision 1 chose `404 -32001`
 >   *specifically* so the client would re-handshake, and the MCP spec makes that a client MUST — but
@@ -2815,9 +2838,10 @@ Inverting the default fixes all three at once: deny is structural, and the hand-
 
 **Status:** Accepted (2026-09-01)
 
-**Context.** Only five checks are required on `master`: `check`, the three
-`rust-test` legs, and `windows-acl-proof` (six from 2026-11-08, when
-`ownership-flag-on` joined them, until 2026-11-27, when it left after the ownership flip; see ADR-054). Everything else — `coverage`, CodeQL,
+**Context.** Only six checks are required on `master`: `check`, the three
+`rust-test` legs, `windows-acl-proof` and `coverage` (the last since 2026-12-22,
+#1728; `ownership-flag-on` was also required from 2026-11-08 to 2026-11-27, see
+ADR-054). Everything else — CodeQL,
 and since #2397 `vitest-windows` — reports red without blocking a merge. That is a deliberate cost decision, not
 an oversight, and it is a repo setting rather than a tracked file.
 
@@ -2847,15 +2871,25 @@ Instances:
 | `tauri-release.yml`'s signing gates | `tests/scripts/release-signing-gates.test.ts` |
 | `node-sidecar-pin` | `tests/scripts/node-sidecar-pin-wiring.test.ts` |
 | `node-sidecar-windows`: the release build's Windows sidecar download and unpack, run before a tag (#2500), advisory. The test pins the job's shape and its command's equality with the release leg's; a red run still blocks nobody | `tests/scripts/node-sidecar-windows-wiring.test.ts` |
-| `check`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
+| `check-unit`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
 | Release/CI hygiene: `npm ci --ignore-scripts`, the updater-signature gate | `tests/scripts/release-ci-hygiene.test.ts` |
 | `check`'s doc-link and vault-reachability step | `tests/scripts/check-links-wiring.test.ts` |
 | `reaper-build`'s `cargo test` (the Linux sidecar trampoline, #1988; the stdio contract on its windows leg, #1869) | `tests/scripts/reaper-test-wiring.test.ts` |
-| `vitest-windows`: the full vitest suite on `windows-latest` (#2397), advisory; #2398 holds the dated decision on making it required | `tests/scripts/vitest-windows-wiring.test.ts` |
+| `macos-arm64`: the Rust and reaper tests on Apple silicon, on pushes to master and runs started by hand, since PRs run them on Intel Macs (2026-12-24) | `tests/scripts/mac-runners-wiring.test.ts` |
+| `vitest-windows`: the full vitest suite on `windows-latest` (#2397), advisory, and staying so by the 2026-12-22 decision below (#2398) | `tests/scripts/vitest-windows-wiring.test.ts` |
+| `check`, `coverage` and `vitest-windows` as verdicts on the jobs each was split into (2026-12-24): a failed, skipped or missing part fails them, and the file and E2E anchors run over every shard | `tests/scripts/check-split-wiring.test.ts`, which `check` also runs as a step of its own |
 | `perf-harness-smoke`: `npm run perf:gate` in smoke mode, timing thresholds off, with an anchor requiring one passed test (#1825), advisory | `tests/scripts/perf-harness-smoke-wiring.test.ts` |
-| `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — both steps sit in `check` itself, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
+| `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — the probe sits in `check-static` and the anchor in `check`, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
 
-**`vitest-windows` baseline (2026-11-11, PR #2399; the decision in #2398 is recorded here when it is taken).**
+**Decision (2026-12-22, #2398): `vitest-windows` stays advisory.** The issue's rule was to make it
+required only if a month of `master` runs showed no intermittent failure. Of the last 30 completed
+`master` push runs, 26 passed and 4 failed, none because of the change they ran on: three
+(09bf16e, f3d2a1e, 6eb6e6c) on `acceptance-harness-wiring.test.ts` starting Python past the 15 s
+test timeout, one (83546ad) on a `vi.waitFor` in `annotations/write-retry.test.ts` reaching its
+default 1 s limit. Both waits are longer since this decision. Nothing is quarantined, and there is
+no further review date: reopen the question with a new month of runs if it is worth blocking on.
+
+**`vitest-windows` baseline (2026-11-11, PR #2399).**
 Measured on `windows-latest` at PR head `e9b1bed`, which has `master` at 0b833ac merged in. These
 are the figures #2398 uses.
 
@@ -2950,8 +2984,10 @@ makes disarming expensive; it does not make an advisory job blocking.
 does not change that, and describing such a job as "enforced" is the overclaim it
 exists to make unnecessary. What it buys is that the job cannot be *silently*
 neutered: the guarantee's shape is pinned by something that does block. Whether a
-given advisory job should become required is a separate, dated decision (#1728
-for `coverage`).
+given advisory job should become required is a separate, dated decision. For
+`coverage` it was taken on 2026-12-22 (#1728): Bryan made it a required check. Its
+wiring test stays, for the reason the eighth instance gives above: required makes
+a red block and does nothing about a step that never runs.
 
 **Declined:** moving the work itself into `check`. For `coverage` that was
 measured — on the 2026-09-01 master run `check` took 15m43s and `coverage` 5m36s
@@ -2961,11 +2997,11 @@ required would not buy for free.
 
 **Cross-references:** #1229 (a gate needs a third outcome), #1399 (the
 acceptance-harness step's unconditional shape), #1529 (`windows-acl-proof`),
-#1616 (`typecheck:tests`), #1728 (should `coverage` be required).
+#1616 (`typecheck:tests`), #1728 (`coverage` made required).
 
 ## ADR-052: SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor
 
-**Closed by ADR-060 (2026-12-22):** `.docx` support is dropped, so this will not be revisited.
+**Closed by ADR-061 (2026-12-22):** `.docx` support is dropped, so this will not be revisited.
 
 **Status:** **Shelved (2026-09-24).** The spike reported NO-GO on S1 and S3–S10 (S2 not run;
 [verdicts](spikes/superdoc-engine-spike.md)), and `.docx` support itself now ships dark
@@ -3427,7 +3463,7 @@ whose "splice, don't rebuild" finding is Decision 3; #1142 (umbrella); #1754.
 
 ## ADR-053: .docx Ships Dark
 
-**Status:** Superseded by ADR-060 (2026-12-22), which removed the code. Accepted 2026-09-24.
+**Status:** Superseded by ADR-061 (2026-12-22), which removed the code. Accepted 2026-09-24.
 
 **Context.** Bryan decided on 2026-09-24 that `.docx` support leaves the live build "for the time being": it "is currently not really in a state that is suitable for serious work". The SuperDoc engine evaluation that was meant to replace the mammoth-based pipeline (ADR-052) was shelved the same day after its spike came back NO-GO. That leaves no engine worth shipping, so a release should not offer `.docx` at all.
 
@@ -3949,7 +3985,7 @@ whose "splice, don't rebuild" finding is Decision 3; #1142 (umbrella); #1754.
 - **The ask survives a late supervisor.** A window can write the mode before the supervisor exists (the boot's config sweep runs first, and a deferred autostart creates no supervisor until the window opens), or while its `start()` has set no standby yet. So `src/server/index.ts` calls `replayModeKnownAfterSupervisorStart()` once `start()` resolves, and that call forwards `mode-known` again when the observer has already asked in this run. A forward that had already landed is asked twice, and the supervisor's pass joins or repeats it. **Known limits:** an ask that lands while the supervisor is Off, or is refused by the licence, is still spent. A comment stamped `heldInSolo` while the mode was unknown keeps its marker on this path, because only `POST /api/mode/release` clears markers (a residual that predates this change).
 
 **Amended 2026-11-23 (#2358 PR 3b-2e2) — the stall banner.** Still dark: the two new `/health` fields are sent only while delivery rounds are keyed (the delivery-round seam, which `index.ts` wires to `OWNERSHIP_ENABLED`), `Supervisor.wokenAt` returns null at its first line while the flag is off, and the editor changes the banner only when the server sends `keyed`, so flag off `/health`'s body and the banner's rendered markup are byte-identical to before (`tests/client/wake-stall-banner.test.ts` compares the flag-off markup with the pre-change component's, line break and indent included). **Built from Bryan's picks (quoted as picked):** "Hide while starting, then reword (Recommended)" (2026-11-17, answer 3, recorded in the 3b-2a amendment above: the "your message is queued" banner with two sessions open is hidden while Claude is started or woken for that message, and if it still shows afterwards it says the message is waiting without promising when Claude will look) and "As decided, no dismiss (Recommended)" (2026-11-23: no dismiss button). What lands (ownership design §6.7, §8.4, §8.6, §10.2):
-- **The new copy.** Flag on, when the banner shows: "Claude hasn't picked this up for {N minutes}. Your message is still waiting." (the minutes formatted as before, "1 minute" or "N minutes", rounded down). Flag off it is unchanged: "Claude hasn't picked this up for {N minutes}. Your message is queued — it'll be seen the next time Claude checks in." No dismiss button either way; same `data-testid`s (`wake-stall-live`, `wake-stall-banner`), info tone and live region; no test id added.
+- **The new copy** (since 2026-12-24 it says "Your AI" where it said "Claude", because the banner is not told whose message is waiting; ADR-060 D1)**.** Flag on, when the banner shows: "Claude hasn't picked this up for {N minutes}. Your message is still waiting." (the minutes formatted as before, "1 minute" or "N minutes", rounded down). Flag off it is unchanged: "Claude hasn't picked this up for {N minutes}. Your message is queued — it'll be seen the next time Claude checks in." No dismiss button either way; same `data-testid`s (`wake-stall-live`, `wake-stall-banner`), info tone and live region; no test id added.
 - **Reworded whenever rounds are keyed, not only with two sessions.** The client cannot count sessions soundly (`/health`'s `sessionCount` includes leftovers and a redacted body says nothing), and with keyed rounds the old promise is false with two sessions and needless with one; the new sentence is true in both. So `delivery.keyed: true` (loopback `/health`, sent while rounds are keyed) is the whole switch, and the client reads no flag of its own (the pattern of `chat-pickup.ts`).
 - **The hide.** `deliveryStall` takes `checkInUnderway`, which the hook sets to `keyed && (tandemClaudeWoken || launcherRestarting)`; true, the banner makes no claim, and it comes back reworded once both are false and the message still waits. *Started:* the launcher status's existing `restartPending` (`launcherRestarting`: a scheduled restart, a start or relaunch under way, a Start from standby, a start for waiting work), so no new field. *Woken:* a new loopback `/health` field, `delivery.tandemClaudeWoken: true`, computed in `routes/health.ts` from the same read's `waitingMs`: Tandem's Claude has a turn in flight written at or after the oldest waiting round opened, or a wake queued behind its current turn (written when that turn ends). The time comes from `Supervisor.wokenAt()` (flag on only: the latest in-flight turn's write time, or now when a wake is queued; null with no turn in flight, no live child, or during a local-model period), wired in `mcp/server.ts` through the launcher getter; only the boolean crosses the wire, and it is asked only while a round waits. A turn written before the message arrived is not a wake for it, so a long turn already running does not by itself hide the banner, and `busy` alone was not used for that reason; but a message that arrives during that turn queues a wake behind it (`pendingWake`), and that queued wake does hide it, until the turn ends or has run for the stall threshold (`DELIVERY_STALL_MS`), whichever comes first.
 - **Known limits.** The woken fact says Tandem's Claude was woken after the oldest waiting message, not that it was woken *for* it: with two sessions, if the message is another session's (a document an idle terminal holds), a turn of Tandem's Claude written after it hides the banner until that turn ends, and a start for unrelated reasons (a crash restart) hides it while the start runs. Both end with the turn or the start, after which the reworded banner shows. A turn that never returns a `result` (a wedged child) stops counting as woken once it has run for the stall threshold (`DELIVERY_STALL_MS`, two minutes): `wokenAt` reads null from then on, with or without a wake queued behind the turn. So a wedged Tandem's Claude hides the banner for at most one threshold per turn it is written, and a message sent while it is wedged does not bring the hide back. The scenario the row names (an idle terminal holding the document while another session polls) still shows the banner, now without the false promise. A start that is refused shows the banner again at the next status poll. No E2E spec: the harness runs no launcher child to start or wake, so the component and hook tests are the client's proof (E2E was run flag off and flag on for regressions).
@@ -4398,7 +4434,49 @@ Bryan chose (2026-11-27) to adopt the checks, the bug-class discipline and coloc
 
 **Consequences.** Every rotation is a planned PR. On the morning a line ends, any branch still pinned to it is red until rotated, which is the intent. A wrong clock on a user's machine only moves a warning or the walk's choice between already-screened Nodes. The table is one more hand-kept file, checked by CI.
 
-## ADR-060: Word Support Is Dropped
+## ADR-060: OpenCode Agent Integration via ACP (Agent Client Protocol)
+
+**Status:** Accepted (2026-12-20). Shipped dark until the flip amendment below (2026-12-22, for 1.2)
+
+**Context.** Issue #2764 requests first-class OpenCode support in Tandem via OpenCode's Agent Client Protocol (ACP) subprocess (`opencode acp`, newline-delimited JSON-RPC 2.0 over stdio), while keeping Tandem's MCP endpoint for document/annotation tools. ADR-038 §2 restricts v1.0 auto-launching to Claude Code and requires a new ADR before adding any per-provider launcher. Phase 0 empirical verification ([2026-12-20-opencode-acp-probe.md](spikes/2026-12-20-opencode-acp-probe.md), `opencode v2.6.6` under `tandem-reaper`) confirmed ACP v1 wire semantics, `mcpServers` stdio/HTTP wiring (stdio entries must omit `"type"`), `"opencode"` MCP `clientInfo.name`, clean 16 ms exit on `stdin` close, and `opencode.json` path/schema rules across v1 (`mcp.<name>`) and v2 (`mcp.servers.<name>`).
+
+**Decisions** (Bryan, 2026-12-20):
+
+1. **Sibling ACP subsystem, dark-gated.** ACP lives in `src/server/acp/` + `src/shared/acp/` behind `ACP_ENABLED` (`src/shared/acp/contract.ts`, compile-time `__ACP_ENABLED__` define), keeping Claude's `src/server/launcher/supervisor.ts` isolated. Managed CLI selection (`"claude" | "opencode"`) is stored in its own own-window-only `<app-data>/managed-agent.json` (outside `<app-data>/launcher/`, leaving `#2439` untouched). `chat-answerer.json` (`"claude" | "local"`) is untouched (preserving `#2410`); `"local"` holds both Claude and OpenCode ACP. Switching managed CLI to `"opencode"` stops any running Claude child and flips Claude's `recomputePresence` to `false` so `TANDEM_OWNER_ID` releases default document ownership.
+2. **Dedicated ACP ownership seam, zero Bearer token over loopback.** `opencode acp` binds via a dedicated ephemeral `X-Tandem-Acp-Handle` to `RecordKind: "acp"`, `ownerId: "acp:opencode"`, `DisplayKind: "OpenCode"` — never reusing `X-Tandem-Owner-Handle` / `TANDEM_OWNER_ID` (preserving `docs/security.md` Route E bounds) and never passing `Authorization: Bearer` over loopback. ACP prefers Tandem's `stdio-bridge` (no `"type"` field in ACP `mcpServers`) with loopback HTTP fallback.
+3. **D1 — Attribution & `"Send to …"` copy (#2455 L1 + #2764).** Closed enum `clientAttribution?: "claude" | "opencode" | "other"` (never raw untrusted strings, `.optional().catch(undefined)` in durable annotation schemas, `"server-only"` in `CHAT_FIELD_CATEGORY`, separate from `agentIdentity` so `isLocalModelRecord` is unaffected). Renders `"OpenCode"` for OpenCode, `"Claude"` for Claude/absent, `"Assistant"` for other named MCP clients. `"Send to …"` controls show `"Send to OpenCode"` when OpenCode ACP is active. They follow the choice of agent, not a document's owner, so on a document another session holds they can name the wrong recipient; surfaces that would have to guess who is at work or waiting (the waiting banner, a card's working dots) say "Your AI" (2026-12-24).
+4. **D2 — Chat-only ACP prompt dispatch in v1.** Only `ChatPanel` messages dispatch `session/prompt` (default); document annotations/replies wait until the user prompts OpenCode (`tandem_checkInbox` remains authoritative). `AcpSessionSupervisor` subscribes `"internal"` (not `"external"`), avoiding `/health` `awaiting-poll` stalls and preserving `subscribers === 0`, while enforcing `aiRefusal()` at spawn, relaunch, every `session/prompt`, every `allow_*` permission decision, streaming, and licence deactivation.
+5. **D3 — `opencode.json` config writer (`#1599` & `#2441` re-accepted).** Isolated in `src/server/integrations/opencode-config.ts`; writes `opencode.json` under `(homeOverride ?? XDG_CONFIG_HOME ?? ~/.config)/opencode/` with `lstat`-only probes, reads the `opencode.jsonc` beside it (OpenCode merges the two, and creates that one itself) but never writes it, refuses an `opencode.json` holding comments (offering copyable manual JSON), strips `environment`/`oauth`/`env`/`headers` on wire (`#1558`), and screens `screenInput` pre-join (`#1417`).
+6. **D4 — Wizard installation UX.** Detection + manual install command/link + re-check; no remote third-party installer script execution.
+7. **D5 — Hardened desktop permission approval (`session/request_permission`).** All mutating `/api/acp/*` routes and `GET /api/acp/permissions` / `GET /api/acp/permissions/stream` enforce pre-parse own-window + loopback checks. On desktop Tauri builds, ACP mutating/approval routes additionally verify a per-launch Tauri-injected shared secret header so content on local port 80/443 presenting `tauri.localhost` cannot approve OS commands or pivot `cwd`.
+8. **D6 — `allow_always` omitted in v1.** Because OpenCode's `allow_always` corresponds to persistent rule saving (`ask.save`), v1 exposes only per-action allow/reject (`allow_once`, `reject_once`, `cancelled`), with Tandem-owned fixed button labels from `option.kind`, immutable receipt-time snapshots, full bidi/control sanitization across diffs/commands/locations, and a mandatory broker timeout.
+
+**Amendment (2026-12-22): the agent is woken, and answers through Tandem's tools.** Bryan asked for the chat bugs to be fixed and for OpenCode to receive events as Claude does, and picked "No commands in 1.2". The managed agent was rebuilt on that, still dark. Where this differs from the decisions above, this holds.
+
+- **Decision 2, ownership.** There is no `acp:opencode` record. Tandem runs one agent at a time, and whichever it is answers as the `tandem` record, so default ownership, take-back and the owner popover work the same for both; the record's display name follows the choice (`src/server/sessions/tandem-agent-name.ts`). The handle stays its own: `X-Tandem-Acp-Handle`, one per start, never `X-Tandem-Owner-Handle`. The agent connects to `/mcp` over loopback HTTP; the stdio bridge is not used.
+- **D2, dispatch.** Comments, thread replies and chat wake it, by the same `isWakeWorthy` and `isStartWorthy` rules as Tandem's Claude, and Solo holds what it holds for Claude (not chat). The prompt is one constant sentence (`ACP_WAKE_PROMPT`) that says to call `tandem_checkInbox`: no text of the user's or a document's is ever put in a prompt, so what the agent sees is what the inbox decided it may see. What it writes outside `tandem_reply` and `tandem_annotationReply` is not shown, so a reply appears whole rather than streaming.
+- **D5, permission.** The agent has no command, file or web tools: its policy denies every tool but Tandem's. It is spawned in an empty folder Tandem owns, so it opens a file only through `tandem_open`. Tandem's own tools that Claude Code would ask about need a card, and the server checks that itself: an allowed card issues a ticket for that one call with those exact arguments (`src/server/sessions/acp-tool-gate.ts`), and a gated call without one is refused at the tool. An agent that skips asking, or asks about one thing and does another, gets nothing.
+- **D6 stands**: `allow_once` and `reject_once` only.
+- **Shape for a second agent.** Everything agent-specific (launch arguments, policy, how it names a tool, how it reports an error) is in `src/server/acp/adapters/`; the process, turns, waking and permission checks know no agent by name. `tests/server/acp-module-seam.test.ts` pins one spawn, one prompt and its text.
+
+**Amendment (2026-12-22): an OpenCode the user opened is woken by a plugin.** Bryan picked "Wake both in 1.2". This part is not behind `ACP_ENABLED`.
+
+- **A plugin, because OpenCode offers nothing else that starts a turn.** An MCP server cannot, and driving OpenCode's own HTTP API would need its port and password. One flat file loads in 1.x and 2.x; they share no plugin API, so it has an entry for each.
+- **It arms on use and carries no content.** It connects to `/api/wake` when a session first uses a Tandem tool, so the licence, Solo and "is this wake-worthy" rules are the server's, as for Claude's own watch. The prompt is one fixed sentence, and the session reads the rest through `tandem_checkInbox`.
+- **On 1.x it repeats the session's agent, model and variant.** A prompt without an agent moves a session from Plan, which only reads, to Build.
+- **Setup writes it; the server never refreshes it.** It is code in another program's folder. `tandem doctor` reports an old one.
+- **The agent Tandem runs itself sets `TANDEM_MANAGED_AGENT=1`**, and the plugin then does nothing: that agent has its own wake.
+
+**Amendment (2026-12-22): switched on for 1.2.** `ACP_ENABLED` is `true`. Claude stays the agent until the user picks OpenCode in Settings. Bryan accepted what a document can steer it into as [#2811](security.md#open-findings). `TANDEM_ACP` still cannot change a release. Turning the flag off again is its own reviewed release: a saved choice of OpenCode then reads as Claude.
+
+What the flip was waiting for:
+
+- **Windows.** Real 1.19.6 and 2.6.6 ran under `tandem-reaper.exe` on Windows with a stand-in model server: chat, comments, thread replies, cards, Stop, restart and Solo passed on both. One limit, on 1.x only: its very first start downloads helper files, and until that ends it can ignore Cancel. Tandem then stops it after ten seconds and starts it again. An npm install was found and run, and no OpenCode or reaper process was left after Stop, or after Tandem's own server was killed, on either version.
+- **Only the desktop app runs it.** The npm package ships no `tandem-reaper`, so there the start fails with `needs-desktop-app` (2026-12-24; before, it said to reinstall).
+- **Install channels.** `npm install -g opencode-ai` puts only script shims on PATH, which cannot be spawned without a shell. `resolveOpencodeLaunch` now starts the `opencode.exe` inside that npm package (`opencode-ai` 1.15.1 and later; earlier ones hold a script there, and Settings says OpenCode could not be started). The installers that put an `.exe` on PATH need nothing.
+- **Permission round trip, licence and Solo.** Run against real OpenCode 1.19.6 and 2.6.6 on Linux with a stand-in model server, and in `tests/server/acp/`. **Not run:** a turn with a signed-in account at a real model provider.
+
+## ADR-061: Word Support Is Dropped
 
 **Status:** Accepted (2026-12-22). Supersedes ADR-053 and closes ADR-052.
 
@@ -4430,5 +4508,5 @@ Bryan chose (2026-11-27) to adopt the checks, the bug-class discipline and coloc
 - [Lessons learned](lessons-learned.md): the incidents that prompted several of these records.
 - [Gotchas](gotchas.md): the operational rules that follow from them.
 - [Security → Open findings](security.md#open-findings): accepted findings whose bounds cite ADR-056 and others.
-- [Roadmap](roadmap.md): the v1.0 flag flips the ships-dark records leave open.
+- [Roadmap](roadmap.md): which switched-off features are planned and which are not scheduled.
 - [Glossary → ADR](glossary.md#adr): what a decision record is.

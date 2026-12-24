@@ -204,7 +204,7 @@ describe("lit: a local model's name only on what it wrote (R1.1 'Local names')",
 
 describe("Toolbar's composer reads the same label (R1.5 'Toolbar')", () => {
   // No test mounts the Toolbar. These pins pass on master too: their only job
-  // is to fail if the composer stops reading `createAgentLabel().family`, whose
+  // is to fail if the composer stops reading `createAgentLabel().recipient`, whose
   // value the direct test (`agent-label-lit.svelte.test.ts`) proves.
   const src = stripAppComments(
     readFileSync(
@@ -219,10 +219,10 @@ describe("Toolbar's composer reads the same label (R1.5 'Toolbar')", () => {
   });
 
   for (const site of [
-    "title={`Keep private — never sent to ${agentLabel.family}. Alt+Enter always submits privately, whatever this is set to.`}",
-    ": `Send to ${agentLabel.family} as an outbound comment`}",
-    '><span class="composer-dest" aria-hidden="true"></span>{agentLabel.family}</button>',
-    ": `Add — send to ${agentLabel.family} (Ctrl+Enter)`}",
+    'title="Keep private — never sent to any AI. Alt+Enter always submits privately, whatever this is set to."',
+    ": `Send to ${agentLabel.recipient} as an outbound comment`}",
+    '><span class="composer-dest" aria-hidden="true"></span>{agentLabel.recipient}</button>',
+    ": `Add — send to ${agentLabel.recipient} (Ctrl+Enter)`}",
   ]) {
     it(`pins: ${site.slice(0, 60)}`, () => {
       expect(src).toContain(site);

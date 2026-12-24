@@ -121,154 +121,108 @@ export function isValidDocumentId(id: unknown): id is string {
   );
 }
 
+/**
+ * Every error code an `/api` route can answer with: its HTTP status, and its
+ * JSON-body label. A code missing here answers `500 INTERNAL` and logs a stack,
+ * which reports a refusal as a Tandem crash, so
+ * `tests/server/routes/error-code-table.test.ts` fails on a code the server
+ * tags an error with that has no row (#2772).
+ *
+ * A row with no `label` never reaches {@link sendApiError}: `renameDocument`'s
+ * codes go out through `routes/rename.ts` (which sends the raw code) and the
+ * `tandem_rename` MCP tool.
+ */
+const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> = {
+  ENOENT: { status: 404, label: "NOT_FOUND" },
+  FILE_NOT_FOUND: { status: 404, label: "NOT_FOUND" },
+  NOT_FOUND: { status: 404, label: "NOT_FOUND" },
+  // Its own label, not NOT_FOUND (#1796). Both are 404, but they are different
+  // conditions with different recoveries — "open a document first" versus
+  // "that path is not on disk" — and folded together `POST /api/convert` with
+  // no document open and with a missing file returned byte-identical bodies to
+  // a non-loopback caller. Also reached by `reload-family.ts`.
+  NO_DOCUMENT: { status: 404, label: "NO_DOCUMENT" },
+
+  INVALID_PATH: { status: 400, label: "INVALID_PATH" },
+  UNSUPPORTED_FORMAT: { status: 400, label: "BAD_REQUEST" },
+  INVALID_ARGUMENT: { status: 400, label: "BAD_REQUEST" },
+  // A `.pmd` file Tandem cannot read as Portable Markdown (#2772): the file is
+  // at fault, not the server, and the message says what is wrong with it.
+  FORMAT_ERROR: { status: 400, label: "FORMAT_ERROR" },
+  INVALID_NAME: { status: 400 },
+  EXTENSION_MISMATCH: { status: 400 },
+  PATH_REJECTED: { status: 400 },
+
+  READ_ONLY: { status: 403, label: "READ_ONLY" },
+  // Convert's permission classification (#1796): EACCES/EPERM from the
+  // `fs.access` probe or the write — a distinct producer from the raw
+  // `EACCES` errno below, but the same actionable meaning.
+  PERMISSION_DENIED: { status: 403, label: "PERMISSION_DENIED" },
+  EACCES: { status: 403, label: "PERMISSION_DENIED" },
+
+  ANNOTATION_RESOLVED: { status: 409, label: "ANNOTATION_RESOLVED" },
+  NOT_RENAMABLE: { status: 409 },
+  ALREADY_EXISTS: { status: 409 },
+  RENAME_IN_PROGRESS: { status: 409 },
+  RELOAD_IN_PROGRESS: { status: 409, label: "RELOAD_IN_PROGRESS" },
+  EXTERNAL_CONFLICT: { status: 409, label: "EXTERNAL_CONFLICT" },
+  // `findAvailablePath` (convert.ts) exhausted its numbered-suffix budget.
+  // Its own label, not folded onto EXTERNAL_CONFLICT: the two are different
+  // conditions ("the file changed under us" vs. "every candidate name was
+  // already taken") and a caller can only act on CONFLICT by renaming, not
+  // by reloading.
+  CONFLICT: { status: 409, label: "CONFLICT" },
+
+  FILE_TOO_LARGE: { status: 413, label: "FILE_TOO_LARGE" },
+  // `/api/convert`'s empty-output guard (#1796) — a content condition on the
+  // source document, not a server fault.
+  EMPTY_CONVERSION: { status: 422, label: "EMPTY_CONVERSION" },
+
+  EBUSY: { status: 423, label: "FILE_LOCKED" },
+  // `EPERM` still reaches here from a syscall other than `open` (a lock or the
+  // read-only attribute); `sendApiError` remaps the `open` case to
+  // PERMISSION_DENIED before looking it up (#2008).
+  EPERM: { status: 423, label: "FILE_LOCKED" },
+
+  // `/api/convert`'s .md write succeeded and the file could not be
+  // reopened as a tab — genuinely a server fault, but with its own label so the
+  // RESPONSE BODY distinguishes "we wrote your file but couldn't open it" from
+  // an undifferentiated internal failure: for a non-loopback caller that is the
+  // whole difference between `GENERIC_ERROR_MESSAGE`'s "The file was written
+  // but could not be reopened." and "The operation failed."
+  //
+  // It changes nothing in the LOG: `sendApiError` logs `err` for a 500 and
+  // never the label.
+  OPEN_FAILED: { status: 500, label: "OPEN_FAILED" },
+  // The unsaved edits could not be kept first: a server fault. An editor route
+  // answers this code itself, as a 409 (`sendEditorBackupFailed`).
+  BACKUP_FAILED: { status: 500, label: "INTERNAL" },
+  // The markdown parse worker's queue is full, or the server is stopping (#2610).
+  PARSE_BUSY: { status: 503, label: "BUSY" },
+};
+
+/** Own rows only, so a code such as `"constructor"` finds nothing. */
+function apiErrorRow(code: string | undefined) {
+  return code !== undefined && Object.hasOwn(API_ERRORS, code) ? API_ERRORS[code] : undefined;
+}
+
+/** The codes {@link API_ERRORS} holds a row for. Exported for testing. */
+export const API_ERROR_CODES: readonly string[] = Object.keys(API_ERRORS);
+
 /** Map error code to HTTP status. Exported for testing. */
 export function errorCodeToHttpStatus(code: string | undefined): number {
-  switch (code) {
-    case "ENOENT":
-    case "FILE_NOT_FOUND":
-    case "NO_DOCUMENT":
-    case "NOT_FOUND":
-      return 404;
-    case "INVALID_PATH":
-    case "UNSUPPORTED_FORMAT":
-    case "INVALID_ARGUMENT":
-    case "INVALID_NAME":
-    case "EXTENSION_MISMATCH":
-    case "PATH_REJECTED":
-      return 400;
-    case "READ_ONLY":
-      return 403;
-    // Convert's write-permission classification (#1796) — a distinct producer from
-    // the raw `EACCES` errno case below, but the same actionable meaning.
-    case "PERMISSION_DENIED":
-      return 403;
-    case "ANNOTATION_RESOLVED":
-    case "NOT_RENAMABLE":
-    case "ALREADY_EXISTS":
-    case "RENAME_IN_PROGRESS":
-    case "RELOAD_IN_PROGRESS":
-    case "EXTERNAL_CONFLICT":
-    // `findAvailablePath` (convert.ts) exhausted its numbered-suffix budget —
-    // a naming collision the caller can resolve (move/rename), same class of
-    // "conflicting state" as the rename/reload codes above it.
-    case "CONFLICT":
-      return 409;
-    // `/api/convert`'s empty-output guard (#1796) — a content
-    // condition on the source document, not a server fault, so this must not
-    // fall through to the 500 default arm (see FILE_TOO_LARGE's note below).
-    case "EMPTY_CONVERSION":
-      return 422;
-    // The markdown parse worker's queue is full, or the server is stopping (#2610).
-    case "PARSE_BUSY":
-      return 503;
-    // Without this case it falls through to 500, which makes sendApiError log
-    // "[Tandem] Unhandled API error:" with a stack for a policy refusal.
-    case "FILE_TOO_LARGE":
-      return 413;
-    case "EBUSY":
-    // `EPERM` still reaches here from a syscall other than `open`; `sendApiError`
-    // remaps the `open` case to PERMISSION_DENIED before calling in (#2008).
-    case "EPERM":
-      return 423;
-    case "EACCES":
-      return 403;
-    // `BACKUP_FAILED` is a server fault: the default 500.
-    // `/api/convert`'s .md write succeeded and the file could not
-    // be reopened as a tab — genuinely a server fault (500), but given its
-    // own case rather than falling into the default arm, so it gets a label
-    // that isn't the bare INTERNAL catch-all (see errorCodeToLabel below).
-    case "OPEN_FAILED":
-      return 500;
-    default:
-      return 500;
-  }
+  return apiErrorRow(code)?.status ?? 500;
 }
 
 /** Map a Node/custom error code to a JSON-body error label. Exported for testing. */
 export function errorCodeToLabel(code: string): string {
-  switch (code) {
-    case "ENOENT":
-    case "FILE_NOT_FOUND":
-    case "NOT_FOUND":
-      return "NOT_FOUND";
-    // Split OUT of NOT_FOUND (#1796). Both are 404, but they are different
-    // conditions with different recoveries — "open a document first" versus
-    // "that path is not on disk" — and folded together `POST /api/convert` with
-    // no document open and with a missing file returned byte-identical bodies
-    // to a non-loopback caller. Also reached by `reload-family.ts`.
-    case "NO_DOCUMENT":
-      return "NO_DOCUMENT";
-    case "INVALID_PATH":
-      return "INVALID_PATH";
-    // Convert's permission classification (#1796): EACCES/EPERM from
-    // the `fs.access` probe or the write, as opposed to the raw errno case below.
-    case "PERMISSION_DENIED":
-      return "PERMISSION_DENIED";
-    case "UNSUPPORTED_FORMAT":
-    case "INVALID_ARGUMENT":
-      return "BAD_REQUEST";
-    // NOTE: the rename error codes (INVALID_NAME / NOT_RENAMABLE / ALREADY_EXISTS
-    // / RENAME_IN_PROGRESS / PATH_REJECTED / EXTENSION_MISMATCH) are intentionally
-    // NOT mapped here. renameDocument's codes flow through routes/rename.ts (which
-    // emits the raw errorCode) and the tandem_rename MCP tool (mcpError) — never
-    // through sendApiError, the sole caller of this label mapper. They still need
-    // their HTTP status, so they ARE listed in errorCodeToHttpStatus above.
-    case "ANNOTATION_RESOLVED":
-      return "ANNOTATION_RESOLVED";
-    // Source-view reload (#1021) codes flow through sendApiError, so unlike the
-    // rename codes they DO need labels here (plus their statuses above).
-    case "READ_ONLY":
-      return "READ_ONLY";
-    case "RELOAD_IN_PROGRESS":
-      return "RELOAD_IN_PROGRESS";
-    case "EXTERNAL_CONFLICT":
-      return "EXTERNAL_CONFLICT";
-    // `findAvailablePath` (convert.ts) exhausted its numbered-suffix budget.
-    // Its own label, not folded onto EXTERNAL_CONFLICT: the two are different
-    // conditions ("the file changed under us" vs. "every candidate name was
-    // already taken") and a caller can only act on CONFLICT by renaming, not
-    // by reloading.
-    case "CONFLICT":
-      return "CONFLICT";
-    // `/api/convert`'s empty-output guard (#1796) — a content
-    // condition, not "the operation failed" (see errorCodeToHttpStatus above:
-    // must not fall through to the 500 default arm's INTERNAL label either).
-    case "EMPTY_CONVERSION":
-      return "EMPTY_CONVERSION";
-    case "PARSE_BUSY":
-      return "BUSY";
-    case "FILE_TOO_LARGE":
-      return "FILE_TOO_LARGE";
-    case "EBUSY":
-    // `EPERM` still reaches here from a syscall other than `open` (a lock or the
-    // read-only attribute); `sendApiError` is where the split happens (#2008).
-    case "EPERM":
-      return "FILE_LOCKED";
-    case "EACCES":
-      return "PERMISSION_DENIED";
-    // `/api/convert`'s .md write succeeded and reopening it failed.
-    // Its own label so the RESPONSE BODY distinguishes "we wrote your file but
-    // couldn't open it" from an undifferentiated internal failure — for a
-    // non-loopback caller that is the whole difference between
-    // `GENERIC_ERROR_MESSAGE`'s "The file was written but could not be
-    // reopened." and "The operation failed."
-    //
-    // It changes nothing in the LOG: `sendApiError` logs `err` for a 500 and
-    // never the label, so the stderr line is byte-identical to an unmapped
-    // code's. Making it differ there would need a label-aware log branch, which
-    // is deliberately not part of this change.
-    case "OPEN_FAILED":
-      return "OPEN_FAILED";
-    // `BACKUP_FAILED` lands here too: INTERNAL.
-    default:
-      return "INTERNAL";
-  }
+  return apiErrorRow(code)?.label ?? "INTERNAL";
 }
 
 /**
  * Map thrown API error codes to HTTP responses. Not scoped to any one
  * producer: the open pipeline, the reload family and the annotation layer all
- * feed it, which is why the table below carries `RELOAD_IN_PROGRESS`,
+ * feed it, which is why `API_ERRORS` carries `RELOAD_IN_PROGRESS`,
  * `EXTERNAL_CONFLICT` and `ANNOTATION_RESOLVED` alongside the open codes.
  *
  * #1294: a raw `fs` error message embeds the absolute path Node was operating
@@ -324,6 +278,7 @@ export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
   NO_DOCUMENT: "No document is open.",
   INVALID_PATH: "The path is not valid.",
   BAD_REQUEST: "The request was not valid.",
+  FORMAT_ERROR: "The file is not valid for its format.",
   READ_ONLY: "The document is read-only.",
   RELOAD_IN_PROGRESS: "A reload is already in progress.",
   EXTERNAL_CONFLICT: "The file was modified outside Tandem.",
@@ -339,24 +294,9 @@ export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
 };
 
 /** Labels {@link errorCodeToLabel} can return. Exported for the exhaustiveness test. */
-export const ERROR_LABELS = [
-  "NOT_FOUND",
-  "NO_DOCUMENT",
-  "INVALID_PATH",
-  "BAD_REQUEST",
-  "ANNOTATION_RESOLVED",
-  "READ_ONLY",
-  "RELOAD_IN_PROGRESS",
-  "EXTERNAL_CONFLICT",
-  "FILE_TOO_LARGE",
-  "FILE_LOCKED",
-  "BUSY",
-  "PERMISSION_DENIED",
-  "CONFLICT",
-  "EMPTY_CONVERSION",
-  "OPEN_FAILED",
-  "INTERNAL",
-] as const;
+export const ERROR_LABELS: readonly string[] = [
+  ...new Set([...Object.values(API_ERRORS).flatMap((row) => row.label ?? []), "INTERNAL"]),
+];
 
 /**
  * An editor route's answer when the unsaved edits its action would discard

@@ -93,6 +93,7 @@
  */
 
 import type * as Y from "yjs";
+import { attributionField, type ClientAttribution } from "../../shared/client-attribution.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { withBrowser, withMcp } from "../../shared/origins.js";
 import type { AnchoredRangeResult } from "../../shared/positions/index.js";
@@ -779,6 +780,7 @@ export interface AnnotationLifecycle {
     tracking: ReplyTracking,
     onLossy: OnLossy,
     agentIdentity?: AgentIdentity,
+    clientAttribution?: ClientAttribution,
   ): ClaudeReplyResult;
 }
 
@@ -837,16 +839,17 @@ export function createAnnotationLifecycle(ydoc: Y.Doc): AnnotationLifecycle {
     accept: (id, onLossy) => transitionPending(id, ydoc, map, "accepted", onLossy),
     dismiss: (id, onLossy, why) => transitionPending(id, ydoc, map, "dismissed", onLossy, why),
     remove: (id, onLossy) => removeForClaude(id, ydoc, map, onLossy),
-    reply: (annotationId, text, suggestion, parents, tracking, onLossy, agentIdentity) =>
+    reply: (id, text, suggestion, parents, tracking, onLossy, agentIdentity, clientAttribution) =>
       replyForClaude(
         ydoc,
-        annotationId,
+        id,
         text,
         suggestion,
         parents,
         tracking,
         onLossy,
         agentIdentity,
+        clientAttribution,
       ),
   };
 }
@@ -1412,22 +1415,10 @@ function writeReply(
   agentIdentity?: AgentIdentity,
   suggestedText?: string,
   thread?: ReplyThreadFields,
+  clientAttribution?: ClientAttribution,
 ): ReplyResult {
-  // #1295 L3: bound the text at the model layer rather than at one caller. All
-  // three production callers left it unbounded while the DURABLE schema caps it
-  // at REPLY_TEXT_MAX and `normalizeReply` safeParses per record — so an
-  // over-long reply was accepted into the live Y.Doc, rendered, and silently
-  // dropped on the next load with only a stderr line as evidence.
-  //
-  // Reusing REPLY_TEXT_MAX is deliberate: its own docstring calls it a generous
-  // LOAD-time ceiling, a different job from a write-time limit. One constant is
-  // still right — the failure being fixed is precisely a value accepted at write
-  // and rejected at load, so they must be the same number.
+  // #1295 L3, #1626: each field at the durable schema's own cap, so no reply is lost at reload.
   if (text.length > REPLY_TEXT_MAX) return { kind: "too-long", max: REPLY_TEXT_MAX };
-  // #1626: PER FIELD, at the same bound, reusing the same arm. Exact parity with
-  // the durable schema, which caps each field independently — a separate
-  // `suggestion-too-long` arm would be a second spelling of one rule and would
-  // widen `ReplyRefusalCode`'s closed set for no wire-visible difference.
   if (suggestedText !== undefined && suggestedText.length > REPLY_TEXT_MAX) {
     return { kind: "too-long", max: REPLY_TEXT_MAX };
   }
@@ -1481,6 +1472,7 @@ function writeReply(
       : {}),
     // #1123 M3: agent byline, local-model collaborator only. Absent ⇒ omitted.
     ...(agentIdentity ? { agentIdentity } : {}),
+    ...attributionField(clientAttribution),
     // #1626: the refined proposal, over the PARENT's range. Only reachable from
     // `replyForClaude`, which screens that range first; `addUserReply` passes
     // nothing, so the key is omitted entirely on the user path.
@@ -1614,6 +1606,7 @@ function replyForClaude(
   tracking: ReplyTracking,
   onLossy: OnLossy,
   agentIdentity?: AgentIdentity,
+  clientAttribution?: ClientAttribution,
 ): ClaudeReplyResult {
   const raw = ydoc.getMap(Y_MAP_ANNOTATIONS).get(annotationId) as RawAnnotation | undefined;
   let thread: ReplyThreadFields;
@@ -1709,6 +1702,7 @@ function replyForClaude(
     agentIdentity,
     suggestion.kind === "replacement" ? suggestion.suggestedText : undefined,
     thread,
+    clientAttribution,
   );
 }
 

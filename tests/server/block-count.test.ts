@@ -159,6 +159,23 @@ describe("the scan is linear in the line length", () => {
     }
   }
 
+  const LIMIT_MS = 50;
+  /**
+   * The fastest of up to three timings. A busy runner can pause for 50 ms inside
+   * any one of them, while a backtracking scan is slow every time. Past a second
+   * it is no pause, so it reports at once instead of running into the test's limit.
+   */
+  const fastestMs = (scan: () => void): number => {
+    let best = Number.POSITIVE_INFINITY;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const start = performance.now();
+      scan();
+      best = Math.min(best, performance.now() - start);
+      if (best <= LIMIT_MS || best > 1000) break;
+    }
+    return best;
+  };
+
   it("every regex literal in block-count.ts finishes a 100k-character adversarial run fast", () => {
     const source = fs.readFileSync(
       path.join(import.meta.dirname, "../../src/server/documents/block-count.ts"),
@@ -178,10 +195,8 @@ describe("the scan is linear in the line length", () => {
     expect(regexes.length).toBeGreaterThan(0);
     for (const re of regexes) {
       for (const line of lines) {
-        const start = performance.now();
-        re.test(line);
-        const ms = performance.now() - start;
-        if (ms > 50)
+        const ms = fastestMs(() => re.test(line));
+        if (ms > LIMIT_MS)
           expect.fail(`${re} took ${ms.toFixed(0)} ms on ${JSON.stringify(line.slice(0, 20))}…`);
       }
     }
@@ -189,16 +204,15 @@ describe("the scan is linear in the line length", () => {
 
   it("minimumMarkdownBlocks finishes each adversarial line fast", () => {
     for (const line of lines) {
-      const start = performance.now();
-      minimumMarkdownBlocks(line);
-      const ms = performance.now() - start;
-      if (ms > 50) expect.fail(`took ${ms.toFixed(0)} ms on ${JSON.stringify(line.slice(0, 20))}…`);
+      const ms = fastestMs(() => minimumMarkdownBlocks(line));
+      if (ms > LIMIT_MS)
+        expect.fail(`took ${ms.toFixed(0)} ms on ${JSON.stringify(line.slice(0, 20))}…`);
     }
   });
 
   it("the review's pathological line: '>' then 80,000 spaces then 'x'", () => {
-    const start = performance.now();
-    expect(minimumMarkdownBlocks(`>${" ".repeat(80_000)}x`)).toBe(1);
-    expect(performance.now() - start).toBeLessThan(50);
+    const line = `>${" ".repeat(80_000)}x`;
+    expect(minimumMarkdownBlocks(line)).toBe(1);
+    expect(fastestMs(() => minimumMarkdownBlocks(line))).toBeLessThanOrEqual(LIMIT_MS);
   });
 });

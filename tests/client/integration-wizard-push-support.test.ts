@@ -214,6 +214,7 @@ vi.mock(import("../../src/client/hooks/useAutostart.svelte.js"), async (importOr
     createAutostart: () => ({
       status: null,
       loading: false,
+      loadFailed: false,
       error: null,
       toggle: vi.fn(async (_next: boolean) => {}),
     }),
@@ -349,6 +350,17 @@ describe("IntegrationWizardModal — per-target push support (#1299)", () => {
     // has to say the original file IS the recovery target.
     expect(text).toContain("left it untouched");
     expect(text).not.toContain("open in another program");
+  });
+
+  it("tells a refused OpenCode removal to delete the entry, never to run setup", async () => {
+    const { container } = mountDone(
+      [pickedCode()],
+      [{ id: "claude-code-1", status: "error", code: "CONFIG_MANUAL_REMOVE" }],
+    );
+    await tick();
+    const text = container.textContent ?? "";
+    expect(text).toContain("delete the “tandem” entry");
+    expect(text).not.toContain("tandem setup --apply");
   });
 
   it("says nothing on a row that did not apply", async () => {

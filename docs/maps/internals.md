@@ -101,7 +101,7 @@ Every ADR lives in [decisions.md](../decisions.md). Grouped by what they govern:
   [ADR-056](../decisions.md#adr-056-the-non-loopback-bind-ships-dark) the LAN bind. Earlier
   Cowork records: [ADR-023](../decisions.md#adr-023-cowork-plugin-bridge--stdio-via-npx-not-http-prs-301-304--claude-default-integration),
   [ADR-044](../decisions.md#adr-044-cowork-detection--dual-scan-roots-shape-guard-write-time-revalidation-background-heal).
-- **Word support, dropped:** [ADR-060](../decisions.md#adr-060-word-support-is-dropped), and the records it closes:
+- **Word support, dropped:** [ADR-061](../decisions.md#adr-061-word-support-is-dropped), and the records it closes:
   [ADR-004](../decisions.md#adr-004-docx-review-only-by-default),
   [ADR-052](../decisions.md#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor),
   [ADR-053](../decisions.md#adr-053-docx-ships-dark).

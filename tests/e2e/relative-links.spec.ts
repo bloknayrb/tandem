@@ -173,7 +173,7 @@ test("a link that renders live but cannot be opened SAYS so (#1377 render/click 
   //
   // `report.docx` is the shape that will actually bite: a Word file is what
   // people link to, and it is excluded from INTERNAL_LINK_EXTS (see #1421). It
-  // stays excluded because Tandem doesn't open `.docx` (ADR-060).
+  // stays excluded because Tandem doesn't open `.docx` (ADR-061).
   const dir = createFixtureDir("link-unopenable.md");
   try {
     await mcp.callTool("tandem_open", { filePath: path.join(dir, "link-unopenable.md") });

@@ -1,8 +1,11 @@
 import { z } from "zod";
+import type { ClientAttribution } from "./client-attribution.js";
 import { type ModelProvider, VALID_MODEL_PROVIDERS } from "./models/contract.js";
 import type { PresenceBy } from "./ownership-published.js";
 import type { DocumentRange, RelativeRange } from "./positions/types.js";
 
+export type { ClientAttribution } from "./client-attribution.js";
+export { ClientAttributionSchema } from "./client-attribution.js";
 // Canonical definitions live in the positions module; re-exported for backward compatibility.
 export type {
   DocumentRange,
@@ -109,19 +112,13 @@ export const ToolErrorCodeSchema = z.enum([
 ]);
 export type ToolErrorCode = z.infer<typeof ToolErrorCodeSchema>;
 
-/**
- * Identifier strings the channel shim or monitor can POST to
- * `/api/channel-error` on terminal failure. The server logs them; defining
- * them as a closed set lets call sites import the constants instead of
- * free-form strings, and the route handler can validate before logging.
- */
+/** Closed set of error codes POSTed to `/api/channel-error` on terminal failure. */
 export const ChannelErrorCodeSchema = z.enum(["CHANNEL_CONNECT_FAILED", "MONITOR_CONNECT_FAILED"]);
 export type ChannelErrorCode = z.infer<typeof ChannelErrorCodeSchema>;
 export const CHANNEL_CONNECT_FAILED: ChannelErrorCode = "CHANNEL_CONNECT_FAILED";
 export const MONITOR_CONNECT_FAILED: ChannelErrorCode = "MONITOR_CONNECT_FAILED";
 
 // --- Derived TypeScript types ---
-
 export type AnnotationType = z.infer<typeof AnnotationTypeSchema>;
 export type AnnotationStatus = z.infer<typeof AnnotationStatusSchema>;
 export type TandemMode = z.infer<typeof TandemModeSchema>;
@@ -129,17 +126,7 @@ export type HighlightColor = z.infer<typeof HighlightColorSchema>;
 export type Severity = z.infer<typeof SeveritySchema>;
 export type ReplyAuthor = z.infer<typeof ReplyAuthorSchema>;
 
-/**
- * Identity of the specific AI agent that authored a record (#1123 M3, ADR-039).
- *
- * Present ONLY on agent-authored records the local-model collaborator loop
- * writes (`author: "claude"` annotations/replies/chat messages); absent for
- * real Claude-via-MCP writes and everything that predates M3. A self-contained
- * snapshot — NOT a reference into the mutable Models registry — so it survives a
- * registry edit/delete and freezes who authored at the time. Carries NO secret:
- * the closed `provider` enum plus the user-chosen `displayName` only, never an
- * endpoint or key ref. See {@link AgentIdentitySchema} for the runtime shape.
- */
+/** Authoring local-model snapshot (#1123 M3, ADR-039; closed `provider` + `displayName`, no secrets). */
 export interface AgentIdentity {
   provider: ModelProvider;
   displayName: string;
@@ -193,6 +180,8 @@ export interface AnnotationReply {
    * replies. Drives the byline; the parent's `author` still governs privacy.
    */
   agentIdentity?: AgentIdentity;
+  /** Non-local MCP/ACP client attribution (#2115, #2455, ADR-060 D1). */
+  clientAttribution?: ClientAttribution;
   /**
    * A refined replacement proposal carried by a Claude-authored reply (#1626).
    *
@@ -350,6 +339,8 @@ interface AnnotationBase {
    * on every Claude-facing read (see `src/shared/sanitize.ts`).
    */
   agentIdentity?: AgentIdentity;
+  /** Non-local MCP/ACP client attribution (#2115, #2455, ADR-060 D1). Allowlisted in sanitizeAnnotation. */
+  clientAttribution?: ClientAttribution;
 }
 
 /**
@@ -799,6 +790,8 @@ export interface ChatMessage {
    * sanitized), so this needs no sanitize change to reach the byline.
    */
   agentIdentity?: AgentIdentity;
+  /** Non-local MCP/ACP client attribution (#2115, #2455, ADR-060 D1). Server-only in CHAT_FIELD_CATEGORY. */
+  clientAttribution?: ClientAttribution;
 }
 
 /** Server-to-client ephemeral notification (toast). Not persisted via CRDT. */

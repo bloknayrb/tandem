@@ -1,5 +1,5 @@
 /**
- * Tandem does not open Word files (ADR-060). What an install that once did still
+ * Tandem does not open Word files (ADR-061). What an install that once did still
  * gets: refusals that say what to do, its old `.docx` sessions dropped with one
  * notice, and no tool text that mentions Word.
  */

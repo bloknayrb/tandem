@@ -42,6 +42,7 @@ import {
   reloadFromDisk,
 } from "../../src/server/documents/watcher.js";
 import { keptEditsNotice, listDocBackups } from "../../src/server/file-io/doc-backup.js";
+import { watchFile } from "../../src/server/file-watcher.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { convertToMarkdown } from "../../src/server/mcp/convert.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
@@ -292,6 +293,61 @@ describe(".pmd open, edit and Save", () => {
     expect(ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT)).toBeUndefined();
   });
 
+  /** A dirty `.pmd` whose keep-or-reload question is unanswered. */
+  async function promptedAndDirty(name: string) {
+    const p = await writeFixture(name, FILE);
+    const { documentId } = await openFromDisk(p);
+    await appendWord("edited");
+    flagExternalConflict(documentId, getOrCreateDocument(documentId), p, {
+      kind: "unsaved-restore",
+      diskChanged: false,
+      detectedAt: Date.now(),
+    });
+    return { p, documentId };
+  }
+
+  it("a close with the question unanswered says the session kept the edits, not Version history", async () => {
+    const { p, documentId } = await promptedAndDirty("prompted-close.pmd");
+    const result = await closeDocumentById(documentId);
+    expect(result).toMatchObject({ success: true, sessionKept: true });
+    expect(result).not.toHaveProperty("unsavedEditsKept");
+    expect((await loadSession(p))?.dirty).toBe(true);
+  });
+
+  it("refuses that close when the session can't be written, and closes once the user agrees to lose the edits", async () => {
+    const { p, documentId } = await promptedAndDirty("unwritable-session.pmd");
+    // A file where the sessions directory belongs fails every session write.
+    await fs.rm(SESSION_DIR, { recursive: true, force: true });
+    await fs.writeFile(SESSION_DIR, "");
+    vi.mocked(watchFile).mockClear();
+    try {
+      expect(await closeDocumentById(documentId)).toMatchObject({
+        success: false,
+        code: "BACKUP_FAILED",
+      });
+      expect(getOpenDocs().has(documentId)).toBe(true);
+      expect(vi.mocked(watchFile).mock.calls.map(([file]) => file)).toEqual([p]);
+
+      const agreed = await closeDocumentById(documentId, { discardUnsavedEdits: true });
+      expect(agreed.success).toBe(true);
+      expect(agreed).not.toHaveProperty("sessionKept");
+      expect(getOpenDocs().has(documentId)).toBe(false);
+    } finally {
+      await fs.rm(SESSION_DIR, { force: true });
+      await fs.mkdir(SESSION_DIR, { recursive: true });
+    }
+  });
+
+  it("agreeing to lose the edits also removes the older session, so the tab stays closed", async () => {
+    const { p, documentId } = await promptedAndDirty("older-session.pmd");
+    await saveSession(p, "pmd", getOrCreateDocument(documentId), { dirty: true });
+    const full = vi.spyOn(fs, "rename").mockRejectedValue(new Error("disk full"));
+    const agreed = await closeDocumentById(documentId, { discardUnsavedEdits: true });
+    full.mockRestore();
+    expect(agreed.success).toBe(true);
+    expect(await loadSession(p)).toBeNull();
+  });
+
   it("the editor's close anyway closes a dirty .pmd without keeping its edits", async () => {
     const p = await writeFixture("discarded.pmd", FILE);
     const opened = await openFromDisk(p);
@@ -313,7 +369,7 @@ describe(".pmd open, edit and Save", () => {
     expect(await fs.readFile(result.outputPath, "utf-8")).toContain("A single paragraph.");
   });
 
-  it("tandem_editList refuses checkbox state on a .pmd, which has none", async () => {
+  it("tandem_editList ticks a box on a .pmd, and the save writes `- [x]`", async () => {
     const p = await writeFixture("list.pmd", FILE.replace("A single paragraph.", "- one\n- two"));
     await openFromDisk(p);
     const text = (await call("tandem_getTextContent")).data as { text: string };
@@ -322,8 +378,26 @@ describe(".pmd open, edit and Save", () => {
       op: "setChecked",
       checked: true,
     });
-    expect(result.code).toBe("FORMAT_ERROR");
-    expect(JSON.stringify(result)).toContain("Portable Markdown");
+    expect(result.error).toBeFalsy();
+    await call("tandem_save");
+    const disk = await fs.readFile(p, "utf-8");
+    expect(disk).toContain("- [x] one\n- two");
+  });
+
+  it("tandem_editList reads no math into a .pmd", async () => {
+    const p = await writeFixture("math.pmd", FILE.replace("A single paragraph.", "- one\n- two"));
+    await openFromDisk(p);
+    const text = (await call("tandem_getTextContent")).data as { text: string };
+    const result = await call("tandem_editList", {
+      at: text.text.indexOf("one"),
+      op: "insertAfter",
+      markdown: "- $$\n  x\n  $$",
+    });
+    expect(result.error).toBeFalsy();
+    await call("tandem_save");
+    const disk = await fs.readFile(p, "utf-8");
+    expect(disk).not.toContain("```");
+    expect(disk).toMatch(/- one\n- \\?\$\\?\$/);
   });
 
   it("a restore that fails after keeping the edits says they were kept", async () => {

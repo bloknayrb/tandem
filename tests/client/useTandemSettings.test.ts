@@ -336,6 +336,7 @@ describe("useTandemSettings — updateSettings write path", () => {
     showNotes: true,
     showRawMarkdown: true,
     sourceViewLineWrap: false,
+    showSoftBreaks: false,
     decorationsMuted: false,
     models: [],
     defaultModelId: null,

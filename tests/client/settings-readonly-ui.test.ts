@@ -24,6 +24,7 @@ import SettingsModal from "../../src/client/components/SettingsModal.svelte";
 import ShortcutEditorList from "../../src/client/components/ShortcutEditorList.svelte";
 import SettingsClaudeCodeTab from "../../src/client/components/settings-tabs/SettingsClaudeCodeTab.svelte";
 import SettingsCollaborationTab from "../../src/client/components/settings-tabs/SettingsCollaborationTab.svelte";
+import SettingsGeneralTab from "../../src/client/components/settings-tabs/SettingsGeneralTab.svelte";
 import SettingsModelsTab from "../../src/client/components/settings-tabs/SettingsModelsTab.svelte";
 import SettingsNotificationsTab from "../../src/client/components/settings-tabs/SettingsNotificationsTab.svelte";
 import { loadSettings, type TandemSettings } from "../../src/client/hooks/useTandemSettings";
@@ -90,6 +91,11 @@ type ControlCase = {
 
 const CASES: ControlCase[] = [
   {
+    name: "SettingsGeneralTab default-folder field",
+    component: SettingsGeneralTab,
+    testid: "settings-default-save-folder-input",
+  },
+  {
     name: "AppearanceSettings theme radio",
     component: AppearanceSettings,
     testid: "theme-dark-btn",
@@ -102,14 +108,14 @@ const CASES: ControlCase[] = [
     ariaDisabled: true,
   },
   {
-    name: "AppearanceSettings decoration checkbox",
-    component: AppearanceSettings,
+    name: "SettingsCollaborationTab marks checkbox",
+    component: SettingsCollaborationTab,
     testid: "appearance-show-comments",
     innerInput: true,
   },
   {
-    name: "AppearanceSettings formatting-bar checkbox",
-    component: AppearanceSettings,
+    name: "EditorSettings formatting-bar checkbox",
+    component: EditorSettings,
     testid: "appearance-formatting-bar",
     innerInput: true,
   },
@@ -149,8 +155,8 @@ const CASES: ControlCase[] = [
     innerInput: true,
   },
   {
-    name: "EditorSettings margin-view checkbox",
-    component: EditorSettings,
+    name: "SettingsCollaborationTab margin-view checkbox",
+    component: SettingsCollaborationTab,
     testid: "settings-modal-margin-view-toggle",
     innerInput: true,
   },
@@ -215,8 +221,8 @@ const CASES: ControlCase[] = [
     testid: "settings-modal-dwell-time-slider",
   },
   {
-    name: "SettingsClaudeCodeTab selection-toolbar checkbox",
-    component: SettingsClaudeCodeTab,
+    name: "EditorSettings selection-toolbar checkbox",
+    component: EditorSettings,
     testid: "settings-modal-selection-toolbar-toggle",
     innerInput: true,
   },
@@ -278,12 +284,12 @@ describe("settings read-only UI — controls disabled and writes blocked", () =>
 // The hide-with-panel checkbox has a second gate the table above can't express:
 // it is greyed (natively disabled) whenever margin view is off, so the
 // "enabled when not readOnly" row would fail against the default settings.
-describe("EditorSettings hide-margins-with-panel checkbox", () => {
+describe("SettingsCollaborationTab hide-margins-with-panel checkbox", () => {
   const TESTID = "settings-modal-margin-hide-with-panel-toggle";
   function renderWith(readOnly: boolean, marginView: boolean) {
     const ctx = makeCtx(readOnly);
     ctx.settings = { ...ctx.settings, marginView };
-    const { container } = render(EditorSettings, { props: ctx });
+    const { container } = render(SettingsCollaborationTab, { props: ctx });
     const input = byTestId(container, TESTID)?.querySelector<HTMLInputElement>("input");
     expect(input, `${TESTID} inner input not found`).toBeTruthy();
     return { ctx, input: input as HTMLInputElement };
@@ -452,6 +458,7 @@ describe("settings radiogroups — keyboard path honours readOnly (#1964)", () =
   const RADIO_GROUP_HOSTS = [
     { name: "AppearanceSettings", component: AppearanceSettings },
     { name: "EditorSettings", component: EditorSettings },
+    { name: "SettingsCollaborationTab", component: SettingsCollaborationTab },
   ] as const;
 
   function groupsOf(container: HTMLElement): HTMLElement[] {

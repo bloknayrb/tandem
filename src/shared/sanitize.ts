@@ -1,3 +1,4 @@
+import { attributionField } from "./client-attribution.js";
 import type { Annotation } from "./types.js";
 
 /** Raw annotation from Y.Map — may contain legacy `suggestion`/`question` types. */
@@ -265,6 +266,7 @@ export function sanitizeAnnotation(
     // stripped on EVERY Claude-facing read and the provider byline silently
     // no-ops on the client. Dark-safe: absent ⇒ nothing added.
     ...(ann.agentIdentity !== undefined ? { agentIdentity: ann.agentIdentity } : {}),
+    ...attributionField(ann.clientAttribution),
     audience: derivedAudience,
     ...(ann.promotedFrom !== undefined ? { promotedFrom: ann.promotedFrom } : {}),
     ...(ann.importSource !== undefined ? { importSource: ann.importSource } : {}),

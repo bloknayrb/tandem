@@ -104,26 +104,27 @@ Chat is never held in Solo mode. See [Chat](user-guide.md#chat) and
 ## Local-model collaborator
 
 Letting a model on your computer or local network (Ollama, LM Studio, llama.cpp or another OpenAI-compatible server)
-answer chat instead of Claude and, if you allow it, comment and suggest changes. On from v0.32.0,
-in Settings → **Models**. See [User guide → Local models](user-guide.md#local-models) and
+answer chat instead of the assistant you connect and, if you allow it, comment and suggest changes. On from v0.32.0,
+in Settings → **Models & chat**. See [User guide → Local models](user-guide.md#local-models) and
 [ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11).
 
 ## Who answers your chat
 
-The switch in Settings → **Models** that decides whether Claude or your local model answers the
-chat panel. It starts on Claude. While it is set to the local model, the title bar shows the
-model's name, the status pill reads "Chat: your local model", and Tandem's Claude is not started.
+The switch in Settings → **Models & chat** that decides whether **Connected assistant** (an app you
+connect, or the assistant Tandem runs for you) or **Local model** answers the chat panel. It starts on
+Connected assistant. While it is set to the local model, the title bar shows the
+model's name, the status pill reads "Chat: your local model", and Tandem's own assistant is not started.
 See [Local models](user-guide.md#local-models).
 
 ## Default model
 
-The local model marked **Default** in Settings → Models: the one that answers when chat is set to
+The local model marked **Default** in Settings → Models & chat: the one that answers when chat is set to
 a local model. If none is marked and exactly one local model is On, that one is used; if several
 are On and none is marked, none answers and Tandem says why.
 
 ## Endpoint
 
-The address of the model server a local model runs on, entered in Settings → Models. It must be a
+The address of the model server a local model runs on, entered in Settings → Models & chat. It must be a
 plain `http` address on this computer (`127.0.0.1`, `localhost` or `[::1]`) or a numeric private
 IP address on your local network (such as `192.168.1.50`), with its port. Tandem sends your
 document's text only there, and to a local network address it travels unencrypted.
@@ -255,7 +256,7 @@ shipped dark and are now on. The Cowork switch still cleans up after earlier ver
 ## .docx support
 
 Tandem does not open or save Word documents, and no work towards it is planned. It once did, and
-[ADR-060](decisions.md#adr-060-word-support-is-dropped) records why that ended. To work on a Word
+[ADR-061](decisions.md#adr-061-word-support-is-dropped) records why that ended. To work on a Word
 document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to
 review it; an HTML file opens read-only. See [Supported formats](user-guide.md#supported-formats).
 

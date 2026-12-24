@@ -753,7 +753,7 @@ function handleBrowse() {
 </div>
 
 <style>
-  /* Close button — mirrors SettingsModal.svelte's `.settings-modal-close` recipe
+  /* Close button — mirrors SettingsTopBar.svelte's `.settings-modal-close` recipe
      so the modal family reads as one. Inline style cannot express :hover /
      :focus-visible. */
   .modal-close {

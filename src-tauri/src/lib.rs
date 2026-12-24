@@ -35,6 +35,7 @@ mod autostart;
 mod autostart_win;
 mod context_menu;
 mod cowork_commands;
+mod desktop_acp_token;
 mod native_theme;
 mod notifications;
 // The updater's macOS floor guard (#2687).
@@ -99,6 +100,9 @@ mod cowork_meta;
 // `WebviewWindow::set_theme` there.
 #[cfg(target_os = "windows")]
 mod win_app_mode;
+// The Windows window frame.
+#[cfg(target_os = "windows")]
+mod win_chrome;
 
 // Windows-only: kill-on-job-close ownership so the sidecar dies with the shell
 // even on ungraceful exit (taskkill / crash / dev-runner restart). See #987.
@@ -180,12 +184,10 @@ pub(crate) use startup_rejection::{
 // which no CI leg and no `cargo test` can see.
 #[cfg(test)]
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::time::Duration;
 
-use tauri::Url;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, Url};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_prevent_default::Flags;
@@ -1194,6 +1196,13 @@ pub fn run() {
         ));
     }
 
+    // Ready hooks run in registration order, so this has to come before the
+    // window-state plugin below. See `win_chrome.rs`.
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.plugin(win_chrome::plugin());
+    }
+
     builder
         // Blocks reload shortcuts (F5, Ctrl+F5, Shift+F5, Ctrl+R, Ctrl+Shift+R) only.
         // DevTools, Find, Print, and right-click are preserved. Fixes #541.
@@ -1416,7 +1425,7 @@ pub fn run() {
                 // Hold RESTART_IN_PROGRESS across the initial spawn. The window
                 // mounts while this is still looping — and that loop is now up
                 // to ~2 minutes (HEALTH_TIMEOUT 30s x 4 attempts) — so Settings
-                // → Network → Restart server is clickable the whole time. Without
+                // → Server → Restart server is clickable the whole time. Without
                 // the gate, `restart_sidecar` would find it free and run a second
                 // start_sidecar concurrently, racing this one over SidecarState
                 // and orphaning a child. That is the exact failure the gate was
@@ -1792,7 +1801,10 @@ pub fn run() {
                 // window-event handler since snap/maximize resets the corner
                 // preference.
                 #[cfg(target_os = "windows")]
-                apply_window_chrome(&main_window);
+                {
+                    win_chrome::warn_if_frame_proc_missing();
+                    win_chrome::apply_window_chrome(&main_window);
+                }
             } else {
                 log::warn!("main window not found at theme-seed time — useTauriTheme bridge will handle initial theme");
             }
@@ -1809,7 +1821,7 @@ pub fn run() {
             // No-op on non-Windows; `apply_window_chrome` is Windows-only.
             #[cfg(target_os = "windows")]
             if matches!(event, tauri::WindowEvent::Resized(_)) {
-                apply_window_chrome(window);
+                win_chrome::apply_window_chrome(window);
             }
             if matches!(event, tauri::WindowEvent::Focused(true))
                 && window.label() == MAIN_WINDOW_LABEL
@@ -1851,6 +1863,7 @@ pub fn run() {
             cowork_commands::cowork_set_lan_ip_override,
             cowork_commands::cowork_retry_admin_elevation,
             sidecar::restart_sidecar,
+            desktop_acp_token::get_desktop_acp_token,
             startup_rejection::get_startup_rejection,
             pending_update::get_pending_update_hint,
             check_for_update_now,
@@ -1950,7 +1963,7 @@ fn attach_main_window_or_warn<R: tauri::Runtime>(
 ///
 /// `allow_retry: false` on the second showing — an unbounded retry loop at ~2
 /// minutes a cycle is worse than an honest dead end, and the dead end names the
-/// real remaining exit (Settings → Network → Restart server).
+/// real remaining exit (Settings → Server → Restart server).
 ///
 /// Non-blocking `.show(cb)` deliberately: `blocking_show()` from inside a
 /// `tauri::async_runtime::spawn` task parks this task's worker (see
@@ -2011,7 +2024,7 @@ fn show_server_error_dialog(
         }
     } else {
         message.push_str(
-            "\n\nClose this dialog, then use Settings \u{2192} Network \u{2192} Restart server \
+            "\n\nClose this dialog, then use Settings \u{2192} Server \u{2192} Restart server \
              to try again.",
         );
     }
@@ -2066,7 +2079,7 @@ fn show_server_error_dialog(
                     // Do not just log: the modal is already dismissed, so a
                     // bare return means the user's explicit click produced
                     // nothing at all on screen. (Reachable when they hit
-                    // Settings → Network → Restart server first.)
+                    // Settings → Server → Restart server first.)
                     log::warn!("Server-start retry ignored — a restart is already in flight");
                     show_server_error_dialog(
                         &handle,
@@ -2083,7 +2096,7 @@ fn show_server_error_dialog(
                 // setup() FAILED, so nothing was opened — dropping it would
                 // silently land a user who double-clicked a .md on welcome.md.
                 let result = start_sidecar(&handle, &client, cold_start_file.as_deref()).await;
-                // Released before anything user-facing, so Settings → Restart
+                // Released before anything user-facing, so Settings → Server → Restart
                 // server is usable again while the second dialog is on screen.
                 // Explicit `drop` rather than letting it fall out of scope: the
                 // early release is the point, and a dialog can sit on screen for
@@ -2342,97 +2355,6 @@ fn copy_sample_files(handle: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Abstracts over the Tauri window types that expose a native `hwnd()` on
-/// Windows. `setup()` hands us a `WebviewWindow`; the `on_window_event` handler
-/// hands us a `Window`. Both expose `hwnd()` returning a `windows`-crate `HWND`
-/// (`pub struct HWND(pub *mut core::ffi::c_void)`); `.0` extracts the raw pointer,
-/// which is the same underlying type as `windows-sys`'s `type HWND = *mut c_void`,
-/// so no cast is needed at either end.
-#[cfg(target_os = "windows")]
-trait RawHwnd {
-    fn raw_hwnd(&self) -> Result<*mut core::ffi::c_void, String>;
-}
-
-#[cfg(target_os = "windows")]
-impl RawHwnd for tauri::WebviewWindow {
-    fn raw_hwnd(&self) -> Result<*mut core::ffi::c_void, String> {
-        self.hwnd().map(|h| h.0).map_err(|e| e.to_string())
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl RawHwnd for tauri::Window {
-    fn raw_hwnd(&self) -> Result<*mut core::ffi::c_void, String> {
-        self.hwnd().map(|h| h.0).map_err(|e| e.to_string())
-    }
-}
-
-/// Force rounded window corners and suppress the borderless-window outline via
-/// the Desktop Window Manager. Windows-only; a no-op stub on every other OS so
-/// call sites stay platform-agnostic. See issue #984.
-///
-/// Windows 11 rounds normal windows by default but **squares the corners when
-/// the window is snapped or maximized**, and the `decorations: false`
-/// borderless window can draw a thin 1px outline. We explicitly opt in to
-/// `DWMWCP_ROUND` (so snapped/maximized windows stay rounded) and set the
-/// border color to `DWMWA_COLOR_NONE` (so no outline is drawn). Both attributes
-/// reset on some window-state transitions, so this is invoked at setup AND
-/// re-asserted from the window-event handler on `Resized`.
-///
-/// All DWM calls are best-effort: a failing `DwmSetWindowAttribute` (e.g. an
-/// older Windows 10 build that predates these attributes — they require Win11
-/// build 22000+) is silently ignored so startup is never aborted. A `debug`-level
-/// log is emitted, but the shipping log filter is Info/Warn (and the log plugin is
-/// absent under the `devtools` feature), so in practice the failure leaves no trace
-/// — that is intentional: a pre-Win11 fallback is expected, not actionable.
-///
-/// Generic over the window type so it accepts both the `WebviewWindow` from
-/// `setup()` and the `Window` delivered to the `on_window_event` handler — both
-/// expose `hwnd()` on Windows.
-#[cfg(target_os = "windows")]
-fn apply_window_chrome<W: RawHwnd>(window: &W) {
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-    };
-
-    let hwnd: HWND = match window.raw_hwnd() {
-        Ok(v) => v,
-        Err(e) => {
-            log::warn!("apply_window_chrome: hwnd() unavailable: {e}");
-            return;
-        }
-    };
-
-    // SAFETY: `hwnd` is a live top-level window handle owned by this process for
-    // the lifetime of the call. Each attribute value is a stack local whose size
-    // we pass exactly; DwmSetWindowAttribute only reads `cbAttribute` bytes.
-    unsafe {
-        let corner_pref: i32 = DWMWCP_ROUND;
-        let hr = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-            std::ptr::addr_of!(corner_pref).cast(),
-            std::mem::size_of::<i32>() as u32,
-        );
-        if hr != 0 {
-            log::debug!("DwmSetWindowAttribute(CORNER_PREFERENCE) failed: hr=0x{hr:08x}");
-        }
-
-        let border_color: u32 = DWMWA_COLOR_NONE;
-        let hr = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR as u32,
-            std::ptr::addr_of!(border_color).cast(),
-            std::mem::size_of::<u32>() as u32,
-        );
-        if hr != 0 {
-            log::debug!("DwmSetWindowAttribute(BORDER_COLOR) failed: hr=0x{hr:08x}");
-        }
-    }
-}
-
 /// Invoked from `TitleBar.svelte` after the WebView page has loaded.
 /// `create_overlay_titlebar()` injects JS hit-test logic that is cleared on
 /// page navigation; calling post-load keeps it alive so button clicks reach the
@@ -2543,7 +2465,7 @@ impl WithheldReason {
             Self::StatusUnavailable => (
                 "Update Check Unavailable",
                 "Tandem could not reach its own local server, so it could not check for updates.\n\n\
-                 Nothing is wrong with your copy of Tandem. Try Settings -> Restart server, or \
+                 Nothing is wrong with your copy of Tandem. Try Settings -> Server -> Restart server, or \
                  restart Tandem, then check again.",
             ),
             Self::NoEntitlement => (
@@ -2959,14 +2881,14 @@ async fn perform_install(
     version: &str,
 ) {
     // Hold `SIDECAR_SHUTTING_DOWN` across the download AND the install so the
-    // four spawn producers (Settings -> Restart server, start_sidecar's retry
+    // four spawn producers (Settings -> Server -> Restart server, start_sidecar's retry
     // loop, the Retry Server Start dialog, and the #1809 crash handler) decline
     // instead of racing a fresh child into the slot we are about to overwrite
     // on disk.
     //
     // The latch is acquired here, before the download, rather than with the
     // stop below: two clicks on "Restart to install" must not both download,
-    // and a Settings -> Restart server racing an imminent install is exactly
+    // and a Settings -> Server -> Restart server racing an imminent install is exactly
     // what the latch exists to refuse. The accepted consequence is that a
     // sidecar crash *during* the download is not restarted while the guard is
     // held — the alternative is a fresh child landing in the slot the
@@ -3177,7 +3099,7 @@ async fn perform_install(
             // `install_inner` ends in `std::process::exit(0)` on success, so a
             // failure here means the installer could not even be launched — a
             // terminal state whose recovery is this dialog plus
-            // Settings -> Network -> Restart server. Spawning a child while an
+            // Settings -> Server -> Restart server. Spawning a child while an
             // installer may be mid-write over the binary is what
             // `SIDECAR_SHUTTING_DOWN` exists to prevent.
             pending_update::clear_pending_update(app);

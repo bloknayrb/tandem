@@ -175,7 +175,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from "./tool-annotations.js";
-import { noCheckboxes, saveErrorCode } from "./tool-refusals.js";
+import { saveErrorCode } from "./tool-refusals.js";
 import { withTypingPresence } from "./typing-presence.js";
 
 // ElementPosition re-exported as ResolvedOffset for backward compatibility — prefer ElementPosition.
@@ -1128,7 +1128,7 @@ export function registerDocumentTools(server: McpServer): void {
     withErrorBoundary(
       "tandem_editList",
       async ({ at, op, markdown, checked, documentId: givenId }, caller) => {
-        const parsedInsert = await parseInsertMarkdown(op, markdown); // before the queue (#2610)
+        const parsedInsert = await parseInsertMarkdown(op, markdown, getCurrentDoc(givenId));
         return ownedWrite(
           caller,
           "tandem_editList",
@@ -1139,7 +1139,6 @@ export function registerDocumentTools(server: McpServer): void {
               if (early) return early;
               const r = requireDocument(documentId);
               if (!r) return noClaim(noDocumentError());
-              const docState = getCurrentDoc(documentId);
 
               const fragment = r.doc.getXmlFragment("default");
               if (fragment.length === 0) {
@@ -1185,8 +1184,6 @@ export function registerDocumentTools(server: McpServer): void {
                     ),
                   );
                 }
-                const noBoxes = noCheckboxes(docState?.format);
-                if (noBoxes) return noClaim(mcpError("FORMAT_ERROR", noBoxes));
                 withMcp(r.doc, () => {
                   if (checked === null) target.item.removeAttribute("checked");
                   // Stored as a real boolean, matching what y-prosemirror writes when a
@@ -1298,7 +1295,7 @@ export function registerDocumentTools(server: McpServer): void {
         }
         return null;
       };
-      const parsedEarly = await parseWithinCap(content); // before the queue (#2610 review)
+      const parsedEarly = await parseWithinCap(content, getCurrentDoc(givenId));
       return ownedWrite(
         caller,
         "tandem_appendContent",

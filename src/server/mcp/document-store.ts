@@ -75,7 +75,12 @@ import type {
   RefreshResult,
 } from "../../shared/positions/index.js";
 import type { SanitizationEvent } from "../../shared/sanitize.js";
-import type { Annotation, AnnotationReply, FlatOffset } from "../../shared/types.js";
+import type {
+  Annotation,
+  AnnotationReply,
+  ClientAttribution,
+  FlatOffset,
+} from "../../shared/types.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { type ReconciledDoc, reconcileAnnotationKeys } from "../annotations/key-identity.js";
 import {
@@ -453,12 +458,20 @@ export class YDocStore {
     suggestion: ReplySuggestion,
     parents: ReplyParents,
     tracking: ReplyTracking,
+    clientAttribution?: ClientAttribution,
   ): ClaudeReplyResult {
     // #2360: both discriminants are forwarded, never defaulted here. The MCP
     // handler decides them from the flag; a default at this layer would be a
     // second place the permission could be granted.
-    return this.lifecycle.reply(annotationId, text, suggestion, parents, tracking, (e) =>
-      this.onLossy(e),
+    return this.lifecycle.reply(
+      annotationId,
+      text,
+      suggestion,
+      parents,
+      tracking,
+      (e) => this.onLossy(e),
+      undefined,
+      clientAttribution,
     );
   }
 

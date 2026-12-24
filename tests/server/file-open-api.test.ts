@@ -359,7 +359,7 @@ describe("SUPPORTED_EXTENSIONS", () => {
   });
 });
 
-// Tandem does not open Word documents (ADR-060).
+// Tandem does not open Word documents (ADR-061).
 describe(".docx is refused", () => {
   let tmpDir: string | undefined;
   afterEach(async () => {

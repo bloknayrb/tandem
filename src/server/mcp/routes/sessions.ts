@@ -23,7 +23,7 @@ import { sendApiError } from "./_shared.js";
  */
 export async function handleListSessions(req: Request, res: Response): Promise<void> {
   try {
-    // A session whose format Tandem no longer opens (`.docx`, ADR-060) can't reopen; an HTTP
+    // A session whose format Tandem no longer opens (`.docx`, ADR-061) can't reopen; an HTTP
     // start normally deletes them, and this covers the starts that don't.
     const sessions = (await listSessionsMetadata()).filter((s) =>
       SUPPORTED_EXTENSIONS.has(path.extname(s.filePath).toLowerCase()),

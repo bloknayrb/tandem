@@ -9,10 +9,9 @@
  * releases it in `onDestroy`.
  *
  * Registration itself has no teardown, deliberately (see the bottom of this
- * file for why an HMR disposer cannot work here). It is not wired to a
- * component lifecycle either: this module body runs once per page load, so an
- * `onDestroy`-driven teardown would empty the palette of all its builtins after
- * an ErrorBoundary recovery remounted App, with nothing to put them back.
+ * file for why an HMR disposer cannot work here): this module body runs once per
+ * page load, so a teardown on `onDestroy` would leave the palette without its
+ * builtins after an ErrorBoundary recovery remounted App.
  */
 
 import {
@@ -36,6 +35,7 @@ import {
   parseLauncherSettings,
 } from "../../shared/launcher/contract.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
+import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
 import { confirmDialog } from "../utils/confirm.js";
 import { resolveDefaultDirectory } from "../utils/default-directory.js";
@@ -854,7 +854,7 @@ async function relaunchConfirmed(
   if (!cwd && cwdRequired) {
     d.notify(
       "warning",
-      "Active document isn't saved to a folder. Set a working directory in Settings → Claude Code.",
+      "Active document isn't saved to a folder. Set Claude's working folder in Settings → AI Assistant.",
     );
     return;
   }
@@ -872,9 +872,9 @@ async function relaunchConfirmed(
   // conditionally, because a same-folder relaunch now resumes.
   const prompt = cwd
     ? cwdRequired
-      ? `Restart Claude in:\n${cwd}\n\nYour current task will be interrupted, and this becomes Claude's working directory for future restarts. If the current conversation was started in another folder, it is replaced with a new one.`
-      : `Restart Claude in:\n${cwd}\n\nIf that folder isn't usable, Claude restarts in its configured directory instead.\n\nYour current task may be interrupted.`
-    : "Restart Claude in its configured working directory.\n\nYour current task may be interrupted.";
+      ? `Restart Claude in:\n${cwd}\n\nYour current task will be interrupted, and this becomes Claude's working folder for future restarts. If the current conversation was started in another folder, it is replaced with a new one.`
+      : `Restart Claude in:\n${cwd}\n\nIf that folder isn't usable, Claude restarts in its configured folder instead.\n\nYour current task may be interrupted.`
+    : "Restart Claude in its configured working folder.\n\nYour current task may be interrupted.";
   if (!(await confirmDialog(prompt))) return;
   const labels = {
     failPrefix: "Relaunch failed",
@@ -984,6 +984,7 @@ async function startFreshConversation(d: ActionDeps): Promise<void> {
  * server also saves the start mode as `on-click` (Bryan, 2026-10-13).
  */
 export function startTandemClaude(): void {
+  if (otherAgent()) return otherAgent()?.start();
   runBoundAction("launcher-start", (d) =>
     refusedByLicence(d, "started")
       ? Promise.resolve()
@@ -1016,6 +1017,7 @@ export const OFF_NOT_SAVED_MESSAGE =
  * Confirms first when a turn is in flight, because stopping ends that turn.
  */
 export function turnOffTandemClaude(): void {
+  if (otherAgent()) return otherAgent()?.turnOff();
   runBoundAction("launcher-turn-off", (d) =>
     withLauncherClaim(d, async () => {
       const status = await fetchLauncherStatus();
@@ -1052,10 +1054,8 @@ export function turnOffTandemClaude(): void {
 /**
  * Save a partial patch of the start mode / lifetime of Tandem's Claude (#2195),
  * for the Settings section. Shares the launcher claim with every other launcher
- * action: the nonce is single-use and global, so a Settings save racing the
- * chat panel's Turn off would otherwise fail one of them. Returns the stored
- * settings, or the server's error `code` (or none) for the caller to map to a
- * fixed string — Settings never renders the server's message.
+ * action, because the nonce is single-use and global. Returns the stored settings,
+ * or the server's error `code` (or none), which Settings maps to a fixed string.
  */
 export async function saveLauncherSettings(
   patch: LauncherSettingsPatch,
@@ -1383,7 +1383,9 @@ const BUILTINS: Action[] = [
   },
   {
     id: "launcher-start",
-    label: "Start Tandem's Claude",
+    get label() {
+      return `Start ${tandemAgentName()}`;
+    },
     group: "claude",
     run() {
       startTandemClaude();
@@ -1391,7 +1393,9 @@ const BUILTINS: Action[] = [
   },
   {
     id: "launcher-turn-off",
-    label: "Turn off Tandem's Claude",
+    get label() {
+      return `Turn off ${tandemAgentName()}`;
+    },
     group: "claude",
     run() {
       turnOffTandemClaude();
@@ -1399,10 +1403,6 @@ const BUILTINS: Action[] = [
   },
   {
     // The only way back from the drift nudge's "Don't show this again" (#1282).
-    // Without it that button is a one-way door whose sole exit is editing
-    // localStorage by hand — and `driftNudgeOptedOut` was written for a Settings
-    // row that does not exist yet. Unconditional in the palette (the registry is
-    // static) and honest when there was nothing to undo.
     id: "launcher-cwd-nudge-enable",
     label: "Show working-folder reminders again",
     group: "claude",

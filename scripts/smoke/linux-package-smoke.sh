@@ -185,7 +185,7 @@ if [ -n "$DESKTOP" ]; then
   pass "$(basename "$DESKTOP")"
   grep -hE '^(Exec|Name|Icon|MimeType)=' "$DESKTOP"
   grep -q 'text/markdown' "$DESKTOP" && pass "markdown MIME registered" || fail "markdown MIME missing"
-  # Tandem does not open Word files (ADR-060), so it must not claim their type.
+  # Tandem does not open Word files (ADR-061), so it must not claim their type.
   grep -q 'wordprocessingml' "$DESKTOP" && fail ".docx MIME registered" || pass ".docx MIME absent"
 else
   fail "no .desktop file installed"
@@ -194,6 +194,7 @@ fi
 echo
 echo "=== [6] skills payload ==="
 echo "$LIST" | grep -q 'skills/tandem/SKILL.md' && pass "skill ships" || fail "skill missing"
+echo "$LIST" | grep -q 'opencode-plugin/tandem-wake.js' && pass "OpenCode plugin ships" || fail "OpenCode plugin missing"
 
 echo
 echo "=== [7] uninstall ==="

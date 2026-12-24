@@ -25,16 +25,16 @@ On first run, Tandem opens `sample/welcome.md` automatically. Four tutorial anno
 A **Getting started** checklist sits at the top of the window, above the document, with three things to try. Each one ticks itself off when you do it, in any order — there is no Next button:
 
 1. **Accept or dismiss a comment from Claude** — one of the two tutorial comments, from the side panel or the margin view (`Ctrl+Enter` accepts the selected comment, `Ctrl+Shift+Enter` dismisses it). The highlight and the note are yours, so they have no Accept or Dismiss.
-2. **Ask Claude something** — select text, click Annotate and send it to Claude, or type in the Chat panel. A private note doesn't count: Claude never sees it.
+2. **Ask Claude something** (or OpenCode, when that is what Tandem runs) — select text, click Annotate and send it, or type in the Chat panel. A private note doesn't count: Claude never sees it.
 3. **Make an edit** — click in the document and type. Edits Claude makes, and suggestions you accept, don't count.
 
-When all three are ticked the strip says "You're ready!" and closes itself a few seconds later (or click **Done**). The **×** dismisses it at any time. Either way it won't appear again (saved to localStorage); **Settings → Replay tutorial** brings it back. Items you've ticked stay ticked if you reload or restart before finishing.
+When all three are ticked the strip says "You're ready!" and closes itself a few seconds later (or click **Done**). The **×** dismisses it at any time. Either way it won't appear again (saved to localStorage); **Settings → Help & about → Replay tutorial** brings it back. Items you've ticked stay ticked if you reload or restart before finishing.
 
 **Tip:** Start the Tandem server before Claude Code. Having the AI connected before the tutorial means you'll see real responses when you ask a question with item 2.
 
 ![The getting-started checklist above the welcome document](screenshots/08-onboarding-tutorial.png)
 
-**On first run:** the integration wizard walks you through connecting Claude Code, in both the desktop app and the browser — there's no need to run `tandem setup` from a terminal. In the desktop app the server is already running; with the npm install, start it with `tandem` first. You can reopen the wizard any time from **Settings → AI Assistant**, or (desktop app only) the tray's "Setup AI Assistant" item. The wizard's **More integrations** section also has an **AI models** row ("Set up a local AI model, such as Ollama, LM Studio or llama.cpp") whose **Set up** button opens Settings → Models. If the wizard opened by itself on a new install and you connected Claude Code or Claude Desktop, Tandem offers once, afterwards, an optional window to add a [local model](#local-models).
+**On first run:** the integration wizard walks you through connecting Claude Code, in both the desktop app and the browser — there's no need to run `tandem setup` from a terminal. In the desktop app the server is already running; with the npm install, start it with `tandem` first. You can reopen the wizard any time from **Settings → AI Assistant**, or (desktop app only) the tray's "Setup AI Assistant" item. The wizard's **More integrations** section also has an **AI models** row ("Set up a local AI model, such as Ollama, LM Studio or llama.cpp") whose **Set up** button opens Settings → Models & chat. If the wizard opened by itself on a new install and you connected Claude Code or Claude Desktop, Tandem offers once, afterwards, an optional window to add a [local model](#local-models).
 
 ![The integration wizard listing each Claude client it found, with the settings file it will write to](screenshots/13-setup-wizard.png)
 
@@ -59,9 +59,9 @@ Open documents appear as tabs along the top. Each tab shows the file name, and a
 
 Select text to reveal formatting buttons: **Bold**, **Italic**, **Strikethrough**, **Code**, **Link** (see [Links](#links)), **Headings** (H1/H2/H3), **Bullet List**, **Ordered List**, **Blockquote**, and **Code Block**. Standard keyboard shortcuts also work (`Ctrl+B`, `Ctrl+I`, etc.). The toolbar wraps to a second row on narrow windows.
 
-The persistent formatting bar (Settings → Appearance → **Show formatting bar**, or `Ctrl+Alt+F`) carries two extra controls the selection popup deliberately leaves out: **Undo** / **Redo**, and **Horizontal Rule** — inserting a rule while text is selected makes little sense.
+The persistent formatting bar (Settings → Editor → **Show formatting bar**, or `Ctrl+Alt+F`) carries two extra controls the selection popup deliberately leaves out: **Undo** / **Redo**, and **Horizontal Rule** — inserting a rule while text is selected makes little sense.
 
-The bar's **Display** menu (the `Aa` button) sets the text size and reading measure for the formatted editor without opening Settings. It changes the same settings as Settings → Appearance and Settings → Editor, so the two always agree. The Markdown source view keeps its own fixed size and width.
+The bar's **Display** menu (the `Aa` button) sets the text size and line width for the formatted editor without opening Settings. It changes the same settings as Settings → Editor, so the two always agree. The Markdown source view keeps its own fixed size and width.
 
 ### Selection Popup
 
@@ -74,15 +74,32 @@ When text is selected, a floating popup appears with two parts:
 
 The popup also includes a toggle to show or hide the formatting bar, and mirrors the bar's **Decorations** and **Display** menus so both stay reachable while the bar is hidden.
 
-If you'd rather not see the popup at all, turn off **Settings → AI Assistant → Show floating selection toolbar**. The formatting bar still works; `Ctrl+Alt+M` (comment on selection) needs the popup, so it stops working while the popup is off.
+If you'd rather not see the popup at all, turn off **Settings → Editor → Show toolbar when I select text**. The formatting bar still works; `Ctrl+Alt+M` (comment on selection) needs the popup, so it stops working while the popup is off.
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Horizontal rule, and a 3×3 Table with a header row. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `hr`, `3x3`) beside it. Most aliases filter too, but `3x3` does not — type "table" to find the table.
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, and a 3×3 Table with a header row. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block is offered in Markdown files only.
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
 Use `↑` / `↓` to move, `Enter` to insert, `Esc` to close. The `/` and whatever you typed after it are removed when the command runs. The menu only opens on text you actually type, so clicking after an existing `/` won't summon it, and it stays out of the way while the find bar, command palette, or an annotation popup is open, or when the caret is inside a code block.
+
+### Math
+
+In a Markdown file, Tandem draws LaTeX formulas in place. Write one inside a sentence between dollar signs, `$e^{i\pi} + 1 = 0$`, or on lines of its own between two `$$`:
+
+```
+$$
+\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}
+$$
+```
+
+Click a formula, or move the caret into it, to edit its source; it is drawn again when you leave. A block also shows its drawing under the source while you type. To start a block, type `$$` and press `Enter`, or pick **Math block** from the slash menu. To leave one, type `$$` on its last line and press `Enter`.
+
+- Prices are left alone: `$5 to $10` is not a formula. Write `\$` for a dollar sign that must never open one.
+- A formula Tandem can't draw stays as its source with a wavy underline; hover it to see why. Formulas that define their own macros (`\newcommand`, `\def`) are not drawn.
+- The file keeps your LaTeX exactly as you wrote it, so it reads the same on GitHub, in Obsidian and elsewhere. Claude sees and edits the source.
+- `\( … \)` and `\[ … \]` are not read as math, and `.pmd`, `.txt` and `.html` files have none.
 
 ### Links
 
@@ -100,13 +117,13 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 
 - **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, three more items appear: **Ask AI about selection…**, **Comment to AI…**, and **Private Note…**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
-- **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**.
+- **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode, all three say **OpenCode** instead.
 
 Right-clicking empty app chrome — rails, panel padding, the status bar — deliberately does nothing.
 
 ### Scroll Pill
 
-The editor replaces the usual scrollbar with a slim pill in the right gutter. It fades in as your pointer approaches and flashes briefly whenever you scroll, so it stays out of the way while reading. Drag it to scrub through the document; it isn't a click-to-jump target, and it hides entirely when the document fits on screen. Turn it off in **Settings → Appearance → Scroll pill** to get the system scrollbar back.
+The editor replaces the usual scrollbar with a slim pill in the right gutter. It fades in as your pointer approaches and flashes briefly whenever you scroll, so it stays out of the way while reading. Drag it to scrub through the document; it isn't a click-to-jump target, and it hides entirely when the document fits on screen. Turn it off in **Settings → Editor → Use the slim scrollbar** to get the system scrollbar back.
 
 ### Outline Panel (left)
 
@@ -133,14 +150,14 @@ The floating pill at the bottom-left shows the following — it stays faint unti
 - **Connection state** — Green when connected, with reconnect attempt count and elapsed time during disconnects. A prominent banner appears once the connection has been down for 30 seconds (adjustable; see [Connection lost](#server-unavailable-or-weve-lost-the-connection-to-the-tandem-server)).
 - **Word count** — Click to cycle through words, characters, sentences, and paragraphs.
 - **Save state** — "Saving…" while a write is in flight, then "Saved HH:MM".
-- **Review Only badge** — Appears when the active document is read-only (an uploaded file, any HTML file, or the changelog opened via View Changelog).
+- **Review Only badge** — Appears when the active document is read-only (an uploaded file, any HTML file, or the changelog opened from Help & about).
 - **Held count** — In Solo mode, how many of your comments and replies are being withheld.
 - **AI connection** — Who is attached. **Tandem's Claude** means the Claude session Tandem started for you is running; Tandem wakes it when you send a message, and it shows "Tandem's Claude is working…" while it is mid-turn. **AI attached** means something else is connected — a Claude Code session you started, Claude Desktop, or another MCP client — which sees your messages only when it checks in, unless it set up notifications. **AI not connected** means nothing is. Beside **Tandem's Claude**, a **green dot** means Tandem has matched a live connection to its own Claude, and a **hollow ring** means it can't confirm which connection that is (with the plain config entry `tandem setup` writes, the ring is the normal look). Beside **AI attached**, a green dot means a live session is connected, and a hollow ring usually means a session that closed without disconnecting. **· 2 sessions** after the label counts the connections Tandem can see. It's an estimate: a session that just closed still counts for about a minute, one Claude connected two ways counts twice, and clients on the newest MCP protocol revision aren't counted. [Troubleshooting](troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) has the details. If Tandem's own Claude has stopped while something else is attached, a separate **Tandem's Claude** button says why (not running, needs sign-in, or can't start) and offers the fix (it leaves any Claude you started yourself alone).
 - **Tandem's Claude standby** — When Tandem's Claude isn't running by your choice, the pill says so instead of reporting a fault: **Tandem's Claude is off** (you turned it off, or chose **Off** in Settings), **Tandem's Claude hasn't started** (it is set to wait until you click Start), or **Tandem's Claude stopped (idle)** (it stopped after the idle time you chose; its conversation resumes when it starts again). In these states — unless you are in Solo or another AI is connected — the pill is a **Start Tandem's Claude** button: click it and the pill shows **Starting Claude…** until it is running. Sending a chat message also starts it — see [Tandem's Claude in chat](#tandems-claude-in-chat).
-- **Local model answering chat** — While chat is set to a [local model](#local-models), the AI label reads **Chat: your local model**, or **Your local model can't answer** when no local model can be used (see Settings → Models). In Solo mode they read **Solo · chat: your local model** and **Solo · your local model can't answer**.
+- **Local model answering chat** — While chat is set to a [local model](#local-models), the AI label reads **Chat: your local model**, or **Your local model can't answer** when no local model can be used (see Settings → Models & chat). In Solo mode they read **Solo · chat: your local model** and **Solo · your local model can't answer**.
 - **Working-folder pill** — Appears when the AI's working directory has drifted from the document you have open.
 
-Your display name is set in **Settings → Collaboration**. The Solo / Tandem toggle (`Ctrl+Shift+M`) lives in the title bar at the top of the window, not the status bar. See [Solo / Tandem Mode](#solo--tandem-mode).
+Your display name is set in **Settings → General**. The Solo / Tandem toggle (`Ctrl+Shift+M`) lives in the title bar at the top of the window, not the status bar. See [Solo / Tandem Mode](#solo--tandem-mode).
 
 ### Toast Notifications
 
@@ -250,12 +267,14 @@ file. Tandem opens the document's text for editing; everything else stays in the
   longer fits. A signature is kept but no longer matches the edited text. The file's comments
   follow the text they are on; a comment whose passage you deleted is kept on the whole document,
   and a highlight whose passage you deleted is removed.
-- **Formatting.** Portable Markdown 0.1 has no way to write strikethrough, underline,
-  superscript, subscript, highlight or checklists, so a `.pmd` doesn't offer them: their shortcuts
-  do nothing, the toolbar has no Strikethrough button, and the slash menu has no checklist. Pasted
-  text loses those marks.
+- **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document
+  (saved as `~~text~~` and `- [ ]` / `- [x]`). Portable Markdown 0.1 has no way to write
+  underline, superscript, subscript or highlight, so a `.pmd` doesn't offer them: their shortcuts
+  do nothing, and pasted text loses those marks.
 - **Closing with unsaved edits.** Tandem asks first. If you close anyway, your edits are kept in
-  Version history, where you can bring them back after reopening the file.
+  Version history, where you can bring them back after reopening the file. If Tandem was still
+  asking whether to keep them or reload the file, or the file is read-only, they come back by
+  themselves when you open the file again. The message after closing says which.
 - **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
   new tab; the `.pmd` is not changed. Use it when a file can't be saved into: Tandem refuses to
   save into a `.pmd` it can't write back exactly (one with Windows line endings, a byte-order mark,
@@ -367,7 +386,7 @@ Annotations are how feedback — yours and your AI's — shows up in the documen
 
 ![Comment cards in the right margin, each anchored beside the underlined passage it refers to](screenshots/11-margin-annotations.png)
 
-The shot above shows the optional **margin view** (Settings → Editor), where cards sit beside the text they reference rather than in the side panel.
+The shot above shows the optional **margin view** (Settings → Panels & annotations), where cards sit beside the text they reference rather than in the side panel.
 
 ### Highlight
 
@@ -428,7 +447,7 @@ Annotations can be reviewed without leaving the keyboard:
 | `Ctrl+Shift+Enter` | Dismiss the selected annotation (or the first pending one) |
 | `Escape` | Deselect the current annotation |
 
-You can also enable the **margin view** (Settings → Editor → "Margin annotation view") to see annotation cards beside the text they reference. By default the margins step aside while the side panel is pinned open, so the cards show in one place at a time: close the panel to bring them back, or untick **Hide margins while the side panel is open** to see both. A panel that slides out over the editor without being pinned (on hover, or when Tandem opens the chat for you) leaves the margins in place, and opening the outline on the left never hides them.
+You can also enable the **margin view** (Settings → Panels & annotations → **Show annotations in the margins**) to see annotation cards beside the text they reference. By default the margins step aside while the side panel is pinned open, so the cards show in one place at a time: close the panel to bring them back, or untick **Hide margin cards when the side panel is pinned open** to see both. A panel that slides out over the editor without being pinned (on hover, or when Tandem opens the chat for you) leaves the margins in place, and opening the outline on the left never hides them.
 
 The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a bare tick mark, to nothing at all. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
 
@@ -453,7 +472,7 @@ The title bar includes a **Solo / Tandem** toggle (`Ctrl+Shift+M`).
 
 The inbound half is **cooperation, not enforcement**. Both `tandem_checkInbox` and `tandem_status` report the current mode, and Tandem's bundled skill asks the AI to hold off on new annotations while you are in Solo — but nothing hides an annotation it creates anyway, and the document text and your current selection stay readable to it throughout. Solo means "the AI won't hear from me", not "the AI can't see me". (#1779 is the issue that corrected this section; it is closed. The absence of an inbound mechanism is a design fact, not an open bug.)
 
-If you would rather not see the annotation list at all while you write, **Settings → Collaboration → Hide side panel in Solo mode** (on by default) collapses the right rail whenever you enter Solo and restores it when you return to Tandem.
+If you would rather not see the annotation list at all while you write, **Settings → Panels & annotations → Hide side panel in Solo mode** (on by default) collapses the right rail whenever you enter Solo and restores it when you return to Tandem.
 
 **Exactly what the Solo hold covers.** Held comments and replies are withheld from every surface that sends them to the AI:
 
@@ -496,7 +515,22 @@ You don't have to press Start before writing, though. Sending a chat message —
 
 When to start it, and whether it stops after a stretch of idle time, are set in [Settings → AI Assistant](#ai-assistant-settings).
 
-**The first hello.** The first time Tandem's Claude starts on a new install, it says hello in the chat: a few sentences on what it can do here, and that it waits to be asked. If no hello arrives within about a minute, the chat shows "Tandem's Claude hasn't said hello", with the two usual causes: Claude Code isn't signed in (run `claude` in a terminal to sign in), or Claude isn't allowed to use Tandem's tools. A button offers to restart Tandem's Claude, or the relevant fix, once you've sorted that out. [Troubleshooting → Tandem's Claude didn't say hello](troubleshooting.md#tandems-claude-didnt-say-hello) has the details.
+#### Using OpenCode instead
+
+The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
+
+- It answers comments, replies and chat by itself, as Tandem's Claude does. Solo holds back your comments and replies, not chat.
+- It works only on documents that are open in Tandem. It can't run commands, browse the web or read other files.
+- It reads, comments, replies and resolves comments without asking. Before it changes text, opens, saves, renames or closes a file, restores a backup, or removes a comment, a card in the chat panel shows what it wants to do, with **Allow once** and **Deny**. A card nobody answers is denied after two minutes.
+- What it reads goes to the model provider you set up in OpenCode, and OpenCode keeps its own history of it.
+- Its **Start mode** is in the same place: automatic, on click, or off. It stops after 15 idle minutes and starts again when you write. Each start is a new conversation: it can read the chat and the comments again, but it doesn't remember its earlier thinking.
+- OpenCode 1 downloads helper files the first time it starts, so its first answer can take a minute or two.
+
+An OpenCode you open yourself is separate from this one: the setup wizard connects it, and it keeps its own tools and permissions. By default it runs commands without asking. With the npm version of Tandem, this is the way to use OpenCode.
+
+#### The first hello
+
+The first time Tandem's Claude starts on a new install, it says hello in the chat: a few sentences on what it can do here, and that it waits to be asked. If no hello arrives within about a minute, the chat shows "Tandem's Claude hasn't said hello", with the two usual causes: Claude Code isn't signed in (run `claude` in a terminal to sign in), or Claude isn't allowed to use Tandem's tools. A button offers to restart Tandem's Claude, or the relevant fix, once you've sorted that out. [Troubleshooting → Tandem's Claude didn't say hello](troubleshooting.md#tandems-claude-didnt-say-hello) has the details.
 
 **No Claude Code yet?** If nothing Tandem can wake is answering your chat — for example, you have only Claude Desktop connected — the chat panel offers: "Answers here can come from Tandem's own Claude, as you send them. It isn't set up yet." It appears on an empty chat, or once a message has been left waiting. **Set up…** opens the setup wizard to install and connect Claude Code; **Not now** hides the offer until Tandem next starts. It never installs anything by itself, and it stays hidden while you are in Solo or while chat is set to a local model.
 
@@ -526,12 +560,12 @@ On macOS, clicking opens chat for the first notification each time you step away
 
 The "working on it" message your AI sends before starting longer work doesn't notify. The answer that follows does.
 
-![Settings open on the Notifications tab: the browser's permission status, Show a notification, the notification content, the tab-title count, the sound and volume, and Send a test notification](screenshots/22-settings-notifications.png)
+![Settings open on the Notifications page: the browser's permission status, Show a notification, the notification content, the tab-title count, the sound and volume, and Send a test notification](screenshots/22-settings-notifications.png)
 
-Change any of this under **Settings → Notifications**, in its **When Claude replies** section:
+Change any of this under **Settings → Notifications**:
 
-- **Show a notification** — on by default. In the browser, notifications also need your browser's permission. Tandem asks only when you click **Allow notifications** in this tab, or turn the setting on. With it off, you still hear the sound, at the same limit of once every 30 seconds while you're away.
-- **Notification content** — what the notification says: *Generic* ("Claude replied"), *Document name* (the default, "Claude replied in report.md"), or *Message preview* (adds the start of the reply). Notifications can appear on your lock screen, so the reply text is off unless you choose it. A reply from a [local model](#local-models) reads "Your local model replied" (or "Your local model sent N replies"), never the model's name, and a batch mixing both reads "N new replies".
+- **Show a notification** — on by default. In the browser, notifications also need your browser's permission. Tandem asks only when you click **Allow notifications** on this page, or turn the setting on. With it off, you still hear the sound, at the same limit of once every 30 seconds while you're away.
+- **Notification content** — what the notification says: *Generic* (who replied, such as "Claude replied"), *Document name* (the default, "Claude replied in report.md"), or *Message preview* (adds the start of the reply). Notifications can appear on your lock screen, so the reply text is off unless you choose it. A reply from a [local model](#local-models) reads "Your local model replied" (or "Your local model sent N replies"), never the model's name, and a batch mixing both reads "N new replies".
 - **Flash the taskbar icon until you switch to Tandem** (desktop) / **Show the unread count in the tab title** (browser).
 - **I keep Tandem visible beside other apps** — off by default. When it's on, replies count as read whenever Tandem is open on screen with chat showing, even behind other windows, and Tandem treats that window as the one you're using: you hear the sound but get no notification, flash or title count while it's on screen.
 - **Sound** — one of nine short phrases played on recorded instruments (Marimba and glockenspiel; Harp and glockenspiel; Piano and vibraphone; Vibes over low marimba, the default; Glockenspiel hands off to vibes; Balafon and hand chimes; Xylophone tap into chimes; Harp, vibes and glockenspiel; Hand chimes over low harp) or None, with a **Preview** button and a volume slider. If you had picked one of the older sounds (Chime, Bell, Pop or Ping), you now hear the default until you choose another. If a sound can't be loaded, Settings says so under the list. One hidden color scheme has sounds of its own, which replace this one while they are on; None, or this volume at 0, keeps replies silent there too.
@@ -541,25 +575,25 @@ In the browser, a reply that arrives before your first click or keypress in the 
 
 ## Local models
 
-Tandem can use a model running on your own computer or on another machine on your local network (LAN) to answer chat instead of Claude. It is optional: chat stays with Claude until you choose otherwise.
+Tandem can use a model running on your own computer or on another machine on your local network (LAN) to answer chat instead of the assistant you connect. It is optional: chat stays set to **Connected assistant** until you choose otherwise.
 
 **What you need.** A model server on this computer or your local network that offers the OpenAI-compatible chat API and supports tool calling, such as Ollama, LM Studio or llama.cpp, with a model loaded. Tandem does not download models. Tandem recommends no model: use any local model; results depend on the model, and smaller models answer less reliably.
 
-**Adding one.** In Settings → **Models**, choose **+ Add model** (**Add your first model** while the list is empty). Ollama and LM Studio come with their usual address filled in; for llama.cpp, another server, or a server on another machine on your LAN, enter its address and port. In **Model ID**, enter the model's name exactly as your server lists it. The address must be a plain `http://` URL on this computer (`127.0.0.1`, `localhost` or `[::1]`) or a numeric private LAN IP address (`10.x.x.x`, `172.16–31.x.x`, `192.168.x.x`, or IPv6 ULA `[fc00::]`/`[fd00::]`) — hostnames and `.local` names are not accepted. Note that Ollama binds to `127.0.0.1` by default, so a LAN server needs `OLLAMA_HOST=0.0.0.0` (and its firewall port open), on macOS 15+ the desktop app needs **Local Network** permission (**System Settings → Privacy & Security → Local Network**; for the npm install, see [Troubleshooting](troubleshooting.md)), and LAN requests travel over unencrypted HTTP. A model is used only when it is switched **On**: the one marked **Default** is used, and if it is switched Off no model is used, even when another is On; with none marked, a sole model that is On is used. In the browser version, open Tandem at its 127.0.0.1 address to change models: a `localhost` page cannot. A cloud model (Anthropic, OpenAI or Gemini) saved by an earlier version stays in the list marked "This provider can't be used in Tandem."; you can view or delete it.
+**Adding one.** In Settings → **Models & chat**, choose **+ Add model** (**Add your first model** while the list is empty). Ollama and LM Studio come with their usual address filled in; for llama.cpp, another server, or a server on another machine on your LAN, enter its address and port. In **Model ID**, enter the model's name exactly as your server lists it. The address must be a plain `http://` URL on this computer (`127.0.0.1`, `localhost` or `[::1]`) or a numeric private LAN IP address (`10.x.x.x`, `172.16–31.x.x`, `192.168.x.x`, or IPv6 ULA `[fc00::]`/`[fd00::]`) — hostnames and `.local` names are not accepted. Note that Ollama binds to `127.0.0.1` by default, so a LAN server needs `OLLAMA_HOST=0.0.0.0` (and its firewall port open), on macOS 15+ the desktop app needs **Local Network** permission (**System Settings → Privacy & Security → Local Network**; for the npm install, see [Troubleshooting](troubleshooting.md)), and LAN requests travel over unencrypted HTTP. A model is used only when it is switched **On**: the one marked **Default** is used, and if it is switched Off no model is used, even when another is On; with none marked, a sole model that is On is used. In the browser version, open Tandem at its 127.0.0.1 address to change models: a `localhost` page cannot. A cloud model (Anthropic, OpenAI or Gemini) saved by an earlier version stays in the list marked "This provider can't be used in Tandem."; you can view or delete it.
 
-![Settings open on the Models tab, listing one local model switched On and marked Default, with the Who answers your chat choice below it](screenshots/23-settings-models.png)
+![Settings open on the Models & chat page, listing one local model switched On and marked Default, with the Who answers your chat choice above it](screenshots/23-settings-models.png)
 
-*Settings → Models: your local models, which one is the Default, and who answers your chat.*
+*Settings → Models & chat: your local models, which one is the Default, and who answers your chat.*
 
-**Choosing it for chat.** Under **Who answers your chat**, choose **Local model**; after you add your first local model, Tandem also offers **Use it for chat**. If no local model can be used (none On, several On and none marked Default, your Default switched Off or an older cloud model, or its Endpoint missing or not accepted), Settings says so under that choice and your messages get a note saying what to fix: turn a local model On and mark it Default, or set chat back to Claude. A local model needs an open document to answer.
+**Choosing it for chat.** **Who answers your chat** has two choices. **Connected assistant** is an app you connect, or the assistant Tandem runs for you: which one that is, Claude Code or OpenCode, is set under [AI Assistant](#ai-assistant-settings). It says where chat goes, not that anything is connected. To use your own model, choose **Local model**; after you add your first local model, Tandem also offers **Use it for chat**. If no local model can be used (none On, several On and none marked Default, your Default switched Off or an older cloud model, or its Endpoint missing or not accepted), Settings says so under that choice and your messages get a note saying what to fix: turn a local model On and mark it Default, or set chat back to **Connected assistant**. A local model needs an open document to answer.
 
-While chat is set to a local model, the title bar shows a chip with the model's name ("Local model" if it has none); click it to open Settings → Models. The status bar's AI label reads **Chat: your local model** (see [Status Bar](#status-bar)).
+While chat is set to a local model, the title bar shows a chip with the model's name ("Local model" if it has none); click it to open Settings → Models & chat. The status bar's AI label reads **Chat: your local model** (see [Status Bar](#status-bar)).
 
 ![The title bar showing a chip that names the local model answering chat](screenshots/24-titlebar-model-chip.png)
 
 *The title-bar chip shows which local model is answering your chat.*
 
-**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Choose **Claude** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude: it is delivered when Claude next looks, once chat is back on Claude, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
+**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
 
 **Comments and suggestions (experimental).** By default a local model only chats. Turn on **Let local models comment and suggest changes** to let it add comments (its card shows the model's name), reply in comment threads that Claude or a local model started (and, on a build with multi-session ownership on, in your shared comments, never in a private note or private comment; with it off, a reply in a comment you wrote is refused), and suggest replacements, which change your text only when you accept them. It does this in Tandem mode only. Review every suggestion.
 
@@ -569,70 +603,95 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 
 **LM Studio.** Tandem sends no API token, so an LM Studio server set to require one cannot be used.
 
-**When a reply fails,** Tandem says why it thinks it did: the server is not running, the model name is wrong, or the model may not support tools. You can also set chat back to Claude and send the message again: a message the local model failed to answer is never handed to Claude.
+**When a reply fails,** Tandem says why it thinks it did: the server is not running, the model name is wrong, or the model may not support tools. You can also set chat back to **Connected assistant** and send the message again: a message the local model failed to answer is never handed to Claude.
 
 **Licence.** From v1.0 a local model counts as an AI feature under Tandem's licence, so after the free trial it needs a licence key, as Claude does; without one, Tandem stays a full editor with no AI.
 
 ## Settings
 
-Everything lives in one modal, opened with `Ctrl+,` or from the brand menu:
+Everything lives in one window, opened with `Ctrl+,` or from the brand menu. Its pages are listed down the side in three groups. In a narrow window the list folds away behind the button at the top left.
 
-![The settings modal open on the AI Assistant tab](screenshots/09-settings-modal.png)
+**Find a setting**, at the top, searches every page. Type what you'd call it ("bigger text", "stop sounds", "log in") and the matches appear underneath, each with the page it's on; press `Enter` for the first one, or `Tab` past **Clear** to move through them. You land on the section, and nothing changes until you change it. A match that needs something first says so, such as "Requires Claude Code". The search covers the names of settings, not what you've put in them.
 
-| Tab | What's in it |
-|-----|--------------|
-| **Appearance** | Theme (Light / Warm / Dark / System, plus **Use Warm when system is light**), which panel opens by default, text size, accent hue, spacing density, which decorations are shown (authorship, comments, highlights, notes), reduce motion, the optional formatting bar, reveal-rails-on-hover, uniform tab width, and the scroll pill |
-| **Editor** | Reading measure, editor font, default font by file type, the margin annotation view, default save folder, smart typography, spellcheck, raw-markdown view, and source-view line wrap — see [Editor settings](#editor-settings) below |
-| **Network** | Connection details, start-at-login (desktop app only), **Restart server**, and an **Advanced** section with the port, **Show degraded banner after** (how long the connection can be down before the [connection banner](#server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) appears), the reconnect strategy and token rotation |
-| **Accessibility** | High contrast, and pattern fills for annotations (**Reduce motion** lives under Appearance) |
-| **Collaboration** | Your display name, and whether the side panel hides itself in Solo mode |
-| **Notifications** | Reply notifications, what they say, the taskbar flash or tab-title count, whether a visible Tandem window counts as the one you're using (**I keep Tandem visible beside other apps**), and the reply sound and its volume — see [Reply Notifications](#reply-notifications) |
-| **AI Assistant** | **Selection Sensitivity**, **Show floating selection toolbar**, **Claude working directory**, **Tandem's Claude** (when it starts and how long it runs), **Real-time updates** (how a session you started yourself hears about your comments as they happen, including the Tandem plugin's install commands with a Copy button), and the integration wizard — see [AI Assistant settings](#ai-assistant-settings) below |
-| **Models** | Your local models, who answers your chat, and whether local models may comment and suggest changes: see [Local models](#local-models) |
-| **Shortcuts** | A **Customizable** section with click-to-record remapping (20 app-level shortcuts), per-row reset and a reset-all, followed by read-only **(fixed)** sections — text formatting, undo/redo, heading levels, tab jumps and the help key are not remappable |
-| **License** | License status — this version of Tandem doesn't require a license — a field to activate a key you've been sent, a **Buy a license** link, and, once a license is installed, **Remove license**, which asks first and deletes it from this device only |
-| **About** | **View Documentation**, version details, **Copy Diagnostics**, and **Open Log Folder** (desktop app only) |
+![The Settings window open on the AI Assistant page](screenshots/09-settings-modal.png)
+
+**Preferences**
+
+| Page | What's there |
+|------|--------------|
+| **General** | Your display name, the default folder for Open and Save As, and starting Tandem at login (desktop app only) |
+| **Appearance** | Theme, accent color, spacing, and whether document tabs are all the same width |
+| **Editor** | Document text (size, font, line width, and a font for each file type), the two toolbars, typing help, Markdown display and the scrollbar: see [Editor settings](#editor-settings) |
+| **Panels & annotations** | Which tab the side panel starts on, how closed panels open, hiding the side panel in Solo mode, cards in the margins, and which marks show in the text |
+| **Accessibility** | High contrast, reduced motion, and pattern fills for annotations |
+| **Notifications** | Reply notifications, what they say, what happens while you're away, and the reply sound: see [Reply Notifications](#reply-notifications) |
+| **Shortcuts** | **Customize shortcuts**, with click-to-record remapping (20 app-level shortcuts), per-row reset and a reset-all, then **Fixed shortcuts**, which can't be changed: text formatting, undo/redo, heading levels, tab jumps and the help key |
+
+**AI**
+
+| Page | What's there |
+|------|--------------|
+| **AI Assistant** | Connecting an AI app, how long before AI notices selected text, and the assistant Tandem runs for you: see [AI Assistant settings](#ai-assistant-settings) |
+| **Models & chat** | Who answers your chat, your local models, and whether local models may comment and suggest changes: see [Local models](#local-models) |
+
+**System & help**
+
+| Page | What's there |
+|------|--------------|
+| **Server** | Whether this window is connected to the Tandem server, **Restart server** (desktop app only), the connection details, and an **Advanced settings** section with how long the connection can be down before the [connection warning](#server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) appears, the reconnect strategy and token rotation |
+| **License** | License status, a field to activate a key you've been sent, a **Buy a license** link, the license terms and, once a license is installed, **Remove license**, which asks first and deletes it from this device only |
+| **Help & about** | The version and changelog, documentation, the tutorial, diagnostics, and app details: see [Help & about](#help--about) |
+
+Many sections end with a link to a related one on another page. The bottom of the list shows whether this window is in sync with the Tandem server: **Sync connected**, **Sync reconnecting…** or **Sync offline**. It doesn't tell you whether an AI is connected; the status bar does.
 
 ### Editor settings
 
-Most of what shapes the reading surface lives here.
-
-- **Reading measure** — The line length of the text: Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor). A fixed measure keeps lines readable no matter which panels are open. The formatting bar's **Display** menu sets it too.
-- **Editor font** — Sans-serif, Serif, or Monospace for the document text.
-- **Default font by file type** — Overrides the editor font per format (`.md`, `.html`, `.txt`). Anything you don't set falls back to the editor font; **Reset to defaults** clears every override at once.
-- **Margin annotations** — **Margin annotation view (Word-style)** shows annotation cards beside the text they refer to; see [Keyboard Review](#keyboard-review). Off by default. Under it, **Hide margins while the side panel is open** (on by default) hides both margins while the Annotations or Chat panel is pinned open; a panel that slides out over the editor without being pinned doesn't count. It is greyed out while the margin view is off. (The margin view used to sit under AI Assistant.)
-- **Default save folder** — Where **Save As** puts new files. Leave it empty to fall back to your AI's working directory, then your home folder. In the desktop app a **Choose…** button opens a native folder picker; in the browser you type the path, and browser Save As is a download that ignores this setting.
+- **Text size** and **Editor font** — Small, Medium or Large, in Sans-serif, Serif or Monospace. They change how the formatted editor reads, not the file.
+- **Line width** — Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor). A fixed width keeps lines readable no matter which panels are open. The formatting bar's **Display** menu sets the text size and line width too.
+- **Font by file type** — Overrides the editor font per format (`.md`, `.html`, `.txt`). Anything you don't set falls back to the editor font; **Reset to defaults** clears every override at once.
+- **Show formatting bar** — The bar that stays above the document. `Ctrl+Alt+F` turns it on and off.
+- **Show toolbar when I select text** — The [selection popup](#selection-popup). On by default. With it off, `Ctrl+Alt+M` (comment on selection) also stops working, and Tandem tells you so when you press it.
+- **Spellcheck** — Shows spelling underlines. On by default.
 - **Smart typography** — Converts straight quotes, dashes, and `...` to typographic characters as you type. Opt-in.
-- **Spellcheck** — Shows the browser's spelling underlines. On by default; turn it off here.
-- **Show raw markdown** — Reveals footnotes, reference-style links, and inline HTML that Tandem keeps as raw source. When hidden they stay in the file and always save; only the on-screen markers are hidden. (This control used to sit under Appearance.)
+- **Show raw Markdown in the formatted editor** — Reveals footnotes, reference-style links, and inline HTML that Tandem keeps as raw source. When hidden they stay in the file and always save; only the on-screen markers are hidden.
+- **Show line breaks inside paragraphs** — Some Markdown files break their paragraphs into short lines. Off (the default), Tandem joins those lines to fill the page, as GitHub does; on, each line shows as it is in the file. The file itself is unchanged either way, and a real line break (Shift+Enter) always shows.
 - **Wrap long lines in Markdown source** — In the Markdown source view (`Ctrl+Shift+E`), long paragraphs wrap to the width of the view instead of scrolling sideways. Off by default; the file itself is unchanged either way.
+- **Use the slim scrollbar** — The slim thumb at the document's right edge. Turn it off for your system's standard scrollbar.
+
+### The default folder
+
+**Settings → General → Default folder for Open and Save As** is where both windows start in the desktop app. Leave it blank to start in Claude's working folder, then your home folder. **Choose…** opens a folder picker; in the browser you type the path, and browser Save As is a download that ignores this setting.
+
+### Margin cards
+
+**Settings → Panels & annotations → Show annotations in the margins** puts annotation cards beside the text they refer to; see [Keyboard Review](#keyboard-review). Off by default. Under it, **Hide margin cards when the side panel is pinned open** (on by default) hides both margins while the Annotations or Chat panel is pinned open; a panel that slides out over the editor without being pinned doesn't count. It is greyed out while the margin cards are off.
 
 ### AI Assistant settings
 
-- **Selection Sensitivity** — How long you must hold a selection still before your AI notices it, from 0.5 to 3 seconds (1 second by default).
-- **Show floating selection toolbar** — The [selection popup](#selection-popup) that appears over selected text. On by default. With it off, `Ctrl+Alt+M` (comment on selection) also stops working, and Tandem tells you so when you press it.
-- **Claude working directory** — The folder Claude launches in. Empty means your home folder. Type a path and click **Save**, use **Choose folder…** in the desktop app, or **Reset to default**.
+- **Connect an app** — Sets up Claude Code, Claude Desktop or OpenCode with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
+- **Assistant Tandem runs** — Which assistant Tandem runs in the background: Claude Code (the default) or OpenCode. See [Using OpenCode instead](#using-opencode-instead). When OpenCode is chosen, **OpenCode startup** below it sets when it starts and stops.
 - **Tandem's Claude** — the Claude Code session Tandem runs in the background to answer your chat and comments (see [Tandem's Claude in chat](#tandems-claude-in-chat)):
   - *When should it start?* **Start automatically** (the default — when Tandem starts), **Wait until I click Start** (from the status bar or the chat panel), or **Off** (Tandem doesn't run its own Claude; choosing Off stops it now).
   - *How long should it run?* **Keep it running in the background** (the default), or **Stop it when it has been idle** for a number of minutes you choose (30 by default, 1 to 1440). The idle time counts from the end of its last turn, so it never stops in the middle of one, and an idle stop keeps its conversation for the next start.
 
   ![Settings → AI Assistant scrolled to the Tandem's Claude section, set to Wait until I click Start and Keep it running in the background](screenshots/25-settings-tandems-claude.png)
-- **Real-time updates** — How a Claude Code session you started yourself hears about your comments as they happen. See [Real-Time Push](#real-time-push-recommended).
-- **Open integration wizard…** / **Reopen integration wizard…** — Connect Claude Code or Claude Desktop.
+- **Claude working folder** — The folder Tandem's Claude starts in, from its next start. Empty means your home folder. Type a path and click **Save**, use **Choose folder…** in the desktop app, or **Reset to default**. If you go to another page with a path you haven't saved, Tandem asks whether to keep editing or discard it. Closing Settings discards it.
+- **How long before AI notices selected text** — How long you must hold a selection still, from 0.5 to 3 seconds (1 second by default).
+- **Real-time updates** — How a Claude Code session you started yourself hears about your comments as they happen, including the Tandem plugin's install commands with a Copy button. See [Real-Time Push](#real-time-push-recommended).
 
-The Claude working directory, Tandem's Claude and Real-time updates sections appear once Claude Code has been set up through the wizard; until then the tab shows **No AI connected yet** with a **Connect AI…** button.
+The Tandem's Claude, Claude working folder and Real-time updates sections appear once Claude Code has been set up through the wizard; until then the page shows **Set up an AI app** with a **Connect AI…** button, and a link to one of those sections says what it needs.
 
-### Below the settings list
-
-The bottom of the settings sidebar holds a few links that aren't settings:
+### Help & about
 
 - **Changelog** — Opens the release notes, read-only.
-- **View license** — Opens Tandem's licence text (desktop app).
+- **View documentation** — Opens this guide.
 - **Replay tutorial** — Puts `welcome.md` back to the text Tandem shipped, opens it, and runs the first-launch tutorial again, with Claude's tutorial comments waiting for review once more. Your edited copy is kept first in Version history (command palette: "Version history: restore a backup…"); if it can't be kept, the text is left as it is. Your own tutorial note and highlight are left as you made them; one you deleted comes back.
-- **Report a bug** — Opens a new GitHub issue in your browser, with diagnostics filled in where Tandem can gather them.
-- **Connection status** — A dot and label for the editor's connection to the Tandem server: **MCP connected**, **Reconnecting…** or **MCP offline**. (It doesn't tell you whether an AI is connected; the status bar does.)
+- **Copy diagnostics** — Puts a plain-text report about this install on the clipboard. The desktop app also has **Open log folder**.
+- **Report a bug** — Opens a new GitHub issue in your browser, with diagnostics filled in where Tandem can gather them. The issue is public, so read it before you submit.
 
-If your settings were saved by a newer version of Tandem, a banner at the top of the modal says "Settings are read-only — they were saved by a newer version of Tandem. Changes are disabled to protect them." The controls still show your settings, but you can't change them in this version.
+The license terms are on the **License** page: **Read license terms** opens them in the desktop app, and other installs show where the file is.
+
+If your settings were saved by a newer version of Tandem, a banner at the top of Settings says "Some preferences were saved by a newer Tandem. Those controls are read-only here." You can still see those preferences, but this version can't change them.
 
 ## Keyboard Shortcuts
 
@@ -651,6 +710,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Ctrl+S` | Save document |
 | `Ctrl+Shift+S` | Save As (e.g. promote a scratchpad to a file) |
 | `Ctrl+Alt+1`–`Ctrl+Alt+6` | Heading 1–6 |
+| `Ctrl+Shift+7` / `Ctrl+Shift+8` | Numbered list / bulleted list |
 | `Ctrl+Shift+V` | Paste as plain text |
 | `Ctrl+F` | Find / replace |
 | `Ctrl+Shift+F` | Find in open tabs |
@@ -782,7 +842,7 @@ Previously-open documents are auto-restored when the server starts — no manual
 The editor can't reach the Tandem server. Two messages say so:
 
 - **With no document open**, after 3 seconds the empty editor shows **Server unavailable**: "Tandem can't reach its sync server. Make sure it's running locally.", with **Retry** and **Open settings**.
-- **Whether or not a document is open**, a banner across the top says "We've lost the connection to the Tandem server. Please check that it's still running.", with **Retry now**. It appears once the connection has been down for 30 seconds; change that under **Settings → Network → Advanced → Show degraded banner after** (5 to 120 seconds). Dismiss it with its ×; it comes back the next time the connection drops. Meanwhile the status bar shows the reconnect attempts, and Tandem keeps retrying on its own.
+- **Whether or not a document is open**, a banner across the top says "We've lost the connection to the Tandem server. Please check that it's still running.", with **Retry now**. It appears once the connection has been down for 30 seconds; change that under **Settings → Server → Advanced settings → Show a connection warning after** (5 to 120 seconds). Dismiss it with its ×; it comes back the next time the connection drops. Meanwhile the status bar shows the reconnect attempts, and Tandem keeps retrying on its own.
 
 ![The connection-lost banner across the top of the editor, with Retry now and its dismiss ×, and the status bar reading "Disconnected — check that the server is running"](screenshots/26-connection-lost.png)
 
@@ -799,7 +859,7 @@ Check the connection indicator in the status bar. If it shows "Reconnecting...",
 
 If connected but annotations still aren't showing, check your **mode** in the title bar. **Solo** does not hide anything Claude creates, but it does hide the right rail by default, and Claude is asked to hold off on new annotations while you are in it — so the usual symptom is "nothing new is arriving". Switch to **Tandem** and the comments you wrote in Solo are released to Claude at the same time.
 
-If the annotations are there but anchored to the wrong text, that is a re-anchoring problem rather than a sync one — **Settings → About → Copy Diagnostics** and [file an issue](https://github.com/bloknayrb/tandem/issues) with the report attached.
+If the annotations are there but anchored to the wrong text, that is a re-anchoring problem rather than a sync one — **Settings → Help & about → Copy diagnostics** and [file an issue](https://github.com/bloknayrb/tandem/issues) with the report attached.
 
 ### Document won't load
 
@@ -817,7 +877,7 @@ For server-side and MCP troubleshooting, see [troubleshooting.md](troubleshootin
 
 ### Desktop app: server won't start
 
-The desktop app runs the server as a background sidecar process. Check the system tray — if Tandem's icon is there, the server is running. If the icon is missing or the app shows an error dialog, the sidecar failed to start (port conflict, missing resources, or crash). The error dialog offers **Retry Server Start**; Settings → Network → **Restart server** does the same thing later. For persistent issues, open **Settings → About → Open Log Folder** and read `tandem.log` — see [troubleshooting → Reading server logs](troubleshooting.md#reading-server-logs).
+The desktop app runs the server as a background sidecar process. Check the system tray — if Tandem's icon is there, the server is running. If the icon is missing or the app shows an error dialog, the sidecar failed to start (port conflict, missing resources, or crash). The error dialog offers **Retry Server Start**; Settings → Server → **Restart server** does the same thing later. For persistent issues, open **Settings → Help & about → Open log folder** and read `tandem.log` — see [troubleshooting → Reading server logs](troubleshooting.md#reading-server-logs).
 
 ## Related
 

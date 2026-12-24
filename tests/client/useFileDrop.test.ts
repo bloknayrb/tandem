@@ -60,7 +60,7 @@ describe("useFileDrop (browser-only handler)", () => {
   });
 
   // A large one would pass the upload body limit and be called too big instead.
-  it("refuses a Word file by name, without uploading it (ADR-060)", async () => {
+  it("refuses a Word file by name, without uploading it (ADR-061)", async () => {
     const push = vi.fn();
     const drop = createFileDrop(push);
     await drop.handleEditorDrop(makeDropEvent([new File(["zip"], "Report.DOCX")]));

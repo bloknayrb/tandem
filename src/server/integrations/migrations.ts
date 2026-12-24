@@ -14,7 +14,11 @@
  * we can revisit.
  */
 
-import { IntegrationsFileV1Schema, IntegrationsFileV2Schema } from "./schema.js";
+import {
+  IntegrationsFileV1Schema,
+  IntegrationsFileV2Schema,
+  IntegrationsFileV3Schema,
+} from "./schema.js";
 
 export type MigrationFn = (input: unknown) => unknown;
 
@@ -61,11 +65,26 @@ const migrateV2ToV3: MigrationFn = (input) => {
 };
 
 /**
+ * v3 → v4: additive `opencode` integration kind (ADR-060). All valid v3
+ * records are valid v4 records unchanged; migrate-on-read re-stamps version 4.
+ */
+const migrateV3ToV4: MigrationFn = (input) => {
+  const parsed = IntegrationsFileV3Schema.parse(input);
+  return {
+    schemaVersion: 4,
+    integrations: parsed.integrations,
+    ...(parsed.defaultIntegrationId !== undefined
+      ? { defaultIntegrationId: parsed.defaultIntegrationId }
+      : {}),
+  };
+};
+
+/**
  * Ordered migration chain. `migrations[i]` migrates v(i+1) → v(i+2).
  * Module-local — exposed only via `migrateUp` so external code cannot
  * inject a migration at runtime.
  */
-const migrations: ReadonlyArray<MigrationFn> = [migrateV1ToV2, migrateV2ToV3];
+const migrations: ReadonlyArray<MigrationFn> = [migrateV1ToV2, migrateV2ToV3, migrateV3ToV4];
 
 /**
  * Run the migration chain forward from `fromVersion` to `toVersion`. The

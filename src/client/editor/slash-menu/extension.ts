@@ -15,9 +15,9 @@ interface ActiveSlashCommand {
   from: number;
   to: number;
   query: string;
+  /** The rows the query leaves, in this document's format. */
+  items: SlashCommandItem[];
   selectedIndex: number;
-  /** The document's format when the menu resolved, so every reader filters alike. */
-  format?: string;
 }
 
 interface SlashCommandPluginState {
@@ -32,7 +32,7 @@ interface SlashCommandMeta {
 
 export interface SlashCommandOptions {
   onOpenChange?: (open: boolean) => void;
-  /** The active document's format, re-read on every use (a .pmd offers no task list). */
+  /** Live, like the editor's other format getters: Save-As changes the format in place. */
   getFormat?: () => string | undefined;
 }
 
@@ -83,8 +83,8 @@ function isTypedInsertionAtCaret(tr: Transaction): boolean {
 
 function resolveActiveSlashCommand(
   state: EditorState,
-  selectedIndex = 0,
-  format?: string,
+  selectedIndex: number,
+  format: string | undefined,
 ): ActiveSlashCommand | null {
   // D10 suppression: never activate while a competing UI surface is mounted.
   // Probing the DOM here keeps the rule centralized -- both initial activation
@@ -117,8 +117,8 @@ function resolveActiveSlashCommand(
     from,
     to,
     query: match.query,
+    items,
     selectedIndex: Math.min(selectedIndex, items.length - 1),
-    format,
   };
 }
 
@@ -207,7 +207,7 @@ function renderSlashCommandMenu(
   dispatchSelection: (selectedIndex: number) => void,
   executeCommand: (command: SlashCommandItem) => void,
 ) {
-  const commands = filterSlashCommands(active.query, active.format);
+  const commands = active.items;
   clearChildren(element);
   element.className = "tandem-floating-pill tandem-slash-menu";
 
@@ -265,7 +265,7 @@ function renderSlashCommandMenu(
 }
 
 function executeSlashCommand(editor: TiptapEditor, active: ActiveSlashCommand) {
-  const command = filterSlashCommands(active.query, active.format)[active.selectedIndex];
+  const command = active.items[active.selectedIndex];
   if (!command) return false;
 
   editor.chain().focus().deleteRange({ from: active.from, to: active.to }).run();
@@ -279,13 +279,13 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
   addOptions() {
     return {
       onOpenChange: undefined,
+      getFormat: undefined,
     };
   },
 
   addProseMirrorPlugins() {
     const editor = this.editor;
-    const onOpenChange = this.options.onOpenChange;
-    const getFormat = () => this.options.getFormat?.();
+    const { onOpenChange, getFormat } = this.options;
 
     return [
       new Plugin<SlashCommandPluginState>({
@@ -320,7 +320,7 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
             const nextActive = resolveActiveSlashCommand(
               newState,
               value.active?.selectedIndex ?? 0,
-              getFormat(),
+              getFormat?.(),
             );
 
             if (nextActive && activeKey(nextActive) === value.dismissedKey) {
@@ -339,7 +339,7 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
             const active = pluginState?.active;
             if (!active) return false;
 
-            const commands = filterSlashCommands(active.query, active.format);
+            const commands = active.items;
             if (event.key === "ArrowDown") {
               event.preventDefault();
               const selectedIndex = (active.selectedIndex + 1) % commands.length;

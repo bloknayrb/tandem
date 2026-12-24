@@ -1,5 +1,5 @@
 /**
- * Word support is gone for good (ADR-060). This fails if a Word library, format
+ * Word support is gone for good (ADR-061). This fails if a Word library, format
  * or file association comes back without that decision being reopened.
  *
  * It names the libraries Tandem once used or evaluated. A Word library not on
@@ -46,7 +46,7 @@ function importedPackages(source: string): string[] {
     );
 }
 
-describe("no Word support (ADR-060)", () => {
+describe("no Word support (ADR-061)", () => {
   it("no Word library is declared, locked or imported", () => {
     const pkg = JSON.parse(read("package.json")) as Record<string, Record<string, string>>;
     const declared = ["dependencies", "devDependencies", "optionalDependencies"].flatMap((k) =>

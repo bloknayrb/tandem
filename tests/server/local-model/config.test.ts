@@ -132,6 +132,7 @@ describe("validateEndpoint — one rule, shared with the add-model window", () =
 
 // R3.1 rows 2 to 6, the strings as literals (never built from the product's).
 describe("modelSaveReason (R3.1, R5, #2778)", () => {
+  const U5 = "The API key can't contain spaces or special characters. Check it and paste it again.";
   const U1 = "Enter a Model ID to save.";
   const U2 = "Enter an Endpoint to save.";
   const U3 =
@@ -168,7 +169,7 @@ describe("modelSaveReason (R3.1, R5, #2778)", () => {
     ["m", "  http://127.0.0.1:1  ", null],
   ];
   it.each(rows)("model %j, endpoint %j", (modelId, endpoint, reason) => {
-    expect(modelSaveReason({ modelId, endpoint })).toBe(reason);
+    expect(modelSaveReason({ modelId, endpoint, apiKey: "" })).toBe(reason);
   });
   it("the exported strings are the literals", () => {
     expect(MODEL_SAVE_REASON).toEqual({
@@ -176,7 +177,24 @@ describe("modelSaveReason (R3.1, R5, #2778)", () => {
       noEndpoint: U2,
       notThisComputer: U3,
       incomplete: U4,
+      badApiKey: U5,
     });
+  });
+  const ok = { modelId: "m", endpoint: "http://127.0.0.1:1" };
+  it.each([
+    ["sk-abc_123!~", null],
+    ["  sk-abc  ", null],
+    ["   ", null],
+    ["sk abc", U5],
+    ["sk-abc\r\nx: y", U5],
+    ["sk-é", U5],
+    ["\u2022\u2022\u2022", U5],
+    ["x".repeat(8193), U5],
+  ])("API key %j", (apiKey, reason) => {
+    expect(modelSaveReason({ ...ok, apiKey })).toBe(reason);
+  });
+  it("an address is named before a bad API key", () => {
+    expect(modelSaveReason({ modelId: "m", endpoint: "", apiKey: "a b" })).toBe(U2);
   });
 });
 

@@ -107,7 +107,7 @@ const destDisc =
         aria-describedby="{uid}-warn"
         style={neutralBtn}
       >
-        Send to {agentLabel.family}
+        Send to {agentLabel.recipient}
       </button>
       <button
         data-testid="batch-promote-cancel"
@@ -145,7 +145,7 @@ const destDisc =
         style="{neutralBtn} display: inline-flex; align-items: center; gap: var(--tandem-space-2);"
       >
         <span aria-hidden="true" style={destDisc}></span>
-        Send {selectedCount} to {agentLabel.family}
+        Send {selectedCount} to {agentLabel.recipient}
       </button>
     {/if}
   </div>

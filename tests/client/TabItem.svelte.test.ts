@@ -129,6 +129,46 @@ describe("TabItem unsaved dot — pre-attach edits (#1447)", () => {
     tab.unmount();
   });
 
+  /** Deliver `write` as the server would: one remote update, body and flag together. */
+  function fromServer(ydoc: Y.Doc, write: (server: Y.Doc) => void): void {
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(ydoc));
+    server.transact(() => write(server));
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
+  }
+
+  it("C2b: a clean document whose first sync lands after the arm window shows no dot", async () => {
+    const ydoc = new Y.Doc();
+    const tab = mount("late-clean", ydoc);
+    await afterArm();
+    fromServer(ydoc, (server) => {
+      syncContent(server, "unchanged since the last save");
+      setMirror(server, false);
+    });
+    await wait(20);
+    expect(tab.hasDot()).toBe(false);
+    // The user's own keystroke still counts at once, before the server answers.
+    syncContent(ydoc, "typed");
+    await wait(20);
+    expect(tab.hasDot()).toBe(true);
+    tab.unmount();
+  });
+
+  it("C2c: the same late sync shows the dot when the server says unsaved, or says nothing", async () => {
+    for (const mirror of [true, undefined]) {
+      const ydoc = new Y.Doc();
+      const tab = mount(`late-${mirror}`, ydoc);
+      await afterArm();
+      fromServer(ydoc, (server) => {
+        syncContent(server, "changed");
+        if (mirror !== undefined) setMirror(server, mirror);
+      });
+      await wait(20);
+      expect(tab.hasDot()).toBe(true);
+      tab.unmount();
+    }
+  });
+
   it("C3: shows the dot when the mirror flips true with no body change at all", async () => {
     // Server-side `markDirty` with no content edit — e.g. a restored session
     // whose unsaved edits were never persisted (#1069). The local fragment

@@ -7,10 +7,10 @@ import {
   McpTestClient,
 } from "./helpers";
 
-// Default save folder (#1023) — Settings → Editor.
+// Default save folder (#1023) — Settings → General.
 //
 // The native Save-As dialog can't be driven from Playwright, so this spec
-// covers the SETTINGS round-trip: typing a folder into the Editor tab persists
+// covers the SETTINGS round-trip: typing a folder into the General page persists
 // to `tandem:settings` (localStorage) and survives a reload; Reset clears it.
 // The dialog-default precedence itself is unit-tested via `pickSaveAsDirectory`.
 
@@ -22,7 +22,7 @@ const RESET = "[data-testid='settings-default-save-folder-reset']";
 let mcp: McpTestClient;
 let tmpDir: string;
 
-async function openEditorTab(page: Page): Promise<void> {
+async function openGeneralPage(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as { __tandemTest?: { openSettingsModal: () => void } };
     if (!w.__tandemTest?.openSettingsModal) {
@@ -31,7 +31,7 @@ async function openEditorTab(page: Page): Promise<void> {
     w.__tandemTest.openSettingsModal();
   });
   await expect(page.locator(MODAL)).toBeVisible({ timeout: 5_000 });
-  await page.locator("[data-testid='settings-modal-tab-editor']").click();
+  await page.locator("[data-testid='settings-modal-tab-general']").click();
   await expect(page.locator(INPUT)).toBeVisible();
 }
 
@@ -60,7 +60,7 @@ test("persists a typed folder to settings and survives reload", async ({ page })
   await page.goto("/");
   await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
 
-  await openEditorTab(page);
+  await openGeneralPage(page);
 
   // Type a path and commit on blur.
   await page.locator(INPUT).fill("/tmp/tandem-saves");
@@ -71,7 +71,7 @@ test("persists a typed folder to settings and survives reload", async ({ page })
   // Reload — the value rehydrates into the input.
   await page.reload();
   await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
-  await openEditorTab(page);
+  await openGeneralPage(page);
   await expect(page.locator(INPUT)).toHaveValue("/tmp/tandem-saves");
 });
 
@@ -80,7 +80,7 @@ test("trims whitespace and Reset clears the folder back to null", async ({ page 
   await page.goto("/");
   await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
 
-  await openEditorTab(page);
+  await openGeneralPage(page);
 
   // Surrounding whitespace is normalized away on commit.
   await page.locator(INPUT).fill("  /srv/notes  ");

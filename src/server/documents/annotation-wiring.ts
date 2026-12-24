@@ -138,6 +138,8 @@ export async function wireAnnotationStore(
     migrateTombstonesFrom?: string;
     /** Passed through to `loadAndMerge` — see its docblock (#2269). */
     afterMerge?: (fileWonIds: ReadonlySet<string>) => boolean;
+    /** Passed through to `recoverRenamedEnvelope`. */
+    olderHash?: () => Promise<string | undefined>;
   },
 ): Promise<{ wired: boolean }> {
   try {
@@ -158,7 +160,7 @@ export async function wireAnnotationStore(
     // unlinks it), so an orphan match there would be a stale one.
     // upload:// recovery is deferred (see rename-recovery.ts header).
     if (opts?.allowRecovery) {
-      await recoverRenamedEnvelope(doc, hash, filePath);
+      await recoverRenamedEnvelope(doc, hash, filePath, opts.olderHash);
     }
 
     const store = createStore(hash, { filePath });

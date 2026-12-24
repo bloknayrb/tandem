@@ -16,7 +16,7 @@ interface Props {
 
 let { open, onClose, effectiveShortcutLabels }: Props = $props();
 
-// Registry-derived sections — same source as Settings → Shortcuts tab. Rows
+// Registry-derived sections — same source as Settings → Shortcuts. Rows
 // for remappable actions reflect the user's effective binding.
 const registryShortcutSections = $derived.by(() => {
   const actionsMap = getActionsMap();
@@ -294,7 +294,7 @@ $effect(() => {
     color: var(--tandem-fg-subtle);
   }
 
-  /* Close button — mirrors SettingsModal.svelte's `.settings-modal-close` recipe
+  /* Close button — mirrors SettingsTopBar.svelte's `.settings-modal-close` recipe
      (28×28, transparent border, fg-subtle on surface-sunk hover) so the modal
      family reads as one. Lives in a <style> block (not inline) because :hover /
      :focus-visible can't be expressed in style="..." attributes. */

@@ -301,7 +301,7 @@ mod startup_rejection_tests {
             }),
             "unsupported-extension"
         );
-        // `.docx` (ADR-060): the client maps this code to
+        // `.docx` (ADR-061): the client maps this code to
         // the Word-specific message, so the string is part of the contract.
         assert_eq!(
             rejection_reason_code(&RejectionReason::UnsupportedExtension {

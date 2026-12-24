@@ -16,8 +16,7 @@ export async function handleClose(req: Request, res: Response): Promise<void> {
       discardUnsavedEdits: discardUnsavedEdits === true,
     });
     if (!result.success && result.code === "BACKUP_FAILED") {
-      // A dirty `.pmd` keeps its unsaved edits on close, and could not: the
-      // document is still open, and the editor keeps its tab.
+      // The close had unsaved edits to keep, and could not: the document is still open, and the editor keeps its tab.
       res.status(409).json({ error: "BACKUP_FAILED", message: result.error });
       return;
     }
@@ -41,6 +40,8 @@ export async function handleClose(req: Request, res: Response): Promise<void> {
         // Whether the unsaved edits went to the Version history (a dirty
         // `.pmd`); the editor words its notice on it. A name only, no path.
         ...(result.unsavedEditsKept ? { unsavedEditsKept: true } : {}),
+        // Or stayed only in the saved session, which reopens with the file.
+        ...(result.sessionKept ? { sessionKept: true } : {}),
       },
     });
   } catch (err: unknown) {

@@ -49,6 +49,8 @@ Live references:
   for design trade-offs, still cited from code.
 - [Visual baseline procedure](../design-system-impl/baseline-procedure.md) says how to capture the
   on-demand screenshot gallery.
+- [How Settings is organized](../design-notes/settings-organization.md) is the design the Settings
+  pages, their sections and their names follow.
 - [Derived-surface spec](../design-system-impl/derived-spec.md) and
   [Token audit](../design-system-impl/token-audit.md) are mixed: each marks which parts are live
   (the batch and bulk layout, the card chrome, the protected tokens) and which are records.

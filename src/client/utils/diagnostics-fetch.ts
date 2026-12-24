@@ -1,6 +1,6 @@
 /**
  * Shared `GET /api/diagnostics` fetch for the two consumers that need it: the
- * About tab's "Copy Diagnostics" button and the Report-a-bug link's prefill.
+ * Help & about page's "Copy diagnostics" button and the Report-a-bug link's prefill.
  *
  * Kept separate from `diagnostics.ts` deliberately — that module is pure and
  * imported by a node-env vitest file; this one touches `fetch`.
@@ -11,7 +11,7 @@ import type { DiagnosticsPayload } from "./diagnostics";
 import { API_BASE } from "./fileUpload";
 
 /**
- * `reason` mirrors the two distinct messages the About tab has always shown.
+ * `reason` mirrors the two distinct messages that page has always shown.
  * "unreachable" means the request never landed, so "is the server running?" is
  * the right prompt; "server" means it landed and failed, where that prompt
  * would misdirect.

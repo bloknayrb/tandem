@@ -17,6 +17,10 @@ import "./tandem-banner.css";
  * next runs. What the user gains is the difference between "asynchronous" and
  * "broken", which is the confusion that started this whole line of work.
  *
+ * "Your AI", not a name: the oldest waiting message may belong to Tandem's own
+ * Claude or OpenCode, or to a session in someone's terminal, and this component
+ * is not told which.
+ *
  * All of the decision-making lives in `status/delivery-stall.ts`. This
  * component only formats.
  */
@@ -34,7 +38,7 @@ interface Props {
    * 3b-2e2; the owner's 2026-11-17 answer 3). The message is then said to be
    * waiting, with no promise of when Claude will look: with two sessions the
    * next check-in may be a session that is never handed it. Absent or false,
-   * the wording is exactly as before.
+   * it says the message will be seen at the next check-in.
    */
   keyed?: boolean;
 }
@@ -59,15 +63,14 @@ const waited = $derived.by(() => {
 /**
  * The second sentence. With keyed rounds (#2358 PR 3b-2e2) it only says the
  * message is waiting: no promise of when Claude will look, and no dismiss (the
- * owner, 2026-11-23, "As decided, no dismiss"). Flag off it is the old promise
- * byte for byte, including the line break and indent the template it replaced
- * carried into the DOM (a browser collapses them; the flag-off DOM is pinned
- * identical in `tests/client/wake-stall-banner.test.ts`).
+ * owner, 2026-11-23, "As decided, no dismiss"). Flag off it is the older promise,
+ * with the line break and indent its template carried into the DOM (a browser
+ * collapses them; `tests/client/wake-stall-banner.test.ts` pins that DOM).
  */
 const after = $derived(
   keyed
     ? "Your message is still waiting."
-    : "Your message is queued — it'll be seen the next\n        time Claude checks in.",
+    : "Your message is queued — it'll be seen the next\n        time your AI checks in.",
 );
 </script>
 
@@ -82,7 +85,7 @@ const after = $derived(
       data-testid="wake-stall-banner"
     >
       <span class="tandem-banner__message">
-        Claude hasn't picked this up for {waited}. {after}
+        Your AI hasn't picked this up for {waited}. {after}
       </span>
     </div>
   {/if}

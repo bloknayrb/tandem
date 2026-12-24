@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { WAKE_URL_PRODUCERS } from "../src/server/mcp/wake-url.js";
-import { TANDEM_PURCHASE_URL } from "../src/shared/constants.js";
+import { TANDEM_SITE_URL } from "../src/shared/constants.js";
 import {
   AI_REFUSAL_LOCAL_MODEL_UNLICENSED_MESSAGE,
   AI_REFUSAL_STATE_UNREADABLE_MESSAGE,
@@ -205,9 +205,13 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // `tandem_save` bullet's "a `.pmd` never does". Outside the wake section.
   // 47 drops "on their computer" from the `localModelAnswersChat` bullet: since #2778 a local
   // model may run on the LAN. Outside the wake section.
-  // 48 is Word support's removal (ADR-060): Hard Rule 8 drops "in this version" and
+  // 48 renames the Settings label for the launch directory to "Claude working folder". Outside
+  // the wake section.
+  // 49 adds Hard Rule 10 (math in a Markdown file is LaTeX between dollars). Outside the wake
+  // section.
+  // 50 is Word support's removal (ADR-061): Hard Rule 8 drops "in this version" and
   // `FORMAT_ERROR` drops `VERIFY_BLOCKED`. Outside the wake section.
-  expect(skill).toMatch(/^version:\s*48$/m);
+  expect(skill).toMatch(/^version:\s*50$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -612,7 +616,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "48", bodyHash: "c48201e42044" });
+    ).toEqual({ version: "50", bodyHash: "4eb0027ea46b" });
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake
@@ -645,7 +649,7 @@ describe("shipped Tandem skill instruction contract", () => {
       expect(m.startsWith(AI_REFUSAL_UNLICENSED_OPENING)).toBe(false);
       expect(m.startsWith(AI_REFUSAL_UNVERIFIABLE_OPENING)).toBe(false);
       expect(m).not.toContain(AI_REFUSAL_UNVERIFIABLE_OPENING);
-      expect(m).not.toContain(TANDEM_PURCHASE_URL);
+      expect(m).not.toContain(TANDEM_SITE_URL);
       expect(m).not.toMatch(/installed|unlicensed|buy|purchase|activate a license/i);
     });
 
@@ -762,7 +766,7 @@ describe("shipped Tandem skill instruction contract", () => {
     // A link written into the skill would reach every reader, paying or not; the
     // refusal message is the only place a purchase link may come from.
     it("carries no purchase link of its own", () => {
-      expect(skill).not.toContain(TANDEM_PURCHASE_URL);
+      expect(skill).not.toContain(TANDEM_SITE_URL);
     });
 
     it("keeps the kind-neutral wake close kind-neutral", () => {

@@ -118,8 +118,8 @@ export { VALID_MODEL_PROVIDERS };
 /**
  * Models registry entry shape.
  *
- * **API keys never live in this object.** Cloud-provider keys are stored in
- * the OS keychain (`tandem-models` service) via `POST /api/models/secrets/:ref`;
+ * **API keys never live in this object.** A local model's key is saved by the
+ * server in `model-keys.json` (#2778) via `POST /api/models/secrets/:ref`;
  * only the opaque `apiKeyRef` is persisted to localStorage. Reading a key
  * requires a server-side resolve — there is no GET secrets endpoint.
  *
@@ -137,8 +137,8 @@ export interface ModelRegistryEntry {
   /** Provider's own model identifier (e.g. "claude-opus-4-7", "gpt-4o", "llama3.1:70b"). */
   modelId: string;
   /**
-   * Opaque keychain reference (base64url, ≤ 64 chars). Cloud providers only.
-   * The actual secret lives in the OS keychain under service `tandem-models`.
+   * Opaque reference to a saved API key (base64url, ≤ 64 chars). The key itself
+   * is in `model-keys.json`, or for an old cloud entry in the OS keychain.
    */
   apiKeyRef?: string;
   /** Local providers only (`LOCAL_MODEL_PROVIDERS` in `shared/models/contract.ts`). */
@@ -190,7 +190,7 @@ export interface TandemSettings {
   /**
    * Default folder new files are saved into when the user runs "Save As" on
    * the desktop app (#1023). `null` means "no folder chosen" — Save As then
-   * falls back to the Claude working directory (if an integration is
+   * falls back to the Claude working folder (if an integration is
    * configured), then the OS home directory. Desktop-only: in the browser,
    * Save As is a download and ignores this. Stored as an absolute path string.
    */
@@ -224,20 +224,18 @@ export interface TandemSettings {
   showComments: boolean;
   showHighlights: boolean;
   showNotes: boolean;
-  // #981: show/hide raw markdown passthrough (footnote/reference refs + defs,
-  // inline HTML) in the editor. Display-only — the source is always preserved in
-  // the Y.Doc and round-trips to disk regardless of this toggle. Default on.
+  // #981: show raw markdown passthrough (footnotes, reference links, inline
+  // HTML) in the editor. Display-only: it is saved either way. Default on.
   showRawMarkdown: boolean;
-  // #1738: wrap long lines in the Markdown source view's textarea
-  // (`white-space: pre-wrap`) instead of scrolling horizontally. Display-only.
-  // Default off, so every existing source view renders exactly as before.
+  // #1738: wrap long lines in the Markdown source view. Display-only, default off.
   sourceViewLineWrap: boolean;
+  showSoftBreaks: boolean; // a .md's line ends inside a paragraph, as breaks
   // 1.13: transient master "mute all decorations" overlay (clean reading view).
   // Suppresses all decoration rendering without clobbering the per-type prefs,
   // so restoring returns exactly the prior set. Editing a per-type row auto-unmutes.
   decorationsMuted: boolean;
-  // #659: AI provider registry. API keys live in the OS keychain
-  // (`tandem-models` service) via `POST /api/models/secrets/:ref`; the
+  // #659: AI provider registry. API keys are saved by the server, via
+  // `POST /api/models/secrets/:ref`; the
   // entries here only carry the opaque `apiKeyRef`.
   models: ModelRegistryEntry[];
   /**
@@ -370,6 +368,7 @@ const DEFAULTS: TandemSettings = {
   showNotes: true,
   showRawMarkdown: true,
   sourceViewLineWrap: false,
+  showSoftBreaks: false,
   decorationsMuted: false,
   models: [],
   defaultModelId: null,
@@ -523,7 +522,7 @@ function parseFontByExtension(raw: unknown): Partial<Record<string, EditorFont>>
  *   right is hard-coded to Annotations + Chat in the UI.
  * v5→v6: drop `showIntegrationWizard` (the wizard now auto-opens based on
  *   server-side first-run detection; the "Reopen wizard" button in
- *   Settings → Claude Code replaces the toggle). Dismissal state lives in
+ *   Settings → AI Assistant replaces the toggle). Dismissal state lives in
  *   its own localStorage key `tandem:wizard-dismissed`, separate from
  *   `tandem:settings` (orthogonal lifecycle).
  * v6→v7: introduce `defaultModelId: null` and switch `ModelRegistryEntry`
@@ -726,6 +725,7 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
     showNotes: parsed.showNotes === false ? false : DEFAULTS.showNotes,
     showRawMarkdown: parsed.showRawMarkdown === false ? false : DEFAULTS.showRawMarkdown,
     sourceViewLineWrap: parsed.sourceViewLineWrap === true,
+    showSoftBreaks: parsed.showSoftBreaks === true,
     decorationsMuted: parsed.decorationsMuted === true,
     models: parseModels(parsed.models),
     defaultModelId:

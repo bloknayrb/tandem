@@ -1,6 +1,7 @@
 // The Markdown review report behind `tandem_exportAnnotations`, for every format.
 
 import type * as Y from "yjs";
+import { clientAttributionLabel } from "../../shared/client-attribution.js";
 import type { AnchorVerdict } from "../../shared/positions/index.js";
 import type {
   Annotation,
@@ -33,7 +34,8 @@ type LocalModelMark = { byLocalModel?: true };
 function exportAuthorLabel(ann: Annotation & LocalModelMark): string {
   if (ann.author === "user") return "You";
   if (ann.author === "import") return ann.importSource?.author?.trim() || "Imported";
-  return ann.byLocalModel === true ? LOCAL_MODEL_LABEL : "Assistant";
+  if (ann.byLocalModel === true) return LOCAL_MODEL_LABEL;
+  return clientAttributionLabel(ann.clientAttribution) ?? "Assistant";
 }
 
 /** The fixed byline for a record or reply marked `byLocalModel`. */
@@ -77,9 +79,11 @@ const REPLY_AUTHOR_LABEL: Record<ReplyAuthor, string> = {
 };
 
 function replyAuthorLabel(r: AnnotationReply & LocalModelMark): string {
-  return r.author === "claude" && r.byLocalModel === true
-    ? LOCAL_MODEL_LABEL
-    : REPLY_AUTHOR_LABEL[r.author];
+  if (r.author === "claude") {
+    if (r.byLocalModel === true) return LOCAL_MODEL_LABEL;
+    return clientAttributionLabel(r.clientAttribution) ?? REPLY_AUTHOR_LABEL.claude;
+  }
+  return REPLY_AUTHOR_LABEL[r.author];
 }
 
 /**

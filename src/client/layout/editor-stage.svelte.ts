@@ -28,6 +28,7 @@
 
 import { untrack } from "svelte";
 import { EDITOR_MEASURE_CH, type EditorMeasure } from "../hooks/useTandemSettings";
+import { keyColumnReserve } from "../shell/key-column.js";
 
 /**
  * The four margin-track density modes along the width continuum. The shrink
@@ -353,7 +354,8 @@ export interface EditorStageModel {
 export function createEditorStageModel(opts: CreateEditorStageModelOpts): EditorStageModel {
   const railsWidthPx = $derived(
     (opts.getLeftRailVisible() ? opts.leftRailWidthPx : 0) +
-      (opts.getRightRailVisible() ? opts.rightRailWidthPx : 0),
+      (opts.getRightRailVisible() ? opts.rightRailWidthPx : 0) +
+      keyColumnReserve(),
   );
   const thresholds = $derived(marginModeThresholds(railsWidthPx));
 

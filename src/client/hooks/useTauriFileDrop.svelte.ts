@@ -106,7 +106,7 @@ export function initTauriFileDrop(push: (n: TandemNotification) => void): void {
                   return; // only open the first valid file (folder drag, multi-select)
                 }
               }
-              // A `.docx` gets its own message (ADR-060), which
+              // A `.docx` gets its own message (ADR-061), which
               // says what to do, rather than listing formats at the user.
               toast(
                 payload.paths.some((p) => isWordFile(p))

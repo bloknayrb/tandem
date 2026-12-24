@@ -182,7 +182,7 @@ impl AsRef<Path> for ScreenedOpenPath {
 /// The literal keeps one shape so the alignment test can parse it.
 pub const SUPPORTED_FILE_ASSOC_EXTS: &[&str] = &["md", "markdown", "txt", "html", "htm", "pmd"];
 
-/// Word's extension. Tandem does not open it (ADR-060); it is named only so its
+/// Word's extension. Tandem does not open it (ADR-061); it is named only so its
 /// refusal can say so.
 pub const DOCX_FILE_ASSOC_EXT: &str = "docx";
 
@@ -241,7 +241,7 @@ impl std::fmt::Display for RejectionReason {
     }
 }
 
-/// The wire code for a refused `.docx` (ADR-060), which gets its own message. A named const, not an inline literal, so the client-parity walk in
+/// The wire code for a refused `.docx` (ADR-061), which gets its own message. A named const, not an inline literal, so the client-parity walk in
 /// `tests/docs/startup-open-failure-wiring-claims.test.ts` requires the client's
 /// message map to handle it.
 pub(crate) const CODE_DOCX_UNSUPPORTED: &str = "docx-unsupported";
@@ -253,7 +253,7 @@ pub(crate) const CODE_DOCX_UNSUPPORTED: &str = "docx-unsupported";
 pub(crate) fn rejection_reason_code(reason: &RejectionReason) -> &'static str {
     match reason {
         RejectionReason::SuspiciousColon { .. } => "suspicious-path",
-        // A `.docx` gets its own code (ADR-060), so the toast can say why instead of "can't be opened".
+        // A `.docx` gets its own code (ADR-061), so the toast can say why instead of "can't be opened".
         RejectionReason::UnsupportedExtension { ext, .. }
             if ext == DOCX_FILE_ASSOC_EXT =>
         {

@@ -140,7 +140,7 @@ function readEditing(file: string): boolean {
 /** What was said when editing was last switched on; also its replay key. */
 export const EDITING_ON_NOTICE_KEY = "local-model-editing-on";
 export const EDITING_ON_NOTICE =
-  "Local models were allowed to comment on and suggest changes to your documents. If you did not switch this on, switch it off in Settings → Models.";
+  "Local models were allowed to comment on and suggest changes to your documents. If you did not switch this on, switch it off in Settings → Models & chat.";
 
 function announceEditingOn(): void {
   // For a switch that did not come from Tandem's own window. Live for a browser

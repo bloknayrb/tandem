@@ -341,11 +341,11 @@ const CLOSED_NOT_IN_CLAUDE_MD = [
   { issue: 1537, why: "hyphenated-scheme render bypass — CLOSED, kept for the mechanism" },
   {
     issue: 2027,
-    why: "`allowImageLoss` was removed with `.docx` support (ADR-060); entry kept for its tripwire",
+    why: "`allowImageLoss` was removed with `.docx` support (ADR-061); entry kept for its tripwire",
   },
   {
     issue: 2037,
-    why: "the code it was found in was removed with `.docx` support (ADR-060); entry kept for the mechanism",
+    why: "the code it was found in was removed with `.docx` support (ADR-061); entry kept for the mechanism",
   },
   {
     issue: 2144,

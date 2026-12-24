@@ -204,7 +204,12 @@ test("Console moves existing controls and keeps the outline actions and selectio
       await button.click();
       await expect(page.getByTestId(modal)).toBeVisible();
       if (action === "Settings") {
-        await page.getByTestId("settings-modal-tab-appearance").click();
+        // Its taller rows must still fit all twelve pages without scrolling.
+        const list = page.locator(".settings-modal-sidebar-nav");
+        expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(
+          0,
+        );
+        await page.getByTestId("settings-modal-tab-notifications").click();
         const sound = page.getByRole("checkbox", { name: "Console sounds" });
         const volume = page.getByRole("slider", { name: "Console sounds volume" });
         await expect(sound).toBeChecked();
@@ -245,6 +250,9 @@ test("Console moves existing controls and keeps the outline actions and selectio
     await page.locator(".outline-item").first().click();
     await expect(readout).toContainText("Section 01");
     await page.locator(".tiptap h1").first().click();
+    // Too short for the column of keys (console-keys.spec.ts), so this is the row.
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await expect(page.locator("html")).not.toHaveAttribute("data-console-keys");
     const keys = page.locator(".tandem-fmtbar-wrap .tandem-toolbar-ctl:visible");
     await expect(keys.first()).toBeVisible();
     const edges = await keys.evaluateAll((buttons) =>
@@ -256,7 +264,7 @@ test("Console moves existing controls and keeps the outline actions and selectio
     for (const edge of edges) expect(edge).toEqual(edges[0]);
 
     for (const width of [800, 1199, 1200, 1360, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
+      await page.setViewportSize({ width, height: 700 });
       const track = page.getByTestId("formatting-bar-track");
       await expect
         .poll(() => track.evaluate((el) => el.scrollWidth - el.clientWidth))
@@ -611,4 +619,52 @@ test("a narrow Console window keeps the open tab and the new-tab menu in view", 
     await mcp.close();
     cleanupFixtureDir(dir);
   }
+});
+
+// Both bars are cut out of one block by a mask. Drawn as a top and a bottom
+// half, they showed a dark line where the halves met whenever the display scale
+// put that edge between two pixels, as this one does.
+test.describe("at a display scale that splits a pixel", () => {
+  test.use({ deviceScaleFactor: 1.28 });
+
+  test("the Console bars have no line through them", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("tandem:settings", JSON.stringify({ theme: "console" }));
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await boot(page);
+    // Leave only the two bars, on black, so nothing else can colour the sample.
+    await page.addStyleTag({
+      content: `body * { visibility: hidden !important; }
+        .title-bar-center > div::after, .status-dock::after { visibility: visible !important; }`,
+    });
+    const shot = (await page.screenshot()).toString("base64");
+    const bars = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      const half = Math.floor(image.height / 2);
+      return [0, half].map((top) => {
+        // Inside the long piece of either bar.
+        const x = Math.round(image.width * 0.7);
+        const { data } = ctx.getImageData(x, top, 1, half);
+        const rows = Array.from({ length: half }, (_, y) =>
+          [...data.slice(y * 4, y * 4 + 3)].join(),
+        );
+        const lit = rows.flatMap((colour, y) => (colour === "0,0,0" ? [] : [y]));
+        // Two rows at each end may be blended with the black around the bar.
+        const inside = rows.slice(lit[0] + 2, lit[lit.length - 1] - 1);
+        return { height: inside.length, colours: [...new Set(inside)] };
+      });
+    }, shot);
+    for (const bar of bars) {
+      expect(bar.height).toBeGreaterThan(30);
+      expect(bar.colours).toHaveLength(1);
+    }
+  });
 });

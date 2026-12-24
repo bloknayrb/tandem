@@ -34,7 +34,12 @@ const statusWord = $derived(displayStatus(annotation));
 // The DISPLAY author, not the stored one. A promoted import reads "user" here
 // and would say "You" over a colleague's unedited words (#1714).
 const authorLabel = $derived(
-  getAuthorLabel(getDisplayAuthor(annotation), agentLabel.family, annotation.agentIdentity),
+  getAuthorLabel(
+    getDisplayAuthor(annotation),
+    agentLabel.family,
+    annotation.agentIdentity,
+    annotation.clientAttribution,
+  ),
 );
 // 6px authorship dot before the author label. `user` carries the fixed user
 // token; `claude` carries the per-agent color (#1123 M4) — `agentColor` falls

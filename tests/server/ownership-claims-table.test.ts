@@ -328,17 +328,6 @@ const REFUSALS: RefusalRow[] = [
   },
   {
     tool: "tandem_editList",
-    what: "setChecked on a .pmd list",
-    arrange: async () => {
-      // A real list, registered as a .pmd (its lists have no checkbox state).
-      const { id, filePath } = await diskDoc("list.md", "- one\n- two\n");
-      addDoc(id, { id, filePath, format: "pmd", readOnly: false, source: "file" });
-      return { id, args: { at: 0, op: "setChecked", checked: true, documentId: id } };
-    },
-    code: "FORMAT_ERROR",
-  },
-  {
-    tool: "tandem_editList",
     what: "insertAfter with no `markdown`",
     arrange: async () => {
       const { id } = await diskDoc("list.md", "- one\n- two\n");
@@ -774,7 +763,6 @@ const DOCUMENT_MARKS = [
   "<noDocumentError>",
   "<refused>",
   "INVALID_ARGUMENT",
-  "FORMAT_ERROR",
   "INVALID_ARGUMENT",
   "<noDocumentError>",
   "READ_ONLY",

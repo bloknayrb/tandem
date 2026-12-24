@@ -201,7 +201,7 @@ function buildDecorations(
             // identity without a usable name reads "Local model", AL-7); every other agent
             // comment takes `readAgentFamilyLabel()`'s label. Dark builds never
             // write `agentIdentity`, so dark is always the latter.
-            "aria-label": `${agentBylineLabel(ann.agentIdentity, agentLabel)} comment annotation`,
+            "aria-label": `${agentBylineLabel(ann.agentIdentity, agentLabel, ann.clientAttribution)} comment annotation`,
           };
         } else {
           // User/import comment → dashed blue underline

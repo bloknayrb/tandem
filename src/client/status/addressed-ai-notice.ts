@@ -66,9 +66,9 @@ import type { AiChip, PushDelivery } from "../hooks/useAiReadiness.svelte";
  *      (Bryan's pick SN-P1, "Yes, they wait for Claude (Recommended)"): whenever
  *      rules 1–6 return anything but `offline`, `ai-off` or Solo's null —
  *      including a null from a live, notified session or an unanswered probe —
- *      it gets the `local-comment` info toast, `LOCAL_COMMENT_INFO_TEXT` (W).
+ *      it gets the `local-comment` info toast, `localCommentInfoText` (W).
  *      Where rules 1–6 return `no-agent`, its kind, severity and CTA are kept
- *      and only the message becomes `LOCAL_COMMENT_KEPT_TEXT` (W-past: past
+ *      and only the message becomes `localCommentKeptText` (W-past: past
  *      tense, because a warning persists in the tray). Neither says when or
  *      how the comment is delivered (Ruling B-7: true in every state).
  *      A CARD send (a note promoted to a comment from its card, the margin,
@@ -96,8 +96,8 @@ export type AddressedAiNotice =
  * pick SN-P2, "Say it waits for Claude (Recommended)"). Says what is SET and
  * that the comment waits; never when or how it is delivered.
  */
-export const LOCAL_COMMENT_INFO_TEXT =
-  "Saved. Chat is set to your local model, so this comment waits for Claude.";
+export const localCommentInfoText = (recipient: string): string =>
+  `Saved. Chat is set to your local model, so this comment waits for ${recipient}.`;
 
 /**
  * W-past, warning: the composer's `no-agent` variant in the local period
@@ -105,8 +105,8 @@ export const LOCAL_COMMENT_INFO_TEXT =
  * `TandemNotification.severity`); "kept", not "held", because "held" means Solo
  * elsewhere in Tandem.
  */
-export const LOCAL_COMMENT_KEPT_TEXT =
-  "Saved while chat was set to your local model, so this comment was kept for Claude.";
+export const localCommentKeptText = (recipient: string): string =>
+  `Saved while chat was set to your local model, so this comment was kept for ${recipient}.`;
 
 export function addressedAiNotice(input: {
   /** Must be re-read after any await — see the caller. */
@@ -138,15 +138,23 @@ export function addressedAiNotice(input: {
   via?: "chat" | "comment";
   /** Rule 7: chat is set to the local model (the editor's local period). */
   localPeriod?: boolean;
+  /** ADR-060: managed OpenCode ACP handles chat; suppress Claude-specific no-agent/no-push warnings. */
+  acpActive?: boolean;
 }): AddressedAiNotice | null {
   const today = todaysNotice(input);
-  if (input.localPeriod !== true) return today;
-  // Rule 7. Solo, `offline` and `ai-off` stand as today.
-  if (input.soloMode) return today;
-  if (today?.kind === "offline" || today?.kind === "ai-off") return today;
-  if (input.via !== "comment") {
+  const chatHasAnswerer = input.acpActive === true || input.localPeriod === true;
+  if (chatHasAnswerer && input.via !== "comment") {
+    // An agent or the local model has the chat, so neither notice is true.
     return today?.kind === "no-agent" || today?.kind === "no-push" ? null : today;
   }
+  // Solo, `offline` and `ai-off` stand as today.
+  if (input.localPeriod !== true || input.soloMode) return today;
+  return localCommentNotice(today);
+}
+
+/** Rule 7, for a comment sent while chat is set to the local model. */
+function localCommentNotice(today: AddressedAiNotice | null): AddressedAiNotice {
+  if (today?.kind === "offline" || today?.kind === "ai-off") return today;
   if (today?.kind === "no-agent") return { ...today, localComment: true };
   return { kind: "local-comment" };
 }
@@ -229,8 +237,13 @@ export interface AddressedAiToast {
  * The toast for each notice kind. An exhaustive `switch` with a `never`
  * default, so a new kind is a compile error here rather than falling through to
  * the `no-push` toast in App (#1521).
+ * `recipient` is who a comment goes to, "Claude" or "OpenCode" (ADR-060 D1).
  */
-export function noticeAction(notice: AddressedAiNotice, noun: string): AddressedAiToast {
+export function noticeAction(
+  notice: AddressedAiNotice,
+  noun: string,
+  recipient: string,
+): AddressedAiToast {
   switch (notice.kind) {
     case "offline":
       // The server is gone, so this is not an AI problem and must not be
@@ -256,7 +269,7 @@ export function noticeAction(notice: AddressedAiNotice, noun: string): Addressed
       return {
         idPrefix: "ai-off",
         severity: "warning",
-        message: `${noun} saved. Claude won't see it while AI features are off. See Settings → License.`,
+        message: `${noun} saved. ${recipient} won't see it while AI features are off. See Settings → License.`,
         cta: "ai-off",
       };
     case "no-agent":
@@ -265,7 +278,7 @@ export function noticeAction(notice: AddressedAiNotice, noun: string): Addressed
         return {
           idPrefix: "ai-not-ready",
           severity: "warning",
-          message: LOCAL_COMMENT_KEPT_TEXT,
+          message: localCommentKeptText(recipient),
           cta: notice.chip,
         };
       }
@@ -303,7 +316,7 @@ export function noticeAction(notice: AddressedAiNotice, noun: string): Addressed
       return {
         idPrefix: "ai-local-comment",
         severity: "info",
-        message: LOCAL_COMMENT_INFO_TEXT,
+        message: localCommentInfoText(recipient),
         cta: null,
       };
     default: {

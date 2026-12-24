@@ -25,6 +25,7 @@ import {
   AnnotationStatusSchema,
   AnnotationTypeSchema,
   AuthorSchema,
+  ClientAttributionSchema,
   type HighlightColor,
   HighlightColorSchema,
   ReplyAuthorSchema,
@@ -169,6 +170,9 @@ export const AnnotationRecordSchemaV1 = z
     // Preserved by `.passthrough()`; listed for parity + type-safety at the
     // write site, mirroring the `heldInSolo` precedent on the reply record.
     agentIdentity: AgentIdentitySchema.optional(),
+    // #2115/#2455/ADR-060: closed MCP/ACP attribution; `.catch(undefined)` so
+    // future enum values degrade safely instead of dropping or quarantining rows.
+    clientAttribution: ClientAttributionSchema.optional().catch(undefined),
   })
   .passthrough()
   // ADR-027: directedAt is removed from the model. All production read paths
@@ -216,6 +220,8 @@ export const AnnotationReplyRecordSchemaV1 = z
     heldInSolo: z.preprocess((v) => isHeldInSoloMarker(v), z.boolean()).optional(),
     // #1123 M3: authoring agent identity (local-model collaborator replies only).
     agentIdentity: AgentIdentitySchema.optional(),
+    // #2115/#2455/ADR-060: closed MCP/ACP attribution; `.catch(undefined)` for forward compatibility.
+    clientAttribution: ClientAttributionSchema.optional().catch(undefined),
     // #1626: a Claude-authored reply's replacement proposal, over the PARENT's
     // range. Declared explicitly rather than left to `.passthrough()`, which
     // would carry the key with no bound at all: the declaration is what makes

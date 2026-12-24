@@ -7,8 +7,6 @@
  * renamed out from under the test — which is how a scrub test silently stops
  * testing the scrub.
  */
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import type { Response } from "express";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -23,10 +21,6 @@ import {
   scrubUrlForCaller,
   sendApiError,
 } from "../../../src/server/mcp/routes/_shared.js";
-
-const SHARED_TS_PATH = fileURLToPath(
-  new URL("../../../src/server/mcp/routes/_shared.ts", import.meta.url),
-);
 
 const LOCAL = { socket: { remoteAddress: "127.0.0.1" } };
 const LAN = { socket: { remoteAddress: "192.168.1.50" } };
@@ -238,42 +232,9 @@ describe("GENERIC_ERROR_MESSAGE is keyed on labels, exhaustively", () => {
     // Guards the whole class the FILE_NOT_FOUND key was one instance of: a
     // label with no entry degrades silently to the catch-all, and no test
     // asserting on a single code would notice.
+    expect(ERROR_LABELS.length).toBeGreaterThan(10);
     for (const label of ERROR_LABELS) {
       expect(GENERIC_ERROR_MESSAGE[label], `missing generic message for ${label}`).toBeDefined();
-    }
-  });
-
-  it("declares every label the mapper actually produces", () => {
-    // The inverse direction: ERROR_LABELS is hand-maintained, so drive it from
-    // the mapper rather than trusting the list. Codes taken from the two
-    // switches in _shared.ts plus an unmapped one for the default arm.
-    const codes = [
-      "ENOENT",
-      "FILE_NOT_FOUND",
-      "NO_DOCUMENT",
-      "NOT_FOUND",
-      "INVALID_PATH",
-      "UNSUPPORTED_FORMAT",
-      "NO_SUGGESTIONS",
-      "INVALID_ARGUMENT",
-      "ANNOTATION_RESOLVED",
-      "READ_ONLY",
-      "RELOAD_IN_PROGRESS",
-      "EXTERNAL_CONFLICT",
-      "FILE_TOO_LARGE",
-      "EBUSY",
-      "EPERM",
-      "EACCES",
-      "BACKUP_FAILED",
-      "PERMISSION_DENIED",
-      "CONFLICT",
-      "EMPTY_CONVERSION",
-      "OPEN_FAILED",
-      "SOMETHING_UNMAPPED",
-      "",
-    ];
-    for (const code of codes) {
-      expect(ERROR_LABELS).toContain(errorCodeToLabel(code));
     }
   });
 });
@@ -295,34 +256,9 @@ describe("errorCodeToHttpStatus / errorCodeToLabel — POST /api/convert's codes
   });
 
   it("OPEN_FAILED is a 500 with its own label, not the bare INTERNAL catch-all", () => {
-    // The status half of this pin (`toBe(500)`) is unkillable on its own --
-    // the unmapped default arm is ALSO 500, so deleting OPEN_FAILED's case
-    // from `errorCodeToHttpStatus` entirely would still pass it. The label
-    // assertion below IS killable (the default arm returns "INTERNAL"), and
-    // the source check after this `it` pins the status arm structurally.
+    // The label is what catches a deleted row: an unmapped code is a 500 too.
     expect(errorCodeToHttpStatus("OPEN_FAILED")).toBe(500);
     expect(errorCodeToLabel("OPEN_FAILED")).toBe("OPEN_FAILED");
-  });
-
-  it('errorCodeToHttpStatus has its own `case "OPEN_FAILED":` arm with its own return, not merged into `default`', () => {
-    const source = readFileSync(SHARED_TS_PATH, "utf8");
-    const fnStart = source.indexOf("export function errorCodeToHttpStatus");
-    expect(fnStart, "errorCodeToHttpStatus not found in _shared.ts").toBeGreaterThan(-1);
-    const fnEnd = source.indexOf("\n}", fnStart);
-    // A plain `indexOf` miss returns -1, and `slice(fnStart, -1)` would
-    // silently widen to "everything but the last character of the file" --
-    // which still contains `errorCodeToLabel`'s identical `case
-    // "OPEN_FAILED":` text, so a bare `toContain` on that slice would pass
-    // even if this function's own arm were deleted entirely.
-    expect(fnEnd, "closing brace of errorCodeToHttpStatus not found").toBeGreaterThan(fnStart);
-    const fnBody = source.slice(fnStart, fnEnd);
-    // Not just `toContain('case "OPEN_FAILED":')`: that text alone survives
-    // a "consolidation" that stacks `case "OPEN_FAILED":` directly onto
-    // `default:` (falling through to the same 500 with no return of its
-    // own), or one that deletes the arm and leaves the string in a comment.
-    // Requiring the case to be immediately followed by its own `return 500;`
-    // rules out both.
-    expect(fnBody).toMatch(/case "OPEN_FAILED":\s*\n\s*return 500;/);
   });
 
   it("PERMISSION_DENIED (convert's permission classification) is a 403 with its own label", () => {

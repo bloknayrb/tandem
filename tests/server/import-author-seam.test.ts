@@ -1,5 +1,5 @@
 /**
- * Who may write an imported annotation: nobody, today (ADR-035 Unit 8h, ADR-060).
+ * Who may write an imported annotation: nobody, today (ADR-035 Unit 8h, ADR-061).
  *
  * The record shape stays (`author: "import"`, `importSource`), because older
  * documents hold such records and a future importer will write them. An importer

@@ -1410,7 +1410,7 @@ describe("createAiReadiness — push consumer", () => {
         await settle();
         expect(h.get().deliveryStalledMs).toBe(200_000);
         expect(banner()?.textContent?.trim()).toBe(
-          "Claude hasn't picked this up for 3 minutes. Your message is still waiting.",
+          "Your AI hasn't picked this up for 3 minutes. Your message is still waiting.",
         );
         // No promise of when Claude will look, and no dismiss.
         expect(banner()?.textContent).not.toMatch(/checks in|next time|queued/);
@@ -1451,7 +1451,7 @@ describe("createAiReadiness — push consumer", () => {
         expect(h.get().deliveryKeyed).toBe(false);
         expect(h.get().deliveryStalledMs).toBe(200_000);
         expect(banner()?.textContent).toContain("Your message is queued — it'll be seen the next");
-        expect(banner()?.textContent).toContain("time Claude checks in.");
+        expect(banner()?.textContent).toContain("time your AI checks in.");
       });
 
       it("flag off: a stray woken fact without `keyed` hides nothing", async () => {
@@ -1488,7 +1488,7 @@ describe("createAiReadiness — push consumer", () => {
           expect(h.get().deliveryStalledMs).toBe(360_000);
           expect(h.get().deliveryKeyed).toBe(true);
           expect(banner()?.textContent?.trim()).toBe(
-            "Claude hasn't picked this up for 6 minutes. Your message is still waiting.",
+            "Your AI hasn't picked this up for 6 minutes. Your message is still waiting.",
           );
         });
 
@@ -1538,7 +1538,7 @@ describe("createAiReadiness — push consumer", () => {
           await settle();
           expect(h.get().deliveryKeyed).toBe(false);
           expect(h.get().deliveryStalledMs).toBe(200_000);
-          expect(banner()?.textContent).toContain("time Claude checks in.");
+          expect(banner()?.textContent).toContain("time your AI checks in.");
         });
       });
 
@@ -1559,7 +1559,7 @@ describe("createAiReadiness — push consumer", () => {
         h.get().refresh();
         await settle();
         expect(h.get().deliveryKeyed).toBe(false);
-        expect(banner()?.textContent).toContain("time Claude checks in.");
+        expect(banner()?.textContent).toContain("time your AI checks in.");
       });
     });
   });

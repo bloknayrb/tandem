@@ -1,6 +1,6 @@
 /**
  * Can this page change the local-model settings (#2404)? One shared answer
- * for the Models tab, the edit modal and the first-run picker.
+ * for the Models & chat page, the edit modal and the first-run picker.
  *
  * `blocked` is true when the page's own origin is one the server will never
  * accept (see `models/own-window.ts`), or once the server has refused a write
@@ -56,7 +56,7 @@ function modelsOwnWindowNotice(): string {
 
 /**
  * Throw for a non-OK settings read. An `OWN_WINDOW_ONLY` refusal's message
- * carries the Models tab's notice, so the load's log says what to do (on the
+ * carries the Models & chat page's notice, so the load's log says what to do (on the
  * Vite page or in `dev:tauri`, which variable to set) instead of "→ 403".
  */
 export async function throwUnlessReadable(res: Response, path: string): Promise<void> {

@@ -13,7 +13,7 @@ export interface RecentFileEntry {
 
 /**
  * The rows worth offering: a row an older version stored for a format Tandem no
- * longer opens (`.docx`, ADR-060) could only fail. Applied where the list is shown; the
+ * longer opens (`.docx`, ADR-061) could only fail. Applied where the list is shown; the
  * stored row ages out of the capped list on its own.
  */
 export function openableRecentFiles(entries: RecentFileEntry[]): RecentFileEntry[] {

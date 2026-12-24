@@ -38,7 +38,7 @@ const S = {
   local:
     "Chat is set to your local model. Tandem does not send Claude the chat messages you send while it is, then or later.",
   unusable:
-    "Chat is set to your local model, but no local model can be used now (see Settings → Models). Tandem does not send Claude the chat messages you send while it is, then or later.",
+    "Chat is set to your local model, but no local model can be used now (see Settings → Models & chat). Tandem does not send Claude the chat messages you send while it is, then or later.",
 } as const;
 const LABEL = {
   local: "Chat: your local model",
@@ -411,6 +411,8 @@ describe("the session-count sentence starts a new sentence (#2446)", () => {
     restarting: [today.restarting, today["restarting (starting)"]],
     standby: [today["standby (off)"], today["standby (awaiting-start)"], today["standby (idle)"]],
     "ai-off": NEVER_COUNTED,
+    // Built by agentIndicatorView, not here (acp-agent-words.svelte.test.ts).
+    "other-agent": NEVER_COUNTED,
     "local-solo-paused": [
       { ...today["solo-paused"], localChat: "local" },
       { ...today["solo-paused (launcher)"], localChat: "unusable" },

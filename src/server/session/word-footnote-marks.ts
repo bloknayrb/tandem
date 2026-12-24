@@ -8,7 +8,7 @@ const WORD_FOOTNOTE_MARK = "footnote-ref";
 /**
  * Take the Word importer's footnote mark off a restored document's text.
  *
- * Word support is gone (ADR-060), so the editor's schema no longer has the
+ * Word support is gone (ADR-061), so the editor's schema no longer has the
  * mark, and y-prosemirror deletes the whole `Y.XmlText` that carries a mark its
  * schema doesn't know. A Word upload that an older version saved in place as
  * Markdown can still hold it in its session, so it goes before a client syncs.
