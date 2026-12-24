@@ -1,6 +1,6 @@
 ---
 name: tandem
-version: 50
+version: 51
 description: >
   Use before the first tandem_* call in a session — including a lone status
   check — or when the user asks about Tandem document editing or iterating on
