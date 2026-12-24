@@ -65,9 +65,9 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   "tandem_open",
 ]);
 
-/** The agent's own retry of its model; no `limit` when it says nothing of why. */
+/** The agent's own retry of its model, and whether it waits on a limit. */
 export interface AcpModelRetry {
-  limit?: boolean;
+  limit: boolean;
 }
 
 export interface AcpTurnDeps {
@@ -100,7 +100,7 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
   let replied = false;
   let changed = false;
   let paused = false;
-  /** The last thing heard was a retry against a limit. */
+  /** The agent is waiting to retry against a limit. */
   let limited = false;
   let over = false;
   /** Decided by us before the agent answered: it wins over what it answers. */
@@ -168,16 +168,16 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
     settled,
     noteUpdate: (update) => {
       if (over) return;
-      const retry = deps.modelRetry(update);
+      const toolCall =
+        update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update";
+      const retry = toolCall ? null : deps.modelRetry(update);
       if (retry) {
         // No sign of life: an agent can retry a limit for hours.
-        limited = retry.limit ?? limited;
+        limited = retry.limit;
         return;
       }
       limited = false;
-      if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
-        noteToolCall(update);
-      }
+      if (toolCall) noteToolCall(update);
       arm();
     },
     setPaused: (next) => {

@@ -19,12 +19,24 @@ export function reaperMissingText(err: unknown): string {
 }
 
 /**
+ * Never in a release build, where the working folder is wherever the user
+ * started `tandem`: a cloned repository could carry a program there, and Tandem
+ * would run it. A desktop dev build runs the bundled server too; only a
+ * packaged one sets NODE_ENV (`sidecar_env_pairs`). A bundle run by hand from a
+ * checkout can't be told from an npm install, and needs TANDEM_REAPER_PATH.
+ */
+function mayUseWorkingFolder(build: DevAllowanceBuild, sidecar: boolean): boolean {
+  return build !== "release" || (sidecar && process.env.NODE_ENV !== "production");
+}
+
+/**
  * Resolve the `tandem-reaper` helper binary path for the Claude Code launcher
  * and the managed ACP agent.
  * Extracted from `supervisor.ts` to keep it under its file-size ceiling.
  */
 export function resolveLauncherReaperPath(
-  build: DevAllowanceBuild = devAllowanceBuild(process.argv),
+  argv: readonly string[] = process.argv,
+  build: DevAllowanceBuild = devAllowanceBuild(argv),
 ): string {
   const exeName = process.platform === "win32" ? "tandem-reaper.exe" : "tandem-reaper";
   // TANDEM_REAPER_PATH is honored only in dev/test runtimes — both
@@ -47,13 +59,10 @@ export function resolveLauncherReaperPath(
     const tauriBin = path.join(path.dirname(process.execPath), "binaries", exeName);
     if (fs.existsSync(tauriBin)) return tauriBin;
   }
-  // 3. Dev: top-level reaper crate output. Never in a release build, where the
-  // working folder is wherever the user started `tandem`: a cloned repository
-  // could carry a program at this path, and Tandem would run it.
+  // 3. Dev: top-level reaper crate output.
+  const sidecar = isTauriSidecar(argv);
   const devPath = path.resolve(process.cwd(), "reaper", "target", "release", exeName);
-  if (build !== "release" && fs.existsSync(devPath)) return devPath;
+  if (mayUseWorkingFolder(build, sidecar) && fs.existsSync(devPath)) return devPath;
   const text = `${REAPER_NOT_FOUND_MARKER} (checked ${adjacent})`;
-  throw build === "release" && !isTauriSidecar()
-    ? new ReaperNeedsDesktopAppError(text)
-    : new Error(text);
+  throw build === "release" && !sidecar ? new ReaperNeedsDesktopAppError(text) : new Error(text);
 }

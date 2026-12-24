@@ -576,11 +576,30 @@ describe.skipIf(!realReaperBuilt())("the managed agent under the real reaper", (
       await eventually(() => expect(prompts()).toHaveLength(2));
     });
 
+    const retry = (value: unknown) => ({
+      raw: { sessionUpdate: "session_info_update", _meta: { "opencode/retry": value } },
+    });
+    const limit = retry({ attempt: 1, error: { type: "provider.rate-limit", status: 429 } });
+
+    it("does not blame a limit when the try after it is only slow", async () => {
+      create(
+        { turns: [[limit, retry(null), { hang: true }], []] },
+        { turnTimings: { quietMs: 200, toolMs: 5_000, cancelMs: 5_000 } },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(2));
+      expect(sup.status().lastError).not.toBe("usage-limit");
+    });
+
+    it("counts a finished edit whose update also carries a retry", async () => {
+      const refused = { error: "Internal error: no", data: { errorName: "provider.quota" } };
+      create({ turns: [[{ tool: "tandem_comment", _meta: limit.raw._meta }, refused]] });
+      sup.gateOpened();
+      await eventually(() => expect(notices).toHaveLength(1));
+      expect(notices[0]).toMatchObject({ changed: true });
+    });
+
     it("ends a turn that does nothing but retry its model", async () => {
-      const retry = (value: unknown) => ({
-        raw: { sessionUpdate: "session_info_update", _meta: { "opencode/retry": value } },
-      });
-      const limit = retry({ attempt: 1, error: { type: "provider.rate-limit", status: 429 } });
       const again = Array.from({ length: 40 }, () => [limit, { sleep: 25 }, retry(null)]).flat();
       create(
         { turns: [[...again, { hang: true }]] },

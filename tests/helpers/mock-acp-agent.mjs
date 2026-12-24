@@ -86,7 +86,12 @@ async function useTool(step) {
       return;
     }
   }
-  update({ sessionUpdate: "tool_call_update", toolCallId, status: step.status ?? "completed" });
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId,
+    status: step.status ?? "completed",
+    _meta: step._meta,
+  });
 }
 
 async function play(step) {

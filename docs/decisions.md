@@ -2396,7 +2396,8 @@ Three placement details diverge from this ADR's own sketch above and from #1118'
 >   still evicts rather than being refused, and the bridge's new reconnect makes that eviction
 >   recoverable. That pairing is the reason both halves ship together. *(Amended 2026-12-24: the
 >   cap spares the connections of the agent Tandem itself runs, up to half the slots. A managed
->   agent (ADR-060) does not reconnect, so for it eviction was not recoverable.)*
+>   agent (ADR-060) does not reconnect, so for it eviction was not recoverable. The cost: while
+>   that agent holds several connections, other clients share the rest, never fewer than half.)*
 >
 > - **The stdio bridge re-initializes on a stale session.** Decision 1 chose `404 -32001`
 >   *specifically* so the client would re-handshake, and the MCP spec makes that a client MUST — but

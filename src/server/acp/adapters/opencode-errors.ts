@@ -54,7 +54,7 @@ export function opencodeRetry(update: Record<string, unknown>): AcpModelRetry | 
   const meta = update._meta;
   if (typeof meta !== "object" || meta === null || !("opencode/retry" in meta)) return null;
   const retry = RetrySchema.safeParse(meta["opencode/retry"]);
-  if (!retry.success) return {};
+  if (!retry.success) return { limit: false };
   const { type, status } = retry.data.error;
   return { limit: isLimit(type, status) };
 }

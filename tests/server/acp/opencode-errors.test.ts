@@ -52,8 +52,8 @@ describe("OpenCode's own retries", () => {
     expect(opencodeRetry(update({ error: { type: "provider.overloaded", status: 529 } }))).toEqual({
       limit: false,
     });
-    expect(opencodeRetry(update(null))).toEqual({});
-    expect(opencodeRetry(update("odd"))).toEqual({});
+    expect(opencodeRetry(update(null))).toEqual({ limit: false });
+    expect(opencodeRetry(update("odd"))).toEqual({ limit: false });
   });
   it("is nothing for any other update", () => {
     expect(opencodeRetry({ sessionUpdate: "tool_call" })).toBeNull();
