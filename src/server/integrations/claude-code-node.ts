@@ -71,7 +71,8 @@ export function _setKeptNodeScratchRootsForTests(roots: readonly string[] | unde
  * Tandem would record is never refused. (The bundled Node's checkout test is
  * left out: a checkout's sidecar is refused when first recorded.) Never runs the
  * binary, so its version is not judged, and never follows a link to a target it
- * has not screened, which is why callers ask this BEFORE any `stat` of the path.
+ * has not screened. `keepWorkingClaudeCodeBridge` therefore asks this before it
+ * stats the path; the boot sweep's older "is it gone" stat still comes first.
  *
  * "Bundled" is told by the file's name alone, which anyone who can write the
  * config can choose: this keeps a stale or misplaced path from being carried

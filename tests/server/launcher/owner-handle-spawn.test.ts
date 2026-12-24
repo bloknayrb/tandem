@@ -410,7 +410,34 @@ describe("the installed-plugin lookup before the write (smoke S1, Windows)", () 
     expect(run.mcp?.ok).toBe(true);
   });
 
-  it("#2440: a failed file does not wait on, or leave, the other one", async () => {
+  it("#2440: a stop during the lookup leaves no run file and starts nothing", async () => {
+    const gate = deferred();
+    const sup = makeSupervisor({
+      listInstalledPlugins: async () => {
+        await gate.promise;
+        return { ok: true, keys: [], dropped: 0 };
+      },
+    });
+    const started = sup.startFresh(spawnDir).catch(() => {});
+    await waitFor(() => runFilesOnDisk().length === 2, "both files created");
+    const stopped = sup.stop();
+    gate.resolve();
+    await Promise.all([started, stopped]);
+    expect(runFilesOnDisk()).toEqual([]);
+  });
+
+  it("#2440: both files refused while the lookup runs: nothing left, mcp's step named", async () => {
+    const errors = captureErrors();
+    const sup = makeSupervisor({
+      runFileNameSuffix: () => "nodir/x",
+      listInstalledPlugins: () => Promise.reject(new Error("boom")),
+    });
+    await sup.startFresh(spawnDir);
+    expect(runFilesOnDisk()).toEqual([]);
+    expect(errors().some((l) => l.includes("Not passing the run files: mcp-"))).toBe(true);
+  });
+
+  it("#2440: one refused file leaves nothing of the other, still waiting one", async () => {
     const lines = captureErrors();
     const sup = makeSupervisor({
       runFileNameSuffix: (kind) => (kind === "settings" ? "nodir/x" : "0".repeat(32)),

@@ -1,6 +1,6 @@
 /**
  * The contents of one start's two run files (#2440), both deferred until Claude
- * Code's installed-plugin lookup has settled. The supervisor creates and checks
+ * Code's installed-plugin lookup and the settings reads are done. The supervisor creates and checks
  * the files while the lookup is still running (about a second on Windows, longer
  * than the checks). The MCP file waits too although its content is known: it
  * holds the owner handle, which so is on disk no longer than before.
@@ -30,12 +30,12 @@ export function runFileContents(opts: {
   settingsHome: string | undefined;
 }): RunFileContents {
   let settingsValue: unknown;
-  return {
-    mcp: new DeferredRunFileValue(async () => {
-      await opts.installedLookup;
-      return opts.mcpValue;
-    }),
-    settings: new DeferredRunFileValue(async () => {
+  // One computation both files wait for, started by whichever is ready first.
+  // Lazy: with both checks refused nothing starts it, so nothing can reject
+  // unobserved.
+  let pending: Promise<void> | undefined;
+  const settle = (): Promise<void> => {
+    pending ??= (async () => {
       const installed = await opts.installedLookup;
       logPluginLookup(installed);
       const keys = await collectTandemPluginKeys({
@@ -45,6 +45,16 @@ export function runFileContents(opts: {
         ...(installed.ok ? { installed: installed.keys } : {}),
       });
       settingsValue = buildRunSettings(keys);
+    })();
+    return pending;
+  };
+  return {
+    mcp: new DeferredRunFileValue(async () => {
+      await settle();
+      return opts.mcpValue;
+    }),
+    settings: new DeferredRunFileValue(async () => {
+      await settle();
       return settingsValue;
     }),
     texts: () => {

@@ -861,7 +861,7 @@ describe("a kept Node path is screened again when Tandem rewrites the entry (#24
     await applyHttp();
 
     expect(readConfig().mcpServers.tandem.type).toBe("http");
-    expect(stderr()).toContain("Did not keep the Node path in Claude Code's tandem entry");
+    expect(stderr()).toContain("Not keeping the Node path in Claude Code's tandem entry");
     expect(stderr()).not.toContain(TOKEN);
   });
 
@@ -889,7 +889,7 @@ describe("a kept Node path is screened again when Tandem rewrites the entry (#24
     await refreshAllMcpEntryBinaries({ homeOverride: home });
 
     expect(readConfig().mcpServers.tandem).toMatchObject({ command: node, args: [script] });
-    expect(stderr()).toContain("the old Node is in a place Tandem does not record");
+    expect(stderr()).toContain("is in a place Tandem does not record");
   });
 
   it("a refused live Node moves to the bundled one when that is all there is", async () => {
@@ -910,6 +910,25 @@ describe("a kept Node path is screened again when Tandem rewrites the entry (#24
     await refreshAllMcpEntryBinaries({ homeOverride: home });
 
     expect(readConfig().mcpServers.tandem.command).toBe(bundled);
+  });
+
+  it("a moved script keeps a Node that still passes", async () => {
+    const other = join(home, "other", "node");
+    mkdirSync(join(other, ".."), { recursive: true });
+    writeFileSync(other, "#!/bin/sh\n");
+    writeConfig({
+      mcpServers: {
+        tandem: {
+          command: other,
+          args: [join(home, "gone", "dist", "stdio-bridge", "index.js")],
+          env: {},
+        },
+      },
+    });
+
+    await refreshAllMcpEntryBinaries({ homeOverride: home });
+
+    expect(readConfig().mcpServers.tandem).toMatchObject({ command: other, args: [script] });
   });
 
   it("leaves an entry nothing else makes Tandem rewrite byte for byte", async () => {

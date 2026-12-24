@@ -1918,8 +1918,8 @@ type EntryRepairResult =
       from: string | null;
       to: string | null;
       scriptRefreshed: boolean;
-      /** The recorded Node still exists but no longer passes the rules a new one
-       *  must (#2480), so it was replaced. */
+      /** The recorded Node is not known to be gone, but does not pass the rules a
+       *  new one must (#2480), so it was replaced. */
       nodeRefused?: true;
     };
 
@@ -2543,10 +2543,10 @@ function keepWorkingClaudeCodeBridge(
   // refuses one whose target it has not judged.
   if (!mayKeepClaudeCodeNode(command) || probeNodeBinary(command) !== true) {
     console.error(
-      "[Tandem] Did not keep the Node path in Claude Code's tandem entry: it is missing, or in a " +
-        "place Tandem does not record (such as a temporary folder or one other users can change). " +
-        "Wrote a direct connection instead, which works; an installed Tandem sets the entry up " +
-        "again the next time it starts, if it finds a Node it can record.",
+      "[Tandem] Not keeping the Node path in Claude Code's tandem entry: it is missing, could not " +
+        "be checked, or is in a place Tandem does not record (such as a temporary folder or one " +
+        "other users can change). Writing a direct connection instead, which works; an installed " +
+        "Tandem sets the entry up again the next time it starts, if it finds a Node it can record.",
     );
     return ops;
   }
@@ -2856,8 +2856,8 @@ export async function refreshAllMcpEntryBinaries(
             : `${result.from} → ${result.to}` +
               (result.scriptRefreshed ? ", script path also refreshed" : "") +
               (result.nodeRefused
-                ? "; the old Node is in a place Tandem does not record, such as a temporary " +
-                  "folder or one other users can change"
+                ? "; the old Node could not be checked, or is in a place Tandem does not record, " +
+                  "such as a temporary folder or one other users can change"
                 : "");
         changeLines.push(`[Tandem] Repaired the ${entryKey} entry in ${target.label} (${what}).`);
       } else if (result.status === "skipped") {
