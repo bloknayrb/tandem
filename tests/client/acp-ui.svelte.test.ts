@@ -206,6 +206,7 @@ describe("AcpChatControls", () => {
       props: {
         enabled: true,
         aiDisabled: false,
+        localPeriod: false,
         controls: {
           active: true,
           pickup: { state: "busy", pendingPermissions: 1 },
