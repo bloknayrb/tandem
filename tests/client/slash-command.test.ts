@@ -341,22 +341,15 @@ describe("paragraph slash command", () => {
   );
 
   /**
-   * The behaviour #1720 got right, pinned as CURRENT behaviour rather than as
-   * desired behaviour.
-   *
    * `/p` on a block that is ALREADY a paragraph has nothing to retype, so
    * `setNode` falls through to `clearNodes()`, which lifts out of EVERY
    * wrapper. At depth 1 with no siblings that is the documented reset above
    * ("resets a list item to a top-level paragraph"). With siblings it must
-   * split the list — you cannot have a paragraph in the middle of one — and at
-   * depth 2 the lift goes all the way to the document root, taking the OUTER
-   * list apart as well. The issue's own table calls the sibling-free version of
-   * this "lifts correctly".
+   * split the list — you cannot have a paragraph in the middle of one.
    *
-   * Whether the lift should stop at the nearest list item instead is a design
-   * question, tracked separately. These pins exist so that changing it is a
-   * deliberate act with a visible diff, and so nobody re-derives the current
-   * shape from scratch the way #1720 did.
+   * In a NESTED list it comes out one level and leaves the outer list alone
+   * (Bryan, #1741). It used to go all the way to the document root, taking the
+   * outer list apart.
    */
   const LIFT_CASES: Array<[string, string, string]> = [
     [
@@ -365,9 +358,36 @@ describe("paragraph slash command", () => {
       "<ul><li><p>x</p></li></ul><p>deep</p>",
     ],
     [
-      "lifts to the document ROOT from depth 2, taking the outer list apart",
+      "comes out one level from depth 2, into the outer item (#1741)",
       "<ul><li><p>a</p><ul><li><p>x</p></li><li><p>deep</p></li></ul></li></ul>",
-      "<ul><li><p>a</p></li></ul><ul><li><p>x</p></li></ul><p>deep</p>",
+      "<ul><li><p>a</p><ul><li><p>x</p></li></ul><p>deep</p></li></ul>",
+    ],
+    [
+      "keeps a later sibling nested and the outer list whole",
+      "<ol><li><p>a</p><ol><li><p>x</p></li><li><p>deep</p></li><li><p>y</p></li></ol></li><li><p>b</p></li></ol>",
+      "<ol><li><p>a</p><ol><li><p>x</p></li></ol><p>deep</p><ol><li><p>y</p></li></ol></li><li><p>b</p></li></ol>",
+    ],
+    [
+      "comes out one level when it follows a paragraph in the nested item",
+      "<ul><li><p>a</p><ul><li><p>x</p><p>deep</p></li></ul></li></ul>",
+      "<ul><li><p>a</p><ul><li><p>x</p></li></ul><p>deep</p></li></ul>",
+    ],
+    [
+      "leaves only the quote when it is quoted inside a nested item",
+      "<ul><li><p>a</p><ul><li><blockquote><p>deep</p></blockquote></li></ul></li></ul>",
+      "<ul><li><p>a</p><ul><li><p>deep</p></li></ul></li></ul>",
+    ],
+    [
+      "comes out one level from depth 3",
+      "<ul><li><p>a</p><ul><li><p>b</p><ul><li><p>x</p></li><li><p>deep</p></li></ul></li></ul></li></ul>",
+      "<ul><li><p>a</p><ul><li><p>b</p><ul><li><p>x</p></li></ul><p>deep</p></li></ul></li></ul>",
+    ],
+    [
+      // Shared with the depth-1 reset before #1741: what it leaves of its own
+      // nested list sits in an item with no text.
+      "at depth 1, keeps its nested list as an item with no text",
+      "<ul><li><p>deep</p><ul><li><p>z</p></li></ul></li></ul>",
+      "<p>deep</p><ul><li><ul><li><p>z</p></li></ul></li></ul>",
     ],
   ];
 
@@ -376,6 +396,44 @@ describe("paragraph slash command", () => {
     editor.commands.setTextSelection(posOf(editor, "deep"));
     runParagraph();
     expect(editor.getHTML()).toBe(expected);
+  });
+
+  it("reaches the top level on the second /p (#1741)", () => {
+    editor.commands.setContent(
+      "<ul><li><p>a</p><ul><li><p>x</p></li><li><p>deep</p></li></ul></li></ul>",
+    );
+    editor.commands.setTextSelection(posOf(editor, "deep"));
+    runParagraph();
+    runParagraph();
+    expect(editor.getHTML()).toBe(
+      "<ul><li><p>a</p><ul><li><p>x</p></li></ul></li></ul><p>deep</p>",
+    );
+  });
+
+  it.each([
+    ["a bullet list", "- a\n  - x\n  - deep\n"],
+    ["a numbered list with a later item", "1. a\n   1. x\n   2. deep\n   3. y\n2. b\n"],
+    ["a list numbered from 5", "- a\n  5. x\n  6. deep\n  7. y\n"],
+    ["a task list", "- [ ] a\n  - [x] x\n  - [ ] deep\n"],
+    ["depth 3", "- a\n  - b\n    - x\n    - deep\n"],
+  ])("keeps the lifted paragraph through a save and reopen: %s (#1741)", (_label, source) => {
+    const { editor: bound, container: boundContainer, ydoc } = makeEditor();
+    const reopened = makeEditor();
+    try {
+      loadMarkdown(ydoc, source);
+      bound.commands.setTextSelection(posOf(bound, "deep"));
+      runParagraphOn(bound);
+      loadMarkdown(reopened.ydoc, saveMarkdown(ydoc));
+      // `data-spread` is the blank line itself, which the save has to add.
+      const tree = (e: Editor) => e.getHTML().replaceAll(' data-spread="true"', "");
+      expect(tree(reopened.editor)).toBe(tree(bound));
+    } finally {
+      for (const e of [{ editor: bound, container: boundContainer, ydoc }, reopened]) {
+        e.editor.destroy();
+        e.container.remove();
+        e.ydoc.destroy();
+      }
+    }
   });
 
   it("leaves the nesting alone when the target is NOT already a paragraph", () => {

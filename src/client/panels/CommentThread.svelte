@@ -1,8 +1,10 @@
 <script lang="ts">
+import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { agentTintColor } from "../utils/agent-color";
 import { agentBylineLabel } from "../utils/agentLabel";
+import { type DiffSegment, diffWords } from "../utils/word-diff";
 import AnnotationBody from "./AnnotationBody.svelte";
 import { formatRelativeTime } from "./annotation-card-helpers";
 import {
@@ -10,6 +12,8 @@ import {
   canAcceptReplySuggestion,
   isUnverifiableTarget,
 } from "./annotation-context-menu";
+import { replySuggestionView, setReplySuggestionDiff } from "./reply-suggestion-view.svelte";
+import WordDiff from "./WordDiff.svelte";
 
 interface Props {
   replies: AnnotationReply[];
@@ -65,6 +69,21 @@ const acceptable = (reply: AnnotationReply) =>
   isPending && onAcceptReplySuggestion !== undefined && canAcceptReplySuggestion(annotation, reply);
 const firstProposalId = $derived(replies.find(acceptable)?.id);
 const blockedReasonId = `${uid}-accept-blocked`;
+
+/**
+ * #2062: the proposal compared with the original, or `null` when there is
+ * nothing honest to show: no original, a cut-off one (every word past the cut
+ * would read as added), one too large to diff, or no difference. Reply records
+ * arrive unsanitized over a Y.Map, hence the type checks: `diffWords` throws on
+ * a non-string, which would take the whole thread down.
+ */
+function changesFor(reply: AnnotationReply): DiffSegment[] | null {
+  const original = annotation.textSnapshot;
+  if (typeof original !== "string" || original === "") return null;
+  if (typeof reply.suggestedText !== "string" || isSnapshotTruncated(annotation)) return null;
+  const segments = diffWords(original, reply.suggestedText);
+  return segments?.some((s) => s.type !== "equal") ? segments : null;
+}
 </script>
 
 {#if replies.length > 0}
@@ -124,9 +143,28 @@ const blockedReasonId = `${uid}-accept-blocked`;
           writer would surface an Accept button inside a private note thread.
         -->
         {#if annotation.type === "comment" && reply.suggestedText !== undefined}
-          <div class="ct-suggestion" data-testid="reply-suggestion-{reply.id}">
-            {reply.suggestedText}
-          </div>
+          {@const changes = changesFor(reply)}
+          {@const showChanges = changes !== null && replySuggestionView.diff}
+          <div
+            class="ct-suggestion"
+            class:is-diff={showChanges}
+            data-testid="reply-suggestion-{reply.id}"
+          >{#if changes && showChanges}<WordDiff segments={changes} />{:else}{reply.suggestedText}{/if}</div>
+          {#if changes}
+            <!-- One button for both states, so focus survives the switch. -->
+            <button
+              type="button"
+              class="ct-view"
+              data-testid="reply-suggestion-view-{reply.id}"
+              title={showChanges ? undefined : "Compare with the original text"}
+              onclick={(e) => {
+                e.stopPropagation();
+                setReplySuggestionDiff(!showChanges);
+              }}
+            >
+              {showChanges ? "Show proposed text" : "Show changes"}
+            </button>
+          {/if}
           {#if acceptable(reply)}
             <button
               type="button"
@@ -217,10 +255,10 @@ const blockedReasonId = `${uid}-accept-blocked`;
     color: var(--tandem-fg);
   }
   /* #1626: the proposed replacement, shown as text rather than a word-diff.
-     Sharing SuggestionCard's diff box would mean extracting it, and a
-     prop-built testid prefix there collapses two snapshot entries into one —
-     a Critical Rule 7 removal. The parent card already shows the original span
-     via AnnotationSnippet. */
+     The word-diff is one click away (#2062). Only the coloured words are shared
+     with SuggestionCard (`WordDiff`), not its box: a prop-built testid prefix
+     there would collapse two snapshot entries into one, a Critical Rule 7
+     removal. The parent card shows the original span via AnnotationSnippet. */
   .ct-suggestion {
     margin-top: 4px;
     padding: 4px 8px;
@@ -229,6 +267,26 @@ const blockedReasonId = `${uid}-accept-blocked`;
     border: 1px solid var(--tandem-suggestion-border);
     color: var(--tandem-suggestion-fg-strong);
     white-space: pre-wrap;
+  }
+  /* Neutral ground for the diff, whose own colours carry the meaning. */
+  .ct-suggestion.is-diff {
+    background: var(--tandem-surface-muted);
+    border-color: var(--tandem-border);
+    color: var(--tandem-fg);
+  }
+  .ct-view {
+    display: block;
+    margin-top: 2px;
+    padding: 1px 0;
+    font-size: var(--tandem-text-xs);
+    border: none;
+    background: none;
+    color: var(--tandem-fg-muted);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .ct-view:hover {
+    color: var(--tandem-fg);
   }
   .ct-accept {
     margin-top: 4px;

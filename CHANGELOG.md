@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Math in a Markdown file is drawn.** A LaTeX formula, `$e^{i\pi} + 1 = 0$` in a sentence or a `$$` block on its own lines, now shows as math instead of as its source. Click it, or move the caret into it, to edit the source; a block keeps its drawing underneath while you type. Type `$$` and press Enter, or pick **Math block** from the `/` menu, to start a block. The Markdown shortcuts stand aside inside a formula, so `*` and `_` stay as typed. A formula that can't be drawn stays as its source, underlined, with the reason on hover; formulas that define their own macros (`\newcommand`, `\def`) are not drawn. Everything needed ships with Tandem, so it works offline.
 - **The bundled Tandem skill is now version 49.** It tells Claude how to write a formula in a Markdown file. A Tandem server started after the update refreshes the installed skill.
 - **Find a setting.** A search field at the top of Settings finds a setting by its name, its old name or everyday words such as "bigger text" or "stop sounds", says which page it is on, and takes you to it.
+- **See what a suggestion in a reply changes (#2062).** When Claude proposes a new wording in a reply, "Show changes" under it compares it word by word with the original, and "Show proposed text" switches back. The choice applies to every reply and is remembered on this computer. It isn't offered when only part of the original was stored.
 
 ### Changed
 
@@ -22,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A paragraph after a nested list is no longer swallowed by the list when you save.** With no blank lines in the list, it was written straight under the last nested item, so the next time the file was opened it was part of that item. Tandem now puts a blank line before it, and also where a quote or a table would have swallowed what follows.
+- **`/p` in a nested list comes out one level (#1741).** On a line that was already a paragraph it used to jump out of every list and split the outer one in two.
+- **Links to files with a space in the name open (#1421).** `[notes](my%20notes.md)` looked for a file with `%20` in its name. A link to a file that really has `%20` in its name now needs `%2520`.
+- **Added words in a suggestion are underlined**, not only coloured, and removed words are easier to read in the dark and warm themes.
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.
 - **Choosing a shortcut's new keys no longer catches typing elsewhere.** Moving to another field cancels the recording.
 - **OpenCode run by Tandem is no longer cut off by another app.** Tandem keeps up to 16 connections and, when full, closes the one that has been quiet longest. An app that kept opening new ones could push out the OpenCode Tandem runs while it was thinking, and Tandem then stopped it before it had answered. Tandem no longer closes the connection of the assistant it runs to make room, whether that is OpenCode or Claude. Claude did reconnect, but its next step came seconds late.

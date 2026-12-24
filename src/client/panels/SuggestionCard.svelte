@@ -5,6 +5,7 @@ import { diffWords } from "../utils/word-diff";
 import AnnotationBody from "./AnnotationBody.svelte";
 import AnnotationCardHeader from "./AnnotationCardHeader.svelte";
 import AnnotationSnippet from "./AnnotationSnippet.svelte";
+import WordDiff from "./WordDiff.svelte";
 
 interface Props {
   /** Comment with suggestedText. */
@@ -55,19 +56,7 @@ const originalTruncated = $derived(isSnapshotTruncated(annotation));
       : '0'}; background-color: var(--tandem-surface-muted); border-radius: var(--tandem-r-2); font-size: 12px; line-height: 1.5; white-space: pre-wrap;"
   >
     {#if segments}
-      {#each segments as segment, i (i)}
-        {#if segment.type === "equal"}
-          <span>{segment.text}</span>
-        {:else if segment.type === "del"}
-          <span
-            style="text-decoration: line-through; color: var(--tandem-error); background-color: var(--tandem-error-bg); border-radius: var(--tandem-r-1);"
-          >{segment.text}</span>
-        {:else}
-          <span
-            style="color: var(--tandem-success-fg-strong); background-color: var(--tandem-success-bg); border-radius: var(--tandem-r-1);"
-          >{segment.text}</span>
-        {/if}
-      {/each}
+      <WordDiff {segments} />
     {:else}
       {#if annotation.textSnapshot}
         <span

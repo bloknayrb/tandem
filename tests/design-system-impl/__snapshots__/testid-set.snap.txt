@@ -528,6 +528,7 @@ reply-cancel-btn-{*}
 reply-import-byline-{*}
 reply-input-{*}
 reply-send-btn-{*}
+reply-suggestion-view-{*}
 reply-suggestion-{*}
 reply-toggle-{*}
 reply-unseen-{*}

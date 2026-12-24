@@ -59,10 +59,8 @@ describe("SuggestionCard — word-level diff (B1)", () => {
     const diffEl = container.querySelector(`[data-testid="suggestion-diff-${annotation.id}"]`);
     expect(diffEl).toBeTruthy();
 
-    // Struck spans (line-through) must contain only the changed word.
-    const struckSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "line-through"),
-    );
+    // Struck text (`<del>`) must contain only the changed word.
+    const struckSpans = Array.from(diffEl?.querySelectorAll("del") ?? []);
     expect(struckSpans).toHaveLength(1);
     expect(struckSpans[0].textContent?.trim()).toBe("brown");
 
@@ -152,12 +150,8 @@ describe("SuggestionCard — word-level diff (B1)", () => {
     });
 
     const diffEl = container.querySelector(`[data-testid="suggestion-diff-${annotation.id}"]`);
-    const insSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "tandem-success-bg"),
-    );
-    const delSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "line-through"),
-    );
+    const insSpans = Array.from(diffEl?.querySelectorAll("ins") ?? []);
+    const delSpans = Array.from(diffEl?.querySelectorAll("del") ?? []);
     expect(delSpans).toHaveLength(1);
     expect(delSpans[0].textContent?.trim()).toBe("typo");
     expect(insSpans).toHaveLength(1);

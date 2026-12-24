@@ -16,6 +16,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type LinkRejectReason,
+  linkRefusalMessage,
   resolveRelativeLink,
   SECURITY_REJECT_REASONS,
 } from "../../src/client/editor/utils/relative-link";
@@ -155,6 +156,53 @@ describe("resolveRelativeLink — traversal is fail-closed", () => {
     // Same on posix, because the string is screened before any separator
     // semantics are applied — the check is cross-platform on purpose.
     expect(rejected("/\\evil.com/x.md", POSIX)).toBe("unsafe-prefix");
+  });
+});
+
+describe("resolveRelativeLink — percent-encoding (#1421)", () => {
+  it.each([
+    ["my%20file.md", "my file.md"],
+    ["my file.md", "my file.md"],
+    ["caf%C3%A9%20notes.md", "café notes.md"],
+    // Decoded after the `#` cut, so this is a name and not a fragment.
+    ["issue%20%2342.md#top", "issue #42.md"],
+    ["what%3F.md", "what?.md"],
+    // Once only: `%2520` is the text `%20`, `%252F` the text `%2F`.
+    ["a%2520b.md", "a%20b.md"],
+    ["a%252Fb.md", "a%2Fb.md"],
+    // A stray `%` or an invalid sequence stays, without disabling the rest.
+    ["100%.md", "100%.md"],
+    ["100%%20done%20.md", "100% done .md"],
+    ["bad%ff%20.md", "bad%ff%20.md"],
+    ["bad%ff-my%20file.md", "bad%ff-my file.md"],
+  ])("resolves %s to %s", (href, name) => {
+    expect(resolved(href, WIN)).toBe(`C:\\Users\\b\\docs\\${name}`);
+    expect(resolved(href, POSIX)).toBe(`/home/u/docs/${name}`);
+  });
+
+  it.each(["docs%2Fspec.md", "docs%2fspec.md", "..%5C..%5Cx.md", "a%00.md", "a%0A.md", "a%7f.md"])(
+    "refuses an encoded separator or control character: %s",
+    (href) => {
+      expect(rejected(href, WIN)).toBe("encoded-separator");
+      expect(rejected(href, POSIX)).toBe("encoded-separator");
+    },
+  );
+
+  it("judges encoded dots by the same guards as plain ones", () => {
+    expect(resolved("%2e%2e/spec.md", POSIX)).toBe("/home/u/spec.md");
+    expect(rejected("%2e%2e/%2e%2e/%2E%2E/%2e%2e/%2e%2e/etc/x.md", POSIX)).toBe("escapes-root");
+    expect(rejected("a/%2e%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e///evil.com/s/x.md", POSIX)).toBe(
+      "joined-unc",
+    );
+    expect(rejected("a/%2e%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e///evil.com/s/x.md", WIN)).toBe(
+      "escapes-root",
+    );
+  });
+
+  it("does not call an encoded slash an attack", () => {
+    expect(linkRefusalMessage("docs%2Fspec.md", "encoded-separator")).toContain("plain /");
+    expect(linkRefusalMessage("../../x.md", "escapes-root")).toContain("Blocked");
+    expect(linkRefusalMessage("x.pdf", "unsupported-ext")).toContain(".md");
   });
 });
 

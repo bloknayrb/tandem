@@ -217,7 +217,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   for an unseen Claude answer on a user's comment, #2360), `comment-thread`, `reply-{*}`,
   `reply-import-byline-{*}` (Word reviewer byline on imported note replies, #1000),
   `reply-suggestion-{*}` and `accept-reply-btn-{*}` (a reply's suggested text
-  on a comment thread, and its Accept button while the parent is pending).
+  on a comment thread, and its Accept button while the parent is pending),
+  `reply-suggestion-view-{*}` (switches that text to its word-by-word changes, #2062).
   (`reply-thread-expand-{*}` + `reply-thread-overlay*` retired with the
   portaled overlay — A13 #798, Bryan decision 2026-06-01.)
 - Suggestion + import variants: `suggestion-diff-{*}`,
