@@ -253,6 +253,7 @@ deferred table are in the history file.
 
 **Next (committed)**
 - **Cloud BYO-model providers** (OpenAI, Gemini, Anthropic API keys) and their adapter. Hidden in the product until they work ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), P4).
+- **Search in Settings.** A search box that finds a setting by name and opens the page that holds it. Requested by Bryan on 2026-12-23. As of 2026-12-24 it is built but not merged, as the last of four PRs that reorganize Settings; that PR deletes this line.
 
 **Deferred, open**
 - **Diff/Apply-edit hunk staging.** D3 locked option B (modal-based) for a v1.1 *revisit*, which is not a commitment. The surface is the `.docx` Apply-changes flow, so it waits on #2110.
@@ -261,7 +262,6 @@ deferred table are in the history file.
 - **Provider-keyed annotation authorship.** Every MCP client is stored as author `"claude"` (#2115). Local models have provider-keyed authorship (M3); other MCP clients don't.
 - **Auto-launchers beyond Claude Code and OpenCode, and validating other MCP clients.**
 - **Obsidian vaults**, out of scope for v1 (Decision A, #1827). The README says so. Tandem warns once per open when a `.md` file contains a `[[…]]` wikilink.
-- **Search in Settings.** A search box that finds a setting by name and opens the tab that holds it. Settings has 11 tabs and no search. The command palette (`Ctrl+Shift+P`) searches commands, some of which toggle a setting, but not Settings itself. Requested by Bryan on 2026-12-23; no release picked and no design yet.
 - **Document groups**, only if demand appears: named groups, cross-reference tools, split panes.
 - **Server auto-stop on idle.** Never wired.
 - **Review mode:** a threshold banner and document dimming.
