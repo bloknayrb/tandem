@@ -139,6 +139,8 @@ export interface ActionDeps {
   openSettings: () => void;
   /** Open the Version history for a document (ADR-057 PR 2). App refuses over another modal or in source view. */
   openVersionHistory: (documentId: string) => void;
+  /** Open Export comments for the active document. App refuses over another modal or in source view. */
+  openCommentsExport: (documentId: string) => void;
   toggleSoloMode: () => void;
   openFindBar: () => void;
   openFindBarTabs: () => void;

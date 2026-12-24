@@ -1,12 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
-import {
-  BYO_MODELS_ENABLED,
-  COWORK_ENABLED,
-  canCompareWithDisk,
-  Y_MAP_ANNOTATIONS,
-} from "../shared/constants";
+import { BYO_MODELS_ENABLED, COWORK_ENABLED, Y_MAP_ANNOTATIONS } from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
 import { isHeldInSoloMarker } from "../shared/sanitize";
 import {
@@ -39,6 +34,7 @@ import ActivityTray from "./components/ActivityTray.svelte";
 import AiOffNotice from "./components/AiOffNotice.svelte";
 import { resolveActivityAction } from "./components/activityActions.js";
 import CommandPalette from "./components/CommandPalette.svelte";
+import CommentsExportModal from "./components/CommentsExportModal.svelte";
 import CompareModal from "./components/CompareModal.svelte";
 import ConnectionBanner from "./components/ConnectionBanner.svelte";
 import CoworkAdminDeclinedModal from "./components/CoworkAdminDeclinedModal.svelte";
@@ -108,6 +104,7 @@ import { createClosedTabStack } from "./hooks/useClosedTabStack.svelte";
 import { createConnectionBanner } from "./hooks/useConnectionBanner.svelte";
 import { createCwdDrift } from "./hooks/useCwdDrift.svelte";
 import { createDensity } from "./hooks/useDensity.svelte";
+import { createDocumentModals } from "./hooks/useDocumentModals.svelte";
 import { createDocumentWorkspace } from "./hooks/useDocumentWorkspace.svelte";
 import { createDragResize } from "./hooks/useDragResize.svelte";
 import { createRootEditorFont } from "./hooks/useEditorFont.svelte";
@@ -179,6 +176,7 @@ import { claudeCodeOfferEligible } from "./panels/chat-claude-code-offer";
 import { exportChatToScratchpad } from "./panels/chat-export";
 import { type GreetingAction, greetingNoteAction } from "./panels/chat-greeting";
 import { insertChatMarkdown } from "./panels/chat-insert";
+import { captureCommentsExport } from "./panels/comments-export-capture";
 import MarginColumn from "./panels/MarginColumn.svelte";
 import { isLeftMarginAnnotation, isRightMarginAnnotation } from "./panels/marginSides";
 import PeekStrip from "./panels/PeekStrip.svelte";
@@ -1372,10 +1370,8 @@ function togglePalette() {
   }
   // #1123 (RW-2, RW-8): its own guard line, so the pin above stays exact.
   if (!untrack(() => paletteOpen) && modelPickerOpen) return;
-  // ADR-057 PR 2: nor over the Version history. Its own line, same reason.
-  if (!untrack(() => paletteOpen) && versionHistoryOpen) return;
-  // ADR-057 PR 4: nor over the compare view. Same reason.
-  if (!untrack(() => paletteOpen) && compareOpen) return;
+  // Nor over a document's window (Version history, Compare, Export). Same reason.
+  if (!untrack(() => paletteOpen) && docModals.anyOpen) return;
   paletteOpen = !untrack(() => paletteOpen);
 }
 let fileOpenDialogOpen = $state(false);
@@ -1515,7 +1511,8 @@ const actionExecutor = mountActionExecutor({
   afterLauncherAction: refreshAiReadinessAfterLauncherAction,
   aiNotice: () => licenseStore.ui.aiNotice,
   openSettings: openSettingsModalWithAck,
-  openVersionHistory,
+  openVersionHistory: (id) => docModals.openVersionHistory(id),
+  openCommentsExport: (id) => docModals.openCommentsExport(id),
   toggleSoloMode: () =>
     modeState.setTandemMode(modeState.tandemMode === "solo" ? "tandem" : "solo"),
   openFindBar: () => {
@@ -1722,76 +1719,24 @@ $effect(() => {
 
 let showHelp = $state(false);
 
-// --- Version history (ADR-057 PR 2) -----------------------------------------
-// The document it was opened for, fixed while it is open: Claude switching the
-// active tab must not retarget a restore. Null when closed.
-let versionHistoryDocId = $state<string | null>(null);
-const versionHistoryOpen = $derived(versionHistoryDocId !== null);
-const versionHistoryTab = $derived(yjsSync.tabs.find((t) => t.id === versionHistoryDocId));
-const versionHistoryFileName = $derived(versionHistoryTab?.fileName ?? "");
-const versionHistoryCanCompare = $derived(
-  versionHistoryTab !== undefined && canCompareWithDisk(versionHistoryTab),
-);
-
-/**
- * Open the Version history for `documentId`. The one entry point for the
- * palette, the kept-edits banner and the activity tray's "View".
- */
-function openVersionHistory(documentId: string): void {
-  // Not over another exclusive surface (the guards those surfaces keep for the
-  // palette apply here too).
-  if (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen) return;
-  if (modelPickerOpen || compareOpen) return;
-  if (!yjsSync.tabs.some((t) => t.id === documentId)) {
-    notifications.push({
-      id: `version-history-closed-${documentId}`,
-      type: "general-error",
-      severity: "warning",
-      message: "Reopen the document to see its version history.",
-      dedupKey: `version-history-closed:${documentId}`,
-      timestamp: Date.now(),
-    });
-    return;
-  }
-  // A restore from source view would be undone by the stale draft's next
-  // commit (see the conflict banner's mount comment below). Source view is the
-  // active tab's state, so it only matters for the active document.
-  if (documentId === yjsSync.activeTabId && documentWorkspace.inSourceView) {
-    notifications.push({
-      id: "version-history-source-view",
-      type: "general-error",
-      severity: "info",
-      message: "Leave source view to use Version history.",
-      dedupKey: "version-history-source-view",
-      timestamp: Date.now(),
-    });
-    return;
-  }
-  versionHistoryDocId = documentId;
-}
-
-// The document's tab went away (closed by the user or by Claude): close too.
-$effect(() => {
-  const id = versionHistoryDocId;
-  if (id !== null && !yjsSync.tabs.some((t) => t.id === id)) versionHistoryDocId = null;
-});
-
-// --- Compare with the file on disk (ADR-057 PR 4) ----------------------------
-// Opened from the "changed on disk" banner. Read-only, so no source-view guard.
-let compareDocId = $state<string | null>(null);
-const compareOpen = $derived(compareDocId !== null);
-const compareFileName = $derived(yjsSync.tabs.find((t) => t.id === compareDocId)?.fileName ?? "");
-
-function openCompare(documentId: string): void {
-  if (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen) return;
-  if (modelPickerOpen || versionHistoryOpen) return;
-  if (!yjsSync.tabs.some((t) => t.id === documentId)) return;
-  compareDocId = documentId;
-}
-
-$effect(() => {
-  const id = compareDocId;
-  if (id !== null && !yjsSync.tabs.some((t) => t.id === id)) compareDocId = null;
+// Version history, Compare and Export comments: one document's window each,
+// never two at once. The other exclusive surfaces are read live.
+const docModals = createDocumentModals({
+  getTabs: () => yjsSync.tabs,
+  getActiveTabId: () => yjsSync.activeTabId,
+  isBlocked: () =>
+    settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen || modelPickerOpen,
+  isInSourceView: () => documentWorkspace.inSourceView,
+  captureComments: (documentId, fileName) =>
+    captureCommentsExport({
+      documentId,
+      fileName,
+      editor,
+      ydoc: activeTab?.ydoc ?? null,
+      annotations: visibleAnnotations,
+      repliesById: marginReplies.byId,
+    }),
+  push: (n) => notifications.push(n),
 });
 let editor = $state<TiptapEditor | null>(null);
 let marginLayerEl = $state<HTMLDivElement | null>(null);
@@ -2344,10 +2289,8 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     // #1123 (RW-2): nor behind the first-run local-model window's scrim. Its
     // own line, so the exact pin on the set above stays as it is.
     if (modelPickerOpen) return;
-    // ADR-057 PR 2: nor behind the Version history. Its own line, same reason.
-    if (versionHistoryOpen) return;
-    // ADR-057 PR 4: nor behind the compare view.
-    if (compareOpen) return;
+    // Nor behind a document's window (Version history, Compare, Export).
+    if (docModals.anyOpen) return;
     if (!hasSelection) {
       notifications.push({
         id: `comment-shortcut-no-selection-${Date.now()}`,
@@ -3421,6 +3364,7 @@ function dismissModelPicker() {
             claudeWorkingAnnotationId={claudeActivity.working?.annotationId ?? null}
             tandemMode={modeState.tandemMode}
             {review}
+            onExport={() => activeTab && docModals.openCommentsExport(activeTab.id)}
             visible={layoutModel.activeRailTab === "annotations"}
           />
         </div>
@@ -3522,23 +3466,30 @@ function dismissModelPicker() {
     />
 
     <CompareModal
-      documentId={compareDocId}
-      fileName={compareFileName}
-      onClose={() => (compareDocId = null)}
+      documentId={docModals.compareDocId}
+      fileName={docModals.compareFileName}
+      onClose={docModals.close}
+    />
+
+    <CommentsExportModal
+      snapshot={docModals.commentsExport}
+      aiOff={licenseStore.ui.aiOff}
+      openPaths={yjsSync.tabs.map((t) => t.filePath)}
+      onClose={docModals.close}
     />
 
     <!-- The server's own "Restored … from backup" notice (same dedupKey)
          coalesces with this toast in the tray. -->
     <VersionHistoryModal
-      documentId={versionHistoryDocId}
-      fileName={versionHistoryFileName}
-      canCompare={versionHistoryCanCompare}
-      onClose={() => (versionHistoryDocId = null)}
+      documentId={docModals.versionHistoryDocId}
+      fileName={docModals.versionHistoryFileName}
+      canCompare={docModals.versionHistoryCanCompare}
+      onClose={docModals.close}
       onRestored={(editsKept) => {
         // The server's notice also re-reads the banner, but not while the
         // stream is down; a second read is coalesced by the banner's sequence.
         bumpBackupsRevision();
-        const docId = versionHistoryDocId;
+        const docId = docModals.versionHistoryDocId;
         notifications.push({
           id: generateNotificationId(),
           type: "file-reloaded",
@@ -3609,7 +3560,7 @@ function dismissModelPicker() {
       onAction={(item) => {
         const action = resolveActivityAction(item);
         if (!action) return;
-        if (action.kind === "view-backups") return openVersionHistory(action.documentId);
+        if (action.kind === "view-backups") return docModals.openVersionHistory(action.documentId);
         if (action.kind === "review-setup") return connectAi();
         // The failed doc may have been closed since the error fired; triggerSave
         // would silently skip a closed doc, so tell the user to reopen instead.
@@ -3804,7 +3755,7 @@ function dismissModelPicker() {
           format={activeTab.format}
           source={activeTab.source}
           readOnly={isReadOnly}
-          onCompare={openCompare}
+          onCompare={docModals.openCompare}
         />
       {/key}
     {/if}
@@ -3829,7 +3780,7 @@ function dismissModelPicker() {
         <KeptEditsBanner
           documentId={activeTab.id}
           fileName={activeTab.fileName}
-          onOpenHistory={openVersionHistory}
+          onOpenHistory={docModals.openVersionHistory}
         />
       {/key}
     {/if}

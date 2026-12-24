@@ -42,6 +42,7 @@ import { resolveDefaultDirectory } from "../utils/default-directory.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
+import { openCommentsExportOfActiveDoc, openVersionHistoryOfActiveDoc } from "./document-modals.js";
 import { type ActionDeps, notifyUser, runBoundAction } from "./executor.js";
 import { notifyPmdSave } from "./pmd-actions.js";
 import { type Action, registerActions } from "./registry.svelte.js";
@@ -1149,24 +1150,6 @@ export async function saveLauncherSettings(
 }
 
 // ---------------------------------------------------------------------------
-// Version history of the active document (#1086, ADR-057 PR 2)
-// ---------------------------------------------------------------------------
-
-/**
- * Open the Version history for the active document: every backup, newest
- * first, each restorable by name (`VersionHistoryModal.svelte`). The MCP tool
- * (`tandem_restoreBackup`) remains Claude's surface (ADR-038).
- */
-function openVersionHistoryOfActiveDoc(d: ActionDeps): void {
-  const activeDocId = d.getActiveTabId();
-  if (!activeDocId) {
-    d.notify("warning", "No active document.");
-    return;
-  }
-  d.openVersionHistory(activeDocId);
-}
-
-// ---------------------------------------------------------------------------
 // Show in file explorer — reveal the active doc in the OS file manager (#299)
 // ---------------------------------------------------------------------------
 
@@ -1422,7 +1405,16 @@ const BUILTINS: Action[] = [
     label: "Version history: restore a backup…",
     group: "document",
     run() {
-      runBoundAction("restore-backup", (d) => openVersionHistoryOfActiveDoc(d));
+      runBoundAction("restore-backup", openVersionHistoryOfActiveDoc);
+    },
+  },
+  {
+    // The way in when the annotations panel is hidden (margin view).
+    id: "export-comments",
+    label: "Export comments…",
+    group: "document",
+    run() {
+      runBoundAction("export-comments", openCommentsExportOfActiveDoc);
     },
   },
   {

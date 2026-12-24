@@ -457,6 +457,17 @@ Either way, click a card to expand it while it's selected, or click its chevron 
 
 **Accept All** and **Dismiss All** buttons appear in the side panel header when multiple annotations are pending. A confirmation step is required before executing. When filters are active, bulk actions only affect the filtered annotations (e.g., "Accept 3 of 12 pending?").
 
+### Exporting Comments
+
+**Export** at the top of the annotations panel turns the document's comments into Markdown for someone who doesn't use Tandem. It is also **Export comments…** in the command palette (`Ctrl+Shift+P`), which is the way in when your cards are in the margin and the panel is hidden. It works without a license, and nothing goes to the AI.
+
+The window shows exactly what will leave: each item in document order, with the text it is about, who wrote it, its replies and any suggested wording. It covers the whole document, whatever the panel's filter shows. **Copy** puts it on the clipboard. **Save as Markdown…** asks where to put the file, or downloads it in a browser.
+
+- **Private notes** and private replies stay out until you tick them. They start ticked when the document has only notes, or when the AI features are off, because then notes are all you can write.
+- **Highlights** stay out until you tick them. Items already accepted, declined or resolved are included until you untick them.
+- Your items are signed with your display name (**Settings → General**), or "Reviewer" if you haven't set one.
+- The saved file is an ordinary file. An AI that works in that folder can read it, private notes included.
+
 ### Solo / Tandem Mode
 
 ![The Solo / Tandem toggle, with Tandem selected](screenshots/10-solo-tandem-toggle.png)
@@ -481,7 +492,7 @@ If you would rather not see the annotation list at all while you write, **Settin
 | `tandem_checkInbox` (what Claude is told) | Yes |
 | `tandem_getAnnotations` (Claude reading the annotation list) | Yes |
 | Real-time push — the built-in Monitor watch, the plugin monitor, the channel shim, and the wake-up Tandem sends its own Claude | Yes — annotation events only; chat messages always deliver |
-| `tandem_exportAnnotations` (generating a review report) | Yes — the export reports how many items it withheld, so the report never reads as complete when it isn't. (This was previously exempt, on the reasoning that an export is an explicit "give everything" action. It isn't: only the AI can invoke this tool, so the "explicit action" was always the AI's, not yours.) |
+| `tandem_exportAnnotations` (generating a review report) | Yes — the export reports how many items it withheld, so the report never reads as complete when it isn't. (This was previously exempt, on the reasoning that an export is an explicit "give everything" action. It isn't: only the AI can invoke this tool, so the "explicit action" was always the AI's, not yours. Your own export is [Exporting Comments](#exporting-comments), and it withholds nothing you tick.) |
 | `tandem_getTextContent`, `tandem_getContext`, `tandem_search` | Not applicable — these return document text only, never annotation records |
 
 Personal **notes** are private in both modes and are never surfaced to the AI through any tool ([ADR-027](decisions.md)).
