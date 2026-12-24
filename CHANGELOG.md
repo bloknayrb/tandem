@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Saving a `.pmd` no longer rewrites touching HTML tags you didn't edit (#2788).** Two HTML tags side by side, such as `</div><script>`, at the start of an indented line or after a checklist box were saved as visible text, along with changes to the spelling of the rest of the paragraph. An unedited paragraph now keeps its bytes. When you do edit such a paragraph, only the tag that can't stay is written as text, and an edit is no longer refused because of HTML that runs over an indented line.
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.
 - **Choosing a shortcut's new keys no longer catches typing elsewhere.** Moving to another field cancels the recording.
 - **OpenCode run by Tandem is no longer cut off by another app.** Tandem keeps up to 16 connections and, when full, closes the one that has been quiet longest. An app that kept opening new ones could push out the OpenCode Tandem runs while it was thinking, and Tandem then stopped it before it had answered. Tandem no longer closes the connection of the assistant it runs to make room, whether that is OpenCode or Claude. Claude did reconnect, but its next step came seconds late.
@@ -112,7 +113,6 @@ Portable Markdown files now look like the documents they describe, OpenCode can 
 
 ### Fixed
 
-- **Saving a `.pmd` no longer rewrites touching HTML tags you didn't edit (#2788).** Two HTML tags side by side, such as `</div><script>`, at the start of an indented line or after a checklist box were saved as visible text, along with changes to the spelling of the rest of the paragraph. An unedited paragraph now keeps its bytes. When you do edit such a paragraph, only the tag that can't stay is written as text, and an edit is no longer refused because of HTML that runs over an indented line.
 - **Ctrl+Shift+S no longer also strikes through the selection.** In every document, Ctrl+Shift+S used to strike through the selected text as well as opening Save As. Now it only opens Save As, and strikethrough is Ctrl+Shift+X, the shortcut the toolbar has always shown.
 - **The word count no longer runs paragraphs together.** The last word of one paragraph and the first word of the next used to count as one, so the word, page and reading-time figures came out low.
 - **A narrow window keeps the open tab and the new-tab menu in view.** Making the window narrower could push the open document's tab out of sight, and the new-tab menu could run past the edge.
