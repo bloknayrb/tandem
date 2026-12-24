@@ -279,6 +279,10 @@ test("another account: the empty state asks, and Settings asks the same (#2727)"
     running: false,
     lastError: "account-changed",
   });
+  // Settings shows Tandem's Claude only once Claude Code is set up.
+  await page.route("**/api/integrations", (route) =>
+    route.fulfill({ json: { integrations: [{ kind: "claude-code" }] } }),
+  );
   await page.route("**/api/scratchpad", () => {});
   await closeAllDocuments();
   await page.goto("/");
