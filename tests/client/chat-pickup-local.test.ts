@@ -212,7 +212,7 @@ describe("visible and heard alike (R5.4)", () => {
       "local-stopped",
       "local-sent",
     ] as const) {
-      expect(chatPickupAnnouncement(kind)).toBe(chatPickupLabel({ kind }));
+      expect(chatPickupAnnouncement({ kind })).toBe(chatPickupLabel({ kind }));
     }
   });
 

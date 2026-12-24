@@ -5,6 +5,7 @@
 // wiring (listeners, invoke) lives in DocumentTabs.svelte. Kept import-light so
 // it unit-tests without a DOM or Tauri.
 
+import type { ManagedAgentKind } from "../../shared/acp/contract";
 import { isScratchpadPath, isUploadPath } from "../../shared/paths";
 import { otherAgent } from "../status/tandem-agent.svelte";
 
@@ -67,8 +68,8 @@ export interface TabContextMenuRequest {
   ownerRelease: boolean;
   /** Selects Release's fixed "back to Tandem's Claude" label over "unassigned". */
   ownerReleaseToTandem: boolean;
-  /** Tandem runs OpenCode, so that label names it instead. */
-  tandemRunsOpenCode: boolean;
+  /** The agent Tandem runs, which that label names. */
+  tandemAgent: ManagedAgentKind;
   /** The Assign leaf (it opens the badge's popover) is present. */
   ownerAssign: boolean;
 }
@@ -136,7 +137,7 @@ export function buildTabMenuContext(
     sourceViewActive: !!tab && sourceViewActive,
     ownerRelease: !!tab && owner.release,
     ownerReleaseToTandem: !!tab && owner.release && owner.releaseToTandem,
-    tandemRunsOpenCode: otherAgent() !== null,
+    tandemAgent: otherAgent()?.kind ?? "claude",
     ownerAssign: !!tab && owner.assign,
   };
 }

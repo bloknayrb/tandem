@@ -1093,7 +1093,7 @@ $effect(() => {
     // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
     // ternary: `chip` has six non-null members, and a `=== "connect"` test once
     // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun, acp.active ? "OpenCode" : "Claude");
+    const toast = noticeAction(notice, noun, acp.agentName ?? "Claude");
     const cta = toast.cta;
     notifications.push(
       {
@@ -3432,7 +3432,7 @@ function dismissModelPicker() {
             class="chat-unread-peek"
             data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
             aria-label={acp.pendingPermissionCount > 0
-              ? `${acp.pendingPermissionCount} pending OpenCode permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
+              ? `${acp.pendingPermissionCount} pending ${acp.agentName} permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
               : `${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
             title="Focus Chat"
             onclick={focusChat}

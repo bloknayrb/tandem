@@ -30,7 +30,7 @@ const statusView = $derived(
 );
 </script>
 
-{#if statusView && controls}
+{#if statusView && controls?.agentName}
   <div
     class="acp-chat-bar"
     data-testid="acp-chat-bar"
@@ -57,7 +57,7 @@ const statusView = $derived(
           data-testid="acp-chat-stop"
           onclick={() => controls.onStop()}
         >
-          Stop OpenCode
+          Stop {controls.agentName}
         </button>
       {:else if !aiDisabled}
         <button
@@ -66,12 +66,13 @@ const statusView = $derived(
           data-testid="acp-chat-start"
           onclick={() => controls.onStart()}
         >
-          Start OpenCode
+          Start {controls.agentName}
         </button>
       {/if}
     </div>
   </div>
   <AcpPermissionCard
+    agentName={controls.agentName}
     card={controls.pendingPermissions[0] ?? null}
     waiting={controls.waitingPermissions}
     {aiDisabled}

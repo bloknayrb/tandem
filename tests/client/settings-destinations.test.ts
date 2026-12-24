@@ -18,7 +18,7 @@ import {
   sectionHeadingId,
 } from "../../src/client/settings/destinations";
 import { SETTINGS_TAB_IDS, type SettingsTabId } from "../../src/client/settings/ids";
-import { ACP_ENABLED } from "../../src/shared/acp/contract";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "../../src/shared/acp/contract";
 import { API_CODEX_WAKE } from "../../src/shared/codex/contract";
 import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
@@ -110,8 +110,8 @@ const NEEDS_CLAUDE_CODE: SettingsSectionId[] = [
   "real-time-updates",
 ];
 /** Shown only with a license to remove, checked on its own below, or once
- * OpenCode is the assistant Tandem runs. */
-const CONDITIONAL: SettingsSectionId[] = ["remove-license", "opencode-startup"];
+ * OpenCode or Codex is the assistant Tandem runs. */
+const CONDITIONAL: SettingsSectionId[] = ["remove-license", "opencode-startup", "codex-startup"];
 
 describe("settings destinations", () => {
   const environments = [
@@ -130,7 +130,13 @@ describe("settings destinations", () => {
         const absent = new Set<SettingsSectionId>([
           ...CONDITIONAL,
           ...rowsFor(page).filter(
-            (id) => !sectionExists(id, { desktop, consoleTheme, managedAgents: ACP_ENABLED }),
+            (id) =>
+              !sectionExists(id, {
+                desktop,
+                consoleTheme,
+                managedAgents: ACP_ENABLED,
+                codexAgent: CODEX_AGENT_ENABLED,
+              }),
           ),
           ...(withClaude ? [] : NEEDS_CLAUDE_CODE),
         ]);

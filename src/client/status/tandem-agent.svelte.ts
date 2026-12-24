@@ -1,4 +1,5 @@
-import type { TandemAgentName } from "../../shared/ownership-published";
+import { ACP_AGENT_NAMES, type AcpAgentKind } from "../../shared/acp/contract";
+import { TANDEM_AGENT_LABELS, type TandemAgentName } from "../../shared/ownership-published";
 import type { AcpStatusBadgeView } from "./acp-status-view";
 
 /**
@@ -12,6 +13,7 @@ import type { AcpStatusBadgeView } from "./acp-status-view";
  * reads as Tandem's Claude.
  */
 export interface OtherAgent {
+  readonly kind: AcpAgentKind;
   readonly view: AcpStatusBadgeView | null;
   start(): void;
   turnOff(): void;
@@ -31,21 +33,22 @@ export function unlessOtherAgent<T>(claudeFact: T): T | null {
 
 /** Reactive: read it where the words are rendered, not at module scope. */
 export function tandemAgentName(): TandemAgentName {
-  return otherAgent() === null ? "Tandem's Claude" : "OpenCode";
+  return TANDEM_AGENT_LABELS[otherAgent()?.kind ?? "claude"];
 }
 
 /**
- * Who a comment, or a note sent on, goes to (ADR-060 D1): OpenCode while Tandem
- * runs it, otherwise the label the caller has for Claude. Never for a byline: a
+ * Who a comment, or a note sent on, goes to (ADR-060 D1): the other agent
+ * while Tandem runs one, otherwise the label the caller has for Claude. Never for a byline: a
  * record names who wrote it, whichever agent is chosen now.
  */
 export function recipientName(claudeLabel: string): string {
-  return otherAgent() === null ? claudeLabel : "OpenCode";
+  const other = otherAgent();
+  return other === null ? claudeLabel : ACP_AGENT_NAMES[other.kind];
 }
 
 /** Whether a published holder is the agent Tandem runs, whichever it is. */
 export function isTandemAgentKind(kind: string | null | undefined): boolean {
-  return kind === "Tandem's Claude" || kind === "OpenCode";
+  return Object.values<string | null | undefined>(TANDEM_AGENT_LABELS).includes(kind);
 }
 
 /** Returns the undo, which leaves a newer registration alone. */

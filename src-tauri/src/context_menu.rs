@@ -302,20 +302,32 @@ pub(crate) struct TabContextMenuRequest {
     /// Selects Release's fixed "back to Tandem's Claude" label.
     #[serde(default)]
     owner_release_to_tandem: bool,
-    /// Tandem runs OpenCode, so that label names it instead.
+    /// The agent Tandem runs, which that label names.
     #[serde(default)]
-    tandem_runs_open_code: bool,
+    tandem_agent: TandemAgent,
     /// The Assign leaf is present; it opens the owner badge's popover.
     #[serde(default)]
     owner_assign: bool,
 }
 
+/// Which agent Tandem runs for the user (ADR-060). Claude for a webview that
+/// predates the field.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TandemAgent {
+    #[default]
+    Claude,
+    Opencode,
+    Codex,
+}
+
 /// Release's fixed labels: where the document goes (ownership design §10.2).
 /// The popover carries the longer "unassigned" sentence.
-fn owner_release_label(to_tandem: bool, open_code: bool) -> &'static str {
-    match (to_tandem, open_code) {
-        (true, true) => "Release — Back to OpenCode",
-        (true, false) => "Release — Back to Tandem's Claude",
+fn owner_release_label(to_tandem: bool, agent: TandemAgent) -> &'static str {
+    match (to_tandem, agent) {
+        (true, TandemAgent::Claude) => "Release — Back to Tandem's Claude",
+        (true, TandemAgent::Opencode) => "Release — Back to OpenCode",
+        (true, TandemAgent::Codex) => "Release — Back to Codex",
         (false, _) => "Release — Unassigned",
     }
 }
@@ -379,7 +391,7 @@ fn build_tab_context_menu_spec(req: &TabContextMenuRequest, target_os: &str) -> 
     if req.owner_release {
         owner.push(CtxItem::Custom(
             "ctx:tab:release",
-            owner_release_label(req.owner_release_to_tandem, req.tandem_runs_open_code),
+            owner_release_label(req.owner_release_to_tandem, req.tandem_agent),
             true,
         ));
     }
@@ -429,10 +441,10 @@ pub(crate) struct AnnotationContextMenuRequest {
     can_remove: bool,
     /// Remove item label: note → "Archive", else → "Remove".
     is_note: bool,
-    /// Send item label: OpenCode while Tandem runs it, else Claude. `default` for
-    /// a webview that predates the field, as `can_resolve` above.
+    /// Send item label: the agent Tandem runs. `default` for a webview that
+    /// predates the field, as `can_resolve` above.
     #[serde(default)]
-    to_open_code: bool,
+    tandem_agent: TandemAgent,
 }
 
 fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec<CtxItem> {
@@ -453,10 +465,10 @@ fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec
         (
             req.can_send_to_claude,
             "ctx:annotation:sendToClaude",
-            if req.to_open_code {
-                "Send to OpenCode"
-            } else {
-                "Send to Claude"
+            match req.tandem_agent {
+                TandemAgent::Claude => "Send to Claude",
+                TandemAgent::Opencode => "Send to OpenCode",
+                TandemAgent::Codex => "Send to Codex",
             },
         ),
     ]
@@ -757,7 +769,7 @@ mod tab_context_menu_tests {
             source_view_active: false,
             owner_release: false,
             owner_release_to_tandem: false,
-            tandem_runs_open_code: false,
+            tandem_agent: TandemAgent::Claude,
             owner_assign: false,
         }
     }
@@ -807,11 +819,16 @@ mod tab_context_menu_tests {
         );
         assert_eq!(enabled_of(&spec, "ctx:tab:assign"), Some(true));
 
-        r.tandem_runs_open_code = true;
-        assert_eq!(
-            label_of(&build_tab_context_menu_spec(&r, "linux"), "ctx:tab:release"),
-            Some("Release — Back to OpenCode")
-        );
+        for (agent, label) in [
+            (TandemAgent::Opencode, "Release — Back to OpenCode"),
+            (TandemAgent::Codex, "Release — Back to Codex"),
+        ] {
+            r.tandem_agent = agent;
+            assert_eq!(
+                label_of(&build_tab_context_menu_spec(&r, "linux"), "ctx:tab:release"),
+                Some(label)
+            );
+        }
 
         r.owner_release_to_tandem = false;
         r.owner_assign = false;
@@ -936,7 +953,7 @@ mod annotation_context_menu_tests {
             can_copy: false,
             can_remove: false,
             is_note: false,
-            to_open_code: false,
+            tandem_agent: TandemAgent::Claude,
         }
     }
 
@@ -1136,8 +1153,14 @@ mod annotation_context_menu_tests {
                 })
         };
         assert_eq!(label(&r), Some("Send to Claude"));
-        r.to_open_code = true;
-        assert_eq!(label(&r), Some("Send to OpenCode"));
+        for (agent, name) in [
+            ("opencode", "Send to OpenCode"),
+            ("codex", "Send to Codex"),
+        ] {
+            r.tandem_agent = serde_json::from_value(serde_json::json!(agent))
+                .expect("every agent the webview can name");
+            assert_eq!(label(&r), Some(name));
+        }
     }
 
     /// `#[serde(default)]` pin (#2360): a request without `canResolve` must still
@@ -1156,7 +1179,7 @@ mod annotation_context_menu_tests {
         }))
         .expect("a request without canResolve should deserialize");
         assert!(!r.can_resolve);
-        assert!(!r.to_open_code);
+        assert!(matches!(r.tandem_agent, TandemAgent::Claude));
     }
 
     #[test]
@@ -1241,7 +1264,7 @@ mod context_menu_id_space_tests {
         }
 
         for target_os in ["macos", "windows", "linux"] {
-            for flags in 0u16..16384 {
+            for flags in 0u16..8192 {
                 walk(
                     &build_tab_context_menu_spec(
                         &TabContextMenuRequest {
@@ -1258,7 +1281,7 @@ mod context_menu_id_space_tests {
                             owner_release: flags & 1024 != 0,
                             owner_release_to_tandem: flags & 2048 != 0,
                             owner_assign: flags & 4096 != 0,
-                            tandem_runs_open_code: flags & 8192 != 0,
+                            tandem_agent: TandemAgent::default(),
                         },
                         target_os,
                     ),
@@ -1267,7 +1290,7 @@ mod context_menu_id_space_tests {
             }
         }
 
-        for flags in 0u16..1024 {
+        for flags in 0u16..512 {
             walk(
                 &build_annotation_context_menu_spec(&AnnotationContextMenuRequest {
                     can_resolve: flags & 256 != 0,
@@ -1279,7 +1302,7 @@ mod context_menu_id_space_tests {
                     can_copy: flags & 32 != 0,
                     can_remove: flags & 64 != 0,
                     is_note: flags & 128 != 0,
-                    to_open_code: flags & 512 != 0,
+                    tandem_agent: TandemAgent::default(),
                 }),
                 &mut ids,
             );

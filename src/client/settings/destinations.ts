@@ -37,6 +37,8 @@ export interface SettingsEnvironment {
   desktop: boolean;
   consoleTheme: boolean;
   managedAgents: boolean;
+  /** Codex can be the assistant Tandem runs. */
+  codexAgent: boolean;
 }
 
 export const SETTINGS_SECTIONS = {
@@ -80,6 +82,7 @@ export const SETTINGS_SECTIONS = {
     needs: "managedAgents",
   },
   "opencode-startup": { page: "claude-code", label: "OpenCode startup", needs: "managedAgents" },
+  "codex-startup": { page: "claude-code", label: "Codex startup", needs: "codexAgent" },
   "tandem-claude": { page: "claude-code", label: "Tandem's Claude" },
   "claude-folder": { page: "claude-code", label: "Claude working folder" },
   "selection-delay": { page: "claude-code", label: "Selection delay" },

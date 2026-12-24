@@ -410,6 +410,7 @@ local-model-editing-retry
 local-model-editing-section
 local-model-editing-toggle
 managed-agent-option-claude
+managed-agent-option-codex
 managed-agent-option-opencode
 margin-anchor-dot
 margin-bubble-{*}

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { join } from "node:path";
 import { defineConfig } from "tsup";
-import { ACP_ENABLED } from "./src/shared/acp/contract.js";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "./src/shared/acp/contract.js";
 import { DOCX_ENABLED, OWNERSHIP_ENABLED } from "./src/shared/constants.js";
 
 const require = createRequire(import.meta.url);
@@ -50,6 +50,8 @@ const OWNERSHIP_DEFINE = JSON.stringify(OWNERSHIP_ENABLED);
 // Managed OpenCode via ACP (#2764, ADR-060): on since 1.2. Injected into
 // server + cli bundles only.
 const ACP_DEFINE = JSON.stringify(ACP_ENABLED);
+// Codex as one of those agents (ADR-060): dark. Same rules.
+const CODEX_AGENT_DEFINE = JSON.stringify(CODEX_AGENT_ENABLED);
 
 // The ORIGINAL `sample/welcome.md`, baked into the server bundle so Settings >
 // Replay tutorial can put it back (#2605). On disk there may be no unedited
@@ -137,6 +139,7 @@ export default defineConfig([
       __DOCX_ENABLED__: DOCX_DEFINE,
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
       __ACP_ENABLED__: ACP_DEFINE,
+      __CODEX_AGENT_ENABLED__: CODEX_AGENT_DEFINE,
       __WELCOME_PRISTINE__: WELCOME_PRISTINE_DEFINE,
     },
   },
@@ -178,6 +181,7 @@ export default defineConfig([
       __DOCX_ENABLED__: DOCX_DEFINE,
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
       __ACP_ENABLED__: ACP_DEFINE,
+      __CODEX_AGENT_ENABLED__: CODEX_AGENT_DEFINE,
     },
   },
 ]);

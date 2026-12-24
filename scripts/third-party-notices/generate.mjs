@@ -30,6 +30,8 @@
  *   - tsup bundles (server, channel, monitor, stdio-bridge, cli): the `sources`
  *     of the sourcemap tsup writes beside each bundle in the same pass, so the
  *     list cannot describe a different build than the file it sits next to.
+ *   - codex-acp: a finished bundle that is copied in. It names each file it
+ *     holds in a comment, and must be the installed package's, byte for byte.
  *   - client (Vite): dist/.third-party/client.json, written by the
  *     `thirdPartyTrace` plugin in vite.config.ts, with a SHA-256 per chunk that
  *     is checked against the files on disk here.
@@ -316,6 +318,10 @@ function collectBundleModules() {
       bundles.set(name, collectClientModules(dir));
       continue;
     }
+    if (name === "codex-acp") {
+      bundles.set(name, collectCodexAcpModules(dir));
+      continue;
+    }
     // Every script file in the directory, not just index.js: a second entry or
     // a split chunk ships too. Each must carry the sourcemap tsup writes in the
     // same pass, which is what lists its inputs.
@@ -345,6 +351,21 @@ function collectBundleModules() {
     bundles.set(name, modules);
   }
   return bundles;
+}
+
+/** esbuild, unminified, writes `// <path>` above each file it bundles. */
+function collectCodexAcpModules(dir) {
+  const host = join(REPO, "node_modules", "@agentclientprotocol", "codex-acp");
+  const files = walkFiles(dir).map((f) => relative(dir, f));
+  const text = readFileSync(join(host, "dist", "index.js"), "utf8");
+  if (files.join() !== "index.js" || readFileSync(join(dir, "index.js"), "utf8") !== text) {
+    fail("dist/codex-acp/ is not the installed codex-acp's one file — run the build again");
+  }
+  const bundled = [...text.matchAll(/^\/\/ (node_modules\/\S+)$/gm)].map((m) => join(host, m[1]));
+  if (!bundled.some((m) => m.includes(join("node_modules", "vscode-jsonrpc")))) {
+    fail("codex-acp no longer names the files it holds — nothing records what it contains");
+  }
+  return [join(host, "package.json"), ...bundled];
 }
 
 function collectClientModules(dir) {

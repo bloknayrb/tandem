@@ -61,11 +61,11 @@ describe("the managed agent switched off (ADR-060)", () => {
   it("keeps status, permissions, and app bridge stores completely inert", async () => {
     const dispose = $effect.root(() => {
       const statusStore = createAcpStatusStore({ enabled: false });
-      const permStore = createAcpPermissionsStore({ enabled: false });
+      const permStore = createAcpPermissionsStore({ enabled: false, getAgent: () => null });
       const bridge = createAcpAppBridge({ enabled: false });
 
       expect(statusStore.status).toBeNull();
-      expect(statusStore.isOpencodeActive).toBe(false);
+      expect(statusStore.activeAgent).toBe(null);
       expect(permStore.pending).toEqual([]);
       expect(permStore.pendingCount).toBe(0);
       expect(bridge.active).toBe(false);
@@ -90,8 +90,8 @@ describe("the managed agent switched off (ADR-060)", () => {
     const chat = render(AcpChatControls, {
       props: {
         controls: {
-          active: true,
-          pickup: { state: "ready", pendingPermissions: 0 },
+          agentName: "OpenCode",
+          pickup: { agentName: "OpenCode", state: "ready", pendingPermissions: 0 },
           status: SAMPLE_STATUS,
           pendingPermissions: [],
           waitingPermissions: 0,

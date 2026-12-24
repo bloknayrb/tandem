@@ -342,6 +342,8 @@ With the flag on, each start of Tandem's own Claude gets an **owner handle**, `t
 
 **Void if** a handle-holder gains anything beyond what ownership design §11.1 calls coordination; route E (the handle in the child's environment) ships; `LAN_BIND_ENABLED` flips (ADR-056's checklist carries this); or the run files move out of `launcher/`, the directory whose owner and access list are checked (#2439, #2441). The #1599 entry is unchanged: the run files are Tandem's own, not a Claude Code config.
 
+**Codex as that agent ships dark** (`CODEX_AGENT_ENABLED`, ADR-060's 2026-12-23 amendment). It gets the same handle the same way: codex-acp puts it in the session's MCP server entry, not in `CODEX_CONFIG`, which is an environment variable of the Codex process. Before each start Tandem runs the user's `codex` several times (`--version`, `features list`, `mcp list --json`, and `app-server` for one `config/read`), without a shell, from the agent's empty folder; `mcp list` contacts the user's own HTTP MCP servers, and what it and `config/read` print, which can hold credentials, is parsed for names and switches and never logged or shown. What a document can steer it into has no register entry yet: Bryan accepts or refuses that before the flag is turned on.
+
 ## The session-identity header (multi-session ownership)
 
 **Posture, not a finding** (#2358 PR 4b, ADR-054; ownership design §11.1, §9.1–§9.3). Live since the flip (ADR-054's flip amendment): multi-session ownership shipped dark behind `OWNERSHIP_ENABLED` and is on in a release since then. A build with the flag off makes no record from the header and judges no stream or reply by it.

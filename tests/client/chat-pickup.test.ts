@@ -133,7 +133,9 @@ describe("chatPickupLabel", () => {
 
 describe("chatPickupAnnouncement", () => {
   it("is keyed on the kind alone and empty with no row", () => {
-    expect(chatPickupAnnouncement("waiting")).toBe("Sent · waiting for your AI to pick it up");
+    expect(chatPickupAnnouncement({ kind: "waiting", waitedMs: 12_400 })).toBe(
+      "Sent · waiting for your AI to pick it up",
+    );
     expect(chatPickupAnnouncement(null)).toBe("");
   });
 });

@@ -103,6 +103,7 @@ export const AcpRequestPermissionParamsSchema = z.object({
   sessionId: z.string().min(1),
   toolCall: AcpPermissionToolCallSchema,
   options: z.array(AcpPermissionOptionSchema),
+  _meta: z.record(z.string(), z.unknown()).nullish(),
 });
 export type AcpRequestPermissionParams = z.infer<typeof AcpRequestPermissionParamsSchema>;
 
@@ -115,11 +116,12 @@ export interface AcpHttpMcpServer {
   headers: Array<{ name: string; value: string }>;
 }
 
-export const INITIALIZE_PARAMS = {
+export const initializeParams = (more: Record<string, unknown> = {}) => ({
   protocolVersion: ACP_PROTOCOL_VERSION,
   clientInfo: { name: "tandem-editor", version: "1.0.0" },
   clientCapabilities: {
     fs: { readTextFile: false, writeTextFile: false },
     terminal: false,
+    ...more,
   },
-};
+});

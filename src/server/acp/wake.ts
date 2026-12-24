@@ -98,6 +98,8 @@ const REPAIRABLE: ReadonlySet<AcpStartFailure["code"]> = new Set([
   "auth-required",
   "usage-limit",
   "workdir-not-empty",
+  "config-unreadable",
+  "config-conflict",
 ]);
 
 export function createAcpWaker(deps: AcpWakeDeps): AcpWaker {

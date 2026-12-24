@@ -6,6 +6,7 @@ import {
   recordCodexThread,
   wakeableCodexes,
 } from "../../../src/server/codex-wake/session.js";
+import { TANDEM_ACP_HANDLE_HEADER } from "../../../src/shared/acp/contract.js";
 import { OWNER_HANDLE_HEADER } from "../../../src/shared/owner-handle.js";
 
 const T1 = "019b46a1-7c55-7d40-9f0e-3a4b5c6d7e8f";
@@ -27,7 +28,12 @@ describe("isUserCodex", () => {
   });
 
   it("is not a Codex that presents any Tandem handle, valid or not", () => {
-    for (const header of [OWNER_HANDLE_HEADER.toLowerCase(), "x-tandem-agent-handle"]) {
+    for (const header of [
+      OWNER_HANDLE_HEADER.toLowerCase(),
+      // The Codex that Tandem runs itself has its own wake.
+      TANDEM_ACP_HANDLE_HEADER.toLowerCase(),
+      "x-tandem-agent-handle",
+    ]) {
       expect(isUserCodex({ [header]: "anything" }, "codex-mcp-client"), header).toBe(false);
     }
     expect(isUserCodex({ "x-tandem-client-id": "c" }, "codex-mcp-client")).toBe(true);
