@@ -149,7 +149,7 @@
     "src/server/mcp/document-model.ts|Function 'collectBlocksIn'": 22,
     "src/server/mcp/document-service.ts|Async function 'closeDocumentById'": 29,
     "src/server/mcp/document-service.ts|Async function 'renameDocument'": 29,
-    "src/server/mcp/document-service.ts|Async function 'saveDocumentAsToDisk'": 17,
+    "src/server/mcp/document-service.ts|Async function 'saveDocumentAsToDisk'": 16,
     "src/server/mcp/document-service.ts|Async function 'saveDocumentToDisk'": 40,
     "src/server/mcp/document.ts|Async arrow function": 28,
     "src/server/mcp/document.ts|Async arrow function#2": 20,

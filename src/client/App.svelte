@@ -245,11 +245,11 @@ const yjsSync = createYjsSync({
 });
 onDestroy(() => yjsSync.destroy());
 
-// #864: persist unsaved scratchpad content for recovery + warn before losing
-// it. Logic lives in the hook to keep App.svelte minimal.
+// #864: keep a copy of unsaved scratchpad text, and warn before losing it.
 const scratchpadPersistence = createScratchpadPersistence(
   () => yjsSync.tabs,
   () => yjsSync.installId,
+  createScratchpad,
 );
 onDestroy(() => scratchpadPersistence.destroy());
 
