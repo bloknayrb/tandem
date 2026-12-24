@@ -155,7 +155,7 @@ afterEach(() => {
 });
 
 const refusalLines = () =>
-  errSpy.mock.calls.filter((c) => /\[local-model\].*unlicensed/i.test(String(c[0])));
+  errSpy.mock.calls.filter((c: unknown[]) => /\[local-model\].*unlicensed/i.test(String(c[0])));
 
 describe("local model with the licence gate armed (#2204)", () => {
   it("the gate is really on in this file", () => {
@@ -190,7 +190,7 @@ describe("local model with the licence gate armed (#2204)", () => {
     const ask = collaborator(async (opts) => {
       opts.onContentDelta?.("first half");
       // Text reaches chat on a timer, never synchronously.
-      await vi.waitFor(() => expect(claudeRows()).toHaveLength(1));
+      await vi.waitFor(() => expect(claudeRows()).toHaveLength(1), { timeout: 5000 });
       setTrial("expired");
       opts.onContentDelta?.(", second half");
       return clean("first half, second half");

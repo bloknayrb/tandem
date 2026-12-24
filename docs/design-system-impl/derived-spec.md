@@ -31,9 +31,9 @@ aliases: [Derived-surface spec, Derived spec]
   > name the right rule ([#1712](https://github.com/bloknayrb/tandem/issues/1712)).
   > The export is not in this repository. The project that replaced it, the
   > Claude Design project "Tandem Design System"
-  > (`019e2685-a2d8-7b24-8d55-864b738f47be`), has a longer `app.css`, so look a
+  > (`019e2685-a2d8-7b24-8d55-864b738f47be`), is a different version, so look a
   > rule up there by its **selector name**.
-- **Root tokens:** `colors_and_type.css` (same project). Token names
+- **Root tokens:** `colors_and_type.css` (same export). Token names
   reconciled against production in `token-audit.md`; the audit is the
   authority on which token wins when bundle and production differ.
 - **Motion vocabulary:** `animations/anims.css` defines 10 scenes
@@ -586,8 +586,8 @@ chrome: see `docs/design-system-impl/preview/annotation-edge-colors.html`
 - It does not thread motion through every surface; Phase 4 is the
   follow-up that handles full motion-language adoption.
 - It does not enumerate per-state pixel measurements where the bundle's
-  CSS already encodes them — the sub-PR reads the cited `app.css` line
-  ranges directly.
+  CSS already encodes them — look the rule up in the `app.css` export
+  by its selector.
 
 ## Related
 

@@ -2146,7 +2146,7 @@ Surface A, `gatedTool()`, the seven `licenseGateMiddleware` mounts and the two i
 - With skill v33, Claude relayed the message, pointed to Settings → License and did not edit the file, in both cases (measured). That it matched on the message's opening rather than the code is inferred: mid-session there was no code to match. Skill v34 keys the mid-session rule on the openings for that reason.
 
 **Not measured:**
-- a release build (#2204), and the unverifiable kind in a live session;
+- a release build, and the unverifiable kind in a live session (since then, #2204 records armed local builds passing on 2026-12-09 and 2026-12-10);
 - whether a 403 body or the wake socket's close reason reach the model (`data` does not: see above);
 - whether a host respawns the bridge after a refused first `initialize`;
 - whether a launcher child running when the trial ends re-handshakes by itself after activation.

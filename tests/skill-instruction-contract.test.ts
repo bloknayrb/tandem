@@ -350,6 +350,7 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toMatch(
     /A prompt the user declines and a refused call both count as a failed attempt/i,
   );
+  expect(wake).toMatch(/If the user declined the prompt, skip the causes and the setup advice/i);
   expect(wake).toMatch(
     /A re-arm prompt the user declines is a failed re-arm: do not put the same prompt in front of them again unless they ask you to watch/i,
   );
@@ -635,7 +636,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "50", bodyHash: "81babfce205e" });
+    ).toEqual({ version: "50", bodyHash: "2914400cfb0e" });
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake
