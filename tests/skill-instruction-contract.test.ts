@@ -209,7 +209,8 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // the wake section.
   // 49 adds Hard Rule 10 (math in a Markdown file is LaTeX between dollars). Outside the wake
   // section.
-  expect(skill).toMatch(/^version:\s*49$/m);
+  // 50 adds the `frontmatter` reason to `INVALID_RANGE`. Outside the wake section.
+  expect(skill).toMatch(/^version:\s*50$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -614,7 +615,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "49", bodyHash: "2bb8b32e34e7" });
+    ).toEqual({ version: "50", bodyHash: "ea5b7688e764" });
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake

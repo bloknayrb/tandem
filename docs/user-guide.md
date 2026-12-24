@@ -331,7 +331,7 @@ things that do change:
   was opened first. Where the two cover different spans, the nesting is preserved.
 
 Everything else is written back as you left it: YAML and TOML frontmatter (fences and
-all), loose vs tight list spacing, ordered-list start numbers, footnote and reference
+all; text typed right before or after it goes to a paragraph below, so it stays frontmatter), loose vs tight list spacing, ordered-list start numbers, footnote and reference
 definitions, raw HTML blocks, and your file's line endings — a CRLF file stays CRLF, and a
 classic-Mac file with bare carriage returns stays that way too.
 

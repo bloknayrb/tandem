@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { AuthorshipRange } from "../../shared/types";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
+import { stepBelowFrontmatter } from "../editor/extensions/frontmatter-guard";
 import { markdownToSlice } from "../editor/utils/markdown-paste";
 
 /**
@@ -19,6 +20,10 @@ export function insertChatMarkdown(
   format?: string,
 ): void {
   const slice = markdownToSlice(markdown, editor.schema, format);
+  // At the edge of a note's front matter, where the caret is when a note opens,
+  // the text goes to a paragraph below it.
+  const below = stepBelowFrontmatter(editor.state);
+  if (below) editor.view.dispatch(below);
   let transaction = editor.state.tr;
   if (slice) {
     transaction = transaction.replaceSelection(slice);
