@@ -556,6 +556,7 @@ settings-default-save-folder-input
 settings-default-save-folder-pick
 settings-default-save-folder-reset
 settings-link-{*}
+settings-managed-agent-checking
 settings-managed-agent-error
 settings-managed-agent-section
 settings-managed-agent-unavailable
@@ -613,12 +614,16 @@ settings-modal-view-changelog-btn
 settings-modal-view-documentation-btn
 settings-modal-view-license-btn
 settings-modal-working-directory
+settings-modal-working-directory-discard
 settings-modal-working-directory-ignored
 settings-modal-working-directory-input
+settings-modal-working-directory-keep
+settings-modal-working-directory-leave
 settings-modal-working-directory-load-error
 settings-modal-working-directory-pick
 settings-modal-working-directory-reset
 settings-modal-working-directory-save
+settings-modal-working-directory-saving
 settings-modal-working-directory-unready
 settings-opencode-acp-controls
 settings-opencode-acp-state

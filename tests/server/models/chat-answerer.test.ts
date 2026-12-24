@@ -220,23 +220,23 @@ describe("the words, not only the constants (#1123 review round 2)", () => {
       /^Your chat is now set to be answered by a local model,/,
     );
     expect(SETTINGS_CHANGED_ANSWERER_LOCAL_NOTICE).toContain(
-      "set who answers your chat back to Claude",
+      "set who answers your chat back to Connected assistant",
     );
   });
 
   it("the 'answered by Claude again' notice is true whoever made the switch (round 4)", () => {
     expect(answererClaudeNotice(null)).toBe(
-      "Chat in Tandem is now answered by Claude, not by a local model. If you did not make this change, check Settings → Models & chat.",
+      "Chat is no longer set to your local model. It is set to Connected assistant. If you did not make this change, check Settings → Models & chat.",
     );
     expect(answererClaudeNotice("missing")).toBe(
-      "Chat in Tandem is now answered by Claude, not by a local model. The file that held this setting was removed. If you did not make this change, check Settings → Models & chat.",
+      "Chat is no longer set to your local model. It is set to Connected assistant. The file that held this setting was removed. If you did not make this change, check Settings → Models & chat.",
     );
     expect(answererClaudeNotice("unreadable")).toBe(
-      "Chat in Tandem is now answered by Claude, not by a local model. Tandem could not read the file that holds this setting, and will try again at the next start. If you did not make this change, check Settings → Models & chat.",
+      "Chat is no longer set to your local model. It is set to Connected assistant. Tandem could not read the file that holds this setting, and will try again at the next start. If you did not make this change, check Settings → Models & chat.",
     );
     // Round 5: where the record is not kept for a retry, no "will try again".
     expect(answererClaudeNotice("unreadable-no-retry")).toBe(
-      "Chat in Tandem is now answered by Claude, not by a local model. Tandem could not read the file that holds this setting. If you did not make this change, check Settings → Models & chat.",
+      "Chat is no longer set to your local model. It is set to Connected assistant. Tandem could not read the file that holds this setting. If you did not make this change, check Settings → Models & chat.",
     );
     for (const c of ["missing", "unreadable", "unreadable-no-retry", null] as const) {
       expect(answererClaudeNotice(c)).not.toMatch(/as you chose|outside Tandem's own window/);

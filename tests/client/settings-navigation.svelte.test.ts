@@ -23,15 +23,13 @@ import { createSettingsTarget } from "../../src/client/settings/target.svelte";
 import { API_INFO, API_OPEN } from "../../src/shared/api-paths";
 import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
-/** A page that hands the test the context every page gets, and the dialog's mover. */
-let ctx: SettingsTabContext;
+/** A page that hands the test the dialog's mover. */
 let nav: SettingsNav | undefined;
 const probe: SettingsTab = {
   id: "probe",
   label: "Probe",
   icon: "",
-  component: ((_anchor: unknown, props: SettingsTabContext) => {
-    ctx = props;
+  component: (() => {
     nav = settingsNav();
   }) as unknown as Component<SettingsTabContext>,
 };
@@ -124,7 +122,7 @@ describe("opening Settings at a section", () => {
     await tick();
     expect(page()).toBe("settings-modal-tab-license");
     expect(document.activeElement).toBe(find("settings-modal"));
-    expect(ctx.requestedSection).toBeNull();
+    expect(nav?.requested).toBeNull();
   });
 
   it("applies on closed → open only, and each opening on its own", async () => {

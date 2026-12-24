@@ -46,11 +46,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/SettingsModal.svelte": {
-      "lines": 851,
+      "lines": 825,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/settings-tabs/SettingsModelsTab.svelte": {
-      "lines": 1101,
+      "lines": 817,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/editor/extensions/authorship.ts": {

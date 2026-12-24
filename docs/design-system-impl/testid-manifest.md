@@ -409,8 +409,13 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   target's section id (`src/client/settings/destinations.ts`)
 - `settings-marks-muted` — the note that the eye button is hiding every mark
 - `settings-modal-sync-announcer` — the live region for the sync status
-- `settings-modal-working-directory-unready` — the Claude folder section when a
-  link asked for it and Claude Code isn't set up
+- `settings-modal-working-directory-unready` — what the Tandem's Claude, Claude
+  working folder and Real-time updates sections say when a link asked for one of
+  them and Claude Code isn't set up
+- `settings-managed-agent-checking` — which assistant Tandem runs isn't known yet
+- `settings-modal-working-directory-{leave,keep,discard}` — the question asked
+  before leaving the page with an unsaved Claude folder, and its two buttons;
+  `settings-modal-working-directory-saving` is its live region
 - `network-http-port` — the port under Server → Connection details
 - Help & about page: `settings-modal-copy-diagnostics-btn`,
   `settings-modal-open-log-folder-btn`, `settings-modal-replay-tutorial-btn`,

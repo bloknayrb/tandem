@@ -1071,17 +1071,17 @@ describe("classifyFailure — chosen by the failure tag, never by the error's te
     notFound:
       "Your local model's server could not find the model or address Tandem asked for. Check that the model is downloaded, then check its Model ID and Endpoint in Settings → Models & chat.",
     badRequest:
-      "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
+      "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Connected assistant in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
     refusedAccess:
       "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models & chat.",
     serverError:
-      "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
+      "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Connected assistant in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
     unreadable:
       "Your local model's server sent a reply Tandem could not read. Its own log may say why; also check that the model's Endpoint in Settings → Models & chat is the server's address.",
     tooLarge:
       "Your local model's reply grew too large, so Tandem stopped it. Send your message again, or try another model. Any comments your local model already added are still there.",
     unknown:
-      "Your local model's reply stopped because of an error. Send your message again, or set chat to Claude in Settings → Models & chat and send it again. Any comments your local model already added are still there.",
+      "Your local model's reply stopped because of an error. Send your message again, or set chat to Connected assistant in Settings → Models & chat and send it again. Any comments your local model already added are still there.",
   };
 
   // Each `errorMessage` names ANOTHER cause, so a build that still reads the
@@ -1135,7 +1135,7 @@ describe("classifyFailure — chosen by the failure tag, never by the error's te
 describe("the no-local-model chat notice text (#1123)", () => {
   it("names adding or turning on a local model, marking it Default, and sending again after setting Claude", () => {
     expect(CHAT_NOTICE_TEXT["no-local-model"]).toBe(
-      "No local model could answer this message. In Settings → Models & chat, add or turn on a local model and mark it as Default, or set who answers your chat back to Claude and send your message again.",
+      "No local model could answer this message. In Settings → Models & chat, add or turn on a local model and mark it as Default, or set who answers your chat back to Connected assistant and send your message again.",
     );
   });
 });

@@ -1,0 +1,53 @@
+/* Text and buttons shared by the pages of Settings. */
+
+/* The quieter label pages use below a section's own heading
+   (SettingsSection). It sits on headings too, hence the full margin. */
+.settings-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tandem-fg);
+  margin: 0 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* Shared helper-text style for tab bodies — pulls inline 10px hints out of
+   individual tabs into a single typographic recipe matching the bundle's
+   `.settings-hint` (11px / fg-subtle / line-height 1.4). Consumers keep any
+   positional margins (margin-top/-bottom) inline since they vary by row. */
+.settings-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--tandem-fg-subtle);
+}
+
+/* Buttons and links that act rather than set something. */
+.settings-action {
+  display: inline-block;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--tandem-fg);
+  text-decoration: none;
+  background: var(--tandem-surface-muted);
+  border: 1px solid var(--tandem-border-strong);
+  border-radius: var(--tandem-r-2);
+  cursor: pointer;
+}
+.settings-action:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--tandem-surface-sunk);
+}
+.settings-action:focus-visible {
+  outline: 2px solid var(--tandem-accent);
+  outline-offset: 1px;
+}
+.settings-action:disabled,
+.settings-action[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.settings-action-error {
+  margin: var(--tandem-space-1) 0;
+  font-size: 11px;
+  color: var(--tandem-error-fg-strong);
+}

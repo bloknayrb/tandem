@@ -1963,6 +1963,13 @@ His picks, each picked from options (label, then the option's description exactl
 - **Failure copy.** A 401 or 403 now reads "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models."
 - **Not changed.** Cloud providers stay hidden (P4), and a cloud key an earlier version put in the keychain is never read. The risk is recorded under #2410 in `docs/security.md`.
 
+**Amendment 2026-12-23 ("Connected assistant"; Bryan's approval of the Settings reorganization plan).** Changes what the switch for who answers chat is called, and nothing it does.
+
+- **The decision.** The choice named "Claude" under "Who answers your chat" is shown as **Connected assistant**. Since #2764 Tandem can run OpenCode in Claude's place, and any MCP client can be connected, so "Claude" named one of several assistants that choice covers.
+- **What does not change.** The stored value is still `answerer: "claude"`, the route, its body, the `data-testid`s, the default and every rule in the 2026-11-12, 2026-11-13 and 2026-11-15 amendments stand. Decision B6's sentence ("While chat is set to your local model, Tandem does not send Claude the chat messages you send, then or later.") is kept word for word: it is a promise about Claude. Settings adds that a connected app can still read documents and comments, and that during the local period Tandem stops the OpenCode it runs and does not start or wake its own Claude.
+- **What is reworded.** Ruling B-1's two labels are now "Connected assistant" and "Local model". Ruling B-4's button reads "Use connected assistant for chat". Decision B4's confirmation, the switch's outcome lines, the local model's failure messages and the start-up notices say "Connected assistant" where they named the choice. The notice for a change the user did not make now reads "Chat is no longer set to your local model. It is set to Connected assistant. If you did not make this change, check Settings → Models & chat.", with the same cause clauses. Quotations of the older wording above are the record of what was decided then.
+- **What keeps saying Claude.** Text sent to AI clients (the switch-back wake, `LOCAL_PERIOD_STATUS_LINE`), server logs, and sentences that are only about Claude (Tandem's own Claude, comments kept for Claude).
+
 **Cross-references:** #1123 (engineering tracker, M0–M4), #2778 (private LAN IP endpoints), ADR-038 §3, ADR-040 §1/§2/§3, ADR-031 (origins), ADR-026/027 (the `author` model #1123 M3 extends), roadmap Wave 5M / v0.17.0.
 
 ---

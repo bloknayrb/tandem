@@ -208,12 +208,12 @@ const COPY_SAMPLES: ReadonlyArray<{
   {
     account: "home",
     copy: "The folder Tandem's Claude starts in. Leave blank for your home folder.",
-    source: "src/client/components/settings-tabs/SettingsClaudeCodeTab.svelte",
+    source: "src/client/components/settings-tabs/SettingsClaudeFolder.svelte",
   },
   {
     account: "home",
     copy: "Claude's working folder must be inside your home folder.",
-    source: "src/client/components/settings-tabs/SettingsClaudeCodeTab.svelte",
+    source: "src/client/components/settings-tabs/SettingsClaudeFolder.svelte",
   },
   {
     account: "admin",

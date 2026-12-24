@@ -17,13 +17,14 @@ import {
 } from "../settings/destinations";
 import { createHelpActions } from "../settings/help-actions.svelte";
 import type { SettingsTab, SettingsTabContext } from "../settings/ids";
-import { provideSettingsNav } from "../settings/nav";
+import { createLeaveGuard, provideSettingsNav } from "../settings/nav";
 import { createSectionJump } from "../settings/section-jump";
 import { DEFAULT_SETTINGS_TABS } from "../settings/tabs";
 import { modalDialogOpen } from "../utils/escape-owner";
 import { focusablesWithin, trapTab } from "../utils/focus-trap";
 import { activationKeydown } from "../utils/keyboard-activate";
 import LiveRegion from "./LiveRegion.svelte";
+import "./settings-page.css";
 import SettingsReadonlyBanner from "./SettingsReadonlyBanner.svelte";
 import SettingsSidebar, { SYNC_TEXT, syncStateOf } from "./SettingsSidebar.svelte";
 
@@ -132,7 +133,18 @@ function canReach(section: SettingsSectionId): boolean {
     managedAgents: ACP_ENABLED,
   });
 }
-provideSettingsNav({ goTo: (target) => void goTo(target), canReach });
+const guard = createLeaveGuard();
+provideSettingsNav({
+  goTo: (target) => void goTo(target),
+  canReach,
+  get requested() {
+    return requestedSection;
+  },
+  leave: (go) => {
+    if (!guard.asks(go)) go();
+  },
+  guardLeaving: guard.guardLeaving,
+});
 
 /** Every move inside the dialog: the sidebar, a link, an outside request. */
 function goTo(target: SettingsTarget, onMissing?: () => void): boolean {
@@ -140,23 +152,36 @@ function goTo(target: SettingsTarget, onMissing?: () => void): boolean {
   if (!tab) return false;
   const section = sectionOn(tab, target.section);
   const changesPage = tab.id !== activeTabId;
-  jump.cancel();
-  activeTabId = tab.id;
-  requestedSection = section;
-  narrowSidebarOpen = false;
-  if (section) void jump.to(section, onMissing);
-  else if (changesPage) {
-    // In a short window the whole content pane scrolls instead of the body.
-    for (const el of [scrollerEl, contentEl]) if (el) el.scrollTop = 0;
-  }
+  const move = () => {
+    jump.cancel();
+    activeTabId = tab.id;
+    requestedSection = section;
+    narrowSidebarOpen = false;
+    if (section) void jump.to(section, onMissing);
+    else if (changesPage) {
+      // In a short window the whole content pane scrolls instead of the body.
+      for (const el of [scrollerEl, contentEl]) if (el) el.scrollTop = 0;
+    }
+  };
+  // After a question, the button that answered it goes away with the page.
+  const moveAfterAsking = () => {
+    move();
+    if (!section) focusPageName();
+  };
+  if (changesPage && guard.asks(moveAfterAsking)) narrowSidebarOpen = false;
+  else move();
   return section !== null;
+}
+
+function focusPageName(): void {
+  void tick().then(() => pageNameEl?.focus({ preventScroll: true }));
 }
 
 /** A sidebar click. A closing drawer takes its button away, so focus moves on. */
 function goToPage(id: string): void {
   const drawerCloses = isNarrow && narrowSidebarOpen;
   goTo({ page: id });
-  if (drawerCloses) void tick().then(() => pageNameEl?.focus({ preventScroll: true }));
+  if (drawerCloses && activeTabId === id) focusPageName();
 }
 
 /** Opening the drawer hands focus to the current page's entry in it. */
@@ -346,7 +371,6 @@ const tabContext = $derived<SettingsTabContext>({
   readOnly,
   notify,
   help,
-  requestedSection,
 });
 
 // Keep `activeTabId` in sync with the resolved tab. Two cases matter:
@@ -735,6 +759,9 @@ $effect(() => {
   }
 
   .settings-modal-content-body {
+    /* Holds the pages' absolutely placed screen-reader text. Outside it, that
+       text would make the panes taller than the dialog, and they would scroll. */
+    position: relative;
     flex: 1;
     overflow-y: auto;
     padding: var(--tandem-space-4) var(--tandem-space-5) var(--tandem-space-5);
@@ -745,59 +772,6 @@ $effect(() => {
     flex-direction: column;
     gap: var(--tandem-space-5);
     max-width: 620px;
-  }
-
-  /* The quieter label pages use below a section's own heading
-     (SettingsSection). `:global` so the class survives the scoping transform
-     applied to page components. It sits on headings too, hence the full
-     margin. */
-  :global(.settings-section-label) {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--tandem-fg);
-    margin: 0 0 6px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
-
-  /* Shared helper-text style for tab bodies — pulls inline 10px hints out of
-     individual tabs into a single typographic recipe matching the bundle's
-     `.settings-hint` (11px / fg-subtle / line-height 1.4). Consumers keep any
-     positional margins (margin-top/-bottom) inline since they vary by row. */
-  :global(.settings-hint) {
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--tandem-fg-subtle);
-  }
-
-  /* Buttons and links that act rather than set something. */
-  :global(.settings-action) {
-    display: inline-block;
-    padding: 6px 12px;
-    font: inherit;
-    font-size: 13px;
-    color: var(--tandem-fg);
-    text-decoration: none;
-    background: var(--tandem-surface-muted);
-    border: 1px solid var(--tandem-border-strong);
-    border-radius: var(--tandem-r-2);
-    cursor: pointer;
-  }
-  :global(.settings-action:hover:not(:disabled)) {
-    background: var(--tandem-surface-sunk);
-  }
-  :global(.settings-action:focus-visible) {
-    outline: 2px solid var(--tandem-accent);
-    outline-offset: 1px;
-  }
-  :global(.settings-action:disabled) {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-  :global(.settings-action-error) {
-    margin: var(--tandem-space-1) 0;
-    font-size: 11px;
-    color: var(--tandem-error-fg-strong);
   }
 
   /* W9: narrow viewports collapse the persistent sidebar grid column into a

@@ -233,7 +233,7 @@ describe("first-run picker — copy (S3, the subtitle, Ruling L-h)", () => {
       expect(m.getByTestId("first-run-endpoint-hint").textContent?.trim()).toBe(hint);
       // The subtitle no longer counts steps (#1123 item 21).
       expect(m.getByTestId("first-run-subtitle").textContent?.trim()).toBe(
-        "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models & chat.",
+        "Chat stays set to Connected assistant. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models & chat.",
       );
       expect(m.queryByText(/OS keychain/)).toBeNull();
     });

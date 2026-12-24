@@ -198,6 +198,42 @@ test("E7: working-directory load-error banner shows on non-2xx /api/integrations
   await expect(page.locator("[data-testid='settings-modal-working-directory']")).toHaveCount(0);
 });
 
+test("asks before leaving the page with an unsaved Claude folder", async ({ page }) => {
+  await page.route("**/api/integrations", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ integrations: [{ kind: "claude-code" }] }),
+    }),
+  );
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
+  await openSettingsModal(page);
+  const assistant = page.getByTestId("settings-modal-tab-claude-code");
+  const editor = page.getByTestId("settings-modal-tab-editor");
+  await assistant.click();
+  const field = page.getByTestId("settings-modal-working-directory-input");
+  await field.fill("/somewhere/else");
+
+  await editor.click();
+  const keep = page.getByTestId("settings-modal-working-directory-keep");
+  await expect(keep).toBeFocused();
+  await expect(keep).toBeInViewport();
+  // Only the page scrolled to it: nothing pushed the dialog's own frame along.
+  const frame = page.locator(".settings-modal-panes");
+  expect(await frame.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("/somewhere/else");
+
+  await editor.click();
+  await page.getByTestId("settings-modal-working-directory-discard").click();
+  await expect(editor).toHaveAttribute("aria-current", "page");
+  await assistant.click();
+  await expect(field).toHaveValue("");
+});
+
 test("E5: saving the working directory surfaces the success toast", async ({ page }) => {
   // Return a claude-code integration so the working-directory section renders,
   // and accept the launcher POST so the full notify chain (ctx.notify →
