@@ -13,7 +13,7 @@
 
 export const UPLOAD_PREFIX = "upload://";
 
-/** Sub-prefix for ephemeral scratchpad documents. Always begins with UPLOAD_PREFIX. */
+/** Sub-prefix for scratchpad documents. Always begins with UPLOAD_PREFIX. */
 export const SCRATCHPAD_PREFIX = "upload://scratchpad/";
 
 export function isUploadPath(filePath: string): boolean {
@@ -27,6 +27,14 @@ export function isUploadPath(filePath: string): boolean {
  */
 export function isScratchpadPath(filePath: string): boolean {
   return filePath.startsWith(SCRATCHPAD_PREFIX);
+}
+
+/** Every scratchpad's file name, and the last segment of its synthetic path. */
+export const SCRATCHPAD_FILE_NAME = "Scratchpad.md";
+
+/** The synthetic path of the scratchpad with this UUID. */
+export function scratchpadPath(uuid: string): string {
+  return `${SCRATCHPAD_PREFIX}${uuid}/${SCRATCHPAD_FILE_NAME}`;
 }
 
 /**
