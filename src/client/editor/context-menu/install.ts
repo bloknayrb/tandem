@@ -12,6 +12,7 @@
 
 import type { Editor } from "@tiptap/core";
 import type { Selection } from "@tiptap/pm/state";
+import type { HighlightColor } from "../../../shared/types";
 import { loadInvoke } from "../../tauri/invoke";
 import { isTauriRuntime } from "../../tauri/runtime";
 import { detectContext, normalizePlatform, type Platform } from "./detect";
@@ -27,6 +28,10 @@ export interface ContextMenuHostDeps {
   composeAnnotation?: (kind: "comment" | "note") => void;
   /** Open the shared link editor at the current link caret/range. */
   editLink?: () => void;
+  /** Toggle a highlight color on the current selection; `null` removes it (#1361). */
+  applyHighlight?: (color: HighlightColor | null) => void;
+  /** Would removing a highlight do anything on the current selection? Read at gesture time. */
+  canRemoveHighlight?: () => boolean;
   /**
    * The licence refuses the AI (#1521). A LIVE getter, read at gesture time and
    * again when the action fires — never a value captured at install. Required,
@@ -107,6 +112,7 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
       }
     }
     req.hasSelection = !editor.state.selection.empty;
+    req.canRemoveHighlight = req.hasSelection && (deps.canRemoveHighlight?.() ?? false);
     contextSelection = editor.state.selection;
 
     if (req.kind === "tableCell") {
@@ -151,6 +157,7 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
         focusChat: deps.focusChat,
         composeAnnotation: deps.composeAnnotation,
         editLink: deps.editLink,
+        applyHighlight: deps.applyHighlight,
         isAiDisabled: deps.isAiDisabled,
       });
     }),

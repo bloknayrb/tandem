@@ -36,11 +36,10 @@
  * bundle's pills live in a 128px-wide `narrow` column that can hold that full
  * bubble. Production's 28px track can't, so here `stub` wins over `isActive` /
  * `isEditing`: a stub stays a pip. Reading/acting on a stubbed annotation happens
- * after the viewport widens (the narrow band shows a full card) or via the side
- * rail. A click-to-side-rail affordance for the pip is a tracked follow-up, NOT
- * part of C-2's density scope. An imported note's pip shows no reviewer byline, like
- * any other pip shows no text; the side rail does. `author` is not an input
- * here; an importer that lands should decide whether that is enough.
+ * in the Annotations panel, which a click on the pip opens at its card (#928).
+ * An imported note's pip shows no reviewer byline, like any other pip shows no
+ * text; the panel does. `author` is not an input here; an importer that lands
+ * should decide whether that is enough.
  */
 import type { MarginMode } from "../layout/editor-stage.svelte";
 

@@ -62,7 +62,7 @@ describe("PeekStrip per-agent dot color (#1123 M4)", () => {
   });
 
   it("a highlight dot never takes the agent tint", () => {
-    const { container } = renderStrip([makeAnnotation({ type: "highlight", author: "user" })]);
+    const { container } = renderStrip([makeAnnotation({ type: "highlight" })]);
     expect(dotStyle(container, "a1")).toBeNull();
   });
 });
@@ -111,5 +111,39 @@ describe("PeekStrip annotation dots — a promoted import keeps the import dot (
       }),
     ]);
     expect(dotClasses(container, "ann-suggest")).toEqual(["suggest"]);
+  });
+});
+
+describe("PeekStrip shows what is still open (#832)", () => {
+  const at = (id: string, from: number, more: Partial<Annotation> = {}) =>
+    makeAnnotation({ id, range: { from, to: from + 1 }, ...more } as Partial<Annotation>);
+  const dots = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-testid^='peek-dot-']")].map((el) =>
+      el.getAttribute("data-testid")?.replace("peek-dot-", ""),
+    );
+
+  it("one dot per open comment, in document order", () => {
+    const { container } = renderStrip([
+      at("late", 50),
+      at("done", 1, { status: "accepted" }),
+      at("mine", 20, { author: "user" }),
+      at("my-highlight", 3, { type: "highlight", author: "user" }),
+      at("my-note", 4, { type: "note", author: "user" }),
+      at("early", 10),
+    ]);
+    expect(dots(container)).toEqual(["early", "mine", "late"]);
+    expect(container.querySelector(".peek-count")).toBeNull();
+    expect(container.querySelector(".peek-content")?.getAttribute("data-count")).toBe("03");
+  });
+
+  it("past 12, the first 12 with the total above them", () => {
+    const { container } = renderStrip(Array.from({ length: 30 }, (_, i) => at(`c${i}`, i)));
+    expect(dots(container)).toHaveLength(12);
+    expect(container.querySelector(".peek-content")?.firstElementChild?.textContent).toBe("30");
+  });
+
+  it("caps the printed total at 99+", () => {
+    const { container } = renderStrip(Array.from({ length: 100 }, (_, i) => at(`c${i}`, i)));
+    expect(container.querySelector(".peek-count")?.textContent).toBe("99+");
   });
 });

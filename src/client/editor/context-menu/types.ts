@@ -30,6 +30,8 @@ export interface ContextMenuRequest {
   canSplitCell: boolean;
   /** The licence refuses the AI (#1521): disables Ask AI and Comment to AI. */
   aiDisabled: boolean;
+  /** The selection exactly covers a highlight the eraser would clear (#1361). */
+  canRemoveHighlight: boolean;
 }
 
 /**
@@ -42,6 +44,11 @@ export const CONTEXT_MENU_ACTION_IDS = [
   "ctx:selection:askAi",
   "ctx:selection:comment",
   "ctx:selection:privateNote",
+  "ctx:highlight:yellow",
+  "ctx:highlight:green",
+  "ctx:highlight:blue",
+  "ctx:highlight:pink",
+  "ctx:highlight:none",
   "ctx:table:insertRowAbove",
   "ctx:table:insertRowBelow",
   "ctx:table:insertColLeft",

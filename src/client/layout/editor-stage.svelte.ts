@@ -113,6 +113,16 @@ export const MARGIN_VIEW_RESERVE_PER_SIDE_PX = marginReservePx(MARGIN_TRACK_GEOM
 // into the full → narrow → stub → off ladder via `marginModeThresholds` /
 // `nextMarginMode`; animated track widths are Stage D.
 export const MIN_EDITOR_WIDTH_PX = 480;
+/**
+ * How far past a boundary the window must widen before the margin steps back up
+ * (#916). One value for all three boundaries, although the steps differ in size
+ * (full to narrow moves the text by 160px, stub to off by 120px): what it guards
+ * against is a hand resting on the window edge, and that wobble is the same few
+ * pixels at every width. A larger band costs something, too: for that much of
+ * the drag, a window with room for the wider margin does not show it. The bands
+ * must stay narrower than the gaps between the thresholds (pinned in
+ * `editor-stage.test.ts`).
+ */
 export const MARGIN_VIEW_HYSTERESIS_PX = 32;
 
 /**

@@ -240,6 +240,52 @@ describe("createRailContentModel — reveal lifecycle", () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
+  it("Escape goes back to what opened the reveal, once", () => {
+    const dot = document.createElement("button");
+    document.body.appendChild(dot);
+    const focusEditor = vi.fn();
+    const onEscapeClose = vi.fn();
+    const h = mount({
+      getEditor: () => ({ view: { focus: focusEditor } }) as unknown as Editor,
+      onEscapeClose,
+    });
+    const escape = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    h.model.openReveal(() => dot);
+    flushSync();
+    escape();
+    expect(document.activeElement).toBe(dot);
+    expect(focusEditor).not.toHaveBeenCalled();
+    flushSync();
+
+    // The next reveal is not the dot's, and a dot that is gone falls back too.
+    h.model.openReveal();
+    flushSync();
+    escape();
+    flushSync();
+    h.model.openReveal(() => null);
+    flushSync();
+    escape();
+    expect(focusEditor).toHaveBeenCalledTimes(2);
+    expect(onEscapeClose).toHaveBeenCalledTimes(3);
+    dot.remove();
+  });
+
+  it("Escape in a card's text box, and a press on a margin dot, leave the reveal open", () => {
+    const h = mount();
+    document.body.innerHTML =
+      '<div class="tandem-annotation-card"><textarea></textarea></div><div data-density="stub"></div>';
+    h.model.openReveal();
+    flushSync();
+    const press = { bubbles: true, cancelable: true };
+    document
+      .querySelector("textarea")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", ...press }));
+    document.querySelector("[data-density]")?.dispatchEvent(new PointerEvent("pointerdown", press));
+    expect(h.model.revealOpen).toBe(true);
+    document.body.replaceChildren();
+  });
+
   it("revealOpen is reactive, not a frozen value", () => {
     const h = mount();
     const seen: boolean[] = [];
