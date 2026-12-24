@@ -158,6 +158,15 @@ test("dates: cleared from the keyboard, and their seconds kept", async ({ page }
   const months = dates.replaceAll("2026-12-24", "2026-02-24");
   await expect.poll(saved).toBe(`${months}\n\nBody.\n`);
 
+  // What the browser can't show in a date field is not taken for a deleted date.
+  await field(page, "day").evaluate((el: HTMLInputElement) => {
+    el.value = "";
+  });
+  await field(page, "day").focus();
+  await page.keyboard.press("Shift");
+  await field(page, "seen").focus();
+  await expect(field(page, "day")).toHaveValue("2026-11-03");
+
   // One part deleted: not a date, and not an empty one either.
   await field(page, "day").focus();
   await page.keyboard.press("Backspace");

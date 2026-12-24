@@ -33,6 +33,8 @@ let nameProblem = $state<string | null>(null);
 let quotes: Quotes = "";
 /** Whether the time is written with seconds, kept while the field is empty. */
 let seconds = false;
+/** Whether the date was changed since the field was entered: one the browser can't show is empty too. */
+let dateTouched = false;
 
 // A draft that differs from the note only by the spaces around it stays as typed.
 const shown = $derived(
@@ -79,7 +81,7 @@ function setDate(field: HTMLInputElement): void {
  * at the first part to go, and nothing when the rest follow.
  */
 function clearDate(field: HTMLInputElement): void {
-  if (!readOnly && field.value === "" && property.value !== "") setDate(field);
+  if (dateTouched && field.value === "" && property.value !== "") setDate(field);
 }
 
 function done(): void {
@@ -175,10 +177,14 @@ function fitHeight(field: HTMLTextAreaElement, _text: string) {
         aria-labelledby={`${uid}-label`}
         readonly={readOnly}
         value={property.value}
-        oninput={(e) => setDate(e.currentTarget)}
+        oninput={(e) => {
+          dateTouched = true;
+          setDate(e.currentTarget);
+        }}
         onkeyup={(e) => clearDate(e.currentTarget)}
         onblur={(e) => {
           clearDate(e.currentTarget);
+          dateTouched = false;
           // Left half filled in: back to the date the note holds.
           if (e.currentTarget.value !== property.value) e.currentTarget.value = property.value;
         }}
