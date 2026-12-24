@@ -78,11 +78,28 @@ If you'd rather not see the popup at all, turn off **Settings → Editor → Sho
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Horizontal rule, and a 3×3 Table with a header row. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `hr`, `3x3`) beside it. Most aliases filter too, but `3x3` does not — type "table" to find the table.
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, and a 3×3 Table with a header row. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block is offered in Markdown files only.
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
 Use `↑` / `↓` to move, `Enter` to insert, `Esc` to close. The `/` and whatever you typed after it are removed when the command runs. The menu only opens on text you actually type, so clicking after an existing `/` won't summon it, and it stays out of the way while the find bar, command palette, or an annotation popup is open, or when the caret is inside a code block.
+
+### Math
+
+In a Markdown file, Tandem draws LaTeX formulas in place. Write one inside a sentence between dollar signs, `$e^{i\pi} + 1 = 0$`, or on lines of its own between two `$$`:
+
+```
+$$
+\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}
+$$
+```
+
+Click a formula, or move the caret into it, to edit its source; it is drawn again when you leave. A block also shows its drawing under the source while you type. To start a block, type `$$` and press `Enter`, or pick **Math block** from the slash menu. To leave one, type `$$` on its last line and press `Enter`.
+
+- Prices are left alone: `$5 to $10` is not a formula. Write `\$` for a dollar sign that must never open one.
+- A formula Tandem can't draw stays as its source with a wavy underline; hover it to see why. Formulas that define their own macros (`\newcommand`, `\def`) are not drawn.
+- The file keeps your LaTeX exactly as you wrote it, so it reads the same on GitHub, in Obsidian and elsewhere. Claude sees and edits the source.
+- `\( … \)` and `\[ … \]` are not read as math, and `.pmd`, `.txt` and `.html` files have none.
 
 ### Links
 

@@ -28,6 +28,8 @@ import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
+import { MathInputExtension } from "./extensions/math-input";
+import { MathViewExtension } from "./extensions/math-view";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
 import {
@@ -205,6 +207,7 @@ $effect(() => {
       }),
       SlashCommandExtension.configure({
         onOpenChange: onSlashCommandMenuChange,
+        getFormat: () => format ?? undefined,
       }),
       FindReplaceExtension,
       SelectionDecorationExtension,
@@ -232,6 +235,9 @@ $effect(() => {
       // Draws a .pmd body's directives, ids and inline directives over their
       // source; decorations only, so nothing it does reaches the document.
       PmdViewExtension.configure({ getFormat: () => format ?? undefined }),
+      // The same for a Markdown document's LaTeX formulas, and what typing one needs.
+      MathViewExtension.configure({ getFormat: () => format ?? undefined }),
+      MathInputExtension.configure({ getFormat: () => format ?? undefined }),
       // Joins a Markdown file's hand-wrapped lines on screen; decorations only.
       SoftWrapExtension.configure({ getFormat: () => format ?? undefined }),
     ],
