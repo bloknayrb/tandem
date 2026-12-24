@@ -42,6 +42,9 @@ process.env.VITE_TANDEM_MCP_PORT = String(E2E_MCP_PORT);
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 30_000,
+  // A committed `test.only` would run alone, and CI's shard anchor lists the suite
+  // the same way, so it would agree. Pinned by tests/scripts/e2e-shard-anchor.test.ts.
+  forbidOnly: !!process.env.CI,
   retries: 1,
   workers: 1, // server supports one MCP session at a time
   // #1483/#1492: defense-in-depth. The backend now runs on its own reserved

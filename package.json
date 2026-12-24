@@ -59,6 +59,7 @@
     "start:channel": "node dist/channel/index.js",
     "test": "vitest",
     "test:coverage": "cross-env TANDEM_COVERAGE=1 vitest run --coverage --coverage.reporter=text --coverage.reporter=json-summary --coverage.reporter=html --testTimeout=120000 --hookTimeout=300000",
+    "coverage:merge": "vitest run --merge-reports=coverage-blobs --coverage --coverage.reporter=text --coverage.reporter=json-summary --coverage.reporter=html",
     "coverage:manifest": "node scripts/ci/coverage-manifest.mjs",
     "coverage:gate": "node scripts/ci/coverage-gate.mjs",
     "test:e2e": "playwright test",

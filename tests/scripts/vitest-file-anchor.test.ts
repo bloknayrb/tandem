@@ -165,6 +165,28 @@ describe("vitest file anchor — CLI exit codes", () => {
     });
   });
 
+  it("reads several shards' reports as one run", () => {
+    fixture((_dir, write) => {
+      const list = write("collected.json", collected("tests/a.test.ts", "tests/b.test.ts"));
+      const one = write("one.json", { testResults: ran("tests/a.test.ts") });
+      const two = write("two.json", { testResults: ran("tests/b.test.ts") });
+      const none = write("none.json", { numTotalTests: 0 });
+      expect(run([one, two, `--expected=${list}`]).status).toBe(0);
+      expect(run([one, one, `--expected=${list}`]).status).toBe(1);
+      // A report without results is not "that shard had nothing to run".
+      expect(run([one, two, none, `--expected=${list}`]).status).toBe(EXIT_CANNOT_EVALUATE);
+    });
+  });
+
+  it("refuses an unknown flag rather than comparing without it", () => {
+    fixture((_dir, write) => {
+      const list = write("collected.json", collected("tests/a.test.ts"));
+      const report = write("report.json", { testResults: ran("tests/a.test.ts") });
+      const r = run([report, `--expected=${list}`, "--shards=1/2"]);
+      expect(r.status).toBe(EXIT_CANNOT_EVALUATE);
+    });
+  });
+
   it("exits 3, not 1, when the run report is missing", () => {
     // The distinction this whole script exists to create: 1 means files were
     // lost, 3 means the anchor could not tell. An uncaught throw would exit 1

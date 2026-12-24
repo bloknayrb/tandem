@@ -15,9 +15,9 @@ import { parse } from "yaml";
 import { MAX_FLOOR_ALLOWANCE, METRICS } from "../../scripts/ci/coverage-gate.mjs";
 
 /**
- * What holds the Unit 13 gate in place — and this file is the load-bearing half
- * of it, because the floors themselves run in `coverage`, which is NOT a
- * required status check. Everything asserted here runs inside `check`, which is.
+ * What holds the Unit 13 gate in place — and this file is the half that sees
+ * what the floors cannot: a gated set that shrank, a deleted suite, a step or
+ * script edited to pass. Everything asserted here runs inside `check`.
  *
  * The precedent is `typecheck-tests-wiring.test.ts`, which exists because a
  * `|| true` appended to an npm script leaves `ci.yml` byte-identical while
@@ -90,7 +90,7 @@ describe("coverage policy — the gated set", () => {
   });
 
   it("points every gated path at a file that exists", () => {
-    // STALE, caught in `check` rather than only in the advisory job. A rename
+    // STALE, caught in `check` rather than only in `coverage`. A rename
     // that forgets the policy fails here, at the same time as the rename.
     for (const m of policy.modules) {
       expect(existsSync(path.join(ROOT, m.path)), `${m.path} is missing`).toBe(true);
@@ -291,7 +291,7 @@ function coverageJob() {
 }
 
 describe("coverage gating — CI and npm wiring", () => {
-  it("pins the three coverage scripts by exact equality", () => {
+  it("pins the four coverage scripts by exact equality", () => {
     // `toContain` is beaten by an appended `|| true`, and by a `--coverage.exclude`
     // that removes a gated file from measurement entirely.
     //
@@ -304,6 +304,10 @@ describe("coverage gating — CI and npm wiring", () => {
       "cross-env TANDEM_COVERAGE=1 vitest run --coverage --coverage.reporter=text " +
         "--coverage.reporter=json-summary --coverage.reporter=html --testTimeout=120000 " +
         "--hookTimeout=300000",
+    );
+    expect(pkg.scripts["coverage:merge"]).toBe(
+      "vitest run --merge-reports=coverage-blobs --coverage --coverage.reporter=text " +
+        "--coverage.reporter=json-summary --coverage.reporter=html",
     );
     expect(pkg.scripts["coverage:manifest"]).toBe("node scripts/ci/coverage-manifest.mjs");
     expect(pkg.scripts["coverage:gate"]).toBe("node scripts/ci/coverage-gate.mjs");
@@ -321,7 +325,7 @@ describe("coverage gating — CI and npm wiring", () => {
     const job = coverageJob();
     const steps = job.steps ?? [];
 
-    const baseline = steps.find((s) => s.run?.includes("test:coverage"));
+    const baseline = steps.find((s) => s.run === "npm run coverage:merge");
     expect(baseline?.id, "the measurement step has no `id: baseline` to read an outcome from").toBe(
       "baseline",
     );
@@ -338,25 +342,14 @@ describe("coverage gating — CI and npm wiring", () => {
     expect(gate?.["continue-on-error"], "the floors step swallows its own failure").toBeFalsy();
     // Without this passthrough the gate silently loses its measurement-completed
     // arm and grades incomplete measurements again, with no other symptom.
-    expect(gate?.env?.TANDEM_MEASUREMENT_OUTCOME).toBe("${{ steps.baseline.outcome }}");
+    // It carries a failed half too: the merge of what is left can still succeed.
+    expect(gate?.env?.TANDEM_MEASUREMENT_OUTCOME).toBe(
+      "${{ needs.coverage-shard.result == 'success' && steps.baseline.outcome || needs.coverage-shard.result }}",
+    );
   });
 
-  it("does not let the coverage job or its measurement step be skipped", () => {
-    // An `if:` that can evaluate false turns a red gate into a green run, and
-    // this is the half `coverage-manifest-wiring.test.ts` does NOT cover: it
-    // asserts `continue-on-error` is falsy on the job and the step, and that the
-    // artifact upload keeps its `if: always()`, but it never asserts the job and
-    // the measurement step carry no `if:` of their own. That gap is this test.
-    //
-    // Deliberately NOT re-asserting `continue-on-error` or `|| true` here. Both
-    // are owned by that file, against the same parsed job, and a second copy is
-    // a second thing to keep in agreement rather than a second layer.
-    const job = coverageJob();
-    expect(job.if, "the coverage job is conditional").toBeUndefined();
-    const run = (job.steps ?? []).find((s) => s.run?.includes("test:coverage"));
-    expect(run, "the coverage job never runs test:coverage").toBeDefined();
-    expect(run?.if, "the measurement step is conditional").toBeUndefined();
-  });
+  // That neither coverage job can be skipped or read half a suite as a pass is
+  // pinned by `check-split-wiring.test.ts`, which owns the shape of every split.
 
   it("runs its own main() when invoked as a script, and says so", () => {
     // The CLI entry point is the one piece `coverage-gate.test.ts` cannot reach:
