@@ -18,7 +18,6 @@ _Last reconciled against the tracker: 2026-12-24 (v1.2.1 is the latest release).
 Nothing new joins this release. The aim is to publish before 2027-01-27, when the promised fixes for
 the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 
-- **Scratchpads come back after a restart** (#2361).
 - **Codex.** Setup connects it, and the desktop app can run it as Tandem's assistant. The last part
   needs a run on Windows with a real OpenAI sign-in, and an accepted entry in
   [security.md](security.md#open-findings) for what a document's text can steer it into. If either is

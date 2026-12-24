@@ -47,8 +47,8 @@ Two consequences worth knowing. The annotation-store lock is **per-flavor** now,
 running both flavors against the same document on different ports lets each write its
 own durable envelope and neither sees the other's. And unsaved **[scratchpad](glossary.md#scratchpad) recovery
 drafts** live in browser localStorage keyed by an install id derived from the app-data
-root, so they do not survive the move — a one-time loss, bounded to drafts that were
-never saved to disk.
+root, so they do not survive the move. An open scratchpad's own session file does, so the
+one-time loss is bounded to text that Tandem's server never received.
 
 Inside either directory:
 

@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
+  blockText,
   decodeScratchpadBlocks,
   encodeScratchpadBlocks,
   extractFragmentBlocks,
-  extractFragmentText,
   scratchpadBlockToParagraph,
   scratchpadStorageKey,
 } from "../../src/client/hooks/useScratchpadPersistence.svelte";
+
+/** A fragment's text as the persisted form sees it: one line per block, no marks. */
+function extractFragmentText(fragment: Y.XmlFragment): string {
+  return extractFragmentBlocks(fragment).map(blockText).join("\n");
+}
 
 /** Build a Y.Doc whose "default" XmlFragment holds the given paragraph lines. */
 function docWithParagraphs(lines: string[]): Y.Doc {
@@ -47,7 +52,7 @@ describe("scratchpadStorageKey", () => {
   });
 });
 
-describe("extractFragmentText", () => {
+describe("the text of the extracted blocks", () => {
   it("returns empty string for an empty fragment", () => {
     const doc = new Y.Doc();
     expect(extractFragmentText(doc.getXmlFragment("default"))).toBe("");
@@ -245,8 +250,8 @@ describe("#1489: formatting is preserved, never spelled out as HTML tags", () =>
   });
 
   it("the plain-text view still drops marks", () => {
-    // `extractFragmentText` answers "are there any characters here", so it must
-    // stay marks-free — and must not start leaking tags into that answer either.
+    // "Is there any text to keep" is answered from these characters, so no
+    // markup may leak into them.
     expect(extractFragmentText(formattedDoc().getXmlFragment("default"))).toBe(
       "plain bold and italic",
     );

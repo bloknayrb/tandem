@@ -717,10 +717,9 @@ async function main() {
   // doc that loads before installation silently gets no server-side observers
   // for its lifetime. It must also precede `restoreOpenDocuments`, because until
   // it runs the dirty-mirror predicate is unset and `dirty.ts` defaults to
-  // mirroring everything. That default happens to agree with the real predicate
-  // for the only thing restore produces today (`source: "file"` docs), so the
-  // gap is currently unobservable — which is exactly why it would survive a
-  // future restore path that produced an upload-sourced doc.
+  // mirroring everything. That default agrees with the real predicate for
+  // `source: "file"` docs but not for a restored scratchpad (#2361), which
+  // would then be marked as having unsaved changes to a file it doesn't have.
   installTandemLifecycle();
 
   // The posts PR (R4.5): whether a client connection's changes to the chat
