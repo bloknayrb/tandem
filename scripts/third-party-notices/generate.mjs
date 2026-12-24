@@ -135,6 +135,8 @@ const CLIENT_KNOWN_ASSETS = [
   /^chimes\/LICENSE-VCSL\.txt$/,
   /^chimes\/console\/[^/]+\.wav$/,
   /^assets\/[^/]+\.css$/,
+  // KaTeX's fonts: SIL OFL 1.1, though KaTeX's code is MIT (fonts/OFL-KaTeX.txt).
+  /^assets\/KaTeX_[^/]+\.woff2$/,
 ];
 
 /** The desktop externalBins, each covered by a section of the desktop notices. */
@@ -370,6 +372,9 @@ function collectClientModules(dir) {
   for (const f of onDisk.filter((x) => /^fonts\/[^/]+\.(woff2?|ttf|otf)$/.test(x))) {
     const name = family(f.slice("fonts/".length).replace(/-latin.*$|\.[^.]+$/, ""));
     if (!ofl.has(name)) fail(`dist/client/${f} has no OFL text for its family beside it`);
+  }
+  if (onDisk.some((f) => /^assets\/KaTeX_[^/]+\.woff2$/.test(f)) && !ofl.has("katex")) {
+    fail("dist/client/assets has KaTeX fonts, but fonts/OFL-KaTeX.txt is missing");
   }
   // Likewise the reply sounds' CC0 licence file, which must name every clip.
   for (const problem of chimeLicenceProblems(onDisk, (f) => readFileSync(join(dir, f), "utf8"))) {
@@ -884,7 +889,7 @@ function header(kind, extra = [], extraNotes = []) {
     "not Tandem's: each component is included under its own licence, whose text follows.",
     "",
     "Not repeated here: the bundled fonts' licences (SIL Open Font License 1.1), which ship",
-    "beside the font files in the client's fonts/ folder; and the reply-sound recordings,",
+    "in the client's fonts/ folder; and the reply-sound recordings,",
     "excerpts of the Versilian Community Sample Library dedicated to the public domain under",
     "CC0 1.0, credited in the client's chimes/LICENSE-VCSL.txt.",
     ...extraNotes,

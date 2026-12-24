@@ -59,8 +59,31 @@ function thirdPartyTrace(): Plugin {
   };
 }
 
+/**
+ * KaTeX's stylesheet names each of its 20 fonts in three formats. Every engine
+ * Tandem runs in reads woff2, so the other two would only add 40 files (1 MB)
+ * to the package that nothing ever requests.
+ */
+function katexWoff2Only(): Plugin {
+  return {
+    name: "tandem-katex-woff2-only",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/[\\/]katex[\\/]dist[\\/]katex(\.min)?\.css(\?|$)/.test(id)) return;
+      const css = code.replace(
+        /,\s*url\([^)]*\.(?:woff|ttf)["']?\)\s*format\(["'][^"']+["']\)/g,
+        "",
+      );
+      if (/\.(?:woff|ttf)\b/.test(css)) {
+        this.error("KaTeX's font list changed shape: update katexWoff2Only in vite.config.ts");
+      }
+      return { code: css, map: null };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [svelte(), thirdPartyTrace()],
+  plugins: [svelte(), katexWoff2Only(), thirdPartyTrace()],
   root: ".",
   resolve: {
     alias: {
@@ -84,5 +107,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist/client",
+    // A font stays a file, so its licence text (public/fonts/OFL-*.txt) ships beside it.
+    assetsInlineLimit: (file) => (/KaTeX_[^/\\]*\.woff2$/.test(file) ? false : undefined),
   },
 });

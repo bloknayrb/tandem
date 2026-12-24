@@ -62,3 +62,13 @@ export function codeToMdast(el: Y.XmlElement, value: string): Code {
     ...(mathFence ? { data: { mathFence } } : {}),
   };
 }
+
+/**
+ * The text a table cell keeps of a block it holds: a cell has no blocks in Markdown.
+ * A formula takes its `$$` along, or its LaTeX would be escaped as prose.
+ */
+export function cellBlockText(el: Y.XmlElement, value: string): string {
+  const isMath = el.nodeName === "codeBlock" && el.getAttribute("language") === "math";
+  if (!isMath || value.trim() === "" || value.includes("$")) return value;
+  return `$$${value.trim().replace(/\s*\n\s*/g, " ")}$$`;
+}

@@ -432,6 +432,20 @@ describe("formulas made in the editor", () => {
 | - |
 | b $\Vert x\Vert  + \|y\| + z$ |`);
   });
+
+  it("writes a math block in a table cell as a formula in its line, not as escaped prose", () => {
+    const doc = makeMarkdownDoc("| a |\n| - |\n| b |");
+    const table = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+    const cell = (table.get(1) as Y.XmlElement).get(0) as Y.XmlElement;
+    const block = new Y.XmlElement("codeBlock");
+    block.setAttribute("language", "math");
+    block.setAttribute("mathFence", "fence");
+    block.insert(0, [new Y.XmlText(S`\{x_1\} * y *` + "\n" + S`\frac{a}{b}`)]);
+    cell.insert(1, [block]);
+    const row = S`| b $$\{x_1\} * y * \frac{a}{b}$$ |`;
+    expect(saved(doc)).toBe(`| a |\n| - |\n${row}`);
+    expect(roundtrip(`| a |\n| - |\n${row}`)).toBe(`| a |\n| - |\n${row}`);
+  });
 });
 
 describe("scale", () => {

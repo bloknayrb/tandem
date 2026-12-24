@@ -35,6 +35,23 @@ import { asMathShape } from "../../../shared/math/scan";
  */
 export const CodeBlockFenceMeta = Extension.create({
   name: "codeBlockFenceMeta",
+  // After CodeBlock, whose `toggleCodeBlock` it replaces.
+  priority: 50,
+
+  /**
+   * A math block is stored as a code block, so the plain toggle would turn a formula
+   * into a paragraph of LaTeX, which reads as prose. It becomes an ordinary code block.
+   */
+  addCommands() {
+    return {
+      toggleCodeBlock:
+        (attributes) =>
+        ({ commands, editor }) =>
+          editor.isActive("codeBlock", { language: "math" })
+            ? commands.updateAttributes("codeBlock", { language: null, mathFence: null })
+            : commands.toggleNode("codeBlock", "paragraph", attributes),
+    };
+  },
 
   addGlobalAttributes() {
     return [

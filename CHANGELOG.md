@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Math in a Markdown file is drawn.** A LaTeX formula, `$e^{i\pi} + 1 = 0$` in a sentence or a `$$` block on its own lines, now shows as math instead of as its source. Click it, or move the caret into it, to edit the source; a block keeps its drawing underneath while you type. Type `$$` and press Enter, or pick **Math block** from the `/` menu, to start a block. The Markdown shortcuts stand aside inside a formula, so `*` and `_` stay as typed. A formula that can't be drawn stays as its source, underlined, with the reason on hover; formulas that define their own macros (`\newcommand`, `\def`) are not drawn. Everything needed ships with Tandem, so it works offline.
+- **The bundled Tandem skill is now version 48.** It tells Claude how to write a formula in a Markdown file. A Tandem server started after the update refreshes the installed skill.
+
 ### Fixed
 
-- **Saving a Markdown file no longer damages its math.** Tandem did not know about LaTeX formulas (`$...$` and `$$` blocks), so a save dropped backslashes (`$\{x\}$` became `${x}$`), added others (`$x_{a}$` became `$x\_{a}$`), joined matrix rows, and could turn lines of a block into a list. Formulas are now kept exactly as written when a file is opened, edited, pasted into and saved; a price such as `$5` stays a price. Formulas still show as their source. A formula an earlier save already damaged stays damaged, and so does one in a file that had unsaved edits when you updated. `\(...\)` and `\[...\]` are not supported.
+- **Saving a Markdown file no longer damages its math.** Tandem did not know about LaTeX formulas (`$...$` and `$$` blocks), so a save dropped backslashes (`$\{x\}$` became `${x}$`), added others (`$x_{a}$` became `$x\_{a}$`), joined matrix rows, and could turn lines of a block into a list. Formulas are now kept exactly as written when a file is opened, edited, pasted into and saved; a price such as `$5` stays a price. A formula an earlier save already damaged stays damaged, and so does one in a file that had unsaved edits when you updated. `\(...\)` and `\[...\]` are not supported.
 - **Pasting Markdown with wrapped lines no longer joins words.** The last word of a line and the first word of the next ran together; they now have a space between them.
 
 ## [1.2.1] - 2026-12-23
