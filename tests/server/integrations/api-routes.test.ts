@@ -183,6 +183,7 @@ describe("integrations API routes", () => {
       installSkill: installSkillSpy,
       store: createIntegrationsStore(tmpDir),
       keychain: createKeychain(backend),
+      ownWindow: { classify: () => null },
       readExisting: async () =>
         [
           {
@@ -1676,8 +1677,12 @@ describe("integrations API routes", () => {
             },
           ],
         });
+        // Any local page passes the route's origin check; only Tandem's own
+        // window may write an entry that lets Codex act without asking.
+        let source: "own-window" | null = null;
         const app = makeApp({
           ...deps,
+          ownWindow: { classify: () => source },
           detectTargets: () => [{ label: "Codex", configPath, kind: "codex" }],
         });
         const apply = async (removals: Record<string, string[]>) =>
@@ -1691,6 +1696,12 @@ describe("integrations API routes", () => {
             )
           ).body as { results: unknown[] };
 
+        expect((await apply({})).results).toEqual([
+          expect.objectContaining({ id: "cx-1", status: "error", code: "OWN_WINDOW_ONLY" }),
+        ]);
+        expect(fs.existsSync(configPath)).toBe(false);
+
+        source = "own-window";
         expect((await apply({})).results).toEqual([{ id: "cx-1", status: "applied" }]);
         expect(fs.readFileSync(configPath, "utf8")).toBe(
           codexEntryLines("http://127.0.0.1:3479/mcp"),

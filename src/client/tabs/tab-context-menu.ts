@@ -7,7 +7,7 @@
 
 import type { ManagedAgentKind } from "../../shared/acp/contract";
 import { isScratchpadPath, isUploadPath } from "../../shared/paths";
-import { otherAgent } from "../status/tandem-agent.svelte";
+import { managedAgentKind } from "../status/tandem-agent.svelte";
 
 /**
  * Closed set of tab action ids Rust may emit back over `context-menu-action`.
@@ -137,7 +137,7 @@ export function buildTabMenuContext(
     sourceViewActive: !!tab && sourceViewActive,
     ownerRelease: !!tab && owner.release,
     ownerReleaseToTandem: !!tab && owner.release && owner.releaseToTandem,
-    tandemAgent: otherAgent()?.kind ?? "claude",
+    tandemAgent: managedAgentKind(),
     ownerAssign: !!tab && owner.assign,
   };
 }

@@ -295,7 +295,7 @@ if (args.includes("app-server")) {
   });
 
   it("does not start a version nobody tested, or one that is missing", async () => {
-    says({ version: "codex-cli 0.180.0" });
+    says({ version: "codex-cli 0.181.0" });
     expect(await launch()).toMatchObject({ ok: false, code: "unsupported-version" });
     fs.rmSync(path.join(dir, "codex"));
     expect(await launch()).toMatchObject({ ok: false, code: "cli-missing" });

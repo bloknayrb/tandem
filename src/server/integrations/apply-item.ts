@@ -8,6 +8,7 @@ import {
   type IntegrationConfig,
   type OpenCodeIntegration,
 } from "../../shared/integrations/contract.js";
+import { ERROR_CODE_OWN_WINDOW_ONLY } from "../../shared/models/contract.js";
 import { getWakeEndpoint } from "../events/wake-socket.js";
 import { TANDEM_MCP_ENDPOINT } from "./apply.js";
 import { applyCodexConfig, removeCodexTandemEntry, repliesHeld } from "./codex-config.js";
@@ -144,16 +145,28 @@ async function applyCodexItem(
   };
 }
 
-/** Write or remove the entry of a client that is not Claude. Throws on refusal. */
-export function applyOtherClientItem(
+/**
+ * Write or remove the entry of a client that is not Claude. Throws on refusal.
+ *
+ * Codex's entry lets Codex use Tandem's tools without asking, so it changes only
+ * from Tandem's own window (`ownWindow`): a page on another port of this computer
+ * passes the route's shared origin allowlist.
+ */
+export async function applyOtherClientItem(
   entry: OpenCodeIntegration | CodexIntegration,
   configPath: string,
   authToken: string | undefined,
   remove: boolean,
+  ownWindow: boolean,
 ): Promise<ApplyItemResult> {
-  return entry.kind === "codex"
-    ? applyCodexItem(entry.id, configPath, remove)
-    : applyOpencodeItem(entry, configPath, authToken, remove);
+  if (entry.kind !== "codex") return applyOpencodeItem(entry, configPath, authToken, remove);
+  if (ownWindow) return applyCodexItem(entry.id, configPath, remove);
+  return {
+    id: entry.id,
+    status: "error",
+    code: ERROR_CODE_OWN_WINDOW_ONLY,
+    message: "Codex can only be connected or disconnected in Tandem's own window",
+  };
 }
 
 /** The keychain entry a write needs. Codex's never holds a token, so a saved

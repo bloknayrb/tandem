@@ -1,4 +1,8 @@
-import { ACP_AGENT_NAMES, type AcpAgentKind } from "../../shared/acp/contract";
+import {
+  ACP_AGENT_NAMES,
+  type AcpAgentKind,
+  type ManagedAgentKind,
+} from "../../shared/acp/contract";
 import { TANDEM_AGENT_LABELS, type TandemAgentName } from "../../shared/ownership-published";
 import type { AcpStatusBadgeView } from "./acp-status-view";
 
@@ -31,9 +35,14 @@ export function unlessOtherAgent<T>(claudeFact: T): T | null {
   return otherAgent() === null ? claudeFact : null;
 }
 
+/** The agent Tandem runs, Claude included. Reactive. */
+export function managedAgentKind(): ManagedAgentKind {
+  return otherAgent()?.kind ?? "claude";
+}
+
 /** Reactive: read it where the words are rendered, not at module scope. */
 export function tandemAgentName(): TandemAgentName {
-  return TANDEM_AGENT_LABELS[otherAgent()?.kind ?? "claude"];
+  return TANDEM_AGENT_LABELS[managedAgentKind()];
 }
 
 /**

@@ -2,7 +2,7 @@ import { agentEnv } from "./agent-env.js";
 
 /**
  * The limits Tandem starts Codex with (ADR-060), measured on codex 0.179.0
- * with codex-acp 2.17.0.
+ * and 0.180.0 with codex-acp 2.17.0.
  *
  * As for OpenCode, the first of three layers: Tandem refuses every request that
  * is not for one of its own tools, and `sessions/acp-tool-gate.ts` holds.
@@ -21,16 +21,16 @@ import { agentEnv } from "./agent-env.js";
  */
 
 /** Tested versions. A new minor version may add a tool that asks nobody. */
-export const TESTED_CODEX = "0.179";
+export const TESTED_CODEX = ["0.179", "0.180"] as const;
 
 export function isTestedCodex(version: string): boolean {
-  return version.trim().startsWith(`codex-cli ${TESTED_CODEX}.`);
+  return TESTED_CODEX.some((tested) => version.trim().startsWith(`codex-cli ${tested}.`));
 }
 
 /** Without it every MCP call fails. */
 const KEPT_FEATURE = "tool_call_mcp_elicitation";
 
-/** Listed by 0.179.0, but it refuses a config that names them. */
+/** Listed by a tested version, which then refuses a config that names them. */
 const UNSETTABLE: ReadonlySet<string> = new Set([
   "chatgpt_account_switching",
   "code_mode_all_tools_schema",
@@ -44,6 +44,7 @@ const UNSETTABLE: ReadonlySet<string> = new Set([
   "guardian_audio_transcription",
   "hide_model_catalog_in_context",
   "host_skills_read",
+  "mcp_direct_call_mixed_output",
   "mcp_refresh_reason_telemetry",
   "model_catalog_lookup",
   "omit_tool_namespace_descriptions",
@@ -52,10 +53,12 @@ const UNSETTABLE: ReadonlySet<string> = new Set([
   "pets_creation",
   "prefer_search_mcp",
   "reuse_executor_config_for_mcp",
+  "rollout_image_blobs",
 ]);
 
-/** On whatever is asked, in 0.179.0. None gives the model a tool here. */
+/** On whatever is asked, in 0.179.0 and 0.180.0. None gives the model a tool here. */
 const STUCK_ON: ReadonlySet<string> = new Set([
+  "analytics_plan_history",
   "daemon_updates",
   "defer_async_user_messaging",
   "defer_goal_tools",

@@ -28,7 +28,7 @@ import type {
 } from "./types.js";
 
 /**
- * Codex over ACP (ADR-060), checked against codex 0.179.0.
+ * Codex over ACP (ADR-060), checked against codex 0.179.0 and 0.180.0.
  *
  * Codex does not speak ACP itself. `codex-acp` (Agent Client Protocol project,
  * Apache-2.0), one JavaScript file that ships with Tandem, does it for the
@@ -120,7 +120,7 @@ async function resolveLaunch(
   if (!isTestedCodex(version)) {
     return refused(
       "unsupported-version",
-      `Tandem was tested with Codex ${TESTED_CODEX}. Yours: ${version}`,
+      `Tandem was tested with Codex ${TESTED_CODEX.join(" and ")}. Yours: ${version}`,
     );
   }
   let limits: CodexLimits;

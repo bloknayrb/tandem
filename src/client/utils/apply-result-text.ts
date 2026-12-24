@@ -15,6 +15,7 @@ const CODEX_TEXT: Partial<Record<NonNullable<ApplyItemResult["code"]>, string>> 
     "Tandem can't safely change its entry in Codex's config.toml. Run “tandem setup --apply --target=codex” in a terminal to see what to change.",
   CONFIG_MANUAL_REMOVE:
     "Tandem is still connected to Codex. Open config.toml in Codex's settings folder and delete the “tandem” entry under “mcp_servers”.",
+  OWN_WINDOW_ONLY: "Codex can only be connected or disconnected in Tandem's own window.",
 };
 
 /** What the Done screen says under an assistant that was set up. */

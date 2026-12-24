@@ -4488,11 +4488,11 @@ What the flip was waiting for:
 - **`codex-acp` ships with Tandem.** Codex does not speak ACP; this one JavaScript file (Apache-2.0) does it for the Codex the user installed and signed in to. It is copied into `dist/codex-acp/` unbundled, pinned by the lockfile. The 200 MB Codex it depends on is replaced by an empty package (`scripts/codex-acp/no-codex`).
 - **The limits are asked back, at every start.** A company's managed config wins over the settings Tandem passes, so Tandem asks Codex itself which features and MCP servers are in effect, and whether web search is off (`config/read` through `codex app-server`; measured: a managed `web_search = "live"` beats Tandem's and gives the model a search tool). It refuses to start Codex when something is on that it does not know. All of it is asked again before the first prompt.
 - **No execution environment.** `apply_patch` cannot be switched off and reads its target before it asks, so a refused request would come too late. `CODEX_EXEC_SERVER_URL=none` leaves it nothing to read. A user's `environments.toml` beats that variable, so Codex is not started while one exists.
-- **Tested versions only**, 0.179 now: a new minor version may add a tool that asks nobody. Codex releases often, so before the switch-on this needs a quick way to add a version.
+- **Tested versions only**, 0.179 and 0.180 now: a new minor version may add a tool that asks nobody. Codex releases often. Adding one means naming the features it lists but will not take, reading what stays on, and running the real-Codex kit; 0.180 took minutes.
 - **Codex asks about every tool.** Tandem answers for the ones it lets Claude Code use without a card, and only when the request belongs to an open call that named Tandem's own server.
 - **Its start settings are its own** (`acp-settings-codex.json`), so "Off" for one agent is not "Off" for the other.
 
-Run on Linux against real Codex 0.179.0 with a stand-in model and a config that allows everything: chat, comments, thread replies, cards, a refused command and patch, Cancel, Stop, restart and Solo passed. **Before the flip:** the same on Windows, a turn with a signed-in account, the tested-version question, and Bryan's acceptance of what a document can steer it into, as #2811 is for OpenCode.
+Run on Linux against real Codex 0.179.0 and 0.180.0 with a stand-in model and a config that allows everything: chat, comments, thread replies, cards, a refused command and patch, Cancel, Stop, restart and Solo passed. **Before the flip:** the same on Windows, and a turn with a signed-in account. What a document can steer it into was accepted 2026-12-24 (#2839).
 
 ## Related
 

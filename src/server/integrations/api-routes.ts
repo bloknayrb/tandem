@@ -101,6 +101,7 @@ import {
   scrubPathForCaller,
   scrubUrlForCaller,
 } from "../mcp/routes/_shared.js";
+import type { OwnWindowPolicy } from "../models/own-window.js";
 import {
   type ApplyOps,
   applyConfig,
@@ -145,6 +146,8 @@ export const API_INTEGRATIONS_SECRET = "/api/integrations/secrets/:ref";
 export interface IntegrationsRoutesDeps {
   store: IntegrationsStore;
   keychain: Keychain;
+  /** From any other page, Codex is refused (`applyOtherClientItem`). */
+  ownWindow: OwnWindowPolicy;
   /** Injected so tests can swap the detector without filesystem fixtures. */
   readExisting: typeof readExistingTandemEntries;
   /** Server `package.json` version — surfaced in first-run-needed responses. */
@@ -930,17 +933,14 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         try {
           if (isOtherClient(entry)) {
             const remove = (removals[entry.id] ?? []).includes("tandem");
-            results.push(await applyOtherClientItem(entry, target.configPath, token, remove));
+            const ownWindow = Boolean(deps.ownWindow.classify(req));
+            results.push(
+              await applyOtherClientItem(entry, target.configPath, token, remove, ownWindow),
+            );
           } else {
-            // No third argument, so this is always false since Track E made the
-            // shim opt-in — the wizard writes the tandem HTTP entry and nothing
-            // else. There is deliberately NO wizard checkbox: the CLI flag is the
-            // only opt-in, and any docs claiming otherwise are wrong (that claim
-            // was in three places until 2026-08-09).
-            //
-            // This route never REMOVES the shim either — `remove` below comes from
-            // the user's confirmed diff, not from `applyOpsForCli` — so an existing
-            // entry survives a wizard apply. That is the intended asymmetry.
+            // Always false: the shim is opt-in through the CLI flag alone, so there
+            // is deliberately NO wizard checkbox. Nor does this route remove one on
+            // its own: `remove` below comes only from the user's confirmed diff.
             const withChannelShim = (deps.shouldRegisterChannelShim ?? shouldRegisterChannelShim)(
               entry.kind,
               CHANNEL_DIST,

@@ -640,9 +640,9 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
         expect(notices[0]).toMatchObject({ changed: true });
       });
 
-      it.skipIf(agent === "codex")(
-        "ends a turn that does nothing but retry its model",
-        async () => {
+      // Codex reports no retries.
+      if (agent !== "codex")
+        it("ends a turn that does nothing but retry its model", async () => {
           const again = Array.from({ length: 40 }, () => [
             limit,
             { sleep: 25 },
@@ -655,8 +655,7 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
           sup.gateOpened();
           await eventually(() => expect(sup.status().lastError).toBe("usage-limit"));
           expect(prompts()).toHaveLength(1);
-        },
-      );
+        });
 
       it("tells an install without the desktop app's helper that it can't run the agent", async () => {
         create(

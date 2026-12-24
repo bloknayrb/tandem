@@ -1353,13 +1353,13 @@ export async function startMcpServerHttp(
     store: createIntegrationsStore(appData),
     keychain: createKeychain(),
     readExisting: readExistingTandemEntries,
+    ownWindow: modelsOwnWindow,
     serverVersion: APP_VERSION,
     // A wizard Apply that wrote a claude-code entry refreshes the launcher's
     // "configured" answer (#2180) and starts Tandem's Claude when it should
     // (#2197). With no supervisor yet (deferred autostart, disabled by env,
     // or the moment between bind and `startLauncherSupervisor`) the answer is
     // `undefined` → "unknown": the boot start reads the new entry itself.
-    // `startAfterSetup` never rejects, and the route guards it anyway (#2125).
     onClaudeCodeApplied: launcher ? () => launcher.getSupervisor()?.startAfterSetup() : undefined,
     // The v1.0 walkthrough marker (#2198): the first-run GET reads it, Keep
     // and a successful Apply write it. The supervisor's boot hold reads the

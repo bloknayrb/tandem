@@ -17,7 +17,7 @@ import type { ManagedAgentKind } from "../../shared/acp/contract";
 import { isPrivateReplyMarker } from "../../shared/sanitize";
 import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
-import { otherAgent } from "../status/tandem-agent.svelte";
+import { managedAgentKind } from "../status/tandem-agent.svelte";
 
 /**
  * Closed set of annotation action ids Rust may emit back over `context-menu-action`.
@@ -251,7 +251,7 @@ export function buildAnnotationMenuContext(
     canCopy: canCopy(a),
     canRemove: canRemove(a) && !needsRemoveConfirm(a, replyCount),
     isNote: a.type === "note",
-    tandemAgent: otherAgent()?.kind ?? "claude",
+    tandemAgent: managedAgentKind(),
   };
 }
 

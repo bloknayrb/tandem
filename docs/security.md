@@ -342,7 +342,7 @@ With the flag on, each start of Tandem's own Claude gets an **owner handle**, `t
 
 **Void if** a handle-holder gains anything beyond what ownership design §11.1 calls coordination; route E (the handle in the child's environment) ships; `LAN_BIND_ENABLED` flips (ADR-056's checklist carries this); or the run files move out of `launcher/`, the directory whose owner and access list are checked (#2439, #2441). The #1599 entry is unchanged: the run files are Tandem's own, not a Claude Code config.
 
-**Codex as that agent ships dark** (`CODEX_AGENT_ENABLED`, ADR-060's 2026-12-23 amendment). It gets the same handle the same way: codex-acp puts it in the session's MCP server entry, not in `CODEX_CONFIG`, which is an environment variable of the Codex process. Before each start Tandem runs the user's `codex` several times (`--version`, `features list`, `mcp list --json`, and `app-server` for one `config/read`), without a shell, from the agent's empty folder; `mcp list` contacts the user's own HTTP MCP servers, and what it and `config/read` print, which can hold credentials, is parsed for names and switches and never logged or shown. What a document can steer it into has no register entry yet: Bryan accepts or refuses that before the flag is turned on.
+**Codex as that agent ships dark** (`CODEX_AGENT_ENABLED`, ADR-060's 2026-12-23 amendment). It gets the same handle the same way: codex-acp puts it in the session's MCP server entry, not in `CODEX_CONFIG`, which is an environment variable of the Codex process. Before each start Tandem runs the user's `codex` several times (`--version`, `features list`, `mcp list --json`, and `app-server` for one `config/read`), without a shell, from the agent's empty folder; `mcp list` contacts the user's own HTTP MCP servers, and what it and `config/read` print, which can hold credentials, is parsed for names and switches and never logged or shown. What a document can steer it into is accepted as [#2839](#open-findings).
 
 ## The session-identity header (multi-session ownership)
 
@@ -392,6 +392,8 @@ Both are pinned by `tests/server/ownership-push-narrowing.test.ts` and `tests/se
 - **What it costs.** Each wake spends the user's OpenAI plan. It is limited to work the session's next poll would be handed and no poll has handed it yet, and to 60 an hour. An unanswered wake is repeated once after ten minutes, then only for new work and ever more rarely.
 - **Who may change it.** `GET` and `POST /api/codex/wake` answer Tandem's own window only, the rule of the local-model settings (#2404), so a page on another port cannot turn it on. A process running as the user can edit `codex-wake.json`.
 - **It is an AI surface**: refused without a licence, in Solo (except chat) and while a local model answers chat, asked right before each command.
+
+**Connecting Codex from Tandem's own window (Settings or the setup wizard)** writes an entry that lets Codex use Tandem's tools without asking. `POST /api/integrations/apply` therefore refuses a Codex item unless the request comes from Tandem's own window (`applyOtherClientItem`), for connecting and disconnecting alike. The other clients keep the route's shared local origin allowlist.
 
 ## Open findings
 
@@ -1020,6 +1022,14 @@ bound in full, and the conditions that void the acceptance.
   **The bound.** It has no command, file or web tool: its policy denies every tool that is not Tandem's (`src/server/acp/adapters/opencode-policy.ts`), and it runs in an empty folder Tandem owns. That policy is OpenCode's to enforce, so Tandem checks its own tools itself: one that needs a card runs only with a single-use ticket from an approved card, for that tool and those exact arguments, and a tool in neither list is refused (`src/server/sessions/acp-tool-gate.ts`). "Always allow" is never offered. The prompt is one fixed sentence. Three limits come with it. If a tool that is not Tandem's completes, Tandem stops the agent and says so, but that is after the fact. OpenCode's own history file keeps the text it read (mode `0644` on 1.x). After Cancel, or when a turn times out, a tool that needs no card can still run for up to ten seconds (`cancelMs` in `src/server/acp/turns.ts`), until the turn ends or the child is stopped. Stop itself refuses new calls at once.
 
   **The acceptance is void — reopen it — if** the agent gains a shell, web or file tool; a card tool runs without Tandem's own check; "always allow" is offered; it is given a folder with content; a Tandem tool is in neither list and is let through; its server listens beyond this computer; a card stops showing the text it would delete; or `termMs` in `src/server/acp/child-stop.ts` stops outlasting the reaper's grace period.
+
+- **[#2839](https://github.com/bloknayrb/tandem/issues/2839) — text in a document, comment or chat can steer the Codex that Tandem runs, while nobody watches (ADR-060's 2026-12-23 amendment). ACCEPTED by Bryan 2026-12-24 ("Accept and record them", picked from options), while it is still switched off (`CODEX_AGENT_ENABLED`); no revisit date: void conditions only.**
+
+  **The condition.** #2811's, with Codex in OpenCode's place. What it reads goes to OpenAI, or to the model provider the user's Codex settings name.
+
+  **The bound.** #2811's: no command, file or web tool that works, an empty folder, Tandem's own check and single-use ticket for each tool that needs a card, no "Always allow", one fixed sentence as the prompt, and the same limits after the fact, after Cancel and in Codex's own history. Codex enforces the first, so Tandem asks it at every start what is in effect and does not start it when something unknown is on or its version is untested (`src/server/acp/adapters/codex-policy.ts`). Four things are Codex's own. A `notify` program named in the user's Codex settings still runs after each turn. Each start makes Codex contact the user's HTTP MCP servers once (`codex mcp list`). The user's global `AGENTS.md` reaches the model. The model still sees `apply_patch`, which has no files to work on and is refused each time.
+
+  **The acceptance is void — reopen it — if** any of #2811's conditions is met by this agent, or Codex offers it a tool that can run or read without asking.
 
 - **[#2814](https://github.com/bloknayrb/tandem/issues/2814) — a program on this computer can use up Codex's wakes, or have one of the user's Codex threads woken (PR #2800). ACCEPTED by Bryan 2026-12-23 ("Accept and record it", picked from options); no revisit date: void conditions only.**
 

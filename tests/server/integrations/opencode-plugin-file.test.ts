@@ -240,7 +240,13 @@ describe("switched off", () => {
 describe("the setup wizard's apply", () => {
   const entry = { id: "oc", kind: "opencode", url: `http://127.0.0.1:${PORT}/mcp` };
   const apply = (over = {}, remove = false) =>
-    applyOtherClientItem({ ...entry, ...over } as OpenCodeIntegration, config, undefined, remove);
+    applyOtherClientItem(
+      { ...entry, ...over } as OpenCodeIntegration,
+      config,
+      undefined,
+      remove,
+      false,
+    );
 
   it("adds the plugin with the server's own port, and removal takes it away", async () => {
     expect(await apply()).toEqual({ id: "oc", status: "applied", wakePlugin: "installed" });

@@ -15,6 +15,7 @@
  */
 
 import type { TandemClaudeAfterSetup } from "../launcher/contract.js";
+import type { ERROR_CODE_OWN_WINDOW_ONLY } from "../models/contract.js";
 import type { CodexNeededTool } from "./codex-entry-lines.js";
 import type { EntryCurrency } from "./entry-currency.js";
 
@@ -376,7 +377,8 @@ export type ApplyItemErrorCode =
   | typeof ERROR_CODE_CONFIG_TOO_LARGE
   | typeof ERROR_CODE_CONFIG_MALFORMED
   | typeof ERROR_CODE_CONFIG_MANUAL_EDIT
-  | typeof ERROR_CODE_CONFIG_MANUAL_REMOVE;
+  | typeof ERROR_CODE_CONFIG_MANUAL_REMOVE
+  | typeof ERROR_CODE_OWN_WINDOW_ONLY;
 
 export interface ApplyItemResult {
   id: string;
