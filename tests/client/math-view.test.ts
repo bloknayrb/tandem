@@ -338,6 +338,11 @@ describe("copying", () => {
     expect(copied([list], 3, doc.content.size - 3)).toContain("$$\nx\n$$");
   });
 
+  it("leaves other code alone, whatever fence it was pasted with", () => {
+    const js = { ...block("x"), attrs: { language: "js", mathFence: "fence" } };
+    expect(copied([para("a"), js])).toBe("a|x");
+  });
+
   it("copies only what was selected inside one block", () => {
     expect(copied([block("abc")], 2, 4)).toBe("bc");
     const quote = { type: "blockquote", content: [block("abc")] };

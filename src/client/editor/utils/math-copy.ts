@@ -1,10 +1,11 @@
 import { Fragment, type Slice } from "@tiptap/pm/model";
 import { asMathShape, mathBlockSource } from "../../../shared/math/scan";
+import { isMathBlock } from "../extensions/math-items";
 
 function withDollars(content: Fragment): Fragment {
   const out = [];
   for (const node of content.content) {
-    const shape = node.type.name === "codeBlock" ? asMathShape(node.attrs.mathFence) : undefined;
+    const shape = isMathBlock(node) ? asMathShape(node.attrs.mathFence) : undefined;
     const source = shape && mathBlockSource(node.textContent, shape);
     if (source) out.push(node.copy(Fragment.from(node.type.schema.text(source))));
     else

@@ -455,6 +455,7 @@ describe("formulas made in the editor", () => {
       S`\href{http://a.b/x%20y}{z} + 1`,
     ],
     ["with a percent sign in a verb", S`\verb!%!` + "\n+ 1", S`\verb!%! + 1`],
+    ["with a percent sign in a starred verb", S`\verb*!%!` + "\n+ 1", S`\verb*!%! + 1`],
     ["with a dollar in it", S`x_1 + \text{costs \$5}`, S`x_1 + \text{costs \$5}`],
   ])("writes a math block in a table cell as a formula in its line: %s", (_, latex, line) => {
     const file = `| a |\n| - |\n| b $$${line}$$ |`;

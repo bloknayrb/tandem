@@ -141,6 +141,13 @@ test("a comment on a formula marks the drawing, and a click on it opens the comm
   };
   const { from, to } = found.data.matches[0];
   await mcp.callTool("tandem_comment", { from, to, text: "Which reals?" });
+  const end = (await mcp.callTool("tandem_search", { query: "The end." })) as typeof found;
+  await mcp.callTool("tandem_comment", {
+    from: end.data.matches[0].from,
+    to: end.data.matches[0].to,
+    text: "Shorter",
+    suggestedText: "End.",
+  });
   // The desktop app's content policy refuses `style` attributes set by a script.
   await page.addInitScript(() => {
     document.addEventListener("DOMContentLoaded", () => {
@@ -157,8 +164,10 @@ test("a comment on a formula marks the drawing, and a click on it opens the comm
   const id = await mark.getAttribute("data-annotation-id");
   // Solo fades a comment's mark once: the cards' own fade must not add to it.
   await page.getByTestId("mode-solo-btn").click();
-  await expect(mark).toHaveCSS("opacity", "0.45");
-  await expect(mark).toHaveCSS("filter", "none");
+  for (const one of [mark, page.locator(".tandem-editor .tandem-suggestion")]) {
+    await expect(one).toHaveCSS("opacity", "0.45");
+    await expect(one).toHaveCSS("filter", "none");
+  }
   await page.getByTestId("mode-tandem-btn").click();
   await mark.click();
   await expect(

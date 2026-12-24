@@ -33,7 +33,7 @@ export interface TextPlace {
  */
 export function withoutLineComments(source: string): string {
   return source.replace(
-    /(\\(?:url|href|includegraphics)\s*\{(?:\\[\s\S]|[^\\{}])*\}|\\verb(\*[^\n]|[^*a-zA-Z\n]).*?\2|\\[\s\S])|%.*(?=\n)/g,
+    /(\\(?:url|href|includegraphics)\s*\{(?:\\[\s\S]|[^\\{}])*\}|\\verb\*([^\n]).*?\2|\\verb([^*a-zA-Z\n]).*?\3|\\[\s\S])|%.*(?=\n)/g,
     (_, kept) => kept ?? "",
   );
 }
