@@ -741,8 +741,10 @@ async function main() {
   // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
+  const canTellUser = transportMode === "http" && !isStoreReadOnly();
   await restoreOpenDocuments(previousTabs, {
-    dropDarkDocx: transportMode === "http" && !isStoreReadOnly(),
+    dropDarkDocx: canTellUser,
+    rescueStranded: canTellUser,
   }).catch((err) => {
     console.error("[Tandem] Failed to restore open documents:", err);
   });

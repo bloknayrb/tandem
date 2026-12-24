@@ -56,6 +56,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
+import { rescueStrandedEdits } from "../documents/stranded-edits.js";
 import {
   inTabOrder,
   type PreviousTabs,
@@ -2293,13 +2294,20 @@ async function dropDarkDocxSessions(
   });
 }
 
+/** Both need a start where the user can be told: HTTP, holding the store. */
+interface RestoreOptions {
+  dropDarkDocx?: boolean;
+  /** Copy out the unsaved edits of documents that fail to reopen (#2619). */
+  rescueStranded?: boolean;
+}
+
 /**
  * Scan sessions and re-open previously open documents.
  * Called during startup to restore the working set.
  */
 export async function restoreOpenDocuments(
   previousTabs: PreviousTabs | null,
-  options: { dropDarkDocx?: boolean } = {},
+  options: RestoreOptions = {},
 ): Promise<number> {
   const sessions = await listSessionFilePaths();
   if (sessions.length === 0) return 0;
@@ -2319,7 +2327,7 @@ export async function restoreOpenDocuments(
 async function restoreSessions(
   sessions: SessionFileEntry[],
   previousTabs: PreviousTabs | null,
-  options: { dropDarkDocx?: boolean },
+  options: RestoreOptions,
 ): Promise<number> {
   // Partition over EVERY session, `.docx` included, so the window the others
   // are measured against is the same one they had before `.docx` went dark.
@@ -2350,7 +2358,8 @@ async function restoreSessions(
   }
 
   let restoredCount = 0;
-  for (const { filePath, readOnly } of inTabOrder(restore, previousTabs)) {
+  const stranded: Array<{ filePath: string; err: unknown }> = [];
+  for (const { filePath, readOnly, holdsUnsavedWork } of inTabOrder(restore, previousTabs)) {
     try {
       // Carry the persisted read-only flag back through: without it every
       // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
@@ -2359,7 +2368,13 @@ async function restoreSessions(
       restoredCount++;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") {
+      const transient = TRANSIENT_RESTORE_ERRORS.has(code ?? "");
+      if (holdsUnsavedWork && !transient) {
+        // The session is the only copy of those edits, so it stays, whatever
+        // happened to the file.
+        console.error("[Tandem] Failed to restore %s, which has unsaved edits:", filePath, err);
+        stranded.push({ filePath, err });
+      } else if (code === "ENOENT") {
         console.error("[Tandem] Skipping deleted file (removing stale session): %s", filePath);
         deleteSession(filePath).catch((err) => {
           console.error("[Tandem] Failed to delete stale session for %s:", filePath, err);
@@ -2387,9 +2402,13 @@ async function restoreSessions(
         // A restored document writes no session until `ensureAutoSave`'s first
         // 60s tick, so a crash before that tick would leave a failed session
         // holding the newest stamp on disk and drop the genuinely-restored ones.
-        if (TRANSIENT_RESTORE_ERRORS.has(code ?? "")) await touchSession(filePath, newest);
+        if (transient) await touchSession(filePath, newest);
       }
     }
+  }
+
+  if (options.rescueStranded) {
+    for (const s of stranded) rescueStrandedEdits(s.filePath, s.err);
   }
 
   // Restore the previously active document if it was successfully reopened

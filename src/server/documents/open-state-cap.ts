@@ -19,9 +19,9 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { pushNotification } from "../notifications.js";
 import {
   decodeSessionToScratchDoc,
+  holdsUnsavedWork,
   type LoadedSession,
   loadSessionWithPath,
-  narrowConflict,
 } from "../session/manager.js";
 import {
   getDocument,
@@ -191,10 +191,6 @@ export async function admitFileContent<R extends AdmittedRestore>(
 /** Decoded size of a session's `ydocState`, or 0 when it is not a string. */
 function sessionStateBytes(session: LoadedSession["session"]): number {
   return typeof session.ydocState === "string" ? Buffer.byteLength(session.ydocState, "base64") : 0;
-}
-
-function holdsUnsavedWork(session: LoadedSession["session"]): boolean {
-  return session.dirty === true || narrowConflict(session.conflict) !== undefined;
 }
 
 /**

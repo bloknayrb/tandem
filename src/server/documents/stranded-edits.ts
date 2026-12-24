@@ -1,0 +1,161 @@
+/**
+ * Unsaved edits of a document that can no longer be reopened (#2619).
+ *
+ * A session file can hold edits that were never saved, while the file they
+ * belong to has grown past `MAX_FILE_SIZE`, or been deleted. Its document then
+ * fails to open on every boot, and with no document there is no Version
+ * history to look in. So the edits are copied into a backup, the user is told
+ * where that copy is, and the session file is left alone: if the file becomes
+ * openable again, the ordinary restore brings the edits back.
+ *
+ * In the background, one at a time, with the reading in a worker: a session
+ * that size can need gigabytes (`readSessionTextInWorker`).
+ *
+ * The user is told once. `cleanupSessions` keeps an expired session until 30
+ * days after that, so nothing is deleted unannounced.
+ */
+
+import { homedir } from "os";
+import path from "path";
+import {
+  keepsUnsavedEditsOnDiscard,
+  MAX_FILE_SIZE,
+  SESSION_MAX_AGE,
+} from "../../shared/constants.js";
+import { redactUserPaths } from "../../shared/redact-user-paths.js";
+import type { TandemNotification } from "../../shared/types.js";
+import { generateNotificationId } from "../../shared/utils.js";
+import { isStoreReadOnly } from "../annotations/store.js";
+import { docBackupSnapshotPath } from "../file-io/doc-backup.js";
+import { readSessionTextInWorker } from "../file-io/md-parse.js";
+import { docIdFromPath } from "../mcp/document-model.js";
+import { ownWindowSubscriberCount, pushNotification } from "../notifications.js";
+import { resolveAppDataDir } from "../platform.js";
+import {
+  holdsUnsavedWork,
+  loadSessionWithPath,
+  markToldOfStrandedEdits,
+  wasToldOfStrandedEdits,
+} from "../session/manager.js";
+import { isShuttingDown } from "../shutdown-state.js";
+import { addStartupNotice, onStartupNoticeDelivered } from "../startup-notices.js";
+import { keepUnsavedEdits } from "./keep-unsaved.js";
+import { getOpenDocs } from "./registry.js";
+import { isTooLargeError } from "./sync-state-cap.js";
+
+const KEPT_DAYS = SESSION_MAX_AGE / (24 * 60 * 60 * 1000);
+
+let tail: Promise<void> = Promise.resolve();
+const queued = new Set<string>();
+
+/**
+ * Rescue the unsaved edits, if any, in the session of a file that failed to
+ * open with `openError`. Returns at once and never throws.
+ */
+export function rescueStrandedEdits(filePath: string, openError: unknown): void {
+  if (queued.has(filePath)) return;
+  queued.add(filePath);
+  tail = tail
+    .then(() => rescue(filePath, openError))
+    .catch((err) => console.error("[StrandedEdits] rescue failed for %s:", filePath, err))
+    .finally(() => queued.delete(filePath));
+}
+
+/** Tests only: resolves once every queued rescue has ended. */
+export function strandedRescuesSettled(): Promise<void> {
+  return tail;
+}
+
+async function rescue(filePath: string, openError: unknown): Promise<void> {
+  if (isShuttingDown() || isStoreReadOnly() || isOpen(filePath)) return;
+  const loaded = await loadSessionWithPath(filePath);
+  if (loaded === null || !holdsUnsavedWork(loaded.session)) return;
+  if (await wasToldOfStrandedEdits(loaded.path)) return;
+
+  const copy = await copyEdits(filePath, loaded.session.ydocState, loaded.session.format);
+  // Opened while the copy was being made: its edits are in the editor.
+  if (isShuttingDown() || isOpen(filePath)) return;
+  tell(strandedNotice(filePath, openError, copy), loaded.path);
+}
+
+/** A file can be over the limit on disk while its document is still open and holding the edits. */
+function isOpen(filePath: string): boolean {
+  const id = docIdFromPath(filePath);
+  // By path too: a renamed document stays registered under its first path's id.
+  return [...getOpenDocs().values()].some(
+    (d) => d.id === id || (d.source === "file" && docIdFromPath(d.filePath) === id),
+  );
+}
+
+/** Copy the session's text into a backup. Its path, or null when it could not be copied. */
+async function copyEdits(
+  filePath: string,
+  ydocState: string,
+  format: string,
+): Promise<string | null> {
+  if (!keepsUnsavedEditsOnDiscard({ format, source: "file" })) return null;
+  try {
+    const text = await readSessionTextInWorker(ydocState, format);
+    const kept = await keepUnsavedEdits(filePath, text, undefined, undefined, "user");
+    return kept ? docBackupSnapshotPath(filePath, resolveAppDataDir(), kept.name) : null;
+  } catch (err) {
+    console.error("[StrandedEdits] could not copy the edits of %s:", filePath, err);
+    return null;
+  }
+}
+
+function strandedNotice(
+  filePath: string,
+  openError: unknown,
+  copy: string | null,
+): TandemNotification {
+  const name = path.basename(filePath);
+  const edits =
+    copy !== null
+      ? `Its unsaved edits were kept in a copy, which Tandem deletes after ${KEPT_DAYS} days: ${shortenHome(copy)}`
+      : "Its unsaved edits could not be copied. Tandem still holds them and brings them back " +
+        `if the file can be opened within ${KEPT_DAYS} days.`;
+  return {
+    id: generateNotificationId(),
+    type: "documents-not-reopened",
+    severity: "warning",
+    message: `${name} ${whyNotOpened(openError)}, so it was not opened. ${edits}`,
+    dedupKey: `stranded-edits:${docIdFromPath(filePath)}`,
+    timestamp: Date.now(),
+  };
+}
+
+function whyNotOpened(err: unknown): string {
+  if (isTooLargeError(err)) {
+    return err.reason === "file-size"
+      ? `was over Tandem's ${MAX_FILE_SIZE / (1024 * 1024)} MB limit`
+      : "was too large for Tandem";
+  }
+  return (err as NodeJS.ErrnoException | null)?.code === "ENOENT"
+    ? "was not found"
+    : "could not be read";
+}
+
+/** Without the account name, and in a form that still works when pasted. */
+function shortenHome(p: string): string {
+  const home = process.platform === "win32" ? "%USERPROFILE%" : "~";
+  return redactUserPaths(p, [{ path: homedir(), as: home }]);
+}
+
+/** Deliver the notice, and record it as told once Tandem's own window has it. */
+function tell(notice: TandemNotification, sessionPath: string): void {
+  const told = () => {
+    markToldOfStrandedEdits(sessionPath).catch((err) =>
+      console.error("[StrandedEdits] could not record the notice as shown:", err),
+    );
+  };
+  console.error(`[Tandem] ${notice.message}`);
+  if (ownWindowSubscriberCount() > 0) {
+    pushNotification(notice);
+    told();
+    return;
+  }
+  // No window yet, as at boot: the first one to connect gets it.
+  addStartupNotice(notice);
+  onStartupNoticeDelivered(notice.dedupKey as string, told);
+}

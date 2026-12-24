@@ -146,7 +146,13 @@ import {
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
 import { moveStaleAnchors, type StaleAnchors } from "./stale-session-anchors.js";
-import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
+import { rescueStrandedEdits } from "./stranded-edits.js";
+import {
+  assertPreparedFits,
+  assertSourceFits,
+  fileTooLargeError,
+  isTooLargeError,
+} from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
 /**
@@ -435,7 +441,14 @@ interface OpenOptions {
 }
 
 async function openValidated(filePath: string, options?: OpenOptions): Promise<OpenSuccess> {
-  const target = await resolveAndValidatePath(filePath);
+  const target = await resolveAndValidatePath(filePath).catch((err: unknown) => {
+    // Too big to open, but its session may hold unsaved edits (#2619). A boot
+    // restore collects its own, for after startup.
+    if (isTooLargeError(err) && options?.fromRestore !== true) {
+      rescueStrandedEdits(resolveOpenTarget(filePath).resolved, err);
+    }
+    throw err;
+  });
   return serialisedPerId(target.id, () => openResolved(target, options));
 }
 

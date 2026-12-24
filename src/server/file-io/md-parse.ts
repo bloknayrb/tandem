@@ -236,7 +236,8 @@ export function isParseRefusal(err: unknown): err is Error & { code: string } {
 
 let tail: Promise<void> = Promise.resolve();
 let queuedChars = 0;
-let current: Worker | null = null;
+/** The parse worker, and at most one session-text worker beside it (#2619). */
+const running = new Set<Worker>();
 
 function workerSource(): { url: URL; execArgv?: string[] } {
   // From source this module is `src/server/file-io/md-parse.ts`; bundled, it is
@@ -271,14 +272,14 @@ function runInWorker(
       stdout: true,
       stderr: true,
     });
-    current = w;
+    running.add(w);
     let settled = false;
     const finish = (err: Error | null, json?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearInterval(watchdog);
-      if (current === w) current = null;
+      running.delete(w);
       w.stdout.unpipe(process.stderr);
       w.stderr.unpipe(process.stderr);
       // Settled once the isolate is gone, so the queue's next worker never overlaps a dying one
@@ -398,9 +399,41 @@ export function savePmdInWorker(
   );
 }
 
-/** Stop any running parse at shutdown; queued parses refuse once `isShuttingDown()`. */
+/**
+ * A session can hold an over-limit document, so its text needs more heap and
+ * time than a file under `MAX_FILE_SIZE` does. Measured: a 50 MB document of
+ * 100-character paragraphs (74 MB of state) took 1.7 GB and 18 s.
+ */
+const SESSION_TEXT_HEAP_LIMIT_MB = 3072;
+const SESSION_TEXT_TIME_LIMIT_MS = 60_000;
+
+/**
+ * Write a saved session's document out as the text a backup of its unsaved
+ * edits would hold (#2619). Beside the parse queue, not in it: it can take a
+ * minute, and every open of a large file would wait behind it. The caller runs
+ * one at a time (`documents/stranded-edits.ts`).
+ */
+export function readSessionTextInWorker(
+  ydocState: string,
+  format: string,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  if (isShuttingDown()) return Promise.reject(busyError("Tandem is shutting down."));
+  const merged = {
+    ...DEFAULT_LIMITS,
+    heapLimitMb: SESSION_TEXT_HEAP_LIMIT_MB,
+    timeLimitMs: SESSION_TEXT_TIME_LIMIT_MS,
+    ...limits,
+  };
+  return runInWorker(
+    { kind: "session-text", ydocState, format, ...wire(merged) },
+    merged,
+    false,
+    "saved session",
+  );
+}
+
+/** Stop the running workers at shutdown; queued parses refuse once `isShuttingDown()`. */
 export async function shutdownMarkdownParser(): Promise<void> {
-  const w = current;
-  current = null;
-  if (w) await w.terminate();
+  await Promise.all([...running].map((w) => w.terminate()));
 }

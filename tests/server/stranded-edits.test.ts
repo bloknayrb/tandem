@@ -1,0 +1,328 @@
+/**
+ * Unsaved edits whose document can no longer be reopened (#2619): copied into a
+ * backup, announced once, and never deleted before the user was told.
+ */
+
+import fsSync from "fs";
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+
+vi.mock(import("../../src/shared/constants"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/shared/constants")>()),
+  MAX_FILE_SIZE: 16 * 1024,
+}));
+vi.mock(import("../../src/server/platform"), async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/server/platform")>();
+  const osMod = await import("os");
+  const pathMod = await import("path");
+  const cryptoMod = await import("crypto");
+  const appDataDir = pathMod.join(osMod.tmpdir(), `tandem-test-stranded-${cryptoMod.randomUUID()}`);
+  process.env.TANDEM_APP_DATA_DIR = appDataDir;
+  return { ...original, SESSION_DIR: pathMod.join(appDataDir, "sessions") };
+});
+vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/server/file-watcher")>()),
+  watchFile: vi.fn(),
+  suppressNextChange: vi.fn(),
+  recordSelfWrite: vi.fn(),
+}));
+// The worker itself is covered by session-text-worker.test.ts.
+vi.mock(import("../../src/server/file-io/md-parse"), async (importOriginal) => {
+  const { sessionText } = await import("../../src/server/file-io/md-parse-worker");
+  return {
+    ...(await importOriginal<typeof import("../../src/server/file-io/md-parse")>()),
+    readSessionTextInWorker: vi.fn(async (state: string, format: string) =>
+      sessionText(state, format),
+    ),
+  };
+});
+
+import { openFromDisk } from "../../src/server/documents/open.js";
+import { removeDoc } from "../../src/server/documents/registry-testing.js";
+import {
+  rescueStrandedEdits,
+  strandedRescuesSettled,
+} from "../../src/server/documents/stranded-edits.js";
+import {
+  docBackupSnapshotPath,
+  docBackupsRoot,
+  listDocBackups,
+} from "../../src/server/file-io/doc-backup.js";
+import { getAdapter } from "../../src/server/file-io/index.js";
+import { readSessionTextInWorker } from "../../src/server/file-io/md-parse.js";
+import { getOpenDocs, restoreOpenDocuments } from "../../src/server/mcp/document-service.js";
+import {
+  getBuffer,
+  resetForTesting,
+  subscribe as subscribeNotifications,
+} from "../../src/server/notifications.js";
+import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
+import {
+  cleanupSessions,
+  markToldOfStrandedEdits,
+  saveSession,
+  sessionKey,
+  stopAutoSave,
+} from "../../src/server/session/manager.js";
+import {
+  clearStartupNotices,
+  getStartupNotices,
+  markStartupNoticeDelivered,
+} from "../../src/server/startup-notices.js";
+import { SESSION_MAX_AGE } from "../../src/shared/constants.js";
+import { withInternal } from "../../src/shared/origins.js";
+import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
+
+const EDITED = "# Report\n\nEdits nobody saved.\n";
+const TOO_BIG = "x".repeat(17 * 1024);
+const extract = vi.mocked(readSessionTextInWorker);
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = fsSync.realpathSync.native(await fs.mkdtemp(path.join(os.tmpdir(), "tandem-stranded-")));
+  await fs.mkdir(SESSION_DIR, { recursive: true });
+});
+
+afterEach(async () => {
+  await strandedRescuesSettled();
+  stopAutoSave();
+  for (const id of [...getOpenDocs().keys()]) removeDoc(id);
+  clearStartupNotices();
+  resetForTesting();
+  extract.mockClear();
+  await fs.rm(SESSION_DIR, { recursive: true, force: true });
+  await fs.rm(docBackupsRoot(resolveAppDataDir()), { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+afterAll(() => teardownFileAppDataDir());
+
+const sessionFile = (file: string) => path.join(SESSION_DIR, `${sessionKey(file)}.json`);
+const exists = (p: string) =>
+  fs.stat(p).then(
+    () => true,
+    () => false,
+  );
+
+/** A session of `file` holding `EDITED`, dirty unless told otherwise. */
+async function seedSession(file: string, opts = { dirty: true }, format = "md"): Promise<void> {
+  const doc = new Y.Doc();
+  const adapter = getAdapter("md");
+  const prepared = await adapter.parse(EDITED);
+  withInternal(doc, () => adapter.apply(doc, prepared));
+  await saveSession(file, format, doc, opts);
+}
+
+async function boot(): Promise<void> {
+  await restoreOpenDocuments(null, { rescueStranded: true });
+  await strandedRescuesSettled();
+}
+
+async function keptCopy(file: string): Promise<string | null> {
+  const [newest] = await listDocBackups(file, resolveAppDataDir());
+  if (!newest) return null;
+  const at = docBackupSnapshotPath(file, resolveAppDataDir(), newest.name) as string;
+  return fs.readFile(at, "utf-8");
+}
+
+/** What `handleNotifyStream` does for the first window that connects. */
+async function connectWindow(): Promise<string[]> {
+  const notices = getStartupNotices();
+  for (const n of notices) markStartupNoticeDelivered(n);
+  // The marker is written without being awaited.
+  await vi.waitFor(async () => {
+    const markers = (await fs.readdir(SESSION_DIR)).filter((f) => f.endsWith(".told"));
+    expect(markers.length).toBeGreaterThanOrEqual(notices.length);
+  });
+  return notices.map((n) => n.message);
+}
+
+async function age(p: string, ms: number): Promise<void> {
+  const at = new Date(Date.now() - ms);
+  await fs.utimes(p, at, at);
+}
+
+describe("a dirty session whose file cannot be reopened at boot", () => {
+  it("copies the edits of a file over the size limit and says where", async () => {
+    const file = path.join(dir, "report.md");
+    await fs.writeFile(file, TOO_BIG);
+    await seedSession(file);
+    await boot();
+
+    expect(await keptCopy(file)).toBe(EDITED);
+    const [message] = await connectWindow();
+    expect(message).toMatch(/^report\.md was over Tandem's .* MB limit, so it was not opened\./);
+    expect(message).toMatch(/kept in a copy.*30 days: .*doc-backups/);
+    expect(await exists(sessionFile(file))).toBe(true);
+  });
+
+  it("does the same for a file that is gone, and keeps the session", async () => {
+    const file = path.join(dir, "gone.md");
+    await seedSession(file);
+    await boot();
+
+    expect(await keptCopy(file)).toBe(EDITED);
+    expect(getStartupNotices()[0].message).toMatch(/^gone\.md was not found/);
+    expect(await exists(sessionFile(file))).toBe(true);
+  });
+
+  it("brings the edits back by itself once the file can be opened", async () => {
+    const file = path.join(dir, "back.md");
+    await seedSession(file);
+    await boot();
+    await connectWindow();
+    await fs.writeFile(file, "# Report\n");
+    await boot();
+    expect(getOpenDocs().size).toBe(1);
+  });
+
+  it("still drops a clean session of a deleted file, without a word", async () => {
+    const file = path.join(dir, "clean.md");
+    await seedSession(file, { dirty: false });
+    await boot();
+    await vi.waitFor(async () => expect(await exists(sessionFile(file))).toBe(false));
+    expect(getStartupNotices()).toEqual([]);
+  });
+
+  it("says so when the edits could not be copied", async () => {
+    const file = path.join(dir, "huge.md");
+    await seedSession(file);
+    extract.mockRejectedValueOnce(new Error("out of memory"));
+    await boot();
+    expect(await keptCopy(file)).toBeNull();
+    expect(getStartupNotices()[0].message).toMatch(/could not be copied\. Tandem still holds them/);
+  });
+
+  it("promises no copy for a format Tandem does not save", async () => {
+    const file = path.join(dir, "page.html");
+    await seedSession(file, { dirty: true }, "html");
+    await boot();
+    expect(extract).not.toHaveBeenCalled();
+    expect(getStartupNotices()[0].message).toMatch(/could not be copied/);
+  });
+});
+
+describe("telling the user", () => {
+  it("happens once a window has the notice, and not again on the next boot", async () => {
+    const file = path.join(dir, "once.md");
+    await seedSession(file);
+    await boot();
+    await connectWindow();
+    clearStartupNotices();
+
+    await boot();
+    expect(getStartupNotices()).toEqual([]);
+    expect(extract).toHaveBeenCalledTimes(1);
+  });
+
+  it("repeats on the next boot when no window was ever there", async () => {
+    const file = path.join(dir, "unseen.md");
+    await seedSession(file);
+    await boot();
+    clearStartupNotices();
+    await boot();
+    expect(getStartupNotices()).toHaveLength(1);
+  });
+
+  it("starts over when the session is saved again with newer edits", async () => {
+    const file = path.join(dir, "again.md");
+    await seedSession(file);
+    await markToldOfStrandedEdits(sessionFile(file));
+    await age(`${sessionFile(file)}.told`, 60_000);
+    await boot();
+    expect(getStartupNotices()).toHaveLength(1);
+  });
+
+  it("goes straight to a window that is already open", async () => {
+    const file = path.join(dir, "live.md");
+    await seedSession(file);
+    subscribeNotifications(() => {}, { ownWindow: true });
+    await boot();
+    expect(getBuffer()).toHaveLength(1);
+    expect(getStartupNotices()).toEqual([]);
+    await vi.waitFor(async () => expect(await exists(`${sessionFile(file)}.told`)).toBe(true));
+  });
+
+  it("does not count another program listening to the stream", async () => {
+    const file = path.join(dir, "other.md");
+    await seedSession(file);
+    subscribeNotifications(() => {});
+    await boot();
+    expect(getStartupNotices()).toHaveLength(1);
+    expect(await exists(`${sessionFile(file)}.told`)).toBe(false);
+  });
+});
+
+describe("opening the oversized file by hand", () => {
+  it("refuses at once and rescues the edits behind it", async () => {
+    const file = path.join(dir, "byhand.md");
+    await fs.writeFile(file, TOO_BIG);
+    await seedSession(file);
+    await expect(openFromDisk(file)).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
+    await strandedRescuesSettled();
+    expect(await keptCopy(file)).toBe(EDITED);
+  });
+
+  it("leaves a document that is still open alone", async () => {
+    const file = path.join(dir, "open.md");
+    await fs.writeFile(file, "# Small\n");
+    await openFromDisk(file);
+    await seedSession(file);
+    await fs.writeFile(file, TOO_BIG);
+    await expect(openFromDisk(file)).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
+    await strandedRescuesSettled();
+    expect(extract).not.toHaveBeenCalled();
+    expect(getStartupNotices()).toEqual([]);
+  });
+
+  it("drops the notice when the document was opened while its edits were being copied", async () => {
+    const file = path.join(dir, "race.md");
+    await fs.writeFile(file, "# Small\n");
+    await seedSession(file);
+    extract.mockImplementationOnce(async () => {
+      await openFromDisk(file);
+      return EDITED;
+    });
+    rescueStrandedEdits(file, new Error("x"));
+    await strandedRescuesSettled();
+    expect(getStartupNotices()).toEqual([]);
+  });
+});
+
+describe("the 30-day session sweep", () => {
+  const EXPIRED = SESSION_MAX_AGE + 60_000;
+
+  it("keeps unsaved edits the user was never told about", async () => {
+    const file = path.join(dir, "a.md");
+    await seedSession(file);
+    await age(sessionFile(file), EXPIRED);
+    expect(await cleanupSessions()).toBe(0);
+    expect(await exists(sessionFile(file))).toBe(true);
+  });
+
+  it("deletes them, and the marker, 30 days after the user was told", async () => {
+    const file = path.join(dir, "b.md");
+    await seedSession(file);
+    await age(sessionFile(file), EXPIRED + 1000);
+    await markToldOfStrandedEdits(sessionFile(file));
+    expect(await cleanupSessions()).toBe(0);
+    await age(`${sessionFile(file)}.told`, EXPIRED);
+    expect(await cleanupSessions()).toBe(2);
+    expect(await fs.readdir(SESSION_DIR)).toEqual([]);
+  });
+
+  it("still deletes clean, upload and unreadable sessions", async () => {
+    const clean = path.join(dir, "c.md");
+    await seedSession(clean, { dirty: false });
+    const upload = "upload://abc/d.md";
+    await seedSession(upload);
+    const corrupt = path.join(SESSION_DIR, "x.json");
+    await fs.writeFile(corrupt, "{");
+    for (const f of [sessionFile(clean), sessionFile(upload), corrupt]) await age(f, EXPIRED);
+    expect(await cleanupSessions()).toBe(3);
+  });
+});
