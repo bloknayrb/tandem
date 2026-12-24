@@ -5,7 +5,7 @@
  * Every map is a `Record<ModelProvider, …>`, so a provider added to the
  * contract is a type error here until it has a label and a prefill; every list
  * is DERIVED from `VALID_MODEL_PROVIDERS` / `LOCAL_MODEL_PROVIDERS`, so no list
- * can drop a provider silently (the Models tab used to list only the providers
+ * can drop a provider silently (the Models & chat page used to list only the providers
  * in a hand-written array, and an entry of any other provider was not shown).
  *
  * Pure data: the client bundles it and the server tests import it beside
@@ -19,7 +19,7 @@ import {
   VALID_MODEL_PROVIDERS,
 } from "./contract.js";
 
-/** The provider's name in the Models tab heading and the edit modal's option. */
+/** The provider's name in the Models & chat page heading and the edit modal's option. */
 export const PROVIDER_LABEL: Readonly<Record<ModelProvider, string>> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
@@ -66,14 +66,14 @@ export const PROVIDER_OPTION_ORDER: readonly ModelProvider[] = [
   ...VALID_MODEL_PROVIDERS.filter((p) => !isLocalProvider(p)),
 ];
 
-/** Group order for the Models tab: Anthropic first (the D4 ordering anchor),
+/** Group order for the Models & chat page: Anthropic first (the D4 ordering anchor),
  *  the rest in contract order. */
 export const MODELS_TAB_ORDER: readonly ModelProvider[] = [
   "anthropic",
   ...VALID_MODEL_PROVIDERS.filter((p) => p !== "anthropic"),
 ];
 
-/** The heading a provider's entries are listed under in the Models tab, and
+/** The heading a provider's entries are listed under in the Models & chat page, and
  *  the Provider line of an old cloud entry's window (#1123, cloud providers
  *  hidden): a cloud provider reads "<name> (API key)", parallel to the local
  *  labels' "(local)", so "This provider can't be used in Tandem." under

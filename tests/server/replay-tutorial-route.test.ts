@@ -92,6 +92,8 @@ vi.mock(import("../../src/server/session/manager.js"), async (importOriginal) =>
       if (sessionSave.fail) throw new Error("disk full");
       return actual.saveSession(...args);
     },
+    // The minute timer would save a test's unsaved edits when a loaded run outlasts it.
+    startAutoSave: () => {},
   };
 });
 vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({

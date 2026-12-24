@@ -204,7 +204,12 @@ test("Console moves existing controls and keeps the outline actions and selectio
       await button.click();
       await expect(page.getByTestId(modal)).toBeVisible();
       if (action === "Settings") {
-        await page.getByTestId("settings-modal-tab-appearance").click();
+        // Its taller rows must still fit all twelve pages without scrolling.
+        const list = page.locator(".settings-modal-sidebar-nav");
+        expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(
+          0,
+        );
+        await page.getByTestId("settings-modal-tab-notifications").click();
         const sound = page.getByRole("checkbox", { name: "Console sounds" });
         const volume = page.getByRole("slider", { name: "Console sounds volume" });
         await expect(sound).toBeChecked();

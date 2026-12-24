@@ -426,7 +426,7 @@ impl Drop for ShuttingDownGuard {
 /// May a sidecar child be spawned right now?
 ///
 /// Three producers can reach a spawn while the app is stopping the sidecar:
-/// `restart_sidecar` (Settings -> Network -> Restart server), `start_sidecar`'s
+/// `restart_sidecar` (Settings -> Server -> Restart server), `start_sidecar`'s
 /// own retry loop, and the "Retry Server Start" dialog. A child that lands after
 /// the exit-path kill is orphaned on macOS/Linux (on Windows the job object at
 /// the spawn site still reaps it).
@@ -657,7 +657,7 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
                 log::error!("[restart_sidecar] failed to restart sidecar: {e}");
                 eprintln!("[restart_sidecar] failed to restart sidecar: {e}");
                 // Terminal: nothing retries automatically from here. The queue
-                // is retained (Settings -> Network -> Restart server still
+                // is retained (Settings -> Server -> Restart server still
                 // delivers it), but until someone tries again a further open
                 // must fail fast rather than join a queue with no consumer.
                 // #1416

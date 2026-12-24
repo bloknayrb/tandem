@@ -231,7 +231,7 @@ onDestroy(() => {
         }}
       >
         <span class="aca-dest" aria-hidden="true"></span>
-        Send to {agentLabel.family}
+        Send to {agentLabel.recipient}
       </button>
     {/if}
   </div>

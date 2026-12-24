@@ -11,7 +11,7 @@ import {
 } from "./helpers";
 
 /**
- * #2605: Settings > Replay tutorial puts back the welcome text Tandem shipped,
+ * #2605: Settings > Help & about > Replay tutorial puts back the welcome text Tandem shipped,
  * not the user's edited copy, and resets the tutorial's review steps.
  *
  * The welcome document is the one the server resolves for Replay, under the
@@ -59,6 +59,7 @@ test("Replay tutorial restores the original text and the review step", async ({ 
   await expect(editor).toContainText("streamline onboarding");
 
   await openSettingsViaBrandMenu(page);
+  await page.locator("[data-testid='settings-modal-tab-about']").click();
   await page.locator("[data-testid='settings-modal-replay-tutorial-btn']").click();
   await expect(page.locator("[data-testid='settings-modal']")).toHaveCount(0, { timeout: 10_000 });
 

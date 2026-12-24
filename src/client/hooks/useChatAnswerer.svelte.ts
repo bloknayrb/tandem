@@ -13,7 +13,8 @@ import type { ChatMessage, TandemMode, TandemNotification } from "../../shared/t
 import { generateNotificationId } from "../../shared/utils.js";
 import { onModelsWriteCommitted } from "../models/models-write-signal.js";
 import { noteModelsWriteRefused } from "../models/write-refusal.js";
-import { LOCAL_COMMENT_INFO_TEXT } from "../status/addressed-ai-notice.js";
+import { localCommentInfoText } from "../status/addressed-ai-notice.js";
+import { recipientName } from "../status/tandem-agent.svelte.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { modelsPageAccess } from "./useModelsWriteAccess.svelte.js";
 import type { ToastAction } from "./useNotifications.svelte.js";
@@ -90,7 +91,7 @@ let _reading = $state(false);
 let _postPending = $state(false);
 /** R2.4's outcome line (`role="alert"`), or null. */
 let _outcomeLine = $state<string | null>(null);
-/** R2.6: "Set chat to Claude" answered 200 on a page whose read is refused. */
+/** R2.6: "Use connected assistant for chat" answered 200 on a page whose read is refused. */
 let _setToClaudeDone = $state(false);
 /** Messages THIS window sent while its read was known local and the licence
  *  admitted AI (Ruling B-6). Replaced, never mutated. In memory only. */
@@ -195,7 +196,7 @@ function adopt(outcome: ReadOutcome): void {
     _runGeneration = outcome.runGeneration;
   }
   _status = outcome.status;
-  // The confirmation says chat is set to Claude: no longer true (CR-4).
+  // The confirmation says chat is set to Connected assistant: no longer true (CR-4).
   if (outcome.status === "known" && outcome.answerer === "local") withdrawConfirmation();
 }
 
@@ -251,10 +252,11 @@ export function requestRead(): Promise<ReadOutcome> {
 // --- The switch (R2.2–R2.6) ----------------------------------------------------
 
 const LINE_CLAUDE_NOT_SAVED =
-  "Chat is set to Claude now, but this change could not be fully saved. After Tandem restarts, chat may be set to your local model again, or Tandem may tell you the setting changed.";
+  "Chat is set to Connected assistant now, but this change could not be fully saved. After Tandem restarts, chat may be set to your local model again, or Tandem may tell you the setting changed.";
 const LINE_LOCAL_NOT_SAVED =
-  "Chat is set to your local model now, but this change could not be saved, so chat may be set to Claude again after Tandem restarts.";
-const LINE_LOCAL_REFUSED = "Chat could not be set to your local model. It is still set to Claude.";
+  "Chat is set to your local model now, but this change could not be saved, so chat may be set to Connected assistant again after Tandem restarts.";
+const LINE_LOCAL_REFUSED =
+  "Chat could not be set to your local model. It is still set to Connected assistant.";
 const LINE_UNCONFIRMED = "That change could not be confirmed. Showing the current setting.";
 const LINE_UNCONFIRMED_UNREAD =
   "That change could not be confirmed, and the current setting could not be read.";
@@ -279,7 +281,7 @@ export type SwitchResult =
 
 /**
  * Send the switch (R2.2). Only ever called from the user's own selection — a
- * click, Space or Enter on a radio, "Set chat to Claude", or a press of the
+ * click, Space or Enter on a radio, "Use connected assistant for chat", or a press of the
  * first-local-model confirmation's "Use it for chat" (Bryan's P5) — never on
  * mount, a read, a models save or a retry. Never throws. No-op (`not-sent`)
  * while dark, while a switch is already pending, and for the local model while
@@ -290,7 +292,7 @@ export async function setChatAnswerer(value: ChatAnswerer): Promise<SwitchResult
   if (!BYO_MODELS_ENABLED) return { kind: "not-sent" };
   if (_postPending) return { kind: "not-sent" };
   // A page that cannot see the switch never sends it to the local model
-  // (R2.2, R2.6); "Set chat to Claude" is the one send allowed then.
+  // (R2.2, R2.6); "Use connected assistant for chat" is the one send allowed then.
   if (value === "local" && _status !== "known") return { kind: "not-sent" };
   // Pending until its own re-read settles, so a second press cannot start
   // another POST during that re-read.
@@ -303,7 +305,7 @@ export async function setChatAnswerer(value: ChatAnswerer): Promise<SwitchResult
   const readBefore = _status;
   let line: string | null = null;
   let unconfirmed = false;
-  /** The server answered that chat is set to Claude, as asked (R2.6). */
+  /** The server answered that chat is set to Connected assistant, as asked (R2.6). */
   let setToClaude = false;
   let result: SwitchResult = { kind: "unconfirmed" };
   try {
@@ -652,9 +654,8 @@ export function localChatSettingFor(
  *
  * Creating it reads no getter (App builds it before `aiReadiness` exists), and
  * no value is cached: each raise reads them all. It reads nothing about the
- * annotation, fetches nothing and dispatches nothing (ADR-027; R3.2). Its
- * callers refuse at click while the licence refuses AI, so it has no licence
- * row of its own.
+ * annotation, fetches nothing and dispatches nothing (ADR-027; R3.2). Its callers
+ * refuse at click while the licence refuses AI, so it has no licence row.
  */
 export function createCardSendNotice(deps: {
   getHeld: () => boolean;
@@ -672,7 +673,7 @@ export function createCardSendNotice(deps: {
       id: `ai-local-comment-comment-${now}`,
       type: "launcher",
       severity: "info",
-      message: LOCAL_COMMENT_INFO_TEXT,
+      message: localCommentInfoText(recipientName("Claude")),
       dedupKey: "ai-local-comment-comment",
       timestamp: now,
     });
@@ -692,7 +693,7 @@ export function createCardSendNotice(deps: {
 
 export const FIRST_LOCAL_MODEL_TOAST_KEY = "tandem:first-local-model-chat-toast";
 export const FIRST_LOCAL_MODEL_TOAST_TEXT =
-  "Chat is still set to Claude. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models.";
+  "Chat is still set to Connected assistant. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models & chat.";
 
 function toastAlreadyShown(): boolean {
   if (_toastShownInMemory) return true;
@@ -737,24 +738,24 @@ export const USE_IT_FOR_CHAT_NOTICES = {
     severity: "warning",
     dedupKey: "use-it-for-chat-not-saved",
     message:
-      "Chat was set to your local model, but Tandem could not save that choice, so chat may be set back to Claude when Tandem restarts.",
+      "Chat was set to your local model, but Tandem could not save that choice, so chat may be set back to Connected assistant when Tandem restarts.",
   },
   refused: {
     severity: "warning",
     dedupKey: "use-it-for-chat-refused",
-    message: "Chat could not be set to your local model. It was left set to Claude.",
+    message: "Chat could not be set to your local model. It was left set to Connected assistant.",
   },
   notConfirmed: {
     severity: "warning",
     dedupKey: "use-it-for-chat-not-confirmed",
     message:
-      "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models.",
+      "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models & chat.",
   },
   notRead: {
     severity: "warning",
     dedupKey: "use-it-for-chat-not-read",
     message:
-      "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models.",
+      "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models & chat.",
   },
 } as const satisfies Record<
   string,
@@ -772,7 +773,7 @@ function pushUseItNotice(notice: keyof typeof USE_IT_FOR_CHAT_NOTICES): void {
 
 /**
  * Take the confirmation down, toast and tray row (R3.3): chat is now set to
- * the local model, so "Chat is still set to Claude" and its button would be
+ * the local model, so "Chat is still set to Connected assistant" and its button would be
  * false. Each sink call is guarded on its own, so a throwing sink never
  * rejects a read or breaks `setChatAnswerer`'s "never throws".
  */
@@ -806,8 +807,7 @@ function withdrawConfirmation(): void {
  * anything else, N — a store that merely still says Claude may be stale, so
  * R rests only on the server's word to this press (review rounds 1 and 2,
  * correcting the brief). No return on a missing confirmation id: the rows
- * run regardless. Never writes `$state` itself; only from the click and the
- * fetch continuations below it.
+ * run regardless. Runs only from the click and the fetch continuations; writes no `$state`.
  */
 export async function pressUseItForChat(): Promise<void> {
   if (!BYO_MODELS_ENABLED) return;
@@ -825,7 +825,7 @@ export async function pressUseItForChat(): Promise<void> {
   // kept so a switch that was never sent is never reported.
   if (result.kind === "not-sent") return;
   // This notice carries the result; a line left behind would be announced at
-  // the next Settings → Models open, against the tab's rule.
+  // the next Settings → Models & chat open, against the tab's rule.
   clearChatAnswererOutcome();
   if (result.kind === "answered" && result.effective === "local") {
     pushUseItNotice(result.saved ? "set" : "notSaved");
@@ -834,7 +834,7 @@ export async function pressUseItForChat(): Promise<void> {
   // A superseded Claude: another choice won, and Settings says nothing either.
   if (result.kind === "answered" && result.superseded) return;
   // Otherwise the POST did not say chat is local. "Was set" needs only the
-  // store to know local; "left set to Claude" needs the server's own answer
+  // store to know local; "left set to Connected assistant" needs the server's own answer
   // to this press (an `answered` Claude), never a store that may be stale.
   if (isKnownLocal()) pushUseItNotice("set");
   else if (result.kind === "answered" && result.effective === "claude") pushUseItNotice("refused");

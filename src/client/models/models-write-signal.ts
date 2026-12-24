@@ -6,7 +6,7 @@
  * (`hooks/useChatAnswerer.svelte.ts`) listens, so neither imports the other.
  * Every add, update, delete, default change and enable or disable reaches it
  * through `useModels`' one write path (`writeThrough`), so the store hooks the
- * writes, not each caller (the Models tab, the edit modal, the first-run
+ * writes, not each caller (the Models & chat page, the edit modal, the first-run
  * picker).
  *
  * Listeners are called from a fetch continuation, never inside a reaction.

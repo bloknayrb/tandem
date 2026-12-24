@@ -6,7 +6,7 @@
  * (detection → card selection → optional Advanced token → applying → done /
  * error), with a "More integrations" section below it surfacing Cowork
  * (opt-in, Windows-only) and an "AI models" row (Set up, which opens
- * Settings → Models; a "coming soon" line only with `BYO_MODELS_ENABLED` false).
+ * Settings → Models & chat; a "coming soon" line only with `BYO_MODELS_ENABLED` false).
  *
  * COWORK sub-view (`view === "cowork"`): a minimal enable screen lifted from
  * CoworkSettings — the firewall/UAC warning renders first and
@@ -77,6 +77,7 @@ import {
 import LiveRegion from "./LiveRegion.svelte";
 import OpencodeInstallHint from "./OpencodeInstallHint.svelte";
 import PushRoutesInfo from "./PushRoutesInfo.svelte";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 import SettingsTandemClaudeSection from "./settings-tabs/SettingsTandemClaudeSection.svelte";
 
 interface Props {
@@ -150,7 +151,7 @@ const coworkStatus = createCoworkStatus(() => COWORK_ENABLED && isTauriRuntime()
    desktop-only, and covers neither a crash, a deliberate quit, nor anyone who
    already finished the wizard. The real fix is the skill's absent-tools rule.
 
-   Same hook as Settings → Network, so the OS stays the single source of truth
+   Same hook as Settings → General, so the OS stays the single source of truth
    and no `tandem:settings` field appears (see `useAutostart.svelte.ts` — do not
    add one). Gated on the `done` step rather than `open`, so a user who never
    finishes setup is never registered. */
@@ -952,7 +953,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
               <div class="iw-whats-next">
                 {@render checkIcon()}
                 <span>
-                  Cowork is enabled. Manage workspaces in Settings&nbsp;→&nbsp;Network.
+                  Cowork is enabled. Manage workspaces in Settings&nbsp;→&nbsp;AI&nbsp;Assistant.
                 </span>
               </div>
             {:else}
@@ -1290,10 +1291,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                  before they close it (#1022). -->
             {#if walkthrough && picksClaudeCode && !wizard.detecting}
               <div class="iw-start-mode" data-testid="integration-wizard-start-mode">
-                <SettingsTandemClaudeSection
-                  startModeOnly
-                  onBusyChange={(busy) => (startModeBusy = busy)}
-                />
+                <SettingsSection id="tandem-claude">
+                  <SettingsTandemClaudeSection startModeOnly onBusyChange={(busy) => (startModeBusy = busy)} />
+                </SettingsSection>
               </div>
             {/if}
             <p
@@ -1465,7 +1465,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   onchange={(e) => void toggleWizardAutostart(e.currentTarget)}
                 />
                 <span>
-                  <span class="iw-autostart-title">Start Tandem when my computer starts</span>
+                  <span class="iw-autostart-title">Start Tandem at login</span>
                   <span class="iw-autostart-sub">
                     So Tandem is already running when you ask Claude to open a document — if it
                     isn't, Claude starts with no Tandem tools at all. Starts minimized to the

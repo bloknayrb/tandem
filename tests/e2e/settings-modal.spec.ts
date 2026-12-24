@@ -58,8 +58,8 @@ test("Escape closes the SettingsModal", async ({ page }) => {
   await expect(page.locator(MODAL)).toHaveCount(0);
   await openSettingsModal(page);
 
-  // Default tab is Appearance (first in DEFAULT_SETTINGS_TABS).
-  await expect(page.locator("[data-testid='settings-modal-tab-appearance']")).toHaveAttribute(
+  // Default page is General (first in DEFAULT_SETTINGS_TABS).
+  await expect(page.locator("[data-testid='settings-modal-tab-general']")).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -102,22 +102,28 @@ test("tab switching shows tab-specific content", async ({ page }) => {
   // AI Assistant tab (id preserved as "claude-code" for backward compatibility).
   await page.locator("[data-testid='settings-modal-tab-claude-code']").click();
   await expect(page.locator("[data-testid='settings-modal-dwell-time-slider']")).toBeVisible();
+
+  // General.
+  await page.locator("[data-testid='settings-modal-tab-general']").click();
+  await expect(page.locator("[data-testid='settings-modal-display-name']")).toBeVisible();
+
+  // Editor.
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
   await expect(
     page.locator("[data-testid='settings-modal-selection-toolbar-toggle']"),
   ).toBeVisible();
 
-  // Collaboration tab.
+  // Panels & annotations.
   await page.locator("[data-testid='settings-modal-tab-collaboration']").click();
-  await expect(page.locator("[data-testid='settings-modal-display-name']")).toBeVisible();
   await expect(
     page.locator("[data-testid='settings-modal-solo-rail-hidden-toggle']"),
   ).toBeVisible();
 
-  // Shortcuts tab.
+  // Shortcuts.
   await page.locator("[data-testid='settings-modal-tab-shortcuts']").click();
   await expect(page.locator("[data-testid='settings-modal-shortcuts-list']")).toBeVisible();
 
-  // About tab.
+  // Help & about.
   await page.locator("[data-testid='settings-modal-tab-about']").click();
   await expect(page.locator("[data-testid='settings-modal-view-documentation-btn']")).toBeVisible();
   await expect(page.locator("[data-testid='settings-modal-app-info-footer']")).toBeVisible();
@@ -192,6 +198,42 @@ test("E7: working-directory load-error banner shows on non-2xx /api/integrations
   await expect(page.locator("[data-testid='settings-modal-working-directory']")).toHaveCount(0);
 });
 
+test("asks before leaving the page with an unsaved Claude folder", async ({ page }) => {
+  await page.route("**/api/integrations", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ integrations: [{ kind: "claude-code" }] }),
+    }),
+  );
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
+  await openSettingsModal(page);
+  const assistant = page.getByTestId("settings-modal-tab-claude-code");
+  const editor = page.getByTestId("settings-modal-tab-editor");
+  await assistant.click();
+  const field = page.getByTestId("settings-modal-working-directory-input");
+  await field.fill("/somewhere/else");
+
+  await editor.click();
+  const keep = page.getByTestId("settings-modal-working-directory-keep");
+  await expect(keep).toBeFocused();
+  await expect(keep).toBeInViewport();
+  // Only the page scrolled to it: nothing pushed the dialog's own frame along.
+  const frame = page.locator(".settings-modal-panes");
+  expect(await frame.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("/somewhere/else");
+
+  await editor.click();
+  await page.getByTestId("settings-modal-working-directory-discard").click();
+  await expect(editor).toHaveAttribute("aria-current", "page");
+  await assistant.click();
+  await expect(field).toHaveValue("");
+});
+
 test("E5: saving the working directory surfaces the success toast", async ({ page }) => {
   // Return a claude-code integration so the working-directory section renders,
   // and accept the launcher POST so the full notify chain (ctx.notify →
@@ -235,11 +277,11 @@ test("E5: saving the working directory surfaces the success toast", async ({ pag
 
   const toast = page.locator("[data-testid='toast-container']");
   await expect(toast).toBeVisible({ timeout: 5_000 });
-  await expect(toast).toContainText("Working directory saved.");
+  await expect(toast).toContainText("Working folder saved.");
   // #2489: the always-mounted announcer speaks it, not a role on the card the
   // `{#each}` inserted together with its text.
   const announcer = page.locator("[data-testid='toast-announcer-polite']");
-  await expect(announcer).toHaveText("Working directory saved.");
+  await expect(announcer).toHaveText("Working folder saved.");
   await expect(toast.locator("[role='status'], [role='alert']")).toHaveCount(0);
 
   // #2257: the toast must paint ABOVE the still-open modal's scrim, not as a
@@ -297,7 +339,7 @@ test("dismissing a focused toast from the keyboard returns focus to where it cam
   });
   await page.locator("[data-testid='settings-modal-working-directory-save']").click();
   const toast = page.locator("[data-testid='toast-container']");
-  await expect(toast).toContainText("Working directory saved.", { timeout: 5_000 });
+  await expect(toast).toContainText("Working folder saved.", { timeout: 5_000 });
 
   await tab.focus();
   const dismiss = toast.locator("[data-testid^='toast-dismiss-']").first();
@@ -362,7 +404,7 @@ test("Escape closes Settings after working-directory Save drops focus on <body>"
   });
   await page.locator("[data-testid='settings-modal-working-directory-save']").click();
   await expect(page.locator("[data-testid='toast-container']")).toContainText(
-    "Working directory saved.",
+    "Working folder saved.",
     { timeout: 5_000 },
   );
 
@@ -563,11 +605,11 @@ test("#1236: the start-at-login toggle is absent in the browser build", async ({
   await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
 
   await openSettingsModal(page);
-  await page.locator("[data-testid='settings-modal-tab-network']").click();
+  await page.locator("[data-testid='settings-modal-tab-general']").click();
 
-  // The tab itself must have rendered — otherwise this would pass vacuously
-  // against a Network tab that failed to mount at all.
-  await expect(page.locator("[data-testid='network-advanced']")).toHaveCount(1);
+  // The page itself must have rendered — otherwise this would pass vacuously
+  // against a General page that failed to mount at all.
+  await expect(page.locator("[data-testid='settings-modal-display-name']")).toHaveCount(1);
   await expect(page.locator("[data-testid='network-autostart-toggle']")).toHaveCount(0);
   await expect(page.locator("[data-testid='network-autostart-error']")).toHaveCount(0);
 });
@@ -588,7 +630,8 @@ test("#993: 'Use Warm when system is light' resolves system-light to warm, keeps
   await expect(html).toHaveAttribute("data-theme", "light");
 
   await openSettingsModal(page);
-  // Appearance is the default tab. The toggle is only rendered while Theme=system.
+  await page.locator("[data-testid='settings-modal-tab-appearance']").click();
+  // The toggle is only rendered while Theme=system.
   const toggle = page.locator("[data-testid='appearance-system-light-warm'] input");
   await expect(toggle).toBeVisible();
   await expect(toggle).not.toBeChecked();

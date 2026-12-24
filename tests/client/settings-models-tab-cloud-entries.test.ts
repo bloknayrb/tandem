@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * An old cloud entry in Settings → Models (#1123, cloud providers hidden;
+ * An old cloud entry in Settings → Models & chat (#1123, cloud providers hidden;
  * ADR-039 P4 and its "Shown as unavailable" pick). With `BYO_MODELS_ENABLED`
  * on, an entry whose provider fails `isLocalProvider` (anthropic, openai,
  * gemini) is listed under "<name> (API key)" with "This provider can't be used

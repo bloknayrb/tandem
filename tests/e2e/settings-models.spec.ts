@@ -30,7 +30,7 @@ import {
 } from "./local-model-strings";
 
 /**
- * Settings → Models E2E (#659; rewritten for local providers in #1123 PR 8a,
+ * Settings → Models & chat E2E (#659; rewritten for local providers in #1123 PR 8a,
  * ADR-039's amendment on E2E for the Models specs).
  *
  * The registry, who answers chat and the commenting switch are SERVER state
@@ -385,6 +385,16 @@ test("the title chip shows only while chat is set to an enabled local Default", 
   await expect.poll(readServerAnswerer).toBe("local");
   await closeSettings(page);
   await expect(page.locator(CHIP)).toBeVisible();
+
+  // The chip leads to the section that decides it, and focus stays there once
+  // the models have loaded.
+  await page.locator(CHIP).click();
+  const heading = page.getByRole("heading", { level: 3, name: "Who answers your chat" });
+  await answererSettled(page, "local");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await closeSettings(page);
+
   await gotoModelsTab(page);
   const toggle = page.locator(`[data-testid='model-toggle-${entry.id}']`);
   await toggle.click();
@@ -537,7 +547,7 @@ test("v2 → current schema migration boot — settings survive; a model added l
     .toEqual(["Migration sentinel"]);
   // A model write never touches the browser settings blob (the registry is the
   // server's), so make a real settings write to flush the migrated shape.
-  await page.locator("[data-testid='settings-modal-tab-appearance']").click();
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
   await page.locator("[data-testid='text-size-s-btn']").click();
   const stored = () =>
     page.evaluate((key) => {

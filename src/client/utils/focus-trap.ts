@@ -49,8 +49,11 @@ export function trapTab(e: KeyboardEvent, container: HTMLElement | null): void {
   const focusables = focusablesWithin(container);
   if (focusables.length === 0) return;
 
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
+  // Where the browser's own Tab stops, which leaves out the unselected options of
+  // a roving radio group: they match the selector but Tab skips them.
+  const stops = focusables.filter((el) => el.getAttribute("tabindex") !== "-1");
+  const first = stops[0] ?? focusables[0];
+  const last = stops[stops.length - 1] ?? focusables[focusables.length - 1];
   const active = document.activeElement;
 
   // Focus escaped the dialog — pull it back rather than letting Tab walk the
@@ -61,10 +64,15 @@ export function trapTab(e: KeyboardEvent, container: HTMLElement | null): void {
     return;
   }
 
-  if (e.shiftKey && (active === first || active === container)) {
+  // By position, not identity: focus can sit on something that is not a Tab stop
+  // (the container, a heading after a jump), and from there Tab leaves the
+  // dialog as soon as no stop lies in its direction.
+  const isPast = (edge: HTMLElement, side: number) =>
+    active === edge || (edge.compareDocumentPosition(active) & side) !== 0;
+  if (e.shiftKey && isPast(first, Node.DOCUMENT_POSITION_PRECEDING)) {
     e.preventDefault();
     last.focus();
-  } else if (!e.shiftKey && active === last) {
+  } else if (!e.shiftKey && isPast(last, Node.DOCUMENT_POSITION_FOLLOWING)) {
     e.preventDefault();
     first.focus();
   }

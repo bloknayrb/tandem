@@ -12,6 +12,7 @@ import { ACTION_GROUPS, getActionsMap } from "../actions/registry.svelte.js";
 import { buildOverrides, findConflict } from "../actions/shortcut-conflicts.js";
 import { STATIC_SHORTCUT_ROWS } from "../actions/static-shortcuts.js";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte.js";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 
 interface Props {
   settings: TandemSettings;
@@ -116,12 +117,9 @@ const kbdStyle =
   "justify-self: start; padding: 1px 6px; font-family: var(--tandem-font-mono); font-size: 11px; color: var(--tandem-fg); background: var(--tandem-surface-muted); border: 1px solid var(--tandem-border-strong); border-bottom-width: 2px; border-radius: var(--tandem-r-2);";
 </script>
 
-<div style="display: flex; flex-direction: column; gap: var(--tandem-space-4);">
-  <section>
-    <div
-      style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;"
-    >
-      <div class="settings-section-label">Customizable</div>
+<div style="display: flex; flex-direction: column; gap: var(--tandem-space-5);">
+  <SettingsSection id="customize-shortcuts">
+    {#snippet aside()}
       <button
         type="button"
         data-testid="shortcuts-reset-all"
@@ -134,8 +132,11 @@ const kbdStyle =
       >
         Reset all
       </button>
-    </div>
+    {/snippet}
 
+    <div class="settings-hint" style="margin-bottom: var(--tandem-space-2);">
+      Choose Change, then press the new keys.
+    </div>
     <div style="display: flex; flex-direction: column; gap: 4px;">
       {#each REMAPPABLE_SHORTCUT_IDS as id (id)}
         {@const isRecording = recordingId === id}
@@ -197,31 +198,44 @@ const kbdStyle =
         </div>
       {/each}
     </div>
-  </section>
+  </SettingsSection>
 
-  {#each fixedRegistrySections as section (section.title)}
-    <section>
-      <div class="settings-section-label">{section.title} (fixed)</div>
+  <SettingsSection id="fixed-shortcuts" class="fixed-shortcuts">
+    <div class="settings-hint">
+      These always use the same keys.
+    </div>
+    {#each fixedRegistrySections as section (section.title)}
+      <div>
+        <h4 class="settings-section-label">{section.title}</h4>
+        <div
+          style="display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px 14px; align-items: center;"
+        >
+          {#each section.rows as row (row.keys + row.description)}
+            <kbd style={kbdStyle}>{row.keys}</kbd>
+            <span style="font-size: 13px; color: var(--tandem-fg-muted);">{row.description}</span>
+          {/each}
+        </div>
+      </div>
+    {/each}
+
+    <div>
+      <h4 class="settings-section-label">Other</h4>
       <div
         style="display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px 14px; align-items: center;"
       >
-        {#each section.rows as row (row.keys + row.description)}
+        {#each STATIC_SHORTCUT_ROWS as row (row.keys + row.description)}
           <kbd style={kbdStyle}>{row.keys}</kbd>
           <span style="font-size: 13px; color: var(--tandem-fg-muted);">{row.description}</span>
         {/each}
       </div>
-    </section>
-  {/each}
-
-  <section>
-    <div class="settings-section-label">Other (fixed)</div>
-    <div
-      style="display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px 14px; align-items: center;"
-    >
-      {#each STATIC_SHORTCUT_ROWS as row (row.keys + row.description)}
-        <kbd style={kbdStyle}>{row.keys}</kbd>
-        <span style="font-size: 13px; color: var(--tandem-fg-muted);">{row.description}</span>
-      {/each}
     </div>
-  </section>
+  </SettingsSection>
 </div>
+
+<style>
+  :global(.fixed-shortcuts) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tandem-space-3);
+  }
+</style>

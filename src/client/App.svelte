@@ -56,7 +56,7 @@ import PanelSlot from "./components/PanelSlot.svelte";
 import PendingUpdateBanner from "./components/PendingUpdateBanner.svelte";
 import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
 import ReviewOnlyBanner from "./components/ReviewOnlyBanner.svelte";
-import SettingsModal, { SETTINGS_TAB_IDS } from "./components/SettingsModal.svelte";
+import SettingsModal from "./components/SettingsModal.svelte";
 import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
@@ -186,6 +186,12 @@ import { resolveWithUndoToast } from "./panels/resolve-with-undo-toast";
 import { setThreadAnswersContext } from "./panels/thread-answers-context";
 import { useAnnotationReview } from "./panels/useAnnotationReview.svelte";
 import { createChatResume } from "./panels/useChatResume.svelte";
+import {
+  type SettingsSectionId,
+  type SettingsTarget,
+  settingsSection,
+} from "./settings/destinations";
+import { createSettingsTarget } from "./settings/target.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
@@ -212,7 +218,7 @@ import { isRenamable } from "./types.js";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
 import { createLaunchLatch } from "./utils/launch-latch.svelte";
-import { planLicenseGraceNotice } from "./utils/license-ui";
+import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
@@ -523,7 +529,7 @@ if (isTauriRuntime()) {
           type: "launcher",
           severity: "warning",
           message:
-            "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
+            "Couldn't enable the Setup shortcut. Open Settings → AI Assistant to set up an AI app.",
           dedupKey: "open-wizard-listener-failed",
           timestamp: Date.now(),
         }),
@@ -1087,7 +1093,7 @@ $effect(() => {
     // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
     // ternary: `chip` has six non-null members, and a `=== "connect"` test once
     // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun);
+    const toast = noticeAction(notice, noun, acp.active ? "OpenCode" : "Claude");
     const cta = toast.cta;
     notifications.push(
       {
@@ -1402,7 +1408,11 @@ function requestOpenFile(): Promise<void> {
 // the `showDot` getter loses reactivity when pulled out.
 const updateAvailable = createUpdateAvailable();
 
-function openSettingsModalWithAck(e?: Event) {
+// Applied only on the closed → open transition, so a mid-open chip click leaves
+// the user's current page alone.
+const settingsTarget = createSettingsTarget(() => settingsModalOpen);
+
+function openSettingsModalWithAck(e?: Event, target: SettingsTarget | null = null) {
   // #1713: prevent every entry point from opening over an already visible wizard.
   if (shouldShowWizard) return;
   // #1123 (RW-2): nor over the first-run local-model window.
@@ -1416,6 +1426,7 @@ function openSettingsModalWithAck(e?: Event) {
       ? active
       : null;
   updateAvailable.acknowledge();
+  settingsTarget.request(target);
   settingsModalOpen = true;
 }
 
@@ -1431,25 +1442,14 @@ const defaultModelLabel = $derived(
 );
 const modelChip = $derived(BYO_MODELS_ENABLED ? defaultModelLabel : null);
 
-// `initialTabId` is applied only on the closed → open transition, so a
-// mid-open chip click leaves the user's current tab alone.
-let nextSettingsTabId = $state<string | null>(null);
-
-function openModelsSettings(e?: Event) {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.models;
-  openSettingsModalWithAck(e);
-}
-
-/** Settings → Claude Code (#2358 PR 5b): the composer line's "No AI will answer" pointer. */
-function openClaudeCodeSettings() {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.claudeCode;
-  openSettingsModalWithAck();
+/** Open Settings at one section. */
+function openSection(section: SettingsSectionId, e?: Event) {
+  openSettingsModalWithAck(e, settingsSection(section));
 }
 
 /** Settings → License (#1521): the AI-off notice, the pill CTA and EmptyState. */
 function openLicenseSettings() {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.license;
-  openSettingsModalWithAck();
+  openSection(aiOffSection(licenseStore.ui.aiNotice));
 }
 
 function focusChat(): void {
@@ -2364,7 +2364,7 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
         id: `comment-shortcut-toolbar-off-${Date.now()}`,
         type: "general-error",
         severity: "info",
-        message: "Enable selection toolbar in Settings to comment via keyboard",
+        message: "Commenting by keyboard needs Settings → Editor → Show toolbar when I select text",
         dedupKey: "comment-shortcut-toolbar-off",
         timestamp: Date.now(),
       });
@@ -3058,7 +3058,7 @@ function dismissModelPicker() {
     onOpenSettings={openSettingsModalWithAck}
     updateAvailable={updateAvailable.showDot}
     defaultModelLabel={modelChip}
-    onOpenModelsSettings={openModelsSettings}
+    onOpenModelsSettings={(e) => openSection("chat-answerer", e)}
     bind:settingsBtn={settingsBtnEl}
     center={titleBarTabs}
   />
@@ -3160,7 +3160,7 @@ function dismissModelPicker() {
       showNotes={settingsState.settings.showNotes}
       decorationsMuted={settingsState.settings.decorationsMuted}
       onUpdateDecorations={(partial) => settingsState.updateSettings(partial)}
-      onOpenSettings={openSettingsModalWithAck}
+      onOpenSettings={() => openSection("text-marks")}
       textSize={settingsState.settings.textSize}
       editorMeasure={settingsState.settings.editorMeasure}
       onUpdateDisplay={(partial) => settingsState.updateSettings(partial)}
@@ -3182,7 +3182,7 @@ function dismissModelPicker() {
         showNotes={settingsState.settings.showNotes}
         decorationsMuted={settingsState.settings.decorationsMuted}
         onUpdateDecorations={(partial) => settingsState.updateSettings(partial)}
-        onOpenSettings={openSettingsModalWithAck}
+        onOpenSettings={() => openSection("text-marks")}
         textSize={settingsState.settings.textSize}
         editorMeasure={settingsState.settings.editorMeasure}
         onUpdateDisplay={(partial) => settingsState.updateSettings(partial)}
@@ -3401,7 +3401,7 @@ function dismissModelPicker() {
             ownerLine={ownerComposerLine}
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
-              remedy === "start" ? startClaude() : openClaudeCodeSettings()}
+              remedy === "start" ? startClaude() : openSection("connect-app")}
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
             acpControls={acp.chatControls}
@@ -3445,7 +3445,7 @@ function dismissModelPicker() {
       {#if consoleTheme}
         <CollaborationControls footer tandemMode={modeState.tandemMode}
           onModeChange={modeState.setTandemMode} defaultModelLabel={modelChip}
-          onOpenModelsSettings={openModelsSettings} />
+          onOpenModelsSettings={(e) => openSection("chat-answerer", e)} />
       {/if}
       <StatusBar
         connected={yjsSync.connected}
@@ -3495,19 +3495,15 @@ function dismissModelPicker() {
 
     <SettingsModal
       open={settingsModalOpen}
-      onClose={() => {
-        settingsModalOpen = false;
-        // Reset so a subsequent open without an explicit target lands on the
-        // default tab instead of replaying the last-requested initial.
-        nextSettingsTabId = null;
-      }}
+      onClose={() => (settingsModalOpen = false)}
       settings={settingsState.settings}
       onUpdate={settingsState.updateSettings}
       returnFocusEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
       triggerEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
       connected={yjsSync.connected}
       reconnectAttempts={yjsSync.reconnectAttempts}
-      initialTabId={nextSettingsTabId}
+      initialTabId={settingsTarget.current?.page}
+      initialSectionId={settingsTarget.current?.section}
       notify={(severity, message) =>
         notifications.push({
           id: `settings-${Date.now()}`,
@@ -3560,7 +3556,7 @@ function dismissModelPicker() {
       <IntegrationWizardModal
         open={true}
         onClose={closeIntegrationWizard}
-        onSetupModels={openModelsSettings}
+        onSetupModels={() => openSection("local-models")}
         tandemClaudeLive={{
           running: aiReadiness.launcherRunning,
           remedy: aiReadiness.launcherRemedy,
@@ -4009,7 +4005,7 @@ function dismissModelPicker() {
               aiChip={aiReadiness.chip}
               onOpenFile={() => (fileOpenDialogOpen = true)}
               onRetry={() => yjsSync.reconnect()}
-              onOpenSettings={openSettingsModalWithAck}
+              onOpenSettings={() => openSection("document-sync")}
               onConnectAi={connectAi}
               onRestartClaude={restartClaude}
               onStartFreshClaude={startFreshClaude}

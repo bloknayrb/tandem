@@ -98,7 +98,7 @@ test("quick → Settings: picking Large applies, persists and shows in Settings"
   await expect(page.locator(`${BAR} [data-testid='display-menu']`)).toHaveCount(0);
 
   await openSettingsModal(page);
-  await page.locator("[data-testid='settings-modal-tab-appearance']").click();
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
   await expect(page.locator("[data-testid='text-size-l-btn']")).toHaveAttribute(
     "aria-checked",
     "true",
@@ -108,7 +108,7 @@ test("quick → Settings: picking Large applies, persists and shows in Settings"
 test("Settings → quick: a modal pick is what the menu shows, across a reload", async ({ page }) => {
   await boot(page);
   await openSettingsModal(page);
-  await page.locator("[data-testid='settings-modal-tab-appearance']").click();
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
   await page.locator("[data-testid='text-size-s-btn']").click();
   await closeSettingsModal(page);
 
@@ -243,7 +243,7 @@ test("measure Settings → quick: a modal pick is what the menu shows", async ({
   );
   await expect(page.locator(`${BAR} [data-testid='display-menu-trigger']`)).toHaveAttribute(
     "aria-label",
-    /measure Narrow/,
+    /line width Narrow/,
   );
 });
 

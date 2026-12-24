@@ -49,7 +49,7 @@ tandem doctor
 tandem doctor --json
 ```
 
-The desktop app's **Settings → About → Copy Diagnostics** button runs the same checks, minus the five source-checkout-only items (`node-modules`, `dev-repo`, `npm-staleness`, `mcp-json`, `orphaned-vite`) -- they read `process.cwd()`, which is arbitrary for a desktop or npm-global install. See [troubleshooting.md → Sharing diagnostics](troubleshooting.md#sharing-diagnostics).
+The desktop app's **Settings → Help & about → Copy diagnostics** button runs the same checks, minus the five source-checkout-only items (`node-modules`, `dev-repo`, `npm-staleness`, `mcp-json`, `orphaned-vite`) -- they read `process.cwd()`, which is arbitrary for a desktop or npm-global install. See [troubleshooting.md → Sharing diagnostics](troubleshooting.md#sharing-diagnostics).
 
 ### `tandem --uninstall-scrub`
 

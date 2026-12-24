@@ -75,7 +75,7 @@ on `:3479`) first, then `npm run dev:tauri`. A debug build adopts a server alrea
 sidecar, and its window is the Vite page, so the variable names `http://127.0.0.1:5173`. A
 debug-built desktop binary attached that way presents the desktop window's origin to a server
 that is not the desktop sidecar, which refuses it unless the variable names that origin. Without
-the variable the Models tab says these settings can only be changed in Tandem's own window, and the
+the variable the Models & chat page says these settings can only be changed in Tandem's own window, and the
 one-time model reconcile logs a refusal to the console and tries again at the next load. See
 [docs/configuration.md](docs/configuration.md).
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deactivateLicenseClient } from "../../src/client/hooks/useLicense.js";
 import {
   aiOffCopy,
+  aiOffSection,
   deriveLicenseUi,
   LICENSE_GRACE_DEDUP_KEY,
   type LicenseStatusResponse,
@@ -355,5 +356,13 @@ describe("deactivateLicenseClient (#1943)", () => {
       ok: false,
       error: "Server unavailable.",
     });
+  });
+});
+
+describe("aiOffSection", () => {
+  it("opens the form, or the status that says why a saved key failed", () => {
+    expect(aiOffSection("unlicensed")).toBe("activate-license");
+    expect(aiOffSection(null)).toBe("activate-license");
+    expect(aiOffSection("unverifiable")).toBe("license-status");
   });
 });

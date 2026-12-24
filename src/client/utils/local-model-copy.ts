@@ -6,7 +6,7 @@ import { validateEndpoint } from "../../shared/models/local-endpoint.js";
  * (#1123, LM Studio and "another local server", R4: S1, S2, S3, S6).
  *
  * Each sentence states a fact that holds in every state it can be shown in —
- * chat set to Claude or to the local model, any licence state, Solo or Tandem,
+ * chat set to Connected assistant or to the local model, any licence state, Solo or Tandem,
  * any saved models — so none says what is happening now or tells the user to
  * change a setting (Ruling B-18: "your local model", never that one
  * "answers"). None promises quality or names a model.
@@ -47,7 +47,7 @@ export const LOCAL_SERVERS_LINE =
  * editing off, gets only the reading tools (`local-model/index.ts`).
  */
 export const LOCAL_REQUEST_LINE =
-  'When Tandem sends your local model a message, it includes your document\'s text when the document is short, tools for reading your document, and, in Tandem mode if you allow it under "Local models and your document", tools for adding comments and suggestions. Tandem reads the reply as a stream. A server or model that does not support tool calling may fail. Models differ in how well they do this.';
+  'When Tandem sends your local model a message, it includes your document\'s text when the document is short, tools for reading your document, and, in Tandem mode if you allow it under "Local comments & suggestions", tools for adding comments and suggestions. Tandem reads the reply as a stream. A server or model that does not support tool calling may fail. Models differ in how well they do this.';
 
 /** S7: where the document's text goes (V11, 26c; Bryan's pick adds the second
  *  sentence). The add-model window only. True when nothing is sent. */
@@ -84,7 +84,7 @@ export const PICKER_TITLE = "Add a local model (optional)";
 /** The first-run window's subtitle (#1123 item 21; the name is S6's, kept so
  *  the dark test still finds it absent). Two sentences; no step count. */
 export const PICKER_LOCAL_SUBTITLE =
-  "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models.";
+  "Chat stays set to Connected assistant. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models & chat.";
 
 /** Under the first-run window's Model ID field (V8): names no model. */
 export const PICKER_MODEL_ID_HINT = "The model's name exactly as your server lists it.";
