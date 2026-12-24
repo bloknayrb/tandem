@@ -66,13 +66,16 @@ describe("slash command parsing", () => {
 
 describe("slash command filtering", () => {
   it("returns every command for an empty query", () => {
-    expect(filterSlashCommands("")).toHaveLength(SLASH_COMMANDS.length);
+    expect(filterSlashCommands("", "md")).toHaveLength(SLASH_COMMANDS.length);
   });
 
   it("matches labels and aliases", () => {
     expect(filterSlashCommands("latex", "md").map((command) => command.id)).toEqual(["math-block"]);
     // Only a Markdown file has math.
     expect(filterSlashCommands("latex", "pmd")).toEqual([]);
+    // The panel it opens is only there in a document known to be Markdown.
+    expect(filterSlashCommands("frontmatter", "md").map((c) => c.id)).toEqual(["property"]);
+    expect(filterSlashCommands("frontmatter")).toEqual([]);
     expect(filterSlashCommands("h2").map((command) => command.id)).toEqual(["heading-2"]);
     expect(filterSlashCommands("ordered").map((command) => command.id)).toEqual(["numbered-list"]);
   });
@@ -109,13 +112,14 @@ describe("table slash command (#995)", () => {
       const tableCommand = SLASH_COMMANDS.find((command) => command.id === "table");
       tableCommand?.run(editor);
 
-      let tableNode: { type: { name: string }; childCount: number } | null = null;
-      editor.state.doc.descendants((node) => {
-        if (node.type.name === "table") tableNode = node as typeof tableNode & object;
-      });
-      expect(tableNode).not.toBeNull();
-      // 1 header row + 2 body rows = 3 total rows.
-      expect((tableNode as unknown as { childCount: number }).childCount).toBe(3);
+      const table = editor.state.doc.content.content.find((node) => node.type.name === "table");
+      // 1 header row + 2 body rows, 3 cells each (#2631).
+      const rows = table?.content.content.map((row) =>
+        row.content.content.map((cell) => cell.type.name),
+      );
+      const header = ["tableHeader", "tableHeader", "tableHeader"];
+      const body = ["tableCell", "tableCell", "tableCell"];
+      expect(rows).toEqual([header, body, body]);
     } finally {
       editor.destroy();
       container.remove();
@@ -648,7 +652,7 @@ describe("slash command plugin keyboard handling", () => {
     const before = slashCommandPluginKey.getState(editor.state);
     expect(before?.active).not.toBeNull();
 
-    for (let i = 0; i < SLASH_COMMANDS.length; i++) {
+    for (let i = 0; i < filterSlashCommands("").length; i++) {
       editor.view.dom.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
       );
