@@ -5,7 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
  * whether any component currently renders them.
  *
  * This exists because axe cannot answer the question the gate actually asks.
- * `docs/roadmap.md` requires AA "across all status colors and themes", and
+ * `docs/roadmap-v1.md` requires AA "across all status colors and themes", and
  * axe's color-contrast rule only evaluates elements that are *painted at scan
  * time*. An error banner, a success toast, a suggestion annotation — none of
  * those are on screen during a normal run, so an axe-only pass says nothing

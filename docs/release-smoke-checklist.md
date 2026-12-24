@@ -15,7 +15,7 @@ platform.
 
 This is the lightweight per-release pass. The deep one-time gates (install
 matrix across OS versions, observer soak, accessibility) live in
-[roadmap.md → v1.0.0 Exit Criteria](roadmap.md#v100-exit-criteria).
+[roadmap-v1.md → v1.0.0 Exit Criteria](roadmap-v1.md#v100-exit-criteria).
 
 ## 0. CI signal (before touching hardware)
 
@@ -137,7 +137,7 @@ exactly this residual).
 ## 4. npm path (any platform)
 
 - [ ] **An npm `tandem` does not displace a running desktop app (#1758).** Run this first, **with the desktop app still running**, then quit the app before the rows below. Run `npm install -g tandem-editor@<new version>`, then `tandem`. Pass: it exits 1 with `Tandem is already running at http://127.0.0.1:3479`, the desktop app's open document is still editable, and `node-sidecar` keeps the PID it had before (`Get-Process node-sidecar`, or `pgrep node-sidecar`). Before #1758 the npm server's startup `freePort` killed the desktop's sidecar.
-- [ ] `npm install -g tandem-editor@<new version>` → `tandem` starts the server (it prints the editor URL first, then a note that the desktop app is the primary form factor — that note is a *recommendation*, not a deprecation notice, and the comment above that string in `src/cli/start.ts` records why it is deliberately not phrased as one; the browser UI is **kept** — decided 2026-08-18 in #1467, with the reasoning recorded in `docs/roadmap.md` under #477); the editor loads at `http://127.0.0.1:3479`.
+- [ ] `npm install -g tandem-editor@<new version>` → `tandem` starts the server (it prints the editor URL first, then a note that the desktop app is the primary form factor — that note is a *recommendation*, not a deprecation notice, and the comment above that string in `src/cli/start.ts` records why it is deliberately not phrased as one; the browser UI is **kept** — decided 2026-08-18 in #1467, with the reasoning recorded in `docs/roadmap-history.md` under #477); the editor loads at `http://127.0.0.1:3479`.
 - [ ] `tandem doctor` — run in a **second terminal while the server from the previous step is still running** (otherwise the ports check fails). Exits **0** with **no** `[FAIL]` lines. The two that used to be expected here — `node_modules/` and `.mcp.json` — both check the current working directory, which is never the source repo for a global install, and both now report as skipped instead. A `[FAIL]` on either is a regression, not the baseline. Everything else `[PASS]` or `[WARN]` (warnings acceptable, as in section 1).
 - [ ] **Ctrl+C keeps the open documents (1.2.1), on Windows above all.** With `tandem` running in a terminal, open two files, type in one without waiting for a save, and press Ctrl+C. Start `tandem` again: both tabs are back in the same order, with the typed text. Automated on Linux only (`tests/server/shutdown-signals.test.ts`).
 
@@ -422,6 +422,6 @@ one changes how a future run should be done:
 - [The release skill](../.claude/skills/release/SKILL.md) — the steps that produce the build this checklist checks.
 - [macOS signing and notarization runbook](428-macos-notarization-runbook.md) — what to do when a macOS signing row goes red.
 - [Troubleshooting](troubleshooting.md) — the user-facing fixes several rows link to.
-- [Roadmap: v1.0 exit criteria](roadmap.md#v100-exit-criteria) — the deeper one-time gates this pass does not replace.
+- [Roadmap: v1.0 exit criteria](roadmap-v1.md#v100-exit-criteria) — the deeper one-time gates this pass does not replace.
 - [Data locations](data-locations.md) — where `tandem.log`, sessions and credentials live when a row says to look.
 - [Glossary: ships dark](glossary.md#ships-dark) — why several rows check that a feature is absent.

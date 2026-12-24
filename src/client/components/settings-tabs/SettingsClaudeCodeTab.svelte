@@ -242,7 +242,7 @@ void loadChannelRegistered();
       </div>
     {:then mod}
       {@const CoworkSettingsComp = mod.default}
-      <CoworkSettingsComp />
+      <div class="cowork-settings"><CoworkSettingsComp /></div>
     {/await}
   {/if}
 </SettingsSection>
@@ -375,6 +375,10 @@ void loadChannelRegistered();
     display: flex;
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .cowork-settings {
+    align-self: stretch;
   }
 
   .connect-app-note {

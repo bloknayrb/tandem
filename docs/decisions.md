@@ -1373,6 +1373,7 @@ Both are silent from the user's perspective today; both end when the integration
 **Scope history (both amendments preserved; neither erases the other):**
 - **2026-06-11 (a), PR #1122:** the full BYO-models registry + adapter moved to v1.1. The registry UI (shipped v0.13.0) had been flag-gated off in v0.14.0 (`BYO_MODELS_ENABLED=false`, #1018/#1022) because no server-side LLM client consumed its config; the accepted consequence was "v1.0 charges while the reachable audience is Claude-Code users."
 - **2026-06-11 (b), Bryan:** the **local-provider slice returns to v1.0** — Ollama / LM Studio / llama.cpp via OpenAI-compatible local endpoints, at **full-collaborator depth** (read document, create/edit annotations via server-resolved quote anchors, propose replacements, chat — a tool-use loop, not chat-only). The **cloud BYO-keys slice (OpenAI/Gemini) stays v1.1**. Supersedes amendment (a)'s consequence: v1.0's reachable audience is Claude users **plus anyone who can run a local model** — and the local path is no longer bounded to "MCP-capable" LLMs (the loop drives non-MCP local endpoints directly).
+- **2026-12-24, Bryan:** the cloud BYO-keys slice **stays committed**. It did not ship in v1.1 and is now planned for **1.6**, after `.pmd` page editing ([roadmap](roadmap.md#16-cloud-model-keys)). Where this ADR, its title or a code comment says v1.1 for the cloud slice, read 1.6.
 
 **Depth bar + fallback — RESOLVED by M0 (2026-06-17):** the kill-gate ran the full quantified bar (≥80% task success / Wilson-95 lower bound ≥70%, ≥20 trials per op + multi-step sequence, quote-anchored schema, 50-page envelope) on a CPU-box ladder (qwen2.5:7b / llama3.1:8b / qwen2.5:14b). **No model cleared the autonomous full-collaborator bar** — blocked by multi-step sequencing and 50-page deep retrieval (≤50% everywhere; the mandatory envelope column failed for all three). The **constrained structured-output fallback** was then measured (single forced call; strict + lenient-resolver + one-retry variants) and **also did not clear all three ops in any one model** under the autonomous bar.
 
@@ -4478,5 +4479,5 @@ What the flip was waiting for:
 - [Lessons learned](lessons-learned.md): the incidents that prompted several of these records.
 - [Gotchas](gotchas.md): the operational rules that follow from them.
 - [Security → Open findings](security.md#open-findings): accepted findings whose bounds cite ADR-056 and others.
-- [Roadmap](roadmap.md): the v1.0 flag flips the ships-dark records leave open.
+- [Roadmap](roadmap.md): which switched-off features are planned and which are not scheduled.
 - [Glossary → ADR](glossary.md#adr): what a decision record is.

@@ -2,10 +2,10 @@
 
 > **Status: COMPLETE — historical record, 2026-05-14 triage marks, closed 2026-05-15.**
 > Every row below is marked; the wave list it fed is locked in
-> [roadmap.md](roadmap.md#active--toward-v10), which is the live document. Preserved
+> [roadmap-v1.md](roadmap-v1.md#active--toward-v10), and what is ahead is in [roadmap.md](roadmap.md). Preserved
 > verbatim because the *marks themselves* (and Bryan's phrasing in them) are the
 > decision record — later amendments are recorded in [roadmap-history.md](roadmap-history.md) (up to
-> 2026-09-28), in roadmap.md and in
+> 2026-09-28), in [roadmap-v1.md](roadmap-v1.md) and in
 > [decisions.md](decisions.md), never by editing a row here.
 
 Each row's `Bryan` cell carries one of **Core** (must ship for v1.0), **Defer** (v1.1+), **Cut** (drop entirely), or **TBD**, against my recommendation in the `Rec` column.
@@ -150,7 +150,7 @@ Per your redesign-complete rule: every shipped feature must have the new design.
 > load-bearing for Claude Desktop and Cowork *on the desktop app* — only the
 > browser UI ever was, nothing was announced to users, and the decision is to
 > keep it rather than start a clock. See the decision note in
-> [roadmap.md](roadmap.md) under #477. So the premise is now doubly void: it did
+> [roadmap-history.md](roadmap-history.md) under #477. So the premise is now doubly void: it did
 > not govern the OKLCH row, and the deprecation it assumed is not happening.
 
 ## 1I. Speculative HANDOFF items explicitly NOT in scope

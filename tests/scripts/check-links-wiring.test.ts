@@ -144,6 +144,7 @@ describe("check:links inputs", () => {
       },
       { path: "docs/spikes/", except: ["docs/spikes/README.md"] },
       { path: "docs/roadmap-history.md" },
+      { path: "docs/roadmap-v1.md" },
       { path: "docs/v10-triage.md" },
     ]);
   });
