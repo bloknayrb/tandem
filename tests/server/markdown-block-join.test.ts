@@ -46,7 +46,10 @@ function save(...blocks: BlockContent[]): string {
 
 /** Block types, nested, of the one item in a saved file. */
 function shape(node: { type: string; children?: unknown[] }): unknown {
-  const kids = (node.children ?? []) as Array<{ type: string; children?: unknown[] }>;
+  // An empty paragraph has no Markdown: an emptied bullet reopens with no child.
+  const kids = ((node.children ?? []) as Array<{ type: string; children?: unknown[] }>).filter(
+    (k) => k.type !== "paragraph" || (k.children ?? []).length > 0,
+  );
   return node.type === "paragraph" || node.type === "table"
     ? node.type
     : [node.type, ...kids.map(shape)];
@@ -63,6 +66,8 @@ describe("blocks of a tight item stay apart", () => {
     ["quote after a quote", [quote(p("q")), quote(p("r"))]],
     ["table after a quote", [quote(p("q")), table]],
     ["paragraph after a table", [p("a"), table, p("deep")]],
+    ["rule after a paragraph", [p("a"), { type: "thematicBreak" }]],
+    ["emptied nested bullet", [p("a"), list({}, item({ type: "paragraph", children: [] }))]],
     ["list from 5 after a paragraph", [p("a"), list({ ordered: true, start: 5 }, item(p("x")))]],
   ])("%s", (_label, blocks) => {
     const saved = save(...blocks);
@@ -74,6 +79,12 @@ describe("blocks of a tight item stay apart", () => {
     "- a\n  - x\n  - y\n- b\n",
     "- a\n  > # q\n  after\n",
     "- a\n  - # h\n  after\n",
+    "- a\n  - x\n  5. n\n",
+    "- a\n  > q\n  5. n\n",
+    "- a\n  1. x\n  2) n\n",
+    "- a\n  >\n  x\n",
+    "- a\n  <div>\n",
+    "- # a\n  [l]: u\n  [m]: v\n",
     "- a\n  > q\n  ## h\n",
     "1. a\n   1. x\n2. b\n",
     "- a\n  ```\n  code\n  ```\n  after\n",

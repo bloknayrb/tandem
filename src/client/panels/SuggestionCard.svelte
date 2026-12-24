@@ -60,7 +60,7 @@ const originalTruncated = $derived(isSnapshotTruncated(annotation));
     {:else}
       {#if annotation.textSnapshot}
         <span
-          style="text-decoration: line-through; color: var(--tandem-error); background-color: var(--tandem-error-bg); padding: 0 2px; border-radius: var(--tandem-r-1);"
+          style="text-decoration: line-through; color: var(--tandem-error-fg-strong); background-color: var(--tandem-error-bg); padding: 0 2px; border-radius: var(--tandem-r-1);"
         >
           {annotation.textSnapshot}
         </span>

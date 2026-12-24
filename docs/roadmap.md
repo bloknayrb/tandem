@@ -76,7 +76,7 @@ Not scheduled, in no order.
 - **Opening `.tex` files.** 1.3 covers formulas inside Markdown.
 - **Which AI wrote a comment** (#2455). Every MCP client is stored as author `"claude"`.
 - **Making a read-only document editable** (#1590).
-- **Linux AppImage sound** (#2575), and notifications: focus is lost when one closes.
+- **Linux AppImage sound** (#2575).
 - **Exporting an annotated document as PDF**, for formats other than `.pmd`.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.
 - **Dependency majors:** hocuspocus 4 (#2099) and TypeScript 7 (#1857).
