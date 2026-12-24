@@ -177,6 +177,15 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
     );
   });
 
+  it("the line above the composer asks who answers chat (#2778)", () => {
+    expect(chatMount(app)).toMatch(/ownerLine=\{ownerComposerLine\}/);
+    const line = sliceFrom(app, "const ownerComposerLine = $derived(", "\n);");
+    expect(line).toMatch(
+      /^const ownerComposerLine = \$derived\(\s*withLocalModel\(\s*composerLine\([^)]*\),\s*chatAnswerer,\s*localChatSetting,\s*licenseStore\.ui\.aiOff,\s*yjsSync\.activeTabId !== null,?\s*\),?\s*\);$/,
+    );
+    expect(app).toMatch(/openSection\(REMEDY_SECTION\[remedy\]\)/);
+  });
+
   it("the resume row and the send-time toast read the local period", () => {
     expect(app).toMatch(/createChatResume\([\s\S]{0,600}\(\) => localPeriodNow,\s*\)/);
     expect(app).toMatch(/localPeriod: localPeriodNow,/);

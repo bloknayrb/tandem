@@ -202,7 +202,7 @@ tandem_open({ filePath: "C:\\Users\\you\\Documents\\progress-report-feb.md" })
 
 ### tandem_scratchpad
 
-Create and open a new Scratchpad tab, optionally seeded with markdown content. Scratchpads are ephemeral — content is lost when the tab is closed. Useful for drafting, brainstorming, or working on throwaway content without touching the filesystem.
+Create and open a new Scratchpad tab, optionally seeded with markdown content. A scratchpad has no file: it reopens after a Tandem restart, but its content is lost when the tab is closed. Useful for drafting, brainstorming, or working on throwaway content without touching the filesystem.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -227,7 +227,7 @@ tandem_scratchpad({ content: "# Test plan\n\n- Step one\n- Step two" })
 
 **Notes:**
 - Each call creates a new scratchpad with a unique ID.
-- [Scratchpads](glossary.md#scratchpad) use `upload://` synthetic paths — they are not saved to disk.
+- [Scratchpads](glossary.md#scratchpad) use `upload://` synthetic paths. No document file is written; an open one is kept in Tandem's own `sessions/` folder so that it can reopen after a restart.
 - Seeded content parses real block structure; to add more later, use `tandem_appendContent`.
 - Also available via `Ctrl+N` in the editor or the `+` button in the tab bar.
 

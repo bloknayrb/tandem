@@ -356,6 +356,27 @@ function serializedWrite(
 }
 
 /**
+ * Delete `filePath` in the same queue its atomic writes use, so a write already
+ * under way lands first and is then removed. A bare `unlink` can run between a
+ * write's temp file and its rename, and the rename brings the file back (#2361).
+ * Rejects as `fs.unlink` does, `ENOENT` included, after a few tries when a
+ * Windows virus scanner still holds the file that was just written.
+ */
+export function unlinkSerialized(filePath: string): Promise<void> {
+  return runSerialized(writeChains, path.resolve(filePath), async () => {
+    for (let triesLeft = 4; ; triesLeft--) {
+      try {
+        return await fs.unlink(filePath);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (triesLeft === 0 || (code !== "EBUSY" && code !== "EPERM")) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  });
+}
+
+/**
  * Run `task` after every task previously queued under `key` in `chains` has
  * settled, so tasks on one key run strictly in call order. A failed task does
  * not stall the queue; its rejection reaches only its own caller. The entry is

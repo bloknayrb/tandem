@@ -284,9 +284,17 @@ async function postCurrentWithBusyRetry(): Promise<PostOutcome> {
  *   - `committed`   — the user's entry landed on the server (200);
  *   - `reconciled`  — a concurrent writer won; we adopted server state and the
  *                     user's entry did NOT land (persistent 409);
- *   - `rolledback`  — a non-409 failure; `$state` reverted to the pre-mutation snapshot.
+ *   - `rolledback`  — a non-409 failure; `$state` reverted to the pre-mutation snapshot;
+ *   - `unknown`     — no readable answer came to the save, and re-reading the server
+ *                     did not show it, so it may still land. A key the entry names
+ *                     must be kept: the server forgets it at a later start if
+ *                     nothing names it and at least one model is saved.
  */
-type WriteOutcome = "committed" | "reconciled" | "rolledback";
+type WriteOutcome = "committed" | "reconciled" | "rolledback" | "unknown";
+
+/** Did the write certainly not land? Only then is its new key safe to delete. */
+const didNotLand = (outcome: WriteOutcome): boolean =>
+  outcome === "reconciled" || outcome === "rolledback";
 
 // All mutations funnel through ONE module-level promise chain so overlapping
 // `writeThrough` calls execute their full snapshot->apply->network->settle cycle
@@ -321,7 +329,10 @@ let _writeQueue: Promise<void> = Promise.resolve();
  *                the optimistic mutation standing) + surface the error (`reconciled`);
  *   429 busy   → bounded re-POST in `postCurrentWithBusyRetry`; only if the limit
  *                is exhausted does it fall through to a rollback;
- *   400/500/network → rollback to the pre-mutation snapshot + surface the error.
+ *   400/500    → rollback to the pre-mutation snapshot + surface the error;
+ *   no answer  → re-read the server and ask `landed`: `committed` if the save is
+ *                there, else keep what the server holds (or the snapshot, if it
+ *                can't be read) + surface the error (`unknown`).
  *
  * **The automatic default** (#1123, Label decision L6 of 2026-11-17, Default
  * decisions DD1 to DD4 of 2026-11-18). Unless `opts.setsDefault` (only
@@ -338,11 +349,13 @@ let _writeQueue: Promise<void> = Promise.resolve();
 async function writeThrough(
   apply: () => void,
   opts: {
+    /** Does `$state`, just re-read from the server, hold this write? */
+    landed: () => boolean;
     /** This write adds a local-provider model (#1123 part B, R3.2). */
     addsLocal?: boolean;
     /** `setDefault`'s write: outside the automatic-default rule (CD-4). */
     setsDefault?: boolean;
-  } = {},
+  },
 ): Promise<WriteOutcome> {
   const applyRun = (): void => {
     _autoDefaultId = null;
@@ -377,15 +390,23 @@ async function writeThrough(
       _saveError = message;
       return "rolledback";
     };
+    // A save was sent and its answer never came. False while the 409 path re-reads.
+    let unanswered = false;
+    const post = async (): Promise<PostOutcome> => {
+      unanswered = true;
+      const outcome = await postCurrentWithBusyRetry();
+      unanswered = false;
+      return outcome;
+    };
     applyRun(); // optimistic — synchronous, before any await, once this call's turn arrives
     await _reconcileSettled; // R2-B: never POST before reconcile settles
     try {
-      const first = await postCurrentWithBusyRetry();
+      const first = await post();
       if (first.ok) return commit(first.etag);
       if (first.kind === "stale") {
         await fetchAndApply(); // adopt fresh server state + etag (ungated — see below)
         applyRun(); // re-apply the user's single intent (and the rule) against fresh state
-        const retry = await postCurrentWithBusyRetry();
+        const retry = await post();
         if (retry.ok) return commit(retry.etag);
         // Still stale/busy/failed after a reload+retry — adopt the reconciled
         // server state, don't diverge.
@@ -408,7 +429,15 @@ async function writeThrough(
       // A thrown fetch/JSON error (network drop, unparseable body) — log the cause
       // (the generic `_saveError` string alone is undebuggable) and roll back.
       console.warn("[models] write-through failed", err);
-      return rollback("Failed to save model changes.");
+      const undone = rollback("Failed to save model changes.");
+      if (!unanswered) return undone;
+      try {
+        await fetchAndApply();
+      } catch (reread) {
+        console.warn("[models] could not re-read after a lost answer", reread);
+        return "unknown";
+      }
+      return opts.landed() && _etag !== null ? commit(_etag) : "unknown";
     }
   };
 
@@ -577,13 +606,14 @@ export function createModels(): ModelsState {
         () => {
           _models = [..._models, next];
         },
-        { addsLocal: isLocalProvider(next.provider) },
+        {
+          landed: () => _models.some((m) => m.id === id),
+          addsLocal: isLocalProvider(next.provider),
+        },
       );
-      // Terminal-only cleanup: the entry landed only when `committed`; on a
-      // rollback OR a reconcile-adopt the minted ref backs nothing. Best-effort
-      // delete (never throws). Keying on the outcome (not reconstructed side
-      // effects) also covers the reconcile-adopt orphan the old guard missed.
-      if (apiKeyRef && outcome !== "committed") await deleteModelKey(apiKeyRef);
+      // Terminal-only cleanup: on a rollback OR a reconcile-adopt the minted ref
+      // backs nothing. Best-effort delete (never throws).
+      if (apiKeyRef && didNotLand(outcome)) await deleteModelKey(apiKeyRef);
       // Return the id ONLY on commit so a branch-on-success caller (first-run
       // picker, Settings save) never proceeds with an id whose entry didn't land.
       return outcome === "committed" ? id : null;
@@ -606,17 +636,31 @@ export function createModels(): ModelsState {
       }
       // Set by every `apply` run: the 409 re-run may meet a different entry.
       let oldRef: string | undefined;
-      const outcome = await writeThrough(() => {
-        _models = _models.map((m) => {
-          if (m.id !== id) return m;
-          oldRef = m.apiKeyRef;
-          const { apiKeyRef: _replaced, ...next } = { ...m, ...patch };
-          const keep = plaintextApiKey === undefined && sameServer(m.endpoint, next.endpoint);
-          const ref = newRef ?? (keep ? oldRef : undefined);
-          return ref === undefined ? next : { ...next, apiKeyRef: ref };
-        });
-      });
-      if (newRef && outcome !== "committed") {
+      let sentRef: string | undefined;
+      const outcome = await writeThrough(
+        () => {
+          _models = _models.map((m) => {
+            if (m.id !== id) return m;
+            oldRef = m.apiKeyRef;
+            const { apiKeyRef: _replaced, ...next } = { ...m, ...patch };
+            const keep = plaintextApiKey === undefined && sameServer(m.endpoint, next.endpoint);
+            sentRef = newRef ?? (keep ? oldRef : undefined);
+            return sentRef === undefined ? next : { ...next, apiKeyRef: sentRef };
+          });
+        },
+        {
+          landed: () => {
+            const saved = _models.find((m) => m.id === id);
+            if (!saved) return false;
+            // The key too: a save that removes one may change nothing else.
+            return Object.entries({ ...patch, apiKeyRef: sentRef }).every(
+              ([field, value]) =>
+                JSON.stringify(saved[field as keyof ModelRegistryEntry]) === JSON.stringify(value),
+            );
+          },
+        },
+      );
+      if (newRef && didNotLand(outcome)) {
         await deleteModelKey(newRef);
       } else if (outcome === "committed") {
         // The new ref is live only if the entry actually persisted REFERENCING it.
@@ -636,11 +680,14 @@ export function createModels(): ModelsState {
     },
     async deleteModel(id) {
       let ref: string | undefined;
-      const outcome = await writeThrough(() => {
-        ref = _models.find((m) => m.id === id)?.apiKeyRef;
-        _models = _models.filter((m) => m.id !== id);
-        if (_defaultModelId === id) _defaultModelId = null;
-      });
+      const outcome = await writeThrough(
+        () => {
+          ref = _models.find((m) => m.id === id)?.apiKeyRef;
+          _models = _models.filter((m) => m.id !== id);
+          if (_defaultModelId === id) _defaultModelId = null;
+        },
+        { landed: () => !_models.some((m) => m.id === id) },
+      );
       // Only drop the secret once the delete actually committed; a rollback or a
       // reconcile-adopt may leave the entry (and its ref) still live.
       if (outcome === "committed") await dropKey(ref);
@@ -649,16 +696,19 @@ export function createModels(): ModelsState {
       // Absolute (idempotent) intent: capture the target so a 409 re-apply after
       // reload flips to the same value, not relative to whatever the server held.
       const target = !_models.find((m) => m.id === id)?.enabled;
-      await writeThrough(() => {
-        _models = _models.map((m) => (m.id === id ? { ...m, enabled: target } : m));
-      });
+      await writeThrough(
+        () => {
+          _models = _models.map((m) => (m.id === id ? { ...m, enabled: target } : m));
+        },
+        { landed: () => _models.find((m) => m.id === id)?.enabled === target },
+      );
     },
     async setDefault(id) {
       const outcome = await writeThrough(
         () => {
           _defaultModelId = id;
         },
-        { setsDefault: true },
+        { landed: () => _defaultModelId === id, setsDefault: true },
       );
       return outcome === "committed";
     },

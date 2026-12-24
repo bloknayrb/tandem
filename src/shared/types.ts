@@ -526,11 +526,15 @@ export interface SessionData {
    */
   dirty?: boolean;
   /**
-   * #2360: written only by a build with ownership on, whose
-   * replies-map undo keeps client writes out. Absent, `restoreYDoc` strips the
-   * restored reply rows' server-only `answers` / `inProgress`.
+   * #2360: written only by a build with ownership on, whose replies-map undo keeps client
+   * writes out. Absent, `restoreYDoc` strips the reply rows' `answers` / `inProgress`.
    */
   threadFieldsTrusted?: true;
+  /**
+   * #2361: a scratchpad's session, from a build whose close deletes it. So it
+   * was open when Tandem stopped, and reopens however old it is.
+   */
+  openAtSave?: true;
   /**
    * The external-conflict flag pending when the session was written (#1238),
    * carried across the restart so the choice is not silently laundered away.
@@ -551,14 +555,10 @@ export interface SessionData {
    */
   modelRevision?: number;
   /**
-   * True when the document was open read-only at session-save time — the
-   * upgrade changelog and Settings → View Changelog / View Documentation paths.
-   * Without it a read-only tab comes back
-   * writable after a restart, because the restore path takes the derived default
-   * (`resolveAndValidatePath` hardcodes `false`) and `writeDocMeta` deliberately
-   * tombstones any session-persisted `readOnly` in `documentMeta` so a stale Y.Map
-   * value can never outvote the caller. The flag therefore has to travel as session
-   * metadata, not as CRDT state.
+   * True when the document was open read-only at session-save time (the changelog
+   * and documentation views). It travels as session metadata, not CRDT state:
+   * restore otherwise takes the hardcoded `false`, and `writeDocMeta` tombstones
+   * any `readOnly` persisted in `documentMeta` so it can't outvote the caller.
    *
    * Unlike `dirty` and `conflict` above, this is derived inside `saveSession`
    * rather than passed by callers; the reasoning for the asymmetry lives on
