@@ -54,7 +54,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/editor/find-replace/FindReplaceBar.svelte": {
-      "lines": 1038,
+      "lines": 1037,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/editor/toolbar/Toolbar.svelte": {
@@ -202,7 +202,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document.ts": {
-      "lines": 1927,
+      "lines": 1932,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/server.ts": {

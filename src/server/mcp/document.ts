@@ -161,6 +161,7 @@ import {
   ownedWrite,
   ownerLabelFor,
   ownershipOn,
+  rangeDecidedByArguments,
   switchRefusal,
   takeFreshDocument,
   writeTarget,
@@ -850,7 +851,11 @@ export function registerDocumentTools(server: McpServer): void {
                 allowEmpty: true,
                 normalizeSpaceClass: true,
               });
-              if (!v.ok) return editRangeRefusal(v, from);
+              if (!v.ok) {
+                const refused = editRangeRefusal(v);
+                const reason = "reason" in v ? v.reason : undefined;
+                return rangeDecidedByArguments(reason, from) ? noClaim(refused) : refused;
+              }
 
               const fragment = r.doc.getXmlFragment("default");
               // Resolve to the TEXTBLOCK that owns each offset, at any depth. The old

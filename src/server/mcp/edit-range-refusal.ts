@@ -1,13 +1,8 @@
 import type { RangeValidation } from "../../shared/positions/index.js";
-import type { FlatOffset } from "../../shared/types.js";
-import { noClaim, rangeDecidedByArguments } from "./owned-op.js";
 import { type McpToolResult, mcpError } from "./response.js";
 
 /** `tandem_edit`'s answer to a range `validateRange` refused. */
-export function editRangeRefusal(
-  v: Extract<RangeValidation, { ok: false }>,
-  from: FlatOffset,
-): McpToolResult {
+export function editRangeRefusal(v: Extract<RangeValidation, { ok: false }>): McpToolResult {
   if (v.code === "RANGE_GONE") {
     return mcpError("RANGE_GONE", "Target text no longer exists in the document.");
   }
@@ -31,6 +26,5 @@ export function editRangeRefusal(
         "Use tandem_resolveRange to find the text position.",
     );
   }
-  const refused = mcpError("INVALID_RANGE", v.message, { reason: v.reason });
-  return rangeDecidedByArguments(v.reason, from) ? noClaim(refused) : refused;
+  return mcpError("INVALID_RANGE", v.message, { reason: v.reason });
 }

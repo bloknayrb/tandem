@@ -315,11 +315,8 @@ async function handleReplaceAll() {
     const { replaced, partial, tooLarge } = await replaceAll(ed.view, replaceText, (r, t) => {
       replaceProgress = { replaced: r, total: t };
     });
-    if (partial) {
-      partialWarning =
-        `Replaced ${replaced} of ${currentCount}; ` +
-        (tooLarge ? "the document has no room for the rest" : "re-run to continue");
-    }
+    const rest = tooLarge ? "the document has no room for the rest" : "re-run to continue";
+    if (partial) partialWarning = `Replaced ${replaced} of ${currentCount}; ${rest}`;
   } finally {
     // The busy flag now goes up before the dialog, so a throwing replace must
     // not leave Replace / Replace All disabled until the bar remounts.
