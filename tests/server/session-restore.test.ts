@@ -76,7 +76,6 @@ import {
   relPosToFlatOffset,
 } from "../../src/server/positions.js";
 import {
-  cleanupSessions,
   deleteSession,
   legacySessionKey,
   listSessionFilePaths,
@@ -87,6 +86,7 @@ import {
   saveSession,
   sessionKey,
 } from "../../src/server/session/manager";
+import { cleanupSessions } from "../../src/server/session/session-sweep";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   SESSION_MAX_AGE,

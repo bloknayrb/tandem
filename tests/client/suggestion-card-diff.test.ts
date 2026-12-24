@@ -16,14 +16,6 @@ import { makeAnnotation as makeBaseAnnotation } from "../helpers/ydoc-factory.js
 
 type SuggestionAnnotation = Annotation & { type: "comment"; suggestedText: string };
 
-// happy-dom's CSSStyleDeclaration doesn't reliably resolve individual
-// longhand properties (e.g. `.style.textDecoration`) out of an inline style
-// string containing `var(...)` values, so match against the raw `style`
-// attribute text instead — robust regardless of CSSOM parsing quirks.
-function hasStyle(span: Element, needle: string): boolean {
-  return (span.getAttribute("style") ?? "").includes(needle);
-}
-
 // Pins this suite's fields (id/content/range/timestamp/suggestedText) on top
 // of the shared factory's defaults (author/type/status already match).
 function makeAnnotation(overrides: Partial<SuggestionAnnotation> = {}): SuggestionAnnotation {
@@ -59,12 +51,10 @@ describe("SuggestionCard — word-level diff (B1)", () => {
     const diffEl = container.querySelector(`[data-testid="suggestion-diff-${annotation.id}"]`);
     expect(diffEl).toBeTruthy();
 
-    // Struck spans (line-through) must contain only the changed word.
-    const struckSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "line-through"),
-    );
-    expect(struckSpans).toHaveLength(1);
-    expect(struckSpans[0].textContent?.trim()).toBe("brown");
+    // Struck text (`<del>`) must contain only the changed word.
+    const struck = Array.from(diffEl?.querySelectorAll("del") ?? []);
+    expect(struck).toHaveLength(1);
+    expect(struck[0].textContent?.trim()).toBe("brown");
 
     // Unchanged words render in the container but NOT inside a struck span.
     expect(diffEl?.textContent).toContain("The");
@@ -100,11 +90,9 @@ describe("SuggestionCard — word-level diff (B1)", () => {
 
     // Legacy rendering: whole snapshot struck through, " → ", whole suggestion inserted.
     expect(diffEl?.textContent).toContain(" → ");
-    const struckSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "line-through"),
-    );
-    expect(struckSpans).toHaveLength(1);
-    expect(struckSpans[0].textContent?.trim()).toBe(big.trim());
+    const struck = Array.from(diffEl?.querySelectorAll("del") ?? []);
+    expect(struck).toHaveLength(1);
+    expect(struck[0].textContent?.trim()).toBe(big.trim());
   });
 
   it("keeps the insert-only rendering when there is no textSnapshot", () => {
@@ -126,11 +114,9 @@ describe("SuggestionCard — word-level diff (B1)", () => {
     const diffEl = container.querySelector(`[data-testid="suggestion-diff-${annotation.id}"]`);
     expect(diffEl).toBeTruthy();
 
-    // No struck span at all — nothing to diff against.
-    const struckSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "line-through"),
-    );
-    expect(struckSpans).toHaveLength(0);
+    // Nothing struck out — nothing to diff against.
+    const struck = Array.from(diffEl?.querySelectorAll("del") ?? []);
+    expect(struck).toHaveLength(0);
     expect(diffEl?.textContent).not.toContain(" → ");
     expect(diffEl?.textContent?.trim()).toBe("Brand new suggested text");
   });
@@ -152,12 +138,8 @@ describe("SuggestionCard — word-level diff (B1)", () => {
     });
 
     const diffEl = container.querySelector(`[data-testid="suggestion-diff-${annotation.id}"]`);
-    const insSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "tandem-success-bg"),
-    );
-    const delSpans = Array.from(diffEl?.querySelectorAll("span") ?? []).filter((span) =>
-      hasStyle(span, "line-through"),
-    );
+    const insSpans = Array.from(diffEl?.querySelectorAll("ins") ?? []);
+    const delSpans = Array.from(diffEl?.querySelectorAll("del") ?? []);
     expect(delSpans).toHaveLength(1);
     expect(delSpans[0].textContent?.trim()).toBe("typo");
     expect(insSpans).toHaveLength(1);

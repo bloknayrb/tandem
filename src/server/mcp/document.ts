@@ -55,6 +55,7 @@ import { getOrCreateDocument } from "../yjs/provider.js";
 import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
+import { noRoomForBlocks, noRoomForItems, noRoomForText } from "./content-room.js";
 import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
 // Document model (pure logic)
 import {
@@ -86,7 +87,7 @@ import {
   toDocListEntry,
 } from "./document-service.js";
 import { captureDeletionCandidates, dismissDeletedCandidates } from "./edit-deleted-annotations.js";
-import { editRangeRefusal } from "./edit-range-refusal.js";
+import { editRangeRefusal, nestedRangeRefusal } from "./edit-range-refusal.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
   type ParsedArgument,
@@ -834,13 +835,9 @@ export function registerDocumentTools(server: McpServer): void {
               // an exact-only comparison answers RANGE_GONE for text that is present. The server's
               // own STORED-snapshot re-anchoring (the watcher's probe and anchor) stays byte-exact.
               //
-              // `rejectHeadingInterior` (#1766). The endpoint-only check let
-              // `tandem_edit(4, 13, "X")` on `"Para one\n## Head\nTail"` step straight over `"## "`
-              // and produce `"ParaXead\nTail"` — the heading deleted, which is exactly what
-              // Critical Rule 6 exists to prevent. The two annotation-creating callers carry the
-              // same term on their SUGGESTION arm only (a stored `suggestedText` is a rewrite
-              // deferred to Accept); their plain-comment arm keeps the endpoint-only rule, because
-              // a comment spanning a section is legal.
+              // `rejectHeadingInterior` (#1766): without it, `tandem_edit(4, 13, "X")` on
+              // `"Para one\n## Head\nTail"` stepped over `"## "` and deleted the heading
+              // (Critical Rule 6). A plain comment keeps the endpoint-only rule: it may span one.
               const v = validateRange(r.doc, from, to, {
                 textSnapshot,
                 rejectHeadingOverlap: true,
@@ -848,11 +845,7 @@ export function registerDocumentTools(server: McpServer): void {
                 allowEmpty: true,
                 normalizeSpaceClass: true,
               });
-              if (!v.ok) {
-                const refused = editRangeRefusal(v);
-                const decided = "reason" in v && rangeDecidedByArguments(v.reason, from);
-                return decided ? noClaim(refused) : refused;
-              }
+              if (!v.ok) return refusedRange(v, from);
               const front = judgeFrontmatterEdit(r.doc, from, to, newText);
               if (front.kind === "refused") {
                 return mcpError("INVALID_RANGE", front.message, { reason: "frontmatter" });
@@ -883,14 +876,23 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
+              const oneBlock = sameTextblock(startPos, endPos);
+              if (!oneBlock && (!isTopLevel(startPos) || !isTopLevel(endPos))) {
+                const startEnd = toFlatOffset(
+                  from + (getElementTextLength(startNode) - startPos.textOffset),
+                );
+                return nestedRangeRefusal(from, to, startEnd, toFlatOffset(to - endPos.textOffset));
+              }
+
+              const noRoom = noRoomForText(r.doc, newText, from, to);
+              if (noRoom) return noRoom;
+
               // Auto-dismiss (Claude's own records only): read before any write.
               const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
               // Every rejection below MUST precede the first `withMcp` — Y.js does not
               // roll back a transaction on throw, so a late bail is a partial commit.
-              if (sameTextblock(startPos, endPos)) {
-                // Same textblock at any depth: a list item, a nested item, a table
-                // cell, a blockquote paragraph. `replaceFlatRangeInElement` already
-                // handles multi-XmlText/hardBreak interiors, so depth costs nothing.
+              if (oneBlock) {
+                // At any depth: a list item, a table cell, a blockquote paragraph.
                 withMcp(r.doc, () => {
                   replaceFlatRangeInElement(
                     startNode,
@@ -900,27 +902,6 @@ export function registerDocumentTools(server: McpServer): void {
                   );
                   front.finish();
                 });
-              } else if (!isTopLevel(startPos) || !isTopLevel(endPos)) {
-                // Cross-block where either end is nested. The top-level algorithm below
-                // is keyed on `fragment.delete` indices and cannot express "delete the
-                // middle items of this list", so refuse rather than corrupt — and name
-                // both retry ranges so the caller's next call is mechanical.
-                //
-                // NB: the test is `isTopLevel` on BOTH ends plus `sameTextblock` above, never
-                // top-level-index equality. Two different list items share a top-level
-                // index, so an index test reads a cross-item range as same-block and
-                // edits with offsets measured against two different elements.
-                const startEnd = toFlatOffset(
-                  from + (getElementTextLength(startNode) - startPos.textOffset),
-                );
-                const endStart = toFlatOffset(to - endPos.textOffset);
-                return mcpError(
-                  "INVALID_RANGE",
-                  `Range [${from}, ${to}] spans two blocks and at least one is nested (inside a list, ` +
-                    `blockquote or table). tandem_edit replaces text within a single block. Edit them ` +
-                    `separately — the first ends at ${startEnd}, the second starts at ${endStart} — or ` +
-                    `use tandem_appendContent for new block structure.`,
-                );
               } else {
                 const startIndex = startPos.path[0];
                 const endIndex = endPos.path[0];
@@ -1184,12 +1165,10 @@ export function registerDocumentTools(server: McpServer): void {
               const refused = insertRefusal(op, markdown, parsedInsert);
               if (refused) return refused;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
-              const { items, deferred } = buildListItemsFromTree(
-                withoutFrontmatter((parsedInsert as { tree: Root }).tree),
-              );
-              if (items.length === 0) {
-                return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
-              }
+              const tree = withoutFrontmatter((parsedInsert as { tree: Root }).tree);
+              const { items, deferred } = buildListItemsFromTree(tree);
+              const unusable = itemsRefusal(r.doc, markdown as string, tree, items.length);
+              if (unusable) return unusable;
 
               const insertAt = op === "insertAfter" ? target.index + 1 : target.index;
               withMcp(r.doc, () => attachItems(target.list, insertAt, items, deferred));
@@ -1294,6 +1273,8 @@ export function registerDocumentTools(server: McpServer): void {
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
             const { tree } = parsed as { tree: Root };
+            const noRoom = noRoomForBlocks(r.doc, content, tree);
+            if (noRoom) return noRoom;
             const fragBefore = withMcp(r.doc, () => appendMarkdownTree(r.doc, tree));
             const fragAfter = fragment.length;
 
@@ -1881,7 +1862,6 @@ export function registerDocumentTools(server: McpServer): void {
     );
 }
 
-/** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
 /**
  * `tandem_editList`'s insert markdown: missing, over the cap, then the parse's own refusal,
  * answered where the old inline parse ran, after every check on the list itself (#2610).
@@ -1904,6 +1884,26 @@ function insertRefusal(
   return refusalBefore(null, parsed);
 }
 
+function refusedRange(v: Parameters<typeof editRangeRefusal>[0], from: number): McpToolResult {
+  const refused = editRangeRefusal(v);
+  const decided = "reason" in v && rangeDecidedByArguments(v.reason, from);
+  return decided ? noClaim(refused) : refused;
+}
+
+/** The items it parsed to: none, or more than the document has room for (#2618). */
+function itemsRefusal(
+  doc: Y.Doc,
+  markdown: string,
+  tree: Root,
+  count: number,
+): McpToolResult | null {
+  if (count === 0) {
+    return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
+  }
+  return noRoomForItems(doc, markdown, tree);
+}
+
+/** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
 function refusalBefore(early: McpToolResult | null, parsed?: ParsedArgument): McpToolResult | null {
   if (early || !parsed || !("refusal" in parsed)) return early;
   return parsed.decidedByArgument ? noClaim(parsed.refusal) : parsed.refusal;

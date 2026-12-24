@@ -27,6 +27,7 @@ import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
+import { startCrashSaves } from "./documents/crash-saves.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
@@ -98,11 +99,11 @@ import {
 import { resolveWelcomeSamplePath } from "./sample-path.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
-  cleanupSessions,
   cleanupStaleTombstones,
   ensureSessionDirPrivate,
   stopAutoSave,
 } from "./session/manager.js";
+import { cleanupSessions } from "./session/session-sweep.js";
 import {
   applyUserOpenDefaultToDocuments,
   forgetChatMessageOwners,
@@ -741,15 +742,14 @@ async function main() {
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
   await restoreOpenDocuments(previousTabs, {
-    dropDarkDocx: transportMode === "http" && !isStoreReadOnly(),
+    canTellUser: transportMode === "http" && !isStoreReadOnly(),
   }).catch((err) => {
     console.error("[Tandem] Failed to restore open documents:", err);
   });
 
-  // From here a stdin EOF may take the graceful shutdown path: the CTRL doc now
-  // holds the restored chat history, so saving it can no longer clobber it.
-  // Deliberately OUTSIDE the transport branch — see `startupComplete`.
+  // CTRL now holds the restored tabs and chat, so a save can't clobber them.
   startupComplete = true;
+  await startCrashSaves(previousTabs !== null);
 
   // Write a unique ID so clients can detect when the server process has restarted
   writeGenerationId();

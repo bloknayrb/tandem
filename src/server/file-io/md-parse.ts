@@ -192,11 +192,7 @@ function enqueue<T>(
   const job = tail.then(() => {
     queuedChars -= chars;
     if (isShuttingDown()) return Promise.reject(busyError("Tandem is shutting down."));
-    const restoreStart = startupRestoreStartedAt();
-    const left =
-      restoreStart === null
-        ? Number.POSITIVE_INFINITY
-        : restoreStart + RESTORE_PARSE_BUDGET_MS - Date.now();
+    const left = restoreBudgetLeft();
     if (left <= 0) return Promise.reject(busyError("Tandem is still reopening documents."));
     // Cut short by the restore's budget to under half its own limit: the file never
     // had a fair run, so the refusal is retryable (#2610 review). One that had at
@@ -210,6 +206,12 @@ function enqueue<T>(
     () => undefined,
   );
   return job;
+}
+
+/** What is left of boot restore's shared budget; infinite outside a restore. */
+function restoreBudgetLeft(): number {
+  const start = startupRestoreStartedAt();
+  return start === null ? Number.POSITIVE_INFINITY : start + RESTORE_PARSE_BUDGET_MS - Date.now();
 }
 
 /** Retryable: nothing was parsed. `PARSE_BUSY` is HTTP 503 and a tool's `PARSE_BUSY`. */
@@ -236,7 +238,10 @@ export function isParseRefusal(err: unknown): err is Error & { code: string } {
 
 let tail: Promise<void> = Promise.resolve();
 let queuedChars = 0;
-let current: Worker | null = null;
+/** The session-text jobs, one at a time. */
+let sessionTail: Promise<void> = Promise.resolve();
+/** The parse worker, and at most one session-text worker beside it (#2619). */
+const running = new Set<Worker>();
 
 function workerSource(): { url: URL; execArgv?: string[] } {
   // From source this module is `src/server/file-io/md-parse.ts`; bundled, it is
@@ -271,14 +276,14 @@ function runInWorker(
       stdout: true,
       stderr: true,
     });
-    current = w;
+    running.add(w);
     let settled = false;
     const finish = (err: Error | null, json?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearInterval(watchdog);
-      if (current === w) current = null;
+      running.delete(w);
       w.stdout.unpipe(process.stderr);
       w.stderr.unpipe(process.stderr);
       // Settled once the isolate is gone, so the queue's next worker never overlaps a dying one
@@ -398,9 +403,63 @@ export function savePmdInWorker(
   );
 }
 
-/** Stop any running parse at shutdown; queued parses refuse once `isShuttingDown()`. */
+/**
+ * A session can hold an over-limit document, so its text needs more heap and
+ * time than a file under `MAX_FILE_SIZE` does. Measured: a 50 MB document of
+ * 100-character paragraphs (74 MB of state) took 1.7 GB and 18 s.
+ */
+const SESSION_TEXT_HEAP_LIMIT_MB = 3072;
+const SESSION_TEXT_TIME_LIMIT_MS = 60_000;
+
+/**
+ * Write a saved session's document out as the text a backup of its unsaved
+ * edits would hold (#2619). Beside the parse queue, not in it: it can take a
+ * minute, and every open of a large file would wait behind it. One at a time,
+ * whoever asks.
+ *
+ * `blocksRestore`: the caller is an open, which boot restore waits for, so
+ * during a restore the wait and the run together get only what is left of its
+ * budget. A rescue in the background is not cut short.
+ */
+export function readSessionTextInWorker(
+  ydocState: string,
+  format: string,
+  limits: Partial<ParseLimits> = {},
+  { blocksRestore = false } = {},
+): Promise<string> {
+  if (isShuttingDown()) return Promise.reject(busyError("Tandem is shutting down."));
+  const merged = {
+    ...DEFAULT_LIMITS,
+    heapLimitMb: SESSION_TEXT_HEAP_LIMIT_MB,
+    timeLimitMs: SESSION_TEXT_TIME_LIMIT_MS,
+    ...limits,
+  };
+  const deadline = Date.now() + (blocksRestore ? restoreBudgetLeft() : Number.POSITIVE_INFINITY);
+  const outOfBudget = () => busyError("Tandem is still reopening documents.");
+  const job = sessionTail.then(() => {
+    if (isShuttingDown()) throw busyError("Tandem is shutting down.");
+    const left = deadline - Date.now();
+    if (left <= 0) throw outOfBudget();
+    return runInWorker(
+      { kind: "session-text", ydocState, format, ...wire(merged) },
+      { ...merged, timeLimitMs: Math.min(merged.timeLimitMs, left) },
+      left < merged.timeLimitMs,
+      "saved session",
+    );
+  });
+  sessionTail = job.then(
+    () => undefined,
+    () => undefined,
+  );
+  if (deadline === Number.POSITIVE_INFINITY) return job;
+  // The wait for the job in front counts too.
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(outOfBudget()), Math.max(0, deadline - Date.now()));
+    job.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/** Stop the running workers at shutdown; queued parses refuse once `isShuttingDown()`. */
 export async function shutdownMarkdownParser(): Promise<void> {
-  const w = current;
-  current = null;
-  if (w) await w.terminate();
+  await Promise.all([...running].map((w) => w.terminate()));
 }
