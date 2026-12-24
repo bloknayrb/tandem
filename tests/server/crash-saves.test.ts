@@ -32,9 +32,10 @@ vi.mock(import("../../src/server/annotations/store.js"), async (importOriginal) 
 }));
 
 import { noteControlRestore, saveForCrash } from "../../src/server/documents/crash-saves.js";
-import { openFromDisk } from "../../src/server/documents/open.js";
+import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import { activateDocument, openDocumentWhenReady } from "../../src/server/documents/registry.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
+import { saveChangedScratchpads } from "../../src/server/documents/scratchpad-saves.js";
 import {
   closeDocumentById,
   getActiveDocId,
@@ -129,6 +130,18 @@ describe("saveForCrash", () => {
     expect(getOrCreateDocument(CTRL_ROOM).getMap(Y_MAP_CHAT).get("m1")).toMatchObject({
       text: "hello",
     });
+  });
+
+  it("keeps a scratchpad's place among the files", async () => {
+    await open("first.md");
+    await openScratchpad("notes");
+    await open("last.md");
+    await saveChangedScratchpads();
+    await settle();
+    const before = openPaths();
+    await crashAndStart();
+    expect(openPaths()).toEqual(before);
+    expect(before).toEqual(["first.md", expect.stringContaining("cratchpad"), "last.md"]);
   });
 
   it("keeps yesterday's reopened files when a new one is opened just before a crash", async () => {

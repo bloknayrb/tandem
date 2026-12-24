@@ -380,6 +380,19 @@ export function activateDocument(id: string | null): void {
 }
 
 /**
+ * Put the open documents in the order of `paths`, those it doesn't name last,
+ * and publish it. For startup, which reopens files and scratchpads in two passes.
+ */
+export function orderDocuments(paths: readonly string[]): void {
+  const place = new Map(paths.map((filePath, i) => [filePath, i]));
+  const placeOf = (doc: OpenDoc) => place.get(doc.filePath) ?? paths.length;
+  const ordered = [...openDocs.values()].sort((a, b) => placeOf(a) - placeOf(b));
+  openDocs.clear();
+  for (const doc of ordered) openDocs.set(doc.id, doc);
+  broadcastOpenDocs();
+}
+
+/**
  * Change a tracked document's entry, publishing after `prepare` resolves.
  *
  * Two properties, each of which a caller got wrong before this existed.
