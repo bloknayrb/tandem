@@ -377,10 +377,8 @@ function blocksOf(nodes: RootContent[], bodyIds: Set<string>): RootContent[] {
       }
       case "blockquote":
       case "list":
-      case "listItem":
-      case "footnoteDefinition": {
+      case "listItem": {
         const children = blocksOf(n.children as RootContent[], bodyIds);
-        if (n.type === "footnoteDefinition") return children;
         return children.length > 0 ? [{ ...n, children } as RootContent] : [];
       }
       case "table":
@@ -388,8 +386,8 @@ function blocksOf(nodes: RootContent[], bodyIds: Set<string>): RootContent[] {
       case "code":
       case "thematicBreak":
         return [n];
-      case "definition":
-        return [];
+      case "footnoteDefinition":
+        return blocksOf(n.children, bodyIds);
       default:
         return "value" in n && typeof n.value === "string" ? plain(n.value) : [];
     }
