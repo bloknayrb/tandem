@@ -116,6 +116,7 @@ import {
   generateNotificationId,
   generateReplyId,
 } from "../../shared/utils.js";
+import { judgeFrontmatterEdit } from "../file-io/frontmatter-doc.js";
 import { hideFromAI, readModeState } from "../mode.js";
 import { pushNotification } from "../notifications.js";
 // #1626: the reply seam screens a suggestion-bearing reply against the PARENT's
@@ -288,36 +289,33 @@ export type ClaudeReplyResult =
 /**
  * Why a suggestion's screen refused the parent's live span (#1626).
  *
- * **Two values, because the single flat arm asserted a cause it could not
- * know.** `screenSuggestionSpan` calls `anchoredRange`, which fails five ways
- * here, and the refusal used to render ONE message for all of them: *"The
- * parent annotation spans heading markup…, or comment on the text content
- * only."* Only `HEADING_OVERLAP` makes that true. A parent whose paragraph the
- * user deleted resolves both RelativePositions to null, falls back to a stored
- * range past the new end and answers `out-of-bounds`; a parent collapsed onto
- * one offset by a block join answers `empty`. In both cases Claude was told a
- * heading was involved when none was, and handed a remedy — "comment on the
- * text content only" — that no retry can satisfy, because the text it names is
- * gone. An unbounded retry loop on a false diagnosis is worse than a refusal.
+ * **More than one value, because a single flat arm asserted a cause it could
+ * not know.** `screenSuggestionSpan` calls `anchoredRange`, which fails five
+ * ways here, and only `HEADING_OVERLAP` is about a heading: a parent whose
+ * paragraph the user deleted answers `out-of-bounds`, and one collapsed onto a
+ * point by a block join answers `empty`. Naming a heading there handed Claude a
+ * remedy no retry can satisfy, which is worse than a refusal.
  *
  * `"unresolvable"` deliberately does NOT name which of the four reasons fired.
  * The remedy is identical for all of them (re-read the document and comment on
  * the current text), and the distinctions — empty vs. out-of-bounds vs.
  * surrogate — are exactly the geometry this arm exists not to describe.
  */
-export type SuggestionRangeCause = "heading" | "unresolvable";
+export type SuggestionRangeCause = "heading" | "frontmatter" | "unresolvable";
 
 /**
  * The message for an {@link SuggestionRangeCause}, shared by the reply and edit
  * families.
  *
- * **One function, because two copies of a refusal message is how the reply arm
- * and the edit arm start telling a caller different things about the same
- * screen.** The wire CODE differs between the families only in where it is
- * assembled (`describeReplyWriteRefusal` vs. the `tandem_editAnnotation`
- * switch); the sentence is the same fact either way.
+ * One function, so the two arms can't tell a caller different things about the same screen.
  */
 export function describeSuggestionRangeRefusal(cause: SuggestionRangeCause): string {
+  if (cause === "frontmatter") {
+    return (
+      "The replacement would break the front matter (the properties at the top of the file). " +
+      "Change only the lines between its two fences, or annotate the body text."
+    );
+  }
   return cause === "heading"
     ? 'The annotation\'s range spans heading markup (e.g. "## "), so a replacement proposed on ' +
         "it would delete the heading. Send it without a replacement, or annotate the text " +
@@ -1176,13 +1174,11 @@ function editPendingAnnotation(
   // object because the snapshot was captured over that span and still matches.
   // The heading disappears silently.
   //
-  // **AFTER `invalid-suggestion-target`**, for the reason that ordering holds
-  // in the reply family too: a highlight parent must answer the arm that names
-  // the real rule, not one about geometry. And only when the patch actually
-  // carries a suggestion — a content-only edit rewrites no text, so screening
-  // it would refuse ordinary body edits on any comment spanning a section.
+  // **AFTER `invalid-suggestion-target`**: a highlight parent must answer the arm
+  // that names the real rule. Only when the patch carries a suggestion: a
+  // content-only edit rewrites no text.
   if (patch.suggestedText !== undefined) {
-    const cause = screenSuggestionSpan(ann, ydoc);
+    const cause = screenSuggestionSpan(ann, ydoc, patch.suggestedText);
     if (cause) return { kind: "invalid-suggestion-range", cause };
   }
 
@@ -1569,12 +1565,13 @@ export function addUserReply(
  * document, with RANGE_MOVED. Drift detection belongs to `snapshotContradicts`
  * at accept time, which prefix-matches correctly.
  *
- * Returns `null` when the span is clear. The two refusal values are
- * distinguished because `anchoredRange` fails five ways and only one of them is
- * a heading — see {@link SuggestionRangeCause} for the false diagnosis that
- * shipped while this collapsed to a single arm.
+ * Returns `null` when the span is clear; see {@link SuggestionRangeCause}.
  */
-function screenSuggestionSpan(ann: Annotation, ydoc: Y.Doc): SuggestionRangeCause | null {
+function screenSuggestionSpan(
+  ann: Annotation,
+  ydoc: Y.Doc,
+  suggestedText: string,
+): SuggestionRangeCause | null {
   const refreshed = refreshRange(ann, ydoc);
   const live = isAnchorVerdict(refreshed.kind) ? ann.range : refreshed.annotation.range;
   const screened = anchoredRange(ydoc, live.from, live.to, undefined, {
@@ -1582,7 +1579,10 @@ function screenSuggestionSpan(ann: Annotation, ydoc: Y.Doc): SuggestionRangeCaus
     rejectHeadingInterior: true,
     normalizeSpaceClass: true,
   });
-  if (screened.ok) return null;
+  if (screened.ok) {
+    const edit = judgeFrontmatterEdit(ydoc, live.from, live.to, suggestedText, { deferred: true });
+    return edit.kind === "refused" ? "frontmatter" : null;
+  }
   return screened.code === "HEADING_OVERLAP" ? "heading" : "unresolvable";
 }
 
@@ -1688,7 +1688,7 @@ function replyForClaude(
     // moving a check up. Claude cannot mint a highlight today, so the first is a
     // corner; it is still a refusal that must not change its mind.
     if (suggestion.kind === "replacement" && ann.type === "comment" && ann.status === "pending") {
-      const cause = screenSuggestionSpan(ann, ydoc);
+      const cause = screenSuggestionSpan(ann, ydoc, suggestion.suggestedText);
       if (cause) return { kind: "invalid-suggestion-range", cause };
     }
     // #2360: the thread fields, after both guards and from the sanitized

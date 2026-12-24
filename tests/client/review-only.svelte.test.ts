@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refreshTabMeta } from "../../src/client/hooks/tab-meta.js";
+import { withServerMetadata } from "../../src/client/hooks/tab-reconcile.js";
 import ReviewOnly from "../../src/client/status/ReviewOnly.svelte";
 import type { OpenTab } from "../../src/client/types.js";
 import { API_DOCUMENT_MAKE_EDITABLE } from "../../src/shared/api-paths.js";
@@ -46,7 +46,7 @@ describe("ReviewOnly (#1590)", () => {
   });
 });
 
-describe("refreshTabMeta", () => {
+describe("withServerMetadata", () => {
   const entry = {
     id: "a",
     fileName: "a.md",
@@ -59,12 +59,12 @@ describe("refreshTabMeta", () => {
   const tab = { ...entry, ydoc: {}, provider: {} } as unknown as OpenTab;
 
   it("keeps the tab's identity when nothing changed", () => {
-    expect(refreshTabMeta(tab, { ...entry })).toBe(tab);
+    expect(withServerMetadata(tab, { ...entry })).toBe(tab);
   });
 
   it("takes a cleared read-only flag and drops the button with it", () => {
     const { editable: _gone, ...plain } = entry;
-    const fresh = refreshTabMeta(tab, { ...plain, readOnly: false });
+    const fresh = withServerMetadata(tab, { ...plain, readOnly: false });
     expect(fresh).toMatchObject({ readOnly: false, ydoc: tab.ydoc });
     expect(fresh.editable).toBeUndefined();
   });

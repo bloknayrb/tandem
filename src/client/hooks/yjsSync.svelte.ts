@@ -26,7 +26,7 @@ import type {
   PublishedOwnerFields,
 } from "../../shared/ownership-published";
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize";
-import type { Annotation, ClaudeAwareness } from "../../shared/types";
+import type { Annotation, ClaudeAwareness, TandemMode } from "../../shared/types";
 import type { ReplyBaseline } from "../notifications/thread-answer-detector";
 import {
   ownerFieldsFromList,
@@ -40,10 +40,10 @@ import { installIdFromStoragePath } from "../utils/install-id.js";
 import { installUntaggedWriteWarning } from "../utils/untagged-write-warning.js";
 import { createRebuildScheduler } from "./rebuild-scheduler.js";
 import { captureReplyBaseline } from "./reply-baseline";
-import { refreshTabMeta } from "./tab-meta.js";
-import { resolveActiveTabId } from "./tab-reconcile.js";
+import { resolveActiveTabId, withServerMetadata } from "./tab-reconcile.js";
 import type { SidecarRetryStrategy } from "./useTandemSettings";
 import { deduplicateDocList } from "./useYjsSync";
+import { createWindowCopies, type WindowCopyReport } from "./window-copy";
 
 export type ConnectionStatus = "connected" | "connecting" | "disconnected";
 
@@ -221,6 +221,10 @@ export function createYjsSync(opts?: {
    * live by call time.
    */
   getRetryStrategy?: () => SidecarRetryStrategy;
+  /** This window's Solo/Tandem mode, lazy like `getRetryStrategy` (#2837). */
+  getMode?: () => TandemMode;
+  /** The server restarted and was missing something this window held (#2837). */
+  onWindowCopy?: (report: WindowCopyReport) => void;
 }): YjsSyncState {
   // Merge the current reconnect-strategy backoff into a provider config. The cast
   // is centralized here: the backoff keys forward to the internal websocket at
@@ -293,6 +297,11 @@ export function createYjsSync(opts?: {
   const observers = new Map<string, { cleanup: () => void }>();
   const tabMetaCleanups = new Map<string, () => void>();
   let destroyed = false;
+  const windowCopies = createWindowCopies({
+    getInstallId: () => installId,
+    getMode: () => opts?.getMode?.() ?? "solo",
+    report: (report) => opts?.onWindowCopy?.(report),
+  });
 
   // ---------- setupTabObservers (annotation/awareness/documentMeta) ----------
   const setupTabObservers = (tab: OpenTab): (() => void) => {
@@ -480,6 +489,7 @@ export function createYjsSync(opts?: {
     },
     rebuild: (gen) => {
       console.warn("[Tandem] Server restarted — resyncing documents");
+      windowCopies.capture(tabsState);
       teardownAllTabs();
       bootstrapCleanup?.();
       // Banner state set AFTER cleanup (bootstrapCleanup clears restartTimer).
@@ -552,6 +562,7 @@ export function createYjsSync(opts?: {
         const next = captureReplyBaseline(ydoc, replyBaselines, state, Date.now());
         if (next) replyBaselines = next;
       });
+      windowCopies.track(doc.id, ydoc, provider);
       pendingProviders.set(doc.id, { ydoc, provider });
 
       const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
@@ -594,10 +605,9 @@ export function createYjsSync(opts?: {
 
     // Kept tabs reuse their live ydoc/provider, but refresh the fields the server owns.
     const docById = new Map(docList.map((d) => [d.id, d]));
-    const kept = currentTabs.flatMap((t) => {
-      const entry = docById.get(t.id);
-      return entry ? [refreshTabMeta(t, entry)] : [];
-    });
+    const kept = currentTabs
+      .filter((t) => serverIds.has(t.id))
+      .map((t) => withServerMetadata(t, docById.get(t.id)));
     tabsState = [...kept, ...newTabs];
 
     // Resolve the active tab. A stale re-broadcast of an unchanged active id
@@ -661,6 +671,7 @@ export function createYjsSync(opts?: {
       ctrlInitialSyncComplete = true;
     };
     provider.on("synced", onCtrlSynced);
+    windowCopies.trackControl(ydoc, provider);
     provider.on("status", ({ status }: { status: string }) => {
       connected = status === "connected";
       const known: ConnectionStatus[] = ["connected", "connecting", "disconnected"];
@@ -888,6 +899,7 @@ export function createYjsSync(opts?: {
     destroyed = true;
     // Stop the $effect.root scope (tears down both effects)
     stopEffects();
+    windowCopies.destroy();
     // Tear down every per-tab observer + provider/ydoc (also resets tabsState)
     teardownAllTabs();
     // Tear down bootstrap

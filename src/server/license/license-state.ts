@@ -181,8 +181,8 @@ export function resolveLicenseState(deps: {
   appDataDir: string;
   now: () => number;
   gateEnabled: boolean;
-  // Branded: only a signature-verifying function fits, so the expiry-checking
-  // `verifyLicense` can't be wired here (it would lock out paid users past their
+  // Branded: only a signature-verifying function fits, so a verifier
+  // that also rejects a past `expiresAt` can't be wired here (it would lock out paid users past their
   // update window). See SignatureVerified in license-types.ts.
   verify?: (blob: string) => SignatureVerified;
   /**

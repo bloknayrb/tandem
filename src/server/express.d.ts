@@ -59,6 +59,10 @@ declare module "express" {
     function json(options?: {
       limit?: string;
     }): (req: Request, res: Response, next: NextFunction) => void;
+    function raw(options?: {
+      type?: string;
+      limit?: number;
+    }): (req: Request, res: Response, next: NextFunction) => void;
     function Router(): Router;
   }
 

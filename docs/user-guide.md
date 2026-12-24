@@ -78,7 +78,7 @@ If you'd rather not see the popup at all, turn off **Settings → Editor → Sho
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, and a 3×3 Table with a header row. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block is offered in Markdown files only.
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, a 3×3 Table with a header row, and Property. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`, `prop`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block and Property are offered in Markdown files only.
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
@@ -100,6 +100,20 @@ Click a formula, or move the caret into it, to edit its source; it is drawn agai
 - A formula Tandem can't draw stays as its source with a wavy underline; hover it to see why. Formulas that define their own macros (`\newcommand`, `\def`) are not drawn.
 - The file keeps your LaTeX exactly as you wrote it, so it reads the same on GitHub, in Obsidian and elsewhere. Claude sees and edits the source.
 - `\( … \)` and `\[ … \]` are not read as math, and `.pmd`, `.txt` and `.html` files have none.
+
+### Properties
+
+A Markdown file can start with *front matter*: lines between two `---` that hold tags, aliases, dates and so on. Obsidian calls them properties. Tandem shows them as a list above the text.
+
+- Click a value to change it. Each valid change goes into the document as you type. A value that can't be used, such as a letter in a number, is marked and not saved.
+- Tags, aliases and other lists show as chips. Type and press `Enter` to add one, and select its × to remove it.
+- Click a property's name to rename it, and point at its row for the × that removes it.
+- **Add property** adds one. In a note that has none, type `/property`, or run **Add a property to this note** from the command palette.
+- **Properties**, the heading, folds the list. Tandem remembers that for every note.
+
+Only the lines you change are changed: comments, quotes and the order of the rest stay as they were. **Edit as text** shows the source between its `---` lines, and **Show as a list** goes back. To change what kind of value a property holds, or to edit a value that itself holds properties, a time with a time zone, or an unquoted `yes` or `no`, use the text.
+
+The source is shown on its own when the list can't show it: TOML front matter (`+++`), YAML that isn't valid, YAML with anchors, aliases or tags of its own, or more than the list has room for. Tandem edits the properties of the open file. It does not read an Obsidian vault, so it doesn't suggest tags or property names from other notes.
 
 ### Links
 
@@ -332,7 +346,7 @@ things that do change:
   was opened first. Where the two cover different spans, the nesting is preserved.
 
 Everything else is written back as you left it: YAML and TOML frontmatter (fences and
-all), loose vs tight list spacing, ordered-list start numbers, footnote and reference
+all; text typed right before or after it goes to a paragraph below, so it stays frontmatter), loose vs tight list spacing, ordered-list start numbers, footnote and reference
 definitions, raw HTML blocks, and your file's line endings — a CRLF file stays CRLF, and a
 classic-Mac file with bare carriage returns stays that way too.
 
@@ -794,7 +808,7 @@ Claude can check the connection with `tandem_status`, which reports open documen
 
 Your chat messages, the comments and replies you write, and your accepts, dismisses and edits of annotations can push to Claude in real time rather than waiting for it to poll (in Solo, only chat messages are pushed — see [Solo / Tandem Mode](#solo--tandem-mode)). A text selection isn't pushed on its own; it travels with your next chat message. Sessions Tandem launches for you already get this and need no setup. In a session you start yourself, first Tandem use runs the bundled skill; on the first Tandem response that returns a wake-stream address — `tandem_open`, `tandem_scratchpad` or a read-mode `tandem_status` — the skill automatically arms one [built-in Monitor watch](glossary.md#wake-watch) using it. Claude Code ends each watch after at most 30 minutes, and the skill re-arms it when that happens, which costs one short turn every 30 minutes while the session is idle.
 
-The **built-in Monitor watch** needs no installation or flag and lasts only for that session. It requires a Claude Code account where Monitor is enabled and, on Windows, Git Bash. Asking Claude to watch is recovery if the automatic attempt was skipped or the watch ended (for example after Tandem restarted), not a required setup step.
+The **built-in Monitor watch** needs no installation or flag and lasts only for that session. It requires a Claude Code account where Monitor is enabled and, on Windows, Git Bash. It also follows your own permission rules: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (the plugin below isn't affected). Asking Claude to watch is recovery if the automatic attempt was skipped or the watch ended (for example after Tandem restarted), not a required setup step.
 
 The **Tandem plugin** also needs no flag — install it once and every `claude` you start afterwards picks it up, though it begins watching only when Claude first uses Tandem's skill in that session. Ask for Tandem by name and it starts; a session that has never heard of Tandem is not listening yet. Start `claude` from a terminal, since its [plugin monitor](glossary.md#plugin-monitor) uses that session's program path to find Node.
 
@@ -885,7 +899,7 @@ Verify the file path exists and is readable. The server logs (terminal where you
 
 If you sent a chat message or left a comment and Claude did nothing, start with [I sent a chat message (or left a comment) and nothing happened](troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened): it explains what the status bar's AI label means and walks through the real-time routes.
 
-Make sure Claude Code is running and connected. Check `tandem_status` from Claude Code — if it returns an error, Claude can't reach the server. Run `/mcp` in Claude Code to reconnect.
+Make sure Claude Code is running and connected. Check `tandem_status` from Claude Code — if it returns an error, Claude can't reach the server. Start Tandem if it is closed, then ask again: Claude Code normally reconnects on its next Tandem call, which can take up to half a minute. If it still fails, or you just updated the desktop app on Windows, run `/mcp` in Claude Code. If Claude was watching for your comments and chat before Tandem restarted, ask it to watch again.
 
 If using channels, the server must be running before Claude Code starts. If you restarted the server, restart Claude Code or run `/mcp`. Channel timeout messages such as `/api/events timed out after 10000ms`, `SSE inactivity timeout`, or `/api/channel-reply timed out after 5000ms` mean the server accepted a connection but stopped responding; restart Tandem and reconnect Claude.
 

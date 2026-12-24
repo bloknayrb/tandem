@@ -138,6 +138,7 @@ import { createUpdaterBanner } from "./hooks/useUpdaterBanner.svelte";
 import { createViewportWidth } from "./hooks/useViewportWidth.svelte";
 import { createWebViewZoom } from "./hooks/useWebViewZoom.svelte";
 import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
+import { reportWindowCopy } from "./hooks/window-copy-notice";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
 import { createCommentReveal } from "./layout/comment-reveal.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
@@ -154,6 +155,7 @@ import {
   routeNotificationActivation,
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
+import { reopenNotice } from "./notifications/reopen-notice";
 import { REMEDY_SECTION, withLocalModel } from "./ownership/local-model-line";
 import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "./panel-layout";
@@ -238,6 +240,9 @@ import {
 // safely closes over `settingsState`, which is initialized further down.
 const yjsSync = createYjsSync({
   getRetryStrategy: () => settingsState.settings.sidecarRetryStrategy,
+  getMode: () => modeState.tandemMode,
+  onWindowCopy: (report) =>
+    reportWindowCopy(report, yjsSync, notifications.push, docModals.openVersionHistory),
 });
 onDestroy(() => yjsSync.destroy());
 
@@ -3546,16 +3551,7 @@ function dismissModelPicker() {
           // exactly what a broken retry looks like.
           void triggerSave(action.documentId, { announceBusy: true });
         } else {
-          notifications.push({
-            // Deterministic per-doc id (matches the dedupKey) so repeat clicks
-            // coalesce on one stable row instead of risking a same-ms id clash.
-            id: `retry-unavailable-${action.documentId}`,
-            type: "general-error",
-            severity: "warning",
-            message: "Reopen the document to retry the save.",
-            dedupKey: `retry-unavailable:${action.documentId}`,
-            timestamp: Date.now(),
-          });
+          notifications.push(reopenNotice("retry-unavailable", action.documentId));
         }
       }}
     />
