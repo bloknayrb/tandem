@@ -8,6 +8,7 @@ import { formatDiagnostics, summarizeUserAgent } from "../../utils/diagnostics";
 import { fetchDiagnostics } from "../../utils/diagnostics-fetch";
 import { openServerPath } from "../../utils/server-paths";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 
 // Keep `$props()` as a single proxy variable and read fields via `ctx.foo`.
 // Capturing into a local and then destructuring (`let c = $props(); let { open } = c`)
@@ -203,11 +204,10 @@ const aboutRows = $derived.by(() => {
   {/if}
 </div>
 
-<div
+<SettingsSection id="app-details"
   data-testid="settings-modal-app-info-footer"
   style="border-top: 1px solid var(--tandem-border); padding-top: 10px;"
 >
-  <div class="settings-section-label">About</div>
   {#if appInfo.loading}
     <div style="font-size: 11px; color: var(--tandem-fg-subtle);">Loading...</div>
   {:else if appInfo.info}
@@ -229,4 +229,4 @@ const aboutRows = $derived.by(() => {
       App info unavailable.
     </div>
   {/if}
-</div>
+</SettingsSection>

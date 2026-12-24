@@ -312,6 +312,84 @@ describe("SettingsManagedAgentSection", () => {
     await waitFor(() => expect(find("settings-opencode-stopped")).not.toBeNull());
     vi.useRealTimers();
   });
+
+  it("says why the choice is unknown when the server fails or has no such setting", async () => {
+    fetchSpy.mockImplementation(async () => new Response("{}", { status: 500 }));
+    const { container, unmount } = render(SettingsManagedAgentSection, {
+      props: { enabled: true },
+    });
+    const find = (id: string) => container.querySelector(`[data-testid='${id}']`);
+    await waitFor(() =>
+      expect(find("settings-managed-agent-error")?.textContent).toContain("HTTP 500"),
+    );
+    expect(find("settings-managed-agent-unavailable")).toBeNull();
+    unmount();
+
+    fetchSpy.mockImplementation(async () => new Response("{}", { status: 404 }));
+    const second = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const findSecond = (id: string) => second.container.querySelector(`[data-testid='${id}']`);
+    await waitFor(() =>
+      expect(findSecond("settings-managed-agent-unavailable")?.textContent).toContain(
+        "isn't available",
+      ),
+    );
+    expect(findSecond("settings-managed-agent-error")).toBeNull();
+  });
+});
+
+describe("createAcpStatusStore", () => {
+  const fetchSpy = vi.fn<typeof fetch>();
+  let origFetch: typeof fetch;
+
+  beforeEach(() => {
+    fetchSpy.mockReset();
+    origFetch = globalThis.fetch;
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  it("tells a failed read, a missing route and an answer apart", async () => {
+    let status = 500;
+    fetchSpy.mockImplementation(
+      async () =>
+        new Response(JSON.stringify(status === 200 ? makeStatus() : { message: "C:\\secret" }), {
+          status,
+        }),
+    );
+    let store!: ReturnType<typeof createAcpStatusStore>;
+    const dispose = $effect.root(() => {
+      store = createAcpStatusStore({ enabled: true, pollMs: 0 });
+    });
+
+    await store.refresh();
+    expect(store.error).toContain("HTTP 500");
+    // The server's own text can carry a path; only the code is shown.
+    expect(store.error).not.toContain("secret");
+    expect(store.unavailable).toBe(false);
+
+    status = 404;
+    await store.refresh();
+    expect(store.unavailable).toBe(true);
+    expect(store.error).toBeNull();
+
+    status = 200;
+    await store.refresh();
+    expect(store.status?.managedAgent).toBe("opencode");
+    expect(store.unavailable).toBe(false);
+    expect(store.error).toBeNull();
+
+    // A later failure keeps the last known answer beside the reason.
+    status = 503;
+    await store.refresh();
+    expect(store.status?.managedAgent).toBe("opencode");
+    expect(store.error).toContain("HTTP 503");
+
+    store.destroy();
+    dispose();
+  });
 });
 
 describe("createAcpPermissionsStore", () => {

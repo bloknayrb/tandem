@@ -9,6 +9,7 @@ import { createModels } from "../../hooks/useModels.svelte";
 import { createModelsWriteAccess } from "../../hooks/useModelsWriteAccess.svelte";
 import { createRadioGroup } from "../../hooks/useRadioGroup.svelte";
 import type { ModelProvider, ModelRegistryEntry } from "../../hooks/useTandemSettings.svelte";
+import { sectionHeadingId } from "../../settings/destinations";
 import { MCP_BASE_URL } from "../../utils/backend-ports";
 import { disabledControlStyle } from "../../utils/colors";
 import {
@@ -20,6 +21,7 @@ import {
 import LiveRegion from "../LiveRegion.svelte";
 import ModelEditModal from "../ModelEditModal.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 
 // `SettingsTabContext` is the registry's uniform Props contract; besides
 // `readOnly` this tab reads none of its fields directly (the Models
@@ -590,15 +592,14 @@ async function cancelDelete(id: string) {
      setting the merged notices send the user to ("set who answers your chat
      back to Claude in Settings → Models"). Live-region roles sit on the text
      lines only; R2.8's line is not a live region. -->
-<section
-  data-testid="chat-answerer-section"
+<SettingsSection
+  id="chat-answerer" data-testid="chat-answerer-section"
   style="display: flex; flex-direction: column; gap: var(--tandem-space-2); margin-bottom: var(--tandem-space-4); padding-bottom: var(--tandem-space-3); border-bottom: 1px solid var(--tandem-border);"
 >
-  <div class="settings-section-label" id="chat-answerer-label">Who answers your chat</div>
   <div
     bind:this={answererGroup}
     role="radiogroup"
-    aria-labelledby="chat-answerer-label"
+    aria-labelledby={sectionHeadingId("chat-answerer")}
     aria-describedby="chat-answerer-description models-own-window-msg"
     aria-disabled={answererUnavailable}
     tabindex="-1"
@@ -699,7 +700,7 @@ async function cancelDelete(id: string) {
       {chatAnswerer.outcomeLine}
     </div>
   {/if}
-</section>
+</SettingsSection>
 
 <!-- #1123 R4 (S1, S2): what a local model can be and what Tandem sends it.
      Outside the list-state branch below, so it shows in all five states. -->
@@ -786,9 +787,9 @@ async function cancelDelete(id: string) {
         {@const bucket = grouped.get(provider) ?? []}
         {#if bucket.length > 0}
           <div>
-            <div class="settings-section-label">
+            <h3 class="settings-section-label">
               {providerHeading(provider)}
-            </div>
+            </h3>
             <div style="display: flex; flex-direction: column; gap: 4px;">
               {#each bucket as entry, i (entry.id)}
                 {@const unusableProvider = !isLocalProvider(entry.provider)}
@@ -944,11 +945,10 @@ async function cancelDelete(id: string) {
 
 <!-- Rendered outside the loading / load-failed / empty / list chain above, so
      the off switch is there in every state of the list. -->
-<section
-  data-testid="local-model-editing-section"
+<SettingsSection
+  id="local-suggestions" data-testid="local-model-editing-section"
   style="display: flex; flex-direction: column; gap: var(--tandem-space-2); margin-top: var(--tandem-space-4); padding-top: var(--tandem-space-3); border-top: 1px solid var(--tandem-border);"
 >
-  <div class="settings-section-label">Local models and your document</div>
   <label
     style="display: flex; align-items: flex-start; gap: var(--tandem-space-2); font-size: 13px; color: var(--tandem-fg);"
   >
@@ -1040,7 +1040,7 @@ async function cancelDelete(id: string) {
       {localModel.saveNotice}
     </div>
   {/if}
-</section>
+</SettingsSection>
 
 <!-- List-level banner: the store's reactive `saveError`, set by a rolled-back
      fire-and-forget mutator (default/toggle/delete). Suppressed while the editor

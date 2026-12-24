@@ -7,11 +7,13 @@ import type {
   TextSize,
   ThemePreference,
 } from "../hooks/useTandemSettings.svelte";
+import { sectionHeadingId } from "../settings/destinations";
 import { settingsThemeValues } from "../shell/theme-options";
 import { disabledControlStyle } from "../utils/colors";
 import ConsoleSoundSettings from "./ConsoleSoundSettings.svelte";
 import "./settings-card.css";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 
 type Props = SettingsTabContext;
 
@@ -24,9 +26,6 @@ const THEME_LABEL: Record<ThemePreference, string> = {
   system: "System",
   console: "Console",
 };
-
-const sectionLabelStyle =
-  "font-size: 11px; font-weight: 600; color: var(--tandem-fg); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;";
 
 // Decorations mirror group (1.13): [settings field, testid, label]. Mirrors the
 // title-bar Decorations control; editing any row auto-unmutes the master overlay.
@@ -87,11 +86,10 @@ const densityRg = createRadioGroup<Density>(
 </script>
 
 <!-- Theme -->
-<div>
-  <div id="settings-theme-label" style={sectionLabelStyle}>Theme</div>
+<SettingsSection id="theme">
   <div
     role="radiogroup"
-    aria-labelledby="settings-theme-label"
+    aria-labelledby={sectionHeadingId("theme")}
     tabindex="-1"
     onkeydown={themeRg.handleKeyDown}
     style="display: flex; gap: var(--tandem-space-2);"
@@ -141,14 +139,13 @@ const densityRg = createRadioGroup<Density>(
       neutral Light. A dark OS appearance still resolves to Dark.
     </div>
   {/if}
-</div>
+</SettingsSection>
 
 <!-- Default Tab -->
-<div>
-  <div id="settings-default-tab-label" style={sectionLabelStyle}>Default Tab</div>
+<SettingsSection id="default-tab">
   <div
     role="radiogroup"
-    aria-labelledby="settings-default-tab-label"
+    aria-labelledby={sectionHeadingId("default-tab")}
     tabindex="-1"
     onkeydown={primaryTabRg.handleKeyDown}
     style="display: flex; gap: var(--tandem-space-2);"
@@ -178,15 +175,14 @@ const densityRg = createRadioGroup<Density>(
       Annotations
     </button>
   </div>
-</div>
+</SettingsSection>
 
 
 <!-- Text Size -->
-<div>
-  <div id="settings-text-size-label" style={sectionLabelStyle}>Text Size</div>
+<SettingsSection id="text-size">
   <div
     role="radiogroup"
-    aria-labelledby="settings-text-size-label"
+    aria-labelledby={sectionHeadingId("text-size")}
     tabindex="-1"
     onkeydown={textSizeRg.handleKeyDown}
     style="display: flex; gap: var(--tandem-space-2);"
@@ -209,11 +205,10 @@ const densityRg = createRadioGroup<Density>(
   <div style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);">
     Reading density only — use browser zoom (Ctrl + =/−) to scale the whole UI.
   </div>
-</div>
+</SettingsSection>
 
 <!-- Accent Color -->
-<div>
-  <div id="settings-accent-color-label" style={sectionLabelStyle}>Accent Color</div>
+<SettingsSection id="accent-color">
   <div style="display: flex; align-items: center; gap: 8px;">
     <span
       aria-hidden="true"
@@ -225,7 +220,7 @@ const densityRg = createRadioGroup<Density>(
       min="0"
       max="360"
       step="1"
-      aria-labelledby="settings-accent-color-label"
+      aria-labelledby={sectionHeadingId("accent-color")}
       value={settings.accentHue}
       disabled={readOnly || settings.theme === "console"}
       oninput={(e) => onUpdate({ accentHue: Number((e.target as HTMLInputElement).value) })}
@@ -240,14 +235,13 @@ const densityRg = createRadioGroup<Density>(
       Console keeps its own orange. Pick another theme to change the accent.
     </div>
   {/if}
-</div>
+</SettingsSection>
 
 <!-- Density -->
-<div>
-  <div id="settings-density-label" style={sectionLabelStyle}>Spacing Density</div>
+<SettingsSection id="spacing">
   <div
     role="radiogroup"
-    aria-labelledby="settings-density-label"
+    aria-labelledby={sectionHeadingId("spacing")}
     tabindex="-1"
     onkeydown={densityRg.handleKeyDown}
     style="display: flex; gap: var(--tandem-space-2);"
@@ -267,12 +261,11 @@ const densityRg = createRadioGroup<Density>(
       </button>
     {/each}
   </div>
-</div>
+</SettingsSection>
 
 <!-- Decorations (#596 → 1.13: per-type display toggles, mirrored from the
      title-bar Decorations control) -->
-<div>
-  <div style={sectionLabelStyle}>Decorations</div>
+<SettingsSection id="text-marks">
   {#each DECORATION_ROWS as [field, testid, label] (field)}
     <label
       data-testid={testid}
@@ -298,7 +291,7 @@ const densityRg = createRadioGroup<Density>(
     Turn a type off to hide its inline marks in the editor. Annotation cards in the
     side panel stay visible. Display-only — hiding Notes never affects what Claude reads.
   </div>
-</div>
+</SettingsSection>
 
 <!-- Reduce Motion -->
 <div>

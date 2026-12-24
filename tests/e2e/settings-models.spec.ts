@@ -385,6 +385,16 @@ test("the title chip shows only while chat is set to an enabled local Default", 
   await expect.poll(readServerAnswerer).toBe("local");
   await closeSettings(page);
   await expect(page.locator(CHIP)).toBeVisible();
+
+  // The chip leads to the section that decides it, and focus stays there once
+  // the models have loaded.
+  await page.locator(CHIP).click();
+  const heading = page.getByRole("heading", { level: 3, name: "Who answers your chat" });
+  await answererSettled(page, "local");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await closeSettings(page);
+
   await gotoModelsTab(page);
   const toggle = page.locator(`[data-testid='model-toggle-${entry.id}']`);
   await toggle.click();

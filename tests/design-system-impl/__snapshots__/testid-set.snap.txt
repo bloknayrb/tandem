@@ -455,6 +455,7 @@ models-reload-btn
 models-save-error
 network-autostart-error
 network-autostart-toggle
+network-autostart-unread
 network-degraded-delay-slider
 network-restart-sidecar
 network-retry-strategy
@@ -554,6 +555,7 @@ settings-default-save-folder-pick
 settings-default-save-folder-reset
 settings-managed-agent-error
 settings-managed-agent-section
+settings-managed-agent-unavailable
 settings-margin-annotations
 settings-modal
 settings-modal-app-info-footer

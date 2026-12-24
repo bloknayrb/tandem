@@ -37,6 +37,8 @@ export interface AcpStatusStore {
   readonly isOpencodeActive: boolean;
   readonly loading: boolean;
   readonly error: string | null;
+  /** This server has no such setting (404), which is not a failure to read it. */
+  readonly unavailable: boolean;
   refresh(): Promise<AcpStatusResponse | null>;
   start(): Promise<AcpStatusResponse | null>;
   stop(): Promise<boolean>;
@@ -59,6 +61,7 @@ export function createAcpStatusStore(opts?: {
   let status = $state<AcpStatusResponse | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
+  let unavailable = $state(false);
   let destroyed = false;
   let seq = 0;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -107,9 +110,12 @@ export function createAcpStatusStore(opts?: {
       });
       if (superseded()) return null;
       if (!res.ok) {
-        if (res.status === 404) {
+        unavailable = res.status === 404;
+        if (unavailable) {
           status = null;
           error = null;
+        } else {
+          error = `Tandem couldn't read which assistant it runs (HTTP ${res.status}).`;
         }
         return null;
       }
@@ -117,6 +123,7 @@ export function createAcpStatusStore(opts?: {
       if (superseded()) return null;
       // A new object would re-run everything that reads it, on every poll.
       if (JSON.stringify(next) !== JSON.stringify(status)) status = next;
+      unavailable = false;
       error = null;
       return next;
     } catch (err) {
@@ -191,6 +198,9 @@ export function createAcpStatusStore(opts?: {
     },
     get error() {
       return error;
+    },
+    get unavailable() {
+      return unavailable;
     },
     refresh,
     start: () => run(API_ACP_START),

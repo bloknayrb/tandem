@@ -30,6 +30,7 @@ import { responseErrorMessage } from "../../utils/response-error";
 import PushRoutesInfo from "../PushRoutesInfo.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsManagedAgentSection from "./SettingsManagedAgentSection.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 import SettingsTandemClaudeSection from "./SettingsTandemClaudeSection.svelte";
 
 // Map the server's stable `code` field (POST /api/launcher/working-directory,
@@ -363,13 +364,12 @@ function handleReset() {
   manually using the MCP endpoint on the Network tab.
 </p>
 
-<div>
-  <div class="settings-section-label">
-    Selection Sensitivity:
-    <span style="font-weight: 400; text-transform: none;">
+<SettingsSection id="selection-delay">
+  {#snippet aside()}
+    <span class="settings-hint">
       {(ctx.settings.selectionDwellMs / 1000).toFixed(1)}s
     </span>
-  </div>
+  {/snippet}
   <div class="settings-hint" style="margin-bottom: 6px;">
     How long you must hold a selection before your AI notices it
   </div>
@@ -392,7 +392,7 @@ function handleReset() {
     <span>{(SELECTION_DWELL_MIN_MS / 1000).toFixed(1)}s</span>
     <span>{(SELECTION_DWELL_MAX_MS / 1000).toFixed(1)}s</span>
   </div>
-</div>
+</SettingsSection>
 
 <label
   data-testid="settings-modal-selection-toolbar-toggle"
@@ -420,8 +420,7 @@ function handleReset() {
 {/if}
 
 {#if wdLoaded && hasIntegration}
-  <div data-testid="settings-modal-working-directory" style="display: flex; flex-direction: column; gap: var(--tandem-space-2);">
-    <div class="settings-section-label">Claude working directory</div>
+  <SettingsSection id="claude-folder" data-testid="settings-modal-working-directory" style="display: flex; flex-direction: column; gap: var(--tandem-space-2);">
     <div class="settings-hint">
       Folder where Claude launches. Defaults to your home directory if empty.
     </div>
@@ -475,7 +474,7 @@ function handleReset() {
         {wdError}
       </div>
     {/if}
-  </div>
+  </SettingsSection>
 {/if}
 
 {#if ACP_ENABLED}
@@ -505,11 +504,10 @@ function handleReset() {
      Claude-Code-only routes to a Claude-Desktop-only user is #1299's lie
      pointed the other way. -->
 {#if wdLoaded && hasIntegration}
-  <div
+  <SettingsSection id="real-time-updates"
     data-testid="settings-modal-push-routes"
     style="display: flex; flex-direction: column; gap: var(--tandem-space-2);"
   >
-    <div class="settings-section-label">Real-time updates</div>
     <!-- One sentence, not two: `PushRoutesInfo`'s first rendered line already
          says sessions Tandem starts for you are woken directly and need nothing
          further. A second "Sessions Tandem starts for you are already covered."
@@ -556,7 +554,7 @@ function handleReset() {
         <code>claude --dangerously-load-development-channels server:tandem-channel</code>.
       {/if}
     </p>
-  </div>
+  </SettingsSection>
 {/if}
 
 <button
