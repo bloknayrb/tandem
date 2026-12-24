@@ -501,6 +501,12 @@ pending-update-banner
 pending-update-banner-check
 pending-update-banner-dismiss
 pending-update-banner-live
+pmd-comments-banner
+pmd-comments-in-btn
+pmd-comments-later-btn
+pmd-comments-live
+pmd-comments-name
+pmd-comments-out-btn
 pmd-page
 pmd-pages-view
 pmd-thumb

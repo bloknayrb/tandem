@@ -16,8 +16,19 @@ import {
 } from "../document-service.js";
 import { sendApiError } from "./_shared.js";
 
-const badRequest = (res: Response, message: string) =>
-  void res.status(400).json({ error: "BAD_REQUEST", message });
+/** The file and answer a body names, or what is wrong with it. */
+function readBody(body: unknown) {
+  const { documentId, answer, name } = (body ?? {}) as Record<string, unknown>;
+  if (answer !== "in" && answer !== "out") return 'answer must be "in" or "out".';
+  if (typeof name !== "string" || name.length > MAX_COMMENT_NAME) {
+    return `name must be a string of at most ${MAX_COMMENT_NAME} characters.`;
+  }
+  const open = [...getOpenDocs().values()].find((d) => d.id === documentId);
+  if (open?.format !== "pmd" || open.source !== "file") {
+    return "documentId must name an open Portable Markdown file.";
+  }
+  return { id: open.id, filePath: open.filePath, answer, name: name.trim() || "Reviewer" } as const;
+}
 
 /**
  * POST /api/pmd/comments `{ documentId, answer: "in" | "out", name }`: do the
@@ -36,20 +47,15 @@ export function makePmdCommentsHandler(ownWindow?: OwnWindowPolicy) {
       return;
     }
     if (assertLoopbackForMutation(req, res)) return;
-    const { documentId, answer, name } = (req.body ?? {}) as Record<string, unknown>;
-    if (answer !== "in" && answer !== "out")
-      return badRequest(res, 'answer must be "in" or "out".');
-    if (typeof name !== "string" || name.length > MAX_COMMENT_NAME) {
-      return badRequest(res, `name must be a string of at most ${MAX_COMMENT_NAME} characters.`);
+    const asked = readBody(req.body);
+    if (typeof asked === "string") {
+      res.status(400).json({ error: "BAD_REQUEST", message: asked });
+      return;
     }
-    const open = [...getOpenDocs().values()].find((d) => d.id === documentId);
-    if (open?.format !== "pmd" || open.source !== "file") {
-      return badRequest(res, "documentId must name an open Portable Markdown file.");
-    }
+    const { id, filePath, answer, name } = asked;
     try {
-      const { id, filePath } = open;
       const had = commentChoice(filePath)?.answer;
-      await setCommentChoice(filePath, { answer, name: name.trim() || "Reviewer" });
+      await setCommentChoice(filePath, { answer, name });
       mirrorCommentChoice(getOrCreateDocument(id), filePath);
       let save: SaveResult | undefined;
       if (answer === "in" || had === "in") {

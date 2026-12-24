@@ -335,12 +335,16 @@ const FAN_IN = [
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
   "server/mcp/docx-apply.ts -> server/documents/reload-family.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
   "server/mcp/routes/backups.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/reload-family.ts (value) x1",
   // Settings > Replay tutorial (#2605): restores welcome.md's original text
   // through the family's write-and-reload core, then resets the seeds.
+  "server/mcp/routes/pmd-comments.ts -> server/documents/pmd-comment-choice.ts (value) x1",
+  "server/mcp/routes/pmd-comments.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/replay-tutorial.ts -> server/documents/reload-family.ts (value) x1",
   // document-service reaching in is the point of the conflict split: it read
   // `Y_MAP_EXTERNAL_CONFLICT` through a helper it owned, so the watcher had to
@@ -411,6 +415,12 @@ const FAN_OUT = [
   "server/documents/dirty.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/dirty.ts -> shared/constants.ts (value) x1",
   "server/documents/dirty.ts -> shared/origins.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> server/integrations/storage.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> server/platform.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> shared/origins.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> shared/pmd/comments-state.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/arbiter-merge.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/doc-hash.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/schema.ts (value) x1",
@@ -432,6 +442,18 @@ const FAN_OUT = [
   "server/documents/pmd-comments-in.ts -> shared/sanitize.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> shared/types.ts (type) x1",
   "server/documents/pmd-comments-in.ts -> shared/utils.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/annotations/projection.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/file-io/pmd/comments-out.ts (type) x1",
+  "server/documents/pmd-comments-out.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/mode.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/positions.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/client-attribution.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/sanitize.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/types.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-io/pmd/comments-out.ts (type) x1",
   "server/documents/pmd-save.ts -> server/file-io/regular-file.ts (value) x1",
   "server/documents/populate.ts -> server/events/queue.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/index.ts (value) x1",

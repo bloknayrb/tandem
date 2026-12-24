@@ -190,7 +190,7 @@ describe("beside comments written elsewhere", () => {
   it("writes nothing the second time", () => {
     const put = [one(), one({ root: "c1" })];
     const first = write(file, { put }).text;
-    expect(write(first, { put })).toEqual({ text: first, changed: false, left: 0 });
+    expect(write(first, { put })).toEqual({ text: first, changed: false, left: 0, notices: [] });
   });
 
   it("answers one with an id, and gives one without an id its own, once", () => {
@@ -235,7 +235,12 @@ describe("beside comments written elsewhere", () => {
 
   it("writes nothing into a section that doesn't end", () => {
     const open = pmd("One.", "::: comment {by=Sam}\nHm");
-    expect(write(open, { put: [one()] })).toEqual({ text: open, changed: false, left: 1 });
+    expect(write(open, { put: [one()] })).toEqual({
+      text: open,
+      changed: false,
+      left: 1,
+      notices: [],
+    });
   });
 });
 

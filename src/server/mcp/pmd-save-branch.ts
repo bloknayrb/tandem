@@ -45,6 +45,14 @@ export function failedSave(err: unknown, noticeId: string): SaveResult {
   };
 }
 
+function heldNotice(held: number): string[] {
+  if (held === 0) return [];
+  const some = held === 1 ? "1 comment isn't" : `${held} comments aren't`;
+  return [
+    `${some} in the file, because Solo mode is on. Save again after you switch to Tandem mode.`,
+  ];
+}
+
 /**
  * The `.pmd` branch of `saveDocumentToDisk`: a result to return now (skipped, or
  * saved with nothing to write), or the notices of a write to finish as usual.
@@ -82,11 +90,7 @@ export async function savePmdBranch(
   if (source === "manual") {
     mirrorCommentChoice(doc, docState.filePath, countOutgoing(doc));
   }
-  if (out && out.held > 0) {
-    r.notices.push(
-      `${out.held === 1 ? "1 comment isn't" : `${out.held} comments aren't`} in the file, because Solo mode is on. Save again after you switch to Tandem mode.`,
-    );
-  }
+  r.notices.push(...heldNotice(out?.held ?? 0));
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

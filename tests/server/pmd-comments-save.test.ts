@@ -340,7 +340,7 @@ describe("what goes in", () => {
   it("asked again right before the write, one that may no longer go stops the save", async () => {
     const { doc } = await open();
     const a = put(doc, "first part");
-    const out = [{ id: ownCommentId(a) }] as Parameters<typeof mayStillGo>[1];
+    const out = [{ id: ownCommentId(a) }] as unknown as Parameters<typeof mayStillGo>[1];
     expect(mayStillGo(doc, out)).toBe(true);
     setMode("solo");
     expect(mayStillGo(doc, out)).toBe(false);

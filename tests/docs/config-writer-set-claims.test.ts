@@ -395,6 +395,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/documents/replace-content.ts": 2,
   // A .pmd's explicit save: the user's own document, merged into its file.
   "src/server/documents/pmd-save.ts": 1,
+  // `pmd-comments.json` in app data: which `.pmd` files the user said yes or no to.
+  "src/server/documents/pmd-comment-choice.ts": 1,
   // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
   // conservatively (#1768), moved out of reload-family.ts (#2621 review).
   "src/server/documents/docx-sidecar-read.ts": 1,
