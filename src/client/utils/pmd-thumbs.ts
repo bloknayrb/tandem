@@ -44,7 +44,10 @@ export function pageAt(spans: PageSpans, top: number): number {
     prev = n;
   }
   if (found >= 0) return found;
-  return Math.max(0, spans.starts.findIndex((s) => s !== null && s !== undefined));
+  return Math.max(
+    0,
+    spans.starts.findIndex((s) => s !== null && s !== undefined),
+  );
 }
 
 /**
