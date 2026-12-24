@@ -41,6 +41,7 @@ import {
 } from "./extensions/pmd-view";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
+import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
@@ -169,6 +170,7 @@ $effect(() => {
       // HeadingCollapse stays after AnnotationExtension (#650).
       ...buildSchemaExtensions(),
       Collaboration.configure({ document: ydoc }),
+      SizeGuardExtension.configure({ ydoc, onNotify: (n) => untrack(() => onNotify?.(n)) }),
       CollaborationCursor.configure({
         provider,
         user: {

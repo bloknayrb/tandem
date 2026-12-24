@@ -284,8 +284,10 @@ export function replaceActive(
   const tr = view.state.tr
     .insertText(replaceText, from, to)
     .setMeta(findReplaceKey, { type: "next" });
+  const before = view.state.doc;
   view.dispatch(tr);
-  return true;
+  // A plugin can refuse the change (size-guard.ts, raw-join-guard.ts).
+  return view.state.doc !== before;
 }
 
 export async function replaceAll(
@@ -310,7 +312,13 @@ export async function replaceAll(
         const { from, to } = chunk[i];
         tr = tr.insertText(replaceText, from, to);
       }
+      const before = view.state.doc;
       view.dispatch(tr);
+      if (view.state.doc === before) {
+        // Refused by a plugin, as in `replaceActive`: every retry would be too.
+        partial = true;
+        break;
+      }
       replaced += chunk.length;
       onProgress?.(replaced, replaced + (state.matches.length - chunk.length));
     } catch (err) {

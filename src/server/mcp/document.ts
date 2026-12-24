@@ -50,6 +50,7 @@ import { getOrCreateDocument } from "../yjs/provider.js";
 import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
+import { noRoomForBlocks, noRoomForItems, noRoomForText } from "./content-room.js";
 import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
 // Document model (pure logic)
 import {
@@ -903,6 +904,9 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
+              const noRoom = noRoomForText(r.doc, newText, from, to);
+              if (noRoom) return noRoom;
+
               // Auto-dismiss (Claude's own records only): read before any write.
               const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
               // Every rejection below MUST precede the first `withMcp` — Y.js does not
@@ -1206,10 +1210,11 @@ export function registerDocumentTools(server: McpServer): void {
               // insertAfter / insertBefore
               const refused = insertRefusal(op, markdown, parsedInsert);
               if (refused) return refused;
+              const { tree } = parsedInsert as { tree: Root };
+              const noRoom = noRoomForItems(r.doc, markdown as string, tree);
+              if (noRoom) return noRoom;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
-              const { items, deferred } = buildListItemsFromTree(
-                (parsedInsert as { tree: Root }).tree,
-              );
+              const { items, deferred } = buildListItemsFromTree(tree);
               if (items.length === 0) {
                 return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
               }
@@ -1317,7 +1322,10 @@ export function registerDocumentTools(server: McpServer): void {
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
             const fragBefore = fragment.length;
-            withMcp(r.doc, () => appendMdast(r.doc, (parsed as { tree: Root }).tree));
+            const { tree } = parsed as { tree: Root };
+            const noRoom = noRoomForBlocks(r.doc, content, tree);
+            if (noRoom) return noRoom;
+            withMcp(r.doc, () => appendMdast(r.doc, tree));
             const fragAfter = fragment.length;
 
             // Stamp only the freshly-appended top-level blocks as Claude authorship,
