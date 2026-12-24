@@ -115,6 +115,22 @@ describe("tandem_edit", () => {
     expect(saveMarkdown(doc)).toBe(`${FM}\n\nThe Body text\n`);
   });
 
+  it.each([
+    ["a code block", "```js\nconst a = 1\n```"],
+    ["a formula", "$$\nx^2\n$$"],
+    ["a list", "- a\n- b"],
+  ])("leaves %s below it what it is when it is removed", async (_name, block) => {
+    const doc = open(`${FM}\n\n${block}\n`);
+    const res = await call("tandem_edit", { from: 0, to: L + 1, newText: "" });
+    expect(res).toMatchObject({ error: true, details: { reason: "frontmatter" } });
+    expect(saveMarkdown(doc)).toBe(`${FM}\n\n${block}\n`);
+    // What the refusal points to.
+    expect(await call("tandem_edit", { from: 0, to: L, newText: "" })).toMatchObject({
+      error: false,
+    });
+    expect(saveMarkdown(doc).trim()).toBe(block);
+  });
+
   it("removes it whole, with or without the line break after it", async () => {
     for (const to of [L, L + 1]) {
       const doc = open();
@@ -179,9 +195,13 @@ describe("suggestions", () => {
         "propose_replacement",
         { quoted_text, suggested_text, rationale: "r" },
         { ydoc: doc, canEdit: () => true },
-      ).effect;
-    expect(propose("---\ntitle", "x")).toMatchObject({ ok: false, errorCode: "INVALID_RANGE" });
-    expect(propose("My Note", "Other")).toMatchObject({ ok: true });
+      );
+    const refused = propose("---\ntitle", "x");
+    expect(refused.effect).toMatchObject({ ok: false, errorCode: "INVALID_RANGE" });
+    // It quotes text, and has neither offsets nor `tandem_appendContent`.
+    expect(JSON.stringify(refused.result)).toContain("Quote only text between its two fences");
+    expect(JSON.stringify(refused.result)).not.toContain("tandem_appendContent");
+    expect(propose("My Note", "Other").effect).toMatchObject({ ok: true });
     doc.destroy();
   });
 });

@@ -292,6 +292,14 @@ describe("paste", () => {
     expect(read(editor)).toEqual([FM, "heading:Head", "paragraph:Text"]);
   });
 
+  it("prose between two rules pasted into an empty note stays prose", () => {
+    const editor = makeEditor([para("")]);
+    select(editor, 1);
+    paste(editor, "---\n\n## Summary\n\nNote: points\n\n---\n\nMore");
+    expect(frontmatterBlock(editor.state.doc)).toBe(null);
+    expect(read(editor).join()).not.toContain("---");
+  });
+
   it("cutting and pasting the whole note keeps it", () => {
     const source = makeEditor();
     const all = source.state.doc.slice(0, source.state.doc.content.size);

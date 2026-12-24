@@ -14,6 +14,7 @@ import {
   isFrontmatterSource,
   repairFrontmatter,
   replacedFrontmatter,
+  startsWithProperties,
 } from "../../../shared/frontmatter";
 import { RAW_ATTRS } from "./markdown-html";
 
@@ -399,7 +400,8 @@ function markPasted(state: EditorState): Transaction | null {
   if (!first || first.type.name !== "paragraph" || RAW_ATTRS.some((k) => first.attrs[k])) {
     return null;
   }
-  if (!isFrontmatterSource(sourceText(first))) return null;
+  const text = sourceText(first);
+  if (!isFrontmatterSource(text) || !startsWithProperties(text)) return null;
   const attrs = { ...first.attrs, ...FRONTMATTER_ATTRS };
   return state.tr.setNodeMarkup(0, undefined, attrs);
 }
@@ -408,7 +410,7 @@ function markPasted(state: EditorState): Transaction | null {
 function pasteWithFrontmatter(view: EditorView, text: string): boolean {
   const end = frontmatterEnd(text);
   const { $from, $to } = view.state.selection;
-  if (end === null || $from.pos > 1) return false;
+  if (end === null || !startsWithProperties(text) || $from.pos > 1) return false;
   // Into an empty first block, or over the whole note.
   if ($to.pos < view.state.doc.content.size - 1 && view.state.doc.firstChild?.content.size) {
     return false;

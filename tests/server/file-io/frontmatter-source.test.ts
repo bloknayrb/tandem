@@ -7,6 +7,7 @@ import {
   frontmatterEnd,
   isFrontmatterSource,
   repairFrontmatter,
+  startsWithProperties,
 } from "../../../src/shared/frontmatter.js";
 import { mulberry32 } from "../../helpers/prng.js";
 import { makeMarkdownDoc } from "../../helpers/ydoc-factory.js";
@@ -63,6 +64,36 @@ describe("the rule and the parser agree", () => {
   });
 });
 
+describe("startsWithProperties", () => {
+  it.each([
+    "---\ntitle: x\n---",
+    "---\ntags:\n  - a\n---",
+    '---\n"my key": x\n---',
+    "---\n# a comment\ntitle: x\n---",
+    "---\n\ntitle: x\n---\n\nBody",
+    "---\n# a comment\n\ntitle: x\n---",
+    "---\ntitle: x\n\n---",
+    "---\n---",
+    "+++\na = 1\n+++",
+    '+++\n"my key" = 1\n+++',
+    "+++\n'my key'.b = 1\n+++",
+    "+++\n\n[table]\na = 1\n+++",
+  ])("takes %j", (text) => expect(startsWithProperties(text)).toBe(true));
+
+  it.each([
+    "---\n\n## Summary\n\nNote: points\n\n---",
+    "---\n\nNote: points\n\n---",
+    "---\n\n---",
+    "---\n\nText\n\n---",
+    "---\nJust prose\n---",
+    "---\n- a: b\n---",
+    "+++\n\nText\n\n+++",
+    '+++\n"unclosed = 1\n+++',
+    "---\ntitle: x",
+    "title: x",
+  ])("leaves %j as prose", (text) => expect(startsWithProperties(text)).toBe(false));
+});
+
 describe("repairFrontmatter", () => {
   it("always answers with front matter", () => {
     for (const s of SAMPLES) {
@@ -82,6 +113,18 @@ describe("a saved file starts with front matter only when the document does", ()
       expect(frontmatterEnd(saveMarkdown(doc)), JSON.stringify(s)).toBeNull();
       doc.destroy();
     }
+  });
+
+  it("text typed at the top of a raw block that is not front matter", () => {
+    const doc = makeMarkdownDoc("<!-- c -->\n\nText\n");
+    const top = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+    (top.get(0) as Y.XmlText).insert(0, "---\na: 1\n---\n");
+    const saved = saveMarkdown(doc);
+    doc.destroy();
+    expect(saved).toBe("\n---\na: 1\n---\n<!-- c -->\n\nText\n");
+    const again = makeMarkdownDoc(saved);
+    expect(frontmatterEnd(saveMarkdown(again))).toBeNull();
+    again.destroy();
   });
 
   it("a rule followed by another, and a paragraph of plus signs", () => {

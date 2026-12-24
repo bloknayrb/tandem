@@ -65,12 +65,13 @@ export function judgeFrontmatterEdit(
   if (from > end) return UNTOUCHED;
   if (to <= end && isFrontmatterSource(front.text.slice(0, from) + newText + front.text.slice(to)))
     return UNTOUCHED;
-  if (newText === "" && from === 0 && (to === end || (to === end + 1 && !deferred))) {
-    // Up to the next block's start, that block's text moves into this one.
-    const next = to > end ? ydoc.getXmlFragment("default").get(1) : null;
-    const kept = RAW_ATTRS.map((attr) =>
-      next instanceof Y.XmlElement ? next.getAttribute(attr) : undefined,
-    );
+  const next = ydoc.getXmlFragment("default").get(1);
+  // Up to the next block's start, that block's text moves into this one, which is
+  // a paragraph: a code block or a list would lose what it is.
+  const takesNext =
+    to === end + 1 && !deferred && next instanceof Y.XmlElement && next.nodeName === "paragraph";
+  if (newText === "" && from === 0 && (to === end || takesNext)) {
+    const kept = RAW_ATTRS.map((attr) => (takesNext ? next.getAttribute(attr) : undefined));
     return {
       kind: "removes",
       finish: () =>
@@ -82,17 +83,24 @@ export function judgeFrontmatterEdit(
         }),
     };
   }
-  const next = ydoc.getXmlFragment("default").get(1);
+  return { kind: "refused", message: deferred ? SUGGESTION_REFUSED : editRefused(end, next) };
+}
+
+/** For a suggestion: its author quotes text, and a local model has no offsets to aim with. */
+const SUGGESTION_REFUSED =
+  "The document starts with front matter (its properties), and this suggestion would break it. " +
+  "Quote only text between its two fences, and leave both fence lines out. To suggest body " +
+  "text, quote text below the front matter.";
+
+function editRefused(end: number, next: unknown): string {
   // The first place in the next block that takes text: after a heading's `# `.
   const below = end + 1 + (next instanceof Y.XmlElement ? getHeadingPrefixLength(next) : 0);
-  return {
-    kind: "refused",
-    message:
-      `The document starts with front matter (its properties, at [0, ${end})), and this would ` +
-      "break it. Change only the lines between its two fences and leave both fences as they are. " +
-      `To add body text, ${next ? `insert at ${below} or later, or ` : ""}use ` +
-      `tandem_appendContent. To remove the front matter, replace [0, ${end}) with an empty string.`,
-  };
+  return (
+    `The document starts with front matter (its properties, at [0, ${end})), and this would ` +
+    "break it. Change only the lines between its two fences and leave both fences as they are. " +
+    `To add body text, ${next ? `insert at ${below} or later, or ` : ""}use ` +
+    `tandem_appendContent. To remove the front matter, replace [0, ${end}) with an empty string.`
+  );
 }
 
 const isFrontmatterNode = (node: RootContent | undefined): boolean =>

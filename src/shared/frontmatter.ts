@@ -44,23 +44,25 @@ export function frontmatterEnd(text: string): number | null {
 }
 
 /**
- * Whether the front matter `text` starts with holds properties. `---`, a blank line,
- * a section and `---` again has the same shape and is two rules with prose between:
- * the first line that isn't a comment has to be a `key: value` (`key = value` or a
- * `[table]` in TOML).
+ * Whether the front matter `text` starts with is properties, and not two rules with
+ * prose between, which has the same shape: the first line that isn't a comment has to
+ * be a `key: value` (`key = value` or a `[table]` in TOML). Nothing at all between the
+ * fences is an empty set of properties.
+ *
+ * Blank lines may come first only when the closing fence has a line right above it.
+ * Prose keeps a blank line there, because text right above `---` is a heading.
  */
 export function startsWithProperties(text: string): boolean {
   const end = frontmatterEnd(text);
   if (end === null) return false;
-  const first = text
-    .slice(0, end)
-    .split(LINE_END)
-    .slice(1)
-    .find((line) => !line.startsWith("#"));
+  const lines = text.slice(0, end).split(LINE_END).slice(1, -1);
+  if (lines.length === 0) return true;
+  const skipBlank = lines[lines.length - 1].trim() !== "";
+  const first = lines.find((line) => !line.startsWith("#") && !(skipBlank && !line.trim()));
   if (first === undefined) return false;
   return text[0] === "-"
     ? /^[^\s:-].*?:(?:\s|$)/.test(first)
-    : /^(?:[^\s=]+[ \t]*=|\[)/.test(first);
+    : /^(?:(?:"[^"]*"|'[^']*'|[^\s="'])+[ \t]*=|\[)/.test(first);
 }
 
 /** An edited block split into the front matter and the text that landed outside it. */
