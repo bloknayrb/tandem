@@ -74,6 +74,7 @@ function drawnWidget(item: MathItem, el: HTMLElement, covers: Attrs[]): Decorati
     }
     const root = document.createElement("span");
     root.className = item.display ? "math-drawn math-display" : "math-drawn";
+    root.dataset.testid = "math-drawn";
     root.contentEditable = "false";
     root.append(node);
     root.addEventListener("click", (e) => {
@@ -101,6 +102,7 @@ function drawnWidget(item: MathItem, el: HTMLElement, covers: Attrs[]): Decorati
 function previewWidget(item: MathItem, drawing: MathDrawing): Decoration {
   const make = (): HTMLElement => {
     const root = document.createElement("span");
+    root.dataset.testid = "math-preview";
     root.contentEditable = "false";
     if ("el" in drawing) {
       root.className = "math-preview math-display";
@@ -134,9 +136,8 @@ function decorate(
   };
   if (shown || (drawing && "error" in drawing)) {
     if (item.block !== undefined) {
-      if (!drawing) return;
       node(shown ? "math-editing" : "math-error");
-      out.push(previewWidget(item, drawing));
+      if (drawing) out.push(previewWidget(item, drawing));
     } else if (shown) inline({ class: "math-source" });
     else if (drawing && "error" in drawing)
       inline({ class: "math-source math-error", title: drawing.error });

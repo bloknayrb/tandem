@@ -414,6 +414,8 @@ margin-bubble-{*}
 margin-column-{*}
 margin-leaders-{*}
 margin-pin-btn-{*}
+math-drawn
+math-preview
 mode-solo-btn
 mode-tandem-btn
 mode-toggle

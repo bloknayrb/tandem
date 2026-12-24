@@ -189,6 +189,18 @@ describe("typing", () => {
     ["$5, total = 10 and *it", false],
     ["$5 for my_file and *it", false],
     ["$HOME is ", false],
+    ["Run `echo $HOME`", false],
+    ["$`x_1", true],
+    ["**$PATH**", false],
+    ["**set $PATH**", false],
+    ["_$HOME_", false],
+    ["$ab**", true],
+    ["Set $max_retries to 3, then **save**", false],
+    ["Set $user_id, see example.com ", false],
+    ["in ${HOME} as *it*", false],
+    [String.raw`$\int f^2 dx dy *`, true],
+    [String.raw`$x_1 = 2 \text{ for all of } y *`, true],
+    ["$ab = c*d", true],
     ["$x$ and *it", false],
     ["$ x", false],
     ["no dollars", false],
@@ -270,6 +282,21 @@ describe("typing", () => {
     type(editor, "$$");
     press(editor, "Enter");
     expect(editor.isActive("codeBlock")).toBe(false);
+  });
+
+  it("leaves a typed $$ line alone in a block of a file saved as another format", () => {
+    const editor = makeEditor([block("x\n$$")], "pmd");
+    editor.commands.setTextSelection(5);
+    press(editor, "Enter");
+    expect(editor.getText()).toMatch(/^x\n\$\$/);
+  });
+
+  it("still converts bold, code and links around a shell variable", () => {
+    const editor = makeEditor([para("s ")]);
+    editor.commands.setTextSelection(3);
+    type(editor, "`$HOME` **$PATH** $max_retries to **it**");
+    const line: JSONContent[] = editor.getJSON().content?.[0].content ?? [];
+    expect(line.filter((n) => n.marks).map((n) => n.text)).toEqual(["$HOME", "$PATH", "it"]);
   });
 
   it("turns a math block into an ordinary code block, not a paragraph of LaTeX", () => {

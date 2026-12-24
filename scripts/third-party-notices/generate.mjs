@@ -118,7 +118,7 @@ const FIRST_PARTY_RESOURCES = new Map([
 
 /**
  * Non-script files the client build emits, and why none needs a trace:
- * first-party HTML and images, the fonts (their OFL texts ship beside them),
+ * first-party HTML and images, the fonts (their OFL texts ship in fonts/),
  * the reply-sound recordings (CC0; their licence file ships beside them and
  * must name each one, `chimeLicenceProblems`), the Console theme's sounds (ours:
  * `scripts/chimes/console-synth.py` makes them), and the CSS Vite extracts. CSS

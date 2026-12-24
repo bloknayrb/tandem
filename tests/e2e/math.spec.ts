@@ -46,12 +46,12 @@ test.afterEach(async () => {
   cleanupFixtureDir(tmpDir);
 });
 
-const drawn = (page: Page) => page.locator(".tandem-editor .math-drawn");
+const drawn = (page: Page) => page.getByTestId("math-drawn");
 const saved = () => fs.readFileSync(filePath, "utf-8");
 
 async function openEditor(page: Page): Promise<void> {
   await page.goto("/");
-  await page.waitForSelector(".tandem-editor .math-drawn .katex", { timeout: 15_000 });
+  await page.waitForSelector("[data-testid=math-drawn] .katex", { timeout: 15_000 });
 }
 
 test("draws inline and block formulas, and leaves prices and broken formulas as text", async ({
@@ -67,7 +67,7 @@ test("draws inline and block formulas, and leaves prices and broken formulas as 
   expect(await page.evaluate(() => document.fonts.check("16px KaTeX_Main"))).toBe(true);
   // The hidden source takes no room: the block is about as tall as its drawing.
   const block = await page.locator(".math-block-drawn").boundingBox();
-  const drawing = await page.locator(".math-block-drawn .math-drawn").boundingBox();
+  const drawing = await page.locator(".math-block-drawn [data-testid=math-drawn]").boundingBox();
   expect(block && drawing && block.height - drawing.height).toBeLessThan(60);
 });
 
@@ -92,11 +92,11 @@ test("a block keeps its drawing under the source while it is edited", async ({ p
   await openEditor(page);
   await drawn(page).nth(1).click();
   await expect(page.locator(".math-editing")).toContainText(String.raw`\begin{pmatrix}`);
-  await expect(page.locator(".math-preview .katex")).toHaveCount(1);
+  await expect(page.getByTestId("math-preview").locator(".katex")).toHaveCount(1);
   await page.keyboard.type("}");
-  await expect(page.locator(".math-problem")).toBeVisible();
+  await expect(page.getByTestId("math-preview")).toBeVisible();
   await page.keyboard.press("Backspace");
-  await expect(page.locator(".math-preview .katex")).toHaveCount(1);
+  await expect(page.getByTestId("math-preview").locator(".katex")).toHaveCount(1);
 });
 
 test("typing a formula keeps every character, and $$ opens a block", async ({ page }) => {
@@ -120,7 +120,7 @@ test("typing a formula keeps every character, and $$ opens a block", async ({ pa
   await page.keyboard.type("$$");
   await page.keyboard.press("Enter");
   await page.keyboard.type(String.raw`E = mc^2`);
-  await expect(page.locator(".math-preview .katex")).toHaveCount(1);
+  await expect(page.getByTestId("math-preview").locator(".katex")).toHaveCount(1);
   await page.keyboard.press("Enter");
   await page.keyboard.type("$$");
   await page.keyboard.press("Enter");
@@ -142,7 +142,7 @@ test("a comment on a formula marks the drawing, and a click on it opens the comm
   const { from, to } = found.data.matches[0];
   await mcp.callTool("tandem_comment", { from, to, text: "Which reals?" });
   await openEditor(page);
-  const mark = page.locator(".math-drawn [data-annotation-id]");
+  const mark = page.locator("[data-testid=math-drawn] [data-annotation-id]");
   await expect(mark).toHaveCount(1);
   const id = await mark.getAttribute("data-annotation-id");
   await mark.click();
@@ -160,7 +160,7 @@ test("a formula wider than the page scrolls in its own box, on the line's baseli
   await openEditor(page);
   await expect(drawn(page)).toHaveCount(2);
   const m = await page.evaluate(() => {
-    const [small, wide] = [...document.querySelectorAll<HTMLElement>(".tandem-editor .math-drawn")];
+    const [small, wide] = [...document.querySelectorAll<HTMLElement>("[data-testid=math-drawn]")];
     const scroller = [wide, ...wide.querySelectorAll<HTMLElement>("*")].find(
       (e) => getComputedStyle(e).overflowX === "auto" && e.scrollWidth > e.clientWidth,
     );
