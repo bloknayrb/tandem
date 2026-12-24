@@ -72,8 +72,13 @@ type LiveAnswer = Live | "too-large" | "unmerged";
 /** Each document's live job, and the change count it was started for. */
 const inflightLive = new Map<string, { doc: Y.Doc; changes: number; job: Promise<LiveAnswer> }>();
 
-/** Largest state vector accepted, base64url (a vector of a few hundred clients). */
-const MAX_SV_CHARS = 5_500;
+/**
+ * Largest state vector compared, base64url: a few hundred clients, and short
+ * enough that the request line stays under Node's header limit. A document
+ * whose vector has grown past it (many reloads, each a new client) is answered
+ * with its file's pages rather than refused.
+ */
+const MAX_SV_CHARS = 8_000;
 
 export function clearPmdPagesState(): void {
   for (const c of current.values()) dropPages(c.key);
@@ -164,10 +169,11 @@ function load(entry: OpenPmd): Promise<Current | "too-large"> {
     const text = decodePmd(read.bytes);
     const key = await layoutKey(text);
     const laidOut = was?.key === key ? was.laidOut : await layOut(key, text);
-    if (was && was.key !== key) dropPages(was.key);
     const next = { path: entry.filePath, mtimeMs, size, key, laidOut };
     // A short read (mtime NaN) is answered but never kept.
     if (!Number.isNaN(mtimeMs)) current.set(entry.id, next);
+    // Not dropped while the live layout still draws from it.
+    if (was && was.key !== key) release(was.key);
     return next;
   })();
   inflight.set(entry.id, job);
@@ -257,10 +263,25 @@ function failed(res: Response, err: unknown): void {
   if (failure === "too-large") return tooLarge(res);
   // The file's own failure (its layout trapped, ran out of time or drew
   // something unexpected) is 422; anything else may pass, and is 503.
-  const own = ["trap", "time", "too-large", "bad-output", "not-pmd"].includes(failure);
+  const own = ["trap", "time", "bad-output", "not-pmd", "refused"].includes(failure);
   res
     .status(own ? 422 : 503)
     .json({ error: own ? "CANNOT_LAY_OUT" : "UNAVAILABLE", reason: failure });
+}
+
+/** Re-layouts running, by key: page requests that all find a key gone share one. */
+const relayouts = new Map<string, Promise<string>>();
+
+function layOutOnce(key: string, again: () => Promise<string>): Promise<string> {
+  const running = relayouts.get(key);
+  if (running) return running;
+  const job = again();
+  relayouts.set(key, job);
+  const clear = () => {
+    if (relayouts.get(key) === job) relayouts.delete(key);
+  };
+  job.then(clear, clear);
+  return job;
 }
 
 function stale(res: Response): void {
@@ -331,10 +352,10 @@ export function makePmdPagesHandler(policy: OwnWindowPolicy | undefined) {
     if (!entry) return;
     try {
       let unmerged = false;
-      if (req.query.live === "1") {
-        const sv = typeof req.query.sv === "string" ? req.query.sv : "";
+      const sv = typeof req.query.sv === "string" ? req.query.sv : "";
+      if (req.query.live === "1" && sv.length <= MAX_SV_CHARS) {
         const doc = getDocument(entry.id);
-        const covered = doc && sv.length <= MAX_SV_CHARS ? covers(doc, sv) : null;
+        const covered = doc ? covers(doc, sv) : null;
         if (!doc || covered === null) {
           res.status(400).json({ error: "BAD_REQUEST", message: "A state vector is required." });
           return;
@@ -378,7 +399,7 @@ export function makePmdPageHandler(policy: OwnWindowPolicy | undefined) {
         // Pushed out of the worker by another file's layout, or the worker restarted.
         if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
           throw err;
-        if ((await held.again()) !== key) throw new PmdPagesError("gone");
+        if ((await layOutOnce(key, held.again)) !== key) throw new PmdPagesError("gone");
         return drawPage(key, n);
       });
       res.json(page);

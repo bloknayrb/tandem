@@ -56,13 +56,28 @@ describe("pageSpans", () => {
 describe("pageAt", () => {
   const spans = { starts: [1, 11, null, 31], ends: [11, 21, null, 41] };
 
-  it("finds the page whose last block is at or after the position", () => {
+  it("is the last page that starts at or before the position", () => {
     expect(pageAt(spans, 1)).toBe(0);
+    // At the start of a block that runs on from page 0: page 0.
     expect(pageAt(spans, 11)).toBe(0);
     expect(pageAt(spans, 15)).toBe(1);
     // Skips a page with no block of its own.
-    expect(pageAt(spans, 25)).toBe(3);
+    expect(pageAt(spans, 25)).toBe(1);
+    expect(pageAt(spans, 31)).toBe(3);
     expect(pageAt(spans, 999)).toBe(3);
+  });
+
+  it("keeps the page while the top is in its last block, which ends there", () => {
+    // Page 0's last block (at 21) fits on it; page 1 starts a new block at 31.
+    const whole = { starts: [1, 31], ends: [21, 41] };
+    expect(pageAt(whole, 25)).toBe(0);
+    expect(pageAt(whole, 31)).toBe(1);
+  });
+
+  it("names the first of several pages one long block fills", () => {
+    const long = { starts: [1, 11, 11, 11, 51], ends: [11, 11, 11, 41, 61] };
+    expect(pageAt(long, 30)).toBe(1);
+    expect(pageAt(long, 55)).toBe(4);
   });
 });
 

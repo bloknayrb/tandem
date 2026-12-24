@@ -287,14 +287,16 @@ describe("live pages (unsaved edits)", () => {
     expect(await pages({ documentId: "l2", live: "1", sv: sv(ahead) })).toEqual({ behind: true });
   });
 
-  it("refuses a state vector that does not decode, and one that is too long", async () => {
+  it("refuses a state vector that does not decode, and answers the file for one too long", async () => {
     const filePath = open("l3", "report.pmd");
     loadDoc("l3", filePath);
-    for (const bad of ["%%%", "A".repeat(6000)]) {
-      const res = mockRes();
-      await pagesHandler(req({ documentId: "l3", live: "1", sv: bad }), res);
-      expect(res._status).toBe(400);
-    }
+    const res = mockRes();
+    await pagesHandler(req({ documentId: "l3", live: "1", sv: "%%%" }), res);
+    expect(res._status).toBe(400);
+    // A vector grown past the cap: the file's own pages, not a refusal.
+    expect(await pages({ documentId: "l3", live: "1", sv: "A".repeat(9000) })).toMatchObject({
+      live: false,
+    });
   });
 
   it("turns click targets off under an external conflict", async () => {

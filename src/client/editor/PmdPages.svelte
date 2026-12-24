@@ -166,6 +166,8 @@ onDestroy(() => {
 async function onPageClick(e: MouseEvent, n: number): Promise<void> {
   const page = drawn[n];
   if (!editor || !pages?.hits || !page?.hits || page.key !== pages.key) return;
+  // An edit not laid out yet may have moved blocks the picture still shows.
+  if (session?.stale) return;
   const map = blockMap(editor.state.doc, pages.kinds);
   if (!map) return;
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -192,10 +194,10 @@ const stale = $derived(session?.stale ?? false);
 /** Points to CSS px: a page is shown at its printed size, or narrower to fit. */
 const pageWidth = $derived(pages ? `min(100%, ${(pages.width * 96) / 72}px)` : "100%");
 const note = $derived(
-  !pages || !pages.live
-    ? "Pages show the file as last saved."
-    : pages.unmerged
-      ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
+  pages?.unmerged
+    ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
+    : !pages || !pages.live
+      ? "Pages show the file as last saved."
       : session?.slow
         ? "Pages include your unsaved edits, and catch up when you pause."
         : "Pages include your unsaved edits.",

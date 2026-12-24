@@ -53,7 +53,6 @@ test("pressing a page thumbnail moves the caret there, also after an empty parag
 }) => {
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "report.pmd") });
   await page.goto("/");
-  const editor = page.locator(".tiptap");
   await expect(page.locator(".tiptap p").first()).toBeVisible({ timeout: 10_000 });
   await setRailVisible(page, "left", true);
   await page.getByTestId("pages-tab").click();

@@ -9,6 +9,7 @@ import {
   PmdLayout,
   placeholderSvg,
   prepareForLayout,
+  readInfo,
 } from "../../src/server/file-io/pmd/layout-engine.js";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -137,5 +138,15 @@ describe("what comes out", () => {
   it("allows the placeholder it made", () => {
     expect(page()).toContain("data:image/svg+xml;base64,");
     expect(checkPageSvg(page())).toBe(true);
+  });
+});
+
+describe("readInfo", () => {
+  it("calls an answer that is not a JSON object the module's bad output", () => {
+    for (const bad of ["not json", "null", "3"]) {
+      expect(() => readInfo(bad)).toThrow(
+        expect.objectContaining({ name: expect.any(String), kind: "bad-output" }),
+      );
+    }
   });
 });

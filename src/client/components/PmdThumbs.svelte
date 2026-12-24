@@ -119,7 +119,7 @@ $effect(() => {
       return;
     }
     if (scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1) {
-      textTop = pageAt(s, Number.MAX_SAFE_INTEGER);
+      textTop = s.starts.length - 1;
       return;
     }
     // Just below whatever covers the scroller's top, in the text's column.
@@ -265,7 +265,7 @@ const disabled = $derived(inSourceView);
 </script>
 
 <div class="pmd-thumbs" data-testid="pmd-thumbs">
-  {#if session?.refusal}
+  {#if session?.refusal && !pages}
     <p class="pmd-thumbs-note" role="status">{REFUSAL_TEXT[session.refusal]}</p>
   {:else if !pages}
     <p class="pmd-thumbs-note" role="status">Laying out pages…</p>
@@ -279,6 +279,10 @@ const disabled = $derived(inSourceView);
         >{position(Math.min(current, count - 1))}</span
       >
     </p>
+    {#if session?.refusal}
+      <!-- Passing: the pages drawn so far stay while it is asked again. -->
+      <p class="pmd-thumbs-note" role="status">{REFUSAL_TEXT[session.refusal]}</p>
+    {/if}
     {#if disabled}
       <p class="pmd-thumbs-note">Switch back from the source view to go to a page.</p>
     {/if}

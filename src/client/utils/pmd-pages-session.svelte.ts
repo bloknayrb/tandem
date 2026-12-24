@@ -33,6 +33,8 @@ const SLOW_MS = 1000;
 const MAX_BEHIND = 20;
 /** Retry interval once the quick retries for a server behind the editor run out. */
 const BEHIND_RETRY_MS = 5_000;
+/** Longest wait between tries while the server answers that pages are unavailable. */
+const UNAVAILABLE_RETRY_MAX_MS = 30_000;
 /** Pages kept drawn beyond those some viewer shows; the least recently shown go first. */
 const MAX_KEPT = 60;
 
@@ -68,6 +70,7 @@ export class PmdPagesSession {
   private asked = new Set<number>();
   private changes = 0;
   private behindTries = 0;
+  private unavailableTries = 0;
   /** The layout key a stale page last reloaded for. */
   private staleReload: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -228,13 +231,8 @@ export class PmdPagesSession {
     this.behindTries = 0;
     this.loading = false;
     this.slow = performance.now() - started > SLOW_MS;
-    if (!answer.ok) {
-      this.forgetDrawn();
-      this.asked.clear();
-      this.pages = null;
-      this.refusal = answer.refusal;
-      return;
-    }
+    if (!answer.ok) return this.refused(answer.refusal);
+    this.unavailableTries = 0;
     this.refusal = null;
     const changed = this.pages?.key !== answer.pages.key;
     this.pages = answer.pages;
@@ -249,6 +247,23 @@ export class PmdPagesSession {
     for (const set of this.visible.values()) for (const n of set) shown.add(n);
     for (const n of shown) if (this.drawn[n]?.key !== answer.pages.key) void this.draw(n);
     if (this.stale) this.schedule();
+  }
+
+  /**
+   * A refused layout. "unavailable" may pass (a worker restart, a server
+   * restart): the pages drawn so far stay up and it is asked again, waiting
+   * longer each time. The file's own refusal clears them until the next change.
+   */
+  private refused(refusal: PmdPagesRefusal): void {
+    this.refusal = refusal;
+    if (refusal === "unavailable") {
+      const wait = Math.min(UNAVAILABLE_RETRY_MAX_MS, 1_000 * 2 ** this.unavailableTries++);
+      this.timer = setTimeout(() => void this.load(), wait);
+      return;
+    }
+    this.forgetDrawn();
+    this.asked.clear();
+    this.pages = null;
   }
 
   /**

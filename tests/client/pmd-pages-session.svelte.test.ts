@@ -182,4 +182,45 @@ describe("PmdPagesSession", () => {
       vi.useRealTimers();
     }
   });
+  it("keeps drawn pages through a passing 'unavailable' and asks again", async () => {
+    vi.useFakeTimers();
+    try {
+      let down = false;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url.includes(`${API_PMD_PAGES}?`)) {
+            pagesCalls++;
+            return down
+              ? new Response("{}", { status: 503 })
+              : new Response(JSON.stringify(answer), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({ svg: "<svg xmlns='http://www.w3.org/2000/svg'/>" }),
+            {
+              status: 200,
+            },
+          );
+        }),
+      );
+      const { session, viewer } = attachPmdPages("s8", new Y.Doc());
+      session.need(viewer, "fast");
+      await vi.advanceTimersByTimeAsync(50);
+      session.setVisible(viewer, 0, true);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(Object.keys(session.drawn)).toEqual(["0"]);
+      down = true;
+      void session.load();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(session.refusal).toBe("unavailable");
+      expect(session.pages?.pages).toBe(2);
+      expect(Object.keys(session.drawn)).toEqual(["0"]);
+      down = false;
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(session.refusal).toBeNull();
+      session.detach(viewer);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

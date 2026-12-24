@@ -25,19 +25,26 @@ export function pageSpans(doc: BlockTree, pages: PmdPages): PageSpans | null {
 }
 
 /**
- * The page holding editor position `top`: the first page whose last block
- * starts at or after it. A page with no blocks of its own is skipped; past
- * the last block it is the last page.
+ * The page holding editor position `top`: the last page that starts at or
+ * before it. A page with no block of its own is skipped. A block that runs
+ * on from one page to the next starts both, and the editor cannot see where
+ * inside it the page turns, so at that block's own start it is the page the
+ * block began on, and past it the later page.
  */
 export function pageAt(spans: PageSpans, top: number): number {
-  let last = 0;
-  for (let n = 0; n < spans.ends.length; n++) {
-    const end = spans.ends[n];
-    if (end === null || end === undefined) continue;
-    last = n;
-    if (end >= top) return n;
+  let found = -1;
+  let prev = -1;
+  for (let n = 0; n < spans.starts.length; n++) {
+    const start = spans.starts[n];
+    if (start === null || start === undefined) continue;
+    if (start > top) break;
+    const runsOn = prev >= 0 && (spans.starts[prev] === start || spans.ends[prev] === start);
+    // Several pages starting inside the same block: the first of them.
+    if (!(runsOn && (start === top || spans.starts[prev] === start))) found = n;
+    prev = n;
   }
-  return last;
+  if (found >= 0) return found;
+  return Math.max(0, spans.starts.findIndex((s) => s !== null && s !== undefined));
 }
 
 /**
