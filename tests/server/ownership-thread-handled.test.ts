@@ -65,6 +65,7 @@ import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/co
 import { isStartWorthy } from "../../src/shared/events/wake-scope.js";
 import { withInternal } from "../../src/shared/origins.js";
 import type { AnnotationReply } from "../../src/shared/types.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
@@ -468,7 +469,7 @@ describe("the handled filter, flag on (#2360 PR B; row H)", () => {
       rev: 9,
       answers: ["c:0"],
     });
-    const CONNECTION = { socketId: "tab-1" };
+    const CONNECTION = clientOrigin("tab-1");
     const cases: Array<[string, (id: string, ydoc: Y.Doc) => void]> = [
       ["room", (id, ydoc) => attachObservers(id, ydoc)],
       ["upload", (id, ydoc) => attachObservers(id, ydoc, { uploadDoc: true })],

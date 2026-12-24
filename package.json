@@ -136,8 +136,8 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.11.3",
     "@biomejs/biome": "2.6.9",
-    "@hocuspocus/provider": "3.4.4",
-    "@hocuspocus/server": "2.15.3",
+    "@hocuspocus/provider": "4.11.0",
+    "@hocuspocus/server": "4.11.0",
     "@playwright/test": "^1.58.2",
     "@sentry/browser": "^11.8.0",
     "@sentry/node": "^11.6.0",

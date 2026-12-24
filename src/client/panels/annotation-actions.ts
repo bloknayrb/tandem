@@ -102,8 +102,8 @@ export function sendNoteToClaude(
   //
   // NOT because the tag is what makes the channel emit the note→comment
   // promotion event — it is not. Client origins are local to this process;
-  // Hocuspocus re-tags every incoming update with the `Connection`
-  // (hocuspocus-server.esm.js:1408 -> :1151), so the server's skip set never
+  // Hocuspocus re-tags every incoming update with the client's connection
+  // (`src/server/yjs/client-origin.ts`), so the server's skip set never
   // sees this value. The reason to tag is auditability and one mental model:
   // a bare map.set is invisible to `audit:origins` and to any future reader
   // trying to establish who wrote what. See docs/gotchas.md.

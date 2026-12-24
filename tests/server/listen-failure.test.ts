@@ -63,8 +63,7 @@ describe("a bind on a held port rejects", () => {
 
 /**
  * The bug class: a listener whose failure nobody hears. Express 5's
- * `app.listen(port, cb)` calls `cb` for a failed bind too, and Hocuspocus's
- * `listen()` never settles. A new listener in the server has to be added here,
+ * `app.listen(port, cb)` calls `cb` for a failed bind too. A new listener in the server has to be added here,
  * with a test like the two above that its failure is reported.
  */
 it("only the reviewed listeners exist in src/server", async () => {
@@ -81,7 +80,7 @@ it("only the reviewed listeners exist in src/server", async () => {
   expect(found.sort()).toEqual([
     "mcp/server.ts: app",
     "platform.ts: srv",
-    "yjs/provider.ts: hocuspocusInstance",
+    "yjs/sync-socket.ts: httpServer",
   ]);
 });
 

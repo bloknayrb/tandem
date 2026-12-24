@@ -3,7 +3,6 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
-import type { Hocuspocus } from "@hocuspocus/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import * as Y from "yjs";
@@ -31,6 +30,7 @@ import { extractText, populateYDoc } from "../../src/server/mcp/document-model.j
 import {
   getDocument,
   getOrCreateDocument,
+  type HocuspocusServer,
   installHocuspocusLifecycle,
   resetHocuspocusLifecycleForTesting,
   startHocuspocus,
@@ -67,7 +67,7 @@ function freePort(): Promise<number> {
 
 const DAY = 86_400_000;
 const GEN = "gen-armed-editing";
-let hp: Hocuspocus;
+let hp: HocuspocusServer;
 let port: number;
 let dir: string;
 let savedDir: string | undefined;

@@ -16,7 +16,6 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
-import type { Hocuspocus } from "@hocuspocus/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import * as Y from "yjs";
@@ -71,6 +70,7 @@ import {
 } from "../../src/server/sessions/ownership.js";
 import {
   getOrCreateDocument,
+  type HocuspocusServer,
   installHocuspocusLifecycle,
   removeDocument,
   resetHocuspocusLifecycleForTesting,
@@ -850,7 +850,7 @@ async function waitFor(predicate: () => boolean, what: string, ms = 5_000): Prom
 
 describe("through a real Hocuspocus connection (the guard after the load's swap)", () => {
   const GEN = "gen-published-state";
-  let hp: Hocuspocus;
+  let hp: HocuspocusServer;
   let port: number;
   const providers: HocuspocusProvider[] = [];
 

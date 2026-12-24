@@ -96,10 +96,7 @@ export function formatRenameErrorMessage(
  * changes the backoff *timing*:
  *   - "exponential": mirrors the provider defaults (1s → 30s, factor 2, jitter).
  *   - "constant-2s": a flat 2s retry (factor 1, no jitter).
- * These are forwarded via the provider's `url` branch — at runtime the provider
- * passes its whole config to `new HocuspocusProviderWebsocket(configuration)`,
- * so these keys take effect even though the provider's `url`-branch *type* only
- * advertises `url`/`preserveTrailingSlash` (hence the cast at the call sites).
+ * The provider passes them on to the websocket it creates for its `url`.
  * NOTE: this assumes each provider owns its own socket (current design — a bare
  * `url` per provider). If a shared `websocketProvider` is ever introduced, this
  * per-construction config would be silently ignored.
@@ -221,15 +218,13 @@ export function createYjsSync(opts?: {
    */
   getRetryStrategy?: () => SidecarRetryStrategy;
 }): YjsSyncState {
-  // Merge the current reconnect-strategy backoff into a provider config. The cast
-  // is centralized here: the backoff keys forward to the internal websocket at
-  // runtime (the provider does `new HocuspocusProviderWebsocket(configuration)`),
-  // but the provider's `url`-branch type doesn't advertise them. See backoffOptionsFor.
-  const withBackoff = (base: HocuspocusProviderConfiguration): HocuspocusProviderConfiguration =>
-    ({
-      ...base,
-      ...backoffOptionsFor(opts?.getRetryStrategy?.() ?? "exponential"),
-    }) as HocuspocusProviderConfiguration;
+  // Merge the current reconnect-strategy backoff into a provider config.
+  const withBackoff = (
+    base: Extract<HocuspocusProviderConfiguration, { url: string }>,
+  ): HocuspocusProviderConfiguration => ({
+    ...base,
+    ...backoffOptionsFor(opts?.getRetryStrategy?.() ?? "exponential"),
+  });
   // ---------- Reactive UI state (mirrors React useState) ----------
   let tabsState = $state<OpenTab[]>([]);
   let activeTabIdState = $state<string | null>(null);
@@ -462,7 +457,7 @@ export function createYjsSync(opts?: {
    * loop) lives in createRebuildScheduler so the branches are unit-testable.
    *
    * Note the rejected provider's websocket stays "connected" while denied (the server holds it
-   * until a 30s idle close) — provider status events are NOT a health signal here; this event is
+   * until it times out, within 30s) — provider status events are NOT a health signal here; this event is
    * the only reliable trigger.
    */
   const scheduleRebuild = createRebuildScheduler({
@@ -471,10 +466,10 @@ export function createYjsSync(opts?: {
     getPinnedGeneration: () => generationId,
     onGenerationUnchanged: () => {
       // Near-unreachable (/api/info and the gate disagreeing). Nothing to rebuild — and
-      // deliberately NO socket cycling here: in @hocuspocus/provider 3.x, disconnect() latches
+      // deliberately NO socket cycling here: in @hocuspocus/provider, disconnect() latches
       // shouldConnect=false and an immediate connect() early-returns while the denied socket still
-      // reports "connected", leaving the socket permanently down. Left alone, the server's ~30s
-      // idle close fires, the provider auto-reconnects and re-sends Auth — the state self-heals.
+      // reports "connected", leaving the socket permanently down. Left alone, the server closes the
+      // refused socket within 30s, the provider auto-reconnects and re-sends Auth — the state self-heals.
       console.warn("[Tandem] Provider auth failed without a generation change");
     },
     rebuild: (gen) => {

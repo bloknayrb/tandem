@@ -112,6 +112,7 @@ import {
 } from "../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import type { ChatMessage } from "../../src/shared/types.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
@@ -1055,8 +1056,8 @@ describe("R3: what drops a round without a poll", () => {
 
   it("a client deletes a row and #2432 undoes it: its round stays", () => {
     const m = userChat(key("m"));
-    // A Hocuspocus connection's origin (a string socketId), as `chat-client-undo.ts` reads it.
-    ctrl().transact(() => chatMap().delete(m), { socketId: "a-tab" });
+    // A Hocuspocus connection's origin, as `chat-client-undo.ts` reads it.
+    ctrl().transact(() => chatMap().delete(m), clientOrigin("a-tab"));
     expect(chatMap().has(m), "the delete was undone").toBe(true);
     expect(rounds()).toEqual([msgRound(m)]);
   });
