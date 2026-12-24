@@ -51,7 +51,10 @@ impl PortHolder {
     /// The program the user has to close, or `None` when waiting is enough.
     fn to_close(&self) -> Option<String> {
         match self {
-            PortHolder::Listener { pid, name, .. } => Some(describe_process(*pid, name.as_deref())),
+            // "Close another Tandem" would read as one more Tandem.
+            PortHolder::Listener { pid, name, .. } => Some(
+                describe_process(*pid, name.as_deref()).replacen("another Tandem", "the other Tandem", 1),
+            ),
             PortHolder::HiddenListener { port } => Some(format!("the program using port {port}")),
             PortHolder::Lingering { .. } => None,
         }
@@ -255,6 +258,14 @@ mod server_error_message_tests {
         let ruby = PortHolder::Listener { port: 3478, pid: 43, name: Some("ruby.exe".into()) };
         let message = server_error_message("boom", &[python(3478), ruby, python(3479)], true);
         assert!(message.contains("Close python.exe (PID 42) and ruby.exe (PID 43), then"), "{message}");
+    }
+
+    #[test]
+    fn another_tandem_is_the_other_one_to_close() {
+        let tandem = PortHolder::Listener { port: 3478, pid: 7, name: Some("another Tandem".into()) };
+        let message = server_error_message("boom", &[tandem], true);
+        assert!(message.contains("held by another Tandem (PID 7)."), "{message}");
+        assert!(message.contains("Close the other Tandem (PID 7), then"), "{message}");
     }
 
     /// The dialog is shared by three systems; only one of them is Windows.
