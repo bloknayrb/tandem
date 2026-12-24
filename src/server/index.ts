@@ -98,11 +98,11 @@ import {
 import { resolveWelcomeSamplePath } from "./sample-path.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
-  cleanupSessions,
   cleanupStaleTombstones,
   ensureSessionDirPrivate,
   stopAutoSave,
 } from "./session/manager.js";
+import { cleanupSessions } from "./session/session-sweep.js";
 import {
   applyUserOpenDefaultToDocuments,
   forgetChatMessageOwners,
@@ -741,10 +741,8 @@ async function main() {
   // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
-  const canTellUser = transportMode === "http" && !isStoreReadOnly();
   await restoreOpenDocuments(previousTabs, {
-    dropDarkDocx: canTellUser,
-    rescueStranded: canTellUser,
+    canTellUser: transportMode === "http" && !isStoreReadOnly(),
   }).catch((err) => {
     console.error("[Tandem] Failed to restore open documents:", err);
   });

@@ -153,8 +153,11 @@ describe("every content-writing tool asks for room first", () => {
     const writing = tools.filter((t) => WRITERS.test(t));
     expect(writing).toHaveLength(3);
     for (const tool of writing) {
-      expect(tool.search(/\bnoRoomFor\w+\(/)).toBeGreaterThan(-1);
-      expect(tool.search(/\bnoRoomFor\w+\(/)).toBeLessThan(tool.search(WRITERS));
+      const asks = tool.search(/\b(noRoomFor\w+|insertRefusal)\(/);
+      expect(asks).toBeGreaterThan(-1);
+      expect(asks).toBeLessThan(tool.search(WRITERS));
     }
+    const insertRefusal = source.slice(source.indexOf("function insertRefusal("));
+    expect(insertRefusal.slice(0, insertRefusal.indexOf("\n}"))).toContain("noRoomForItems(");
   });
 });

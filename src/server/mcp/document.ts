@@ -82,6 +82,7 @@ import {
   toDocListEntry,
 } from "./document-service.js";
 import { captureDeletionCandidates, dismissDeletedCandidates } from "./edit-deleted-annotations.js";
+import { editRangeRefusal } from "./edit-range-refusal.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
   type ParsedArgument,
@@ -160,7 +161,6 @@ import {
   ownedWrite,
   ownerLabelFor,
   ownershipOn,
-  rangeDecidedByArguments,
   switchRefusal,
   takeFreshDocument,
   writeTarget,
@@ -850,34 +850,7 @@ export function registerDocumentTools(server: McpServer): void {
                 allowEmpty: true,
                 normalizeSpaceClass: true,
               });
-              if (!v.ok) {
-                if (v.code === "RANGE_GONE") {
-                  return mcpError("RANGE_GONE", "Target text no longer exists in the document.");
-                }
-                if (v.code === "RANGE_MOVED") {
-                  return mcpError(
-                    "RANGE_MOVED",
-                    "Target text has moved. Use resolvedFrom/resolvedTo to retry.",
-                    { resolvedFrom: v.resolvedFrom, resolvedTo: v.resolvedTo },
-                  );
-                }
-                if (v.code === "HEADING_OVERLAP") {
-                  // `tandem_edit`'s OWN message, not `rangeFailureToError`'s — that one serves
-                  // `tandem_comment`, whose plain arm keeps the endpoint-only rule, and must stay
-                  // as it is. Since #1766 this range may overlap a heading in its INTERIOR, where
-                  // "target the text content only" is unfollowable: there is no sub-range of the
-                  // caller's span that both clears the prefix and covers what they asked to
-                  // replace. The split is the only real remedy, so the message names it.
-                  return mcpError(
-                    "INVALID_RANGE",
-                    'Edit range overlaps with heading markup (e.g., "## "). Target the text content only, ' +
-                      "or split the edit at the heading boundary and issue one call per block. " +
-                      "Use tandem_resolveRange to find the text position.",
-                  );
-                }
-                const refused = mcpError("INVALID_RANGE", v.message, { reason: v.reason });
-                return rangeDecidedByArguments(v.reason, from) ? noClaim(refused) : refused;
-              }
+              if (!v.ok) return editRangeRefusal(v, from);
 
               const fragment = r.doc.getXmlFragment("default");
               // Resolve to the TEXTBLOCK that owns each offset, at any depth. The old
@@ -1208,13 +1181,12 @@ export function registerDocumentTools(server: McpServer): void {
               }
 
               // insertAfter / insertBefore
-              const refused = insertRefusal(op, markdown, parsedInsert);
+              const refused = insertRefusal(r.doc, op, markdown, parsedInsert);
               if (refused) return refused;
-              const { tree } = parsedInsert as { tree: Root };
-              const noRoom = noRoomForItems(r.doc, markdown as string, tree);
-              if (noRoom) return noRoom;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
-              const { items, deferred } = buildListItemsFromTree(tree);
+              const { items, deferred } = buildListItemsFromTree(
+                (parsedInsert as { tree: Root }).tree,
+              );
               if (items.length === 0) {
                 return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
               }
@@ -1915,9 +1887,11 @@ export function registerDocumentTools(server: McpServer): void {
 /** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
 /**
  * `tandem_editList`'s insert markdown: missing, over the cap, then the parse's own refusal,
- * answered where the old inline parse ran, after every check on the list itself (#2610).
+ * answered where the old inline parse ran, after every check on the list itself (#2610),
+ * then no room for the items (#2618).
  */
 function insertRefusal(
+  doc: Y.Doc,
   op: string,
   markdown: string | undefined,
   parsed: ParsedArgument | undefined,
@@ -1932,7 +1906,9 @@ function insertRefusal(
       mcpError("FILE_TOO_LARGE", `markdown exceeds the ${MAX_APPEND_CONTENT_BYTES}-byte limit.`),
     );
   }
-  return refusalBefore(null, parsed);
+  return (
+    refusalBefore(null, parsed) ?? noRoomForItems(doc, markdown, (parsed as { tree: Root }).tree)
+  );
 }
 
 function refusalBefore(early: McpToolResult | null, parsed?: ParsedArgument): McpToolResult | null {

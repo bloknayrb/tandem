@@ -60,13 +60,11 @@ import {
   subscribe as subscribeNotifications,
 } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
+import { saveSession, sessionKey, stopAutoSave } from "../../src/server/session/manager.js";
 import {
   cleanupSessions,
   markToldOfStrandedEdits,
-  saveSession,
-  sessionKey,
-  stopAutoSave,
-} from "../../src/server/session/manager.js";
+} from "../../src/server/session/session-sweep.js";
 import {
   clearStartupNotices,
   getStartupNotices,
@@ -118,7 +116,7 @@ async function seedSession(file: string, opts = { dirty: true }, format = "md"):
 }
 
 async function boot(): Promise<void> {
-  await restoreOpenDocuments(null, { rescueStranded: true });
+  await restoreOpenDocuments(null, { canTellUser: true });
   await strandedRescuesSettled();
 }
 

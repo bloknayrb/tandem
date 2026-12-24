@@ -56,6 +56,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
+import { settleFailedRestore } from "../documents/restore-failure.js";
 import { rescueStrandedEdits } from "../documents/stranded-edits.js";
 import {
   inTabOrder,
@@ -107,7 +108,6 @@ import {
   saveCtrlSession,
   saveSession,
   stopAutoSave,
-  touchSession,
 } from "../session/manager.js";
 import {
   captureCarriedOverChat,
@@ -2171,34 +2171,6 @@ export function broadcastStoreReadOnly(readOnly: boolean): void {
 const RESTORE_WINDOW_MS = 30 * 60_000;
 
 /**
- * Reopen failures that can clear on their own, and so earn a `touchSession`
- * keeping the record in the next restore window.
- *
- * Everything absent is treated as permanent — notably `UNSUPPORTED_FORMAT` and `FILE_TOO_LARGE`
- * from `resolveAndValidatePath`, which fail identically on every boot. The list is deliberately an
- * ALLOWLIST rather than a denylist of the two known-permanent codes: a new permanent failure mode
- * added to the open path would otherwise silently join the retried-forever set, and the cost of
- * omitting a genuinely transient code is one un-restored tab that is still listed under Recent
- * sessions, while the cost of admitting a permanent one is a session file that the mtime-based GC
- * can never reclaim.
- */
-const TRANSIENT_RESTORE_ERRORS = new Set([
-  "EACCES", // antivirus or another process holding the file
-  "EPERM", // same, as Windows spells it
-  "EBUSY", // locked by another handle
-  "EMFILE", // descriptor table exhausted this boot
-  "ENFILE",
-  "EIO", // transport blip on a network mount
-  "ENETDOWN",
-  "ENETUNREACH",
-  "EHOSTDOWN",
-  "EHOSTUNREACH",
-  "ETIMEDOUT",
-  "EAGAIN",
-  "PARSE_BUSY", // restore's shared .md parse budget was spent before this file's parse began (#2610)
-]);
-
-/**
  * Split `listSessionFilePaths()` output into the sessions startup should reopen
  * and the ones it should leave on disk.
  *
@@ -2294,11 +2266,13 @@ async function dropDarkDocxSessions(
   });
 }
 
-/** Both need a start where the user can be told: HTTP, holding the store. */
 interface RestoreOptions {
-  dropDarkDocx?: boolean;
-  /** Copy out the unsaved edits of documents that fail to reopen (#2619). */
-  rescueStranded?: boolean;
+  /**
+   * An HTTP start that holds the store, the one kind whose notices reach a
+   * window. Gates what must be announced: dropping dark `.docx` sessions
+   * (ADR-053), and copying out edits whose document fails to reopen (#2619).
+   */
+  canTellUser?: boolean;
 }
 
 /**
@@ -2335,7 +2309,7 @@ async function restoreSessions(
   const { newest } = partition;
   let { restore, skip } = partition;
 
-  if (options.dropDarkDocx && !docxEnabled()) {
+  if (options.canTellUser && !docxEnabled()) {
     const isDocx = (s: SessionFileEntry) =>
       path.extname(s.filePath).toLowerCase() === DOCX_EXTENSION;
     await dropDarkDocxSessions(restore.filter(isDocx), skip.filter(isDocx));
@@ -2359,7 +2333,8 @@ async function restoreSessions(
 
   let restoredCount = 0;
   const stranded: Array<{ filePath: string; err: unknown }> = [];
-  for (const { filePath, readOnly, holdsUnsavedWork } of inTabOrder(restore, previousTabs)) {
+  for (const session of inTabOrder(restore, previousTabs)) {
+    const { filePath, readOnly } = session;
     try {
       // Carry the persisted read-only flag back through: without it every
       // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
@@ -2367,49 +2342,12 @@ async function restoreSessions(
       await openFromRestore({ filePath, readOnly });
       restoredCount++;
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      const transient = TRANSIENT_RESTORE_ERRORS.has(code ?? "");
-      if (holdsUnsavedWork && !transient) {
-        // The session is the only copy of those edits, so it stays, whatever
-        // happened to the file.
-        console.error("[Tandem] Failed to restore %s, which has unsaved edits:", filePath, err);
-        stranded.push({ filePath, err });
-      } else if (code === "ENOENT") {
-        console.error("[Tandem] Skipping deleted file (removing stale session): %s", filePath);
-        deleteSession(filePath).catch((err) => {
-          console.error("[Tandem] Failed to delete stale session for %s:", filePath, err);
-        });
-      } else {
-        console.error("[Tandem] Failed to restore %s:", filePath, err);
-        // Keep the record in the next window, but ONLY for a failure that can
-        // plausibly clear on its own — an antivirus lock, a drive not mounted
-        // yet, a descriptor exhausted. Without this the record keeps its old
-        // `lastAccessed` while every session that DID reopen is autosaved
-        // forward, so the next boot finds it outside the window and never
-        // retries: one momentary lock costs the tab permanently.
-        //
-        // **The allowlist is what keeps this from re-opening the cycle the
-        // window closes.** `resolveAndValidatePath` also throws
-        // `UNSUPPORTED_FORMAT` and `FILE_TOO_LARGE`, which are PERMANENT — a
-        // file over `MAX_FILE_SIZE` fails identically on every boot. Touching
-        // those would rewrite the session file every startup, and
-        // `cleanupSessions` ages records by MTIME, so the 30-day GC could never
-        // reclaim one: restore-then-rewrite, immortal again, by a different
-        // route than restore-then-autosave.
-        //
-        // `newest`, not `Date.now()`: this document did NOT open, so it must
-        // not become the anchor the next boot measures everything else against.
-        // A restored document writes no session until `ensureAutoSave`'s first
-        // 60s tick, so a crash before that tick would leave a failed session
-        // holding the newest stamp on disk and drop the genuinely-restored ones.
-        if (transient) await touchSession(filePath, newest);
-      }
+      if (await settleFailedRestore(session, err, newest)) stranded.push({ filePath, err });
     }
   }
 
-  if (options.rescueStranded) {
-    for (const s of stranded) rescueStrandedEdits(s.filePath, s.err);
-  }
+  // Only now: each needs a worker, and restore has a deadline.
+  if (options.canTellUser) for (const s of stranded) rescueStrandedEdits(s.filePath, s.err);
 
   // Restore the previously active document if it was successfully reopened
   const activeId = previousActiveId(openDocs, previousTabs);

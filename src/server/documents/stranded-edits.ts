@@ -31,15 +31,12 @@ import { readSessionTextInWorker } from "../file-io/md-parse.js";
 import { docIdFromPath } from "../mcp/document-model.js";
 import { ownWindowSubscriberCount, pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
-import {
-  holdsUnsavedWork,
-  loadSessionWithPath,
-  markToldOfStrandedEdits,
-  wasToldOfStrandedEdits,
-} from "../session/manager.js";
+import { holdsUnsavedWork, loadSessionWithPath } from "../session/manager.js";
+import { markToldOfStrandedEdits, wasToldOfStrandedEdits } from "../session/session-sweep.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { addStartupNotice, onStartupNoticeDelivered } from "../startup-notices.js";
 import { keepUnsavedEdits } from "./keep-unsaved.js";
+import { pathsEqual } from "./paths-equal.js";
 import { getOpenDocs } from "./registry.js";
 import { isTooLargeError } from "./sync-state-cap.js";
 
@@ -80,10 +77,9 @@ async function rescue(filePath: string, openError: unknown): Promise<void> {
 
 /** A file can be over the limit on disk while its document is still open and holding the edits. */
 function isOpen(filePath: string): boolean {
-  const id = docIdFromPath(filePath);
-  // By path too: a renamed document stays registered under its first path's id.
+  // By path: a renamed document stays registered under its first path's id.
   return [...getOpenDocs().values()].some(
-    (d) => d.id === id || (d.source === "file" && docIdFromPath(d.filePath) === id),
+    (d) => d.source === "file" && pathsEqual(d.filePath, filePath),
   );
 }
 

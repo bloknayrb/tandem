@@ -640,7 +640,7 @@ export function sessionModelIsStale(session: SessionData): boolean {
 }
 
 /** Modification time of a file in ms, or null when it cannot be stat'd. */
-async function mtimeOf(p: string): Promise<number | null> {
+export async function mtimeOf(p: string): Promise<number | null> {
   try {
     return (await fs.stat(p)).mtimeMs;
   } catch {
@@ -729,34 +729,6 @@ export async function deleteSession(filePath: string): Promise<void> {
       }
     }
   }
-}
-
-/**
- * Suffix of the marker written beside a session file once the user has been
- * told that its unsaved edits are stranded (`documents/stranded-edits.ts`,
- * #2619). Not `.json`, so no session listing sees it.
- */
-const TOLD_SUFFIX = ".told";
-
-/**
- * When the user was told about the edits this session file holds NOW, or null.
- * A session saved again since then holds newer edits, so its older marker
- * says nothing about them.
- */
-async function toldAt(sessionPath: string): Promise<number | null> {
-  const [session, told] = await Promise.all([
-    mtimeOf(sessionPath),
-    mtimeOf(sessionPath + TOLD_SUFFIX),
-  ]);
-  return session !== null && told !== null && told >= session ? told : null;
-}
-
-export async function wasToldOfStrandedEdits(sessionPath: string): Promise<boolean> {
-  return (await toldAt(sessionPath)) !== null;
-}
-
-export async function markToldOfStrandedEdits(sessionPath: string): Promise<void> {
-  await atomicWrite(sessionPath + TOLD_SUFFIX, "", SESSION_FILE_WRITE);
 }
 
 /**
@@ -1607,59 +1579,6 @@ export async function cleanupStaleTombstones(
   }
 
   return compacted;
-}
-
-/**
- * True for an expired session file whose unsaved edits the user was not told
- * about, or was told about under 30 days ago (#2619). Only for a session the
- * boot restore lists, since that is where the telling starts: one it skips (an
- * upload, an unsafe path) or cannot parse would otherwise stay forever.
- */
-async function owesUserNews(file: string, now: number): Promise<boolean> {
-  if (!file.endsWith(".json") || file === `${encodeURIComponent(CTRL_ROOM)}.json`) return false;
-  const sessionPath = path.join(SESSION_DIR, file);
-  let session: SessionData | null;
-  try {
-    session = JSON.parse(await fs.readFile(sessionPath, "utf-8")) as SessionData | null;
-  } catch (err) {
-    // Unreadable right now is not the same as holding nothing.
-    return !(err instanceof SyntaxError);
-  }
-  if (typeof session?.filePath !== "string" || !holdsUnsavedWork(session)) return false;
-  if (isUploadPath(session.filePath)) return false;
-  if (rejectUnsafeWindowsPrefix(session.filePath) !== null) return false;
-  const told = await toldAt(sessionPath);
-  return told === null || now - told <= SESSION_MAX_AGE;
-}
-
-/** Delete sessions older than 30 days, except where `owesUserNews`. */
-export async function cleanupSessions(): Promise<number> {
-  let cleaned = 0;
-  let files: string[];
-  try {
-    files = await fs.readdir(SESSION_DIR);
-  } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    console.error("[Tandem] Failed to read session directory:", err);
-    return 0;
-  }
-
-  const now = Date.now();
-  // Markers last: a session is judged by its marker before that can go.
-  files.sort((a, b) => Number(a.endsWith(TOLD_SUFFIX)) - Number(b.endsWith(TOLD_SUFFIX)));
-  for (const file of files) {
-    try {
-      const filePath = path.join(SESSION_DIR, file);
-      const stat = await fs.stat(filePath);
-      if (now - stat.mtimeMs <= SESSION_MAX_AGE) continue;
-      if (await owesUserNews(file, now)) continue;
-      await fs.unlink(filePath);
-      cleaned++;
-    } catch (err) {
-      console.error(`[Tandem] cleanupSessions: failed to process ${file}:`, err);
-    }
-  }
-  return cleaned;
 }
 
 // --- Auto-save ---

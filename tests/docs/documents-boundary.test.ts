@@ -352,6 +352,10 @@ const FAN_IN = [
   // #2273: the read-only-file prompt, the conflict flag's sibling. Its state
   // is server memory the save path, close and the resolve route all consult.
   "server/mcp/document-service.ts -> server/documents/read-only-file.ts (value) x1",
+  // #2619: what happens to a session whose document did not reopen, and the
+  // copying out of the unsaved edits that failure would strand.
+  "server/mcp/document-service.ts -> server/documents/restore-failure.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/stranded-edits.ts (value) x1",
   // The last run's tab order, read as the restore starts and applied as it opens.
   "server/mcp/document-service.ts -> server/documents/tab-order.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/watcher.ts (value) x1",
@@ -526,6 +530,23 @@ const FAN_OUT = [
   "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
+  // #2619: a document that no longer reopens. Its session's unsaved edits are
+  // read in the parse worker, kept as a backup, and the user is told once.
+  "server/documents/restore-failure.ts -> server/session/manager.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/notifications.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/platform.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/session/manager.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/session/session-sweep.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/shutdown-state.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/startup-notices.ts (value) x1",
+  "server/documents/stranded-edits.ts -> shared/constants.ts (value) x1",
+  "server/documents/stranded-edits.ts -> shared/redact-user-paths.ts (value) x1",
+  "server/documents/stranded-edits.ts -> shared/types.ts (type) x1",
+  "server/documents/stranded-edits.ts -> shared/utils.ts (value) x1",
   // PR 2816 review: a file closed at the model-6 upgrade has no session, so its
   // old text is read from the file and checked against the envelope's hash.
   "server/documents/stale-session-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
