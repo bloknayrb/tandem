@@ -66,7 +66,10 @@ function save(markdown: string): { out: string; text: string } {
 /** Seeds in one test. A slow Windows runner takes about 5 ms a seed, against a 15 s limit. */
 const BLOCK = 1000;
 const blocks = (seeds: number) =>
-  Array.from({ length: seeds / BLOCK }, (_, i) => [i * BLOCK, (i + 1) * BLOCK] as const);
+  Array.from(
+    { length: Math.ceil(seeds / BLOCK) },
+    (_, i) => [i * BLOCK, Math.min((i + 1) * BLOCK, seeds)] as const,
+  );
 
 describe("math fuzz", () => {
   it.each(blocks(6000))(
