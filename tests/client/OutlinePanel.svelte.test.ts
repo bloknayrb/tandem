@@ -4,6 +4,7 @@ import { render } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import OutlinePanel from "../../src/client/components/OutlinePanel.svelte";
+import PanelSlot from "../../src/client/components/PanelSlot.svelte";
 import type { HeadingEntry } from "../../src/client/utils/headings";
 
 /**
@@ -57,6 +58,26 @@ describe("OutlinePanel headings prop (#832)", () => {
     await expect(rerender(baseProps({ headings: [heading(1, "A", 0)] }))).resolves.not.toThrow();
 
     expect(container.querySelectorAll('[data-testid^="outline-heading-"]')).toHaveLength(1);
+  });
+});
+
+describe("document positions, asked for through PanelSlot (#832)", () => {
+  // PanelSlot forwards the outline's props by hand, once per branch.
+  it.each([
+    { visible: true, showPositions: true, shown: true },
+    { visible: undefined, showPositions: true, shown: true },
+    { visible: true, showPositions: false, shown: false },
+  ])("visible=$visible, showPositions=$showPositions", ({ visible, showPositions, shown }) => {
+    const { container } = render(PanelSlot, {
+      props: {
+        kind: "outline",
+        visible,
+        ...baseProps({ headings: [heading(1, "Intro", 42)] }),
+        onSectionChange: () => {},
+        showPositions,
+      },
+    });
+    expect(container.querySelector('[title="Document position"]') !== null).toBe(shown);
   });
 });
 

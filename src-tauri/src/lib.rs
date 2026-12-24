@@ -33,14 +33,18 @@ mod autostart;
 // platform `autostart.rs` uses `tauri-plugin-autostart`.
 #[cfg(target_os = "windows")]
 mod autostart_win;
+mod comments_export;
 mod context_menu;
 mod cowork_commands;
 mod desktop_acp_token;
+mod health_body;
 mod native_theme;
 mod notifications;
 // The updater's macOS floor guard (#2687).
 mod os_floor;
 mod pending_update;
+mod port_holder;
+use port_holder::{server_error_message, PortHolder};
 mod update_dialogs;
 use update_dialogs::{
     show_up_to_date_dialog, show_update_available_dialog, show_update_error_dialog,
@@ -66,7 +70,7 @@ mod uninstall_scrub;
 // an in-flight guard replacing the serialization the main thread used to provide
 // for free — where they could not be unit-tested locally. `#[allow(dead_code)]`
 // on `bounded_command` covers macOS release builds, where nothing calls it —
-// scoped with `cfg_attr` (as `sidecar.rs`'s `PortHolder` is) so that on Windows
+// scoped with `cfg_attr` (as `port_holder.rs`'s `PortHolder` is) so that on Windows
 // (`firewall.rs`) and Linux (`sidecar_anchor.rs`'s reaper probe, #1988), where
 // the module IS live, a genuinely unused helper added later still warns.
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
@@ -196,9 +200,9 @@ use tauri_plugin_window_state::StateFlags;
 
 use crate::sidecar::{
     build_http_client, port_holder_for_dialog, shutdown_sidecar_on_exit, start_sidecar,
-    stop_sidecar_gracefully, wait_for_port_release, PortHolder, GRACEFUL_SHUTDOWN_DEADLINE_SECS,
-    HTTP_CLIENT_TIMEOUT, MCP_PORT, POST_KILL_PORT_RELEASE_SECS, RestartGate,
-    ShuttingDownGuard as SidecarShuttingDownGuard, SidecarState, SpawnOutcome, WS_PORT,
+    stop_sidecar_gracefully, wait_for_port_release, GRACEFUL_SHUTDOWN_DEADLINE_SECS,
+    HTTP_CLIENT_TIMEOUT, POST_KILL_PORT_RELEASE_SECS, RestartGate,
+    ShuttingDownGuard as SidecarShuttingDownGuard, SidecarState, SpawnOutcome,
 };
 #[cfg(target_os = "windows")]
 use crate::sidecar::{wait_for_sidecar_unlock, SIDECAR_UNLOCK_DEADLINE_SECS};
@@ -1843,7 +1847,7 @@ pub fn run() {
             setup_overlay_titlebar,
             native_theme::get_app_theme,
             native_theme::set_native_theme,
-            sentry_enabled,
+            sentry_reporting::sentry_enabled,
             cowork_commands::cowork_toggle_integration,
             cowork_commands::cowork_rescan,
             cowork_commands::cowork_get_status,
@@ -1855,6 +1859,7 @@ pub fn run() {
             startup_rejection::get_startup_rejection,
             pending_update::get_pending_update_hint,
             check_for_update_now,
+            comments_export::save_comments_export,
             show_in_file_manager,
             context_menu::show_context_menu,
             context_menu::show_tab_context_menu,
@@ -1968,54 +1973,7 @@ fn show_server_error_dialog(
 ) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-    let mut message = format!("Tandem's server failed to start.\n\nError: {error}\n\n");
-    match &holder {
-        Some(h) => message.push_str(&h.message()),
-        None => message.push_str(&format!(
-            "Ports {WS_PORT} and {MCP_PORT} must be free for Tandem's server to start."
-        )),
-    }
-    if allow_retry {
-        // Say what the retry will actually DO. When we have identified a live
-        // process, retrying attempts to terminate it — "free the port" does
-        // not read as "end node.exe, discarding its unsaved state" to a
-        // non-technical user, and the likeliest collision in this codebase's
-        // own workflow is a dev server the user cares about. "Attempts" rather
-        // than a flat promise: by the time this dialog shows, `start_sidecar`
-        // has already run `freePort()` against this same holder up to
-        // MAX_RESTARTS+1 times without success, so a holder that survived all
-        // of those (elevated/protected, or something that respawns) may well
-        // survive one more — don't claim certainty the mechanism hasn't earned.
-        // When the port is merely in TIME_WAIT there is nothing to kill and
-        // the retry works only because time passed; promising to "free the
-        // port" there would be a lie.
-        // A listener Windows hides the owner of (#2343) is still running, so
-        // neither "will try to end" nor "once Windows has released the port"
-        // is true of it: only the user can close it.
-        let hidden_port = match &holder {
-            Some(PortHolder::HiddenListener { port }) => Some(*port),
-            _ => None,
-        };
-        match (holder.as_ref().and_then(|h| h.killable_process()), hidden_port) {
-            (Some(proc), _) => message.push_str(&format!(
-                "\n\nRetry Server Start will try to end {proc} and start Tandem's server again. \
-                 This can take up to two minutes."
-            )),
-            (None, Some(port)) => message.push_str(&format!(
-                "\n\nClose the program using port {port}, then choose Retry Server Start. \
-                 This can take up to two minutes."
-            )),
-            (None, None) => message.push_str(
-                "\n\nRetry Server Start will try again, which usually succeeds once Windows \
-                 has released the port. This can take up to two minutes.",
-            ),
-        }
-    } else {
-        message.push_str(
-            "\n\nClose this dialog, then use Settings \u{2192} Server \u{2192} Restart server \
-             to try again.",
-        );
-    }
+    let message = server_error_message(error, holder.as_ref(), allow_retry);
 
     let mut builder = app
         .dialog()
@@ -2358,15 +2316,6 @@ fn setup_overlay_titlebar(window: tauri::WebviewWindow) -> Result<(), String> {
             .map_err(|e| format!("create_overlay_titlebar failed: {e}"))?;
     }
     Ok(())
-}
-
-/// Whether opt-in crash reporting (#921) is active. The WebView calls this to
-/// decide whether to initialise `@sentry/browser`; it can't read the
-/// `TANDEM_SENTRY_DSN` env var itself. Returns `false` (default posture) unless
-/// the operator configured a DSN at launch.
-#[tauri::command]
-fn sentry_enabled() -> bool {
-    sentry_reporting::is_enabled()
 }
 
 /// Returns the set of keyboard shortcuts that should be blocked in the Tauri

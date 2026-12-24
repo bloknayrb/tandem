@@ -39,9 +39,11 @@ import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
 import { confirmDialog } from "../utils/confirm.js";
 import { resolveDefaultDirectory } from "../utils/default-directory.js";
+import { downloadBlob } from "../utils/download-blob.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
+import { openCommentsExportOfActiveDoc, openVersionHistoryOfActiveDoc } from "./document-modals.js";
 import { type ActionDeps, notifyUser, runBoundAction } from "./executor.js";
 import { notifyPmdSave } from "./pmd-actions.js";
 import { type Action, registerActions } from "./registry.svelte.js";
@@ -246,22 +248,6 @@ export function normalizeSaveAsExtension(targetPath: string, format: SaveAsForma
   // Trailing extension exists but doesn't match — strip and replace.
   const stem = targetPath.slice(0, targetPath.lastIndexOf("."));
   return `${stem}${expectedExt}`;
-}
-
-/** Trigger an anchor-based download for the given bytes. Browser save-as
- *  fallback — exported for unit-test stubbing of the anchor click path. */
-export function downloadBlob(content: string, fileName: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  // Some browsers require the anchor to be in the DOM before .click() fires.
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  // Release the object URL after a tick to let the download stream attach.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 interface SaveAsOptions {
@@ -1149,24 +1135,6 @@ export async function saveLauncherSettings(
 }
 
 // ---------------------------------------------------------------------------
-// Version history of the active document (#1086, ADR-057 PR 2)
-// ---------------------------------------------------------------------------
-
-/**
- * Open the Version history for the active document: every backup, newest
- * first, each restorable by name (`VersionHistoryModal.svelte`). The MCP tool
- * (`tandem_restoreBackup`) remains Claude's surface (ADR-038).
- */
-function openVersionHistoryOfActiveDoc(d: ActionDeps): void {
-  const activeDocId = d.getActiveTabId();
-  if (!activeDocId) {
-    d.notify("warning", "No active document.");
-    return;
-  }
-  d.openVersionHistory(activeDocId);
-}
-
-// ---------------------------------------------------------------------------
 // Show in file explorer — reveal the active doc in the OS file manager (#299)
 // ---------------------------------------------------------------------------
 
@@ -1422,7 +1390,16 @@ const BUILTINS: Action[] = [
     label: "Version history: restore a backup…",
     group: "document",
     run() {
-      runBoundAction("restore-backup", (d) => openVersionHistoryOfActiveDoc(d));
+      runBoundAction("restore-backup", openVersionHistoryOfActiveDoc);
+    },
+  },
+  {
+    // The way in when the annotations panel is hidden (margin view).
+    id: "export-comments",
+    label: "Export comments…",
+    group: "document",
+    run() {
+      runBoundAction("export-comments", openCommentsExportOfActiveDoc);
     },
   },
   {
