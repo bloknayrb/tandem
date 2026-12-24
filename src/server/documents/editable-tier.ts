@@ -43,14 +43,27 @@ export function _setInstallRootForTests(root: string | null | undefined | "unrea
   installRoot = root;
 }
 
-function cameWithTandem(filePath: string): boolean {
+/** `undefined` when it can't be told, see {@link findInstallRoot}. */
+function cameWithTandem(filePath: string): boolean | undefined {
   if (installRoot === "unread") installRoot = findInstallRoot();
   if (installRoot === null) return false;
-  if (installRoot === undefined) return true;
+  if (installRoot === undefined) return undefined;
   // macOS volumes usually ignore case and `path.relative` does not (on Windows it does).
   const fold = (p: string) => (process.platform === "darwin" ? p.toLowerCase() : p);
   const rel = path.relative(fold(installRoot), fold(filePath));
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * A file inside the installed app opens read-only however it is opened, so
+ * closing the changelog and picking it from Recent files doesn't unlock it.
+ * `sample/` is meant to be edited where it is: the npm install opens its
+ * welcome.md there. Unlike the button this needs certainty, or an install
+ * folder that can't be found would lock every document.
+ */
+export function isInstalledFile(filePath: string): boolean {
+  if (cameWithTandem(filePath) !== true) return false;
+  return path.basename(path.dirname(filePath)) !== "sample";
 }
 
 /** `undefined`: not read-only, or no way to edit it (`.html` can't be saved at all). */
@@ -61,6 +74,6 @@ export function editableTier(doc: {
   source: "file" | "upload";
 }): EditableTier | undefined {
   if (!doc.readOnly || !SAVEABLE_FORMATS.has(doc.format)) return undefined;
-  if (doc.source === "file" && !cameWithTandem(doc.filePath)) return "in-place";
+  if (doc.source === "file" && cameWithTandem(doc.filePath) === false) return "in-place";
   return doc.format === "md" ? "copy" : undefined;
 }

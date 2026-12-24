@@ -1,8 +1,10 @@
 /**
  * The status bar's "Make editable" and "Edit a copy" (#1590).
  *
- * This is the only way a read-only document stops being one. The flag is
- * otherwise only ever raised: no MCP tool, re-open or stored session clears it.
+ * While a document is open, this is the only way its read-only flag is cleared:
+ * no MCP tool, second open or reload does it. Closing the tab ends the flag with
+ * it; a file inside the installed app then opens read-only again by itself
+ * (`isInstalledFile`), and the user's own file opens normally.
  */
 
 import fs from "fs/promises";
@@ -18,14 +20,14 @@ import { withInternal } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { stripBom } from "../file-io/line-endings.js";
 import { saveMarkdown } from "../file-io/markdown.js";
-import { persistSkippedSaveSession } from "../mcp/document-service.js";
 import { pushNotification } from "../notifications.js";
+import { saveSession } from "../session/manager.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
 import { editableTier } from "./editable-tier.js";
 import { openScratchpad } from "./open.js";
-import { allowEditing, getOpenDocs } from "./registry.js";
+import { allowEditing, getOpenDocs, isStillOpenAs } from "./registry.js";
 import { isReloadInProgress } from "./watcher.js";
 
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
@@ -84,12 +86,20 @@ export async function makeEditable(id: string): Promise<MadeEditable> {
     meta.set(Y_MAP_READ_ONLY, false);
   });
   allowEditing(id);
-  const saves = AUTO_SAVE_FORMATS.has(entry.format)
-    ? "Tandem saves your changes to the file as you work."
-    : "Save the document to write your changes to the file.";
-  notify(id, `You can edit ${name} now. ${saves}`);
+  // While the banner waits for an answer nothing is saved, so don't promise it.
+  const saves =
+    readPendingConflict(doc) !== undefined
+      ? ""
+      : AUTO_SAVE_FORMATS.has(entry.format)
+        ? " Tandem saves your changes to the file as you work."
+        : " Save the document to write your changes to the file.";
+  notify(id, `You can edit ${name} now.${saves}`);
   // So a restart reopens it editable. Failing that it comes back read-only, which is safe.
-  await persistSkippedSaveSession(id).catch((err: unknown) =>
+  await saveSession(entry.filePath, entry.format, doc, {
+    dirty: isDirty(id),
+    conflict: readPendingConflict(doc),
+    stillOpen: () => isStillOpenAs(id, entry.filePath),
+  }).catch((err: unknown) =>
     console.error("[Tandem] makeEditable: could not write the session of %s:", id, err),
   );
   return { how, documentId: id };

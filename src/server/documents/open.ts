@@ -120,6 +120,7 @@ import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./ann
 import { ensureAutoSave } from "./autosave.js";
 import { flagExternalConflict } from "./conflict.js";
 import { markDirty, registerDirtyObserver } from "./dirty.js";
+import { isInstalledFile } from "./editable-tier.js";
 import {
   captureAtSwap,
   type KeptBackup,
@@ -521,7 +522,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           format,
           existing,
           reloadBuffer,
-          { readOnly, prepared: checked, conflictGuard, ...(swap ? { atSwap: swap.capture } : {}) },
+          { readOnly: explicitReadOnly, prepared: checked, conflictGuard, atSwap: swap?.capture },
         );
         if (keepHolder) {
           const keptAtSwap = swap
@@ -535,6 +536,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
             keptNotified = true;
           }
         }
+        readOnly = existing.readOnly || explicitReadOnly; // The user may have just cleared it (#1590).
         await openDocumentWhenReady(
           { id: existingId, filePath: resolved, format, readOnly, source: "file" },
           async () => {
@@ -999,11 +1001,9 @@ async function resolveAndValidatePath(filePath: string): Promise<ResolvedPath> {
   // (`saveDocumentToDisk`'s binary branch); the protective layer is "never
   // overwrite without an explicit save", not read-only. (Auto-save still skips
   // .docx via BINARY_SAVE_FORMATS being disjoint from AUTO_SAVE_FORMATS.)
-  //
-  // Keyed on the save sets rather than `format === "html"` because the set
-  // membership is the reason: a future extension added to BASE_EXTENSIONS
-  // without a save-set entry would otherwise reintroduce #1798 silently.
-  const readOnly = !SAVEABLE_FORMATS.has(format);
+  // Keyed on the save sets, not `format === "html"`: a future BASE_EXTENSIONS
+  // entry with no save set would otherwise reintroduce #1798 silently.
+  const readOnly = !SAVEABLE_FORMATS.has(format) || isInstalledFile(resolved); // #1590
   const id = docIdFromPath(resolved);
 
   return { resolved, format, readOnly, id, ...(legacyPath !== undefined ? { legacyPath } : {}) };

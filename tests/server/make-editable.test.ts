@@ -39,7 +39,7 @@ import { _setInstallRootForTests, editableTier } from "../../src/server/document
 import { openFromDisk, openFromUpload } from "../../src/server/documents/open.js";
 import { getActiveDocEpoch, getOpenDocs } from "../../src/server/documents/registry.js";
 import { extractText } from "../../src/server/mcp/document.js";
-import { autoSaveAllToDisk } from "../../src/server/mcp/document-service.js";
+import { autoSaveAllToDisk, closeDocumentById } from "../../src/server/mcp/document-service.js";
 import { makeMakeEditableHandler } from "../../src/server/mcp/routes/make-editable.js";
 import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { getBuffer, resetForTesting as resetNotices } from "../../src/server/notifications.js";
@@ -253,13 +253,37 @@ describe("who may ask", () => {
   });
 });
 
-describe("nothing else clears the flag", () => {
+describe("nothing else clears the flag while the document is open", () => {
   it.each([{}, { force: true }])("opening it again with %o keeps it read-only", async (opts) => {
     const { id, filePath } = await openReadOnly();
     const again = await openFromDisk(filePath, opts);
     expect(again.readOnly).toBe(true);
     expect(getOpenDocs().get(id)?.readOnly).toBe(true);
     expect(metaOf(id).get(Y_MAP_READ_ONLY)).toBe(true);
+  });
+
+  it("a file inside the installed app is read-only however it is opened, but not its sample", async () => {
+    _setInstallRootForTests(tmpDir);
+    const { id, filePath } = await openReadOnly("CHANGELOG.md");
+    await closeDocumentById(id);
+    expect((await openFromDisk(filePath)).readOnly).toBe(true);
+
+    await fs.mkdir(path.join(tmpDir, "sample"));
+    const welcome = path.join(tmpDir, "sample", "welcome.md");
+    await fs.writeFile(welcome, "Welcome.\n");
+    expect((await openFromDisk(welcome)).readOnly).toBe(false);
+
+    _setInstallRootForTests(undefined); // Not found: must not lock the user's files.
+    expect((await openFromDisk(await writeOther())).readOnly).toBe(false);
+  });
+
+  it("a reload running when the button is pressed does not lock it again", async () => {
+    const { id, filePath } = await openReadOnly();
+    const reload = openFromDisk(filePath, { force: true });
+    await call({ documentId: id });
+    expect((await reload).readOnly).toBe(false);
+    expect(getOpenDocs().get(id)?.readOnly).toBe(false);
+    expect(metaOf(id).get(Y_MAP_READ_ONLY)).toBe(false);
   });
 
   it("allowEditing has one caller", () => {

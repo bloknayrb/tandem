@@ -74,7 +74,6 @@ Not scheduled, in no order.
 
 - **Opening `.tex` files.** 1.3 covers formulas inside Markdown.
 - **Which AI wrote a comment** (#2115, #2455). Every MCP client is stored as author `"claude"`.
-- **Making a read-only document editable** (#1590).
 - **Linux AppImage sound** (#2575), and notifications: focus is lost when one closes, and a screen reader
   may not announce a new one (#2489).
 - **Exporting an annotated document as PDF**, for formats other than `.pmd`.
