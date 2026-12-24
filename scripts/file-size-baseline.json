@@ -82,7 +82,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/yjsSync.svelte.ts": {
-      "lines": 1008,
+      "lines": 981,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/ChatPanel.svelte": {
@@ -98,7 +98,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/status/StatusBar.svelte": {
-      "lines": 933,
+      "lines": 930,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/tabs/DocumentTabs.svelte": {

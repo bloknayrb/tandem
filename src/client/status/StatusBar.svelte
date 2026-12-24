@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { onDestroy, untrack } from "svelte";
+import { type ComponentProps, onDestroy, untrack } from "svelte";
 import type { LauncherStandby } from "../../shared/launcher/contract";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import type {
@@ -18,6 +18,7 @@ import type { AiNotice } from "../utils/license-ui";
 import { agentIndicatorView } from "./acp-status-view";
 import { statusSuffixText, workingPillText } from "./attributed-activity";
 import CwdDriftPill from "./CwdDriftPill.svelte";
+import ReviewOnly from "./ReviewOnly.svelte";
 import {
   type AiIndicatorTone,
   type AiIndicatorView,
@@ -129,7 +130,7 @@ interface Props {
   /** #2167: who wrote `claudeStatus` / set `claudeWorkingTool`, or null (unattributed). */
   claudeStatusBy?: string | null;
   claudeWorkingBy?: string | null;
-  readOnly?: boolean;
+  readOnlyDoc?: ComponentProps<typeof ReviewOnly>["doc"] | null;
   saving?: boolean;
   /** Whether the most recently completed save succeeded — gates the "Saved" flash. */
   lastSaveOk?: boolean;
@@ -201,7 +202,7 @@ let {
   claudeWorkingTool = null,
   claudeStatusBy = null,
   claudeWorkingBy = null,
-  readOnly,
+  readOnlyDoc = null,
   saving = false,
   lastSaveOk = false,
   editor,
@@ -571,11 +572,7 @@ function cycleWordMode() {
       {/if}
     </div>
 
-    {#if readOnly}
-      <span class="status-warning-pill">
-        Review Only
-      </span>
-    {/if}
+    {#if readOnlyDoc}<ReviewOnly doc={readOnlyDoc} />{/if}
   </div>
 
   {#if heldCount > 0}

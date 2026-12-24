@@ -325,6 +325,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   write; every format since #1238), `external-conflict-reload-anyway-btn`
   (ADR-057 PR 3 — shown only after Reload was refused because the unsaved
   edits could not be kept)
+- `make-editable-btn` (#1590 — beside the "Review Only" pill; absent when there is no way to edit)
 - `read-only-file-banner`, `read-only-file-overwrite-btn` (absent on Windows),
   `read-only-file-dismiss-btn`, `read-only-file-live` (#2273 — ask before
   overwriting a file that is read-only on disk)

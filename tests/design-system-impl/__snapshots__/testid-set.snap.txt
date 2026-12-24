@@ -408,6 +408,7 @@ local-model-editing-loading
 local-model-editing-retry
 local-model-editing-section
 local-model-editing-toggle
+make-editable-btn
 managed-agent-option-claude
 managed-agent-option-opencode
 margin-anchor-dot

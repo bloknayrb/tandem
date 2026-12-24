@@ -3481,7 +3481,7 @@ function dismissModelPicker() {
         pushDelivery={aiReadiness.pushDelivery}
         claudeWorkingTool={claudeActivity.working?.tool ?? null}
         claudeWorkingBy={claudeActivity.workingBy}
-        readOnly={isReadOnly}
+        readOnlyDoc={isReadOnly && activeTab ? activeTab : null}
         saving={saveStore.saving}
         lastSaveOk={saveStore.lastSaveOk}
         {editor}

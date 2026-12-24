@@ -814,6 +814,7 @@ export interface TandemNotification {
     | "session-restored"
     | "general-error"
     | "file-reloaded"
+    | "made-editable"
     | "review-pending"
     | "external-conflict"
     | "read-only-file"
@@ -831,9 +832,8 @@ export interface TandemNotification {
    *  severities outlives the moment it describes and becomes a false claim
    *  about now — state the observation in past tense and reserve future tense
    *  for what remains true (a promise, a pending item, a consequence that has
-   *  not finished happening). Convention only: the lifetime half is enforced
-   *  (`isInfoExpired` in `useNotifications.svelte.ts`), the tense half has no
-   *  lint, test or hook behind it. */
+   *  not finished happening). Only the lifetime half is enforced
+   *  (`isInfoExpired` in `useNotifications.svelte.ts`), not the tense half. */
   severity: "info" | "warning" | "error";
   message: string;
   documentId?: string;

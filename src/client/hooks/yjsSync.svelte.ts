@@ -40,6 +40,7 @@ import { installIdFromStoragePath } from "../utils/install-id.js";
 import { installUntaggedWriteWarning } from "../utils/untagged-write-warning.js";
 import { createRebuildScheduler } from "./rebuild-scheduler.js";
 import { captureReplyBaseline } from "./reply-baseline";
+import { refreshTabMeta } from "./tab-meta.js";
 import { resolveActiveTabId } from "./tab-reconcile.js";
 import type { SidecarRetryStrategy } from "./useTandemSettings";
 import { deduplicateDocList } from "./useYjsSync";
@@ -591,40 +592,12 @@ export function createYjsSync(opts?: {
       t.ydoc.destroy();
     }
 
-    // Kept tabs reuse their live ydoc/provider, but refresh the server-owned
-    // metadata fields (fileName / filePath / format / readOnly). This matters
-    // for in-place promotion: Save As keeps the same documentId/room but
-    // rewrites filePath + fileName, so a kept tab must pick up the new basename
-    // or the tab title stays stale ("Scratchpad.md").
+    // Kept tabs reuse their live ydoc/provider, but refresh the fields the server owns.
     const docById = new Map(docList.map((d) => [d.id, d]));
-    const kept = currentTabs
-      .filter((t) => serverIds.has(t.id))
-      .map((t) => {
-        const entry = docById.get(t.id);
-        if (!entry) return t;
-        if (
-          entry.fileName === t.fileName &&
-          entry.filePath === t.filePath &&
-          entry.format === t.format &&
-          entry.readOnly === t.readOnly &&
-          entry.source === t.source
-        ) {
-          return t; // no metadata drift — preserve identity to avoid needless rerenders
-        }
-        return {
-          ...t,
-          fileName: entry.fileName,
-          filePath: entry.filePath,
-          format: entry.format,
-          readOnly: entry.readOnly,
-          // `source` must be refreshed too (#1017): a scratchpad Save-As-to-disk
-          // (#827) keeps the same documentId/room but flips source upload→file.
-          // Without this, the promoted tab keeps a stale `source: "upload"` and
-          // the rename affordance (gated on source === "file") stays disabled
-          // until a full reload.
-          source: entry.source,
-        };
-      });
+    const kept = currentTabs.flatMap((t) => {
+      const entry = docById.get(t.id);
+      return entry ? [refreshTabMeta(t, entry)] : [];
+    });
     tabsState = [...kept, ...newTabs];
 
     // Resolve the active tab. A stale re-broadcast of an unchanged active id

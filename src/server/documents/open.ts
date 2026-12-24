@@ -466,7 +466,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     // document, so it must not turn the open document read-only.
     const explicitReadOnly =
       options?.readOnly === true && !(legacyPath !== undefined && options.fromRestore === true);
-    if (!explicitReadOnly) readOnly = derivedReadOnly;
+    readOnly = derivedReadOnly || existing.readOnly || explicitReadOnly; // Never cleared here (#1590).
     const forceReload = options?.force === true;
     if (forceReload) {
       // Force-reload stays inline. The fs.readFile sink sits here, where
