@@ -24,7 +24,7 @@
 // whose paragraph carries `whitespace: "pre"` (#1461) — those readings put two
 // wrong claims in #1477's original body. Measure through the Editor.
 
-import type { JSONContent } from "@tiptap/core";
+import type { JSONContent, Editor as TiptapEditor } from "@tiptap/core";
 
 /** Matches a line ending in any of the three conventions. */
 const LINE_ENDING = /\r\n|[\r\n]/;
@@ -172,4 +172,30 @@ export function literalRestoreContent(
     start = at + 1; // step over the boundary "\n"
   }
   return { content, blocks: true, opaque };
+}
+
+/**
+ * Is this position inside a node that stores newlines literally?
+ *
+ * `codeBlock` declares `code: true` and does not admit `hardBreak` in its
+ * content expression, so the two contexts need different representations of the
+ * same newline. See `literalInlineContent`.
+ */
+export function isCodeContext(editor: TiptapEditor, pos: number): boolean {
+  try {
+    const resolvedPos = editor.state.doc.resolve(pos);
+    // Depth 0 — parent is the DOC rather than a textblock — is reachable: it is
+    // where `flatOffsetToPmPos` clamps an over-long flat offset, at
+    // `doc.content.size`. `doc.spec.code` is undefined there so this answers
+    // "prose", and that is CORRECT rather than a gap: `insertContentAt` at the
+    // document end appends a NEW PARAGRAPH, so the receiving node is a paragraph
+    // even when the last block is a code block. Reading the preceding node
+    // instead looks more careful and is wrong — it puts a literal newline, i.e.
+    // a soft wrap, into that paragraph. Measured, not reasoned.
+    return resolvedPos.parent.type.spec.code === true;
+  } catch {
+    // A position that will not resolve is about to fail the surrounding
+    // transaction anyway; prose is the safe assumption.
+    return false;
+  }
 }

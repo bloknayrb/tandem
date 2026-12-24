@@ -94,7 +94,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/useAnnotationReview.svelte.ts": {
-      "lines": 1140,
+      "lines": 1121,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/status/StatusBar.svelte": {
@@ -111,10 +111,6 @@
     },
     "src/server/annotations/store.ts": {
       "lines": 1007,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
-    "src/server/annotations/sync.ts": {
-      "lines": 881,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/open.ts": {

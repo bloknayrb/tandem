@@ -14,15 +14,22 @@ export type MarkType = "emphasis" | "strong" | "delete";
  */
 export type SpotCause = "before" | "after" | "around" | "clash" | "block";
 
+/** A place in the edited tree. */
+export interface TreePlace {
+  /** Child indexes from the root of the edited tree to the block, row or cell. */
+  path: number[];
+  /**
+   * Characters of its text (a hard break is one), `length` being all of it;
+   * absent for the whole block.
+   */
+  range?: { from: number; to: number; length: number };
+}
+
 /** The first place in the edited tree that a refused save could not write. */
-export interface PmdSaveSpot {
+export interface PmdSaveSpot extends TreePlace {
   cause: SpotCause;
   /** The mark at fault; absent for `block`. */
   mark?: MarkType;
-  /** Child indexes from the root of the edited tree to the block. */
-  path: number[];
-  /** Characters of the block's text (a hard break is one); absent for the whole block. */
-  range?: { from: number; to: number; length: number };
   /** How many such places the document has, this one included. */
   count: number;
 }

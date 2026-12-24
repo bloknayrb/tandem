@@ -13,6 +13,7 @@
 // `AnnotationCardActions.svelte` (whose if/else-if branch priority means, e.g., an
 // import-authored note renders Accept/Reject — not Send to Claude).
 
+import { isPmdPath } from "../../shared/pmd/path";
 import { isPrivateReplyMarker } from "../../shared/sanitize";
 import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
@@ -58,7 +59,7 @@ const isPending = (a: AnnotationGate): boolean => a.status === "pending";
  * card says "Hide" (`dismissLabel`).
  */
 export const isFileComment = (a: Pick<Annotation, "author" | "importSource">): boolean =>
-  a.author === "import" && (a.importSource?.file ?? "").toLowerCase().endsWith(".pmd");
+  a.author === "import" && isPmdPath(a.importSource?.file ?? "");
 
 export const dismissLabel = (a: Pick<Annotation, "author" | "importSource">): string =>
   isFileComment(a) ? "Hide" : "Dismiss";

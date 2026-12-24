@@ -6,6 +6,8 @@
  * module writes only records that are still imported private notes and imported
  * private replies. One the user sent to Claude is left alone, and a text its
  * writer changed later comes in as a new private note, never into the sent one.
+ * One the user removed stays out until its text changes: a tombstone on a
+ * note's key is always someone's choice, because this module drops its own.
  *
  * `importSource.commentId` says which comment a note is; the map key also
  * covers the text, so a changed text shows without any bookkeeping of ours.
@@ -23,16 +25,19 @@ import {
   Y_MAP_ANNOTATIONS,
 } from "../../shared/constants.js";
 import { withReload } from "../../shared/origins.js";
+import { isPmdPath } from "../../shared/pmd/path.js";
 import { toFlatOffset } from "../../shared/positions/types.js";
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation, AnnotationReply } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
+import { ANCHOR } from "../annotations/arbiter-merge.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { IMPORT_REPLY_BODY_CAP, nextRev } from "../annotations/schema.js";
-import { getTombstones } from "../annotations/sync.js";
+import { forgetTombstones, getTombstones } from "../annotations/sync.js";
 import { listPmdCommentsInWorker } from "../file-io/md-parse.js";
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
-import type { CommentPlace, FileComment, FileComments } from "../file-io/pmd/comment-list.js";
+import type { FileComment, FileComments } from "../file-io/pmd/comment-list.js";
+import type { TreePlace } from "../file-io/pmd/save-error.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
 import { extractTextWithBreaks } from "../mcp/document-model.js";
@@ -44,11 +49,14 @@ import { placeFinder } from "./pmd-save-spot.js";
 /** Reads given up to typing before the comments come in without their places. */
 const MAX_TRIES = 3;
 
+/** How many comments each open document's user was told can't be shown. */
+const toldSkipped = new WeakMap<Y.Doc, number>();
+
 const running = new Map<string, { again: boolean; filePath: string; done: Promise<void> }>();
 
 /** Bring the margin in step with the file's comments, in the background. */
 export function syncFileComments(id: string, filePath: string): void {
-  if (path.extname(filePath).toLowerCase() !== ".pmd" || filePath.startsWith("upload://")) return;
+  if (!isPmdPath(filePath) || filePath.startsWith("upload://")) return;
   const now = running.get(id);
   if (now) {
     now.again = true;
@@ -96,7 +104,10 @@ async function syncOnce(id: string, filePath: string): Promise<void> {
     const same = !has || JSON.stringify(yDocToMdast(doc)) === edited;
     if (!same && tries < MAX_TRIES) continue;
     const { left } = importComments(doc, filePath, listed, same);
-    announce(id, filePath, left, listed.skipped);
+    // Said when the count changes, not at every save.
+    const told = toldSkipped.get(doc) ?? 0;
+    toldSkipped.set(doc, listed.skipped);
+    announce(id, filePath, left, listed.skipped === told ? 0 : listed.skipped);
     return;
   }
 }
@@ -144,10 +155,14 @@ type Note = Extract<Annotation, { type: "note" }>;
 const isNote = (a: Annotation): a is Note => a.author === "import" && a.type === "note";
 
 /** The fields a place gives a note; `relRange` and the snapshot's are absent when they don't hold. */
-type Anchor = Pick<
-  Annotation,
-  "range" | "relRange" | "textSnapshot" | "textSnapshotTruncated" | "textSnapshotBreaks"
->;
+type Anchor = Pick<Annotation, (typeof ANCHOR)[number]>;
+
+/** What the margin holds of one comment of the file. */
+interface Known {
+  notes: Note[];
+  /** Records made from it that are the user's own now, sent to Claude. */
+  sent: Annotation[];
+}
 
 /**
  * Write the file's comments into the document's maps. `placed`: their places
@@ -164,103 +179,138 @@ export function importComments(
   const replies = doc.getMap<AnnotationReply>(Y_MAP_ANNOTATION_REPLIES);
   const file = path.basename(filePath);
   const anchors = anchorMaker(doc);
-  const removed = new Map(getTombstones(docHash(filePath)).map((t) => [t.id, t.rev]));
-  /** Above the record it replaces, and above its own removal if it was here before. */
-  const revFor = (key: string, prev?: { rev?: number }) =>
-    Math.max(nextRev(prev), (removed.get(key) ?? 0) + 1);
+  const hash = docHash(filePath);
+  const removed = new Map(getTombstones(hash).map((t) => [t.id, t.rev]));
 
-  const known = new Map<string, { note?: Note; sent: Annotation[] }>();
+  const known = new Map<string, Known>();
   notes.forEach((value, key) => {
-    if (value?.importSource?.commentId === undefined) return;
+    const commentId = value?.importSource?.commentId;
+    if (commentId === undefined) return;
     const a = atMapKey(
       key,
       sanitizeAnnotation(value, () => {}),
     );
-    const commentId = value.importSource.commentId;
-    const entry = known.get(commentId) ?? { sent: [] };
-    if (isNote(a)) entry.note = a;
+    const entry = getOrAdd(known, commentId, () => ({ notes: [], sent: [] }));
+    if (isNote(a)) entry.notes.push(a);
     else entry.sent.push(a);
-    known.set(commentId, entry);
   });
   const threads = new Map<string, [string, AnnotationReply][]>();
   replies.forEach((r, key) => {
-    if (r) threads.set(r.annotationId, [...(threads.get(r.annotationId) ?? []), [key, r]]);
+    if (r) getOrAdd(threads, r.annotationId, () => []).push([key, r]);
   });
+  /** One the user hid, or put their own words under, stays. */
+  const untouched = (note: Note) =>
+    note.status === "pending" && !threads.get(note.id)?.some(([, r]) => r.author !== "import");
 
   /** The map key each comment's thread hangs on. */
   const roots = new Map<string, string>();
-  let left = 0;
-
-  const writeNote = (key: string, rec: Note) => {
-    // Stamped here, so no caller can write anything but a private note.
-    notes.set(key, { ...rec, id: key, author: "import", type: "note", audience: "private" });
+  const dropped: string[] = [];
+  const drop = (key: string) => {
+    notes.delete(key);
+    dropped.push(key);
   };
 
-  const putNote = (c: FileComment) => {
-    const key = noteKey(c);
-    const { note, sent } = known.get(c.key) ?? { sent: [] };
-    roots.set(c.key, key);
-    // Sent to Claude as it still reads: that record is the user's own now.
-    if (!note && sent.some((a) => a.id === key)) return;
-    const place = placed ? c.place : undefined;
-    if (!note) {
-      writeNote(key, {
-        ...anchors.make(place),
-        id: key,
-        author: "import",
-        type: "note",
-        audience: "private",
-        content: c.text || "Highlighted",
-        status: "pending",
-        timestamp: timeOf(c.date),
-        importSource: { author: c.by, file, commentId: c.key },
-        rev: revFor(key),
-      });
-      return;
-    }
-    const next = { ...note };
-    let changed = note.id !== key;
-    if (changed) next.content = c.text || "Highlighted";
-    if (note.importSource?.author !== c.by || note.importSource.file !== file) {
-      next.importSource = { author: c.by, file, commentId: c.key };
-      changed = true;
-    }
+  const mirrorNote = (key: string, rec: Omit<Note, "id" | "author" | "type" | "audience">) => {
+    const there = notes.get(key);
+    if (there && !isNote(there)) return;
+    // Stamped here, so no caller can write anything but a private note.
+    notes.set(key, { ...rec, id: key, type: "note", audience: "private", author: "import" });
+  };
+
+  const mirrorReply = (key: string, rec: Omit<AnnotationReply, "id" | "author" | "private">) => {
+    replies.set(key, { ...rec, id: key, private: true, author: "import" });
+  };
+
+  /** Bring a note already in the margin in step with its comment. */
+  const updateNote = (key: string, note: Note, c: FileComment, place?: TreePlace) => {
+    const next: Note = { ...note, ...contentOf(c, file) };
     // Closed because its text was deleted here, not by the user: the file still has it.
     if (note.status === "dismissed" && note.dismissReason === "text-deleted") {
       next.status = "pending";
       delete next.dismissReason;
-      changed = true;
     }
     const anchor = anchors.update(note, place);
-    if (!changed && !anchor) return;
     if (anchor) {
-      for (const f of ANCHOR_FIELDS) delete next[f];
+      for (const f of ANCHOR) delete next[f];
       Object.assign(next, anchor);
     }
-    writeNote(key, { ...next, rev: revFor(key, note) });
+    const same =
+      note.id === key &&
+      !anchor &&
+      note.status === next.status &&
+      note.importSource?.author === c.writer &&
+      note.importSource.file === file;
+    if (same) return;
+    mirrorNote(key, { ...next, rev: nextRev(note) });
     if (note.id === key) return;
-    notes.delete(note.id);
+    drop(note.id);
     for (const [rkey, r] of threads.get(note.id) ?? []) {
       replies.set(rkey, { ...r, annotationId: key, rev: nextRev(r) });
+    }
+  };
+
+  const putNote = (c: FileComment) => {
+    const key = noteKey(c);
+    const { notes: own, sent } = known.get(c.key) ?? { notes: [], sent: [] };
+    // One note for each comment: the one with this text, else one the user has
+    // a stake in. None beside a sent one that still reads the same, and none
+    // when the user removed this very text.
+    const isSent = sent.some((a) => a.id === key);
+    const current = own.find((n) => n.id === key);
+    const out = isSent || (!current && removed.has(key));
+    const note = out ? undefined : (current ?? own.find((n) => !untouched(n)) ?? own[0]);
+    for (const n of own) if (n !== note && untouched(n)) drop(n.id);
+    if (isSent || !out) roots.set(c.key, key);
+    if (out) return;
+    const place = placed ? c.place : undefined;
+    if (note) updateNote(key, note, c, place);
+    else {
+      mirrorNote(key, {
+        ...anchors.make(place),
+        ...contentOf(c, file),
+        status: "pending",
+        timestamp: timeOf(c.date),
+        rev: nextRev(),
+      });
     }
   };
 
   const putReply = (c: FileComment, root: string) => {
     const key = replyKey(c);
     const old = replies.get(key);
-    if (old && old.annotationId === root) return;
-    replies.set(key, {
-      id: key,
+    // It stays in the thread it is in, also when that one was sent to Claude
+    // and the comment's new text has a note of its own.
+    if (old && notes.get(old.annotationId)?.importSource?.commentId === c.root) return;
+    mirrorReply(key, {
       annotationId: root,
-      author: "import",
-      private: true,
       text: c.text.slice(0, IMPORT_REPLY_BODY_CAP),
       timestamp: old?.timestamp ?? timeOf(c.date),
-      importAuthor: c.by,
-      rev: revFor(key, old),
+      importAuthor: c.writer,
+      // Above its own removal too, if it was here before.
+      rev: Math.max(nextRev(old), (removed.get(key) ?? 0) + 1),
     });
   };
 
+  /** Take out what the file no longer has. Returns how many comments that was. */
+  const clearGone = (wanted: Set<string>): number => {
+    const inFile = new Set(comments.map((c) => c.key));
+    let left = 0;
+    for (const [commentId, { notes: own }] of known) {
+      if (inFile.has(commentId)) continue;
+      const gone = own.filter(untouched);
+      for (const n of gone) drop(n.id);
+      if (gone.length > 0) left++;
+    }
+    replies.forEach((r, key) => {
+      if (r?.author !== "import" || wanted.has(key)) return;
+      // Under a comment that left the file but stays here, its answers stay too.
+      const parent = notes.get(r.annotationId)?.importSource?.commentId;
+      if (parent === undefined || inFile.has(parent)) replies.delete(key);
+    });
+    return left;
+  };
+
+  let left = 0;
   // `withReload`: the durable store keeps these writes, and no event of them
   // reaches Claude.
   withReload(doc, () => {
@@ -273,20 +323,25 @@ export function importComments(
       putReply(c, root);
     }
     // Past the caps the list isn't the whole file, so nothing is known to be gone.
-    if (skipped > 0) return;
-    replies.forEach((r, key) => {
-      if (r?.author === "import" && !wanted.has(key)) replies.delete(key);
-    });
-    for (const [commentId, { note }] of known) {
-      if (!note || roots.has(commentId) || note.status !== "pending") continue;
-      // One with the user's own words under it stays.
-      if (threads.get(note.id)?.some(([, r]) => r.author !== "import")) continue;
-      notes.delete(note.id);
-      left++;
-    }
+    if (skipped === 0) left = clearGone(wanted);
   });
+  forgetTombstones(hash, dropped);
   return { left };
 }
+
+function getOrAdd<K, V>(map: Map<K, V>, key: K, make: () => V): V {
+  let value = map.get(key);
+  if (value === undefined) {
+    value = make();
+    map.set(key, value);
+  }
+  return value;
+}
+
+const contentOf = (c: FileComment, file: string) => ({
+  content: c.text || "Highlighted",
+  importSource: { author: c.writer, file, commentId: c.key },
+});
 
 function timeOf(date: string | undefined): number {
   // A day with no time is midday here: read as UTC midnight it could show the day before.
@@ -294,23 +349,14 @@ function timeOf(date: string | undefined): number {
   return Number.isFinite(t) && t >= 0 ? t : Date.now();
 }
 
-const ANCHOR_FIELDS = [
-  "range",
-  "relRange",
-  "textSnapshot",
-  "textSnapshotTruncated",
-  "textSnapshotBreaks",
-] as const satisfies readonly (keyof Anchor)[];
-
 /** Turns places into anchors, reading the document once for all of them. */
 function anchorMaker(doc: Y.Doc) {
-  const find = placeFinder(doc);
   const { text, breaks } = extractTextWithBreaks(doc);
+  const find = placeFinder(doc, text);
 
   const at = (from: number, to: number): Anchor | undefined => {
     const r = anchoredRange(doc, toFlatOffset(from), toFlatOffset(to), undefined, {
       allowEmpty: true,
-      surrogates: "ignore",
       text,
       textTag: "pmd-comments",
     });
@@ -332,7 +378,7 @@ function anchorMaker(doc: Y.Doc) {
     const first = find.first();
     return at(first, first) ?? { range: { from: toFlatOffset(0), to: toFlatOffset(0) } };
   };
-  const make = (place: CommentPlace | undefined): Anchor => {
+  const make = (place: TreePlace | undefined): Anchor => {
     const found = place && find(place);
     return (found && at(found.from, found.to)) ?? whole();
   };
@@ -340,17 +386,17 @@ function anchorMaker(doc: Y.Doc) {
   return {
     make,
     /** The note's new anchor, or undefined to leave the one it has. */
-    update(note: Annotation, place: CommentPlace | undefined): Anchor | undefined {
+    update(note: Annotation, place: TreePlace | undefined): Anchor | undefined {
       const now = refreshRange(note, doc, undefined, () => text);
-      const live = now.kind !== "degraded" && now.kind !== "failed";
+      if (now.kind === "degraded" || now.kind === "failed") return make(place);
       const { from, to } = now.annotation.range;
       const found = place && find(place);
-      if (!live) return make(place);
       if (!found) return undefined;
       const inside = from < to && from >= found.from && to <= found.to;
       // The file names only the block, or a changed text hid the passage: the
       // place this note already has inside it is the better one.
-      if (found.exact ? from === found.from && to === found.to : inside) return undefined;
+      if (!found.exact && inside) return undefined;
+      if (from === found.from && to === found.to) return undefined;
       return at(found.from, found.to);
     },
   };

@@ -13,9 +13,10 @@ import {
   PmdPagesError,
 } from "../../file-io/pmd-pages.js";
 import type { LaidOut } from "../../file-io/pmd-pages-worker.js";
+import { readWithin } from "../../file-io/regular-file.js";
 import { mayReadOwnWindowSetting, type OwnWindowPolicy } from "../../models/own-window.js";
 import { getDocument } from "../../yjs/provider.js";
-import { findPmd, type OpenPmd, readPmdBytes, readWithin } from "./pmd-view.js";
+import { findPmd, type OpenPmd, readPmdBytes } from "./pmd-view.js";
 
 /**
  * GET /api/pmd/pages?documentId= — an open `.pmd` laid out into real pages

@@ -9,7 +9,7 @@
  * and its passage text, so the remap can find a block again by what it says
  * rather than only by where the save put it.
  */
-import { type PmdBlock, parseBody } from "./blocks.js";
+import { ownTable, type PmdBlock, parseBody } from "./blocks.js";
 
 export interface IndexedBlock {
   start: number;
@@ -33,6 +33,8 @@ export interface IndexedBlock {
 }
 
 export interface BodyIndex {
+  /** The body's top-level blocks. */
+  blocks: PmdBlock[];
   /** The innermost block starting on each line. */
   starts: Map<number, IndexedBlock>;
   /** For each line inside a block, the start of the innermost block holding it. */
@@ -89,7 +91,9 @@ function definitionsOnly(b: PmdBlock): boolean {
 }
 
 export function indexBody(body: string): BodyIndex {
+  const { blocks } = parseBody(body);
   const ix: BodyIndex = {
+    blocks,
     starts: new Map(),
     owners: new Map(),
     keyCount: new Map(),
@@ -135,13 +139,11 @@ export function indexBody(body: string): BodyIndex {
       if (b.kind === "leaf" && b.inner) {
         const list: IndexedBlock[] = [];
         ix.rawInner.set(e.start, list);
-        // The same choice as the reader's (`parseDirective` in blocks.ts).
-        const own = b.inner.find((c) => c.kind === "leaf" && c.cells !== undefined);
-        visit(b.inner, path, { start: e.start, list, own });
+        visit(b.inner, path, { start: e.start, list, own: ownTable(b.inner) });
       }
     }
   };
-  visit(parseBody(body).blocks, []);
+  visit(blocks, []);
   return ix;
 }
 

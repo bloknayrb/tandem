@@ -12,6 +12,7 @@ import {
   SESSION_MAX_AGE,
   TUTORIAL_ANNOTATION_PREFIX,
 } from "../../shared/constants.js";
+import { isPmdPath } from "../../shared/pmd/path.js";
 import { isDeterministicAnnotationId } from "../session/manager.js";
 import { ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { tombstoneDeletesRow } from "./pick-winner.js";
@@ -141,7 +142,7 @@ export function isSweepTrimmed(doc: AnnotationDocV1): boolean {
  * stand there unsent, its answers gone.
  */
 function holdsPmdDecision(doc: AnnotationDocV1): boolean {
-  if (!doc.meta.filePath.toLowerCase().endsWith(".pmd")) return false;
+  if (!isPmdPath(doc.meta.filePath)) return false;
   const imported = new Set<string>();
   for (const a of doc.annotations) {
     if (!a.id.startsWith(IMPORT_ANNOTATION_ID_PREFIX)) continue;

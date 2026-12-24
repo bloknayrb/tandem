@@ -56,6 +56,7 @@ import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
+import { SRC_FILES, stripComments } from "../helpers/src-tree.js";
 
 const pmd = (body: string, comments: string) =>
   `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n${comments === "" ? "" : `%PMD:comments\n${comments}\n`}%PMD:end\n`;
@@ -175,6 +176,57 @@ describe("a stranger's section", () => {
       expect(ids.has(r.annotationId)).toBe(true);
       expect(r).toMatchObject({ author: "import", private: true });
     }
+  });
+
+  it("a comment hanging off a loop is in its thread, whatever the order", () => {
+    const file = pmd(
+      "One.",
+      [
+        comment('#c re=a by="C"', "off"),
+        comment('#b re=a by="B"', "b"),
+        comment('#a re=b by="A"', "a"),
+      ].join("\n\n"),
+    );
+    const doc = load(file);
+    sync(doc, file);
+    expect(notesOf(doc).map((n) => n.content)).toEqual(["b"]);
+    expect(
+      repliesOf(doc)
+        .map((r) => r.text)
+        .sort(),
+    ).toEqual(["a", "off"]);
+  });
+
+  it("a comment is read or counted, never passed over", () => {
+    const lines = [
+      '::: comment {#a by="A"} \nspace after\n:::',
+      "::: comment {#b by=}\nbad list\n:::",
+      "::: comment\nno list\n:::",
+      '::: comment {#d by="D"}\nnever closed',
+    ];
+    for (const one of lines) {
+      const file = pmd("One.", one);
+      const { comments, skipped } = list(file, load(file));
+      expect([one, comments.length + skipped]).toEqual([one, 1]);
+    }
+  });
+
+  it("a thousand comments on a long document take no long time", () => {
+    const n = MAX_LISTED_COMMENTS;
+    const file = pmd(
+      Array.from({ length: 3 * n }, (_, i) => `Paragraph ${i} here.`).join("\n\n"),
+      Array.from({ length: n }, (_, i) =>
+        comment(`#c${i} at=${6 * i + 1} quote="here" by="A"`, `text ${i}`),
+      ).join("\n\n"),
+    );
+    const doc = load(file);
+    const listed = list(file, doc);
+    const start = performance.now();
+    importComments(doc, "/t/a.pmd", listed, true);
+    importComments(doc, "/t/a.pmd", listed, true);
+    // About 1 s here; walking the whole document for each comment took 20 s.
+    expect(performance.now() - start).toBeLessThan(8000);
+    expect(textAt(doc, notesOf(doc)[n - 1])).toBe("here");
   });
 
   it("repeats of one id, and comments alike, are each their own", () => {
@@ -305,6 +357,59 @@ describe("reading the file again", () => {
     expect(notesOf(doc)).toEqual([sent]);
   });
 
+  it("a sent one is never written when the file goes back to its text", () => {
+    const doc = load(one("Why?"));
+    sync(doc, one("Why?"));
+    const map = doc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
+    const [note] = notesOf(doc);
+    const sent = { ...note, author: "user", type: "comment", audience: "outbound" } as Annotation;
+    map.set(note.id, sent);
+    sync(doc, one("Changed"));
+    expect(notesOf(doc)).toHaveLength(2);
+    sync(doc, one("Why?"));
+    expect(notesOf(doc)).toEqual([sent]);
+  });
+
+  it("an answer stays in the thread that was sent when the comment's text changes", () => {
+    const file = (text: string) =>
+      pmd(body, `${comment('#a at=1 by="Sam"', text)}\n\n${comment('#r re=a by="J"', "Because.")}`);
+    const doc = load(file("Why?"));
+    sync(doc, file("Why?"));
+    const map = doc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
+    const [note] = notesOf(doc);
+    map.set(note.id, { ...note, author: "user", type: "comment" } as Annotation);
+    sync(doc, file("Changed"));
+    expect(repliesOf(doc).map((r) => r.annotationId)).toEqual([note.id]);
+    sync(doc, pmd(body, ""));
+    expect(repliesOf(doc).map((r) => r.annotationId)).toEqual([note.id]);
+  });
+
+  it("two notes of one comment become one, and the one with your words stays", () => {
+    const doc = load(one("Why?"));
+    sync(doc, one("Why?"));
+    const map = doc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
+    const [note] = notesOf(doc);
+    for (const id of ["import-x", "import-y"]) map.set(id, { ...note, id, content: id });
+    doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("mine", {
+      id: "mine",
+      annotationId: "import-y",
+      author: "user",
+      private: true,
+      text: "Mine",
+      timestamp: 1,
+    });
+    sync(doc, one("Why?"));
+    expect(
+      notesOf(doc)
+        .map((n) => n.id)
+        .sort(),
+    ).toEqual([note.id, "import-y"].sort());
+    sync(doc, one("Changed"));
+    expect(repliesOf(doc)[0].annotationId).toBe(
+      notesOf(doc).find((n) => n.content === "Changed")?.id,
+    );
+  });
+
   it("hidden stays hidden; closed only because its text went comes back", () => {
     const doc = load(one("Why?"));
     sync(doc, one("Why?"));
@@ -326,6 +431,21 @@ describe("reading the file again", () => {
     expect(textAt(doc, notesOf(doc)[0])).toBe("two");
     sync(doc, pmd(body, comment('#a at=1 quote="three" by="Sam" date=2026-10-06')));
     expect(textAt(doc, notesOf(doc)[0])).toBe("three");
+  });
+});
+
+describe("the writers", () => {
+  it("write only private imported records, and nothing else writes", () => {
+    const src = stripComments(SRC_FILES.get("src/server/documents/pmd-comments-in.ts") as string);
+    expect(src.match(/\bnotes\.set\(.*/g)).toEqual([
+      'notes.set(key, { ...rec, id: key, type: "note", audience: "private", author: "import" });',
+    ]);
+    // The second moves a thread, the user's own replies too, to its note's new key.
+    expect(src.match(/\breplies\.set\(.*/g)).toEqual([
+      'replies.set(key, { ...rec, id: key, private: true, author: "import" });',
+      "replies.set(rkey, { ...r, annotationId: key, rev: nextRev(r) });",
+    ]);
+    expect(src.match(/\.getMap[<(]/g)).toHaveLength(3);
   });
 });
 
@@ -434,6 +554,43 @@ describe("through open, reload and save", () => {
     await fileCommentsSettled(id);
     expect(notesOf(getOrCreateDocument(id))).toHaveLength(1);
     expect(repliesOf(getOrCreateDocument(id))).toHaveLength(1);
+  });
+
+  it("one the user removed stays out, until its text changes", async () => {
+    const { p, id, doc, file } = await open();
+    const [note] = notesOf(doc);
+    // Sent to Claude, then removed: the way a stranger's words would come back.
+    doc.transact(() => {
+      doc.getMap(Y_MAP_ANNOTATIONS).delete(note.id);
+      for (const r of repliesOf(doc)) doc.getMap(Y_MAP_ANNOTATION_REPLIES).delete(r.id);
+    }, "mcp");
+    await reloadFromDisk(id, p, "pmd");
+    await fileCommentsSettled(id);
+    expect([notesOf(doc), repliesOf(doc)]).toEqual([[], []]);
+    await closeDocumentById(id);
+    await openFromDisk(p);
+    await fileCommentsSettled(id);
+    const again = getOrCreateDocument(id);
+    expect([notesOf(again), repliesOf(again)]).toEqual([[], []]);
+
+    await fs.writeFile(p, file.replace(SECRET, "Something new"), "utf-8");
+    await reloadFromDisk(id, p, "pmd");
+    await fileCommentsSettled(id);
+    expect(notesOf(again).map((n) => n.content)).toEqual(["Something new"]);
+  });
+
+  it("says once that some can't be shown, not at every save", async () => {
+    const { p, id, file } = await open();
+    const long = comment('#z by="Z"', "x".repeat(MAX_COMMENT_CHARS + 1));
+    await fs.writeFile(p, file.replace("%PMD:comments", `%PMD:comments\n${long}\n`), "utf-8");
+    const said = () => getBuffer().filter((n) => n.message.includes("can't be shown")).length;
+    await reloadFromDisk(id, p, "pmd");
+    await fileCommentsSettled(id);
+    expect(said()).toBe(1);
+    resetForTesting();
+    await reloadFromDisk(id, p, "pmd");
+    await fileCommentsSettled(id);
+    expect(said()).toBe(0);
   });
 
   it("stays on its words through an edit and a save, and the file keeps it", async () => {

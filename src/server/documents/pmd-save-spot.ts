@@ -8,7 +8,7 @@
  */
 import * as Y from "yjs";
 import { yDocToMdast, yxmlToMdast } from "../file-io/mdast-ydoc.js";
-import type { MarkType, PmdSaveSpot } from "../file-io/pmd/save-error.js";
+import type { MarkType, PmdSaveSpot, TreePlace } from "../file-io/pmd/save-error.js";
 import { collectBlocks, extractText } from "../mcp/document-model.js";
 
 const MARK_NAME: Record<MarkType, string> = {
@@ -49,27 +49,55 @@ export function spotRange(
   return found && { from: found.from, to: found.to };
 }
 
-/** A place in the edited tree: a block, or some characters of its text. */
-export interface TreePlace {
-  path: number[];
-  range?: { from: number; to: number; length: number };
-}
-
 /**
- * Finds places of the edited tree in `doc`, as flat offsets. `exact`: the
- * characters asked for, not the whole block. Reads the document once, so the
- * finder is good only until it changes.
+ * Finds places of the edited tree in `doc`, whose text is `text`, as flat
+ * offsets. `exact`: the characters asked for, not the whole block. The document
+ * is read once however many places are looked up, so the finder is good only
+ * until it changes.
  */
-export function placeFinder(doc: Y.Doc) {
-  const root = doc.getXmlFragment("default");
+export function placeFinder(doc: Y.Doc, text = extractText(doc)) {
   // A cell's text is its non-blank blocks, so a blank one beside the text doesn't count.
-  const text = extractText(doc);
   const all = collectBlocks(doc).filter((b) => text.slice(b.from, b.to).trim() !== "");
+  const byTop = new Map<number, typeof all>();
+  for (const b of all) {
+    const own = byTop.get(b.path[0]);
+    if (own) own.push(b);
+    else byTop.set(b.path[0], [b]);
+  }
+
+  /** An element's children that are nodes of the edited tree, with their own indexes. */
+  const nodes = new Map<Y.XmlFragment, { at: number; el: Y.XmlElement }[]>();
+  const nodesOf = (parent: Y.XmlFragment) => {
+    let own = nodes.get(parent);
+    if (!own) {
+      own = parent
+        .toArray()
+        .flatMap((el, at) =>
+          el instanceof Y.XmlElement && hasNode(parent, el) ? [{ at, el }] : [],
+        );
+      nodes.set(parent, own);
+    }
+    return own;
+  };
+  /** The child indexes in the Y tree of the element an mdast path names. */
+  const elementPath = (path: number[]): number[] | undefined => {
+    const out: number[] = [];
+    let parent: Y.XmlFragment = doc.getXmlFragment("default");
+    for (const index of path) {
+      const child = nodesOf(parent)[index];
+      if (!child) return undefined;
+      out.push(child.at);
+      parent = child.el;
+    }
+    return out;
+  };
+
   const find = ({ path, range }: TreePlace) => {
-    const inTree = elementPath(root, path);
-    if (!inTree) return undefined;
-    const blocks = all.filter((b) => inTree.every((at, k) => b.path[k] === at));
-    const [first, last] = [blocks[0], blocks.at(-1)];
+    const inTree = elementPath(path);
+    const blocks = (inTree && byTop.get(inTree[0]))?.filter((b) =>
+      inTree?.every((at, k) => b.path[k] === at),
+    );
+    const [first, last] = [blocks?.[0], blocks?.at(-1)];
     if (!first || !last) return undefined;
     if (range !== undefined && first === last && first.to - first.from === range.length) {
       return { from: first.from + range.from, to: first.from + range.to, exact: true };
@@ -77,23 +105,6 @@ export function placeFinder(doc: Y.Doc) {
     return { from: first.from, to: last.to, exact: false };
   };
   return Object.assign(find, { first: () => all[0]?.from ?? 0 });
-}
-
-/** The child indexes in the Y tree of the element an mdast path names. */
-function elementPath(root: Y.XmlFragment, path: number[]): number[] | undefined {
-  const out: number[] = [];
-  let at: Y.XmlFragment = root;
-  for (const index of path) {
-    const parent = at;
-    let left = index;
-    const k = parent
-      .toArray()
-      .findIndex((c) => c instanceof Y.XmlElement && hasNode(parent, c) && left-- === 0);
-    if (k < 0) return undefined;
-    out.push(k);
-    at = parent.get(k) as Y.XmlElement;
-  }
-  return out;
 }
 
 /** Does `yDocToMdast` give this child a node of its own? */
