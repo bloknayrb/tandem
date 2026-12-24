@@ -6,7 +6,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src-tauri/src/sidecar.rs": {
-      "lines": 1310,
+      "lines": 1302,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/doctor.ts": {
@@ -154,7 +154,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/index.ts": {
-      "lines": 1244,
+      "lines": 1232,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/api-routes.ts": {

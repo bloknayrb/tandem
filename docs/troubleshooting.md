@@ -179,17 +179,17 @@ The other common cause looks like any other crash, so it still gets the generic 
 
 ## Port already in use
 
-At startup an npm `tandem` first asks the MCP port's `/health` whether a live Tandem is already
-there. If one is, it **refuses to start** — naming the running version and PID — and kills nothing.
-If nothing answers as a Tandem, the old behaviour stands: it looks up the listening PID and
-terminates it, so a leftover Tandem, a wedged process or an unrelated program on those ports is
-killed rather than worked around (#1758).
+Tandem never ends another program to get its ports. If one is in the way, Tandem says which program
+and which port, leaves it running, and does not start. Close that program and start Tandem again.
 
-Two things that follow. **The desktop app is deliberately exempt from the refusal** — the Tauri
-shell delegates port reclamation to the sidecar it spawns and has no other self-heal, so its own
-child still frees the ports and the app recovers from a stale holder by itself. And **moving only
-one port still exposes the other**: the probe asks about the MCP port, while the kill is keyed on
-the port number alone, so a `TANDEM_MCP_PORT` set on its own leaves `:3478` reachable by the kill.
+What it does end is a Tandem that was left behind, for example after a crash or a force-quit. (Through version 1.2.1, a start ended whatever held the ports.)
+
+- **The npm `tandem`** does not close a running Tandem. It says that one is running, with the version
+  and process number, and exits. The one exception is a Tandem that got stuck while closing: it is
+  ended after a few seconds. An earlier `tandem` that hangs is named like any other program.
+- **The desktop app** takes over from any Tandem on its ports that answers as Tandem, and from its
+  own leftover server.
+
 If something else owns those ports and you would rather move Tandem, set alternate ports —
 all three:
 
@@ -200,14 +200,14 @@ export TANDEM_URL=http://127.0.0.1:4479
 tandem
 ```
 
-All three need to match — `TANDEM_URL` is what the channel shim and MCP clients connect to. (If you are developing Tandem itself, avoid the port pairs reserved by the repo's test harnesses — listed in `scripts/test-ports.ts` — because the test runners kill whatever holds them.)
+All three need to match — `TANDEM_URL` is what the channel shim and MCP clients connect to. (If you are developing Tandem itself, avoid the port pairs reserved by the repo's test harnesses — listed in `scripts/test-ports.ts` — because a test run needs them free.)
 
-If the port is still held after the wait (15s), the server logs `Port {port} still not available after {timeoutMs}ms`, tries once more, and then stops with a message that starts `Tandem could not start: port {port} is still in use`. (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that. Identify the holding process with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows).
+The message starts `Tandem could not start:` and names the program and its process number (PID), when the system says which one it is. If it does not, find it with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows). (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that.
 
 **In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and first tells you what is going on when a port is the reason:
 
-- *"Port 3479 is in use by another program"* — close that program, then retry. On macOS and Linux Tandem does not say which program it is.
-- *"Port 3479 appears to be held by …"* (Windows) — another program owns the port. Retrying ends that process and starts the server again.
+- *"Port 3479 is in use by another program"* — close that program, then retry. The system did not say which program it is.
+- *"Port 3479 appears to be held by …"* — another program owns the port. Tandem leaves it running, because it may hold unsaved work. Close it, then retry. The window comes back with the same choice for as long as a program is in the way.
 - *"Port 3479 is still tied up by a connection from a previous run"* (Windows) — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
 
 If you close that dialog, Settings → Server → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.

@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Tandem no longer ends another program to get its ports.** Starting Tandem closed whatever was using port 3478 or 3479, without asking and with any unsaved work in it. It now closes only a Tandem left over from before; any other program is named, left running, and yours to close. The "Server Error" window names it on macOS and Linux too, comes up in seconds instead of after a minute or more, and keeps offering **Retry Server Start** until the port is free.
 - **The desktop app says when another program is using its port.** If the other program answered web requests, Tandem took it for its own server, then said "Tandem server restarted after a crash" three times and never named the port. It now shows the "Server Error" window, which on macOS and Linux also says which port is taken.
 - **Tandem finds OpenCode 2 installed with npm on Windows** (`npm install -g @opencode/cli`). It said that OpenCode was found but could not be started. If npm skipped the package's install script, as npm 12 does, OpenCode can't start on any system; Tandem now says so and gives the command that finishes the install.
 - **The License page and the trial reminder no longer take a minute to appear** after you start the desktop app. Until then the page said "License status unknown". The page also stops saying that it can't read the license terms once the server is up.
@@ -49,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Closing Tandem right after a change to a comment no longer loses that change (#2777).** A comment, reply or highlight made in the last moment before Tandem closed, or one whose file another program was holding, could be missing on the next start. Tandem now finishes writing them first, waiting at most three seconds.
 - **`Ctrl+,` and `Ctrl+Shift+7` / `Ctrl+Shift+8` do one thing each (#2802).** `Ctrl+,` opened Settings and also turned the selected text into subscript; it now only opens Settings. `Ctrl+Shift+7` and `Ctrl+Shift+8` made a list and also switched tabs; they now only make the list. Switching tabs is `Ctrl+1` to `Ctrl+9`, without Shift. Custom shortcuts are also refused on every key the editor uses itself, because the press would do only one of the two: numbered and bulleted lists, headings (`Ctrl+Alt+0` to `6`), `Ctrl+Alt+C`, `Ctrl+U`, `Ctrl+.`, `Ctrl+Shift+H`, `Ctrl+Backspace` and `Ctrl+Delete`. If you had set a shortcut of your own on one of these, that action is back on its default key; choose another in Settings.
 - **Opening a malformed `.pmd` through Tandem's API answers `400 FORMAT_ERROR` instead of an internal error (#2772).**
+- **A document you open always shows its tab.** With many tabs open, the new tab could stay out of view past the end of the strip.
 
 ### Security
 

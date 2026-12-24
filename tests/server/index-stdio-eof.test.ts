@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  *
  * This is a SOURCE-SHAPE PIN, not a behaviour test, and deliberately so:
  * `src/server/index.ts` cannot be imported by a test (importing it runs
- * `main()`, which calls `freePort()` and kills whatever holds :3478/:3479), and
+ * `main()`, which can end a Tandem on :3478/:3479 and binds both), and
  * the handler has no behavioural twin to drive. `boot-order.test.ts` uses the
  * same technique for the same reason.
  */

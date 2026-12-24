@@ -39,7 +39,7 @@ The capture config spreads the root `playwright.config.ts`, which since #1492
 runs on the **reserved harness ports** from `scripts/test-ports.ts` (Vite 4573,
 backend 4728/4729) — a running `npm run dev:server` or the installed desktop
 app on 3478/3479 is safe and stays up. The reserved pair itself is not
-negotiable: the harness backend's boot `freePort()` **kills whatever holds
+negotiable: the harness backend **stops at start when anything holds
 4728/4729**, so do not run `npm run test:e2e` (same ports) concurrently.
 
 ## Output
