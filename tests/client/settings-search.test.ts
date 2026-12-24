@@ -185,6 +185,7 @@ describe("words several settings share", () => {
 
 describe("matching", () => {
   it("ignores case, punctuation, accents and spacing", () => {
+    expect(normalizeSearch(`${String.fromCodePoint(0x130)}dle`)).toBe("idle");
     expect(normalizeSearch("  Pop-UP,  Café & Tandem’s ")).toBe("pop up cafe and tandems");
     for (const query of ["high contrast", "HIGH   Contrast", "high-contrast!", "  high contrast "])
       expect(shown(query), query).toEqual(shown("High contrast"));
@@ -541,6 +542,7 @@ describe("the search field", () => {
     await waitFor(() => expect(says()).toContain("There is no license on this device to remove."));
     expect(document.activeElement).toBe(heading);
     expect(get("license-remove-button")).toBeNull();
+    licenseStore.set({ gateActive: false, status: "licensed", updateWindowCurrent: false });
   });
 
   it("offers nothing on a page the caller replaced", async () => {

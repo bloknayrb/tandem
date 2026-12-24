@@ -338,9 +338,9 @@ const OLD_PAGE_NAMES: Partial<Record<SettingsTabId, string>> = {
 /** Lower case, no accents or apostrophes, one space between words. */
 export function normalizeSearch(text: string): string {
   return text
+    .toLowerCase()
     .normalize("NFD")
     .replace(/[\p{M}'’]/gu, "")
-    .toLowerCase()
     .replace(/&/g, " and ")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();

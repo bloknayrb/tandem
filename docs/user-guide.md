@@ -594,7 +594,7 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 
 Everything lives in one window, opened with `Ctrl+,` or from the brand menu. Its pages are listed down the side in three groups. In a narrow window the list folds away behind the button at the top left.
 
-**Find a setting**, at the top, searches every page. Type what you'd call it ("bigger text", "stop sounds", "log in") and the matches appear underneath, each with the page it's on; press `Enter` for the first one, or `Tab` to move through them. You land on the section, and nothing changes until you change it. A match that needs something first says so, such as "Requires Claude Code". The search covers the names of settings, not what you've put in them.
+**Find a setting**, at the top, searches every page. Type what you'd call it ("bigger text", "stop sounds", "log in") and the matches appear underneath, each with the page it's on; press `Enter` for the first one, or `Tab` past **Clear** to move through them. You land on the section, and nothing changes until you change it. A match that needs something first says so, such as "Requires Claude Code". The search covers the names of settings, not what you've put in them.
 
 ![The Settings window open on the AI Assistant page](screenshots/09-settings-modal.png)
 
