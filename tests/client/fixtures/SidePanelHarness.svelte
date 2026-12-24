@@ -20,6 +20,7 @@
 import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { Annotation } from "../../../src/shared/types";
+import type { CardFocusRequest } from "../../../src/client/layout/comment-reveal.svelte";
 import SidePanel from "../../../src/client/panels/SidePanel.svelte";
 import type { UseAnnotationReviewReturn } from "../../../src/client/panels/useAnnotationReview.svelte";
 
@@ -51,6 +52,11 @@ let bumpCount = $state(0);
 
 let records = $state.raw(untrack(() => initialAnnotations));
 
+let cardFocusRequest = $state.raw<CardFocusRequest | null>(null);
+
+export function requestCardFocus(request: CardFocusRequest) {
+  cardFocusRequest = request;
+}
 export function setAnnotations(next: Annotation[]) {
   records = next;
 }
@@ -74,6 +80,7 @@ const annotations = $derived.by((): Annotation[] => {
   {documentId}
   {activeAnnotationId}
   {onActiveAnnotationChange}
+  {cardFocusRequest}
   reduceMotion
   {review}
 />

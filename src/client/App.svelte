@@ -147,6 +147,7 @@ import { createViewportWidth } from "./hooks/useViewportWidth.svelte";
 import { createWebViewZoom } from "./hooks/useWebViewZoom.svelte";
 import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
+import { createCommentReveal } from "./layout/comment-reveal.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
 import { outlinePinnedNotice } from "./layout/outline-pinned-notice";
@@ -158,11 +159,7 @@ import {
   buildCommentNotificationText,
   type CommentAnswerItem,
   combineAttention,
-  PENDING_REVEAL_MS,
-  type PendingReveal,
-  resolvePendingReveal,
   routeNotificationActivation,
-  startCommentReveal,
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
 import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
@@ -341,6 +338,7 @@ const railContent = createRailContentModel({
   getActiveTabId: () => yjsSync.activeTabId,
   getVisibleAnnotations: () => visibleAnnotations,
   getFirstReviewTarget: () => review.getReviewTargets()[0],
+  onEscapeClose: () => dropRightFloat(),
 });
 const connectionBanner = createConnectionBanner(
   () => yjsSync.disconnectedSince,
@@ -1964,6 +1962,12 @@ function cancelFloatClose(side: RailSide) {
   railFloatClosing[side] = false;
 }
 
+/** Escape on the reveal: the pointer resting on it would hold it open as a hover float. */
+function dropRightFloat() {
+  clearTimeout(hoverTimer.right);
+  railFloat.right = false;
+}
+
 function onRailShellEnter(side: RailSide) {
   pointerInside[side] = true;
   if (railVisible(side) || !settingsState.settings.railHoverReveal) return;
@@ -2685,7 +2689,7 @@ const commentAttention = createChatAttention<CommentAnswerItem>({
   backend: notifierBackends.comment,
   playChime: consoleSounds.playReply,
   buildText: buildCommentNotificationText,
-  openTarget: (target) => revealCommentAnswer(target),
+  openTarget: (target) => commentReveal.revealAnswer(target),
 });
 onDestroy(() => chatAttention.destroy());
 onDestroy(() => commentAttention.destroy());
@@ -2723,44 +2727,18 @@ const threadAnswers = createThreadAnswers({
 });
 setThreadAnswersContext(threadAnswers);
 
-// A comment-answer notification click: the annotations rail (as `focusChat`
-// does for chat), the answer's document if it is still open, then the card
-// once that document's annotations have arrived — switching tabs repopulates
-// them asynchronously. The target is held here, never sent over IPC.
-let pendingReveal = $state<PendingReveal | null>(null);
-function revealCommentAnswer(target: CommentAnswerItem | undefined): void {
-  const pending = startCommentReveal(target, {
-    isOpen: (id) => yjsSync.tabs.some((tab) => tab.id === id),
-    switchTo: (id) => yjsSync.setActiveTabId(id),
-    showAnnotationsRail: () => {
-      layoutModel.selectRailTab("annotations");
-      railContent.openReveal();
-      cancelFloatClose("right");
-    },
-  });
-  if (!pending) return;
-  pendingReveal = pending;
-  setTimeout(() => {
-    if (pendingReveal === pending) pendingReveal = null;
-  }, PENDING_REVEAL_MS);
-}
-$effect(() => {
-  const pending = pendingReveal;
-  if (!pending) return;
-  const annotations = yjsSync.annotations;
-  const decision = resolvePendingReveal(pending, {
-    activeDocumentId: yjsSync.activeTabId,
-    openDocumentIds: yjsSync.tabs.map((tab) => tab.id),
-    hasAnnotation: (id) => annotations.some((a) => a.id === id),
-  });
-  if (decision === "wait") return;
-  pendingReveal = null;
-  if (decision !== "reveal") return;
-  untrack(() => {
-    const ann = annotations.find((a) => a.id === pending.annotationId);
-    railContent.setActiveAnnotationId(pending.annotationId);
-    if (ann) review.scrollToAnnotation(ann);
-  });
+const commentReveal = createCommentReveal({
+  getActiveDocumentId: () => yjsSync.activeTabId,
+  getOpenDocumentIds: () => yjsSync.tabs.map((tab) => tab.id),
+  switchTo: (id) => yjsSync.setActiveTabId(id),
+  getAnnotations: () => yjsSync.annotations,
+  showAnnotationsRail: (returnFocusTo) => {
+    layoutModel.selectRailTab("annotations");
+    railContent.openReveal(returnFocusTo);
+    cancelFloatClose("right");
+  },
+  setActiveAnnotationId: (id) => railContent.setActiveAnnotationId(id),
+  scrollToAnnotation: (ann, options) => review.scrollToAnnotation(ann, options),
 });
 const chatState = createChatState({
   getCtrlYdoc: () => yjsSync.bootstrapYdoc,
@@ -3421,6 +3399,7 @@ function dismissModelPicker() {
             claudeWorkingAnnotationId={claudeActivity.working?.annotationId ?? null}
             tandemMode={modeState.tandemMode}
             {review}
+            cardFocusRequest={commentReveal.focusRequest}
             visible={layoutModel.activeRailTab === "annotations"}
           />
         </div>
@@ -3903,6 +3882,7 @@ function dismissModelPicker() {
         repliesById={marginReplies.byId}
         reduceMotion={settingsState.settings.reduceMotion}
         onClick={(ann) => {
+          if (mode === "stub") return commentReveal.openFromDot(ann);
           railContent.setActiveAnnotationId(ann.id);
           review.scrollToAnnotation(ann);
         }}

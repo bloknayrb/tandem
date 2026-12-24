@@ -674,7 +674,9 @@ function onCardClick(event: MouseEvent) {
      column — verified by the E2E scrollWidth gate. */
   .is-density-stub {
     padding: var(--tandem-space-1);
-    min-height: 22px;
+    /* `PIP_HEIGHT_PX` in marginCollision.ts, which spaces the dots by it. */
+    height: 22px;
+    margin-bottom: 0;
     display: flex;
     align-items: center;
     justify-content: center;

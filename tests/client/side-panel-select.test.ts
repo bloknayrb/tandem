@@ -78,6 +78,38 @@ function mount(annotations = THREE, activeAnnotationId: string | null = null) {
   };
 }
 
+describe("SidePanel card focus request (#928)", () => {
+  const card = (m: ReturnType<typeof mount>, id: string) =>
+    m.find<HTMLElement>(`annotation-card-${id}`);
+  const settle = async () => {
+    await tick();
+    await tick();
+  };
+
+  it("focuses the card, clearing a filter only when it hides that card", async () => {
+    const m = mount([...THREE, comment("mine", 30, { author: "user" })]);
+    await m.click("filter-bar-toggle");
+    await m.click("filter-author-user");
+    expect(card(m, "a")).toBeNull();
+
+    m.component.requestCardFocus({ id: "mine", documentId: "doc-a", nonce: 1 });
+    await settle();
+    expect(document.activeElement).toBe(card(m, "mine"));
+    expect(card(m, "a")).toBeNull();
+
+    m.component.requestCardFocus({ id: "a", documentId: "doc-a", nonce: 2 });
+    await settle();
+    expect(document.activeElement).toBe(card(m, "a"));
+  });
+
+  it("ignores a request made in another document", async () => {
+    const m = mount();
+    m.component.requestCardFocus({ id: "a", documentId: "doc-b", nonce: 1 });
+    await settle();
+    expect(document.activeElement).not.toBe(card(m, "a"));
+  });
+});
+
 describe("SidePanel select mode (#989)", () => {
   it("resolves only the picked cards, last in the document first, after a confirm", async () => {
     const m = mount();

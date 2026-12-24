@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The margin's dots in a narrow window can be used.** A dot opens its comment in the Annotations panel, by mouse or with Enter, and Esc goes back to the dot. Dots on the same line sit apart instead of on top of each other. (#928)
 - **Settings is reorganized into 12 pages in three groups**: Preferences (General, Appearance, Editor, Panels & annotations, Accessibility, Notifications, Shortcuts), AI (AI Assistant, Models & chat) and System & help (Server, License, Help & about). Each page is split into named sections, with links between related ones. Nothing you have set changes. Among the moves: your display name, the default folder and Start Tandem at login are on General; text size, line width and both toolbars are on Editor; Reduce motion is on Accessibility; diagnostics, the changelog and Replay tutorial are on Help & about. What was called Network is now Server.
 - **Buttons and notices that open Settings go to the section they are about**, not only to its page.
 - **The chat choice called "Claude" is now "Connected assistant"**, because it also covers other apps you connect and an OpenCode that Tandem runs. Who gets your chat has not changed.

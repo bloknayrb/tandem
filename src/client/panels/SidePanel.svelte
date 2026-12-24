@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import * as Y from "yjs";
 import { BYO_MODELS_ENABLED, Y_MAP_ANNOTATION_REPLIES } from "../../shared/constants";
 import type { Annotation, AnnotationReply, TandemMode } from "../../shared/types";
@@ -11,6 +11,7 @@ import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { type AnnotationSortMode, sortAnnotations } from "../hooks/useAnnotationOrder.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
+import type { CardFocusRequest } from "../layout/comment-reveal.svelte";
 import { AI_FILTER_LABEL } from "../utils/agentLabel";
 import AnnotationCard from "./AnnotationCard.svelte";
 import {
@@ -37,6 +38,7 @@ import {
 } from "./annotation-context-menu-host";
 import BatchPromoteBar from "./BatchPromoteBar.svelte";
 import BulkActions from "./BulkActions.svelte";
+import { scrollCardIntoList } from "./card-scroll";
 import type { FilterAuthor, FilterStatus, FilterType } from "./FilterBar.svelte";
 import FilterBar from "./FilterBar.svelte";
 import { createReviewSelection } from "./review-selection.svelte";
@@ -70,6 +72,8 @@ interface Props {
   /** WS-A2: current mode, so a note promoted to a comment while in Solo is
    * stamped held (badge + fail-closed-restart parity with a Solo-created comment). */
   tandemMode?: TandemMode;
+  /** #928: scroll this card into view and focus it, once per `nonce`. */
+  cardFocusRequest?: CardFocusRequest | null;
 }
 
 let {
@@ -90,6 +94,7 @@ let {
   claudeWorkingAnnotationId = null,
   review,
   tandemMode = "tandem",
+  cardFocusRequest = null,
 }: Props = $props();
 
 const scrollBehavior: ScrollBehavior = $derived(reduceMotion ? "auto" : "smooth");
@@ -198,10 +203,14 @@ $effect(() => {
 $effect(() => {
   void documentId;
   selection.stop();
+  clearFilters();
+});
+
+function clearFilters(): void {
   filterType = "all";
   filterAuthor = "all";
   filterStatus = "all";
-});
+}
 
 // Replies: observe Y.Map(annotationReplies)
 let repliesMap = $state(new Map<string, AnnotationReply[]>());
@@ -358,6 +367,32 @@ const filterLabel = $derived.by(() => {
 // `review` is a prop now (lifted to App.svelte) — see App.svelte for the single
 // useAnnotationReview() instantiation that both rails share.
 
+/** This panel's card. The margin renders cards under the same test id. */
+function panelCard(id: string): HTMLElement | null {
+  return scrollContainerEl?.querySelector(`[data-testid="annotation-card-${id}"]`) ?? null;
+}
+
+function showCard(card: HTMLElement, behavior: ScrollBehavior): void {
+  if (scrollContainerEl) scrollCardIntoList(scrollContainerEl, card, behavior);
+}
+
+// #928: a margin dot was pressed.
+$effect(() => {
+  const request = cardFocusRequest;
+  if (request) untrack(() => void focusCard(request));
+});
+
+async function focusCard({ id, documentId: requestedIn, nonce }: CardFocusRequest) {
+  if (requestedIn !== documentId) return;
+  if (!filteredData.pending.some((a) => a.id === id)) clearFilters();
+  await tick();
+  if (cardFocusRequest?.nonce !== nonce || requestedIn !== documentId) return;
+  const card = panelCard(id);
+  if (!card) return;
+  showCard(card, "auto");
+  card.focus({ preventScroll: true });
+}
+
 // Scroll container reset on filter change
 let didMountFilters = false;
 $effect(() => {
@@ -376,9 +411,9 @@ $effect(() => {
   // changes should trigger scroll-reset logic).
   untrack(() => {
     if (activeAnnotationId) {
-      const card = document.querySelector(`[data-testid="annotation-card-${activeAnnotationId}"]`);
+      const card = panelCard(activeAnnotationId);
       if (card) {
-        card.scrollIntoView({ block: "center" });
+        showCard(card, "auto");
         return;
       }
       console.warn(
@@ -403,14 +438,14 @@ $effect(() => {
     (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   const timer = setTimeout(() => {
-    const card = document.querySelector(`[data-testid="annotation-card-${aid}"]`);
+    const card = panelCard(aid);
     if (!card) {
       console.warn(
         `[tandem] SidePanel: active annotation ${aid} not found after 50ms delay; scroll-to-card skipped`,
       );
       return;
     }
-    card.scrollIntoView({ behavior: sb, block: "nearest" });
+    showCard(card, sb);
     if (motionOff) return;
     card.classList.add("tandem-annotation-flash");
     // The card root now also carries the cardMotion in/out transitions. Svelte 5
@@ -735,11 +770,7 @@ function handleRailBackgroundClick(e: MouseEvent) {
     onSetFilterType={(v) => { filterType = v; }}
     onSetFilterAuthor={(v) => { filterAuthor = v; }}
     onSetFilterStatus={(v) => { filterStatus = v; }}
-    onClearFilters={() => {
-      filterType = "all";
-      filterAuthor = "all";
-      filterStatus = "all";
-    }}
+    onClearFilters={clearFilters}
   />
 
   <!-- Apply as tracked changes (docx only) -->
