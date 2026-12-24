@@ -16,7 +16,11 @@ interface Props {
       and threaded down here (#832) — see that hook's doc comment for why
       OutlinePanel must not compute it independently. */
   headings: HeadingEntry[];
+  /** Reports the section being read as an index into `headings`, or -1. */
   onSectionChange?: (index: number) => void;
+  /** Print each heading's document position, and re-measure when the text reflows
+      (the Console theme's readout). */
+  showPositions?: boolean;
   annotations?: Annotation[];
   /** The active tab's Y.Doc, so annotation positions resolve through the
       CRDT-anchored `relRange` rather than a possibly-stale flat offset (#2002).
@@ -34,6 +38,7 @@ let {
   editor,
   headings,
   onSectionChange,
+  showPositions = false,
   annotations = [],
   ydoc = null,
   focusTrigger = 0,
@@ -114,7 +119,7 @@ $effect(() => {
   // the sweep measures every heading.
   let reflowTimer: ReturnType<typeof setTimeout> | undefined;
   const observer =
-    onSectionChange && typeof ResizeObserver !== "undefined"
+    showPositions && typeof ResizeObserver !== "undefined"
       ? new ResizeObserver(() => {
           clearTimeout(reflowTimer);
           reflowTimer = setTimeout(updateScrollSpy, 150);
@@ -371,7 +376,7 @@ function handleKeyDown(e: KeyboardEvent) {
                   : ""}
               ></span>
               <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")}{#if onSectionChange}<span title="Document position">–{String(entry.pos).padStart(4, "0")}</span>{/if} </span>{entry.text || "(untitled)"}
+                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")}{#if showPositions}<span title="Document position">–{String(entry.pos).padStart(4, "0")}</span>{/if} </span>{entry.text || "(untitled)"}
               </span>
               {#if count > 0}
                 <span

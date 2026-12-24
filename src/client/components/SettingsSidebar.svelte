@@ -306,7 +306,6 @@ export function focusCurrent(): void {
       transform: translateX(-100%);
       transition: transform 0.18s ease;
       z-index: 2;
-      box-shadow: var(--tandem-shadow-3);
     }
 
     /* W9 drawer slide. Both halves stay *inside* the width query — the
@@ -322,14 +321,20 @@ export function focusCurrent(): void {
       }
     }
 
+    /* The shadow belongs to the open drawer only: closed, it would still fall
+       across the left edge of the page from just outside the window. */
     .settings-modal-sidebar[data-drawer-open="true"] {
       transform: translateX(0);
+      box-shadow: var(--tandem-shadow-3);
     }
   }
 
   @media (max-width: 640px) {
     .settings-modal-sidebar {
       width: 100%;
+    }
+
+    .settings-modal-sidebar[data-drawer-open="true"] {
       box-shadow: none;
     }
   }

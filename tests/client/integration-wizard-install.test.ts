@@ -48,6 +48,21 @@ vi.mock(import("../../src/client/hooks/useClaudeCliStatus.svelte"), () => ({
   createClaudeCliStatus: () => cliStub,
 }));
 
+import type { OpencodeCliStatusResponse } from "../../src/shared/integrations/contract.js";
+
+// What the OpenCode probe answers; tests set it BEFORE render.
+const opencodeStub: Partial<OpencodeCliStatusResponse> = {};
+vi.mock(import("../../src/client/hooks/useOpencodeCliStatus.svelte"), () => ({
+  createOpencodeCliStatus: () => ({
+    presence: opencodeStub.presence ?? null,
+    bareNameLaunchable: opencodeStub.bareNameLaunchable ?? null,
+    unfinishedInstall: opencodeStub.unfinishedInstall ?? null,
+    loading: false,
+    error: null,
+    refetch: vi.fn(async () => {}),
+  }),
+}));
+
 import type { IntegrationWizardState } from "../../src/client/hooks/useIntegrationWizard.svelte";
 
 // Detected Claude installs. Empty by default (the connect empty state, which
@@ -102,6 +117,9 @@ function resetStub() {
   cliStub.presence = null;
   cliStub.bareNameLaunchable = null;
   wizardExisting.length = 0;
+  opencodeStub.presence = undefined;
+  opencodeStub.bareNameLaunchable = undefined;
+  opencodeStub.unfinishedInstall = undefined;
   cliStub.loading = false;
   cliStub.error = null;
   cliStub.installing = false;
@@ -279,5 +297,41 @@ describe("IntegrationWizardModal — empty-state headline", () => {
     const { container } = mount();
     await tick();
     expect(headline(container)).toBe("We couldn't find Claude on this computer.");
+  });
+});
+
+describe("IntegrationWizardModal — an OpenCode that cannot start", () => {
+  // An unfinished install still lists OpenCode, so this is never the empty state.
+  beforeEach(() => {
+    resetStub();
+    opencodeStub.presence = "INSTALLED_NOT_ON_PATH";
+    wizardExisting.push({
+      target: { kind: "opencode", label: "OpenCode", configPath: "/x" },
+      status: "ok",
+    });
+  });
+  afterEach(() => cleanup());
+
+  async function hint(): Promise<HTMLElement | null> {
+    const { container } = render(IntegrationWizardModal, {
+      props: { open: true, onClose: vi.fn() },
+    });
+    await tick();
+    expect(q(container, "integration-wizard-empty")).toBeNull();
+    return q(container, "integration-wizard-opencode-hint");
+  }
+
+  it("gives the command that finishes an npm install, beside the detected OpenCode", async () => {
+    opencodeStub.bareNameLaunchable = false;
+    opencodeStub.unfinishedInstall = "@opencode/cli";
+    const box = await hint();
+    expect(box?.textContent).toContain("npm install -g @opencode/cli@latest");
+    expect(box?.textContent).not.toContain("not on your PATH");
+    expect(q(box!, "integration-wizard-opencode-recheck")).toBeTruthy();
+  });
+
+  it("says nothing about one that can start, though its folder is not on PATH", async () => {
+    opencodeStub.bareNameLaunchable = true;
+    expect(await hint()).toBeNull();
   });
 });

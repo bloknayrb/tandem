@@ -5,6 +5,7 @@ import {
   mcpSessionOwnerIdsForTests,
   startMcpServerHttp,
 } from "../../src/server/mcp/server.js";
+import { DEFAULT_MAX_SESSIONS } from "../../src/server/mcp/transport-registry.js";
 import { sessionIdForLog } from "../../src/server/sessions/log-id.js";
 import {
   getOwnerRecord,
@@ -244,11 +245,12 @@ describe("flag on", () => {
     const first = await initialize({ "X-Claude-Session-Id": CLAUDE });
     const label = getOwnerRecord(`claude:${CLAUDE}`)?.label;
     expect(label).toMatch(/^owner-/);
-    // Fill the registry's 16-session cap with transports of the same record;
-    // the 17th evicts the oldest — its own — while `add` runs.
-    for (let i = 0; i < 16; i++) await initialize({ "X-Claude-Session-Id": CLAUDE });
+    // Fill the registry to its cap with transports of the same record;
+    // the next one evicts the oldest — its own — while `add` runs.
+    for (let i = 0; i < DEFAULT_MAX_SESSIONS; i++)
+      await initialize({ "X-Claude-Session-Id": CLAUDE });
     expect(mcpSessionOwnerIdsForTests()).not.toContain(undefined);
-    expect(mcpSessionOwnerIdsForTests().length).toBe(16);
+    expect(mcpSessionOwnerIdsForTests().length).toBe(DEFAULT_MAX_SESSIONS);
     expect(getOwnerRecord(`claude:${CLAUDE}`)?.label).toBe(label);
     for (const ownerId of mcpSessionOwnerIdsForTests()) {
       expect(getOwnerRecord(ownerId as string)).toBeDefined();
