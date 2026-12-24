@@ -94,6 +94,17 @@ describe("loadSettings — migration chain", () => {
     expect(loadSettings().sourceViewLineWrap).toBe(false);
   });
 
+  it("showSoftBreaks defaults to false and only a literal true enables it", () => {
+    for (const [stored, expected] of [
+      [undefined, false],
+      [true, true],
+      ["yes", false],
+    ]) {
+      writeRaw({ schemaVersion: CURRENT_SCHEMA_VERSION, showSoftBreaks: stored });
+      expect(loadSettings().showSoftBreaks).toBe(expected);
+    }
+  });
+
   it("v1 blob (panelHidden=true) migrates fully with both panels hidden", () => {
     writeRaw({ schemaVersion: 1, panelHidden: true });
     const s = loadSettings();

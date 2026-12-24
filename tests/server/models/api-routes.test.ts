@@ -13,6 +13,7 @@ import {
   type ModelsRoutesDeps,
   registerModelsRoutes,
 } from "../../../src/server/models/api-routes.js";
+import { modelKeyFor } from "../../../src/server/models/model-keys.js";
 import {
   __resetModelRegistryForTests,
   getModelsEtag,
@@ -39,10 +40,8 @@ import { desktopSidecarPolicy } from "../../helpers/own-window-policy.js";
  * Unit tests for `registerModelsRoutes` (#659).
  *
  * Covers the same security gates as the integration secrets routes plus
- * the load-bearing #659 invariant: secrets land under the
- * `KEYCHAIN_SERVICE_MODELS` service, NOT the integrations service. A
- * regression here would silently collide outbound third-party API keys
- * with inbound MCP-client tokens.
+ * where a local model's API key goes (#2778): `model-keys.json`, with its
+ * address, and never the keychain, which holds only old cloud keys (#659).
  */
 
 const passthrough = (_req: Request, _res: Response, next: NextFunction) => next();
@@ -139,17 +138,79 @@ describe("models API routes", () => {
   });
 
   describe(`POST/DELETE ${API_MODELS_SECRET}`, () => {
-    it("stores a secret under the models service and returns 204", async () => {
+    const endpoint = "http://192.168.1.50:11434";
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-model-keys-"));
+      __resetModelRegistryForTests(dir);
+    });
+    afterEach(() => {
+      __resetModelRegistryForTests();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it("saves a key in model-keys.json with its address, never in the keychain", async () => {
       const app = makeApp(deps);
-      const res = await request(app, "POST", "/api/models/secrets/ref-abc", {
-        secret: "sk-test-DO-NOT-USE-anthropic",
-      });
+      const secret = "sk-test-DO-NOT-USE";
+      const res = await request(app, "POST", "/api/models/secrets/ref-abc", { secret, endpoint });
       expect(res.status).toBe(204);
-      // Critical: stored under `tandem-models`, NOT `tandem-integrations`.
-      expect(backend.entries.get(`${KEYCHAIN_SERVICE_MODELS}::ref-abc`)).toBe(
-        "sk-test-DO-NOT-USE-anthropic",
-      );
-      expect(backend.entries.get(`tandem-integrations::ref-abc`)).toBeUndefined();
+      expect(modelKeyFor("ref-abc", endpoint)).toBe(secret);
+      expect(backend.entries.size).toBe(0);
+    });
+
+    it.each([
+      ["none", undefined],
+      ["a public address", "http://8.8.8.8:11434"],
+      ["a host name", "http://ollama.example:11434"],
+    ])("refuses a key with %s for its address, and saves nothing", async (_name, bad) => {
+      const app = makeApp(deps);
+      const res = await request(app, "POST", "/api/models/secrets/ref-1", {
+        secret: "sk",
+        endpoint: bad,
+      });
+      expect(res.status).toBe(400);
+      expect(fs.readdirSync(dir)).toEqual([]);
+    });
+
+    it("refuses a key that cannot go in a header, without echoing it", async () => {
+      const app = makeApp(deps);
+      const res = await request(app, "POST", "/api/models/secrets/ref-1", {
+        secret: "sk-LEAK\r\nx: y",
+        endpoint,
+      });
+      expect(res.status).toBe(400);
+      expect((res.body as { code?: string }).code).toBe("INVALID_SECRET");
+      expect(JSON.stringify(res.body)).not.toContain("LEAK");
+    });
+
+    it("a failed save answers 500, and neither the answer nor the log holds the key", async () => {
+      fs.rmSync(dir, { recursive: true });
+      fs.writeFileSync(dir, "not a folder");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const app = makeApp(deps);
+      const res = await request(app, "POST", "/api/models/secrets/ref-1", {
+        secret: "sk-LEAK",
+        endpoint,
+      });
+      expect(res.status).toBe(500);
+      expect(JSON.stringify([res.body, log.mock.calls])).not.toContain("LEAK");
+      log.mockRestore();
+    });
+
+    it("deletes an old cloud key from the keychain, and works with no keychain at all", async () => {
+      backend.set(KEYCHAIN_SERVICE_MODELS, "old", "sk-cloud");
+      const res = await request(makeApp(deps), "DELETE", "/api/models/secrets/old");
+      expect(res.body).toEqual({ existed: true });
+      expect(backend.entries.size).toBe(0);
+
+      backend.delete = () => {
+        throw new Error("no keychain");
+      };
+      const app = makeApp(deps);
+      await request(app, "POST", "/api/models/secrets/ref-1", { secret: "x", endpoint });
+      expect((await request(app, "DELETE", "/api/models/secrets/ref-1")).body).toEqual({
+        existed: true,
+      });
     });
 
     it("rejects a missing/empty secret with 400", async () => {
@@ -184,7 +245,7 @@ describe("models API routes", () => {
 
     it("deletes a stored secret and reports existed=true", async () => {
       const app = makeApp(deps);
-      await request(app, "POST", "/api/models/secrets/ref-1", { secret: "x" });
+      await request(app, "POST", "/api/models/secrets/ref-1", { secret: "x", endpoint });
       const res = await request(app, "DELETE", "/api/models/secrets/ref-1");
       expect(res.status).toBe(200);
       expect((res.body as { existed: boolean }).existed).toBe(true);
@@ -209,7 +270,7 @@ describe("models API routes", () => {
         { Origin: "https://evil.example" },
       );
       expect(res.status).toBe(403);
-      expect((res.body as { code?: string }).code).toBe("BAD_ORIGIN");
+      expect((res.body as { code?: string }).code).toBe("OWN_WINDOW_ONLY");
     });
 
     it("rejects a non-allowlisted Origin on DELETE", async () => {

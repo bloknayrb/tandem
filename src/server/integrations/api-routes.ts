@@ -1311,7 +1311,7 @@ function sendInternal(res: Response, err: unknown, label: string): void {
  * Map `KeychainUnavailableError` to HTTP 503 so the wizard can branch into the
  * env-var fallback UX. Other errors fall through to a generic 500.
  */
-export function sendKeychainError(res: Response, err: unknown, label: string): void {
+function sendKeychainError(res: Response, err: unknown, label: string): void {
   if (err instanceof KeychainUnavailableError) {
     res.status(503).json({
       error: "SERVICE_UNAVAILABLE",

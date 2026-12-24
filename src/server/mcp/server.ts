@@ -1403,12 +1403,9 @@ export async function startMcpServerHttp(
     });
   }
 
-  // --- Models registry secrets endpoints (#659) ---
-  // Outbound third-party API keys (Anthropic, OpenAI, Gemini, etc.) live in
-  // the OS keychain under a separate `tandem-models` service so they can't
-  // accidentally collide with inbound MCP-client auth tokens. Same security
-  // gates as the integration secret routes (origin allowlist +
-  // loopback-for-mutation, 503 on keychain unavailability).
+  // --- Models registry endpoints ---
+  // The keychain is here only to delete a cloud key an earlier version saved
+  // (#659); a local model's key goes in `model-keys.json` (#2778).
   registerModelsRoutes(app, largeBody, lanAwareApiMiddleware, {
     keychain: createKeychain({ service: KEYCHAIN_SERVICE_MODELS }),
     ownWindow: modelsOwnWindow,
