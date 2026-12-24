@@ -212,6 +212,10 @@ If the port is still held after the wait (15s), the server logs `Port {port} sti
 
 If you close that dialog, Settings → Server → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.
 
+## OpenCode says a usage limit is reached, but the model works in OpenCode
+
+OpenCode's own free models can refuse to answer when Tandem runs OpenCode. The refusal says "Free usage limit reached" even when you have not used them up. OpenCode says that its free models only work inside OpenCode, and it decides which requests count. Tandem can't change that. Choose a model from a provider you have set up in OpenCode, or a local model, then press Start in Settings.
+
 ## OpenCode's npm install did not finish
 
 npm 12 does not run a package's install script unless you allow it, and OpenCode's npm packages need theirs to put the program in place. Until it has run, `opencode` fails in a terminal too: Windows says it is not a valid application, and macOS and Linux print that the postinstall script was not run. Tandem says so in Settings → AI Assistant, in the setup wizard and in `tandem doctor`. Run the command for the package you installed, then try again:
