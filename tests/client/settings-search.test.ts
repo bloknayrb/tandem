@@ -634,6 +634,17 @@ describe("searching has no side effects", () => {
 });
 
 describe("a shortcut being recorded", () => {
+  it("keeps recording when a press on a blank spot focuses the dialog itself", async () => {
+    const { get } = mount("shortcuts");
+    await fireEvent.click(get("shortcut-edit-save"));
+    expect(get("shortcut-recording-save")).not.toBeNull();
+    const dialog = get("shortcut-recording-save").closest<HTMLElement>("[role=dialog]")!;
+    dialog.focus();
+    await tick();
+    expect(document.activeElement).toBe(dialog);
+    expect(get("shortcut-recording-save")).not.toBeNull();
+  });
+
   it("is dropped when focus moves to search, before the first key", async () => {
     const { get, input, onUpdate } = mount("shortcuts");
     await fireEvent.click(get("shortcut-edit-save"));

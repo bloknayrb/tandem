@@ -68,8 +68,8 @@ const agentRadios = createRadioGroup<ManagedAgentKind>(
 );
 
 async function selectAgent(agent: ManagedAgentKind): Promise<void> {
-  // Already running it: no switch, which would restart it, but read again.
-  if (agent === chosen) return void (await store.refresh());
+  // Already chosen: a switch would restart it, and the status poll reads it anyway.
+  if (agent === chosen) return;
   await runAction(() => store.setManagedAgent(agent), false);
 }
 

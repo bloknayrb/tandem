@@ -67,9 +67,11 @@ $effect(() => {
     notify("info", `${REMAPPABLE_LABELS[id]} set to ${formatChord(chord)}`);
   };
   // Focus going elsewhere, such as to the search field, ends it before the first
-  // key: this listener would otherwise bind what is being typed there.
+  // key: this listener would otherwise bind what is being typed there. The dialog
+  // itself takes focus from a press on a blank spot, and nothing is typed in it.
   const onFocusIn = (e: FocusEvent) => {
     if (e.target instanceof Node && listEl?.contains(e.target)) return;
+    if (e.target instanceof Element && e.target.getAttribute("role") === "dialog") return;
     recordingId = null;
     conflictError = null;
   };
