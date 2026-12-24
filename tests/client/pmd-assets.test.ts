@@ -46,12 +46,12 @@ describe("PmdAssetStore", () => {
     expect(f).not.toHaveBeenCalled();
     expect(store.lookup().get("logo")).toEqual({ state: "pending" });
     expect(store.lookup().get("logo")).toEqual({ state: "pending" });
-    await flush();
+    // Not a fixed wait: under load the fetch can outlast `flush`'s margin.
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
     expect(f).toHaveBeenCalledTimes(1);
     expect(String(f.mock.calls[0][0])).toMatch(
       /\/api\/pmd\/asset\?documentId=doc%201&id=logo&v=a{16}$/,
     );
-    expect(changes).toHaveLength(1);
     expect(changes[0].get("logo")).toEqual({ state: "url", url: "blob:test/1", w: 4, h: 2 });
     expect(store.lookup()).toBe(changes[0]);
     store.setManifest([logo]);

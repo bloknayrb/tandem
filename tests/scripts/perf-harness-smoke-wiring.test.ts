@@ -36,8 +36,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * config's ports, preflight and outDir (`e2e-guard-wiring.test.ts`); the
  * `npm ci --ignore-scripts` spelling and site count
  * (`release-ci-hygiene.test.ts`); the action SHAs
- * (`workflow-action-pin.test.ts`). Steps shared with `check` are compared to
- * `check`'s parsed steps rather than restated.
+ * (`workflow-action-pin.test.ts`). Steps shared with `check-e2e` are compared to
+ * its parsed steps rather than restated.
  */
 
 type Step = Record<string, unknown>;
@@ -62,8 +62,8 @@ function smokeJob(): Job {
 }
 
 function checkStep(predicate: (s: Step) => boolean, label: string): Step {
-  const step = workflow.jobs.check.steps.find(predicate);
-  if (!step) throw new Error(`ci.yml: check has no ${label} step`);
+  const step = workflow.jobs["check-e2e"].steps.find(predicate);
+  if (!step) throw new Error(`ci.yml: check-e2e has no ${label} step`);
   return step;
 }
 
@@ -95,11 +95,6 @@ describe("the perf-harness-smoke job (#1825, ADR-051)", () => {
       usesStep("actions/checkout@"),
       usesStep("actions/setup-node@"),
       checkStep((s) => s.run === "npm ci --ignore-scripts", "npm ci"),
-      {
-        name: "Drop the unused Google Chrome apt source",
-        run: checkStep((s) => s.name === "Drop the unused Google Chrome apt source", "apt source")
-          .run,
-      },
       checkStep((s) => s.name === "Install Playwright browsers", "Playwright install"),
       {
         name: "Perf harness smoke",

@@ -76,7 +76,7 @@ const workflow = parse(readFileSync(path.join(ROOT, ".github/workflows/ci.yml"),
   >;
 };
 
-const checkJob = workflow.jobs.check;
+const checkJob = workflow.jobs["check-static"];
 const steps = checkJob.steps;
 
 const HARNESS_COMMAND = "npm run test:acceptance-harness";
@@ -91,7 +91,9 @@ const HARNESS_COMMAND = "npm run test:acceptance-harness";
 function stepIndex(label: string, predicate: (step: Step) => boolean): number {
   const index = steps.findIndex(predicate);
   if (index < 0) {
-    throw new Error(`.github/workflows/ci.yml: the "check" job has no step matching ${label}`);
+    throw new Error(
+      `.github/workflows/ci.yml: the "check-static" job has no step matching ${label}`,
+    );
   }
   return index;
 }
@@ -118,7 +120,7 @@ function harnessStepIndex(): number {
 }
 
 describe("acceptance-harness CI wiring", () => {
-  it("runs the harness from the check job, as a bare command", () => {
+  it("runs the harness from the check-static job, as a bare command", () => {
     // Exact equality, not `toContain`. It subsumes the whole exit-code-masking
     // family in one assertion -- `|| true`, `; true`, `|| echo ...`, `set +e &&`,
     // a trailing pipe -- which a denylist only ever covers partly.
@@ -143,7 +145,7 @@ describe("acceptance-harness CI wiring", () => {
     );
   });
 
-  it("keeps the whole check job unconditional and blocking", () => {
+  it("keeps the whole check-static job unconditional and blocking", () => {
     // The job level is outside the step-level guarantee. A skipped job's
     // conclusion is `skipped`, which required-status-checks treat as passing, and
     // `continue-on-error` at job level neuters every step at once.
@@ -251,10 +253,10 @@ describe("acceptance-harness CI wiring", () => {
     // The vitest step needs it too: the runner fixture suite in THIS file spawns
     // python. Those assertions fail closed on a missing interpreter, so this
     // ordering is what keeps that failure from being a confusing one.
-    const testIndex = stepIndex("the vitest step", (s) =>
-      typeof s.run === "string" ? /^npm test\b/.test(s.run.trim()) : false,
-    );
-    expect(pythonIndex).toBeLessThan(testIndex);
+    const unit = workflow.jobs["check-unit"].steps;
+    const python = unit.findIndex((s) => s.uses?.startsWith("actions/setup-python@"));
+    expect(python, "check-unit no longer sets up python").toBeGreaterThan(-1);
+    expect(python).toBeLessThan(unit.findIndex((s) => /^npm test\b/.test(s.run?.trim() ?? "")));
   });
 
   it("runs the harness after npm ci", () => {

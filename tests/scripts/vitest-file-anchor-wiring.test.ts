@@ -22,14 +22,18 @@ import { parse } from "yaml";
  * owns the `Test` step's ORDERING against `setup-python`, and locates it with
  * `/^npm test\b/` — a predicate this file must not relax and does not re-assert.
  * This file owns that step's exact COMMAND, and the anchor step.
+ *
+ * Both run per shard, in `check-unit`. `check` runs the anchor again over every
+ * shard's report; that step is `check-split-wiring.test.ts`'s.
  */
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
 const TEST_COMMAND =
-  "npm test -- --run --reporter=default --reporter=json --outputFile.json=.vitest-report.json";
-const ANCHOR_COMMAND = "node scripts/ci/vitest-file-anchor.mjs .vitest-report.json";
+  "npm test -- --run --shard=${{ matrix.shard }}/2 --reporter=default --reporter=json --outputFile.json=vitest-report-${{ matrix.shard }}.json";
+const ANCHOR_COMMAND =
+  "node scripts/ci/vitest-file-anchor.mjs vitest-report-${{ matrix.shard }}.json --shard=${{ matrix.shard }}/2";
 
 type Step = {
   name?: string;
@@ -39,18 +43,18 @@ type Step = {
   "continue-on-error"?: boolean;
 };
 
-function checkSteps(): Step[] {
+function unitSteps(): Step[] {
   const workflow = parse(read(".github/workflows/ci.yml")) as {
     jobs: Record<string, { steps?: Step[] }>;
   };
-  const job = workflow.jobs.check;
-  expect(job, "no `check` job in ci.yml").toBeDefined();
+  const job = workflow.jobs["check-unit"];
+  expect(job, "no `check-unit` job in ci.yml").toBeDefined();
   return job.steps ?? [];
 }
 
 function anchorStep(): Step {
-  const step = checkSteps().find((s) => s.run?.includes("vitest-file-anchor"));
-  expect(step, "the `check` job never runs the vitest file anchor").toBeDefined();
+  const step = unitSteps().find((s) => s.run?.includes("vitest-file-anchor"));
+  expect(step, "the `check-unit` job never runs the vitest file anchor").toBeDefined();
   return step as Step;
 }
 
@@ -95,8 +99,8 @@ describe("vitest file anchor — CI wiring", () => {
     // rather than returning -1 when nothing matches, so a `run: |` block whose
     // first line is anything else turns the required `check` job red for a
     // reason unrelated to the diff.
-    const step = checkSteps().find((s) => /^npm test\b/.test((s.run ?? "").trim()));
-    expect(step, "the `check` job never runs npm test").toBeDefined();
+    const step = unitSteps().find((s) => /^npm test\b/.test((s.run ?? "").trim()));
+    expect(step, "the `check-unit` job never runs npm test").toBeDefined();
     expect(step?.run?.trim()).toBe(TEST_COMMAND);
   });
 });

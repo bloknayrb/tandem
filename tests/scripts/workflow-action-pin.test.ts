@@ -61,6 +61,7 @@ const WORKFLOW_FILES = ["ci.yml", "claude-code-review.yml", "publish.yml", "taur
 // bumps the SHA, never the owner/repo, so weekly bumps do not touch this list.
 const ALLOWED_ACTIONS = [
   "actions/checkout",
+  "actions/download-artifact",
   "actions/github-script",
   "actions/setup-node",
   "actions/setup-python",
@@ -72,7 +73,7 @@ const ALLOWED_ACTIONS = [
 ];
 
 const RUST_TOOLCHAIN = "dtolnay/rust-toolchain";
-const RUST_TOOLCHAIN_SITES = 5;
+const RUST_TOOLCHAIN_SITES = 6;
 
 const SHA_PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 
