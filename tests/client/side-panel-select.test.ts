@@ -3,8 +3,7 @@
  * #989: accept or dismiss several picked comments together. Mounted through
  * SidePanelHarness for the reason given in `side-panel-filter-bar.test.ts`.
  */
-import { fireEvent } from "@testing-library/dom";
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
