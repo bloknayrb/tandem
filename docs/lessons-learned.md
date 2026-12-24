@@ -347,7 +347,7 @@ The orphaned Hocuspocus `Document`'s close handlers become no-ops when they look
 
 **Problem:** The server startup used a fixed `setTimeout(300)` between `freePort()` and `Hocuspocus.listen()`. On Windows, port release after `taskkill` is not instant — the OS may hold the port in TIME_WAIT for several seconds. The fixed sleep was sometimes too short (causing EADDRINUSE) and always wasteful when the port was already free.
 
-**Solution:** Replace the fixed sleep with `waitForPort()` in `platform.ts`, which polls every 200ms (15s default) by attempting a `listen()` on the port and treating `EADDRINUSE` as "still held". Hocuspocus `.listen()` is also wrapped with EADDRINUSE detection for a clear error message.
+**Solution:** Replace the fixed sleep with `waitForPort()` in `platform.ts`, which polls every 200ms (15s default) by attempting a `listen()` on the port and treating `EADDRINUSE` as "still held". `startHocuspocus` and `startMcpServerHttp` reject when the bind still fails, and `listen-failure.ts` turns that into one plain message.
 
 **Impact:** Eliminates a class of flaky startup failures on Windows, especially after unclean shutdowns. The polling approach adapts to actual OS port release timing instead of guessing.
 

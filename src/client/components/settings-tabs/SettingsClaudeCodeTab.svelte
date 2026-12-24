@@ -231,6 +231,20 @@ void loadChannelRegistered();
       to={["tandem-claude", "claude-folder", "real-time-updates"]}
     />
   {/if}
+
+  {#if COWORK_ENABLED && isTauriRuntime()}
+    {#await import("../CoworkSettings.svelte")}
+      <div
+        data-testid="settings-modal-cowork-suspense-fallback"
+        style="font-size: 12px; color: var(--tandem-fg-subtle);"
+      >
+        Loading Cowork integration...
+      </div>
+    {:then mod}
+      {@const CoworkSettingsComp = mod.default}
+      <CoworkSettingsComp />
+    {/await}
+  {/if}
 </SettingsSection>
 
 {#if loaded && !hasIntegration && lastLoadError}
@@ -355,20 +369,6 @@ void loadChannelRegistered();
     </p>
   </div>
 </SettingsSection>
-
-{#if COWORK_ENABLED && isTauriRuntime()}
-  {#await import("../CoworkSettings.svelte")}
-    <div
-      data-testid="settings-modal-cowork-suspense-fallback"
-      style="font-size: 12px; color: var(--tandem-fg-subtle);"
-    >
-      Loading Cowork integration...
-    </div>
-  {:then mod}
-    {@const CoworkSettingsComp = mod.default}
-    <CoworkSettingsComp />
-  {/await}
-{/if}
 
 <style>
   :global(.connect-app) {

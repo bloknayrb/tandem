@@ -168,6 +168,9 @@ export function asMathShape(value: unknown): MathShape | undefined {
   return MATH_SHAPES.find((s) => s === value);
 }
 
+/** The code block attributes of a new, empty `$$` block. */
+export const NEW_MATH_BLOCK = { language: "math", mathFence: "fence" satisfies MathShape };
+
 /** Split what stands between the two `$$` into the block's text and its shape. */
 export function readMathShape(raw: string): { text: string; shape: MathShape } {
   if (raw.trim() === "") return { text: "", shape: "fence" };

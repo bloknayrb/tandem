@@ -415,6 +415,8 @@ margin-bubble-{*}
 margin-column-{*}
 margin-leaders-{*}
 margin-pin-btn-{*}
+math-drawn
+math-preview
 mode-solo-btn
 mode-tandem-btn
 mode-toggle
@@ -633,6 +635,12 @@ settings-opencode-start
 settings-opencode-stop
 settings-opencode-stopped
 settings-readonly-banner
+settings-search-announcer
+settings-search-clear
+settings-search-input
+settings-search-none
+settings-search-result
+settings-search-results
 shortcut-conflict-{*}
 shortcut-edit-{*}
 shortcut-recording-{*}

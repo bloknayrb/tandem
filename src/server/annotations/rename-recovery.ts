@@ -55,6 +55,7 @@ import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { isSweepTrimmed } from "./orphan-sweep.js";
+import { preservePartialEnvelope } from "./partial-envelope.js";
 import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
 import { privateStamp } from "./reply-privacy.js";
 import {
@@ -72,7 +73,6 @@ import {
   getAnnotationsDir,
   isStoreFeatureDisabled,
   isStoreReadOnly,
-  preservePartialEnvelope,
 } from "./store.js";
 import { normalizeReply, quarantineReplies, recordTombstone } from "./sync.js";
 

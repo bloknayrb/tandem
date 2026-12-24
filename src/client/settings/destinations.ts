@@ -17,7 +17,8 @@ export const SETTINGS_PAGES: Record<SettingsTabId, { label: string; group: strin
 };
 
 /**
- * Every place inside Settings that a button, link or result can point at.
+ * Every place inside Settings that a button, link or result can point at, in the
+ * order the pages show them.
  *
  * Fixed text only: no value, path, key or endpoint belongs here. Nothing stores
  * a section's id, so sections can be merged or renamed freely.
@@ -73,8 +74,6 @@ export const SETTINGS_SECTIONS = {
   "fixed-shortcuts": { page: "shortcuts", label: "Fixed shortcuts" },
 
   "connect-app": { page: "claude-code", label: "Connect an app" },
-  "selection-delay": { page: "claude-code", label: "Selection delay" },
-  "claude-folder": { page: "claude-code", label: "Claude working folder" },
   "managed-agent": {
     page: "claude-code",
     label: "Assistant Tandem runs",
@@ -82,6 +81,8 @@ export const SETTINGS_SECTIONS = {
   },
   "opencode-startup": { page: "claude-code", label: "OpenCode startup", needs: "managedAgents" },
   "tandem-claude": { page: "claude-code", label: "Tandem's Claude" },
+  "claude-folder": { page: "claude-code", label: "Claude working folder" },
+  "selection-delay": { page: "claude-code", label: "Selection delay" },
   "real-time-updates": { page: "claude-code", label: "Real-time updates" },
 
   "chat-answerer": { page: "models", label: "Who answers your chat" },

@@ -1,6 +1,6 @@
 ---
 name: tandem
-version: 48
+version: 49
 description: >
   Use before the first tandem_* call in a session — including a lone status
   check — or when the user asks about Tandem document editing or iterating on
@@ -26,6 +26,7 @@ These prevent the most common failures.
 7. **A sub-agent must never call `tandem_checkInbox`.** In a multi-agent workflow (see [Multi-Model Workflow](https://github.com/bloknayrb/tandem/blob/master/docs/workflows.md#multi-model-workflow)), only the orchestrator polls. A sub-agent's poll no longer hides items from an orchestrator that has already polled — each caller's `cursor` is its own (only a `"start"` poll skips what another caller has already acknowledged) — but the sub-agent would be handed the same comments and chat and act on or answer them a second time, and its acknowledgement stamps the user's chat read. **The watch is orchestrator-only for the same reason** — see "Getting Woken While Idle".
 8. **A document can be read-only, and Word files don't open at all.** A document is read-only when it is an upload, carries an explicit `readOnly` flag, or has a format with no way back to disk — `.html` opens read-only for exactly that reason. When it is, `tandem_edit` returns `READ_ONLY` and annotations are the right surface. `tandem_save` on such a document answers `saved: false` with a `reason`; only the session is written. Word (`.docx`) files aren't supported in this version of Tandem: `tandem_open` refuses them with a message saying so. Pass that on, and suggest the user save a copy from Word as `.txt` to edit it, or as `.html` to review it read-only.
 9. **A Portable Markdown (`.pmd`) file saves only when `tandem_save` is called, so call it on a `.pmd` only when the user asks.** Its body opens for editing as Markdown; its other sections (styles, images, layout, comments, signature) stay in the file and are merged with the body at save. Nothing auto-saves it, so tell the user your edits are in the editor and not yet in the file. Pass on the save result's `notices` (a removed page layout, a signature that no longer matches, comments that no longer point at text). A save refused with `details.errorCode` `PMD_DISK_INVALID` wrote nothing: the file cannot be saved into, and the user can use Save As in the editor to write a Markdown copy.
+10. **Write math in a Markdown file as LaTeX between dollar signs.** `$x^2$` inside a sentence, or `$$` on lines of their own for a block (add a block with `tandem_appendContent`). The editor draws it, and the file keeps your LaTeX as written. Don't escape backslashes, underscores or asterisks inside a formula. Reads and offsets cover the source, dollars included, except that a block's text leaves out its `$$` lines. Formulas written `\( … \)` or `\[ … \]`, and ones that define macros (`\newcommand`, `\def`), are not drawn, and no other file format has math.
 
 ## Workflow
 

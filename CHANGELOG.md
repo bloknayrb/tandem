@@ -7,16 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Math in a Markdown file is drawn.** A LaTeX formula, `$e^{i\pi} + 1 = 0$` in a sentence or a `$$` block on its own lines, now shows as math instead of as its source. Click it, or move the caret into it, to edit the source; a block keeps its drawing underneath while you type. Type `$$` and press Enter, or pick **Math block** from the `/` menu, to start a block. The Markdown shortcuts stand aside inside a formula, so `*` and `_` stay as typed. A formula that can't be drawn stays as its source, underlined, with the reason on hover; formulas that define their own macros (`\newcommand`, `\def`) are not drawn. Everything needed ships with Tandem, so it works offline.
+- **The bundled Tandem skill is now version 49.** It tells Claude how to write a formula in a Markdown file. A Tandem server started after the update refreshes the installed skill.
+- **Find a setting.** A search field at the top of Settings finds a setting by its name, its old name or everyday words such as "bigger text" or "stop sounds", says which page it is on, and takes you to it.
+
+### Changed
+
+- **Settings is reorganized into 12 pages in three groups**: Preferences (General, Appearance, Editor, Panels & annotations, Accessibility, Notifications, Shortcuts), AI (AI Assistant, Models & chat) and System & help (Server, License, Help & about). Each page is split into named sections, with links between related ones. Nothing you have set changes. Among the moves: your display name, the default folder and Start Tandem at login are on General; text size, line width and both toolbars are on Editor; Reduce motion is on Accessibility; diagnostics, the changelog and Replay tutorial are on Help & about. What was called Network is now Server.
+- **Buttons and notices that open Settings go to the section they are about**, not only to its page.
+- **The chat choice called "Claude" is now "Connected assistant"**, because it also covers other apps you connect and an OpenCode that Tandem runs. Who gets your chat has not changed.
+- **Leaving AI Assistant with an unsaved Claude working folder asks first**, instead of dropping what you typed.
+
 ### Fixed
 
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.
+- **Choosing a shortcut's new keys no longer catches typing elsewhere.** Moving to another field cancels the recording.
 - **OpenCode run by Tandem is no longer cut off by another app.** Tandem keeps up to 16 connections and, when full, closes the one that has been quiet longest. An app that kept opening new ones could push out the OpenCode Tandem runs while it was thinking, and Tandem then stopped it before it had answered. Tandem no longer closes the connection of the assistant it runs to make room, whether that is OpenCode or Claude. Claude did reconnect, but its next step came seconds late.
 - **Tandem says when OpenCode's model has reached a usage limit.** It used to say only that OpenCode ran into a problem, and it tried again although that could not help. OpenCode 1 often waits for the limit without a word; after two tries of a few minutes each, Tandem says that a usage limit may be the cause.
 - **The npm version says that only the desktop app can run OpenCode for you.** It used to tell you to reinstall Tandem, which could not help. The error when you try to start Claude there says the same.
 - **Choosing or controlling the assistant from the wrong window gives the right reason.** The error used to talk about local-model settings.
-- **Saving a Markdown file no longer damages its math.** Tandem did not know about LaTeX formulas (`$...$` and `$$` blocks), so a save dropped backslashes (`$\{x\}$` became `${x}$`), added others (`$x_{a}$` became `$x\_{a}$`), joined matrix rows, and could turn lines of a block into a list. Formulas are now kept exactly as written when a file is opened, edited, pasted into and saved; a price such as `$5` stays a price. Formulas still show as their source. A formula an earlier save already damaged stays damaged, and so does one in a file that had unsaved edits when you updated. `\(...\)` and `\[...\]` are not supported.
+- **Saving a Markdown file no longer damages its math.** Tandem did not know about LaTeX formulas (`$...$` and `$$` blocks), so a save dropped backslashes (`$\{x\}$` became `${x}$`), added others (`$x_{a}$` became `$x\_{a}$`), joined matrix rows, and could turn lines of a block into a list. Formulas are now kept exactly as written when a file is opened, edited, pasted into and saved; a price such as `$5` stays a price. A formula an earlier save already damaged stays damaged, and so does one in a file that had unsaved edits when you updated. `\(...\)` and `\[...\]` are not supported.
+- **In Solo, a commented passage is easier to read.** Its mark was faded twice, so the text under it was much fainter than its card.
 - **Pasting Markdown with wrapped lines no longer joins words.** The last word of a line and the first word of the next ran together; they now have a space between them.
 - **A local model's API key is kept when the connection drops while you save.** If Tandem's server stopped answering at that moment, the model could be saved without its key, and you had to type the key again (#2778).
+- **Tandem says so when another program is using its port.** If Tandem could not free its main port, it still reported a normal start and kept running, while the browser showed the other program. It now stops and names the port. The same problem on its second port ended in a long technical error and now gets the same plain message.
+- **Closing Tandem right after a change to a comment no longer loses that change (#2777).** A comment, reply or highlight made in the last moment before Tandem closed, or one whose file another program was holding, could be missing on the next start. Tandem now finishes writing them first, waiting at most three seconds.
+- **`Ctrl+,` and `Ctrl+Shift+7` / `Ctrl+Shift+8` do one thing each (#2802).** `Ctrl+,` opened Settings and also turned the selected text into subscript; it now only opens Settings. `Ctrl+Shift+7` and `Ctrl+Shift+8` made a list and also switched tabs; they now only make the list. Switching tabs is `Ctrl+1` to `Ctrl+9`, without Shift. Custom shortcuts are also refused on every key the editor uses itself, because the press would do only one of the two: numbered and bulleted lists, headings (`Ctrl+Alt+0` to `6`), `Ctrl+Alt+C`, `Ctrl+U`, `Ctrl+.`, `Ctrl+Shift+H`, `Ctrl+Backspace` and `Ctrl+Delete`. If you had set a shortcut of your own on one of these, that action is back on its default key; choose another in Settings.
+- **Opening a malformed `.pmd` through Tandem's API answers `400 FORMAT_ERROR` instead of an internal error (#2772).**
 
 ### Security
 

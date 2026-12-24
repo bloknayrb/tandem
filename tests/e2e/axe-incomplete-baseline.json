@@ -18,6 +18,7 @@
   "console / selection popup": 6,
   "console / settings appearance": 10,
   "console / settings modal": 10,
+  "console / settings search": 6,
   "console / slash command menu": 5,
   "dark / activity tray": 2,
   "dark / annotation card": 4,
@@ -36,6 +37,7 @@
   "dark / selection popup": 6,
   "dark / settings appearance": 10,
   "dark / settings modal": 10,
+  "dark / settings search": 10,
   "dark / slash command menu": 5,
   "light / activity tray": 2,
   "light / annotation card": 4,
@@ -54,6 +56,7 @@
   "light / selection popup": 6,
   "light / settings appearance": 10,
   "light / settings modal": 10,
+  "light / settings search": 10,
   "light / slash command menu": 5,
   "warm / activity tray": 2,
   "warm / annotation card": 4,
@@ -72,5 +75,6 @@
   "warm / selection popup": 6,
   "warm / settings appearance": 10,
   "warm / settings modal": 10,
+  "warm / settings search": 10,
   "warm / slash command menu": 5
 }

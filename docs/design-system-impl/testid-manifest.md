@@ -119,6 +119,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   reading-measure presets: `display-menu-trigger`, `display-menu`,
   `display-menu-text-size-{*}`, `display-menu-measure-{*}`
 - `mode-{toggle,solo-btn,tandem-btn}`
+- `math-drawn`, `math-preview` — imperative, set via `root.dataset.testid` in
+  `math-view.ts`: a drawn formula, and the drawing under a block being edited
 - `slash-command-menu` — imperative, set via `el.dataset.testid` in
   `editor/slash-menu/extension.ts`, not a template attribute
 - `heading-chevron` — imperative, set via `el.dataset.testid` in
@@ -362,6 +364,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 
 ### Settings — modal (Wave 9 + responsive)
 - `settings-modal{,-scrim,-content,-close-btn,-narrow-hamburger}`
+- `settings-search-{input,clear,results,result,none,announcer}` — "Find a
+  setting" in the top bar; each result carries its section id in `data-section`
 - `settings-readonly-banner` — forward-compat read-only notice
   (`SettingsReadonlyBanner.svelte`), rendered between the modal's header and
   its scroll body when `settings._readOnly` is set (the modal is its only

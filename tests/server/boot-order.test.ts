@@ -40,6 +40,23 @@ describe("server boot ordering invariants (#334)", () => {
     expect(sessionIdx, "shutdown must save the session").toBeGreaterThan(-1);
     expect(stopIdx).toBeLessThan(flushIdx);
     expect(flushIdx).toBeLessThan(sessionIdx);
+
+    // Annotations (#2777): flushed, but AWAITED only after the session save. A
+    // file another program holds is retried for seconds, and the desktop shell
+    // hard-kills this process 6 s in, so waiting first could cost the session.
+    const awaited = body.indexOf("await settlesWithin(flushAllStores()");
+    expect(awaited, "shutdown must wait for pending annotation writes").toBeGreaterThan(sessionIdx);
+    expect(body.indexOf("await flushAllStores()")).toBe(-1); // never unbounded
+    expect(awaited).toBeLessThan(body.indexOf("releaseStoreLock()"));
+    // The worker stop runs beside that wait, and the wait ends halfway to the
+    // hard kill: one after the other, they could use up all of it before the
+    // launcher stops and the store lock is released.
+    const workers = body.indexOf("shutdownSearchWorker()");
+    expect(workers).toBeLessThan(awaited);
+    expect(body.slice(workers - 80, workers)).not.toContain("await");
+    expect(
+      Number(/annotationsDeadline = Date\.now\(\) \+ (\d+)/.exec(body)?.[1]),
+    ).toBeLessThanOrEqual(3000);
   });
 });
 

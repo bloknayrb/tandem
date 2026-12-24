@@ -456,7 +456,7 @@ async function cancelDelete(id: string) {
     data-testid="models-local-intro"
     style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--tandem-space-3); font-size: 12px; color: var(--tandem-fg-muted);"
   >
-    <p style="margin: 0;">{LOCAL_SERVERS_LINE}</p>
+    <p style="margin: 0;">{LOCAL_SERVERS_LINE} Model details are under Add model or Edit.</p>
     <p style="margin: 0;">{LOCAL_REQUEST_LINE}</p>
   </div>
 

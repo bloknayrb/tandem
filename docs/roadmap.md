@@ -117,7 +117,6 @@ outcome is keep, replace or retire.
 |---|---|---|
 | monthly — next 2026-10-29 (**overdue**) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no. An interim, Claude Code-only check on 2026-10-22 also said no |
 | 2026-11-30 (**passed, outcome owed**) | #1687 | Converge the lifecycle result families. No keep, replace or retire recorded |
-| 2026-12-01 (**passed, outcome owed**) | #1728 | Make `coverage` a required check, or record that its floors stay advisory. No outcome recorded |
 | 2026-12-01 (**passed, outcome owed**) | #1712 | Verify the app.css citations in the design-spec docs. No keep, replace or retire recorded |
 | 2026-12-15 | #2015 | Claude Code function hooks as a fifth push path |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
@@ -253,7 +252,6 @@ deferred table are in the history file.
 
 **Next (committed)**
 - **Cloud BYO-model providers** (OpenAI, Gemini, Anthropic API keys) and their adapter. Hidden in the product until they work ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), P4).
-- **Search in Settings.** A search box that finds a setting by name and opens the page that holds it. Requested by Bryan on 2026-12-23. As of 2026-12-24 it is built but not merged, as the last of four PRs that reorganize Settings; that PR deletes this line.
 
 **Deferred, open**
 - **Diff/Apply-edit hunk staging.** D3 locked option B (modal-based) for a v1.1 *revisit*, which is not a commitment. The surface is the `.docx` Apply-changes flow, so it waits on #2110.
