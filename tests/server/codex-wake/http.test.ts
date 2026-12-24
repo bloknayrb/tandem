@@ -156,11 +156,11 @@ async function connect(clientName: string, extra: Record<string, string> = {}): 
   return call;
 }
 
-function comment(): void {
+function comment(id = "c1"): void {
   const ydoc = getOrCreateDocument(DOC);
   withBrowser(ydoc, () =>
-    ydoc.getMap(Y_MAP_ANNOTATIONS).set("c1", {
-      id: "c1",
+    ydoc.getMap(Y_MAP_ANNOTATIONS).set(id, {
+      id,
       author: "user",
       type: "comment",
       audience: "outbound",
@@ -210,6 +210,17 @@ describe.skipIf(process.platform === "win32")("a comment wakes the Codex that is
     ).toHaveLength(1);
   }, 30_000);
 });
+
+it.skipIf(process.platform === "win32")(
+  "a comment written before any Codex was connected wakes the one that connects",
+  async () => {
+    comment("c2");
+    await new Promise((resolve) => setTimeout(resolve, GATHER_MS));
+    await connect("codex-mcp-client");
+    await vi.waitFor(() => expect(existsSync(ranFile)).toBe(true), 15_000);
+  },
+  30_000,
+);
 
 describe("who is not woken, and who does not count as listening", () => {
   it.each([

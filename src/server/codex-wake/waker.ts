@@ -34,6 +34,8 @@ export const RETRY_MS = [5_000, 30_000] as const;
 export const REFUSED_MS = 60_000;
 export const MAX_WAKES_PER_HOUR = 60;
 const HOUR_MS = 60 * 60_000;
+/** Threads remembered at once. A client can name a new one in every request. */
+const MAX_THREADS = 200;
 
 /** What may wake an AI now: comments and chat, only chat (Solo), or nothing. */
 export type WakeAllowance = "all" | "chat-only" | "none";
@@ -108,6 +110,8 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
         connectedAt: Date.now(),
       };
       threads.set(threadId, state);
+      // The first key is the one added longest ago.
+      if (threads.size > MAX_THREADS) threads.delete(threads.keys().next().value as string);
     }
     return state;
   }

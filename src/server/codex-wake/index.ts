@@ -148,6 +148,7 @@ function noteRequest(
   const call = readCodexCall(body);
   if (call === null) return;
   entries = sessions;
+  const before = entry.codexThreadId;
   if (call.threadId !== undefined) recordCodexThread(sessions(), entry, call.threadId);
   if (entry.codexThreadId === undefined) return;
   if (waker === undefined) {
@@ -162,6 +163,8 @@ function noteRequest(
     subscribe(onEvent, "internal");
   }
   if (entry.ownerId !== undefined) waker.noteCall(entry.codexThreadId, entry.ownerId, call.poll);
+  // What was written before this Codex could be woken brings no event of its own.
+  if (entry.codexThreadId !== before) waker.look();
 }
 
 /** Work can be waiting with no event: a change of owner, or the setting switched on. */

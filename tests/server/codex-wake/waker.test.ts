@@ -124,6 +124,15 @@ describe("one wake for one piece of news", () => {
     expect(woken).toEqual([]);
   });
 
+  it("remembers a limited number of threads, however many a client names", async () => {
+    waker.noteCall("thread-a", "owner-a", {});
+    for (let n = 0; n < 200; n++) waker.noteCall(`thread-made-up-${n}`, "owner-x");
+    waker.look();
+    await pass(GATHER_MS);
+    // Its poll is forgotten, the oldest of 201.
+    expect(woken).toEqual(["thread-a"]);
+  });
+
   it("a poll of one document hands out that document's comments, and chat", async () => {
     work = { "owner-a": [item("c1"), item("c2", "other"), { key: "chat:m" }] };
     poll("a", "d");
