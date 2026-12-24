@@ -146,6 +146,7 @@ import { createUpdaterBanner } from "./hooks/useUpdaterBanner.svelte";
 import { createViewportWidth } from "./hooks/useViewportWidth.svelte";
 import { createWebViewZoom } from "./hooks/useWebViewZoom.svelte";
 import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
+import { windowCopyNotice } from "./hooks/window-copy-notice";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
@@ -165,6 +166,7 @@ import {
   startCommentReveal,
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
+import { reopenNotice } from "./notifications/reopen-notice";
 import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "./panel-layout";
 import {
@@ -238,6 +240,12 @@ import {
 // safely closes over `settingsState`, which is initialized further down.
 const yjsSync = createYjsSync({
   getRetryStrategy: () => settingsState.settings.sidecarRetryStrategy,
+  getMode: () => modeState.tandemMode,
+  onWindowCopy: (report) => {
+    const openTab = (id: string) => yjsSync.setActiveTabId(id);
+    const { notification, action } = windowCopyNotice(report, openVersionHistory, openTab);
+    notifications.push(notification, action);
+  },
 });
 onDestroy(() => yjsSync.destroy());
 
@@ -1743,14 +1751,7 @@ function openVersionHistory(documentId: string): void {
   if (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen) return;
   if (modelPickerOpen || compareOpen) return;
   if (!yjsSync.tabs.some((t) => t.id === documentId)) {
-    notifications.push({
-      id: `version-history-closed-${documentId}`,
-      type: "general-error",
-      severity: "warning",
-      message: "Reopen the document to see its version history.",
-      dedupKey: `version-history-closed:${documentId}`,
-      timestamp: Date.now(),
-    });
+    notifications.push(reopenNotice("version-history-closed", documentId));
     return;
   }
   // A restore from source view would be undone by the stale draft's next
@@ -3619,16 +3620,7 @@ function dismissModelPicker() {
           // exactly what a broken retry looks like.
           void triggerSave(action.documentId, { announceBusy: true });
         } else {
-          notifications.push({
-            // Deterministic per-doc id (matches the dedupKey) so repeat clicks
-            // coalesce on one stable row instead of risking a same-ms id clash.
-            id: `retry-unavailable-${action.documentId}`,
-            type: "general-error",
-            severity: "warning",
-            message: "Reopen the document to retry the save.",
-            dedupKey: `retry-unavailable:${action.documentId}`,
-            timestamp: Date.now(),
-          });
+          notifications.push(reopenNotice("retry-unavailable", action.documentId));
         }
       }}
     />

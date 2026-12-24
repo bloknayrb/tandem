@@ -13,6 +13,7 @@ import type { CapturedAnchor, ChatMessage } from "../../shared/types";
 import { generateMessageId } from "../../shared/utils";
 import { createReplyDetector } from "../notifications/reply-detector";
 import { MCP_BASE_URL } from "../utils/backend-ports";
+import { writeUserChat } from "./chat-row.js";
 
 const MAX_SEEN_MESSAGE_IDS = 400;
 
@@ -281,23 +282,12 @@ export function createChatState(options: {
       const doc = options.getCtrlYdoc();
       const trimmed = text.trim();
       if (!doc || !trimmed) return false;
-      const message: ChatMessage = {
-        id: generateMessageId(),
-        author: "user",
-        text: trimmed,
-        timestamp: Date.now(),
-        ...(documentId ? { documentId } : {}),
-        ...(anchor ? { anchor } : {}),
-        read: false,
-      };
-      withBrowser(doc, () => {
-        if (documentId) {
-          const open = options.getOpenDocuments().find((candidate) => candidate.id === documentId);
-          const fileName = safeFileName(open?.fileName);
-          if (fileName) doc.getMap(Y_MAP_CHAT_DOCUMENT_NAMES).set(documentId, fileName);
-        }
-        doc.getMap(Y_MAP_CHAT).set(message.id, message);
-      });
+      const open = options.getOpenDocuments().find((candidate) => candidate.id === documentId);
+      const message = writeUserChat(
+        doc,
+        { id: generateMessageId(), text: trimmed, timestamp: Date.now(), documentId, anchor },
+        safeFileName(open?.fileName) ?? undefined,
+      );
       options.onSent?.(message);
       return true;
     },
