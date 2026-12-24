@@ -70,6 +70,26 @@ describe("the hidden front matter", () => {
     expect(select(3)).toEqual([3, 3]);
   });
 
+  it("shown as text, is stepped into from the body whatever Show raw markdown says", () => {
+    make(["Body"]);
+    // What App.svelte puts around the editor while the setting is off.
+    const wrap = document.createElement("div");
+    wrap.className = "hide-raw-md";
+    wrap.append(editor.view.dom.parentElement as HTMLElement);
+    const press = (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      editor.view.someProp("handleKeyDown", (f) => f(editor.view, event));
+      return editor.state.selection.from;
+    };
+    select(END + 1);
+    expect(press("Backspace")).toBe(END + 1);
+    showFrontmatterAsText(editor, true);
+    select(END + 1);
+    expect(press("Backspace")).toBe(END - 1);
+    expect(press("Delete")).toBe(END + 1);
+    expect(editor.state.doc.childCount).toBe(2);
+  });
+
   it("never holds an end of the selection, but goes with the whole note", () => {
     make(["Body", "More"]);
     const body = END + 1;

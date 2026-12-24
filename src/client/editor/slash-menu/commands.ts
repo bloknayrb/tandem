@@ -278,7 +278,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       ],
     },
     // The properties panel above the note, where the new one is named.
-    inFormat: (format) => format === undefined || format === "md",
+    inFormat: (format) => format === "md",
     run: requestNewProperty,
   },
 ];

@@ -84,6 +84,8 @@ describe("startsWithProperties", () => {
     "---\n\n## Summary\n\nNote: points\n\n---",
     "---\n\nNote: points\n\n---",
     "---\n\n---",
+    // A title between two rules has the shape of a comment.
+    "---\n# Title\n---",
     "---\n\nText\n\n---",
     "---\nJust prose\n---",
     "---\n- a: b\n---",

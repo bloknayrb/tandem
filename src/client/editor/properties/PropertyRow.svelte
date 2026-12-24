@@ -18,7 +18,7 @@ const { property, kind, readOnly, commit, remove }: Props = $props();
 const uid = $props.id();
 
 const REFUSED: Record<Extract<EditResult, { ok: false }>["reason"], string> = {
-  "invalid-value": "Not saved: this has to be a number.",
+  "invalid-value": "Not saved: this value doesn’t fit the property.",
   "invalid-name": "Not renamed: this can't be a property name.",
   "name-taken": "Not renamed: another property has this name.",
   unsupported: "Not saved: use “Edit as text” for this change.",
@@ -37,9 +37,20 @@ const shown = $derived(
   draft !== null && (problem !== null || draft.trim() === property.value) ? draft : property.value,
 );
 
+/** What a value of the kind has to be, for the kinds with a field that can hold another. */
+const NEEDS: Partial<Record<PropertyKind, string>> = {
+  number: "a number",
+  date: "a date",
+  datetime: "a date and time",
+};
+
 /** Says so when an edit was refused. */
 function tell(result: EditResult): EditResult {
-  problem = result.ok ? null : REFUSED[result.reason];
+  const needs = NEEDS[kind];
+  if (result.ok) problem = null;
+  else if (result.reason === "invalid-value" && needs)
+    problem = `Not saved: this has to be ${needs}.`;
+  else problem = REFUSED[result.reason];
   return result;
 }
 

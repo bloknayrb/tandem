@@ -108,7 +108,8 @@ const isFrontmatterNode = (node: RootContent | undefined): boolean =>
 
 /**
  * `tree` for a place that is not the top of a file, where `---` opens no front
- * matter: a leading block becomes a code block, so its text is kept as written.
+ * matter: a leading block becomes a code block of its own language, so its lines
+ * are kept as written. The fences go: the code block's take their place.
  */
 export function withoutFrontmatter(tree: Root): Root {
   const [first, ...rest] = tree.children;

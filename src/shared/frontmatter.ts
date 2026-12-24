@@ -51,6 +51,11 @@ export function frontmatterEnd(text: string): number | null {
  *
  * Blank lines may come first only when the closing fence has a line right above it.
  * Prose keeps a blank line there, because text right above `---` is a heading.
+ *
+ * Only comments, or only blank lines, are not properties: a `# Title` between two
+ * rules looks the same, and calling that front matter would hide the title. This is
+ * only asked of pasted and AI text; a file's own first block is always read as
+ * front matter.
  */
 export function startsWithProperties(text: string): boolean {
   const end = frontmatterEnd(text);

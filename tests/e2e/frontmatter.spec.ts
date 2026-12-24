@@ -129,6 +129,12 @@ test("the list edits each value in the file and nothing else", async ({ page }) 
   await page.locator('[data-property="tags"]').getByTestId("property-item-remove").first().click();
   await expect(field(page, "rating")).toHaveValue("4.5");
   await field(page, "done").check();
+  // A year of five digits, which the browser's own field lets through.
+  await field(page, "day").evaluate((el: HTMLInputElement) => {
+    el.value = "12026-12-24";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(page.getByTestId("property-problem")).toContainText("has to be a date");
   await field(page, "day").fill("2026-12-24");
 
   const edited = PROPERTIES.replace("Old title", '"Yes: new"')

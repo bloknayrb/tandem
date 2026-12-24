@@ -66,13 +66,16 @@ describe("slash command parsing", () => {
 
 describe("slash command filtering", () => {
   it("returns every command for an empty query", () => {
-    expect(filterSlashCommands("")).toHaveLength(SLASH_COMMANDS.length);
+    expect(filterSlashCommands("", "md")).toHaveLength(SLASH_COMMANDS.length);
   });
 
   it("matches labels and aliases", () => {
     expect(filterSlashCommands("latex", "md").map((command) => command.id)).toEqual(["math-block"]);
     // Only a Markdown file has math.
     expect(filterSlashCommands("latex", "pmd")).toEqual([]);
+    // The panel it opens is only there in a document known to be Markdown.
+    expect(filterSlashCommands("frontmatter", "md").map((c) => c.id)).toEqual(["property"]);
+    expect(filterSlashCommands("frontmatter")).toEqual([]);
     expect(filterSlashCommands("h2").map((command) => command.id)).toEqual(["heading-2"]);
     expect(filterSlashCommands("ordered").map((command) => command.id)).toEqual(["numbered-list"]);
   });
@@ -649,7 +652,7 @@ describe("slash command plugin keyboard handling", () => {
     const before = slashCommandPluginKey.getState(editor.state);
     expect(before?.active).not.toBeNull();
 
-    for (let i = 0; i < SLASH_COMMANDS.length; i++) {
+    for (let i = 0; i < filterSlashCommands("").length; i++) {
       editor.view.dom.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
       );
