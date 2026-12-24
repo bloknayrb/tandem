@@ -137,7 +137,7 @@ The right panel toggles between two views. Toggle the panel itself with `Alt+Shi
 
 Either rail can be resized by dragging the thin strip between it and the document. The strip is also keyboard-operable: tab to it and use the arrow keys.
 
-**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
+**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons, and **Select…** to pick just some, appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
 
 **Chat** — Freeform messaging with your AI. See the [Chat](#chat) section for details.
 
@@ -456,6 +456,8 @@ Either way, click a card to expand it while it's selected, or click its chevron 
 ### Bulk Actions
 
 **Accept All** and **Dismiss All** buttons appear in the side panel header when multiple annotations are pending. A confirmation step is required before executing. When filters are active, bulk actions only affect the filtered annotations (e.g., "Accept 3 of 12 pending?").
+
+To act on only some of them, click **Select…** beside those buttons. Each pending annotation gets a checkbox; tick the ones you want (the box at the top ticks them all), then click **Accept** or **Dismiss** and confirm. A suggestion that can't be applied because its text has changed stays in the list, still ticked. **Done** leaves select mode.
 
 ### Solo / Tandem Mode
 

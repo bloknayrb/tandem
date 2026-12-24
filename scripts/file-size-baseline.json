@@ -90,7 +90,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/SidePanel.svelte": {
-      "lines": 965,
+      "lines": 887,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/useAnnotationReview.svelte.ts": {

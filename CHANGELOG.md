@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The bundled Tandem skill is now version 49.** It tells Claude how to write a formula in a Markdown file. A Tandem server started after the update refreshes the installed skill.
 - **Find a setting.** A search field at the top of Settings finds a setting by its name, its old name or everyday words such as "bigger text" or "stop sounds", says which page it is on, and takes you to it.
 - **Highlight from the desktop right-click menu.** With text selected, a new **Highlight** submenu offers the four colors and **Remove Highlight**. Picking the color the text already has takes it off, as on the toolbar. On macOS, plain text keeps the system's own menu, so highlight from the toolbar there. (#1361)
+- **Accept or dismiss several comments together.** **Select…**, beside Accept All and Dismiss All in the Annotations panel, puts a checkbox on each pending comment, so you can act on just the ones you pick. (#989)
 
 ### Changed
 
