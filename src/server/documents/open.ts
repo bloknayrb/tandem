@@ -461,13 +461,13 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
 
   // Already open — force-reload or switch to existing
   if (existing) {
-    // A short-spelled open of an already-open file (#2400): the open document is the document, and
-    // records still stored under the short spelling's key are left where they are. A replayed
-    // restore entry for that spelling carries the STORED flag of a session that is not this
-    // document, so it must not turn the open document read-only.
+    // A short-spelled open of an already-open file (#2400): records stored under the short
+    // spelling's key are left where they are, and a replayed restore entry for that spelling
+    // carries another session's flag, so it must not turn the open document read-only.
     const explicitReadOnly =
       options?.readOnly === true && !(legacyPath !== undefined && options.fromRestore === true);
-    readOnly = derivedReadOnly || existing.readOnly || explicitReadOnly; // Never cleared here (#1590).
+    const staysReadOnly = () => existing.readOnly || explicitReadOnly; // Never cleared here (#1590).
+    readOnly = staysReadOnly();
     const forceReload = options?.force === true;
     if (forceReload) {
       // Force-reload stays inline. The fs.readFile sink sits here, where
@@ -536,7 +536,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
             keptNotified = true;
           }
         }
-        readOnly = existing.readOnly || explicitReadOnly; // The user may have just cleared it (#1590).
+        readOnly = staysReadOnly(); // Asked again: the user may have just cleared it.
         await openDocumentWhenReady(
           { id: existingId, filePath: resolved, format, readOnly, source: "file" },
           async () => {
