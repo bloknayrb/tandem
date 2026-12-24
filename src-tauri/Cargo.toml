@@ -64,8 +64,6 @@ base64 = "0.23"
 dirs = "7"
 rand = "0.10"
 fs2 = "0.4"
-# Also used by tests. Publishes the auth token file without overwriting one.
-tempfile = "3"
 # CrabNebula DevTools (IPC/event/log inspector). Optional + behind the
 # `devtools` feature so release builds exclude it from the dependency graph
 # entirely (Cargo can't gate deps on `cfg(debug_assertions)`). Enable in dev
@@ -213,4 +211,5 @@ devtools = ["dep:tauri-plugin-devtools"]
 ui-inspector = ["dep:tauri-plugin-ui-inspector", "tauri/dynamic-acl"]
 
 [dev-dependencies]
+tempfile = "3"
 tauri-plugin-prevent-default = "6"

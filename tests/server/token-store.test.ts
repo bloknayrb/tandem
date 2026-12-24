@@ -175,22 +175,6 @@ describe("token-store", () => {
       expect(exclAttempted).toBe(true);
     });
 
-    it("waits for a token another process has created the file for but not written yet", async () => {
-      const winnerToken = crypto.randomBytes(32).toString("base64url");
-      const filePath = getTokenFilePath();
-      await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-      await fs.promises.writeFile(filePath, "", "utf8");
-      const filled = new Promise<void>((resolve, reject) => {
-        setTimeout(() => {
-          fs.promises.writeFile(filePath, winnerToken, "utf8").then(resolve, reject);
-        }, 60);
-      });
-
-      expect(await loadOrCreateToken()).toBe(winnerToken);
-      await filled;
-      expect(await readTokenFromFile()).toBe(winnerToken);
-    });
-
     it("calls process.exit(1) when randomBytes throws", async () => {
       vi.spyOn(crypto, "randomBytes").mockImplementationOnce(() => {
         throw new Error("Entropy source failed");

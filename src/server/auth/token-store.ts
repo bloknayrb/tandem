@@ -5,17 +5,6 @@ import { getTokenFilePath, readTokenFromFile } from "../../shared/auth/token-fil
 
 export { getTokenFilePath, readTokenFromFile } from "../../shared/auth/token-file.js";
 
-/** The winner creates the file and then fills it, so an empty one may be about
- * to hold a token: look for up to 250 ms before calling it empty (#2570). */
-async function readSettledToken(): Promise<string | null> {
-  for (let i = 0; i < 5; i++) {
-    const token = await readTokenFromFile();
-    if (token) return token;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  return readTokenFromFile();
-}
-
 export async function writeTokenToFile(token: string): Promise<string> {
   const filePath = getTokenFilePath();
   const dir = path.dirname(filePath);
@@ -44,9 +33,9 @@ export async function writeTokenToFile(token: string): Promise<string> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") {
       // Concurrent start won the race — read and adopt their token.
-      const existing = await readSettledToken();
+      const existing = await readTokenFromFile();
       if (existing) return existing;
-      // File exists and stayed empty (a kill mid-write) — fall through to overwrite below.
+      // File exists but is empty (degenerate race) — fall through to overwrite below.
       fh = await fs.promises.open(filePath, "w");
     } else {
       throw err;

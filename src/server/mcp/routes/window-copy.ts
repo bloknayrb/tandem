@@ -27,10 +27,10 @@ const COPY_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 let busy = false;
 
 /**
- * The last comments answer. A window whose request timed out after they were
+ * The comments answers of this run. A window whose request timed out after they were
  * added asks again, finds none missing, and would never tell the user.
  */
-let lastComments: { asked: string; outcome: WindowCommentsOutcome } | null = null;
+const commentsAnswers = new Map<string, WindowCommentsOutcome>();
 
 /**
  * POST /api/document/window-copy?documentId=&copyId=&part=text|comments&mode= (#2837).
@@ -98,9 +98,8 @@ function addCommentsOnce(
   copy: Y.Doc,
 ): WindowCommentsOutcome | null {
   const asked = `${documentId}/${copyId}`;
-  if (lastComments?.asked === asked) return lastComments.outcome;
-  const outcome = addMissingComments(documentId, copy);
-  if (outcome) lastComments = { asked, outcome };
+  const outcome = commentsAnswers.get(asked) ?? addMissingComments(documentId, copy);
+  if (outcome) commentsAnswers.set(asked, outcome);
   return outcome;
 }
 
