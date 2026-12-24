@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { compareTests, EXIT_CANNOT_EVALUATE } from "../../scripts/ci/e2e-shard-anchor.mjs";
@@ -57,5 +58,12 @@ describe("the script", () => {
     );
     expect(r.status, r.stderr).toBe(EXIT_CANNOT_EVALUATE);
     expect(r.stderr).toContain("This is not a pass.");
+  });
+});
+
+describe("a committed test.only", () => {
+  it("fails the run in CI, because the anchor's own list would hide the rest too", () => {
+    const config = readFileSync(path.join(ROOT, "playwright.config.ts"), "utf8");
+    expect(config).toMatch(/^ {2}forbidOnly: !!process\.env\.CI,$/m);
   });
 });

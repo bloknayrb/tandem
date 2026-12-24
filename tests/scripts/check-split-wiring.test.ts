@@ -81,7 +81,13 @@ describe.each(SPLITS)("$gate answers for every part of its split", ({ gate, need
       [...(part in SHARDS ? ["strategy"] : []), "runs-on", "steps", "timeout-minutes"].sort(),
     );
     for (const step of job.steps) {
-      expect(step["continue-on-error"], String(step.name ?? step.run)).toBeUndefined();
+      const label = String(step.name ?? step.run ?? step.uses);
+      expect(step["continue-on-error"], label).toBeUndefined();
+      // A step that does the work has no `if`: a false one skips it, and the job
+      // passes. Only an anchor or an upload, which run after a failure, has one.
+      const after =
+        step.uses?.startsWith("actions/upload-artifact@") || /-anchor\.mjs /.test(step.run ?? "");
+      if (!after) expect(step.if, label).toBeUndefined();
     }
   });
 });

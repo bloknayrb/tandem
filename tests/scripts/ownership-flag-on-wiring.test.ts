@@ -113,10 +113,16 @@ describe("check's ownership anchor step (ADR-051)", () => {
     expect(pkg.scripts["test:e2e"]).toBe("playwright test");
   });
 
-  it("E2E under CI runs the built bundle the probe checked", () => {
+  it("E2E under CI runs a built bundle, from the same tsup step as the one the probe checked", () => {
     // check-e2e's E2E step sets no variable, so it is flag-on only through the
-    // bundle; this pins that the CI branch is the bundle, which the probe
-    // proved ownership-on by its define.
+    // bundle. The probe proved ownership-on for check-static's bundle; check-e2e
+    // builds its own, so this also pins that both come from a bare `tsup`, which
+    // reads no environment for that define.
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf-8")) as {
+      scripts: Record<string, string>;
+    };
+    expect(pkg.scripts["build:server"]).toBe("tsup");
+    expect(pkg.scripts.build.split(" && ")).toContain("tsup");
     const src = readFileSync(path.join(ROOT, "playwright.config.ts"), "utf-8");
     expect(src).toMatch(
       /command:\s*process\.env\.CI\s*\?\s*"node scripts\/e2e-server\.mjs dist\/server\/index\.js"/,

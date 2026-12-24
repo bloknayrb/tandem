@@ -530,7 +530,7 @@ describe("docs match the wiring", () => {
         /acceptance harness is not run by CI/i,
       );
     }
-    expect(claudeMd).toMatch(/acceptance harness[^.]*`check` job/i);
+    expect(claudeMd).toMatch(/acceptance harness[^.]*`check-static` job/i);
   });
 
   it("docs/cli.md no longer calls the npm script the only runner, and names the CI job", () => {

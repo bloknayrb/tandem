@@ -47,7 +47,9 @@ describe("PmdAssetStore", () => {
     expect(store.lookup().get("logo")).toEqual({ state: "pending" });
     expect(store.lookup().get("logo")).toEqual({ state: "pending" });
     // Not a fixed wait: under load the fetch can outlast `flush`'s margin.
-    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    await vi.waitFor(() => expect(changes).not.toHaveLength(0));
+    await flush();
+    expect(changes, "one redraw per batch").toHaveLength(1);
     expect(f).toHaveBeenCalledTimes(1);
     expect(String(f.mock.calls[0][0])).toMatch(
       /\/api\/pmd\/asset\?documentId=doc%201&id=logo&v=a{16}$/,

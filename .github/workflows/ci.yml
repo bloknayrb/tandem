@@ -37,7 +37,7 @@ on:
 # scope of their own.
 #
 # **`contents: read` is load-bearing, not decorative.** Besides `actions/checkout`,
-# the `check` job runs `git fetch --no-tags --depth=1 origin tag v0.21.0` over the
+# the `check-static` job runs `git fetch --no-tags --depth=1 origin tag v0.21.0` over the
 # credential checkout persists — the acceptance harness reads its immutable skill
 # baseline from that tag via `git show`, and `actions/checkout` is depth-1 and
 # tagless. `permissions: {}` would 403 there, and the failure would look like a
@@ -407,8 +407,10 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      # The whole build, where `check-unit` needs only the server: no other job
+      # runs the client build and its scripts on Windows before a release does.
       - name: Build
-        run: npm run build:server
+        run: npm run build
 
       - name: Give TEMP its long name
         run: node -e "const fs=require('node:fs');const t=fs.realpathSync.native(require('node:os').tmpdir());fs.appendFileSync(process.env.GITHUB_ENV,'TEMP='+t+'\nTMP='+t+'\n')"

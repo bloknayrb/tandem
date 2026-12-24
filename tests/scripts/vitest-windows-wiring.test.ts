@@ -15,9 +15,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * the job's shape, so removing or disarming it turns a required check red.
  *
  * What this pins: the job exists under this id, on a literal Windows runner,
- * and runs `check-unit`'s own setup, install, build, vitest command and file
- * anchor, each exactly as written, with nothing that lets it skip or pass on a
- * failure; its two accommodations for the hosted runner, by exact value, so
+ * and runs `check-unit`'s own setup, install, vitest command and file anchor,
+ * each exactly as written, and the full build, with nothing that lets it skip or
+ * pass on a failure; its two accommodations for the hosted runner, by exact value, so
  * the list cannot grow unseen; and, of the workflow it inherits from, the
  * push trigger, the trigger set and the read-only default token.
  *
@@ -114,7 +114,7 @@ describe("the vitest-windows job (#2397, ADR-051)", () => {
     expect(job["timeout-minutes"]).toBe(30);
   });
 
-  it("runs exactly these steps, in this order, each as check-unit runs it but for two accommodations", () => {
+  it("runs exactly these steps, in this order, each as check-unit runs it but for the build and two accommodations", () => {
     // Whole step objects, so a `continue-on-error`, `if`, `shell`, `env` or
     // `timeout-minutes` added to any step, an argument appended to a `run`
     // (`|| true`, an `--exclude`), or a dropped reporter flag, changes the
@@ -133,7 +133,9 @@ describe("the vitest-windows job (#2397, ADR-051)", () => {
       usesStep("actions/setup-node@"),
       usesStep("actions/setup-python@"),
       unitStep((s) => s.run === "npm ci --ignore-scripts", "npm ci"),
-      unitStep((s) => s.name === "Build", "Build"),
+      // More than check-unit builds: nothing else runs the client build and its
+      // scripts on Windows before a release does.
+      { name: "Build", run: "npm run build" },
       {
         name: "Give TEMP its long name",
         run: `node -e "const fs=require('node:fs');const t=fs.realpathSync.native(require('node:os').tmpdir());fs.appendFileSync(process.env.GITHUB_ENV,'TEMP='+t+'\\nTMP='+t+'\\n')"`,

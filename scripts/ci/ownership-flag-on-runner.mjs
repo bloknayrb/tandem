@@ -2,7 +2,7 @@
 /**
  * Did the flag-on test run actually run ownership flag-on? (#2358, ADR-054)
  *
- * `check` runs the whole vitest suite flag-on: since the flip an unset
+ * `check-unit` runs the whole vitest suite flag-on: since the flip an unset
  * `TANDEM_OWNERSHIP` follows the `true` literal. (Before it, a separate
  * `ownership-flag-on` job set the variable to "1"; that job is gone.) Almost
  * everything in the suite also passes flag-off, so a run that came out
