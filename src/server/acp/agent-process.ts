@@ -15,6 +15,7 @@ import { type AcpSpawnBind, endAcpSpawn, registerAcpSpawn } from "../sessions/ac
 import type { AcpAgentAdapter, AcpLaunchResolution, AcpSpawnContext } from "./adapters/types.js";
 import { type AcpCallBook, createCallBook } from "./call-book.js";
 import { exitedWithin, hasExited, type StopTimings, stopAcpChild } from "./child-stop.js";
+import { accountHome } from "./own-home.js";
 import {
   type AcpHttpMcpServer,
   AcpInitializeResultSchema,
@@ -126,11 +127,11 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 export function strayProjectFile(
   dir: string,
   names: readonly string[],
-  home: string,
+  homes: readonly string[],
 ): string | undefined {
-  const own = path.resolve(home);
+  const own = homes.map((home) => path.resolve(home));
   for (let at = path.dirname(path.resolve(dir)); ; at = path.dirname(at)) {
-    if (at !== own) {
+    if (!own.includes(at)) {
       for (const name of names) {
         const found = path.join(at, name);
         if (lstatSync(found, { throwIfNoEntry: false })) return found;
@@ -241,7 +242,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     if (readdirSync(dir).length > 0) {
       throw new StartError({ code: "workdir-not-empty", detail: `Empty this folder: ${dir}` });
     }
-    const stray = strayProjectFile(dir, projectFiles, deps.homeDir ?? homedir());
+    const stray = strayProjectFile(dir, projectFiles, [deps.homeDir ?? homedir(), accountHome()]);
     if (stray) {
       throw new StartError({ code: "workdir-not-empty", detail: `Move or delete this: ${stray}` });
     }

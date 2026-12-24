@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { resolveCodexCommand } from "../../../shared/integrations/detect-codex-cli.js";
 import { isPlainArguments } from "../../sessions/acp-tool-gate.js";
+import { accountHome } from "../own-home.js";
 import { AcpRpcError } from "../transport.js";
 import { type CodexCli, codexCli } from "./codex-cli.js";
 import {
@@ -78,7 +78,11 @@ const UNREADABLE = refused(
 /** This file can give Codex an execution environment in spite of Tandem. */
 function environmentsFile(env: NodeJS.ProcessEnv, workdir: string): AcpRefusal | null {
   const [, home] = Object.entries(env).find(([name]) => /^CODEX_HOME$/i.test(name)) ?? [];
-  const file = path.resolve(workdir, home || path.join(homedir(), ".codex"), "environments.toml");
+  const file = path.resolve(
+    workdir,
+    home || path.join(accountHome(), ".codex"),
+    "environments.toml",
+  );
   return existsSync(file)
     ? refused("config-conflict", `This file lets Codex run commands. Move it away: ${file}`)
     : null;

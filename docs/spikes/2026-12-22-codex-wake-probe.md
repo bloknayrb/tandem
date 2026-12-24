@@ -8,7 +8,7 @@ tags: [spike, evidence, codex]
 **Codex:** codex-cli `0.179.0` (npm), Linux x64
 **Model:** a stand-in answering the Responses API on this computer. No OpenAI account was used.
 **Answers:** whether ownership's `http` record for a Codex session can be woken at all (ADR-054's 2026-12-22 amendment)
-**Not tested:** Windows, macOS, WSL, a real model, the Codex desktop app and IDE extension, `codex exec`, helper agents, any other Codex version.
+**Not tested:** Windows, macOS, WSL, a real model, the Codex desktop app and IDE extension, `codex exec`, helper agents, any other Codex version. (Windows 11 with codex-cli 0.180.0 and a real account passed on 2026-12-24: an idle terminal answered a chat message after 18 s and a comment after 21 s.)
 
 ## Findings
 

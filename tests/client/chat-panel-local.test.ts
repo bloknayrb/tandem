@@ -112,7 +112,13 @@ describe("OpenCode is the assistant Tandem runs, but chat is set to the local mo
   const opencode = {
     agentName: "OpenCode",
     pickup: null,
-    status: { enabled: true, managedAgent: "opencode", state: "stopped", startMode: "auto" },
+    status: {
+      enabled: true,
+      managedAgent: "opencode",
+      agentKind: "opencode",
+      state: "stopped",
+      startMode: "auto",
+    },
     pendingPermissions: [],
     waitingPermissions: 0,
     permissionAnnouncement: "",

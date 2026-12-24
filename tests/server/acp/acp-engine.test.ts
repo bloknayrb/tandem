@@ -817,8 +817,8 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
         expect(sup.status().lastErrorDetail).toContain(stray);
         expect(starts()).toEqual([]);
         const work = path.join(dir, "acp-workdir");
-        expect(strayProjectFile(work, [projectFolder], dir)).toBeUndefined();
-        expect(strayProjectFile(work, [projectFolder], os.homedir())).toBe(stray);
+        expect(strayProjectFile(work, [projectFolder], [os.homedir(), dir])).toBeUndefined();
+        expect(strayProjectFile(work, [projectFolder], [os.homedir()])).toBe(stray);
       });
 
       it("gives the reaper time to kill the agent before it is killed itself", () => {
