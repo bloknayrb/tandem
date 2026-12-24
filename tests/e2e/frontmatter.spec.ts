@@ -148,6 +148,43 @@ test("the list edits each value in the file and nothing else", async ({ page }) 
   await expect(field(page, "done")).toBeChecked();
 });
 
+test("dates: cleared from the keyboard, and their seconds kept", async ({ page }) => {
+  const dates = "---\nday: 2026-11-03\nsynced: 2026-12-24T09:30:00\nseen: 2026-12-24T14:05\n---";
+  await open(page, `${dates}\n\nBody.\n`);
+  await field(page, "synced").focus();
+  await page.keyboard.type("02");
+  await field(page, "seen").focus();
+  await page.keyboard.type("02");
+  const months = dates.replaceAll("2026-12-24", "2026-02-24");
+  await expect.poll(saved).toBe(`${months}\n\nBody.\n`);
+
+  // One part deleted: not a date, and not an empty one either.
+  await field(page, "day").focus();
+  await page.keyboard.press("Backspace");
+  await field(page, "seen").focus();
+  await expect(field(page, "day")).toHaveValue("2026-11-03");
+  await field(page, "day").focus();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("ArrowRight");
+  }
+  await expect.poll(saved).toBe(`${months.replace("day: 2026-11-03", "day:")}\n\nBody.\n`);
+  await field(page, "seen").focus();
+  await expect(field(page, "day")).toHaveValue("");
+
+  // The calendar button is drawn by the browser, which has to know the theme is dark.
+  const scheme = () => field(page, "day").evaluate((el) => getComputedStyle(el).colorScheme);
+  for (const [theme, expected] of [
+    ["light", "normal"],
+    ["warm", "normal"],
+    ["dark", "dark"],
+    ["console", "dark"],
+  ]) {
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    expect(await scheme(), theme).toBe(expected);
+  }
+});
+
 test("names: added with a value, renamed, removed", async ({ page }) => {
   await open(page, `${FM}\n\nBody.\n`);
   await page.getByTestId("property-add").click();

@@ -31,6 +31,8 @@ let problem = $state<string | null>(null);
 let nameProblem = $state<string | null>(null);
 /** The quotes the value had when the user started on it; typing passes through values that need some. */
 let quotes: Quotes = "";
+/** Whether the time is written with seconds, kept while the field is empty. */
+let seconds = false;
 
 // A draft that differs from the note only by the spaces around it stays as typed.
 const shown = $derived(
@@ -66,7 +68,18 @@ function type(value: string): void {
 /** A date field is empty while only some of it is filled in, and passes through the year 0002. */
 function setDate(field: HTMLInputElement): void {
   if (field.validity.badInput || (field.value !== "" && field.value < "1000")) return;
-  set(field.value);
+  if (property.value) seconds = /T\d\d:\d\d:/.test(property.value);
+  // The browser leaves out seconds that are 00.
+  const cut = seconds && /T\d\d:\d\d$/.test(field.value);
+  set(cut ? `${field.value}:00` : field.value);
+}
+
+/**
+ * Saves a date whose last part was just deleted. The browser says a date changed
+ * at the first part to go, and nothing when the rest follow.
+ */
+function clearDate(field: HTMLInputElement): void {
+  if (!readOnly && field.value === "" && property.value !== "") setDate(field);
 }
 
 function done(): void {
@@ -163,7 +176,9 @@ function fitHeight(field: HTMLTextAreaElement, _text: string) {
         readonly={readOnly}
         value={property.value}
         oninput={(e) => setDate(e.currentTarget)}
+        onkeyup={(e) => clearDate(e.currentTarget)}
         onblur={(e) => {
+          clearDate(e.currentTarget);
           // Left half filled in: back to the date the note holds.
           if (e.currentTarget.value !== property.value) e.currentTarget.value = property.value;
         }}
@@ -281,6 +296,10 @@ function fitHeight(field: HTMLTextAreaElement, _text: string) {
   input[type="datetime-local"].field {
     width: auto;
     max-width: 100%;
+  }
+  /* The browser draws the calendar button and its picker, black on white unless told. */
+  :global(:is([data-theme="dark"], [data-theme="console"])) input.field {
+    color-scheme: dark;
   }
   .field::placeholder {
     color: var(--tandem-fg-subtle);
