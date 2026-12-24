@@ -24,6 +24,7 @@ const REACHABLE = [
   "src/server/file-io/md-parser.ts",
   "src/server/file-io/md-tree.ts",
   "src/server/file-io/mdast-ydoc.ts",
+  "src/server/file-io/phrasing-tidy.ts",
   "src/server/file-io/pmd/anchor.ts",
   "src/server/file-io/pmd/assets.ts",
   "src/server/file-io/pmd/block-parse.ts",
