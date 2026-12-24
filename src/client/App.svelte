@@ -2304,8 +2304,8 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     // split in PlaintextBreaks) and preventDefault()s it. Without this, one
     // keystroke inserts a break AND accepts the annotation (#1777 item 1).
     // Deliberately per-branch, not blanket: a top-level guard would also kill
-    // Ctrl+, (Settings, claimed by Subscript) whenever the caret is in the
-    // editor.
+    // Select all whenever the caret is in the editor.
+    // `editor-shortcut-overlap.test.ts` lists every chord both sides claim.
     if (e.defaultPrevented) return;
     if (shouldIgnoreShortcut(e)) return;
     e.preventDefault();

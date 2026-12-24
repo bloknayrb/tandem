@@ -693,6 +693,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Ctrl+S` | Save document |
 | `Ctrl+Shift+S` | Save As (e.g. promote a scratchpad to a file) |
 | `Ctrl+Alt+1`–`Ctrl+Alt+6` | Heading 1–6 |
+| `Ctrl+Shift+7` / `Ctrl+Shift+8` | Numbered list / bulleted list |
 | `Ctrl+Shift+V` | Paste as plain text |
 | `Ctrl+F` | Find / replace |
 | `Ctrl+Shift+F` | Find in open tabs |

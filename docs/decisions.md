@@ -1976,7 +1976,7 @@ His picks, each picked from options (label, then the option's description exactl
 
 ## ADR-040: Audience and Monetization (Individuals; Same-Canvas Moat; Free Beta to One-Time License)
 
-**Status:** Accepted (2026-06-12) — Supersedes the institutional-market and undecided-revenue framing in docs/positioning.md. All sections (§1–§6) are now fully accepted following legal counsel draft of the BUSL re-scope. **Amended 2026-08-18 and 2026-08-19 (#1346)** — the §3 gate changes shape from per-tool content-write to a surface gate (unlicensed = plain markdown editor, no AI at all, reads included); the 14-day trial is unchanged. Read both amendments below before reading §3 as current. **Amended 2026-09-08 (#1909)**: §5's evaluation period is 14 days for v1.0+, matching `LICENSE` and the trial. **Note 2026-10-08 (license review)**: see the 2026-10-01 note at the end of §5; the Change Date in `LICENSE` is capped by a fixed date that §5 leaves out. **Amended 2026-10-09 (Bryan, licensor decisions)**: `LICENSE` Parameters rewritten and the 2026-10-08 note superseded; see the 2026-10-09 amendments at the end of §3 (all future updates included, no update window or renewal), §5 and §6. **Amended 2026-10-13 (#1521)**: the surface gate is implemented, still dark. The third amendment, after the second, supersedes or corrects decisions 2, 3, 6, 7, 8 and 9 (and notes that decision 5's copy was rewritten early), and records that Decision F (symmetric read-only) is superseded. **Amended 2026-10-20 (key ceremony)**: the original signing key is retired as lost, every license must carry `keyId`, and licenses carry no `name`; see the 2026-10-20 amendment. **Amended 2026-10-28 (#2231, #1943)**: an installed licence that fails its check keeps the AI features on for a 14-day grace period, superseding decision 4's "no grace period", and a licence can be removed locally (`tandem deactivate`, Settings → License); see the 2026-10-28 amendment. **Amended 2026-12-03 (refunds)**: every buyer gets a 14-day refund for any reason, and a pre-1.0 buyer's window runs to 14 days after 1.0.0 or 104 days after purchase, whichever is sooner; see the last amendment.
+**Status:** Accepted (2026-06-12) — Supersedes the institutional-market and undecided-revenue framing in docs/positioning.md. All sections (§1–§6) are now fully accepted following legal counsel draft of the BUSL re-scope. **Amended 2026-08-18 and 2026-08-19 (#1346)** — the §3 gate changes shape from per-tool content-write to a surface gate (unlicensed = plain markdown editor, no AI at all, reads included); the 14-day trial is unchanged. Read both amendments below before reading §3 as current. **Amended 2026-09-08 (#1909)**: §5's evaluation period is 14 days for v1.0+, matching `LICENSE` and the trial. **Note 2026-10-08 (license review)**: see the 2026-10-01 note at the end of §5; the Change Date in `LICENSE` is capped by a fixed date that §5 leaves out. **Amended 2026-10-09 (Bryan, licensor decisions)**: `LICENSE` Parameters rewritten and the 2026-10-08 note superseded; see the 2026-10-09 amendments at the end of §3 (all future updates included, no update window or renewal), §5 and §6. **Amended 2026-10-13 (#1521)**: the surface gate is implemented, still dark. The third amendment, after the second, supersedes or corrects decisions 2, 3, 6, 7, 8 and 9 (and notes that decision 5's copy was rewritten early), and records that Decision F (symmetric read-only) is superseded. **Amended 2026-10-20 (key ceremony)**: the original signing key is retired as lost, every license must carry `keyId`, and licenses carry no `name`; see the 2026-10-20 amendment. **Amended 2026-10-28 (#2231, #1943)**: an installed licence that fails its check keeps the AI features on for a 14-day grace period, superseding decision 4's "no grace period", and a licence can be removed locally (`tandem deactivate`, Settings → License); see the 2026-10-28 amendment. **Amended 2026-12-03 (refunds)**: every buyer gets a 14-day refund for any reason, and a pre-1.0 buyer's window runs to 14 days after 1.0.0 or 104 days after purchase, whichever is sooner; see the last amendment. **Amended 2026-12-18 (§2 headline wording)**: "no copy-pasting" is retired as a headline; see the note after §2.
 
 *Correction 2026-10-22 (Bryan):* no legal counsel was engaged, so the status line's attribution of the BUSL re-scope to a counsel draft is wrong. The re-scope text was drafted in this repository and approved by Bryan, the licensor. The status line is kept as written; [licensing-terms.md](licensing-terms.md) already says no counsel is being consulted.
 
@@ -2835,9 +2835,10 @@ Inverting the default fixes all three at once: deny is structural, and the hand-
 
 **Status:** Accepted (2026-09-01)
 
-**Context.** Only five checks are required on `master`: `check`, the three
-`rust-test` legs, and `windows-acl-proof` (six from 2026-11-08, when
-`ownership-flag-on` joined them, until 2026-11-27, when it left after the ownership flip; see ADR-054). Everything else — `coverage`, CodeQL,
+**Context.** Only six checks are required on `master`: `check`, the three
+`rust-test` legs, `windows-acl-proof` and `coverage` (the last since 2026-12-22,
+#1728; `ownership-flag-on` was also required from 2026-11-08 to 2026-11-27, see
+ADR-054). Everything else — CodeQL,
 and since #2397 `vitest-windows` — reports red without blocking a merge. That is a deliberate cost decision, not
 an oversight, and it is a repo setting rather than a tracked file.
 
@@ -2872,12 +2873,20 @@ Instances:
 | `check`'s doc-link and vault-reachability step | `tests/scripts/check-links-wiring.test.ts` |
 | `reaper-build`'s `cargo test` (the Linux sidecar trampoline, #1988; the stdio contract on its windows leg, #1869) | `tests/scripts/reaper-test-wiring.test.ts` |
 | `macos-arm64`: the Rust and reaper tests on Apple silicon, on pushes to master and runs started by hand, since PRs run them on Intel Macs (2026-12-24) | `tests/scripts/mac-runners-wiring.test.ts` |
-| `vitest-windows`: the full vitest suite on `windows-latest` (#2397), advisory; #2398 holds the dated decision on making it required | `tests/scripts/vitest-windows-wiring.test.ts` |
+| `vitest-windows`: the full vitest suite on `windows-latest` (#2397), advisory, and staying so by the 2026-12-22 decision below (#2398) | `tests/scripts/vitest-windows-wiring.test.ts` |
 | `check`, `coverage` and `vitest-windows` as verdicts on the jobs each was split into (2026-12-24): a failed, skipped or missing part fails them, and the file and E2E anchors run over every shard | `tests/scripts/check-split-wiring.test.ts`, which `check` also runs as a step of its own |
 | `perf-harness-smoke`: `npm run perf:gate` in smoke mode, timing thresholds off, with an anchor requiring one passed test (#1825), advisory | `tests/scripts/perf-harness-smoke-wiring.test.ts` |
 | `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — the probe sits in `check-static` and the anchor in `check`, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
 
-**`vitest-windows` baseline (2026-11-11, PR #2399; the decision in #2398 is recorded here when it is taken).**
+**Decision (2026-12-22, #2398): `vitest-windows` stays advisory.** The issue's rule was to make it
+required only if a month of `master` runs showed no intermittent failure. Of the last 30 completed
+`master` push runs, 26 passed and 4 failed, none because of the change they ran on: three
+(09bf16e, f3d2a1e, 6eb6e6c) on `acceptance-harness-wiring.test.ts` starting Python past the 15 s
+test timeout, one (83546ad) on a `vi.waitFor` in `annotations/write-retry.test.ts` reaching its
+default 1 s limit. Both waits are longer since this decision. Nothing is quarantined, and there is
+no further review date: reopen the question with a new month of runs if it is worth blocking on.
+
+**`vitest-windows` baseline (2026-11-11, PR #2399).**
 Measured on `windows-latest` at PR head `e9b1bed`, which has `master` at 0b833ac merged in. These
 are the figures #2398 uses.
 
@@ -2972,8 +2981,10 @@ makes disarming expensive; it does not make an advisory job blocking.
 does not change that, and describing such a job as "enforced" is the overclaim it
 exists to make unnecessary. What it buys is that the job cannot be *silently*
 neutered: the guarantee's shape is pinned by something that does block. Whether a
-given advisory job should become required is a separate, dated decision. (#1728
-made `coverage` required on 2026-12-22.)
+given advisory job should become required is a separate, dated decision. For
+`coverage` it was taken on 2026-12-22 (#1728): Bryan made it a required check. Its
+wiring test stays, for the reason the eighth instance gives above: required makes
+a red block and does nothing about a step that never runs.
 
 **Declined:** moving the work itself into `check`. For `coverage` that was
 measured — on the 2026-09-01 master run `check` took 15m43s and `coverage` 5m36s
@@ -2983,7 +2994,7 @@ required would not buy for free.
 
 **Cross-references:** #1229 (a gate needs a third outcome), #1399 (the
 acceptance-harness step's unconditional shape), #1529 (`windows-acl-proof`),
-#1616 (`typecheck:tests`), #1728 (should `coverage` be required).
+#1616 (`typecheck:tests`), #1728 (`coverage` made required).
 
 ## ADR-052: SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor
 

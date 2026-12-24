@@ -270,6 +270,15 @@ const TableWithAlignment = Table.extend({
 });
 
 /**
+ * Subscript without its stock `Mod-,`: that is Tandem's Settings shortcut, and
+ * with the caret in the editor one press did both (#2802). The mark itself is
+ * unchanged, so an imported or pasted subscript still shows.
+ */
+const SubscriptWithoutShortcut = Subscript.extend({
+  addKeyboardShortcuts: () => ({}),
+});
+
+/**
  * Strikethrough on Ctrl+Shift+X, the chord the toolbar and the shortcut list
  * name. Tiptap 3's Strike binds Mod-Shift-s, which is also Save As: one
  * keystroke struck the selection and opened Save As. Bound here instead of
@@ -314,7 +323,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     Underline,
     StrikeX,
     Superscript,
-    Subscript,
+    SubscriptWithoutShortcut,
     // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the
     // marked `[N]` text on sync (see DOCX_INLINE_MARKS / #1123 Tier-A #3 PR 2).
     FootnoteRefMark,
