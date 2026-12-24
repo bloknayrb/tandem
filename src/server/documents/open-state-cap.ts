@@ -196,7 +196,7 @@ export async function admitFileContent<R extends AdmittedRestore>(
 }
 
 /** Decoded size of a session's `ydocState`, or 0 when it is not a string. */
-function sessionStateBytes(session: LoadedSession["session"]): number {
+export function sessionStateBytes(session: LoadedSession["session"]): number {
   return typeof session.ydocState === "string" ? Buffer.byteLength(session.ydocState, "base64") : 0;
 }
 
