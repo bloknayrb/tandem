@@ -72,7 +72,6 @@
     "types|src/server/local-model/index.ts|ToolSchema",
     "types|src/server/mcp/annotations.ts|RawAnnotation",
     "types|src/shared/launcher/contract.ts|LauncherCwdPreviewBody",
-    "types|src/shared/launcher/contract.ts|LauncherRelaunchBody",
     "types|src/shared/launcher/contract.ts|LauncherStartFreshBody",
     "types|src/shared/launcher/contract.ts|LauncherWorkingDirectoryBody",
     "types|src/shared/positions/index.ts|ResolutionMethod",

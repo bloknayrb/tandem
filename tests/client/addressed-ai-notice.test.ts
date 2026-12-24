@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { AiChip, PushDelivery } from "../../src/client/hooks/useAiReadiness.svelte";
+import type { PushDelivery } from "../../src/client/hooks/useAiReadiness.svelte";
 import {
   type AddressedAiNotice,
   addressedAiNotice,
   noticeAction,
 } from "../../src/client/status/addressed-ai-notice.js";
+import type { AiChip } from "../../src/client/status/ai-cta";
 
 /**
  * The decision behind the three `tandem:addressed-ai` notices.
@@ -305,6 +306,16 @@ describe("noticeAction", () => {
     expect(t.message).not.toContain("when one connects");
     // Control: any other chip keeps the connect copy.
     expect(act({ kind: "no-agent", chip: "restart" }).message).toContain("when one connects");
+  });
+
+  it("no-agent when Claude Code itself is the reason: names it, never 'when one connects'", () => {
+    const account = act({ kind: "no-agent", chip: "account-choice" });
+    expect(account.cta).toBe("account-choice");
+    expect(account.message).toContain("waiting for you to choose");
+    const refused = act({ kind: "no-agent", chip: "start-refused" });
+    expect(refused.cta).toBe("start-refused");
+    expect(refused.message).toContain("wouldn't start");
+    expect(account.message + refused.message).not.toContain("when one connects");
   });
 
   it("no-push: info, no CTA", () => {

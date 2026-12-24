@@ -1,23 +1,24 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { type ComponentProps, onDestroy, untrack } from "svelte";
-import type { LauncherStandby } from "../../shared/launcher/contract";
+import type { ActionsUnchecked, LauncherStandby } from "../../shared/launcher/contract";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import type {
-  AiChip,
   AiLiveIndicator,
   AiReadinessState,
-  LauncherFailure,
   PushDelivery,
 } from "../hooks/useAiReadiness.svelte";
-import { AI_CTA, ctaHandler, TANDEM_CLAUDE_DOWN } from "../hooks/useAiReadiness.svelte";
 import type { ConnectionStatus } from "../hooks/yjsSync.svelte";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { debounce } from "../utils/debounce";
 import type { AiNotice } from "../utils/license-ui";
 import { agentIndicatorView } from "./acp-status-view";
+import type { AiChip, LauncherFailure } from "./ai-cta";
+import { AI_CTA, ctaHandler, TANDEM_CLAUDE_DOWN } from "./ai-cta";
 import { statusSuffixText, workingPillText } from "./attributed-activity";
 import CwdDriftPill from "./CwdDriftPill.svelte";
+import { connectionLabel } from "./connection-label";
+import { withUncheckedNote } from "./launcher-stop-copy";
 import ReviewOnly from "./ReviewOnly.svelte";
 import {
   type AiIndicatorTone,
@@ -67,6 +68,8 @@ interface Props {
   aiLauncherRestarting: boolean;
   /** That restart is a Start from standby → "Starting Claude…" (#2195). */
   aiLauncherStarting: boolean;
+  /** Some of its actions could not be safety-checked (#2387, #2678). */
+  aiLauncherActionsUnchecked: ActionsUnchecked | null;
   /** Tandem's Claude is not running by choice (#2195) → the standby pill.
    *  Required for the same reason as `aiLauncherAttached`: forgotten wiring
    *  would land on "AI not connected", whose hover text says to run /mcp. */
@@ -95,6 +98,9 @@ interface Props {
   /** The Start control (#2195). Required: an optional one would make a
    *  forgotten mount a dead Start button rather than a type error. */
   onStartClaude: () => void;
+  /** Start again after a refusal, and Settings → Tandem's Claude (#2339, #2727). */
+  onRetryClaude: () => void;
+  onOpenClaudeSettings: () => void;
   /**
    * #2358 PR 5b (Bryan, 2026-11-24, "Yes, all Starts (Recommended)"): the
    * sentence naming the documents a Start would take back
@@ -184,6 +190,7 @@ let {
   aiLocalChat,
   aiLauncherRestarting,
   aiLauncherStarting,
+  aiLauncherActionsUnchecked,
   aiLauncherStandby,
   aiLauncherStandbyRecent,
   aiSessionCount,
@@ -194,6 +201,8 @@ let {
   onConnectAi,
   onRestartClaude,
   onStartClaude,
+  onRetryClaude,
+  onOpenClaudeSettings,
   startTakeBack = null,
   onOpenLicenseSettings,
   aiNotice,
@@ -292,20 +301,7 @@ const dotColor = $derived(
 const connLabel = $derived(
   showReconnectedFlash
     ? "Reconnected"
-    : connectionStatus === "connected"
-      ? "Synced"
-      : connectionStatus === "connecting"
-        ? (() => {
-            const parts = [everConnected ? "Reconnecting…" : "Connecting…"];
-            if (reconnectAttempts > 0 || elapsedSeconds > 0) {
-              const details: string[] = [];
-              if (reconnectAttempts > 0) details.push(`attempt ${reconnectAttempts}`);
-              if (elapsedSeconds > 0) details.push(`${elapsedSeconds}s`);
-              parts.push(`(${details.join(", ")})`);
-            }
-            return parts.join(" ");
-          })()
-        : "Disconnected — check that the server is running",
+    : connectionLabel(connectionStatus, everConnected, reconnectAttempts, elapsedSeconds),
 );
 
 // Color the connection label to match the dot state (design A4 status pill):
@@ -325,24 +321,27 @@ const labelColor = $derived(
 // former "Assistant · idle" segment). The view is a pure mapping — MUST be
 // `$derived` so it recomputes as the reactive props flip connected→solo→down.
 const aiView = $derived(
-  agentIndicatorView(otherAgent()?.view ?? null, {
-    state: aiState,
-    liveIndicator: aiLiveIndicator,
-    soloMode,
-    pushDelivery,
-    launcherRunning: aiLauncherRunning,
-    launcherCwd: aiLauncherCwd,
-    launcherBusy: aiLauncherBusy,
-    launcherAttached: aiLauncherAttached,
-    localChat: aiLocalChat,
-    launcherRestarting: aiLauncherRestarting,
-    launcherStarting: aiLauncherStarting,
-    launcherStandby: aiLauncherStandby,
-    launcherStandbyRecent: aiLauncherStandbyRecent,
-    docSyncConnected: connected,
-    sessionCount: aiSessionCount,
-    aiNotice,
-  }),
+  withUncheckedNote(
+    agentIndicatorView(otherAgent()?.view ?? null, {
+      state: aiState,
+      liveIndicator: aiLiveIndicator,
+      soloMode,
+      pushDelivery,
+      launcherRunning: aiLauncherRunning,
+      launcherCwd: aiLauncherCwd,
+      launcherBusy: aiLauncherBusy,
+      launcherAttached: aiLauncherAttached,
+      localChat: aiLocalChat,
+      launcherRestarting: aiLauncherRestarting,
+      launcherStarting: aiLauncherStarting,
+      launcherStandby: aiLauncherStandby,
+      launcherStandbyRecent: aiLauncherStandbyRecent,
+      docSyncConnected: connected,
+      sessionCount: aiSessionCount,
+      aiNotice,
+    }),
+    aiLauncherActionsUnchecked,
+  ),
 );
 
 // The handlers every CTA may name, for `ctaHandler`. Built inside each
@@ -351,7 +350,9 @@ function ctaHandlers() {
   return {
     connect: () => onConnectAi?.(),
     restart: () => onRestartClaude?.(),
+    retry: () => onRetryClaude(),
     start: () => onStartClaude(),
+    openClaudeSettings: () => onOpenClaudeSettings(),
     openLicenseSettings: () => onOpenLicenseSettings(),
   };
 }
@@ -378,12 +379,11 @@ const launcherDown = $derived(
  * impossible — a new `aiChip` value with no entry here is a type error, not
  * a silently-inherited fallthrough.
  *
- * Copy and the handler *choice* live in `AI_CTA` (useAiReadiness), shared with
+ * Copy and the handler *choice* live in `AI_CTA` (ai-cta.ts), shared with
  * App.svelte's "no AI connected" toast, which had the same bug. The handler
  * *values* are props, so they're bound inside `aiCta` here: a plain top-level
  * object would freeze stale closures over the props' initial values.
  */
-//
 // The standby pill (#2195) shows its own label ("Tandem's Claude is off"), so
 // its accessible name leads with that label and then names the action: WCAG
 // 2.5.3 wants the visible text inside the name, and without it the three

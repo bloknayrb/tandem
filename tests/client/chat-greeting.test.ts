@@ -28,6 +28,11 @@ describe("greetingNoteAction (#2197)", () => {
     ["the licence refuses the AI", { aiOff: true }],
     ["it is stopped by choice", { stoppedByChoice: true, running: false, remedy: "start" }],
     ["it is mid-turn (a slow hello, which Restart would kill)", { busy: true }],
+    ["another account is the reason (#2727)", { running: false, remedy: "account-choice" }],
+    [
+      "Claude Code said why it would not start (#2339)",
+      { running: false, remedy: "start-refused" },
+    ],
     ["stopped with no remedy: a restart is already under way", { running: false, remedy: null }],
   ] as const)("no note while %s", (_l, patch) => {
     expect(greetingNoteAction({ ...base, ...patch })).toBeNull();

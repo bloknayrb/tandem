@@ -11,33 +11,36 @@ import {
 } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import {
+  childEnv,
+  DESKTOP_ONLY_ENV_KEYS,
+  SIDECAR_SIGNAL_ENV_KEYS,
+  TANDEM_SECRET_ENV_KEYS,
+} from "../../../src/server/launcher/child-env.js";
+import { describePermissionDenials } from "../../../src/server/launcher/cli-verdicts.js";
+import { resolveRouteCwd, resolveSafeCwd } from "../../../src/server/launcher/safe-cwd.js";
+import {
   attachChildStreamErrorHandlers,
   buildClaudeArgs,
-  childEnv,
   createLineFramer,
   createSupervisor,
-  DESKTOP_ONLY_ENV_KEYS,
-  describePermissionDenials,
   homeCwd,
   makeStdinGoneHandler,
   RESUME_CONFIRM_MS,
-  resolveRouteCwd,
-  resolveSafeCwd,
-  SIDECAR_SIGNAL_ENV_KEYS,
   saysNoConversation,
   sessionCwdMatches,
   shouldClearSession,
-  TANDEM_SECRET_ENV_KEYS,
 } from "../../../src/server/launcher/supervisor.js";
 import {
   CLAUDE_STREAM_JSON_FLAGS,
+  TANDEM_CLASSIFIER_GATED_TOOLS,
+  TANDEM_MCP_ALLOW_RULES,
+  TANDEM_PREAPPROVED_TOOLS,
+} from "../../../src/shared/launcher/claude-flags.js";
+import {
   REAPER_NOT_FOUND_MARKER,
   SUPERVISOR_GREETING_PROMPT,
   SUPERVISOR_INITIAL_PROMPT,
   SUPERVISOR_WAKE_PROMPT,
-  TANDEM_CLASSIFIER_GATED_TOOLS,
-  TANDEM_MCP_ALLOW_RULES,
-  TANDEM_PREAPPROVED_TOOLS,
 } from "../../../src/shared/launcher/contract.js";
 import { serializeUserTurn } from "../../../src/shared/launcher/stream-json-turn.js";
 import { NETWORK_PATHS } from "../../helpers/unc-fixtures.js";
@@ -578,6 +581,7 @@ describe("supervisor — early spawn-failure surfacing (Fix A)", () => {
 describe("shouldClearSession — resume-confirmation gate (issue #1169)", () => {
   /** A resumed, unconfirmed spawn the supervisor did not kill, first death. */
   const base = {
+    startRefused: false,
     resuming: true,
     resumeConfirmed: false,
     commandedKill: false,
@@ -1623,7 +1627,7 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
           },
           [],
         );
-        expect(env).toEqual({ A: "1" });
+        expect(env).toEqual({ A: "1", CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1" });
         expect(TANDEM_SECRET_ENV_KEYS).toEqual(
           expect.arrayContaining(["TANDEM_OWNER_HANDLE", "TANDEM_OWNER_HANDLE_URL"]),
         );
@@ -1654,6 +1658,7 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
       [],
     );
     expect(env).toEqual({
+      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
       TANDEM_TAURI_SIDECAR: "1",
       TANDEM_PORT: "3478",
       TANDEM_MCP_PORT: "3479",
@@ -1681,13 +1686,18 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
     };
     const sidecarArgv = ["node", "server.js", "--tauri-sidecar"];
     expect(childEnv(base, sidecarArgv, "win32")).toEqual({
+      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
       Path: "C:\\Windows",
       SOME_USER_TOOL_CONFIG: "keep-me",
     });
-    expect(childEnv(base, sidecarArgv, "linux")).toEqual(base);
+    expect(childEnv(base, sidecarArgv, "linux")).toEqual({
+      ...base,
+      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
+    });
     // Positive anchor: the exact upper-case names go on every platform.
     expect(childEnv({ TANDEM_AUTH_TOKEN: "tok", PATH: "/bin" }, [], "linux")).toEqual({
       PATH: "/bin",
+      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
     });
   });
 
