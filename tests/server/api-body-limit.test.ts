@@ -48,6 +48,7 @@ import {
 import { rejectOversizeLicenseBody, scratchpadJsonBody } from "../../src/server/mcp/api-routes.js";
 import { startMcpServerHttp } from "../../src/server/mcp/server.js";
 import * as modelsRoutes from "../../src/server/models/api-routes.js";
+import * as acpContract from "../../src/shared/acp/contract.js";
 import * as apiPaths from "../../src/shared/api-paths.js";
 import { TAURI_HOSTNAME } from "../../src/shared/constants.js";
 import * as integrationsContract from "../../src/shared/integrations/contract.js";
@@ -517,6 +518,7 @@ describe("#1981 F — ROUTE_OWNED_BODY_PARSERS lists every route-level body pars
   const VALUES = new Map<string, string>();
   for (const mod of [
     apiPaths,
+    acpContract,
     integrationsContract,
     modelsContract,
     integrationsRoutes,
@@ -540,7 +542,16 @@ describe("#1981 F — ROUTE_OWNED_BODY_PARSERS lists every route-level body pars
         // pre-parse layer tests for Tandem's own window before the 100 kB parser.
         // "license-remove" (#2707): deactivate, whose pre-parse layer tests for
         // the own window before the 100 kB parser.
-        kinds = ["upload", "reload", "small", "models-own-window", "license-remove"];
+        // "acp-own-window" (ADR-060): the managed ACP POST routes, whose
+        // pre-parse layer tests own-window + desktop token before the 100 kB parser.
+        kinds = [
+          "upload",
+          "reload",
+          "small",
+          "models-own-window",
+          "license-remove",
+          "acp-own-window",
+        ];
       }
       if (!kinds) continue;
       expect(reg.method, `${reg.constant}: the pre-parse router registers POST only`).toBe("post");
@@ -584,6 +595,7 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
     const modelsOwnWindowGate = vi.fn();
     const licenceActivateGate = vi.fn();
     const licenceRemoveGate = vi.fn();
+    const acpOwnWindowGate = vi.fn();
     const router = createApiBodyPreParser({
       sdkRequestGate,
       mw,
@@ -591,6 +603,7 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
       modelsOwnWindowGate,
       licenceActivateGate,
       licenceRemoveGate,
+      acpOwnWindowGate,
     }) as unknown as {
       stack: Array<{
         handle: unknown;
@@ -623,8 +636,8 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
       expect(parsers.has(route.stack[route.stack.length - 1].handle)).toBe(true);
       // The only handlers allowed between `mw` and the parser: on the licence
       // routes, their own-window test (#2707) then the declared-length check;
-      // on the local-model settings POSTs, their own-window test (#2404). Each
-      // on exactly those paths, and nothing between `mw` and any other parser.
+      // on the local-model settings POSTs, their own-window test (#2404);
+      // on the managed ACP POSTs, their own-window + desktop-token gate (ADR-060).
       const routePaths = Array.isArray(route.path) ? route.path : [route.path];
       const ownWindowLayer = routePaths.every(
         (p) => ROUTE_OWNED_BODY_PARSERS[p] === "models-own-window",
@@ -639,6 +652,8 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
         ]);
       } else if (kindOf("license-remove")) {
         expect(route.stack.map((l) => l.handle)).toEqual([mw, licenceRemoveGate, smallBodyParser]);
+      } else if (kindOf("acp-own-window")) {
+        expect(route.stack.map((l) => l.handle)).toEqual([mw, acpOwnWindowGate, smallBodyParser]);
       } else if (!ownWindowLayer) {
         expect(route.stack.length).toBe(2);
       }

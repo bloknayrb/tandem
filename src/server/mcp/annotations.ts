@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import * as Y from "yjs";
 import { z } from "zod";
+import { classifyClientName } from "../../shared/client-attribution.js";
 import { Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import type {
   AnchorVerdict,
@@ -642,17 +643,16 @@ export function registerAnnotationTools(server: ToolHost): void {
               // ADR-035: creates go through the lifecycle seam, not the store.
               // `create` has no `type` parameter — it mints a comment, which is
               // the only thing Claude may author.
+              const clientAttribution = classifyClientName(caller.clientName);
               const { annotation } = store.lifecycle.create({
                 anchored: result,
                 content: text,
                 extras: {
                   textSnapshot: snap.text,
                   ...(snap.truncated ? { textSnapshotTruncated: true } : {}),
-                  // Dropped when empty rather than stored as `[]`: the single-block
-                  // annotation is the overwhelming majority, and an empty array on
-                  // every record is bytes on disk that say nothing.
                   ...(snap.breaks.length > 0 ? { textSnapshotBreaks: snap.breaks } : {}),
                   ...(suggestedText !== undefined ? { suggestedText } : {}),
+                  ...(clientAttribution !== undefined ? { clientAttribution } : {}),
                 },
               });
               return mcpSuccess({ annotationId: annotation.id });
@@ -1409,8 +1409,7 @@ export function registerAnnotationTools(server: ToolHost): void {
               const result = store.addReply(
                 annotationId,
                 text,
-                // #1626: the discriminant is built HERE, at the one place the wire
-                // shape is known. The seam takes the arm, not the bare optional.
+                // #1626: discriminant built at the wire boundary.
                 suggestedText === undefined
                   ? { kind: "none" }
                   : { kind: "replacement", suggestedText },
@@ -1420,6 +1419,7 @@ export function registerAnnotationTools(server: ToolHost): void {
                   : inProgress
                     ? { kind: "in-progress" }
                     : finalReplyTracking(store, caller),
+                classifyClientName(caller.clientName),
               );
               if (result.kind === "ok") {
                 // The second step of `answers` (the plan's §3): this caller's

@@ -12,7 +12,7 @@ import {
 } from "../../src/cli/license.js";
 import { GATE_ENABLED } from "../../src/server/license/gate-flag.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { TANDEM_SITE_URL } from "../../src/shared/constants.js";
 import {
   LICENSE_REMOVE_FAILED,
   LICENSE_REMOVE_FAILED_MESSAGE,
@@ -173,7 +173,7 @@ describe("formatDeactivationResult (#1943)", () => {
       const out = formatDeactivationResult(true, code).join("\n");
       expect(out).not.toContain("Activate the same key again any time");
       expect(out).toContain("support@tandem.ink");
-      expect(out).not.toContain(TANDEM_PURCHASE_URL);
+      expect(out).not.toContain(TANDEM_SITE_URL);
     },
   );
 

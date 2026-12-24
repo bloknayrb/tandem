@@ -2,12 +2,15 @@
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { loadInvoke } from "../../cowork/cowork-invoke";
 import { createAppInfo } from "../../hooks/useAppInfo.svelte";
+import { createBugReportUrl } from "../../hooks/useBugReportUrl.svelte";
 import { isCrashReportingEnabled } from "../../sentry";
 import { readClientLog } from "../../utils/client-log";
 import { formatDiagnostics, summarizeUserAgent } from "../../utils/diagnostics";
 import { fetchDiagnostics } from "../../utils/diagnostics-fetch";
-import { openServerPath } from "../../utils/server-paths";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsActionButton from "./SettingsActionButton.svelte";
+import SettingsLinks from "./SettingsLinks.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 
 // Keep `$props()` as a single proxy variable and read fields via `ctx.foo`.
 // Capturing into a local and then destructuring (`let c = $props(); let { open } = c`)
@@ -16,8 +19,9 @@ import type { SettingsTabContext } from "../SettingsModal.svelte";
 let ctx: SettingsTabContext = $props();
 
 const appInfo = createAppInfo(() => ctx.open);
-let docsLoading = $state(false);
-let docsError = $state<string | null>(null);
+// Primed from the link's hover or focus, not from the page opening: see the
+// hook. The getter is for teardown, which the hook owns.
+const bugReport = createBugReportUrl(() => ctx.open);
 let diagLoading = $state(false);
 
 async function handleCopyDiagnostics(): Promise<void> {
@@ -35,7 +39,7 @@ async function handleCopyDiagnostics(): Promise<void> {
           ? "Couldn't reach the server — is it running?"
           : // The server WAS reached — an "is it running?" message would misdirect.
             // #1824 item N: the desktop app has no `tandem` command (#1817's own
-            // precedent) — point at the in-app Open Log Folder button instead.
+            // precedent) — point at the in-app Open log folder button instead.
             diagnosticsFailedMessage(),
       );
       return;
@@ -63,7 +67,7 @@ async function handleCopyDiagnostics(): Promise<void> {
     ctx.notify(
       "error",
       isTauriRuntime()
-        ? "Couldn't access the clipboard — use the Open Log Folder button instead"
+        ? "Couldn't access the clipboard — use the Open log folder button instead"
         : "Couldn't access the clipboard — run `tandem doctor` in a terminal instead",
     );
   }
@@ -72,13 +76,13 @@ async function handleCopyDiagnostics(): Promise<void> {
 /**
  * #1824 item N: three toast messages unconditionally said "try `tandem
  * doctor` in a terminal" — the desktop app has no `tandem` command
- * (#1817's own precedent). Desktop points at the in-tab Open Log Folder
+ * (#1817's own precedent). Desktop points at the in-tab Open log folder
  * button; the non-Tauri (npm-global, browser) build keeps the CLI wording,
  * since the `tandem` command genuinely exists there.
  */
 function diagnosticsFailedMessage(): string {
   return isTauriRuntime()
-    ? "Diagnostics failed on the server — try the Open Log Folder button"
+    ? "Diagnostics failed on the server — try the Open log folder button"
     : "Diagnostics failed on the server — try `tandem doctor` in a terminal";
 }
 
@@ -93,31 +97,6 @@ async function handleOpenLogFolder(): Promise<void> {
   } catch {
     ctx.notify("error", "Couldn't open the log folder");
   }
-}
-
-/** Shared chrome for the full-width About-tab action buttons. */
-const actionBtnStyle =
-  "flex: 1; padding: var(--tandem-space-2); font-size: 13px; font-weight: 500; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); background: var(--tandem-surface-muted); color: var(--tandem-fg);";
-
-async function handleViewDocumentation(): Promise<void> {
-  const filePath = appInfo.info?.workflowsPath;
-  if (!filePath) {
-    docsError = "Documentation file not found.";
-    return;
-  }
-  docsLoading = true;
-  docsError = null;
-  const result = await openServerPath(filePath, {
-    readOnly: true,
-    notFoundMessage: "Documentation file not found.",
-    failureMessage: "Failed to open documentation.",
-  });
-  docsLoading = false;
-  if (!result.ok) {
-    docsError = result.error;
-  }
-  // Unlike the changelog button in SettingsModal, the documentation button
-  // keeps the modal open after a successful open.
 }
 
 const aboutRows = $derived.by(() => {
@@ -146,8 +125,8 @@ const aboutRows = $derived.by(() => {
     });
   }
   if (info.changelogPath) rows.push({ label: "Changelog", value: info.changelogPath });
-  // Shown even where the sidebar offers no License button (a dev or npm tree's
-  // bare LICENSE, which /api/open refuses), so every copy says where it is.
+  // Shown even where the License page offers no button (a dev or npm tree's bare
+  // LICENSE, which /api/open refuses), so every copy says where it is.
   if (info.licensePath) rows.push({ label: "License file", value: info.licensePath });
 
   // Crash reporting (#921) is opt-in via the TANDEM_SENTRY_DSN env var and off
@@ -164,50 +143,115 @@ const aboutRows = $derived.by(() => {
 });
 </script>
 
-<div>
-  <button
-    type="button"
-    data-testid="settings-modal-view-documentation-btn"
-    onclick={() => void handleViewDocumentation()}
-    disabled={docsLoading || appInfo.loading}
-    style="width: 100%; padding: var(--tandem-space-2); font-size: 13px; font-weight: 500; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); cursor: {docsLoading || appInfo.loading ? 'not-allowed' : 'pointer'}; background: var(--tandem-surface-muted); color: var(--tandem-fg); opacity: {docsLoading || appInfo.loading ? 0.6 : 1};"
-  >
-    {docsLoading ? "Opening…" : "View Documentation"}
-  </button>
-  {#if docsError}
-    <div style="margin-top: 6px; font-size: 11px; color: var(--tandem-error-fg-strong);">
-      {docsError}
+<SettingsSection id="version-changes">
+  <div class="about-actions">
+    <span class="about-version">{appInfo.info ? `Tandem v${appInfo.info.version}` : "Tandem"}</span>
+    {#if ctx.help}
+      <SettingsActionButton
+        data-testid="settings-modal-view-changelog-btn"
+        action={ctx.help.changelog}
+        ready={ctx.help.ready}
+        label="Changelog"
+        busyLabel="Opening…"
+      />
+    {/if}
+  </div>
+  {#if ctx.help?.changelog.error}
+    <div role="alert" data-testid="settings-modal-changelog-error" class="settings-action-error">
+      {ctx.help.changelog.error}
     </div>
   {/if}
-</div>
+  <div class="settings-hint">Opens the release notes as a read-only document.</div>
+</SettingsSection>
 
-<div style="display: flex; gap: var(--tandem-space-2);">
-  <button
-    type="button"
-    data-testid="settings-modal-copy-diagnostics-btn"
-    onclick={() => void handleCopyDiagnostics()}
-    disabled={diagLoading}
-    style="{actionBtnStyle} cursor: {diagLoading ? 'not-allowed' : 'pointer'}; opacity: {diagLoading ? 0.6 : 1};"
-  >
-    {diagLoading ? "Collecting…" : "Copy Diagnostics"}
-  </button>
-  {#if isTauriRuntime()}
+<SettingsSection id="learn-tandem">
+  <div class="about-actions">
+    {#if ctx.help}
+      <SettingsActionButton
+        data-testid="settings-modal-view-documentation-btn"
+        action={ctx.help.documentation}
+        ready={ctx.help.ready}
+        label="View documentation"
+        busyLabel="Opening…"
+      />
+    {/if}
+    <!-- Offered only when fully wired (WS-E, #2605): the server names a
+         welcomePath AND the app gave a re-arm callback. A mount that forgets
+         the callback can't show a button that reopens the doc but silently
+         fails to replay. -->
+    {#if ctx.help?.canReplay}
+      <SettingsActionButton
+        data-testid="settings-modal-replay-tutorial-btn"
+        action={ctx.help.replay}
+        ready={ctx.help.ready}
+        label="Replay tutorial"
+        busyLabel="Restoring…"
+      />
+    {/if}
+  </div>
+  {#if ctx.help?.documentation.error}
+    <div role="alert" class="settings-action-error">{ctx.help.documentation.error}</div>
+  {/if}
+  {#if ctx.help?.canReplay}
+    {#if ctx.help.replay.error}
+      <div role="alert" data-testid="settings-modal-replay-error" class="settings-action-error">
+        {ctx.help.replay.error}
+      </div>
+    {/if}
+    <div class="settings-hint">
+      Replay tutorial puts the welcome document back to its original text. If you changed it, your
+      copy is kept in its version history.
+    </div>
+  {/if}
+</SettingsSection>
+
+<SettingsSection id="troubleshooting">
+  <div class="about-actions">
     <button
       type="button"
-      data-testid="settings-modal-open-log-folder-btn"
-      onclick={() => void handleOpenLogFolder()}
-      style="{actionBtnStyle} cursor: pointer;"
+      class="settings-action"
+      data-testid="settings-modal-copy-diagnostics-btn"
+      onclick={() => void handleCopyDiagnostics()}
+      disabled={diagLoading}
     >
-      Open Log Folder
+      {diagLoading ? "Collecting…" : "Copy diagnostics"}
     </button>
-  {/if}
-</div>
+    {#if isTauriRuntime()}
+      <button
+        type="button"
+        class="settings-action"
+        data-testid="settings-modal-open-log-folder-btn"
+        onclick={() => void handleOpenLogFolder()}
+      >
+        Open log folder
+      </button>
+    {/if}
+    <!-- Stays an <a>: the href is upgraded in place once diagnostics land,
+         so the click never awaits a fetch (which would lose user activation
+         and get popup-blocked in the browser build). Hover/focus start the
+         prefetch; if it hasn't landed, this is still the plain issue URL. -->
+    <a
+      href={bugReport.url}
+      onpointerenter={bugReport.primeOnDwell}
+      onpointerleave={bugReport.cancelDwell}
+      onfocus={bugReport.primeOnDwell}
+      onblur={bugReport.cancelDwell}
+      target="_blank"
+      rel="noreferrer"
+      data-testid="settings-modal-report-bug-link"
+      class="settings-action"
+    >
+      Report a bug
+    </a>
+  </div>
+  <div class="settings-hint">
+    Report a bug opens a public GitHub issue form, which may already hold your diagnostics. Read it
+    through before you send it.
+  </div>
+  <SettingsLinks to={["document-sync"]} />
+</SettingsSection>
 
-<div
-  data-testid="settings-modal-app-info-footer"
-  style="border-top: 1px solid var(--tandem-border); padding-top: 10px;"
->
-  <div class="settings-section-label">About</div>
+<SettingsSection id="app-details" data-testid="settings-modal-app-info-footer">
   {#if appInfo.loading}
     <div style="font-size: 11px; color: var(--tandem-fg-subtle);">Loading...</div>
   {:else if appInfo.info}
@@ -229,4 +273,19 @@ const aboutRows = $derived.by(() => {
       App info unavailable.
     </div>
   {/if}
-</div>
+</SettingsSection>
+
+<style>
+  .about-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tandem-space-2);
+    margin-bottom: var(--tandem-space-2);
+  }
+
+  .about-version {
+    font-size: 13px;
+    color: var(--tandem-fg);
+  }
+</style>

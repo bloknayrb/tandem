@@ -16,7 +16,6 @@ export type {
   PrimaryTab,
   SidecarRetryStrategy,
   TandemSettings,
-  TextSize,
   ThemePreference,
 } from "./useTandemSettings.js";
 export {

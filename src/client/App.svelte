@@ -1,7 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
-import { API_SCRATCHPAD } from "../shared/api-paths";
 import {
   BYO_MODELS_ENABLED,
   COWORK_ENABLED,
@@ -57,7 +56,7 @@ import PanelSlot from "./components/PanelSlot.svelte";
 import PendingUpdateBanner from "./components/PendingUpdateBanner.svelte";
 import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
 import ReviewOnlyBanner from "./components/ReviewOnlyBanner.svelte";
-import SettingsModal, { SETTINGS_TAB_IDS } from "./components/SettingsModal.svelte";
+import SettingsModal from "./components/SettingsModal.svelte";
 import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
@@ -74,6 +73,7 @@ import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
 import Toolbar from "./editor/toolbar/Toolbar.svelte";
 import { bumpBackupsRevision } from "./hooks/backupsRevision.svelte";
 import { createAccentHue } from "./hooks/useAccentHue.svelte";
+import { createAcpAppBridge } from "./hooks/useAcpAppBridge.svelte";
 import {
   AI_CTA,
   type AiCtaAction,
@@ -153,7 +153,7 @@ import { outlinePinnedNotice } from "./layout/outline-pinned-notice";
 import { createRailContentModel } from "./layout/rail-content.svelte";
 import { createNotifierBackend } from "./notifications/backend";
 import { createChatAttention } from "./notifications/chat-attention";
-import { armChimes, playChime, preloadChimes } from "./notifications/chimes";
+import { armChimes, preloadChimes } from "./notifications/chimes";
 import {
   buildCommentNotificationText,
   type CommentAnswerItem,
@@ -176,7 +176,7 @@ import {
 import { setCardSendRaise } from "./panels/card-send-raise";
 import { motionOff } from "./panels/cardMotion";
 import { claudeCodeOfferEligible } from "./panels/chat-claude-code-offer";
-import { exportChatMarkdown } from "./panels/chat-export";
+import { exportChatToScratchpad } from "./panels/chat-export";
 import { type GreetingAction, greetingNoteAction } from "./panels/chat-greeting";
 import { insertChatMarkdown } from "./panels/chat-insert";
 import MarginColumn from "./panels/MarginColumn.svelte";
@@ -186,10 +186,16 @@ import { resolveWithUndoToast } from "./panels/resolve-with-undo-toast";
 import { setThreadAnswersContext } from "./panels/thread-answers-context";
 import { useAnnotationReview } from "./panels/useAnnotationReview.svelte";
 import { createChatResume } from "./panels/useChatResume.svelte";
+import {
+  type SettingsSectionId,
+  type SettingsTarget,
+  settingsSection,
+} from "./settings/destinations";
+import { createSettingsTarget } from "./settings/target.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
-import { consoleSounds } from "./shell/console-sounds";
+import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
 import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
@@ -209,11 +215,10 @@ import {
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isRenamable } from "./types.js";
-import { MCP_BASE_URL } from "./utils/backend-ports";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
 import { createLaunchLatch } from "./utils/launch-latch.svelte";
-import { planLicenseGraceNotice } from "./utils/license-ui";
+import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
@@ -248,7 +253,11 @@ onDestroy(() => scratchpadPersistence.destroy());
 // install refuses the AI, never the editor, so a transition needs no provider
 // rebuild. Dark builds (the default until v1.0) poll once and go quiet.
 licenseStore.start();
-onDestroy(() => licenseStore.stop());
+const acp = createAcpAppBridge();
+onDestroy(() => {
+  licenseStore.stop();
+  acp.destroy();
+});
 
 // In-memory closed-tab history for Ctrl+Alt+T (reopen closed tab). Lifetime is
 // the app session; resets on reload. See useClosedTabStack.ts for rationale.
@@ -520,7 +529,7 @@ if (isTauriRuntime()) {
           type: "launcher",
           severity: "warning",
           message:
-            "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
+            "Couldn't enable the Setup shortcut. Open Settings → AI Assistant to set up an AI app.",
           dedupKey: "open-wizard-listener-failed",
           timestamp: Date.now(),
         }),
@@ -932,7 +941,7 @@ const tandemClaudeControl = $derived<"start" | "turn-off" | null>(
 // while ownership is off (no sentence), so the palette renders as before.
 const NO_PALETTE_DETAILS: ReadonlyMap<string, string> = new Map();
 const paletteDetails = $derived<ReadonlyMap<string, string>>(
-  ownerTakeBackText !== null && !aiReadiness.launcherRunning
+  ownerTakeBackText !== null && !acp.running && !aiReadiness.launcherRunning
     ? new Map([["launcher-start", ownerTakeBackText]])
     : NO_PALETTE_DETAILS,
 );
@@ -1051,6 +1060,7 @@ $effect(() => {
       pushDelivery: aiReadiness.pushDelivery,
       startingForMessage: viaKey === "chat" && chatResumeState.pending,
       via: via === "comment" ? "comment" : "chat",
+      acpActive: acp.active,
       // Re-read after the await, like every input here.
       localPeriod: localPeriodNow,
     });
@@ -1073,6 +1083,7 @@ $effect(() => {
         pushDelivery: aiReadiness.pushDelivery,
         startingForMessage: viaKey === "chat" && chatResumeState.pending,
         via: "chat",
+        acpActive: acp.active,
         localPeriod: localPeriodAfterRead,
       });
     }
@@ -1082,7 +1093,7 @@ $effect(() => {
     // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
     // ternary: `chip` has six non-null members, and a `=== "connect"` test once
     // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun);
+    const toast = noticeAction(notice, noun, acp.active ? "OpenCode" : "Claude");
     const cta = toast.cta;
     notifications.push(
       {
@@ -1397,7 +1408,11 @@ function requestOpenFile(): Promise<void> {
 // the `showDot` getter loses reactivity when pulled out.
 const updateAvailable = createUpdateAvailable();
 
-function openSettingsModalWithAck(e?: Event) {
+// Applied only on the closed → open transition, so a mid-open chip click leaves
+// the user's current page alone.
+const settingsTarget = createSettingsTarget(() => settingsModalOpen);
+
+function openSettingsModalWithAck(e?: Event, target: SettingsTarget | null = null) {
   // #1713: prevent every entry point from opening over an already visible wizard.
   if (shouldShowWizard) return;
   // #1123 (RW-2): nor over the first-run local-model window.
@@ -1411,6 +1426,7 @@ function openSettingsModalWithAck(e?: Event) {
       ? active
       : null;
   updateAvailable.acknowledge();
+  settingsTarget.request(target);
   settingsModalOpen = true;
 }
 
@@ -1426,25 +1442,14 @@ const defaultModelLabel = $derived(
 );
 const modelChip = $derived(BYO_MODELS_ENABLED ? defaultModelLabel : null);
 
-// `initialTabId` is applied only on the closed → open transition, so a
-// mid-open chip click leaves the user's current tab alone.
-let nextSettingsTabId = $state<string | null>(null);
-
-function openModelsSettings(e?: Event) {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.models;
-  openSettingsModalWithAck(e);
-}
-
-/** Settings → Claude Code (#2358 PR 5b): the composer line's "No AI will answer" pointer. */
-function openClaudeCodeSettings() {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.claudeCode;
-  openSettingsModalWithAck();
+/** Open Settings at one section. */
+function openSection(section: SettingsSectionId, e?: Event) {
+  openSettingsModalWithAck(e, settingsSection(section));
 }
 
 /** Settings → License (#1521): the AI-off notice, the pill CTA and EmptyState. */
 function openLicenseSettings() {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.license;
-  openSettingsModalWithAck();
+  openSection(aiOffSection(licenseStore.ui.aiNotice));
 }
 
 function focusChat(): void {
@@ -2299,8 +2304,8 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     // split in PlaintextBreaks) and preventDefault()s it. Without this, one
     // keystroke inserts a break AND accepts the annotation (#1777 item 1).
     // Deliberately per-branch, not blanket: a top-level guard would also kill
-    // Ctrl+, (Settings, claimed by Subscript) and Ctrl+Shift+S (Save As,
-    // claimed by Strike) whenever the caret is in the editor.
+    // Select all whenever the caret is in the editor.
+    // `editor-shortcut-overlap.test.ts` lists every chord both sides claim.
     if (e.defaultPrevented) return;
     if (shouldIgnoreShortcut(e)) return;
     e.preventDefault();
@@ -2359,7 +2364,7 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
         id: `comment-shortcut-toolbar-off-${Date.now()}`,
         type: "general-error",
         severity: "info",
-        message: "Enable selection toolbar in Settings to comment via keyboard",
+        message: "Commenting by keyboard needs Settings → Editor → Show toolbar when I select text",
         dedupKey: "comment-shortcut-toolbar-off",
         timestamp: Date.now(),
       });
@@ -2553,6 +2558,23 @@ $effect(() => {
   };
 });
 
+const consoleSounds = createConsoleSounds({
+  sync: yjsSync,
+  ai: aiReadiness,
+  notifications,
+  save: saveStore,
+  isConsole: () => consoleTheme,
+  isWindowActive: () => windowAttention.active,
+  getMode: () => modeState.tandemMode,
+  getOpenPanels: () => ({
+    outline: effectiveLeftVisible,
+    comments: (effectiveRightVisible || railContent.revealOpen) && !chatVisible,
+    chat: chatVisible,
+    settings: settingsModalOpen,
+  }),
+  getAnnotationDoc: () => activeTab?.ydoc ?? null,
+});
+
 // Raw-markdown source view (#1021). Only editable .md documents qualify
 // (read-only .md like CHANGELOG and non-.md formats are excluded).
 const isReadOnly = $derived(activeTab?.readOnly === true);
@@ -2576,7 +2598,7 @@ const documentWorkspace = createDocumentWorkspace({
   scratchpad: scratchpadPersistence,
   openServerPath,
   triggerSave,
-  triggerSaveAs,
+  triggerSaveAs: consoleSounds.withSavedSound(triggerSaveAs),
   pushNotification: (notification, action) => notifications.push(notification, action),
   // Never `window.confirm`: the desktop app's dialog plugin makes it return a
   // Promise, which reads as an instant OK (utils/confirm.ts).
@@ -2644,7 +2666,7 @@ const chatAttention = createChatAttention({
   documentName: (id) =>
     chatState.documentFileNames.get(id) ?? openDocs.find((d) => d.id === id)?.fileName ?? null,
   backend: notifierBackends.chat,
-  playChime,
+  playChime: consoleSounds.playReply,
   openChat: (documentId) => {
     if (documentId && yjsSync.tabs.some((tab) => tab.id === documentId)) {
       yjsSync.setActiveTabId(documentId);
@@ -2661,15 +2683,14 @@ const commentAttention = createChatAttention<CommentAnswerItem>({
   isSeen: (id, item) => threadAnswers.isSeen(id, item.timestamp),
   documentName: (id) => openDocs.find((d) => d.id === id)?.fileName ?? null,
   backend: notifierBackends.comment,
-  playChime,
+  playChime: consoleSounds.playReply,
   buildText: buildCommentNotificationText,
   openTarget: (target) => revealCommentAnswer(target),
 });
 onDestroy(() => chatAttention.destroy());
 onDestroy(() => commentAttention.destroy());
 armChimes();
-// Fetch (not decode: no AudioContext before a gesture) the chosen sound's
-// recordings now, so the first reply sound doesn't wait on loading.
+// Fetch, not decode (no AudioContext before a gesture), so the first reply doesn't wait.
 preloadChimes(settingsState.settings.chatSound);
 $effect(() => {
   if (!windowAttention.active) return;
@@ -2698,7 +2719,7 @@ const threadAnswers = createThreadAnswers({
   getCtrlSynced: () => yjsSync.ctrlInitialSyncComplete,
   getActiveDocumentId: () => yjsSync.activeTabId,
   isWindowActive: () => windowAttention.active,
-  onAnswers: (answers) => commentAttention.push(answers.map(toCommentAnswerItem)),
+  onAnswers: consoleSounds.withReplyNoted((a) => commentAttention.push(a.map(toCommentAnswerItem))),
 });
 setThreadAnswersContext(threadAnswers);
 
@@ -2747,7 +2768,7 @@ const chatState = createChatState({
   getInitialClaudeMessageIds: () => yjsSync.ctrlInitialClaudeMessageIds,
   getOpenDocuments: () => openDocs,
   getVisible: () => chatVisible && windowAttention.active,
-  onClaudeReplies: (replies) => chatAttention.push(replies),
+  onClaudeReplies: consoleSounds.withReplyNoted((replies) => chatAttention.push(replies)),
   onNoticeRows: announceNoticeRows,
   // #1123 part B: from the send handler. Records a "Sent to your local model"
   // candidate and, in the local period, re-reads the switch (R1.2, R5.1).
@@ -2780,26 +2801,12 @@ function sendChatMessage(text: string): boolean {
   return true;
 }
 
-async function exportChatToScratchpad(): Promise<void> {
-  const content = exportChatMarkdown(
-    chatState.messages,
-    Array.from(chatState.documentFileNames, ([id, fileName]) => ({ id, fileName })),
-  );
-  const response = await fetch(`${MCP_BASE_URL}${API_SCRATCHPAD}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content }),
-  });
-  const result = (await response.json().catch(() => null)) as { message?: string } | null;
-  if (!response.ok) throw new Error(result?.message ?? "Chat could not be exported.");
-}
-
 function insertChatMessage(message: ChatMessage): boolean {
   const targetEditor = editor;
   if (!chatCanInsert || !targetEditor) return false;
   // A notice row is Tandem's, not a reply: never inserted (#1123 part B, R6.1).
   if (BYO_MODELS_ENABLED && isChatNoticeRow(message)) return false;
-  insertChatMarkdown(targetEditor, message.text, message.author);
+  insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
   return true;
 }
 
@@ -3037,7 +3044,7 @@ function dismissModelPicker() {
 
 <div
   style:--console-width={consoleTheme ? `${dragResizeLeft.width}px` : undefined}
-  data-tandem-mode={modeState.tandemMode} use:consoleSounds={consoleTheme}
+  data-tandem-mode={modeState.tandemMode}
   style="display: flex; flex-direction: column; height: 100vh; background: var(--tandem-bg); color: var(--tandem-fg);"
 >
   <TitleBar
@@ -3051,7 +3058,7 @@ function dismissModelPicker() {
     onOpenSettings={openSettingsModalWithAck}
     updateAvailable={updateAvailable.showDot}
     defaultModelLabel={modelChip}
-    onOpenModelsSettings={openModelsSettings}
+    onOpenModelsSettings={(e) => openSection("chat-answerer", e)}
     bind:settingsBtn={settingsBtnEl}
     center={titleBarTabs}
   />
@@ -3153,7 +3160,7 @@ function dismissModelPicker() {
       showNotes={settingsState.settings.showNotes}
       decorationsMuted={settingsState.settings.decorationsMuted}
       onUpdateDecorations={(partial) => settingsState.updateSettings(partial)}
-      onOpenSettings={openSettingsModalWithAck}
+      onOpenSettings={() => openSection("text-marks")}
       textSize={settingsState.settings.textSize}
       editorMeasure={settingsState.settings.editorMeasure}
       onUpdateDisplay={(partial) => settingsState.updateSettings(partial)}
@@ -3175,7 +3182,7 @@ function dismissModelPicker() {
         showNotes={settingsState.settings.showNotes}
         decorationsMuted={settingsState.settings.decorationsMuted}
         onUpdateDecorations={(partial) => settingsState.updateSettings(partial)}
-        onOpenSettings={openSettingsModalWithAck}
+        onOpenSettings={() => openSection("text-marks")}
         textSize={settingsState.settings.textSize}
         editorMeasure={settingsState.settings.editorMeasure}
         onUpdateDisplay={(partial) => settingsState.updateSettings(partial)}
@@ -3320,16 +3327,9 @@ function dismissModelPicker() {
         ontransitionend={(e) => onRailShellTransitionEnd("right", e)}
       >
         {#if railFloat.right || railFloatClosing.right || railContent.revealOpen}
-          <div
-            class="rail-float-shadow rail-float-shadow-right"
-            style={`width: ${dragResizeRight.width}px;`}
-            aria-hidden="true"
-          ></div>
+          <div class="rail-float-shadow rail-float-shadow-right" style={`width: ${dragResizeRight.width}px;`} aria-hidden="true"></div>
         {/if}
-        <div
-          class="rail-full rail-full-right"
-          style={`width: ${dragResizeRight.width}px;`}
-        >
+        <div class="rail-full rail-full-right" style={`width: ${dragResizeRight.width}px;`}>
           {@render edgeCollapse("right", toggleRightPanel)}
           <div class="rail-tabs-row">
             <div class="rail-tabs-track">
@@ -3347,23 +3347,21 @@ function dismissModelPicker() {
               >
                 Annotations
                 {#if layoutModel.activeRailTab !== "annotations" && layoutModel.pendingAnnotationBadge > 0}
-                  <span class="rail-tab-badge">
-                    {layoutModel.pendingAnnotationBadge > 9 ? "9+" : layoutModel.pendingAnnotationBadge}
-                  </span>
+                  <span class="rail-tab-badge">{layoutModel.pendingAnnotationBadge > 9 ? "9+" : layoutModel.pendingAnnotationBadge}</span>
                 {/if}
               </button>
               <button
                 data-testid="chat-tab"
                 aria-current={layoutModel.activeRailTab === "chat" ? "page" : undefined}
                 class={"rail-tab" + (layoutModel.activeRailTab === "chat" ? " on" : "")}
+                data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
                 onmousedown={() => railContent.captureSelectionForChat()}
                 onclick={() => layoutModel.selectRailTab("chat")}
               >
                 Chat
-                {#if layoutModel.activeRailTab !== "chat" && chatState.unreadCount > 0}
-                  <span class="rail-tab-badge">
-                    {chatState.unreadCount > 9 ? "9+" : chatState.unreadCount}
-                  </span>
+                {#if layoutModel.activeRailTab !== "chat" && chatState.unreadCount + acp.pendingPermissionCount > 0}
+                  {@const chatBadge = chatState.unreadCount + acp.pendingPermissionCount}
+                  <span class="rail-tab-badge">{chatBadge > 9 ? "9+" : chatBadge}</span>
                 {/if}
               </button>
             </div>
@@ -3381,7 +3379,7 @@ function dismissModelPicker() {
             onCapturedAnchorChange={(a) => railContent.setCapturedAnchor(a)}
             onSend={sendChatMessage}
             onClear={() => chatState.clear()}
-            onExport={exportChatToScratchpad}
+            onExport={() => exportChatToScratchpad(chatState.messages, chatState.documentFileNames)}
             onInsert={insertChatMessage}
             canInsert={chatCanInsert}
             reduceMotion={settingsState.settings.reduceMotion}
@@ -3403,9 +3401,10 @@ function dismissModelPicker() {
             ownerLine={ownerComposerLine}
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
-              remedy === "start" ? startClaude() : openClaudeCodeSettings()}
+              remedy === "start" ? startClaude() : openSection("connect-app")}
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
+            acpControls={acp.chatControls}
             ownershipSummary={yjsSync.ownershipSummary}
           />
           <PanelSlot
@@ -3425,21 +3424,19 @@ function dismissModelPicker() {
             visible={layoutModel.activeRailTab === "annotations"}
           />
         </div>
-        <PeekStrip
-          side="right"
-          collapsed={!effectiveRightVisible}
-          kind="annotations"
-          annotations={visibleAnnotations}
-          onActivate={toggleRightPanel}
-        />
-        {#if !effectiveRightVisible && chatState.unreadCount > 0}
+        <PeekStrip side="right" collapsed={!effectiveRightVisible} kind="annotations" annotations={visibleAnnotations} onActivate={toggleRightPanel} />
+        {#if !effectiveRightVisible && chatState.unreadCount + acp.pendingPermissionCount > 0}
+          {@const peekBadge = chatState.unreadCount + acp.pendingPermissionCount}
           <button
             type="button"
             class="chat-unread-peek"
-            aria-label={`${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
+            data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
+            aria-label={acp.pendingPermissionCount > 0
+              ? `${acp.pendingPermissionCount} pending OpenCode permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
+              : `${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
             title="Focus Chat"
             onclick={focusChat}
-          >{chatState.unreadCount > 9 ? "9+" : chatState.unreadCount}</button>
+          >{peekBadge > 9 ? "9+" : peekBadge}</button>
         {/if}
       </div>
     </div>
@@ -3448,7 +3445,7 @@ function dismissModelPicker() {
       {#if consoleTheme}
         <CollaborationControls footer tandemMode={modeState.tandemMode}
           onModeChange={modeState.setTandemMode} defaultModelLabel={modelChip}
-          onOpenModelsSettings={openModelsSettings} />
+          onOpenModelsSettings={(e) => openSection("chat-answerer", e)} />
       {/if}
       <StatusBar
         connected={yjsSync.connected}
@@ -3498,19 +3495,15 @@ function dismissModelPicker() {
 
     <SettingsModal
       open={settingsModalOpen}
-      onClose={() => {
-        settingsModalOpen = false;
-        // Reset so a subsequent open without an explicit target lands on the
-        // default tab instead of replaying the last-requested initial.
-        nextSettingsTabId = null;
-      }}
+      onClose={() => (settingsModalOpen = false)}
       settings={settingsState.settings}
       onUpdate={settingsState.updateSettings}
       returnFocusEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
       triggerEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
       connected={yjsSync.connected}
       reconnectAttempts={yjsSync.reconnectAttempts}
-      initialTabId={nextSettingsTabId}
+      initialTabId={settingsTarget.current?.page}
+      initialSectionId={settingsTarget.current?.section}
       notify={(severity, message) =>
         notifications.push({
           id: `settings-${Date.now()}`,
@@ -3563,7 +3556,7 @@ function dismissModelPicker() {
       <IntegrationWizardModal
         open={true}
         onClose={closeIntegrationWizard}
-        onSetupModels={openModelsSettings}
+        onSetupModels={() => openSection("local-models")}
         tandemClaudeLive={{
           running: aiReadiness.launcherRunning,
           remedy: aiReadiness.launcherRemedy,
@@ -3758,16 +3751,16 @@ function dismissModelPicker() {
          landmark rules do not apply. Exactly one editor column, so exactly one
          `main`. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <!-- The warning is right in general and wrong here: a scroll container with
-         no focusable content is the documented exception (it is what axe's
-         `scrollable-region-focusable` asks for), and the value is `undefined`
-         whenever the editor IS focusable. See `editorScrollTabIndex`. -->
+    <!-- Wrong here: a scroll container with no focusable content is the
+         documented exception (axe's `scrollable-region-focusable`), and the value is
+         `undefined` whenever the editor IS focusable. See `editorScrollTabIndex`. -->
     <div
       bind:this={editorScrollEl}
       data-testid="editor-scroll-container"
       tabindex={editorScrollTabIndex}
       class="editor-scroll tandem-scroll-fade-y"
       class:hide-raw-md={!settingsState.settings.showRawMarkdown && activeTab?.format !== "pmd"}
+      class:show-soft-breaks={settingsState.settings.showSoftBreaks}
       class:tandem-scroll-pill-surface={!documentWorkspace.inSourceView}
       class:tandem-scroll-pill-host={scrollPillEnabled}
       use:scrollFade={"y"}
@@ -3862,7 +3855,7 @@ function dismissModelPicker() {
         provider={activeTab!.provider}
         readOnly={isReadOnly}
         currentFilePath={activeTab!.filePath}
-        format={activeTab!.format}
+        format={activeTab?.format}
         activeAnnotationId={railContent.activeAnnotationId}
         onEditorReady={(ed) => (editor = ed)}
         onAnnotationClick={(id) => {
@@ -4012,7 +4005,7 @@ function dismissModelPicker() {
               aiChip={aiReadiness.chip}
               onOpenFile={() => (fileOpenDialogOpen = true)}
               onRetry={() => yjsSync.reconnect()}
-              onOpenSettings={openSettingsModalWithAck}
+              onOpenSettings={() => openSection("document-sync")}
               onConnectAi={connectAi}
               onRestartClaude={restartClaude}
               onStartFreshClaude={startFreshClaude}

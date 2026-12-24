@@ -54,8 +54,7 @@
 //! `LAUNCHER_*_URL`s that did not move, and moving it would have widened three
 //! constants outside this cluster for a test's sake.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::time::Duration;
 
 use tauri::{Emitter, Manager};
@@ -66,7 +65,7 @@ use crate::{
     promote_healthy_and_drain, report_pending_opens_with, strip_win_prefix,
     surface_startup_rejection, PendingOpens, RejectionBatch, LAUNCHER_DEFERRED,
 };
-use crate::{sentry_reporting, token_store};
+use crate::{desktop_acp_token, sentry_reporting, token_store};
 #[cfg(target_os = "windows")]
 use crate::sidecar_job;
 #[cfg(target_os = "linux")]
@@ -427,7 +426,7 @@ impl Drop for ShuttingDownGuard {
 /// May a sidecar child be spawned right now?
 ///
 /// Three producers can reach a spawn while the app is stopping the sidecar:
-/// `restart_sidecar` (Settings -> Network -> Restart server), `start_sidecar`'s
+/// `restart_sidecar` (Settings -> Server -> Restart server), `start_sidecar`'s
 /// own retry loop, and the "Retry Server Start" dialog. A child that lands after
 /// the exit-path kill is orphaned on macOS/Linux (on Windows the job object at
 /// the spawn site still reaps it).
@@ -658,7 +657,7 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
                 log::error!("[restart_sidecar] failed to restart sidecar: {e}");
                 eprintln!("[restart_sidecar] failed to restart sidecar: {e}");
                 // Terminal: nothing retries automatically from here. The queue
-                // is retained (Settings -> Network -> Restart server still
+                // is retained (Settings -> Server -> Restart server still
                 // delivers it), but until someone tries again a further open
                 // must fail fast rather than join a queue with no consumer.
                 // #1416
@@ -2051,6 +2050,10 @@ pub(crate) async fn start_sidecar(
         if let Some(ref token) = auth_token {
             cmd = cmd.env("TANDEM_AUTH_TOKEN", token.as_str());
         }
+        // Per-launch shared secret for desktop ACP control/permission endpoints
+        // (ADR-060 D5): never written to disk, handed only to the sidecar env
+        // and to the trusted WebView via `get_desktop_acp_token` IPC.
+        cmd = cmd.env(desktop_acp_token::DESKTOP_ACP_TOKEN_ENV, desktop_acp_token::desktop_acp_token());
 
         if let Some(ref cd) = channel_dist {
             cmd = cmd.env("TANDEM_CHANNEL_DIST", cd.as_str());

@@ -28,6 +28,7 @@ import { ENTER_POPUP_MS, motionOff, popupEnter, registerFlySource } from "../../
 import { anchoredFields, pmPosToFlatOffset } from "../../positions";
 import DecorationsMenu from "../../shell/DecorationsMenu.svelte";
 import DisplayMenu from "../../shell/DisplayMenu.svelte";
+import { keyColumnReserve } from "../../shell/key-column.js";
 import { onOutsideEvent } from "../../utils/dismiss-outside";
 import { escapeIsClaimed, modalDialogOpen } from "../../utils/escape-owner";
 import { AI_OFF_TITLE } from "../../utils/license-ui";
@@ -447,12 +448,11 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
       // the popup — a click on the side panel, say, since `onOutsideEvent`
       // watches scroll only and nothing dismisses — after which a resize could
       // measure the annotate width for real. (2) is what makes the width a
-      // per-appearance value rather than a carried one, so the question does not
-      // arise. Do not remove either without re-deriving the other.
+      // per-appearance value, not a carried one. Keep both.
       toolbarHeight: SELECTION_POPUP_HEIGHT_RESERVE,
       toolbarWidth,
       viewportHeight,
-      viewportWidth,
+      viewportWidth: viewportWidth - untrack(keyColumnReserve),
       previousPlacement: lastPlacement,
     });
     lastPlacement = nextPosition.placement;
@@ -1359,7 +1359,7 @@ function handleComposerKeyDown(e: KeyboardEvent) {
               class:on={primaryAnnotationIntent === "note"}
               data-testid="popup-note-submit"
               aria-pressed={primaryAnnotationIntent === "note"}
-              title={`Keep private — never sent to ${agentLabel.family}. Alt+Enter always submits privately, whatever this is set to.`}
+              title="Keep private — never sent to any AI. Alt+Enter always submits privately, whatever this is set to."
               onmousedown={(e) => e.preventDefault()}
               onkeydown={handleComposerKeyDown}
               onclick={() => (annotationIntent = "note")}
@@ -1373,11 +1373,11 @@ function handleComposerKeyDown(e: KeyboardEvent) {
               disabled={aiDisabled}
               title={aiDisabled
                 ? AI_OFF_TITLE
-                : `Send to ${agentLabel.family} as an outbound comment`}
+                : `Send to ${agentLabel.recipient} as an outbound comment`}
               onmousedown={(e) => e.preventDefault()}
               onkeydown={handleComposerKeyDown}
               onclick={() => (annotationIntent = "comment")}
-            ><span class="composer-dest" aria-hidden="true"></span>{agentLabel.family}</button>
+            ><span class="composer-dest" aria-hidden="true"></span>{agentLabel.recipient}</button>
           </div>
           <!-- "Add" rather than "Send"/"Save": the toggle owns the destination,
                so naming it here would state it twice, and "Send" would be a lie
@@ -1403,7 +1403,7 @@ function handleComposerKeyDown(e: KeyboardEvent) {
             data-testid="popup-annotation-submit"
             aria-label={primaryAnnotationIntent === "note"
               ? "Add private note (Ctrl+Enter)"
-              : `Add — send to ${agentLabel.family} (Ctrl+Enter)`}
+              : `Add — send to ${agentLabel.recipient} (Ctrl+Enter)`}
             disabled={!annotationTextTrimmed}
             onkeydown={handleComposerKeyDown}
             onclick={primaryAnnotationIntent === "note" ? submitAsNote : submitAsComment}

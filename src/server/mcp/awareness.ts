@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { z } from "zod";
+import { classifyClientName } from "../../shared/client-attribution.js";
 import {
   CTRL_ROOM,
   Y_MAP_ANNOTATION_REPLIES,
@@ -18,6 +19,7 @@ import type {
   AnnotationReply,
   ChatMessage,
   ChatNoticeKind,
+  ClientAttribution,
 } from "../../shared/types.js";
 import { generateMessageId } from "../../shared/utils.js";
 import type { ReconciledDoc } from "../annotations/key-identity.js";
@@ -779,7 +781,7 @@ export function documentWaiting(documentId: string): boolean {
 }
 
 /** The waiting rule's inputs for an open document, or null when it is not open. May throw. */
-function documentWaitingInput(documentId: string): DocumentWaitingInput | null {
+export function documentWaitingInput(documentId: string): DocumentWaitingInput | null {
   const doc = getCurrentDoc(documentId);
   const ydoc = getDocument(documentId);
   if (!doc || !ydoc) return null;
@@ -897,18 +899,9 @@ export function notifyTandemReply(sessionId: string | undefined, bound?: boolean
 }
 
 /**
- * Append a Claude-authored chat message to CTRL_ROOM's chat map — the single
- * write path for `tandem_reply` AND the local-model collaborator's streamed
- * reply (#1123 M1.2). Tagged `withMcp` + `author:"claude"`, so the ctrl-chat
- * observer skips it on BOTH the origin gate (`mcp` ∈ CHANNEL_SKIP) and the
- * `author !== "user"` gate — a Claude/local write can never self-wake the
- * channel. Conditional spreads keep the on-wire `ChatMessage` shape identical
- * to the historical `tandem_reply` write.
- *
- * **Licence admission point (#1521).** An AI chat write is refused, before any
- * Y.Doc access, when Tandem is unlicensed; the result says so rather than
- * returning a bare id, so every caller has to handle the refusal explicitly.
- * The user's own chat (browser writes over Hocuspocus) never comes through here.
+ * Append an AI-authored chat message to CTRL_ROOM's chat map (single write path for
+ * `tandem_reply`, local-model, and ACP replies). Tagged `withMcp` + `author:"claude"`.
+ * Licence admission point (#1521): refused before Y.Doc access when unlicensed.
  */
 export function appendClaudeChatMessage(
   text: string,
@@ -916,11 +909,9 @@ export function appendClaudeChatMessage(
     documentId?: string;
     replyTo?: string;
     agentIdentity?: AgentIdentity;
+    clientAttribution?: ClientAttribution;
     inProgress?: boolean;
-    /** The one-time hello (#2227; `greeting-reply.ts`). Notification wording only. */
     greeting?: boolean;
-    /** A local-model chat notice (#1123): why the local model could not answer.
-     *  Never counted as an answer (`answeredChatIds`). */
     chatNotice?: ChatNoticeKind;
   } = {},
 ): ClaudeChatAppend {
@@ -936,12 +927,8 @@ export function appendClaudeChatMessage(
     timestamp: Date.now(),
     ...(opts.documentId ? { documentId: opts.documentId } : {}),
     ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
-    // #1123 M3: agent byline (local-model collaborator only). `tandem_reply`
-    // omits it ⇒ real-Claude chat is byte-identical. The byline lives on the
-    // chat row, which streaming leaves untouched (#1340 — deltas go to the
-    // chatStream sidecar), and finalizeClaudeChatMessage's `{...existing}`
-    // fold carries it into the final re-set.
     ...(opts.agentIdentity ? { agentIdentity: opts.agentIdentity } : {}),
+    ...(opts.clientAttribution ? { clientAttribution: opts.clientAttribution } : {}),
     ...(opts.inProgress === true ? { inProgress: true as const } : {}),
     ...(opts.greeting === true ? { greeting: true as const } : {}),
     ...(opts.chatNotice ? { chatNotice: opts.chatNotice } : {}),
@@ -2524,8 +2511,8 @@ function collectUnreadChat(poll: PollScope): UnreadChat {
     const msg = value as Partial<ChatMessage>;
     if (msg.author !== "user" || msg.read) return;
     if (handled?.has(key)) return;
-    // Local-period chat is never handed to Claude (#1123 A2, R2.1): skipped
-    // before `admit`, so it is neither returned, stamped nor counted.
+    // Local-period chat is never handed to Claude (#1123 A2): skipped before
+    // `admit`, so it is neither returned, stamped nor counted.
     if (isLocalPeriodChat(key)) return;
     // Ownership (the chat owners PR, R4.1): only what this caller owns or
     // may take now. Every message reads "owns" while ownership is off.
@@ -2677,7 +2664,7 @@ function answeredChatIds(chatMap: Y.Map<unknown>): Set<string> {
     const msg = value as Partial<ChatMessage>;
     if (
       msg.author === "claude" &&
-      !msg.agentIdentity &&
+      msg.agentIdentity === undefined &&
       msg.chatNotice === undefined &&
       typeof msg.replyTo === "string"
     ) {
@@ -2933,11 +2920,8 @@ function reOweChat(keys: readonly string[]): void {
   const due = keys.filter((key) => {
     const live = chatMap.get(key);
     if (typeof live !== "object" || live === null) return false;
-    return (
-      (live as Partial<ChatMessage>).author === "user" &&
-      !handled.has(key) &&
-      !isLocalPeriodChat(key)
-    );
+    const fromUser = (live as Partial<ChatMessage>).author === "user";
+    return fromUser && !handled.has(key) && !isLocalPeriodChat(key);
   });
   for (const key of due) {
     const entry = deliveryRegistry.lookup("c", key, 0);
@@ -2994,7 +2978,7 @@ function collectCursorChat(view: ScopeView, poll: PollScope): UnreadChat {
     if (typeof value !== "object" || value === null) return;
     const msg = value as Partial<ChatMessage>;
     if (msg.author !== "user" || answered.has(key)) return;
-    if (isLocalPeriodChat(key)) return; // #1123 A2, R2.1 — see `collectUnreadChat`
+    if (isLocalPeriodChat(key)) return; // #1123 A2 — see `collectUnreadChat`
     // Ownership (the chat owners PR, R4.1), as in `collectUnreadChat`.
     const documentId = chatDocumentOf(msg);
     const scope = poll.chatScopeOf(key, documentId);
@@ -4074,11 +4058,13 @@ export function registerAwarenessTools(server: ToolHost): void {
         // the request context itself.
         const sessionId = caller.claudeSessionId;
         const greeting = isGreetingReply({ sessionId, replyTo, inProgress, ...boundFact });
+        const clientAttribution = classifyClientName(caller.clientName);
         const appended = appendClaudeChatMessage(text, {
           documentId: docId,
           replyTo,
           inProgress,
           greeting,
+          ...(clientAttribution ? { clientAttribution } : {}),
         });
         // Unreachable while the `/mcp` handshake refuses first; kept as defence.
         if (!appended.ok) {

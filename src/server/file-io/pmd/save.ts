@@ -46,16 +46,23 @@ import {
 } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
-  guardUnderDefinitions,
-  itemLines,
-  listChar,
-  listMarker,
+  countsUp,
+  type ListAt,
+  markerEnd,
+  markerOf,
+  untabbed,
+  widthAfter,
+} from "./save-markers.js";
+import {
   newReport,
   quoteLines,
+  rereadsOnMarker,
   type WriteReport,
   writeBlock,
   writeItemBlocks,
 } from "./write.js";
+import { guardUnderDefinitions } from "./write-definitions.js";
+import { boxSpelling, itemLines, textOnBoxLine } from "./write-items.js";
 
 export interface OutLine {
   text: string;
@@ -74,8 +81,6 @@ export interface SaveBodyResult {
   lineMap: Map<number, number>;
   changed: boolean;
   report: WriteReport;
-  /** Task items whose box was kept as `[x] ` / `[ ] ` text. */
-  tasksAsText: boolean;
   /**
    * The file holds the edit's text in a block structure PMD reads differently
    * (e.g. two adjacent lists read as one); the editor should reload it.
@@ -341,6 +346,7 @@ function layItem(
   items: OutLine[],
   width = marker.length,
   disk?: PmdItem,
+  boxed = false,
 ): OutLine[] {
   // A marker alone on its line (`-`, `1.`) keeps its content on the next one:
   // `-foo` would be a paragraph.
@@ -350,6 +356,7 @@ function layItem(
     marker,
     content.map((l) => l.text),
     width,
+    boxed,
   );
   if (content.length === 0) return [{ text: texts[0], abs: null }];
   // A first line that would make the marker line a rule (`- ---`) goes on
@@ -384,106 +391,17 @@ function itemContentCopy(it: PmdItem): OutLine[] {
   return it.content.map((l) => ({ text: l.text, abs: l.abs }));
 }
 
-/** The width to indent an item's content under `marker`. */
-function itemWidth(marker: string, disk: PmdItem | undefined): number {
-  if (disk && marker === disk.marker) return disk.contentCol;
-  // A marker alone on its line sets its content one column after it.
-  return /[ \t]$/.test(marker) ? marker.length : marker.length + 1;
-}
-
-/** A list marker's parts: indent, number (or bullet), delimiter, spacing. */
-const MARKER_RE = /^( {0,3})(\d{1,9}|[-+*])([.)]?)([ \t]*)$/;
-
-/**
- * A fresh marker in the disk list's style. CommonMark starts a new list at a
- * different bullet character or number delimiter, so a fresh `- ` in a `*`
- * list, or `3. ` in a `1)` list, would split the list in two.
- */
-function styled(fresh: string, disk: ListBlock | undefined, near?: PmdItem): string {
-  const first = disk?.items[0]?.marker.match(MARKER_RE);
-  if (!first) return fresh;
-  // Indent and spacing come from the disk item beside it, since each item
-  // sits at its own indent: one at another would nest in, or take in, its
-  // neighbour. Its spaces after the marker too (`-   item`); a tab's width
-  // depends on its column, so a fresh marker keeps one space there.
-  const side = near?.marker.match(MARKER_RE) ?? first;
-  const spaced = /^ +$/.test(side[4]) ? fresh.replace(/ $/, side[4]) : fresh;
-  const out = `${side[1]}${spaced}`;
-  if (!disk?.node.ordered) return out.replace("-", first[2]);
-  return first[3] === ")" ? out.replace(".", ")") : out;
-}
-
-/**
- * An empty item's marker is read without the space after it (`- `), so once
- * the item has content the space goes back: kept bare, the marker would put
- * the new text on the line below it (`-` then `  text`).
- */
-function spacedIfFilled(
-  marker: string,
-  disk: PmdItem | undefined,
-  item: ListItem | undefined,
-): string {
-  const wasEmpty = disk !== undefined && disk.node.children.length === 0;
-  // The editor holds an empty item as one empty paragraph.
-  const filled = (item?.children ?? []).some(
-    (c) => c.type !== "paragraph" || c.children.length > 0,
-  );
-  return wasEmpty && filled && !/[ \t]$/.test(marker) ? `${marker} ` : marker;
-}
-
-/** The marker to write for an item: its own when still right, else a fresh one. */
-function itemMarker(disk: PmdItem | undefined, list: List, index: number, at: ListAt): string {
-  // A list switched between bulleted and numbered is marked afresh, away
-  // from the bullet or delimiter of a list of its new kind beside it.
-  if ((at.disk.node.ordered === true) !== (list.ordered === true)) {
-    return listMarker(list, index, listChar(list, at.avoid));
-  }
-  const counting = at.counting;
-  const fresh = (k: number) => styled(listMarker(list, k), at.disk, at.near);
-  // A new item in a list that did not count up on disk (all `1.`) takes the
-  // first item's number, keeping that style.
-  if (!disk) return list.ordered && !counting ? fresh(0) : fresh(index);
-  if (!list.ordered) return disk.marker;
-  // A list that counted up on disk is renumbered after an insert or delete;
-  // one written in another style (all `1.`) keeps its numbers, except the
-  // first, which carries the start.
-  if (counting || index === 0) return numberLike(disk.marker, fresh(index));
-  return disk.marker;
-}
-
-/**
- * A fresh number marker written in the disk marker's style: zero-padded to
- * its width when it was (`01. `), so an item whose number is unchanged keeps
- * its marker byte for byte.
- */
-function numberLike(diskMarker: string, fresh: string): string {
-  const disk = diskMarker.match(MARKER_RE);
-  const made = fresh.match(MARKER_RE);
-  if (!disk || !made) return fresh;
-  const [, indent, digits, , space] = disk;
-  const number = digits.startsWith("0") ? made[2].padStart(digits.length, "0") : made[2];
-  const out = `${indent}${number}${made[3]}${space}`;
-  // A different number keeps the disk's spacing only while the content
-  // column stays put and is the marker's length (a tab sets its own column).
-  if (space.includes("\t")) return out === diskMarker ? out : `${indent}${number}${made[3]} `;
-  return out.length === diskMarker.length || space === "" ? out : `${indent}${number}${made[3]} `;
-}
-
-/** Did the list on disk number its items start, start + 1, …, or have no numbers? */
-function countsUp(disk: ListBlock): boolean {
-  // A bulleted list made numbered is numbered afresh.
-  if (!disk.node.ordered) return true;
-  const nums = disk.items.map((it) => Number.parseInt(it.marker.trimStart(), 10));
-  return nums.every((n, k) => n === nums[0] + k);
-}
-
 function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt): OutLine[] {
-  const marker = spacedIfFilled(itemMarker(e.disk, list, index, at), e.disk, list.children[index]);
-  const width = itemWidth(marker, e.disk);
+  const { marker, width } = markerOf(e, list, index, at);
   if (e.matched && e.disk) {
+    // Matched, the item has the disk's box too, and its content lines hold it.
     if (marker === e.disk.marker) return copied(e.disk);
-    return layItem(marker, itemContentCopy(e.disk), width, e.disk);
+    // A renumbered marker keeps a box alone on its line one column after it.
+    const w = e.disk.box?.alone ? markerEnd(marker, e.disk) + 1 : width;
+    return layItem(marker, itemContentCopy(e.disk), w, e.disk);
   }
+  const lay = (content: OutLine[], disk?: PmdItem) =>
+    layBoxed(marker, content, width, e.node, disk, e.disk) ?? layItem(marker, content, width, disk);
   if (e.disk && e.diskCanon && e.disk.children.length === e.diskCanon.children.length) {
     const content = emitSiblings(
       e.disk.children,
@@ -492,20 +410,88 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
       ctx,
       e.node.spread ? 1 : 0,
     );
-    return keepOrigin(layItem(marker, content, width, e.disk), e.disk, e.noOrigin);
+    if (!lostBoxRereads(e, content)) return keepOrigin(lay(content, e.disk), e.disk, e.noOrigin);
   }
   const fresh = written(writeItemBlocks(e.node, ctx.report));
-  return keepOrigin(layItem(marker, fresh, width), e.disk, e.noOrigin);
+  return keepOrigin(lay(fresh), e.disk, e.noOrigin);
 }
 
-/** What an item needs of its list on disk. */
-interface ListAt {
-  counting: boolean;
-  disk: ListBlock;
-  /** Bullets or delimiters of the lists of its kind beside it. */
-  avoid?: string;
-  /** The disk item nearest before it (else after it), whose indent a new marker takes. */
-  near?: PmdItem;
+/**
+ * Did the item lose its disk box, with its first line kept, which on the
+ * marker's line would read as something else? After a box any text is a
+ * paragraph (SPEC 3.1, Boxes): `- [ ] # a`'s text is no heading, nor
+ * `- [ ] [x] a`'s a box. The item is then written afresh.
+ */
+function lostBoxRereads(e: ItemEntry, content: OutLine[]): boolean {
+  if (!e.disk?.box || e.node.checked != null || content.length === 0) return false;
+  return content[0].abs !== null && rereadsOnMarker(content[0].text);
+}
+
+/**
+ * An item with a box (SPEC 3.1, Boxes), or null for one with none: the box
+ * after the marker, and the content under it, indented by the marker's width
+ * alone. A first paragraph goes on the box's line; any other first block, or
+ * none, below a box alone on its line (one alone on disk, with content under
+ * it, stays so). The box keeps the disk's spelling while it is ticked alike.
+ */
+function layBoxed(
+  marker: string,
+  content: OutLine[],
+  width: number,
+  node: ListItem,
+  disk?: PmdItem,
+  boxed: PmdItem | undefined = disk,
+): OutLine[] | null {
+  if (node.checked == null) return null;
+  // `boxed` is the disk item whose box this one had, even when its content
+  // is written afresh (`disk` absent).
+  const was = boxed?.box;
+  const box = boxSpelling(node.checked, was);
+  // A marker kept alone on its line (`-`, then the text below) needs its
+  // space back before a box, or `-[ ]` would be a paragraph.
+  const spaced = /[ \t]$/.test(marker) ? marker : `${marker} `;
+  if (!boxAlone(node, boxed)) {
+    // A box that stood alone set the content one column after the marker;
+    // inline, the content column is the marker's as written, spaces and all,
+    // counted by length, so with no tab in them.
+    if (was?.alone)
+      return layInlineBox(
+        untabbed(spaced),
+        box,
+        content,
+        widthAfter(untabbed(spaced), boxed),
+        disk,
+      );
+    const w = spaced !== marker ? spaced.length : width;
+    return layInlineBox(spaced, box, content, w, disk);
+  }
+  const keptLine = was?.alone ? (disk?.lines[0]?.abs ?? null) : null;
+  const head = { text: (spaced + box).trimEnd(), abs: keptLine };
+  const under = markerEnd(marker, boxed) + 1;
+  return [
+    head,
+    ...layItem(marker, [{ text: "", abs: null }, ...content], under, disk, true).slice(1),
+  ];
+}
+
+/** A box and the item's first paragraph on the marker's line, the rest indented by `width`. */
+function layInlineBox(
+  marker: string,
+  box: string,
+  content: OutLine[],
+  width: number,
+  disk?: PmdItem,
+): OutLine[] {
+  const inline = /[ \t]$/.test(box) ? box : `${box} `;
+  // The paragraph goes on the box's line, not below a bare marker's.
+  const lead = content.findIndex((l) => l.text !== "");
+  return layItem(marker + inline, lead > 0 ? content.slice(lead) : content, width, disk, true);
+}
+
+/** Does a boxed item's box stand alone on its line (no first paragraph, or alone on disk over content)? */
+function boxAlone(node: ListItem, disk?: PmdItem): boolean {
+  if (!textOnBoxLine(node)) return true;
+  return disk?.box?.alone === true && disk.children.length > 0;
 }
 
 interface ItemEntry {
@@ -791,7 +777,6 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
     lineMap,
     changed: body !== diskBody,
     report: ctx.report,
-    tasksAsText: normal.report.tasksAsText,
     reshaped: reshaped || normal.report.reparsed,
     rawClosed,
     htmlClosed,

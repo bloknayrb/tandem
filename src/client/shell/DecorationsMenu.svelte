@@ -22,7 +22,7 @@ interface Props {
     showNotes?: boolean;
     decorationsMuted?: boolean;
   }) => void;
-  /** Open Settings → Appearance (the canonical home for these toggles). */
+  /** Open Settings → Panels & annotations (the canonical home for these toggles). */
   onOpenSettings?: () => void;
 }
 
@@ -240,8 +240,7 @@ function chooseSettings() {
           role="menuitem"
           onclick={chooseSettings}
         >
-          <span>Appearance settings…</span>
-          <kbd>Ctrl+,</kbd>
+          <span>Annotation settings…</span>
         </button>
       {/if}
     </div>
@@ -526,11 +525,5 @@ function chooseSettings() {
   .mi.link {
     color: var(--tandem-fg-muted);
     font-size: 12px;
-    justify-content: space-between;
-  }
-  .mi.link kbd {
-    font-family: var(--tandem-font-mono);
-    font-size: 10px;
-    color: var(--tandem-fg-subtle);
   }
 </style>

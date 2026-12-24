@@ -604,7 +604,7 @@ describe("A2: agentIdentity is stripped from inbox items", () => {
  * Declaring either would change `tools/list` and hand Claude a field that
  * means nothing to it.
  */
-const STRIPPED_ON_PURPOSE = ["heldInSolo", "agentIdentity"] as const;
+const STRIPPED_ON_PURPOSE = ["heldInSolo", "agentIdentity", "clientAttribution"] as const;
 
 /**
  * Keys sanitize reads only to choose a branch or derive another value, and
@@ -643,6 +643,7 @@ function fixtureValues(doc: Y.Doc) {
     acceptedReplyId: "reply-accepted",
     priorSuggestedText: "the earlier proposal",
     agentIdentity: AGENT_IDENTITY,
+    clientAttribution: "opencode",
     promotedFrom: "note",
     importSource: { author: "Reviewer", file: "review.docx", commentId: "9" },
     suggestedText: "walk proposal",
@@ -958,7 +959,7 @@ async function getAnnotationsDeclared() {
   };
 }
 
-const ANNOTATION_STRIPPED = ["heldInSolo", "agentIdentity"] as const;
+const ANNOTATION_STRIPPED = ["heldInSolo", "agentIdentity", "clientAttribution"] as const;
 const REPLY_STRIPPED = ["heldInSolo", "agentIdentity", "private", "importAuthor"] as const;
 
 describe("G1: getAnnotations on a reopened tab with stale Solo markers", () => {

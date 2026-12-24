@@ -100,6 +100,7 @@ import { getDocument, getOrCreateDocument } from "../../src/server/yjs/provider.
 import {
   CTRL_ROOM,
   TANDEM_PURCHASE_URL,
+  TANDEM_SITE_URL,
   Y_MAP_ANNOTATION_REPLIES,
   Y_MAP_ANNOTATIONS,
   Y_MAP_AWARENESS,
@@ -295,7 +296,7 @@ describe("armed and keyless (#1521)", () => {
       const refusal = aiRefusal();
       expect(refusal).toMatchObject({ error: LICENSE_REQUIRED, kind: "unverifiable" });
       expect(refusal?.message).toMatch(/could not be verified/);
-      expect(refusal?.message).not.toContain(TANDEM_PURCHASE_URL);
+      expect(refusal?.message).not.toContain(TANDEM_SITE_URL);
     });
 
     it("admits a fresh trial (positive twin)", () => {
@@ -350,7 +351,7 @@ describe("armed and keyless (#1521)", () => {
       const res = await postMcp(initBody());
       const body = JSON.parse(res.text);
       expect(body.error.data).toEqual({ error: LICENSE_REQUIRED, kind: "unverifiable" });
-      expect(res.text).not.toContain(TANDEM_PURCHASE_URL);
+      expect(res.text).not.toContain(TANDEM_SITE_URL);
     });
 
     it("answers a batch with an array carrying the request's own id", async () => {

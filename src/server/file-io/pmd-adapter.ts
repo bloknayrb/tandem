@@ -110,6 +110,6 @@ export const pmdAdapter: FormatAdapter = {
     return [];
   },
   backupText(doc: Y.Doc) {
-    return saveMarkdown(doc);
+    return saveMarkdown(doc, { math: false }); // SPEC has no math: `$*a*$` is text.
   },
 };

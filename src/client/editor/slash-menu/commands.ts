@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { formatHasMath, NEW_MATH_BLOCK } from "../../../shared/math/scan";
 
 export type SlashCommandId =
   | "paragraph"
@@ -10,6 +11,7 @@ export type SlashCommandId =
   | "task-list"
   | "quote"
   | "code-block"
+  | "math-block"
   | "horizontal-rule"
   | "table";
 
@@ -35,6 +37,8 @@ export interface SlashCommandItem {
   // Short alias shown right-aligned in the row (e.g. "h1", "ul"). Display-only.
   hint: string;
   icon: SlashCommandIcon;
+  /** The document formats the row is offered in; left out, all of them. */
+  inFormat?: (format: string | undefined) => boolean;
   run: (editor: TiptapEditor) => void;
 }
 
@@ -48,6 +52,7 @@ type SlashCommandChain = ReturnType<TiptapEditor["chain"]> & {
   updateAttributes: (typeOrName: string, attributes: Record<string, unknown>) => SlashCommandChain;
   toggleBlockquote: () => SlashCommandChain;
   toggleCodeBlock: () => SlashCommandChain;
+  setCodeBlock: (attributes: typeof NEW_MATH_BLOCK) => SlashCommandChain;
   setHorizontalRule: () => SlashCommandChain;
   insertTable: (options: {
     rows: number;
@@ -224,6 +229,15 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     run: (editor) => chain(editor).toggleCodeBlock().run(),
   },
   {
+    id: "math-block",
+    label: "Math block",
+    keywords: ["math", "latex", "formula", "equation", "tex"],
+    hint: "$$",
+    icon: { kind: "glyph", glyph: "∑" },
+    inFormat: formatHasMath,
+    run: (editor) => chain(editor).setCodeBlock(NEW_MATH_BLOCK).run(),
+  },
+  {
     id: "horizontal-rule",
     label: "Horizontal rule",
     keywords: ["hr", "divider", "rule", "separator"],
@@ -266,13 +280,8 @@ export function findSlashCommandMatch(textBeforeCursor: string): SlashCommandMat
   return { fromOffset: slashOffset, query };
 }
 
-/** Commands a format cannot hold: Portable Markdown has no task list. */
-function offeredFor(format: string | undefined): SlashCommandItem[] {
-  return format === "pmd" ? SLASH_COMMANDS.filter((c) => c.id !== "task-list") : SLASH_COMMANDS;
-}
-
 export function filterSlashCommands(query: string, format?: string): SlashCommandItem[] {
-  const offered = offeredFor(format);
+  const offered = SLASH_COMMANDS.filter((c) => c.inFormat?.(format) ?? true);
   const normalized = query.trim().toLowerCase();
   if (!normalized) return offered;
 

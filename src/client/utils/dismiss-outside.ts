@@ -26,7 +26,7 @@ export type OutsideEventType = "mousedown" | "scroll";
  *
  * @param getElement Accessor returning the host element, or null if it hasn't mounted yet.
  * @param eventTypes Events to listen for. `"scroll"` always needs `capture: true` to fire for inner-scroll containers.
- * @param onOutside Fired when the event target is non-null and not contained by the element.
+ * @param onOutside Fired when the event target is not inside the element.
  * @param options.capture Defaults to `true` (matches both prior call sites).
  */
 export function onOutsideEvent(
@@ -37,7 +37,17 @@ export function onOutsideEvent(
 ): () => void {
   const { capture = true } = options;
 
+  // The press that opened the popup may still be on its way up to `document`:
+  // the browser runs microtasks between listeners, so Svelte can mount the popup
+  // and subscribe here mid-event. That press must not close what it just opened.
+  // Scripted `dispatchEvent` runs no microtasks, so only a real press shows this.
+  let opening = window.event;
+  const release = setTimeout(() => {
+    opening = undefined;
+  });
+
   function handle(event: Event) {
+    if (event === opening) return;
     const el = getElement();
     if (!el) return;
     if (event.target instanceof Node && el.contains(event.target)) return;
@@ -47,6 +57,7 @@ export function onOutsideEvent(
   for (const t of eventTypes) document.addEventListener(t, handle, capture);
 
   return () => {
+    clearTimeout(release);
     for (const t of eventTypes) document.removeEventListener(t, handle, capture);
   };
 }

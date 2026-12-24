@@ -47,7 +47,7 @@
  * handler-level `assertOriginAllowlisted` / `assertLoopbackForMutation` still
  * run after the parse, exactly as before.
  *
- * **Two exceptions: the three local-model settings POSTs** (kind
+ * **Two exceptions: the four local-model POSTs** (kind
  * `models-own-window`, #2404) **and the licence activate and deactivate**
  * (kinds `license` and `license-remove`, #2707). For those the origin decision
  * is made in THIS router, between `mw` and the parser, so a request that is not
@@ -68,6 +68,15 @@ import {
 import { localhostAllowedOrigins } from "@modelcontextprotocol/server";
 import express, { type Router } from "express";
 
+import {
+  API_ACP_CANCEL,
+  API_ACP_MANAGED_AGENT,
+  API_ACP_PERMISSIONS_DECIDE,
+  API_ACP_RELAUNCH,
+  API_ACP_SETTINGS,
+  API_ACP_START,
+  API_ACP_STOP,
+} from "../../shared/acp/contract.js";
 import {
   API_ANNOTATION_REPLY,
   API_APPLY_CHANGES,
@@ -171,7 +180,8 @@ export type RouteBodyKind =
   | "license"
   | "license-remove"
   | "small"
-  | "models-own-window";
+  | "models-own-window"
+  | "acp-own-window";
 
 /**
  * Every `/api` POST route whose registration carries its own body parser, and
@@ -198,15 +208,19 @@ export type RouteBodyKind =
  * - `license-remove` (deactivate, 100 kB after the own-window test, #2707):
  *   `small`'s parser behind the same own-window test, and not the activate
  *   chain, whose 413 speaks of a licence key.
- * - `small` (100 kB): ids, flags, a path, a config or an 8 KiB secret.
+ * - `small` (100 kB): ids, flags, a path, a config or a secret.
  *   100 kB is the ceiling these routes already had under the SDK's parser, so
  *   they see no change. Listed explicitly rather than left to the SDK, so the
  *   limit does not depend on an SDK default and this table stays complete.
  *
- * - `models-own-window` (100 kB, after the own-window test): the three POSTs
- *   that decide what a local model does (#2404). Their `Origin` must be one of
- *   Tandem's own page origins, and that is decided HERE, before the parser, so
+ * - `models-own-window` (100 kB, after the own-window test): the four
+ *   local-model POSTs (#2404, #2778). Their `Origin` must be one of Tandem's
+ *   own page origins, and that is decided HERE, before the parser, so
  *   a refused request's body is never read. The handlers decide again.
+ * - `acp-own-window` (100 kB, after `acpOwnWindowGate`): the mutating ACP
+ *   routes (ADR-060). Passes through while `!acpEnabled()` so dark builds
+ *   answer `404`; when lit, enforces own-window + D5 desktop secret before
+ *   reading the body.
  *
  * Adding a route-level parser to a registration without a row here makes it
  * dead code; the test fails on that.
@@ -239,7 +253,14 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_MODELS]: "models-own-window",
   [API_MODELS_LOCAL_SETTINGS]: "models-own-window",
   [API_MODELS_CHAT_ANSWERER]: "models-own-window",
-  [API_MODELS_SECRET]: "small",
+  [API_MODELS_SECRET]: "models-own-window",
+  [API_ACP_START]: "acp-own-window",
+  [API_ACP_STOP]: "acp-own-window",
+  [API_ACP_RELAUNCH]: "acp-own-window",
+  [API_ACP_CANCEL]: "acp-own-window",
+  [API_ACP_PERMISSIONS_DECIDE]: "acp-own-window",
+  [API_ACP_MANAGED_AGENT]: "acp-own-window",
+  [API_ACP_SETTINGS]: "acp-own-window",
 });
 
 export const reloadBodyParser: Handler = express.json({ limit: "8mb" });
@@ -267,8 +288,8 @@ export interface ApiBodyPreParserDeps {
   largeBody: Handler;
   /**
    * `ownWindowGate(policy)` from `models/own-window.ts`: refuses a request to
-   * the three local-model settings POSTs that is not from Tandem's own window
-   * (#2404), before its body is parsed. Required, so the three routes cannot be
+   * the four local-model POSTs that is not from Tandem's own window
+   * (#2404), before its body is parsed. Required, so the four routes cannot be
    * registered here without it.
    */
   modelsOwnWindowGate: Handler;
@@ -280,6 +301,11 @@ export interface ApiBodyPreParserDeps {
    */
   licenceActivateGate: Handler;
   licenceRemoveGate: Handler;
+  /**
+   * `acpOwnWindowGate(policy)` from `acp/desktop-token.ts`: passes through
+   * when `!acpEnabled()` and enforces own-window + D5 desktop secret when lit.
+   */
+  acpOwnWindowGate: Handler;
 }
 
 export function createApiBodyPreParser({
@@ -289,16 +315,10 @@ export function createApiBodyPreParser({
   modelsOwnWindowGate,
   licenceActivateGate,
   licenceRemoveGate,
+  acpOwnWindowGate,
 }: ApiBodyPreParserDeps): Router {
   const router = express.Router();
-  // A preflight leaves before any route can match it. Left in, an OPTIONS for a
-  // listed path collects "POST" and the router answers it itself (`Allow: POST`,
-  // no CORS headers), so the real preflight handler downstream never runs and
-  // the browser refuses every cross-origin JSON POST. Exiting here records no
-  // method, so the router's OPTIONS responder passes the request on. mcpApp
-  // still runs its own Host check on it.
   router.use(exitRouterOnPreflight);
-  // Then path-less: no param is decoded before the SDK Host and Origin checks.
   router.use(sdkRequestGate);
   router.post(pathsOf("upload"), mw, largeBody);
   router.post(pathsOf("reload"), mw, reloadBodyParser);
@@ -313,5 +333,6 @@ export function createApiBodyPreParser({
   router.post(pathsOf("license-remove"), mw, licenceRemoveGate, smallBodyParser);
   router.post(pathsOf("small"), mw, smallBodyParser);
   router.post(pathsOf("models-own-window"), mw, modelsOwnWindowGate, smallBodyParser);
+  router.post(pathsOf("acp-own-window"), mw, acpOwnWindowGate, smallBodyParser);
   return router;
 }

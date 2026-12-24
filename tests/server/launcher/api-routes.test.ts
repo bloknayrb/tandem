@@ -21,6 +21,7 @@ import {
   type LauncherRoutesDeps,
   registerLauncherRoutes,
 } from "../../../src/server/launcher/api-routes.js";
+import { ReaperNeedsDesktopAppError } from "../../../src/server/launcher/reaper-path.js";
 import { SettingsNewerError } from "../../../src/server/launcher/settings.js";
 import type { RespawnResult, Supervisor } from "../../../src/server/launcher/supervisor.js";
 import { TAURI_HOSTNAME } from "../../../src/shared/constants.js";
@@ -157,7 +158,7 @@ async function request(
 
 function makeStubStore(): LauncherRoutesDeps["store"] {
   return {
-    read: async () => ({ schemaVersion: 3, integrations: [] }),
+    read: async () => ({ schemaVersion: 4, integrations: [] }),
     write: async () => {},
   } as unknown as LauncherRoutesDeps["store"];
 }
@@ -486,6 +487,16 @@ describe("POST /api/launcher/relaunch", () => {
     expect(body.message).not.toBe("relaunch failed");
   });
 
+  it("does not tell an install that never had the reaper to reinstall", async () => {
+    const res = await relaunchThatThrows(
+      new ReaperNeedsDesktopAppError("tandem-reaper binary not found (checked /x)"),
+    );
+    const body = res.body as { code: string; message: string };
+    expect(body.code).toBe(LAUNCHER_ERROR_REAPER_NOT_FOUND);
+    expect(body.message).toContain("desktop app");
+    expect(body.message).not.toMatch(/reinstall/i);
+  });
+
   it("maps the missing-reaper throw to REAPER_NOT_FOUND with a friendly hint", async () => {
     const res = await relaunchThatThrows(
       new Error("tandem-reaper binary not found (checked /home/u/.local/tandem-reaper)"),
@@ -610,7 +621,7 @@ describe("POST /api/launcher/working-directory", () => {
     let writtenFile: WrittenIntegrationsFile | null = null;
     const store = {
       read: async () => ({
-        schemaVersion: 3 as const,
+        schemaVersion: 4 as const,
         integrations: [
           {
             kind: "claude-code" as const,
@@ -647,7 +658,7 @@ describe("POST /api/launcher/working-directory", () => {
     let writtenFile: WrittenIntegrationsFile | null = null;
     const store = {
       read: async () => ({
-        schemaVersion: 3 as const,
+        schemaVersion: 4 as const,
         integrations: [
           {
             kind: "claude-code" as const,
@@ -749,7 +760,7 @@ describe("per-route 429 inflight gates (T2)", () => {
     const gate = deferred();
     const store = {
       read: async () => ({
-        schemaVersion: 3 as const,
+        schemaVersion: 4 as const,
         integrations: [
           {
             kind: "claude-code" as const,

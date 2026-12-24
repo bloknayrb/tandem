@@ -1,5 +1,8 @@
+import { API_SCRATCHPAD } from "../../shared/api-paths";
 import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { type CapturedAnchor, type ChatMessage, isChatNoticeRow } from "../../shared/types";
+import { agentBylineLabel } from "../utils/agentLabel";
+import { MCP_BASE_URL } from "../utils/backend-ports";
 
 export interface ChatExportDocument {
   id: string;
@@ -50,7 +53,7 @@ export function exportChatMarkdown(
       BYO_MODELS_ENABLED && isChatNoticeRow(message)
         ? "Tandem"
         : message.author === "claude"
-          ? (message.agentIdentity?.displayName ?? claudeLabel)
+          ? agentBylineLabel(message.agentIdentity, claudeLabel, message.clientAttribution)
           : "You";
     const metadata = [`**${author}**`, isoTime(message.timestamp)];
     const fileName = message.documentId ? fileNames.get(message.documentId) : undefined;
@@ -65,6 +68,24 @@ export function exportChatMarkdown(
   }
 
   return lines.join("\n").replace(/(?:---\n\n){2}$/u, "---\n");
+}
+
+/** Open the exported conversation as a new scratchpad. Throws with the server's reason. */
+export async function exportChatToScratchpad(
+  messages: readonly ChatMessage[],
+  fileNames: ReadonlyMap<string, string>,
+): Promise<void> {
+  const content = exportChatMarkdown(
+    messages,
+    Array.from(fileNames, ([id, fileName]) => ({ id, fileName })),
+  );
+  const response = await fetch(`${MCP_BASE_URL}${API_SCRATCHPAD}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  const result = (await response.json().catch(() => null)) as { message?: string } | null;
+  if (!response.ok) throw new Error(result?.message ?? "Chat could not be exported.");
 }
 
 export function localChatDateLabel(timestamp: number, now = new Date()): string {

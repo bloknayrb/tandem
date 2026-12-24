@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core";
+import { asMathShape } from "../../../shared/math/scan";
 
 /**
  * The fence info string's meta half (#1799).
@@ -26,6 +27,11 @@ import { Extension } from "@tiptap/core";
  * can therefore put arbitrary text in `meta`, which is why the value is
  * normalised to a single line at the mdast boundary (`mdast-ydoc.ts`,
  * `case "codeBlock"`) before it can be written onto a fence line.
+ *
+ * `mathFence` marks a block written between `$$` in the file and holds its
+ * layout (`MathShape`, shared/math/scan.ts). It is here for the same reason:
+ * undeclared, it would be pruned and the formula would be saved as a plain
+ * ```` ```math ```` fence.
  */
 export const CodeBlockFenceMeta = Extension.create({
   name: "codeBlockFenceMeta",
@@ -40,6 +46,13 @@ export const CodeBlockFenceMeta = Extension.create({
             parseHTML: (element: HTMLElement) => element.getAttribute("data-meta") || null,
             renderHTML: (attributes: Record<string, unknown>) =>
               attributes.meta ? { "data-meta": String(attributes.meta) } : {},
+          },
+          mathFence: {
+            default: null,
+            parseHTML: (element: HTMLElement) =>
+              asMathShape(element.getAttribute("data-math-fence")) ?? null,
+            renderHTML: (attributes: Record<string, unknown>) =>
+              attributes.mathFence ? { "data-math-fence": String(attributes.mathFence) } : {},
           },
         },
       },

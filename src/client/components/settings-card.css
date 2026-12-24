@@ -1,22 +1,39 @@
-/* Selectable "card" controls in the Settings tabs (theme swatches, text size,
- * density, editor font, per-format font). Their border and fill are computed
- * per-card in each tab's `cardStyle()` and stay in the inline `style`; only the
- * cross-fade lives here.
- *
- * It has to live in a stylesheet rather than in that string: an inline
- * `transition` can only be overridden with `!important`, and #1530's reduce-motion
- * guard needs a rule of its own to beat. A plain `.css` file rather than a
- * per-component `<style>` block because both tabs render the same control and
- * neither has a style block today — same arrangement as `tandem-banner.css`.
+/* The selectable cards in Settings: theme, density, text size, fonts, side
+ * panels. A card is `class="settings-card"` on a `role="radio"` button; its look
+ * comes from the `aria-checked` and `aria-disabled` it already has to carry.
  *
  * Picking a card is state feedback, so under reduced motion the new selection
- * simply lands. Both mechanisms are guarded: the media query for the OS setting,
- * `body.tandem-reduce-motion` for Tandem's own toggle.
+ * simply lands (#1530). Both mechanisms are guarded: the media query for the OS
+ * setting, `body.tandem-reduce-motion` for Tandem's own toggle.
  */
 .settings-card {
+  flex: 1;
+  min-height: 24px;
+  padding: var(--tandem-space-2);
+  border: 2px solid var(--tandem-border);
+  border-radius: var(--tandem-r-3);
+  background: var(--tandem-surface);
+  color: var(--tandem-fg-muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: center;
+  cursor: pointer;
   transition:
     border-color 0.15s,
     background 0.15s;
+}
+.settings-card[aria-checked="true"] {
+  border-color: var(--tandem-accent);
+  background: var(--tandem-accent-bg);
+  color: var(--tandem-accent-fg-strong);
+  font-weight: 600;
+}
+/* After the chosen look, which it covers. */
+.settings-card[aria-disabled="true"] {
+  background: var(--tandem-surface-muted);
+  color: var(--tandem-fg-subtle);
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 body.tandem-reduce-motion .settings-card {
   transition: none;
@@ -24,5 +41,13 @@ body.tandem-reduce-motion .settings-card {
 @media (prefers-reduced-motion: reduce) {
   .settings-card {
     transition: none;
+  }
+}
+/* The chosen card's tint is gone in this mode. */
+@media (forced-colors: active) {
+  .settings-card[aria-checked="true"]:not([aria-disabled="true"]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
   }
 }

@@ -23,4 +23,5 @@ import { vi } from "vitest";
 vi.mock(import("../../src/shared/loopback-fetch.js"), async (importOriginal) => ({
   ...(await importOriginal()),
   loopbackFetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
+  localOrLanFetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
 }));

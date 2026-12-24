@@ -29,8 +29,7 @@ describe("stdio stdin-EOF shutdown (#1823)", () => {
   it("runs the graceful shutdown on EOF instead of only logging", async () => {
     const block = stdinBlock(await readIndex());
     expect(block).toContain('process.stdin.on("end"');
-    expect(block).toMatch(/shutdown\(/);
-    expect(block).toContain("startupComplete");
+    expect(block).toMatch(/void shutdown\(/);
   });
 
   it("arms the gate only AFTER the open-document restore", async () => {
@@ -45,18 +44,13 @@ describe("stdio stdin-EOF shutdown (#1823)", () => {
     expect(armIdx).toBeGreaterThan(restoreIdx);
   });
 
-  it("gates on the POSITIVE condition, with the immediate exit in the else arm", async () => {
-    // The assertion that makes this file discriminate. An INVERTED guard
-    // (`if (!startupComplete) void shutdown(...)`) references both identifiers
-    // and would satisfy the first spec while doing exactly the data loss the
-    // gate exists to prevent. Polarity is the contract, so it is read
-    // positionally: `shutdown(` must come before `process.exit(0)`.
-    const block = stdinBlock(await readIndex());
-    expect(block).toMatch(/if\s*\(\s*startupComplete\s*\)/);
-    const shutdownIdx = block.indexOf("shutdown(");
-    const exitIdx = block.indexOf("process.exit(0)");
-    expect(shutdownIdx).toBeGreaterThan(-1);
-    expect(exitIdx).toBeGreaterThan(-1);
-    expect(exitIdx).toBeGreaterThan(shutdownIdx);
+  it("leaves without saving until startup completes, before anything else in shutdown()", async () => {
+    // Polarity and position are the contract: an INVERTED guard, or one below
+    // the first save, does exactly the data loss the gate exists to prevent.
+    // Inside `shutdown()`, so no caller (stdin, signals, a dead pipe) can skip it.
+    const src = await readIndex();
+    expect(src).toMatch(
+      /async function shutdown\(signal: string\) \{\n\s*if \(!startupComplete\) process\.exit\(0\);/,
+    );
   });
 });

@@ -70,9 +70,9 @@ const NAME_PLACEHOLDER: Readonly<Record<string, string>> = {
 const S7 =
   "For this model, Tandem sends your document's text only to the Endpoint address you enter. The model server at that address may pass it on.";
 const HINT_WITH_PORT = (address: string) =>
-  `The server's address on this computer, for example ${address}. Leave off /chat/completions; a trailing /v1 is ignored.`;
+  `The server's address on this computer or your local network, for example ${address}. Leave off /chat/completions; a trailing /v1 is ignored.`;
 const HINT_NO_PORT =
-  "The server's address on this computer, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.";
+  "The server's address on this computer or your local network, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.";
 const HINT: Readonly<Record<string, string>> = {
   "local-ollama": HINT_WITH_PORT("http://127.0.0.1:11434"),
   "local-llamacpp": HINT_NO_PORT,
@@ -80,9 +80,9 @@ const HINT: Readonly<Record<string, string>> = {
   "local-other": HINT_NO_PORT,
 };
 const S1 =
-  "Tandem can use a model server on this computer that offers the OpenAI-compatible chat API, such as Ollama, LM Studio or llama.cpp. Hugging Face models can be used through one of these if the server runs them. Tandem does not download models.";
+  "Tandem can use a model server on this computer or your local network that offers the OpenAI-compatible chat API, such as Ollama, LM Studio or llama.cpp. Hugging Face models can be used through one of these if the server runs them. Tandem does not download models.";
 const S2 =
-  'When Tandem sends your local model a message, it includes your document\'s text when the document is short, tools for reading your document, and, in Tandem mode if you allow it under "Local models and your document", tools for adding comments and suggestions. Tandem reads the reply as a stream. A server or model that does not support tool calling may fail. Models differ in how well they do this.';
+  'When Tandem sends your local model a message, it includes your document\'s text when the document is short, tools for reading your document, and, in Tandem mode if you allow it under "Local comments & suggestions", tools for adding comments and suggestions. Tandem reads the reply as a stream. A server or model that does not support tool calling may fail. Models differ in how well they do this.';
 
 describe("ModelEditModal — every local provider", () => {
   for (const p of LOCAL_MODEL_PROVIDERS) {
@@ -142,11 +142,11 @@ describe("ModelEditModal — every local provider", () => {
 describe("ModelEditModal — the hint's two shapes (S3)", () => {
   it("with a prefill it names it; without one it names no port", () => {
     expect(endpointHint("http://127.0.0.1:1234")).toBe(
-      "The server's address on this computer, for example http://127.0.0.1:1234. Leave off /chat/completions; a trailing /v1 is ignored.",
+      "The server's address on this computer or your local network, for example http://127.0.0.1:1234. Leave off /chat/completions; a trailing /v1 is ignored.",
     );
     const none = endpointHint("");
     expect(none).toBe(
-      "The server's address on this computer, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.",
+      "The server's address on this computer or your local network, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.",
     );
     expect(none).not.toMatch(/:\d{2,5}\b/);
   });
@@ -162,7 +162,7 @@ describe("ModelEditModal — the hint's two shapes (S3)", () => {
       expect(s).not.toMatch(/answers/i);
     }
     expect(LOCAL_SERVERS_LINE).toBe(
-      "Tandem can use a model server on this computer that offers the OpenAI-compatible chat API, such as Ollama, LM Studio or llama.cpp. Hugging Face models can be used through one of these if the server runs them. Tandem does not download models.",
+      "Tandem can use a model server on this computer or your local network that offers the OpenAI-compatible chat API, such as Ollama, LM Studio or llama.cpp. Hugging Face models can be used through one of these if the server runs them. Tandem does not download models.",
     );
   });
 });

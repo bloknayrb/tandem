@@ -86,4 +86,13 @@ describe("code-block fence meta through the clipboard", () => {
     const editor = makeEditor("<pre><code>plain</code></pre>");
     expect(editor.state.doc.firstChild?.attrs.meta).toBeNull();
   });
+
+  it("a `$$` block keeps its layout, and an unknown one is dropped", () => {
+    const math = makeEditor(
+      '<pre data-math-fence="compact"><code class="language-math">x^2</code></pre>',
+    );
+    expect(roundTrip(math)).toMatchObject({ language: "math", mathFence: "compact" });
+    const foreign = makeEditor('<pre data-math-fence="evil"><code>x</code></pre>');
+    expect(foreign.state.doc.firstChild?.attrs.mathFence).toBeNull();
+  });
 });

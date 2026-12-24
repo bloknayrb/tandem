@@ -186,7 +186,7 @@ export async function initCrashReporting(): Promise<void> {
 
 /**
  * Whether client crash reporting is active (Tauri WebView + operator-configured
- * DSN). Used by the Settings → About status row so users can see at a glance
+ * DSN). Used by the Settings → Help & about status row so users can see at a glance
  * whether telemetry is on, without exposing a toggle (the DSN env var is the
  * single source of truth — opt-in, off by default).
  */

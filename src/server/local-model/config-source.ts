@@ -11,8 +11,8 @@
  *
  * Three outcomes, because "no config" means two different things to the user:
  *
- *  - `ok` — an enabled local default with an endpoint that passes the loopback
- *    check. The engine re-validates the endpoint at fetch time (validate-at-use
+ *  - `ok` — an enabled local default with an endpoint that passes the address
+ *    check (loopback or private LAN). The engine re-validates the endpoint at fetch time (validate-at-use
  *    / TOCTOU); this resolve-time check is defense-in-depth.
  *  - `none` — the ordinary ways of saying "Claude is my collaborator": nothing
  *    saved, a disabled default, a cloud default (cloud BYO keys are v1.1), or no
@@ -43,6 +43,7 @@ import { createHash } from "node:crypto";
 
 import { isLocalProvider } from "../../shared/models/contract.js";
 import { AGENT_DISPLAY_NAME_MAX } from "../../shared/types.js";
+import { modelKeyFor } from "../models/model-keys.js";
 import { getCachedModelsFile } from "../models/registry.js";
 import { type LocalModelConfig, validateEndpoint } from "./config.js";
 
@@ -111,6 +112,9 @@ export function resolveLocalModel(): LocalModelResolution {
         `entry ${logId(entry.id)} endpoint rejected (${check.code})`,
       );
     }
+    // The key is handed out only for the address it was saved for. None saved,
+    // or saved for another address: the request goes without one.
+    const apiKey = entry.apiKeyRef && modelKeyFor(entry.apiKeyRef, entry.endpoint);
     return {
       kind: "ok",
       entryId: entry.id,
@@ -122,6 +126,7 @@ export function resolveLocalModel(): LocalModelResolution {
         // The provider never reaches the wire: it decides only the label, the
         // list group, the colour, the address prefill and the hint's example.
         transport: "v1",
+        ...(apiKey ? { apiKey } : {}),
         // #1123 M3: build the byline identity ONCE here. CLAMP the displayName:
         // the registry permits longer names (client ≤256, server schema
         // unbounded) than the durable-record bound, and an over-long

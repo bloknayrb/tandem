@@ -79,7 +79,12 @@ function functionBody(source: string, name: string, nextName: string | undefined
  * copy, with nothing red anywhere.
  */
 describe("the per-status render policy matches existing-config.ts's producers (#1422)", () => {
-  const tandemBody = functionBody(producerSource, "validateTandemEntry", "validateChannelEntry");
+  // `validateHttpEntry` holds the url branch of `validateTandemEntry`.
+  const httpStart = producerSource.indexOf("function validateHttpEntry");
+  expect(httpStart).toBeGreaterThan(-1);
+  const tandemBody =
+    producerSource.slice(httpStart, producerSource.indexOf("export function validateTandemEntry")) +
+    functionBody(producerSource, "validateTandemEntry", "validateChannelEntry");
   const channelBody = functionBody(producerSource, "validateChannelEntry", undefined);
   const tandemProducers = scanProducers(tandemBody);
   const channelProducers = scanProducers(channelBody);

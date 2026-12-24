@@ -63,6 +63,7 @@ import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import * as currency from "./doctor-entry-currency.js";
+import * as opencode from "./doctor-opencode.js";
 import {
   evaluateNodeSecurity,
   isOlderTriplet,
@@ -2739,15 +2740,6 @@ function checkTandemPlugin(r: Recorder): void {
   }
 }
 
-function checkClaudeCli(r: Recorder): void {
-  const result = evaluateClaudeCli(detectClaudeCli(), isBareNameLaunchable());
-  if (result.status === "pass") {
-    r.pass(result.message);
-  } else {
-    r.warn(result.message, result.fix);
-  }
-}
-
 // ── Check: port status ──────────────────────────────────────────────
 
 function probePort(port: number, timeoutMs = 2000): Promise<boolean> {
@@ -3568,7 +3560,7 @@ async function checkAnnotationStore(r: Recorder, listArchivePaths: boolean): Pro
  *
  * A downgrade leaves a file this build cannot read, and every
  * `/api/integrations/*` route then rejects — so the wizard and the Settings
- * Claude Code tab are dead. `doctor` had no check for it at all, which made the
+ * AI Assistant page are dead. `doctor` had no check for it at all, which made the
  * one diagnostic a user is told to run silent on the cause.
  *
  * Read-only and total. An absent file is a pass, and so is an unparseable one,
@@ -3592,7 +3584,7 @@ async function checkIntegrationsFile(r: Recorder): Promise<void> {
     } else {
       r.warn(
         `integrations.json could not be read (${code ?? errMsg(err)})`,
-        `Until it is readable the integrations wizard and the Settings Claude Code tab will not load. Check the file's permissions: ${filePath}`,
+        `Until it is readable the integrations wizard and Settings → AI Assistant will not load. Check the file's permissions: ${filePath}`,
         { exists: true, code: code ?? null },
       );
     }
@@ -3615,7 +3607,7 @@ async function checkIntegrationsFile(r: Recorder): Promise<void> {
   if (typeof found === "number" && found > INTEGRATIONS_SCHEMA_VERSION) {
     r.warn(
       `integrations.json carries schemaVersion ${found}, newer than this build supports (${INTEGRATIONS_SCHEMA_VERSION})`,
-      "Written by a newer Tandem. Update Tandem, or remove the integrations file; until then the integrations wizard and the Settings Claude Code tab will not load.",
+      "Written by a newer Tandem. Update Tandem, or remove the integrations file; until then the integrations wizard and Settings → AI Assistant will not load.",
       { schemaVersion: found, supported: INTEGRATIONS_SCHEMA_VERSION },
     );
     return;
@@ -3884,10 +3876,7 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   const cwd = process.cwd();
   const repo = probeTandemEditorRepo(cwd);
   const devRepo = repo === "yes";
-  // "Server not running" fixes differ by install kind: a source checkout starts
-  // the server with `npm run dev:standalone`; a global/desktop install has no
-  // such script — the user launches the app (or `tandem`). Pointing global-install
-  // users at `npm run dev:standalone` is a dead end (#new-user-friction audit).
+  // `npm run dev:standalone` exists only in a source checkout.
   const startHint = devRepo
     ? "npm run dev:standalone"
     : "Launch the Tandem desktop app, or run `tandem` in a terminal";
@@ -3940,7 +3929,18 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
     checkDesktopMcpConfig(r, cliAvailable, rows, opts.homeOverride),
   );
   await r.check("node-toolchain", () => checkNodeToolchain(r));
-  await r.check("claude-cli", () => checkClaudeCli(r));
+  await r.check("claude-cli", () =>
+    recordEvaluation(r, evaluateClaudeCli(detectClaudeCli(), isBareNameLaunchable())),
+  );
+  await r.check("opencode-cli", () =>
+    recordEvaluation(r, opencode.checkOpencodeCliOutcome(opts.homeOverride)),
+  );
+  await r.check("opencode-mcp-config", () =>
+    recordEvaluation(r, opencode.checkOpencodeMcpConfigOutcome(opts.homeOverride)),
+  );
+  await r.check("opencode-plugin", () =>
+    recordEvaluation(r, opencode.checkOpencodePluginOutcome(mcpPort, opts.homeOverride)),
+  );
   await r.check("tandem-plugin", () => checkTandemPlugin(r));
   await r.check("annotation-store", () => checkAnnotationStore(r, opts.listArchivePaths ?? false));
   await r.check("integrations-file", () => checkIntegrationsFile(r));

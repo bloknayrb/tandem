@@ -507,6 +507,7 @@ test("toggling the setting live re-sizes the strip, stranding no per-tab floor",
   expect(Math.max(...beforeWidths) - Math.min(...beforeWidths)).toBeGreaterThan(15);
 
   await openSettingsViaBrandMenu(page);
+  await page.locator("[data-testid='settings-modal-tab-appearance']").click();
   await page.locator("[data-testid='appearance-uniform-tab-width'] input").check();
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-testid='settings-modal']")).toHaveCount(0, { timeout: 2_000 });

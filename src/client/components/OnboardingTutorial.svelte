@@ -1,6 +1,7 @@
 <script lang="ts">
 import { COWORK_ENABLED } from "../../shared/constants";
 import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { recipientName } from "../status/tandem-agent.svelte";
 import type { CoworkStatus } from "../types";
 import CoworkOnboardingStep from "./CoworkOnboardingStep.svelte";
 import LiveRegion from "./LiveRegion.svelte";
@@ -47,8 +48,8 @@ const items = $derived([
   {
     id: "ask",
     done: asked,
-    label: "Ask Claude something",
-    hint: "Select text, click Annotate and send it to Claude, or type in the Chat panel.",
+    label: `Ask ${recipientName("Claude")} something`,
+    hint: `Select text, click Annotate and send it to ${recipientName("Claude")}, or type in the Chat panel.`,
   },
   {
     id: "edit",

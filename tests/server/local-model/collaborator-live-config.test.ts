@@ -359,7 +359,7 @@ describe("collaborator — a model saved through POST /api/models reaches the lo
 
   for (const [label, endpoint] of [
     ["https on loopback", "https://127.0.0.1:23456"],
-    ["a LAN address", "http://192.168.1.20:23456"],
+    ["a public host", "http://ollama.example.com:23456"],
     ["an address with a user name and password", "http://someuser:hunter2pw@127.0.0.1:23457"],
   ] as const) {
     it(`a default whose endpoint is rejected (${label}): exactly one notice over several chats`, async () => {
@@ -405,7 +405,7 @@ describe("collaborator — a model saved through POST /api/models reaches the lo
     await chat(2);
     expect(getBuffer()).toHaveLength(1);
 
-    await save(file([entry({ endpoint: "http://192.168.1.20:11434" })], "m-1"));
+    await save(file([entry({ endpoint: "http://ollama.example.com:11434" })], "m-1"));
     await chat(3);
 
     const notes = getBuffer();
@@ -465,7 +465,7 @@ describe("collaborator — a model saved through POST /api/models reaches the lo
   });
 
   it("a sole enabled local model with NO default still has its endpoint checked", async () => {
-    await save(file([entry({ endpoint: "http://192.168.1.20:11434" })], null));
+    await save(file([entry({ endpoint: "http://ollama.example.com:11434" })], null));
     await chat(3);
 
     expect(runs).toEqual([]);
@@ -558,7 +558,7 @@ describe("collaborator — a model saved through POST /api/models reaches the lo
   describe("every state that resolves to no local model gets the same chat notice, whose fix holds there (#1123)", () => {
     // Written out: a change of wording is a change of this test.
     const NOTICE =
-      "No local model could answer this message. In Settings → Models, add or turn on a local model and mark it as Default, or set who answers your chat back to Claude and send your message again.";
+      "No local model could answer this message. In Settings → Models & chat, add or turn on a local model and mark it as Default, or set who answers your chat back to Connected assistant and send your message again.";
     const CLOUD = entry({
       id: "c-1",
       provider: "openai",

@@ -652,6 +652,7 @@ describe("R4.1: the three lists", () => {
         "superseded",
         "inProgress",
         "agentIdentity",
+        "clientAttribution",
         "chatNotice",
         "delivered",
         "greeting",

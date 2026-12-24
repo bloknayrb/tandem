@@ -1,0 +1,87 @@
+/* The editor's base rules, copied from Tiptap (`@tiptap/core/src/style.ts`),
+ * which otherwise adds them as a <style> element at run time. The desktop app
+ * blocks that: Tauri adds a nonce to `style-src` for index.html's own <style>
+ * tags, and with a nonce present the browser ignores 'unsafe-inline'. Without
+ * these rules line breaks draw as spaces and a second typed space goes into
+ * the file as a no-break space. Editor.svelte sets `injectCSS: false`;
+ * tests/client/tiptap-base-css.test.ts compares this copy with the package. */
+.ProseMirror {
+  position: relative;
+}
+
+.ProseMirror {
+  word-wrap: break-word;
+  white-space: break-spaces;
+  -webkit-font-variant-ligatures: none;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+}
+
+.ProseMirror [contenteditable="false"] {
+  white-space: normal;
+}
+
+.ProseMirror [contenteditable="false"] [contenteditable="true"] {
+  white-space: pre-wrap;
+}
+
+.ProseMirror pre {
+  white-space: pre-wrap;
+}
+
+img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.ProseMirror-gapcursor {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  margin: 0;
+}
+
+.ProseMirror-gapcursor:after {
+  content: "";
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid black;
+  animation: ProseMirror-cursor-blink 1.1s steps(2, start) infinite;
+}
+
+@keyframes ProseMirror-cursor-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.ProseMirror-hideselection *::-moz-selection {
+  background: transparent;
+}
+
+.ProseMirror-hideselection * {
+  caret-color: transparent;
+}
+
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+/* Tandem's own from here: the gap cursor holds still where motion is reduced. */
+@media (prefers-reduced-motion: reduce) {
+  .ProseMirror-gapcursor:after {
+    animation: none;
+  }
+}
+body.tandem-reduce-motion .ProseMirror-gapcursor:after {
+  animation: none;
+}

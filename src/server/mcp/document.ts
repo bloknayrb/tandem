@@ -1130,7 +1130,7 @@ export function registerDocumentTools(server: ToolHost): void {
     withErrorBoundary(
       "tandem_editList",
       async ({ at, op, markdown, checked, documentId: givenId }, caller) => {
-        const parsedInsert = await parseInsertMarkdown(op, markdown); // before the queue (#2610)
+        const parsedInsert = await parseInsertMarkdown(op, markdown, getCurrentDoc(givenId));
         return ownedWrite(
           caller,
           "tandem_editList",
@@ -1300,7 +1300,7 @@ export function registerDocumentTools(server: ToolHost): void {
         }
         return null;
       };
-      const parsedEarly = await parseWithinCap(content); // before the queue (#2610 review)
+      const parsedEarly = await parseWithinCap(content, getCurrentDoc(givenId));
       return ownedWrite(
         caller,
         "tandem_appendContent",

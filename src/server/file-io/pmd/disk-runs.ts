@@ -252,7 +252,15 @@ export function endsWithShortcut(n: PhrasingContent | undefined, maps: RefMap[])
 }
 
 /** Nodes whose html children are raw runs inside text, not raw blocks. */
-const INLINE_PARENTS = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "link"]);
+const INLINE_PARENTS = new Set([
+  "paragraph",
+  "heading",
+  "tableCell",
+  "emphasis",
+  "strong",
+  "delete",
+  "link",
+]);
 
 /**
  * Does an edited raw run use a definition the disk had and the edit removed?

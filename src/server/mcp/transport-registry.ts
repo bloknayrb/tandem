@@ -115,6 +115,12 @@ export interface McpSessionEntry<S extends ClosableServer = ClosableServer, T = 
    * the same `isSpawnLive` mask.
    */
   bindKind?: BoundTransportKind;
+  /**
+   * The serial of the managed agent's spawn this transport bound to (ADR-060),
+   * never the handle. Set once and never cleared, so every call on it passes
+   * `refuseAcpRequest` even after that spawn has ended.
+   */
+  acpSpawn?: number;
 }
 
 export interface McpSessionRegistryOptions<S extends ClosableServer, T> {
@@ -126,6 +132,15 @@ export interface McpSessionRegistryOptions<S extends ClosableServer, T> {
    * did — except it now takes 16 sessions to get there instead of 2.
    */
   maxSessions?: number;
+  /**
+   * Whether an entry is the agent Tandem itself runs. The cap spares such
+   * entries, up to half the slots: a client that keeps opening connections
+   * would otherwise push out an agent that is quiet because it is thinking,
+   * and one that cannot reconnect is then stopped in the middle of its answer.
+   * Past half, the least recently used of them are ordinary, so the cap always
+   * finds something to close.
+   */
+  isOwnAgent?: (entry: McpSessionEntry<S, T>) => boolean;
   /** Idle time after which `reapIdle()` closes a session. */
   idleTtlMs?: number;
   /** Injectable clock for tests. */
@@ -289,6 +304,9 @@ export function readClientName(initialize: unknown): string | undefined {
   return sanitizeForLog(name) === name ? name : undefined;
 }
 
+/** The Claude sessions Tandem ran itself: their ids, or a test for one. */
+export type OwnClaudeSessions = ReadonlySet<string> | ((claudeSessionId: string) => boolean);
+
 /**
  * Whether a LIVE entry from any client other than the Claude sessions in
  * `ownClaudeSessionIds` is in the registry — the launcher's "is another AI on?"
@@ -314,17 +332,23 @@ export function readClientName(initialize: unknown): string | undefined {
  */
 export function hasLiveEntryOtherThan(
   entries: ReadonlyArray<
-    Pick<McpSessionEntry, "claudeSessionId" | "clientName" | "openStreams" | "lastSeenAt">
+    Pick<
+      McpSessionEntry,
+      "claudeSessionId" | "clientName" | "openStreams" | "lastSeenAt" | "acpSpawn"
+    >
   >,
-  ownClaudeSessionIds: ReadonlySet<string>,
+  ownClaude: OwnClaudeSessions,
   now: number,
 ): boolean {
-  const own = new Set([...ownClaudeSessionIds].map(claudeIdKey));
+  const keys = typeof ownClaude === "function" ? null : new Set([...ownClaude].map(claudeIdKey));
+  const isOwn = (id: string): boolean =>
+    typeof ownClaude === "function" ? ownClaude(id) : keys?.has(claudeIdKey(id)) === true;
   return entries.some(
     (e) =>
       isLiveEntry(e, now) &&
+      e.acpSpawn === undefined &&
       e.clientName !== CLAUDE_DESKTOP_CLIENT_NAME &&
-      (e.claudeSessionId === undefined || !own.has(claudeIdKey(e.claudeSessionId))),
+      (e.claudeSessionId === undefined || !isOwn(e.claudeSessionId)),
   );
 }
 
@@ -373,12 +397,12 @@ export function createMcpSessionRegistry<S extends ClosableServer, T>(
   /** Edge-trigger for the pinned-skip log in `reapIdle` — see the comment there. */
   let lastPinnedSkipCount = 0;
 
+  /** The least recently used entry that the cap may close. */
   function lruEntry(): McpSessionEntry<S, T> | undefined {
-    let oldest: McpSessionEntry<S, T> | undefined;
-    for (const entry of sessions.values()) {
-      if (!oldest || entry.lastSeenAt < oldest.lastSeenAt) oldest = entry;
-    }
-    return oldest;
+    const oldestFirst = [...sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt);
+    const own = oldestFirst.filter((e) => opts.isOwnAgent?.(e));
+    const spared = new Set(own.slice(Math.max(0, own.length - Math.floor(maxSessions / 2))));
+    return oldestFirst.find((e) => !spared.has(e));
   }
 
   return {
@@ -392,7 +416,7 @@ export function createMcpSessionRegistry<S extends ClosableServer, T>(
         const victim = lruEntry();
         if (!victim) break;
         console.error(
-          `[Tandem] MCP session cap (${maxSessions}) reached — evicting least-recently-used session ` +
+          `[Tandem] MCP session cap (${maxSessions}) reached — evicting session ` +
             `${sessionIdForLog(victim.sessionId)} (${victim.openStreams} open stream(s))`,
         );
         await closeEntry(victim, "lru");

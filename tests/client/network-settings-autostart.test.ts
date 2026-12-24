@@ -49,6 +49,7 @@ vi.mock(import("../../src/client/hooks/useAutostart.svelte.js"), () => ({
       return toggleError;
     },
     loading: false,
+    loadFailed: false,
     toggle,
   }),
 }));
@@ -59,7 +60,7 @@ vi.mock(import("../../src/client/cowork/cowork-helpers.js"), async (importOrigin
 }));
 
 // Mutable, defaulting to `{ info: null, loading: false }` — the #1818 port-hint
-// test needs `info.transport === "http"` (the Loopback Port row, hint
+// test needs `info.transport === "http"` (the HTTP port, hint
 // included, only renders inside `{#if isHttp}`) to give the hint's absence a
 // positive control, which a fixed `info: null` mock cannot express.
 let appInfoCell: AppInfoState = { info: null, loading: false };
@@ -69,9 +70,10 @@ vi.mock(import("../../src/client/hooks/useAppInfo.svelte.js"), () => ({
 }));
 
 import NetworkSettings from "../../src/client/components/NetworkSettings.svelte";
+import SettingsGeneralTab from "../../src/client/components/settings-tabs/SettingsGeneralTab.svelte";
 
-function mount() {
-  const { container } = render(NetworkSettings, {
+function mount(page: typeof SettingsGeneralTab = SettingsGeneralTab) {
+  const { container } = render(page, {
     props: {
       open: true,
       settings: {
@@ -114,7 +116,7 @@ afterEach(() => {
   appInfoCell = { info: null, loading: false };
 });
 
-describe("NetworkSettings — start-at-login toggle", () => {
+describe("Settings → General — start-at-login toggle", () => {
   it("follows the OS when the status changes with no click at all", async () => {
     // The binding must be live. Every other test here reads `box.checked` after
     // a click, and a click sets `.checked` by itself — so if the mocked status
@@ -203,9 +205,9 @@ describe("NetworkSettings — start-at-login toggle", () => {
  */
 describe("NetworkSettings — restart button + port hint (#1818)", () => {
   // Not just copy: the Rust error dialogs in src-tauri/src/lib.rs send stuck
-  // users to "Settings → Network → Restart server" by this exact name.
+  // users to "Settings → Server → Restart server" by this exact name.
   it('labels the restart button "Restart server"', () => {
-    const { container } = mount();
+    const { container } = mount(NetworkSettings);
     const btn = container.querySelector<HTMLButtonElement>(
       "[data-testid='network-restart-sidecar']",
     );
@@ -213,7 +215,7 @@ describe("NetworkSettings — restart button + port hint (#1818)", () => {
   });
 
   it("drops the dead tandem start --port hint, with a positive control on the row it lives in", () => {
-    // Positive control FIRST: the Loopback Port row (hint included) lives
+    // Positive control FIRST: the HTTP port (hint included) lives
     // inside `{#if isHttp}`, which is false whenever `info` is `null` — the
     // module-scope default this suite otherwise uses. Without forcing
     // `transport: "http"` here, `not.toContain("tandem start --port")` would
@@ -229,9 +231,9 @@ describe("NetworkSettings — restart button + port hint (#1818)", () => {
       } as AppInfoData,
       loading: false,
     };
-    const { container } = mount();
+    const { container } = mount(NetworkSettings);
 
-    expect(container.textContent).toContain("Loopback Port");
+    expect(container.textContent).toContain("HTTP port");
     expect(container.textContent).toContain("3479");
     expect(container.textContent).not.toContain("tandem start --port");
   });

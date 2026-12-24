@@ -2,7 +2,7 @@
 /**
  * Reproducible generator for the v1.0 performance-gate fixture.
  *
- * The gate (docs/roadmap.md §"Performance gate") originally called for "a ~50-page
+ * The gate (docs/roadmap-v1.md §"Performance gate") originally called for "a ~50-page
  * markdown document produced by a checked-in generator script" (wording preserved in
  * docs/roadmap-history.md). This is that script.
  *

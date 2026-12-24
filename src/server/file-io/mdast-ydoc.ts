@@ -2,6 +2,7 @@ import type { AlignType, ListItem, PhrasingContent, Root, RootContent, Table } f
 import * as Y from "yjs";
 import { RAW_MARKDOWN_MARK } from "../../shared/constants.js";
 import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
+import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline } from "./markdown.js";
 
@@ -291,27 +292,7 @@ function blockToYxml(
     }
 
     case "code": {
-      const el = new Y.XmlElement("codeBlock");
-      // Carry the meta as well as `lang` (#1799): `node.meta` holds the
-      // Docusaurus/MkDocs/Shiki tail (`title="x.ts" {1,3}`) and was dropped
-      // silently. It rides in its OWN attribute, not appended to `language`,
-      // because Tiptap's CodeBlock renders `language` into the code element's
-      // `class` and parses it back off `classList` — a value with a space in
-      // it splits into several classes there and reads back as the first
-      // token, so a combined info string is silently truncated to `js` by any
-      // clipboard HTML round trip (copy a fence, paste it). `meta` survives
-      // y-prosemirror's schema filter because `CodeBlockFenceMeta`
-      // (`src/client/editor/extensions/code-block-meta.ts`) declares it —
-      // anything outside the client schema is deleted on sync.
-      //
-      // Each stored only when there is something to store — same reasoning as
-      // `spread` above: an unconditional `setAttribute` would put `language=""`
-      // on every bare fence with byte-identical output, which is why it would
-      // go unnoticed.
-      const lang = (node.lang ?? "").trim();
-      const meta = (node.meta ?? "").trim();
-      if (lang) el.setAttribute("language", lang);
-      if (meta) el.setAttribute("meta", meta);
+      const el = codeToYxml(node);
       const text = new Y.XmlText();
       el.insert(0, [text]);
       deferred.push({ xmlText: text, plainText: node.value });
@@ -766,31 +747,11 @@ function yxmlToMdast(el: Y.XmlElement): RootContent | null {
     }
 
     case "codeBlock": {
-      // `language` is the fence language, `meta` the Docusaurus/Shiki tail
-      // (#1799) — two attributes, because Tiptap round-trips `language`
-      // through a CSS class (see `case "code"`). mdast wants `null` rather
-      // than `""` for either when absent.
-      //
-      // Both are normalised here rather than trusted: they reach the Y.Doc
-      // from a browser paste (`data-meta` survives the DOM by design, so
-      // forged HTML can carry anything) as well as from the loader, and
-      // `remark-stringify` writes them onto the fence line verbatim — a
-      // newline in either would break out of the fence and rewrite the user's
-      // file. A language is one token by definition and meta is one line, so
-      // that is what is allowed through.
-      const lang = ((el.getAttribute("language") as string | undefined) ?? "")
-        .trim()
-        .split(/\s/)[0];
-      const meta = ((el.getAttribute("meta") as string | undefined) ?? "")
-        .replace(/[\r\n]+/g, " ")
-        .trim();
       let value = "";
       for (const child of el.toArray()) {
-        if (child instanceof Y.XmlText) {
-          value += xmlTextPlain(child);
-        }
+        if (child instanceof Y.XmlText) value += xmlTextPlain(child);
       }
-      return { type: "code", lang: lang || null, meta: meta || null, value } as any;
+      return codeToMdast(el, value);
     }
 
     case "horizontalRule":
@@ -1282,7 +1243,7 @@ function cellToPhrasingContent(cell: Y.XmlElement): PhrasingContent[] {
       const chunk =
         child.nodeName === "paragraph"
           ? deltaToPhrasingContent(child)
-          : plainTextToPhrasingContent(plainTextFromElement(child));
+          : plainTextToPhrasingContent(cellBlockText(child, plainTextFromElement(child)));
       if (isNonEmptyPhrasing(chunk)) chunks.push(chunk);
     } else if (child instanceof Y.XmlText) {
       const direct = deltaToPhrasingContent(cell);

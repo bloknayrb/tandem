@@ -70,6 +70,8 @@ export interface McpRequestContext {
    * client-supplied header. Read it only through {@link isCurrentPeerLoopback} (#1952).
    */
   peerIsLoopback?: boolean;
+  /** Validated MCP `clientInfo.name` captured at initialize (#2115, #2455, ADR-060 D1). */
+  clientName?: string;
 }
 
 const storage = new AsyncLocalStorage<McpRequestContext>();

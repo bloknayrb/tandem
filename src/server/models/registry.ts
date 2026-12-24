@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 
 import type { ModelsFile } from "../../shared/models/contract.js";
 import { resolveAppDataDir } from "../platform.js";
+import { __resetModelKeysForTests, pruneModelKeys } from "./model-keys.js";
 import type { ModelsWriteSource } from "./own-window.js";
 import { emptyModelsFile } from "./schema.js";
 import { createModelStore, type ModelStore, serializeModelsFile } from "./store.js";
@@ -102,11 +103,15 @@ function getStore(): ModelStore {
 
 /**
  * Warm the cache from disk. Awaited at boot before the collaborator starts.
- * Never throws — any failure leaves the cache empty (loop inert).
+ * Never throws — any failure leaves the cache empty (loop inert). `readOnly`:
+ * another Tandem may be saving a key right now, so unused keys are left to it.
+ * That is so for a server without the store lock, and for every stdio server:
+ * only an HTTP server saves keys, and one can run without the lock.
  */
-export async function primeModelStoreCache(): Promise<void> {
+export async function primeModelStoreCache(readOnly = false, transport = "http"): Promise<void> {
   try {
     setCache(await getStore().read(), PRIME);
+    if (!readOnly && transport === "http") await pruneUnusedModelKeys();
   } catch (err) {
     // read() is contractually non-throwing, so reaching here means a genuine
     // failure (e.g. createModelStore rejecting a bad appData path). Log it —
@@ -119,6 +124,22 @@ export async function primeModelStoreCache(): Promise<void> {
     );
     setCache(emptyModelsFile(), PRIME);
   }
+}
+
+/**
+ * Forget saved API keys no entry names (a save cut short between storing the
+ * key and saving its model). Boot only, after the prime and before the server
+ * listens, so it cannot race a save. Housekeeping, so it never throws. An empty
+ * registry prunes nothing: that is also what an unreadable `models.json` looks
+ * like, and its keys may be wanted once the file is repaired.
+ */
+async function pruneUnusedModelKeys(): Promise<void> {
+  if (cache.models.length === 0) return;
+  const used = new Set(cache.models.map((m) => m.apiKeyRef));
+  await pruneModelKeys((ref) => used.has(ref)).catch((err: unknown) => {
+    const code = (err as NodeJS.ErrnoException | null)?.code ?? "unknown error";
+    console.error(`[tandem] Could not remove unused API keys for local models (${code}).`);
+  });
 }
 
 /** Synchronous read of the last-primed registry. Used by the resolver. */
@@ -217,4 +238,5 @@ export function __resetModelRegistryForTests(basePath?: string): void {
   store = basePath ? createModelStore(basePath) : null;
   cache = emptyModelsFile();
   changeListeners.clear();
+  __resetModelKeysForTests(basePath);
 }

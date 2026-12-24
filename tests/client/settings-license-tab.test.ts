@@ -18,7 +18,7 @@ import { render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TandemSettings } from "../../src/client/hooks/useTandemSettings.svelte";
 import type { LicenseStatusResponse } from "../../src/client/utils/license-ui";
-import { TANDEM_PURCHASE_URL, TANDEM_SUPPORT_EMAIL } from "../../src/shared/constants";
+import { TANDEM_SITE_URL, TANDEM_SUPPORT_EMAIL } from "../../src/shared/constants";
 
 // Set BEFORE mount — the tab captures it once at init, which is the point of
 // the fix (the runtime never changes under a live component).
@@ -526,7 +526,7 @@ describe("Settings → License — Remove license (#1943)", () => {
     expect(text).toContain("nothing changes now");
     expect(text).toContain("wouldn't work at v1.0");
     expect(text).not.toContain("will be needed at v1.0");
-    expect(text).not.toContain(TANDEM_PURCHASE_URL);
+    expect(text).not.toContain(TANDEM_SITE_URL);
   });
 
   it("confirming removes, notifies and re-polls", async () => {

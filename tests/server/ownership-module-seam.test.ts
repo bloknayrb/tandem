@@ -56,6 +56,8 @@ describe("ownership flag module seam", () => {
       .map(([file]) => file)
       .sort();
     expect(importers).toEqual([
+      // ADR-060: the managed agent never runs without ownership (one of its gates).
+      "src/server/acp/server-wiring.ts",
       // PR 3a: the supervisor reads the flag per spawn (handle, run files,
       // boot sweep) rather than taking an injected boolean, so a forgotten
       // wiring cannot make tests and production disagree.
@@ -226,6 +228,7 @@ describe("tests and the flag", () => {
     "tests/server/ownership-waiting-cost.test.ts",
     "tests/server/ownership-waiting.test.ts",
     "tests/server/ownership-wake-frame.test.ts",
+    "tests/server/wake-advisory.test.ts",
   ];
 
   it("the files that stub the variable at all are a reviewed set", () => {
@@ -397,6 +400,8 @@ describe("tests and the flag", () => {
       "tests/server/ownership-waiting.test.ts",
       // PR 3b-2d: the ownership frame on /api/wake, flag on with a dark row.
       "tests/server/ownership-wake-frame.test.ts",
+      // ADR-060: the agent Tandem runs is told apart by its owner record.
+      "tests/server/wake-advisory.test.ts",
     ]);
   });
 
