@@ -16,18 +16,23 @@ import {
  * updater at another manifest. Bryan rejected a runtime endpoint override in
  * shipped builds (2026-10-22, OPS08) as updater attack surface, so the whole
  * safety argument is "only a build-time overlay can redirect the updater, and
- * the release path never applies one". These tests pin that argument's parts:
+ * the release path never applies one that could". These tests pin that argument's parts:
  *
  *   1. The shipped config still reads the production manifest, with nothing
  *      else in `src-tauri/` that Tauri would auto-merge over it.
  *   2. No workflow can apply an overlay: no `--config` in a tauri-action
- *      `args`, no `TAURI_CONFIG`, no reference to the staging script.
+ *      `args`, no `TAURI_CONFIG`, no reference to the staging script. The one
+ *      exception is APPIMAGE_OVERLAY, by its exact argument, and it may set
+ *      only the AppImage's own bundling options.
  *   3. The overlay has a fixed shape that never touches the pubkey or the
  *      transport, and refuses the production pointer.
  */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
+
+/** Adds the sound plugins to the Linux AppImage (#2575); the Linux release leg passes it. */
+const APPIMAGE_OVERLAY = "src-tauri/tauri.appimage-media.conf.json";
 
 describe("the shipped updater config", () => {
   const conf = JSON.parse(read("src-tauri/tauri.conf.json")) as {
@@ -49,7 +54,13 @@ describe("the shipped updater config", () => {
     const extras = readdirSync(path.join(ROOT, "src-tauri")).filter(
       (f) => /^tauri\b.*\.(json5?|toml)$/i.test(f) && f !== "tauri.conf.json",
     );
-    expect(extras).toEqual([]);
+    // Not a platform name, so Tauri merges this one only when it is passed.
+    expect(extras).toEqual([path.basename(APPIMAGE_OVERLAY)]);
+  });
+
+  it("the AppImage overlay can reach nothing but the AppImage's bundling", () => {
+    const { $schema: _schema, ...overlay } = JSON.parse(read(APPIMAGE_OVERLAY));
+    expect(overlay).toEqual({ bundle: { linux: { appimage: expect.any(Object) } } });
   });
 });
 
@@ -72,6 +83,7 @@ describe("no release workflow can apply a staging overlay", () => {
         // A block scalar or a list on the following lines would hide its
         // contents from the single-line check below, so require one line.
         expect(m[1].trim(), `${f}: \`args:\` must be a single-line value`).not.toMatch(/^([|>]|$)/);
+        if (f === "tauri-release.yml" && m[1].trim() === `"--config ${APPIMAGE_OVERLAY}"`) continue;
         expect(m[1], `${f}: ${m[0].trim()}`).not.toMatch(/(^|[\s"'])(--config|-c)(?=[\s=]|$)/);
       }
       // A `run:` step calling the CLI directly, or an `args` key inside a flow

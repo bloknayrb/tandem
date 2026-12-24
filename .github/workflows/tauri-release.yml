@@ -606,7 +606,7 @@ jobs:
               # 125 is docker's own failure (image pull, daemon), before the
               # harness ran: also nothing learned about the package.
               125) echo "::warning::Linux smoke ($mode/$image): ENVIRONMENT fault (docker could not start the container). The package was NOT evaluated -- re-run before trusting this build." ;;
-              *) echo "::error::Linux smoke ($mode/$image): $rc packaging defect(s)"; errors=1 ;;
+              *) echo "::error::Linux smoke ($mode/$image): packaging defects (exit $rc; see RESULT above)"; errors=1 ;;
             esac
           }
           # ubuntu:22.04 matches this leg's own runner pin and the v1.0 exit

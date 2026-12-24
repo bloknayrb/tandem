@@ -15,6 +15,14 @@ envfail() {
   exit 3
 }
 
+# 1 however many failed: the count itself as the exit code made three defects
+# read as code 3, a harness fault the release does not stop for.
+finish() {
+  if [ "$FAILURES" -eq 0 ]; then echo "RESULT: PASS"; exit 0; fi
+  echo "RESULT: FAIL ($FAILURES)"
+  exit 1
+}
+
 # Docker's default bridge has no IPv6 route, but the distro mirrors resolve
 # AAAA-first. Without pinning IPv4, apt reports every dependency as
 # "not going to be installed" -- which reads exactly like a packaging defect

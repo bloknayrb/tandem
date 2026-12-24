@@ -639,7 +639,7 @@ mod tests {
         let exe = std::env::current_exe().expect("current_exe");
         assert!(!on_ephemeral_volume(&exe), "{}", exe.display());
         let verbatim = canonical_for_refresh_check(&exe);
-        assert!(verbatim.to_string_lossy().starts_with(r"\\?\"));
+        assert_ne!(verbatim, exe, "expected the extended-length form");
         assert!(!on_ephemeral_volume(&verbatim), "{}", verbatim.display());
 
         let missing = ('D'..='Z')

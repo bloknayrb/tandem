@@ -21,7 +21,7 @@
 # will be muted the first week it flakes:
 #
 #   0    all checks passed
-#   1..N that many real package defects
+#   1    real package defects; the RESULT line says how many
 #   2    usage / no artifact
 #   3    ENVIRONMENT fault -- repository metadata could not be fetched.
 #        Nothing was learned about the package. Retry; do not read as a defect.
@@ -191,5 +191,4 @@ ORPHAN_DIRS=$(find /usr/lib/Tandem -type d 2>/dev/null | wc -l)
 [ "$ORPHAN_DIRS" -gt 0 ] && echo "  note: $ORPHAN_DIRS empty directories remain (expected; not a failure)"
 
 echo
-if [ "$FAILURES" -eq 0 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL ($FAILURES)"; fi
-exit "$FAILURES"
+finish

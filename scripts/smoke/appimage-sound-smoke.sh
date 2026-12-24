@@ -3,7 +3,7 @@
 #
 # Run by linux-package-smoke.sh's `appimage` mode, inside an ubuntu:22.04
 # container, with the AppImage and one WAV file in /art. Same exit codes: 0
-# passed, 1..N defects, 2 no artifact, 3 the harness's own tools failed.
+# passed, 1 defects, 2 no artifact, 3 the harness's own tools failed.
 #
 # It unpacks the AppImage, puts gst-launch-1.0 where the app binary was, and
 # starts it through the AppImage's real AppRun, so it runs with the environment,
@@ -108,5 +108,4 @@ else
 fi
 
 echo
-if [ "$FAILURES" -eq 0 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL ($FAILURES)"; fi
-exit "$FAILURES"
+finish
