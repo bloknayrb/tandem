@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **After a Tandem restart, Claude no longer asks you to run `/mcp` first (#2782).** Claude Code normally reconnects on its next Tandem call, so the Tandem skill now tells Claude to check the connection once, look whether a failed edit went through before repeating it, and ask for `/mcp` only if that doesn't help. A session that was started while Tandem was closed still needs `/mcp`. The troubleshooting page says the same.
 - **Settings is reorganized into 12 pages in three groups**: Preferences (General, Appearance, Editor, Panels & annotations, Accessibility, Notifications, Shortcuts), AI (AI Assistant, Models & chat) and System & help (Server, License, Help & about). Each page is split into named sections, with links between related ones. Nothing you have set changes. Among the moves: your display name, the default folder and Start Tandem at login are on General; text size, line width and both toolbars are on Editor; Reduce motion is on Accessibility; diagnostics, the changelog and Replay tutorial are on Help & about. What was called Network is now Server.
 - **Buttons and notices that open Settings go to the section they are about**, not only to its page.
 - **The chat choice called "Claude" is now "Connected assistant"**, because it also covers other apps you connect and an OpenCode that Tandem runs. Who gets your chat has not changed.

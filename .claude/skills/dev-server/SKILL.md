@@ -64,5 +64,5 @@ Start the Tandem development servers and verify everything is connected.
 
 ## Restarting After Server Code Changes
 `dev:standalone` runs the server under `tsx watch`, so it restarts itself when
-server code changes; Vite hot-reloads the client. The MCP session does not survive
-the server restart — run `/mcp` in Claude Code to reconnect.
+server code changes; Vite hot-reloads the client. Claude Code normally
+reconnects on its next Tandem call; run `/mcp` if it doesn't.

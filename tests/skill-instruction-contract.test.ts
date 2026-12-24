@@ -29,7 +29,7 @@ function frontmatter(skill: string): string {
 
 function namedSection(skill: string, heading: string): string {
   const pattern = new RegExp(
-    `^## ${heading.replace(/\./g, "\\.")}\\r?\\n([\\s\\S]*?)(?=^## )`,
+    `^## ${heading.replace(/[.*]/g, "\\$&")}\\r?\\n([\\s\\S]*?)(?=^## )`,
     "m",
   );
   const section = pattern.exec(skill)?.[1];
@@ -209,6 +209,9 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // the wake section.
   // 49 adds Hard Rule 10 (math in a Markdown file is LaTeX between dollars). Outside the wake
   // section.
+  // Still 49 (unreleased): #2782 adds the lost-connection bullet to Error Recovery (Claude Code
+  // reconnects after a Tandem restart, so `/mcp` is the last resort there) and scopes the
+  // absent-tools section to a session with no tools now. Outside the wake section.
   expect(skill).toMatch(/^version:\s*49$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
@@ -614,7 +617,30 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "49", bodyHash: "2bb8b32e34e7" });
+    ).toEqual({ version: "49", bodyHash: "9a0f44c36773" });
+  });
+
+  // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310
+  // to 2.1.358 through the bridge), but not in a session that started while Tandem was down.
+  it("asks for /mcp last after a lost connection, and still asks for it when none was made (#2782)", () => {
+    const skill = readShippedSkill().replace(/\r\n/g, "\n");
+    const bullet = namedSection(skill, "Error Recovery")
+      .split(/\n(?=- )/)
+      .find((p) => p.includes("fails with `-32000`"));
+    expect(bullet).toBeDefined();
+    const text = bullet ?? "";
+    // A failed call may have been a write that landed, so the probe is a read.
+    expect(text).toMatch(/Make one read-mode `tandem_status`/);
+    expect(text).toMatch(/never resend it blind/);
+    // The absent-tools hard rule is worded for a missing toolset, so this branch carries its own.
+    expect(text).toMatch(/Do not edit the file another way, or offer to/);
+    const retry = text.indexOf("try `tandem_status` once more");
+    expect(retry).toBeGreaterThan(-1);
+    expect(text.indexOf("ask them to run `/mcp`")).toBeGreaterThan(retry);
+
+    const absent = namedSection(skill, "When the tandem_* Tools Are Absent");
+    expect(absent).toMatch(/what you have now, even if earlier turns/);
+    expect(absent).toMatch(/> Tandem server not running\.[\s\S]{0,80}then run `\/mcp`/);
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake
