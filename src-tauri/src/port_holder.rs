@@ -185,14 +185,18 @@ pub(crate) fn server_error_message(error: &str, holders: &[PortHolder], allow_re
     }
 
     // One program can hold both ports: name it once.
-    let mut to_close: Vec<String> = holders.iter().filter_map(PortHolder::to_close).collect();
-    to_close.dedup();
+    let mut to_close: Vec<String> = Vec::new();
+    for program in holders.iter().filter_map(PortHolder::to_close) {
+        if !to_close.contains(&program) {
+            to_close.push(program);
+        }
+    }
     let close = to_close.join(" and ");
 
     message.push_str("\n\n");
     match (allow_retry, close.is_empty()) {
         (true, false) => message.push_str(&format!(
-            "Tandem did not close it for you, because it may hold unsaved work. \
+            "Tandem does not close other programs, because they may hold unsaved work. \
              Close {close}, then choose Retry Server Start. This can take up to two minutes."
         )),
         // A leftover connection is a Windows state (TIME_WAIT); off Windows no
@@ -247,6 +251,10 @@ mod server_error_message_tests {
     fn a_program_on_both_ports_is_to_be_closed_once() {
         let message = server_error_message("boom", &[python(3478), python(3479)], true);
         assert!(message.contains("Close python.exe (PID 42), then"), "{message}");
+
+        let ruby = PortHolder::Listener { port: 3478, pid: 43, name: Some("ruby.exe".into()) };
+        let message = server_error_message("boom", &[python(3478), ruby, python(3479)], true);
+        assert!(message.contains("Close python.exe (PID 42) and ruby.exe (PID 43), then"), "{message}");
     }
 
     /// The dialog is shared by three systems; only one of them is Windows.

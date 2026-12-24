@@ -20,10 +20,14 @@ export function dropAppImageMediaEnv(env: NodeJS.ProcessEnv): void {
   if (!env.APPDIR) return;
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith("GST_") || value === undefined) continue;
+    const entries = value.split(":");
+    const theirs = entries.filter((entry) => !isAppImageMountPath(entry, env));
     const ours =
-      isAppImageMountPath(value, env) ||
-      name === "GST_REGISTRY_REUSE_PLUGIN_SCANNER" ||
+      theirs.length === 0 ||
+      // The value the AppImage's start script gives it.
+      (name === "GST_REGISTRY_REUSE_PLUGIN_SCANNER" && value === "no") ||
       (name === "GST_REGISTRY" && TANDEM_REGISTRY.test(value));
     if (ours) delete env[name];
+    else if (theirs.length < entries.length) env[name] = theirs.join(":");
   }
 }

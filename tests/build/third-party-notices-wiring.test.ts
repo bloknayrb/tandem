@@ -192,6 +192,13 @@ describe("desktop bundle", () => {
       "bundle.linux.appimage.files./usr/lib/x.so",
       "bundle.linux.deb.files./usr/lib/x.so",
     ]);
+
+    // A copyright file's name is no cover for another file.
+    const name = "/usr/share/doc/x/copyright";
+    const appimage = { files: { [name]: "/vendored/x.so" } };
+    expect(uncoveredOverlaySettings({ bundle: { linux: { appimage } } })).toEqual([
+      `bundle.linux.appimage.files.${name}`,
+    ]);
   });
 
   it("no release leg passes cargo features, which the crate walk would not see", () => {

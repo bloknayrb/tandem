@@ -47,7 +47,7 @@ Each of these breaks something when violated, usually without a type error:
 - `npm run build` -- typecheck + client build + font-asset check + tsup -> `dist/{server,channel,monitor,stdio-bridge,cli,client}/`. The client step is `scripts/build-client.mjs`, **not a bare `vite build`**: it deletes any ambient `VITE_TANDEM_*` so a harness port left exported in your shell cannot bake into the shipped client (which would then be permanently "Disconnected" with no diagnosis). `cargo tauri build` and `npm publish` both route through it.
 - `npm run build:server` -- tsup only (all five entries)
 - `npm run typecheck` -- tsc server + client + `svelte-check --fail-on-warnings`
-- `npm test` -- vitest. `npm run test:e2e` -- Playwright (auto-starts servers on the **reserved harness ports** in `scripts/test-ports.ts`, never 3478/3479 — coexists with a running Tandem; anything squatting the reserved pair is refused or killed, see the Testing & E2E gotcha)
+- `npm test` -- vitest. `npm run test:e2e` -- Playwright (auto-starts servers on the **reserved harness ports** in `scripts/test-ports.ts`, never 3478/3479 — coexists with a running Tandem; anything else on the reserved pair stops the run, see the Testing & E2E gotcha)
 - `npm run doctor` -- Diagnose setup issues. `npm run check:tokens` -- raw hex/rgba scan (also pre-commit)
 - `npm run audit:origins` / `npm run audit:ymap-keys` -- static walks for Critical Rules 1 and 2
 - **Start the server before connecting Claude Code.** Vite hot-reloads client code; restart `dev:server` then `/mcp` in Claude Code for server changes.

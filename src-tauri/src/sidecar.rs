@@ -654,23 +654,23 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
                 // second, quieter channel. Keep sensitive detail out of both.
                 log::error!("[restart_sidecar] failed to restart sidecar: {e}");
                 eprintln!("[restart_sidecar] failed to restart sidecar: {e}");
-                // Terminal: nothing retries automatically from here. The queue
-                // is retained (Settings -> Server -> Restart server still
-                // delivers it), but until someone tries again a further open
-                // must fail fast rather than join a queue with no consumer.
-                // #1416
-                report_pending_opens_with(handle.state::<PendingOpens>().inner(), true, |code| {
-                    surface_startup_rejection(&handle, code)
-                });
                 if let Err(emit_err) =
                     handle.emit("sidecar-restart-failed", "SIDECAR_RESTART_FAILED")
                 {
                     log::error!("[restart_sidecar] failed to emit failure event: {emit_err}");
                 }
-                // The toast says only that it failed. When a program holds the
-                // port, the user needs to know which one to close.
                 let holders = reported_holders();
-                if !holders.is_empty() {
+                if holders.is_empty() {
+                    // Terminal: nothing retries automatically from here. The queue
+                    // is retained (Settings -> Server -> Restart server still
+                    // delivers it), but until someone tries again a further open
+                    // must fail fast rather than join a queue with no consumer.
+                    // #1416
+                    report_pending_opens_with(handle.state::<PendingOpens>().inner(), true, |c| surface_startup_rejection(&handle, c));
+                } else {
+                    // The toast says only that it failed, and the user needs to
+                    // know which program to close. Not terminal: the dialog offers
+                    // the retry that opens the queue, and reports it if declined.
                     drop(gate);
                     crate::show_server_error_dialog(&handle, &e, holders, true);
                 }
@@ -1900,6 +1900,9 @@ pub(crate) async fn start_sidecar(
     // new attempt, so any earlier give-up verdict is withdrawn here. A clear
     // written after the fast path would never run on it. See `begin_start_attempt`.
     begin_start_attempt(handle.state::<PendingOpens>().inner());
+    // Here as well as per spawn: a start that fails before it spawns must not
+    // name the last one's program.
+    clear_reported_holders();
     // Queues the file on every exit that did not open it. #630
     let mut cold_start = ColdStartFile::new(handle.state::<PendingOpens>().inner(), cold_start_file);
 
@@ -3115,6 +3118,20 @@ mod crash_restart_tests {
         assert!(clear < spawn, "a stale report must not outlive the spawn it came from");
         assert!(record < dead, "the report must be stored before the death is seen");
         assert!(dead < stop && stop < gave_up);
+    }
+
+    /// While the dialog offers a retry that would open the waiting files, a
+    /// failed restart must not say that they could not be opened.
+    #[test]
+    fn a_failed_restart_gives_up_on_waiting_files_only_without_a_retry() {
+        let src = include_str!("sidecar.rs");
+        let arm = &src[src.find("failed to restart sidecar: {e}").expect("the failure arm")..];
+        let arm = &arm[..arm.find("show_server_error_dialog(").expect("the dialog")];
+        let (before, after) = arm.split_once("if holders.is_empty() {").expect("the choice");
+        assert!(!before.contains("report_pending_opens_with("));
+        let (no_retry, retry) = after.split_once("} else {").expect("the dialog's branch");
+        assert!(no_retry.contains("report_pending_opens_with("));
+        assert!(!retry.contains("report_pending_opens_with("));
     }
 
     /// The debt is take-once. A second consumer (the install path writes it off

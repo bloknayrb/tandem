@@ -11,12 +11,21 @@ const COVERED = [
   // An editor hint, not a setting.
   /^\$schema$/,
   // The GStreamer plugins in the Linux AppImage (#2575), named in the desktop
-  // notices' text, and the copyright file that goes with them.
+  // notices' text.
   /^bundle\.linux\.appimage\.bundleMediaFramework$/,
-  /^bundle\.linux\.appimage\.files\.\/usr\/share\/doc\//,
   // Whether signed update files are written beside the installers.
   /^bundle\.createUpdaterArtifacts$/,
 ];
+
+/**
+ * A Debian package's copyright file, put where it already was. The source is
+ * checked too, or an overlay could ship any file under that name.
+ */
+const COPYRIGHT_FILE = /^\/usr\/share\/doc\/[\w.+-]+\/copyright$/;
+
+function isCopyrightFile(at, source) {
+  return COPYRIGHT_FILE.test(source) && at === `bundle.linux.appimage.files.${source}`;
+}
 
 /** The settings in `overlay` (a parsed config) that the notices would miss, as dotted paths. */
 export function uncoveredOverlaySettings(overlay) {
@@ -24,7 +33,7 @@ export function uncoveredOverlaySettings(overlay) {
   const walk = (value, at) => {
     if (value !== null && typeof value === "object" && Object.keys(value).length > 0) {
       for (const [key, inner] of Object.entries(value)) walk(inner, at ? `${at}.${key}` : key);
-    } else if (!COVERED.some((pattern) => pattern.test(at))) {
+    } else if (!COVERED.some((pattern) => pattern.test(at)) && !isCopyrightFile(at, value)) {
       found.push(at);
     }
   };

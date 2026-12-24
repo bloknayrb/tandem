@@ -5,8 +5,9 @@
  * that one. It used to end whatever was there: another program lost its work
  * without a question. Now only a process that is certainly Tandem's is ended,
  * and any other holder is reported so the user can close it. Every doubt,
- * including a lookup that fails, means "not ours": a `tandem` from npm that
- * hangs is a plain `node` to the system, so it is reported too.
+ * including a lookup that fails, means "not ours". A `tandem` from npm is a
+ * plain `node` to the system: one that hangs is reported as that, and one that
+ * still answers as another Tandem, because its user may be working in it.
  */
 
 import { execFile } from "node:child_process";
@@ -43,6 +44,9 @@ const RELEASE_TIMEOUT_MS = 15_000;
 
 /** The marker `/health` carries, so no other program's health check passes for ours. */
 export const HEALTH_APP_ID = "tandem";
+
+/** What a running Tandem that is not the desktop app's is called in a report. */
+const RUNNING_TANDEM = "another Tandem";
 
 /** A program on one of the ports. `pid` and `name` are null when the system won't say. */
 export interface PortHolder {
@@ -136,10 +140,14 @@ async function classify(port: number, deps: ReclaimDeps) {
     // Never this process, whatever the lookup says.
     if (pid === process.pid) continue;
     const name = await deps.executableName(pid);
-    const isOurs =
-      (health?.pid === pid && (deps.desktop || closing)) ||
-      (deps.desktop && isDesktopSidecarName(name));
-    (isOurs ? ours : others).push({ port, pid, name });
+    const answers = health?.pid === pid;
+    if ((answers && closing) || (deps.desktop && isDesktopSidecarName(name))) {
+      ours.push({ port, pid, name });
+    } else {
+      // A Tandem started from a terminal is somebody's, with their documents
+      // open. It runs as plain `node`, which would not tell the user what to close.
+      others.push({ port, pid, name: answers ? RUNNING_TANDEM : name });
+    }
   }
   return { ours, others, hidden, closing };
 }
@@ -248,7 +256,7 @@ export function portHeldLines(holders: readonly PortHolder[]): string[] {
     return `${program ?? "another program"} (PID ${pid}) is using port ${port}`;
   });
   return [
-    `[Tandem] Tandem could not start: ${who.join(", and ")}. Tandem left it running. ` +
+    `[Tandem] Tandem could not start: ${who.join(", and ")}. ` +
       `Close it and start Tandem again, or run Tandem on different ports: ` +
       `see "Port already in use" in docs/troubleshooting.md ` +
       `(TANDEM_PORT, TANDEM_MCP_PORT and TANDEM_URL all have to match).`,

@@ -81,11 +81,27 @@ describe("reclaimPorts", () => {
     expect(pc.ended).toEqual([50]);
   });
 
-  it("ends a leftover server known by its health answer alone", async () => {
-    const pc = computer([{ port: MCP, pid: 50, name: "node" }], {
+  // `tandem` in a terminal, or `npm run dev:server`: it may hold unsaved work.
+  it("leaves a running Tandem that is not the desktop app's, and says what it is", async () => {
+    const pc = computer(
+      [
+        { port: WS, pid: 50, name: "node" },
+        { port: MCP, pid: 50, name: "node" },
+      ],
+      { health: async () => ({ pid: 50, closing: false }) },
+    );
+    expect(await reclaimPorts([WS, MCP], pc.deps)).toEqual([
+      { port: WS, pid: 50, name: "another Tandem" },
+      { port: MCP, pid: 50, name: "another Tandem" },
+    ]);
+    expect(pc.ended).toEqual([]);
+  });
+
+  it("ends the desktop app's leftover server even while it still answers", async () => {
+    const pc = computer([{ port: MCP, pid: 50, name: "node-sidecar" }], {
       health: async () => ({ pid: 50, closing: false }),
     });
-    expect(await reclaimPorts([WS, MCP], pc.deps)).toEqual([]);
+    expect(await reclaimPorts([MCP], pc.deps)).toEqual([]);
     expect(pc.ended).toEqual([50]);
   });
 
@@ -284,7 +300,11 @@ describe("with real processes", () => {
       `JSON.stringify({ app: "tandem", status: "ok", pid: process.pid })`,
     );
     const exited = once(leftover.child, "exit");
-    const deps = { ...systemReclaimDeps(leftover.port), desktop: true };
+    const deps = {
+      ...systemReclaimDeps(leftover.port),
+      desktop: true,
+      executableName: async () => "node-sidecar",
+    };
     expect(await reclaimPorts([leftover.port], deps)).toEqual([]);
     await exited;
     expect(await deps.canBind(leftover.port)).toBe(true);

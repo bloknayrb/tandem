@@ -217,6 +217,11 @@ describe("a full start with a port held", () => {
       if (i < 3) {
         expect(stderr).toContain(`(PID ${process.pid}) is using port ${port}`);
         expect(holders).toEqual([{ port, pid: process.pid, name: expect.any(String) }]);
+      } else if (process.platform === "win32") {
+        // Windows can refuse a port that nobody holds, so with no answer about
+        // who listens the start cannot say that a program is in the way.
+        expect(stderr).toContain(`port ${port} is still in use`);
+        expect(holders).toBeNull();
       } else {
         expect(stderr).toContain(`another program is using port ${port}`);
         expect(holders).toEqual([{ port, pid: null, name: null }]);

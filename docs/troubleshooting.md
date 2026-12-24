@@ -187,8 +187,8 @@ What it does end is a Tandem that was left behind, for example after a crash or 
 - **The npm `tandem`** does not close a running Tandem. It says that one is running, with the version
   and process number, and exits. The one exception is a Tandem that got stuck while closing: it is
   ended after a few seconds. An earlier `tandem` that hangs is named like any other program.
-- **The desktop app** takes over from any Tandem on its ports that answers as Tandem, and from its
-  own leftover server.
+- **The desktop app** ends its own leftover server. A `tandem` you started in a terminal may have your
+  documents open, so it is named as "another Tandem" and left running, like any other program.
 
 If something else owns those ports and you would rather move Tandem, set alternate ports —
 all three:

@@ -472,11 +472,9 @@ async function main() {
   await initSidecarCrashReporting();
 
   // #1758 — identify the holder of :<mcpPort> BEFORE anything mutates state.
-  // `reclaimPorts` (further down) ends a Tandem it finds on the ports; it
-  // does not ask whether that one is healthy and serving a human. So an
-  // npm `tandem` from a terminal used to kill the desktop app's sidecar out
+  // An npm `tandem` from a terminal used to kill the desktop app's sidecar out
   // from under the user's open documents, leaving the read-only second
-  // instance as the survivor.
+  // instance as the survivor. Refusing here also says which version is running.
   //
   // Order across this whole preamble, stated once: probe (HTTP only) → claim →
   // sweep → trial → lock. Nothing has been written at this point — no lock
