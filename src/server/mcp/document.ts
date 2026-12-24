@@ -1293,8 +1293,8 @@ export function registerDocumentTools(server: McpServer): void {
             const r = requireDocument(documentId);
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
-            const fragBefore = fragment.length;
-            withMcp(r.doc, () => appendMarkdownTree(r.doc, (parsed as { tree: Root }).tree));
+            const { tree } = parsed as { tree: Root };
+            const fragBefore = withMcp(r.doc, () => appendMarkdownTree(r.doc, tree));
             const fragAfter = fragment.length;
 
             // Stamp only the freshly-appended top-level blocks as Claude authorship,

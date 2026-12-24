@@ -45,7 +45,13 @@ import { RAW_ATTRS } from "./markdown-html";
 interface GuardState {
   /** The document's front matter when it was last valid, or null when it has none. */
   source: string | null;
+  /** Where the text it opened with is now, or -1 once an edit deleted it. */
+  at: number;
 }
+
+const NONE: GuardState = { source: null, at: -1 };
+/** Inside the opening fence of a block that is the document's first. */
+const IN_FENCE = 2;
 
 const guardKey = new PluginKey<GuardState>("frontmatterGuard");
 
@@ -72,18 +78,28 @@ interface Found {
   node: PmNode;
 }
 
-/** Where the front matter went: its marked paragraphs, or a block made of its whole text. */
-function findMoved(doc: PmNode, source: string): Found[] {
+/**
+ * Where the front matter went: its marked paragraphs, or the block its text was
+ * made into. That one is found by following the text (`at`), never by looking for
+ * the same text, which a code block further down may show as an example.
+ */
+function findMoved(doc: PmNode, { source, at }: GuardState): Found[] {
   const marked: Found[] = [];
-  let converted: Found | null = null;
   doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
     if (isMarked(node)) marked.push({ pos, node });
-    else if (!converted && sourceText(node) === source) converted = { pos, node };
-    return false;
+    return !node.isTextblock;
   });
-  if (marked.length > 0) return marked;
-  return converted ? [converted] : [];
+  if (marked.length > 0 || at < 0) return marked;
+  const $at = doc.resolve(at);
+  const converted = $at.parent.isTextblock && sourceText($at.parent) === source;
+  return converted ? [{ pos: $at.before(), node: $at.parent }] : [];
+}
+
+/** The front matter as it was, with where its text went in `tr`; none once it is gone. */
+function follow(tr: Transaction, value: GuardState, doc: PmNode): GuardState {
+  const mapped = value.at < 0 ? null : tr.mapping.mapResult(value.at);
+  const next = { source: value.source, at: !mapped || mapped.deletedAcross ? -1 : mapped.pos };
+  return findMoved(doc, next).length > 0 ? next : NONE;
 }
 
 /** Deletes the textblock at `pos`, and every container that held nothing else. */
@@ -117,9 +133,10 @@ function setSource(tr: Transaction, pos: number, source: string): void {
 const FRONTMATTER_ATTRS = { markdownRaw: true, markdownFrontmatter: true };
 
 /** The transaction that puts the front matter right, or null when nothing is wrong. */
-export function repairStep(doc: PmNode, tr: Transaction, source: string): Transaction | null {
-  if (frontmatterBlock(doc)) return null;
-  const found = findMoved(doc, source);
+function repairStep(doc: PmNode, tr: Transaction, value: GuardState): Transaction | null {
+  const { source } = value;
+  if (source === null || frontmatterBlock(doc)) return null;
+  const found = findMoved(doc, value);
   if (found.length === 0) return null; // removed whole
   const top = found.every(({ pos, node }) => isMarked(node) && doc.resolve(pos).depth === 0);
   if (!top) return putBackOnTop(tr, found, source);
@@ -263,13 +280,16 @@ export const FrontmatterGuardExtension = Extension.create<FrontmatterGuardOption
       new Plugin<GuardState>({
         key: guardKey,
         state: {
-          init: (_config, state) => ({ source: frontmatterBlock(state.doc)?.text ?? null }),
+          init: (_config, state) => {
+            const source = frontmatterBlock(state.doc)?.text;
+            return source === undefined ? NONE : { source, at: IN_FENCE };
+          },
           apply(tr, value, _old, state) {
             if (!tr.docChanged) return value;
-            const source = frontmatterBlock(state.doc)?.text ?? null;
-            if (source !== null) return { source };
-            if (value.source === null || tr.getMeta(ySyncPluginKey)) return { source: null };
-            return findMoved(state.doc, value.source).length > 0 ? value : { source: null };
+            const source = frontmatterBlock(state.doc)?.text;
+            if (source !== undefined) return { source, at: IN_FENCE };
+            if (value.source === null || tr.getMeta(ySyncPluginKey)) return NONE;
+            return follow(tr, value, state.doc);
           },
         },
         view(v) {
@@ -289,10 +309,10 @@ export const FrontmatterGuardExtension = Extension.create<FrontmatterGuardOption
             const marked = markPasted(state);
             if (marked) return marked;
           }
-          const source = guardKey.getState(state)?.source;
+          const value = guardKey.getState(state);
           // The browser owns the text while an IME composes: `compositionend` repairs.
-          if (source == null || view?.composing) return null;
-          return repairStep(state.doc, state.tr, source);
+          if (!value || view?.composing) return null;
+          return repairStep(state.doc, state.tr, value);
         },
         props: {
           handlePaste(v, event) {

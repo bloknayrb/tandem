@@ -2,7 +2,7 @@ import type { Root, RootContent } from "mdast";
 import * as Y from "yjs";
 import { isFrontmatterSource } from "../../shared/frontmatter.js";
 import { withMcp } from "../../shared/origins.js";
-import { getElementText } from "../mcp/document-model.js";
+import { getElementText, getHeadingPrefixLength } from "../mcp/document-model.js";
 import {
   appendMdast,
   FRONTMATTER_ATTR,
@@ -82,13 +82,15 @@ export function judgeFrontmatterEdit(
         }),
     };
   }
-  const hasBody = ydoc.getXmlFragment("default").length > 1;
+  const next = ydoc.getXmlFragment("default").get(1);
+  // The first place in the next block that takes text: after a heading's `# `.
+  const below = end + 1 + (next instanceof Y.XmlElement ? getHeadingPrefixLength(next) : 0);
   return {
     kind: "refused",
     message:
       `The document starts with front matter (its properties, at [0, ${end})), and this would ` +
       "break it. Change only the lines between its two fences and leave both fences as they are. " +
-      `To add body text, ${hasBody ? `insert at ${end + 1} or later, or ` : ""}use ` +
+      `To add body text, ${next ? `insert at ${below} or later, or ` : ""}use ` +
       `tandem_appendContent. To remove the front matter, replace [0, ${end}) with an empty string.`,
   };
 }
@@ -107,12 +109,22 @@ export function withoutFrontmatter(tree: Root): Root {
   return { ...tree, children: [{ type: "code", lang: type, value }, ...rest] };
 }
 
-/** Append parsed Markdown. Its front matter counts only when the document is still empty. */
-export function appendMarkdownTree(doc: Y.Doc, tree: Root): void {
+/**
+ * Append parsed Markdown, and return the index of the first block it added. Its
+ * front matter counts only when the document is still empty, and then takes the
+ * place of the empty paragraph.
+ */
+export function appendMarkdownTree(doc: Y.Doc, tree: Root): number {
   const fragment = doc.getXmlFragment("default");
-  if (!isFrontmatterNode(tree.children[0])) return appendMdast(doc, tree);
+  if (!isFrontmatterNode(tree.children[0])) {
+    const first = fragment.length;
+    appendMdast(doc, tree);
+    return first;
+  }
   const only = fragment.length === 1 ? fragment.get(0) : null;
   if (only instanceof Y.XmlElement && only.nodeName === "paragraph" && getElementText(only) === "")
     fragment.delete(0, 1);
-  appendMdast(doc, fragment.length === 0 ? tree : withoutFrontmatter(tree));
+  const first = fragment.length;
+  appendMdast(doc, first === 0 ? tree : withoutFrontmatter(tree));
+  return first;
 }

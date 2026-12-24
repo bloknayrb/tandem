@@ -53,13 +53,23 @@ export interface FrontmatterRepair {
   after: number;
 }
 
+/** How much of the start and of the end of `old` is still there in `text`. */
+function kept(text: string, old: string): { start: number; end: number } {
+  let start = 0;
+  while (start < old.length && text[start] === old[start]) start++;
+  let end = 0;
+  const most = Math.min(old.length, text.length) - start;
+  while (end < most && text.at(-1 - end) === old.at(-1 - end)) end++;
+  return { start, end };
+}
+
 /**
- * Whether an edit replaced the whole front matter `old` with other text. One edit
- * that leaves any of the block leaves its start or its end.
+ * Whether an edit replaced the whole front matter `old` with other text: it left
+ * neither fence whole. A `-` typed over the block looks like a bit of a fence.
  */
 export function replacedFrontmatter(text: string, old: string): boolean {
-  const open = old.split("\n", 1)[0];
-  return !text.startsWith(open[0]) && !text.endsWith(open[0]) && !text.includes(open);
+  const { start, end } = kept(text, old);
+  return start < 3 && end < 3;
 }
 
 /**
@@ -118,11 +128,8 @@ function ownLines(text: string, old: string, open: string, close: string): strin
 
 /** Whether what turned `old` into `text` lies within one of its fences. */
 function editInFence(text: string, old: string): boolean {
-  let same = 0;
-  while (same < old.length && text[same] === old[same]) same++;
-  let sameEnd = 0;
-  while (sameEnd < old.length - same && text.at(-1 - sameEnd) === old.at(-1 - sameEnd)) sameEnd++;
-  return old.length - sameEnd <= old.indexOf("\n") || same > old.lastIndexOf("\n");
+  const { start, end } = kept(text, old);
+  return old.length - end <= old.indexOf("\n") || start > old.lastIndexOf("\n");
 }
 
 /** `lines` with each missing or partly deleted fence back; a damaged one only when `any`. */

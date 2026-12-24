@@ -7,7 +7,7 @@
  */
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 import { addDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { frontmatterOf, judgeFrontmatterEdit } from "../../src/server/file-io/frontmatter-doc.js";
 import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown.js";
@@ -16,6 +16,7 @@ import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
+import { Y_MAP_AUTHORSHIP } from "../../src/shared/constants.js";
 import { frontmatterEnd } from "../../src/shared/frontmatter.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
@@ -28,6 +29,7 @@ registerTestCallerRecord();
 
 const FM = "---\ntitle: My Note\ntags: [a, b]\n---";
 const L = FM.length;
+type Stamp = { range: { from: number } };
 
 let client: Client;
 let close: (() => Promise<void>) | undefined;
@@ -94,6 +96,17 @@ describe("tandem_edit", () => {
     const end = frontmatterOf(doc)?.text.length as number;
     await call("tandem_edit", { from: 0, to: end, newText: "---\na: 1\n---" });
     expect(saveMarkdown(doc)).toBe("---\na: 1\n---\n\nBody text\n");
+  });
+
+  it("points below a heading's prefix, where an edit is taken", async () => {
+    open(`${FM}\n\n# Head\n`);
+    const { message } = await call("tandem_edit", { from: 0, to: 0, newText: "x" });
+    const at = Number(/insert at (\d+) or later/.exec(message)?.[1]);
+    expect(at).toBe(L + 3);
+    expect(await call("tandem_edit", { from: at, to: at, newText: "My " })).not.toHaveProperty(
+      "error",
+      true,
+    );
   });
 
   it("writes at the start of the body, where the refusal points", async () => {
@@ -182,8 +195,15 @@ describe("added content", () => {
 
   it("into an empty document it is that document's front matter", async () => {
     const doc = open("");
-    await call("tandem_appendContent", { content: `${FM}\n\n# Head` });
+    const fragment = doc.getXmlFragment("default");
+    if (fragment.length === 0)
+      doc.transact(() => fragment.insert(0, [new Y.XmlElement("paragraph")]));
+    const res = await call("tandem_appendContent", { content: `${FM}\n\n# Head` });
     expect(saveMarkdown(doc)).toBe(`${FM}\n\n# Head\n`);
+    // It took the empty paragraph's place, and is the AI's text like the rest.
+    expect(res.data.blockCount).toBe(2);
+    const stamped = [...doc.getMap(Y_MAP_AUTHORSHIP).values()].map((v) => (v as Stamp).range.from);
+    expect(stamped.sort((a, b) => a - b)[0]).toBe(0);
   });
 
   it("tandem_editList never puts it in a list", async () => {

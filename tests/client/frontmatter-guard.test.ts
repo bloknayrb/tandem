@@ -343,6 +343,41 @@ describe("changes made for the user", () => {
   });
 });
 
+describe("replacing the whole block with something that looks like a fence", () => {
+  const selectAll = (editor: Editor) =>
+    select(editor, 1, 1 + editor.state.doc.child(0).content.size);
+  const TOML = "+++\na = 1\n+++";
+
+  it.each([
+    ["-", FM],
+    ["+", TOML],
+  ])("typing %s makes it text, and what follows is kept", (char, source) => {
+    const editor = makeEditor([front(source), para("Body")]);
+    selectAll(editor);
+    for (const c of `${char} one`) type(editor, c);
+    expect(read(editor)).toEqual([null, `paragraph:${char} one`, "paragraph:Body"]);
+  });
+
+  it("a pasted list keeps every line", () => {
+    const editor = makeEditor();
+    selectAll(editor);
+    paste(editor, "- a\n- b");
+    expect(read(editor)[0]).toBe(null);
+    expect(editor.state.doc.textContent).toMatch(/a.*b.*Body/s);
+  });
+});
+
+it("never takes a block further down that shows the same text", () => {
+  const code = { type: "codeBlock", content: [{ type: "text", text: FM }] };
+  const editor = makeEditor([front(FM), para("Example:"), code, para("End")]);
+  editor.view.dispatch(editor.state.tr.delete(0, editor.state.doc.child(0).nodeSize));
+  const after = read(editor);
+  type(editor, "x");
+  expect(after).toEqual([null, "paragraph:Example:", `codeBlock:${FM}`, "paragraph:End"]);
+  expect(read(editor)[0]).toBe(null);
+  expect(read(editor)).toHaveLength(4);
+});
+
 describe("any edit", () => {
   it("leaves the front matter valid and first, or gone, and loses no typed text", () => {
     const next = mulberry32(11);
