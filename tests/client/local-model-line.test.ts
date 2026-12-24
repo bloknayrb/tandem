@@ -8,7 +8,7 @@ import {
   type LocalModelReadState,
   localChatSettingFor,
 } from "../../src/client/hooks/useChatAnswerer.svelte";
-import { withLocalModel } from "../../src/client/ownership/local-model-line";
+import { REMEDY_SECTION, withLocalModel } from "../../src/client/ownership/local-model-line";
 import {
   type ComposerLine,
   NO_AI_TEXT,
@@ -119,6 +119,10 @@ describe("the chat setting is not known", () => {
   it("a server without local models keeps the line", () => {
     expect(lineFor(NONE, read("claude", "none", "unavailable"))).toBe(NONE);
   });
+});
+
+it("each button that opens Settings lands on the section that can help", () => {
+  expect(REMEDY_SECTION).toEqual({ settings: "connect-app", "chat-answerer": "chat-answerer" });
 });
 
 it("changes nothing while the licence refuses AI, or while ownership shows no line", () => {
