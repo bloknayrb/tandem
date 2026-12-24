@@ -570,7 +570,7 @@ function remapLine(line: string, ctx: LineContext): string | null {
  * a block starts (judged on the innermost one), and a quote is in that
  * block's passage text, which only a paragraph, heading or table has.
  */
-function validIn(ix: BodyIndex, block: AttrBlock): boolean {
+export function validIn(ix: BodyIndex, block: AttrBlock): boolean {
   const atRaw = attrValue(block, "at");
   if (atRaw === undefined) return true;
   const b = /^\d+$/.test(atRaw) ? ix.starts.get(Number(atRaw)) : undefined;
