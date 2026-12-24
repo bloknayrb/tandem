@@ -14,6 +14,7 @@ import { DETAILS_UNREAD } from "../../settings/help-actions.svelte";
 import LicenseActivateForm from "../LicenseActivateForm.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsActionButton from "./SettingsActionButton.svelte";
+import SettingsLinks from "./SettingsLinks.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 
 // Settings → License (#1116). Shows the current status and reuses the shared
@@ -296,19 +297,22 @@ async function confirmRemove(): Promise<void> {
     <div class="settings-hint license-path" data-testid="license-terms-path" data-allow-context-menu>
       The text is in this file: <code>{ctx.help.licensePath}</code>
     </div>
-  {:else if ctx.help?.unread}
-    <div class="settings-hint">{DETAILS_UNREAD}</div>
   {:else if ctx.help?.ready}
-    <div class="settings-hint">Tandem couldn't find the license file for this copy.</div>
+    <div class="settings-hint">
+      {ctx.help.unread
+        ? DETAILS_UNREAD
+        : "Tandem couldn't find the license file for this copy."}
+    </div>
+    <SettingsLinks to={["app-details"]} />
   {/if}
 </SettingsSection>
 
-  {#if canRemove}
     <!-- #1943: local only — deletes this device's license file and grace
          record, releases no seat. Inline two-step confirm (the Models & chat page's
          pattern), never `window.confirm`. -->
     <SettingsSection
       id="remove-license"
+      ready={canRemove}
       data-testid="license-remove-section"
       style="padding-top: var(--tandem-space-5); border-top: 1px solid var(--tandem-border);"
     >
@@ -354,8 +358,16 @@ async function confirmRemove(): Promise<void> {
           {removeError}
         </div>
       {/if}
+      {#snippet unready()}
+        {#if status != null}
+          There is no license on this device to remove.
+        {:else if statusUnavailable}
+          Tandem couldn't reach its local server to check for a license on this device.
+        {:else}
+          Checking for a license on this device…
+        {/if}
+      {/snippet}
     </SettingsSection>
-  {/if}
 </div>
 
 <style>

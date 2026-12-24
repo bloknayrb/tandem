@@ -540,6 +540,16 @@ const SURFACES: Surface[] = [
     },
   },
   {
+    name: "settings search",
+    modal: { scrim: '[data-testid="settings-modal-scrim"]' },
+    open: async (page) => {
+      await bootEditor(page);
+      await openSettingsViaBrandMenu(page);
+      await page.getByTestId("settings-search-input").fill("claude");
+      await expect(page.getByTestId("settings-search-result").first()).toBeVisible();
+    },
+  },
+  {
     name: "brand menu",
     incompleteWaivers: {
       [TRIAL_BANNER_TEXT]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),

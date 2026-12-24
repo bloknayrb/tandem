@@ -71,7 +71,7 @@ const waited = $derived.by(() => {
 const after = $derived(
   keyed
     ? "Your message is still waiting."
-    : "Your message is queued — it'll be seen the next\n        time it checks in.",
+    : "Your message is queued — it'll be seen the next\n        time your AI checks in.",
 );
 </script>
 

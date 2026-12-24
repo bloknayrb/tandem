@@ -41,8 +41,8 @@ $effect(() => {
 });
 
 const CONTENT_OPTIONS: { value: ChatNotificationContent; label: string }[] = [
-  { value: "generic", label: "Generic — “Claude replied”" },
-  { value: "document", label: "Document name — “Claude replied in report.md”" },
+  { value: "generic", label: "Generic — such as “Claude replied”" },
+  { value: "document", label: "Document name — such as “Claude replied in report.md”" },
   { value: "preview", label: "Message preview — the start of the reply" },
 ];
 // Names as auditioned when the sounds were chosen; `hint` describes the chosen
