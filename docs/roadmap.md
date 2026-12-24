@@ -26,7 +26,7 @@ What is left of it:
 - **A `.pmd` file's real pages** beside the text, following edits (#2798).
 - **Fix:** a `.pmd` save that rewrites HTML tags (#2788).
 - **Word support is removed** (#2801). It has been off since 0.28.
-- **A run with Claude Desktop and the desktop app** on MCP SDK v2 (#2796).
+- **A run with Claude Desktop** on MCP SDK v2 (#2796). The desktop app has passed.
 - **Node 26 in the desktop app, macOS 13.5 or later** (#2742, #2794). Node 22 ends on 2027-04-30.
   Needs a run on a real Mac.
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
