@@ -1,9 +1,13 @@
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, extname, isAbsolute, join, resolve } from "node:path";
 
 import { rejectUnsafeWindowsPrefix } from "../windows-path-safety.js";
-import type { ClaudeCliPresence } from "./contract.js";
+import {
+  type ClaudeCliPresence,
+  OPENCODE_NPM_PACKAGES,
+  type OpencodeNpmPackage,
+} from "./contract.js";
 import { binNamesFor, isFile, isOnPath } from "./path-lookup.js";
 
 /**
@@ -29,14 +33,15 @@ export interface OpencodeLaunchOptions extends DetectOpencodeCliOptions {
 export interface OpencodeLaunch {
   /** Absolute path to the startable `opencode` binary, or `null` when none resolves. */
   command: string | null;
-  /** True only when a Windows wrapper shim (`.cmd`/`.bat`/`.ps1`) or unstartable override was found instead of a native `.exe`. */
+  /** True when all that was found is a Windows wrapper shim (`.cmd`/`.bat`/`.ps1`), an unstartable override, or an npm install that did not finish. */
   knownUnstartable: boolean;
+  /** The npm package that was found with its program not put in place. */
+  unfinishedInstall?: OpencodeNpmPackage;
 }
 
 const WINDOWS_WRAPPER_EXTS = new Set([".cmd", ".bat", ".ps1"]);
-/** The program behind the `opencode.cmd` that `npm install -g opencode-ai` puts
- *  on PATH, from 1.15.1. The shim cannot be spawned without a shell; this can. */
-const NPM_BINARY = ["node_modules", "opencode-ai", "bin", "opencode.exe"];
+/** npm's stand-in for the program is a few hundred bytes of text. */
+const PLACEHOLDER_MAX_BYTES = 4_096;
 const NOTHING: OpencodeLaunch = { command: null, knownUnstartable: false };
 const UNSTARTABLE: OpencodeLaunch = { command: null, knownUnstartable: true };
 
@@ -87,10 +92,50 @@ function isExecutableCandidate(abs: string, win32: boolean): boolean {
   return true;
 }
 
-/** npm ships a few hundred bytes of text under this name, and the package's
- *  install script puts the program there. Where scripts did not run it stays text. */
+/**
+ * The npm package whose install did not finish, when `abs` is the text npm
+ * ships in the program's place. The package's install script replaces it, so
+ * where scripts did not run (npm 12 skips them) it stays. Never throws: a file
+ * that cannot be read is not known to be one.
+ */
+function unfinishedNpmInstall(abs: string): OpencodeNpmPackage | undefined {
+  try {
+    if (statSync(abs).size > PLACEHOLDER_MAX_BYTES) return undefined;
+    const text = readFileSync(abs, "utf8");
+    if (!text.includes("postinstall script was not run")) return undefined;
+    return OPENCODE_NPM_PACKAGES.find((pkg) => text.includes(`${pkg}'s`));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The launch for a file under OpenCode's own name, or `null` when none is there. */
+function launchOf(abs: string, win32: boolean): OpencodeLaunch | null {
+  if (!isExecutableCandidate(abs, win32)) return null;
+  const unfinishedInstall = unfinishedNpmInstall(abs);
+  return unfinishedInstall
+    ? { ...UNSTARTABLE, unfinishedInstall }
+    : { command: abs, knownUnstartable: false };
+}
+
+/** Before 1.15.1 the npm package held a script here, which cannot be started. */
 function isInstalledProgram(abs: string): boolean {
   return statSync(abs).size > 1_000_000;
+}
+
+/**
+ * What `npm install -g` left behind the `opencode.cmd` in `dir`. The shim
+ * cannot be spawned without a shell; the program inside the package can.
+ */
+function resolveBehindNpmShim(dir: string): OpencodeLaunch {
+  let unfinishedInstall: OpencodeNpmPackage | undefined;
+  for (const pkg of OPENCODE_NPM_PACKAGES) {
+    const abs = resolve(join(dir, "node_modules", pkg, "bin", "opencode.exe"));
+    if (!isExecutableCandidate(abs, true)) continue;
+    if (isInstalledProgram(abs)) return { command: abs, knownUnstartable: false };
+    unfinishedInstall ??= unfinishedNpmInstall(abs);
+  }
+  return { ...UNSTARTABLE, unfinishedInstall };
 }
 
 function resolveConcreteOpencodePath(name: string, ext: string, win32: boolean): OpencodeLaunch {
@@ -109,21 +154,20 @@ function resolveConcreteOpencodePath(name: string, ext: string, win32: boolean):
 
 function resolveOpencodeOnPath(stem: string, pathVar: string, win32: boolean): OpencodeLaunch {
   const wrappers = win32 ? binNamesFor("win32", stem).filter((n) => !n.endsWith(".exe")) : [];
-  let sawWrapper = false;
+  let unstartable: OpencodeLaunch | null = null;
   for (const raw of pathVar.split(delimiter)) {
     const dir = win32 ? raw.replace(/^"(.*)"$/, "$1") : raw;
     if (dir.length === 0 || !isAbsolute(dir)) continue;
     if (win32 && rejectUnsafeWindowsPrefix(dir) !== null) continue;
     const abs = resolve(join(dir, win32 ? `${stem}.exe` : stem));
-    if (isExecutableCandidate(abs, win32)) return { command: abs, knownUnstartable: false };
-    if (!wrappers.some((n) => isFile(join(dir, n)))) continue;
-    const behindNpm = resolve(join(dir, ...NPM_BINARY));
-    if (isExecutableCandidate(behindNpm, win32) && isInstalledProgram(behindNpm)) {
-      return { command: behindNpm, knownUnstartable: false };
-    }
-    sawWrapper = true;
+    const found =
+      launchOf(abs, win32) ??
+      (wrappers.some((n) => isFile(join(dir, n))) ? resolveBehindNpmShim(dir) : null);
+    if (found === null) continue;
+    if (found.command !== null) return found;
+    unstartable ??= found;
   }
-  return { command: null, knownUnstartable: sawWrapper };
+  return unstartable ?? NOTHING;
 }
 
 function resolveOpencodeInHome(
@@ -135,7 +179,8 @@ function resolveOpencodeInHome(
   const binName = win32 ? "opencode.exe" : "opencode";
   for (const dir of [join(home, ".opencode", "bin"), join(home, ".local", "bin")]) {
     const abs = resolve(join(dir, binName));
-    if (isExecutableCandidate(abs, win32)) return { command: abs, knownUnstartable: false };
+    const found = launchOf(abs, win32);
+    if (found !== null) return found;
   }
   return null;
 }
@@ -165,9 +210,4 @@ function resolveOpencodeLaunchUnguarded(opts: OpencodeLaunchOptions): OpencodeLa
 
   if (override) return fromPath;
   return resolveOpencodeInHome(opts.homeOverride, win32) ?? fromPath;
-}
-
-/** True unless only a Windows wrapper shim or unstartable override was detected. */
-export function isOpencodeBareNameLaunchable(opts: OpencodeLaunchOptions = {}): boolean {
-  return !resolveOpencodeLaunch(opts).knownUnstartable;
 }

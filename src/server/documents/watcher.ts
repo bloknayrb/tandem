@@ -39,7 +39,13 @@ import { withReload } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers } from "../events/queue.js";
 import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
-import { isWatched, selfWroteSince, watchFile } from "../file-watcher.js";
+import {
+  isUnchangedOnDisk,
+  isWatched,
+  recordReload,
+  selfWroteSince,
+  watchFile,
+} from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
@@ -377,6 +383,7 @@ export async function reloadFromDisk(
       reloadPrepared,
       reloadSwap(opts, diskStat, rawConflictBeforeReload),
     );
+    if (diskStat) recordReload(filePath, fileContent, diskStat.mtimeMs);
     notifyReloadIssues(reloadPrepared, filePath);
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;
@@ -476,8 +483,16 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         });
       try {
         if (holdsEdits()) {
-          flag();
-          return;
+          // Only the file's attributes changed, such as Read-only cleared as the banner asks.
+          const pending = readPendingConflict(live()) !== undefined;
+          const registered = getOpenDocs().has(id);
+          if (!pending && (await isUnchangedOnDisk(filePath))) return;
+          if (registered && goneFrom(id, filePath, generation)) return; // Closed meanwhile.
+          // A save can have landed during that check; then there is nothing left to protect.
+          if (holdsEdits()) {
+            flag();
+            return;
+          }
         }
         // Another reload holds the guard: run this delivery when it releases
         // (#2610 review), rather than drop a write the holder never read.

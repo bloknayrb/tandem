@@ -238,6 +238,14 @@ export function toggleHighlight(
   return "added";
 }
 
+/** Would {@link clearHighlight} remove anything on this exact range? */
+export function hasClearableHighlight(ydoc: Y.Doc, range: { from: number; to: number }): boolean {
+  const inFlight = inFlightFor(ydoc);
+  return candidates(ydoc.getMap<Annotation>(Y_MAP_ANNOTATIONS), range).some(
+    (ann) => !inFlight.has(ann.id),
+  );
+}
+
 /**
  * Clear ALL user highlights on an exact range, regardless of color — the A8
  * "none" eraser swatch (one click, not a long-press / repeat-color toggle).

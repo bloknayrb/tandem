@@ -204,12 +204,26 @@ All three need to match — `TANDEM_URL` is what the channel shim and MCP client
 
 If the port is still held after the wait (15s), the server logs `Port {port} still not available after {timeoutMs}ms`, tries once more, and then stops with a message that starts `Tandem could not start: port {port} is still in use`. (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that. Identify the holding process with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows).
 
-**In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and on Windows it first tells you what is going on:
+**In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and first tells you what is going on when a port is the reason:
 
-- *"Port 3479 appears to be held by …"* — another program owns the port. Retrying ends that process and starts the server again.
-- *"Port 3479 is still tied up by a connection from a previous run"* — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
+- *"Port 3479 is in use by another program"* — close that program, then retry. On macOS and Linux Tandem does not say which program it is.
+- *"Port 3479 appears to be held by …"* (Windows) — another program owns the port. Retrying ends that process and starts the server again.
+- *"Port 3479 is still tied up by a connection from a previous run"* (Windows) — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
 
 If you close that dialog, Settings → Server → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.
+
+## OpenCode says a usage limit is reached, but the model works in OpenCode
+
+OpenCode's own free models can refuse to answer when Tandem runs OpenCode. The refusal says "Free usage limit reached" even when you have not used them up. OpenCode says that its free models only work inside OpenCode, and it decides which requests count. Tandem can't change that. Choose a model from a provider you have set up in OpenCode, or a local model, then press Start in Settings.
+
+## OpenCode's npm install did not finish
+
+npm 12 does not run a package's install script unless you allow it, and OpenCode's npm packages need theirs to put the program in place. Until it has run, `opencode` fails in a terminal too: Windows says it is not a valid application, and macOS and Linux print that the postinstall script was not run. Tandem says so in Settings → AI Assistant, in the setup wizard and in `tandem doctor`. Run the command for the package you installed, then try again:
+
+```bash
+npm install -g @opencode/cli@latest --ignore-scripts=false --allow-scripts=@opencode/cli   # OpenCode 2
+npm install -g opencode-ai@latest --ignore-scripts=false --allow-scripts=opencode-ai       # OpenCode 1
+```
 
 ## I sent a chat message (or left a comment) and nothing happened
 

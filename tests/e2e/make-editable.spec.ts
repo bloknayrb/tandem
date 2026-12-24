@@ -48,6 +48,7 @@ test("a read-only file becomes editable and its edits reach the disk", async ({ 
   await expect(button).toHaveCount(0);
   await expect(page.getByText("Review Only")).toHaveCount(0);
   await expect(editor).toHaveAttribute("contenteditable", "true");
+  await expect(page.locator(".toast-card")).toContainText("You can edit locked.md now.");
 
   await editor.click();
   await page.keyboard.press("End");

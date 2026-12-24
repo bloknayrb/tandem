@@ -109,6 +109,8 @@ export function gateReadOnlyFileSave(
   const episode = { detectedAt, declined: false };
   episodes.set(id, episode);
   mirror(doc, episode);
+  // The user's own save already answers with a message of its own, beside the banner.
+  if (source === "manual") return false;
   pushNotification({
     id: generateNotificationId(),
     type: "read-only-file",

@@ -123,6 +123,31 @@ interface WatchEntry {
   selfWrite: { size: number; hash: string; until: number } | null;
   /** The same write, kept past the echo TTL for `selfWroteSince` (#2610 review). */
   lastSelfWrite?: { size: number; hash: string; at: number } | null;
+  /** What the file held when Tandem last read or wrote it, for `isUnchangedOnDisk`. */
+  known: KnownContent | null;
+}
+
+/** `at` is the newest modified time that still belongs to that content. */
+type KnownContent = { size: number; hash: string; at: number } | FileStamp;
+
+/** One version of a file, told by its stat: the same test git's index uses. */
+interface FileStamp {
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+}
+
+/** Below this age, a second write can leave the modified time as it was (FAT keeps 2 s). */
+const STAMP_SETTLED_MS = 3000;
+
+/** Null when the file can't be read, or changed too recently for its stat to identify it. */
+function stampOf(filePath: string): FileStamp | null {
+  try {
+    const { ino, size, mtimeNs, mtimeMs } = fs.statSync(filePath, { bigint: true });
+    return Date.now() - Number(mtimeMs) > STAMP_SETTLED_MS ? { ino, size, mtimeNs } : null;
+  } catch {
+    return null;
+  }
 }
 
 const watched = new Map<string, WatchEntry>();
@@ -396,6 +421,7 @@ export function watchFile(
   onChanged: (filePath: string) => Promise<void>,
 ): boolean {
   if (watched.has(filePath)) return true;
+  const known = stampOf(filePath); // Before the arm, so a later write differs from it.
 
   const cb: fs.WatchListener<string> = (eventType) => {
     const entry = watched.get(filePath);
@@ -449,6 +475,7 @@ export function watchFile(
     timer: null,
     suppressed: null,
     selfWrite: null,
+    known,
   });
   // The path is watched now, so a boot-time "not watching" notice for it
   // (#1662) would tell every tab that connects from here on something false.
@@ -550,8 +577,10 @@ export function recordSelfWrite(filePath: string, content: Buffer | string): voi
       until: Date.now() + SUPPRESS_TTL_MS,
     };
     entry.lastSelfWrite = { ...entry.selfWrite, at: Date.now() };
+    entry.known = entry.lastSelfWrite;
   } catch (err) {
     entry.selfWrite = null;
+    entry.known = null;
     entry.lastSelfWrite = null;
     console.error("[FileWatcher] recordSelfWrite failed for %s:", filePath, err);
   }
@@ -588,6 +617,44 @@ async function isSelfWriteEcho(filePath: string): Promise<boolean> {
 export async function selfWroteSince(filePath: string, since: number): Promise<boolean> {
   const fp = watched.get(filePath)?.lastSelfWrite;
   return fp != null && fp.at >= since && diskHolds(filePath, fp);
+}
+
+/** Record the content a reload just read, and the modified time the file had then. */
+export function recordReload(filePath: string, content: Buffer | string, mtimeMs: number): void {
+  const entry = watched.get(filePath);
+  if (!entry) return;
+  entry.known = {
+    size: Buffer.byteLength(content),
+    hash: crypto.createHash("sha256").update(content).digest("hex"),
+    at: mtimeMs,
+  };
+}
+
+/**
+ * Did an event come from something other than the content: the read-only
+ * attribute, permissions, a sync program's marks? `fs.watch` reports those as a
+ * `change` too, and a document with unsaved edits must not be told that its file
+ * changed. False when unsure, and when the modified time is newer than the known
+ * content's, because the save guard would then refuse with nothing on screen to
+ * answer.
+ */
+export async function isUnchangedOnDisk(filePath: string): Promise<boolean> {
+  const known = watched.get(filePath)?.known;
+  if (!known) return false;
+  try {
+    const now = await fs.promises.stat(filePath, { bigint: true });
+    if ("ino" in known) {
+      return now.ino === known.ino && now.size === known.size && now.mtimeNs === known.mtimeNs;
+    }
+    if (Number(now.mtimeMs) > known.at + 1000) return false;
+    const bytes = await fs.promises.readFile(filePath);
+    return (
+      bytes.length === known.size &&
+      crypto.createHash("sha256").update(bytes).digest("hex") === known.hash
+    );
+  } catch {
+    return false;
+  }
 }
 
 async function diskHolds(filePath: string, fp: { size: number; hash: string }): Promise<boolean> {

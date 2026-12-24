@@ -40,8 +40,6 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 **In if ready, otherwise the next release:**
 
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
-- **Export your comments from the app.** Today only an AI client can, through `tandem_exportAnnotations`,
-  so someone without a licence can't get a review out (no issue yet).
 - **One access token per computer** (#2570).
 - **`.pmd` saves:** a bold or italic that can't be written blocks the whole save (#2799), and a save
   drops the file's recorded page layout (no issue yet).
