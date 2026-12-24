@@ -2,7 +2,7 @@ import type { AlignType, ListItem, PhrasingContent, Root, RootContent, Table } f
 import * as Y from "yjs";
 import { RAW_MARKDOWN_MARK } from "../../shared/constants.js";
 import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
-import { codeToMdast, codeToYxml } from "./code-block.js";
+import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline } from "./markdown.js";
 
@@ -1243,7 +1243,7 @@ function cellToPhrasingContent(cell: Y.XmlElement): PhrasingContent[] {
       const chunk =
         child.nodeName === "paragraph"
           ? deltaToPhrasingContent(child)
-          : plainTextToPhrasingContent(plainTextFromElement(child));
+          : plainTextToPhrasingContent(cellBlockText(child, plainTextFromElement(child)));
       if (isNonEmptyPhrasing(chunk)) chunks.push(chunk);
     } else if (child instanceof Y.XmlText) {
       const direct = deltaToPhrasingContent(cell);
