@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type BlockTree,
   blockAt,
-  kindsMatch,
+  blockMap,
   pagesNotices,
   pathPosition,
   readHits,
@@ -144,10 +144,29 @@ describe("click targets", () => {
   });
 
   it("trusts paths only while the editor's top-level blocks match", () => {
-    expect(kindsMatch(doc, ["heading", "bulletList"])).toBe(true);
-    expect(kindsMatch(doc, ["?", "bulletList"])).toBe(true);
-    expect(kindsMatch(doc, ["paragraph", "bulletList"])).toBe(false);
-    expect(kindsMatch(doc, ["heading"])).toBe(false);
+    expect(blockMap(doc, ["heading", "bulletList"])).toEqual([0, 1]);
+    expect(blockMap(doc, ["?", "bulletList"])).toEqual([0, 1]);
+    expect(blockMap(doc, ["paragraph", "bulletList"])).toBeNull();
+    expect(blockMap(doc, ["heading"])).toBeNull();
+  });
+
+  it("matches past empty paragraphs the layout lacks (a save writes none)", () => {
+    const withEmpty: BlockTree = tree("doc", 0, [
+      tree("heading", 7),
+      tree("paragraph", 2),
+      tree("bulletList", 12, [tree("listItem", 5)]),
+    ]);
+    const map = blockMap(withEmpty, ["heading", "bulletList"]);
+    expect(map).toEqual([0, 2]);
+    // Block 1 of the layout is the list, after the empty paragraph.
+    expect(pathPosition(withEmpty, [1], map ?? undefined)).toBe(10);
+    // A paragraph with text is never left out.
+    const withText: BlockTree = tree("doc", 0, [
+      tree("heading", 7),
+      tree("paragraph", 4, [tree("text", 2)]),
+      tree("bulletList", 12),
+    ]);
+    expect(blockMap(withText, ["heading", "bulletList"])).toBeNull();
   });
 
   it("sends the state vector as base64url", () => {

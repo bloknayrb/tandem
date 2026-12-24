@@ -1,4 +1,4 @@
-import { type BlockTree, kindsMatch, type PmdPages, pathPosition } from "./pmd-pages.js";
+import { type BlockTree, blockMap, type PmdPages, pathPosition } from "./pmd-pages.js";
 
 /**
  * Pure helpers for the left rail's Pages tab (pmd-render pages-tab plan,
@@ -18,8 +18,9 @@ export interface PageSpans {
  * match the editor's (an edit not laid out yet, a reshaped document).
  */
 export function pageSpans(doc: BlockTree, pages: PmdPages): PageSpans | null {
-  if (!pages.hits || !pages.ranges || !kindsMatch(doc, pages.kinds)) return null;
-  const at = (p: number[] | null) => (p ? pathPosition(doc, p) : null);
+  const map = pages.hits && pages.ranges ? blockMap(doc, pages.kinds) : null;
+  if (!map || !pages.ranges) return null;
+  const at = (p: number[] | null) => (p ? pathPosition(doc, p, map) : null);
   return { starts: pages.ranges.starts.map(at), ends: pages.ranges.ends.map(at) };
 }
 

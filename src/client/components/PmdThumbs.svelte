@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
+import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { HeadingEntry } from "../utils/headings";
 import { pagesNotices, REFUSAL_TEXT } from "../utils/pmd-pages.js";
@@ -86,6 +87,16 @@ const headingRows = $derived.by(() => {
 
 const current = $derived(pinned ?? (mode === "pages" ? (session?.viewTop ?? 0) : textTop));
 
+// Keep the current page's thumbnail in view in the rail as the text scrolls.
+$effect(() => {
+  const n = current;
+  if (!active || !grid) return;
+  untrack(() => {
+    const button = grid?.querySelector<HTMLElement>(`[data-page="${n}"]`);
+    if (button) revealInRail(button);
+  });
+});
+
 // The text view's current page: the page holding the block at its top.
 $effect(() => {
   if (!active || !editor || mode === "pages") return;
@@ -101,8 +112,22 @@ $effect(() => {
     if (performance.now() > pinnedUntil) pinned = null;
     const s = spans();
     if (!s) return; // An edit not laid out yet: the last answer holds.
-    const box = scroll.getBoundingClientRect();
-    const at = ed.view.posAtCoords({ left: box.left + box.width / 2, top: box.top + 8 });
+    // At either end of the scroll the answer is the first or last page,
+    // whatever margin lies under the measuring point.
+    if (scroll.scrollTop <= 1) {
+      textTop = pageAt(s, 0);
+      return;
+    }
+    if (scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1) {
+      textTop = pageAt(s, Number.MAX_SAFE_INTEGER);
+      return;
+    }
+    // Just below whatever covers the scroller's top, in the text's column.
+    const text = ed.view.dom.getBoundingClientRect();
+    const at = ed.view.posAtCoords({
+      left: text.left + text.width / 2,
+      top: Math.max(visibleTop(scroll), text.top) + 8,
+    });
     if (at) textTop = pageAt(s, at.pos);
   };
   const onScroll = () => {
@@ -170,9 +195,34 @@ function go(n: number): void {
   const block = view.nodeDOM(Math.max(0, at - 1));
   const scroll = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   if (block instanceof HTMLElement && scroll) {
-    scroll.scrollTop += block.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16;
+    scroll.scrollTop += block.getBoundingClientRect().top - visibleTop(scroll) - 16;
   }
   view.focus();
+}
+
+/**
+ * The top of the scroller's visible part: the formatting bar floats over its
+ * top edge, so text scrolled to the scroller's top would sit under the bar.
+ */
+function visibleTop(scroll: HTMLElement): number {
+  const top = scroll.getBoundingClientRect().top;
+  const bar = document.querySelector<HTMLElement>('[data-testid="formatting-bar"]');
+  const box = bar?.getBoundingClientRect();
+  return box && box.height > 0 && box.bottom > top ? box.bottom : top;
+}
+
+/**
+ * Scroll the rail (the nearest scrolling ancestor) just enough to show
+ * `el`. Not `scrollIntoView`, which also moves any clipped ancestor.
+ */
+function revealInRail(el: HTMLElement): void {
+  let box = el.parentElement;
+  while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  if (!box) return;
+  const outer = box.getBoundingClientRect();
+  const inner = el.getBoundingClientRect();
+  if (inner.top < outer.top) box.scrollTop -= outer.top - inner.top;
+  else if (inner.bottom > outer.bottom) box.scrollTop += inner.bottom - outer.bottom;
 }
 
 function mark(n: number): void {
@@ -206,6 +256,11 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 const label = (n: number) => pages?.labels[n] ?? String(n + 1);
+/** "Page 3 of 9", or "Page ii, 2 of 9" when the file numbers its pages otherwise. */
+function position(n: number): string {
+  const own = label(n);
+  return own === String(n + 1) ? `Page ${own} of ${count}` : `Page ${own}, ${n + 1} of ${count}`;
+}
 const disabled = $derived(inSourceView);
 </script>
 
@@ -221,7 +276,7 @@ const disabled = $derived(inSourceView);
   {:else}
     <p class="pmd-thumbs-head">
       {count === 1 ? "1 page" : `${count} pages`}<span class="pmd-thumbs-at"
-        >Page {label(Math.min(current, count - 1))} of {count}</span
+        >{position(Math.min(current, count - 1))}</span
       >
     </p>
     {#if disabled}
