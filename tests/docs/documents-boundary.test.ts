@@ -289,6 +289,7 @@ const FAN_IN = [
   "server/file-io/index.ts -> server/documents/block-count.ts (value) x1",
   // The .pmd adapter caps the blocks its worker may read by the same floor.
   "server/file-io/pmd-adapter.ts -> server/documents/block-count.ts (value) x1",
+  "server/index.ts -> server/documents/crash-saves.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
@@ -359,6 +360,7 @@ const FAN_IN = [
   "server/mcp/document-service.ts -> server/documents/file-size-notice.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/stranded-edits.ts (value) x1",
   // The last run's tab order, read as the restore starts and applied as it opens.
+  "server/mcp/document-service.ts -> server/documents/restore-window.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/tab-order.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/watcher.ts (value) x1",
   // The restore path, by its name on the seam. This edge replaced a dynamic
@@ -673,6 +675,13 @@ const FAN_OUT = [
   // #2361: a scratchpad's session is its only copy, so it is saved within
   // seconds of a change and reopened at startup, with its replies' trust.
   "server/documents/open.ts -> server/annotations/thread-answers-trust.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/platform.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/session/manager.ts (value) x1",
+  "server/documents/restore-window.ts -> server/session/manager.ts (type) x1",
+  "server/documents/crash-saves.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/crash-saves.ts -> shared/constants.ts (value) x1",
+  "server/documents/crash-saves.ts -> shared/paths.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> server/session/manager.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> shared/constants.ts (value) x1",

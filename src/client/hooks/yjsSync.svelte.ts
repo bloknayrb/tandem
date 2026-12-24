@@ -289,7 +289,7 @@ export function createYjsSync(opts?: {
   // genuine (re)activation (epoch advanced) from a stale re-broadcast of an
   // unchanged active id (epoch same), so the latter never clobbers a local tab
   // switch. Shared across the bootstrap + all per-tab observers (one closure).
-  let lastAppliedActiveEpoch: number | null = null;
+  let lastApplied: { id: string | null; epoch: number | null } = { id: null, epoch: null };
   // Synchronous dedup guards — prevent duplicate provider creation when multiple
   // Yjs observers fire before reactive state catches up.
   const pendingIds = new Set<string>();
@@ -494,7 +494,7 @@ export function createYjsSync(opts?: {
       bootstrapCleanup?.();
       // Banner state set AFTER cleanup (bootstrapCleanup clears restartTimer).
       serverRestarted = true;
-      lastAppliedActiveEpoch = null;
+      lastApplied.epoch = null; // the id stays: see resolveActiveTabId
       restartTimer = setTimeout(() => {
         serverRestarted = false;
       }, 5000);
@@ -624,13 +624,13 @@ export function createYjsSync(opts?: {
         serverIds,
         removedCount: toRemove.length,
         serverEpoch: activeEpoch,
-        lastAppliedEpoch: lastAppliedActiveEpoch,
+        lastAppliedEpoch: lastApplied.epoch,
+        lastServerActiveId: lastApplied.id,
       });
-      lastAppliedActiveEpoch = activeEpoch;
+      lastApplied = { id: newActiveId, epoch: activeEpoch };
     }
-    // Note: when newActiveId === null (last tab closed) we leave
-    // lastAppliedActiveEpoch stale. Harmless: epoch is monotonic, so the next
-    // genuine reactivation still satisfies activeEpoch !== lastAppliedActiveEpoch.
+    // Left stale when newActiveId === null (last tab closed). Harmless: the epoch
+    // is monotonic, so the next genuine reactivation still differs from it.
   };
 
   // Forward-declared so startBootstrap (below) can assign and destroy() can call.
