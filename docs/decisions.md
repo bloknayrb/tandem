@@ -2859,13 +2859,15 @@ Instances:
 | `tauri-release.yml`'s signing gates | `tests/scripts/release-signing-gates.test.ts` |
 | `node-sidecar-pin` | `tests/scripts/node-sidecar-pin-wiring.test.ts` |
 | `node-sidecar-windows`: the release build's Windows sidecar download and unpack, run before a tag (#2500), advisory. The test pins the job's shape and its command's equality with the release leg's; a red run still blocks nobody | `tests/scripts/node-sidecar-windows-wiring.test.ts` |
-| `check`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
+| `check-unit`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
 | Release/CI hygiene: `npm ci --ignore-scripts`, the updater-signature gate | `tests/scripts/release-ci-hygiene.test.ts` |
 | `check`'s doc-link and vault-reachability step | `tests/scripts/check-links-wiring.test.ts` |
 | `reaper-build`'s `cargo test` (the Linux sidecar trampoline, #1988; the stdio contract on its windows leg, #1869) | `tests/scripts/reaper-test-wiring.test.ts` |
+| `macos-arm64`: the Rust and reaper tests on Apple silicon, on pushes to master and runs started by hand, since PRs run them on Intel Macs (2026-12-24) | `tests/scripts/mac-runners-wiring.test.ts` |
 | `vitest-windows`: the full vitest suite on `windows-latest` (#2397), advisory; #2398 holds the dated decision on making it required | `tests/scripts/vitest-windows-wiring.test.ts` |
+| `check`, `coverage` and `vitest-windows` as verdicts on the jobs each was split into (2026-12-24): a failed, skipped or missing part fails them, and the file and E2E anchors run over every shard | `tests/scripts/check-split-wiring.test.ts`, which `check` also runs as a step of its own |
 | `perf-harness-smoke`: `npm run perf:gate` in smoke mode, timing thresholds off, with an anchor requiring one passed test (#1825), advisory | `tests/scripts/perf-harness-smoke-wiring.test.ts` |
-| `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — both steps sit in `check` itself, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
+| `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — the probe sits in `check-static` and the anchor in `check`, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
 
 **`vitest-windows` baseline (2026-11-11, PR #2399; the decision in #2398 is recorded here when it is taken).**
 Measured on `windows-latest` at PR head `e9b1bed`, which has `master` at 0b833ac merged in. These
@@ -2962,8 +2964,8 @@ makes disarming expensive; it does not make an advisory job blocking.
 does not change that, and describing such a job as "enforced" is the overclaim it
 exists to make unnecessary. What it buys is that the job cannot be *silently*
 neutered: the guarantee's shape is pinned by something that does block. Whether a
-given advisory job should become required is a separate, dated decision (#1728
-for `coverage`).
+given advisory job should become required is a separate, dated decision. (#1728
+made `coverage` required on 2026-12-22.)
 
 **Declined:** moving the work itself into `check`. For `coverage` that was
 measured — on the 2026-09-01 master run `check` took 15m43s and `coverage` 5m36s

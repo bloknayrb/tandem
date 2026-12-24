@@ -25,6 +25,7 @@ import {
   EXIT_FAILED,
   EXIT_OK,
   evaluateAnchors,
+  mergeReports,
 } from "../../scripts/ci/ownership-flag-on-runner.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -48,8 +49,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  *    compared, so a `continue-on-error`, `shell`, `if` or `env` added to a
  *    pinned step changes the object and fails.
  * 3. Position is pinned where it carries meaning: the probe right after
- *    Build, the anchor runner after the Test step whose report it reads.
- * 4. One owner per fact: `check`'s Test command and its file anchor are
+ *    Build, the anchor runner after the download of the reports it reads.
+ * 4. One owner per fact: the shards' Test command and the file anchors are
  *    `vitest-file-anchor-wiring.test.ts`'s; "the root `test.env` lacks
  *    TANDEM_OWNERSHIP" is `tests/server/ownership-flag.test.ts`'s.
  */
@@ -61,14 +62,8 @@ const workflow = parse(readFileSync(WORKFLOW_PATH, "utf-8")) as Record<string, u
   jobs: Record<string, Job>;
 };
 const check = workflow.jobs.check;
-
-function checkStep(predicate: (s: Step) => boolean, label: string): Step {
-  const step = check.steps.find(predicate);
-  if (!step) throw new Error(`ci.yml: check has no ${label} step`);
-  return step;
-}
-
-const checkTestRun = checkStep((s) => s.name === "Test", "Test").run;
+// Builds and probes the release bundle; `check` requires it.
+const checkStatic = workflow.jobs["check-static"];
 
 const PROBE_ON = "node scripts/ci/ownership-bundle-probe.mjs --expect on";
 
@@ -94,16 +89,15 @@ describe("check's ownership anchor step (ADR-051)", () => {
     expect(workflow.defaults).toBeUndefined();
   });
 
-  it("runs after check's Test step, survives a red Test, and is pinned whole", () => {
-    expect(typeof checkTestRun).toBe("string");
-    expect(String(checkTestRun)).toContain("--outputFile.json=.vitest-report.json");
-    const test = check.steps.findIndex((s) => s.name === "Test");
+  it("judges both shards' reports, survives a red shard, and is pinned whole", () => {
+    const download = check.steps.findIndex((s) => s.name === "Download the shards' reports");
+    expect(download, "check no longer downloads the reports").toBeGreaterThan(-1);
     const i = check.steps.findIndex((s) => s.name === "Ownership anchor ran flag-on");
-    expect(i, "check no longer runs the ownership anchor").toBeGreaterThan(test);
+    expect(i, "check no longer runs the ownership anchor").toBeGreaterThan(download);
     expect(check.steps[i]).toEqual({
       name: "Ownership anchor ran flag-on",
       if: "${{ !cancelled() }}",
-      run: "node scripts/ci/ownership-flag-on-runner.mjs .vitest-report.json",
+      run: "node scripts/ci/ownership-flag-on-runner.mjs shard-reports/vitest-report-1.json shard-reports/vitest-report-2.json",
     });
     expect(
       check.steps.filter((s) => s.run === check.steps[i].run),
@@ -119,10 +113,16 @@ describe("check's ownership anchor step (ADR-051)", () => {
     expect(pkg.scripts["test:e2e"]).toBe("playwright test");
   });
 
-  it("E2E under CI runs the built bundle the probe checked", () => {
-    // check's E2E step sets no variable, so it is flag-on only through the
-    // bundle; this pins that the CI branch is the bundle, which the probe
-    // proved ownership-on by its define.
+  it("E2E under CI runs a built bundle, from the same tsup step as the one the probe checked", () => {
+    // check-e2e's E2E step sets no variable, so it is flag-on only through the
+    // bundle. The probe proved ownership-on for check-static's bundle; check-e2e
+    // builds its own, so this also pins that both come from a bare `tsup`, which
+    // reads no environment for that define.
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf-8")) as {
+      scripts: Record<string, string>;
+    };
+    expect(pkg.scripts["build:server"]).toBe("tsup");
+    expect(pkg.scripts.build.split(" && ")).toContain("tsup");
     const src = readFileSync(path.join(ROOT, "playwright.config.ts"), "utf-8");
     expect(src).toMatch(
       /command:\s*process\.env\.CI\s*\?\s*"node scripts\/e2e-server\.mjs dist\/server\/index\.js"/,
@@ -130,12 +130,15 @@ describe("check's ownership anchor step (ADR-051)", () => {
   });
 });
 
-describe("check sets no variable, and proves the release bundle is ownership-on by its define", () => {
-  it("TANDEM_OWNERSHIP appears in no check-job env and on no other check step", () => {
-    expect(check.env).toBeUndefined();
-    for (const step of check.steps) {
+describe("check-static sets no variable, and proves the release bundle is ownership-on by its define", () => {
+  it("TANDEM_OWNERSHIP appears in no check-static env and on none of its steps", () => {
+    expect(checkStatic.env).toBeUndefined();
+    for (const step of checkStatic.steps) {
       const env = step.env as Record<string, unknown> | undefined;
-      expect(env?.TANDEM_OWNERSHIP, `check step ${String(step.name ?? step.run)}`).toBeUndefined();
+      expect(
+        env?.TANDEM_OWNERSHIP,
+        `check-static step ${String(step.name ?? step.run)}`,
+      ).toBeUndefined();
     }
   });
 
@@ -143,16 +146,16 @@ describe("check sets no variable, and proves the release bundle is ownership-on 
     // Since the flip (ADR-054's flip amendment): `--expect on` gives the
     // child TANDEM_OWNERSHIP=0, so only the release build's define can turn
     // it on (an unset variable would follow the literal and prove nothing). Before it, this step ran `--expect off` with the variable set.
-    const i = check.steps.findIndex((s) => s.run === PROBE_ON);
-    expect(i, "check no longer runs the --expect on probe").toBeGreaterThan(0);
-    expect(check.steps[i - 1]).toEqual({ name: "Build", run: "npm run build" });
-    expect(check.steps[i]).toEqual({
+    const i = checkStatic.steps.findIndex((s) => s.run === PROBE_ON);
+    expect(i, "check-static no longer runs the --expect on probe").toBeGreaterThan(0);
+    expect(checkStatic.steps[i - 1]).toEqual({ name: "Build", run: "npm run build" });
+    expect(checkStatic.steps[i]).toEqual({
       name: "Release bundle is ownership-on",
       run: PROBE_ON,
       "timeout-minutes": 2,
     });
     expect(
-      check.steps.some((s) => typeof s.run === "string" && s.run.includes("--expect off")),
+      checkStatic.steps.some((s) => typeof s.run === "string" && s.run.includes("--expect off")),
     ).toBe(false);
   });
 });
@@ -196,6 +199,17 @@ describe("scripts/ci/ownership-flag-on-runner.mjs", () => {
     expect(evaluateAnchors(missing, ROOT).code).toBe(EXIT_CANNOT_EVALUATE);
     expect(evaluateAnchors(null, ROOT).code).toBe(EXIT_CANNOT_EVALUATE);
     expect(evaluateAnchors({ success: true }, ROOT).code).toBe(EXIT_CANNOT_EVALUATE);
+  });
+
+  it("judges a sharded run as one: every shard green, the anchor in any of them", () => {
+    const other = structuredClone(passed);
+    other.testResults[0].name = "tests/server/something-else.test.ts";
+    const judge = (...reports: unknown[]) => evaluateAnchors(mergeReports(reports), ROOT).code;
+    expect(judge(other, passed)).toBe(EXIT_OK);
+    expect(judge(other, skipped)).toBe(EXIT_FAILED);
+    expect(judge({ ...other, success: false, numFailedTests: 1 }, passed)).toBe(EXIT_FAILED);
+    expect(judge(other, other)).toBe(EXIT_CANNOT_EVALUATE);
+    expect(judge(null, passed)).toBe(EXIT_CANNOT_EVALUATE);
   });
 
   it("its main maps each verdict to its exit code (spawned)", () => {

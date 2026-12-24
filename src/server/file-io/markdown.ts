@@ -1,10 +1,12 @@
-import type { PhrasingContent, Root, RootContent } from "mdast";
+import type { Nodes, PhrasingContent, Root, RootContent } from "mdast";
+import { defaultHandlers } from "mdast-util-to-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import * as Y from "yjs";
+import { mathBlockSource } from "../../shared/math/scan.js";
 import {
   normalizeAndRecordLineEnding,
   restoreBom,
@@ -13,6 +15,7 @@ import {
   stripBom,
   toLf,
 } from "./line-endings.js";
+import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
 
@@ -85,9 +88,13 @@ export function loadMarkdownTree(doc: Y.Doc, markdown: string, tree: Root): void
   mdastToYDoc(doc, tree);
 }
 
-/** Serialize a Y.Doc's XmlFragment back to markdown, in the doc's own endings. */
-export function saveMarkdown(doc: Y.Doc): string {
-  return restoreBom(doc, restoreLineEndings(doc, serializeMdast(yDocToMdast(doc))));
+/**
+ * Serialize a Y.Doc's XmlFragment back to markdown, in the doc's own endings.
+ * `math: false` is for a format whose reader knows no formulas: `$*a*$` is
+ * escaped there like any other text.
+ */
+export function saveMarkdown(doc: Y.Doc, options?: { math?: boolean }): string {
+  return restoreBom(doc, restoreLineEndings(doc, serializeMdast(yDocToMdast(doc), options)));
 }
 
 /**
@@ -98,6 +105,10 @@ export function saveMarkdown(doc: Y.Doc): string {
  * stringify is synchronous, single-threaded, and never re-entrant.
  */
 let activeRefDefs = new Set<string>();
+/** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
+let activeDollars: ReadonlyMap<Nodes, readonly number[]> = new Map();
+/** Takes the formulas out of a text, or nothing out of it where there is no math. */
+let shield: typeof shieldMath = shieldMath;
 
 /**
  * A reference/footnote definition line inside a raw-carrier `html` node's value
@@ -146,8 +157,20 @@ const mdStringifier = unified()
       // that flow through safe(). Of those, `~` and (conditionally) `@` are
       // un-escaped below — `~` because GFM strikethrough requires `~~`, and
       // `@` only when the following text cannot re-form an email autolink.
-      text(node, _parent, state, info) {
-        let s = state.safe(node.value, info);
+      text(node, parent, state, info) {
+        // A formula is taken out first and put back verbatim last: every rule
+        // below, and `safe` itself, would rewrite the LaTeX inside it.
+        const math = shield(
+          node.value,
+          {
+            inCell: state.stack.includes("tableCell"),
+            startsBlock: parent?.type === "paragraph" && parent.children[0] === node,
+            startsLine: !info.before || info.before === "\n",
+            endsLine: !info.after || info.after === "\n",
+          },
+          activeDollars.get(node),
+        );
+        let s = state.safe(math.text, info);
 
         // Will the next sibling's serialized output start with `[`? If yes,
         // a `\[label]` at the end of our text node must stay escaped — the
@@ -162,10 +185,11 @@ const mdStringifier = unified()
         //    inside this text node.
         //    The label character class excludes `\` to keep matching linear
         //    on adversarial input like `\[\[\[\[\[…`.
+        //    A formula in the label is compared as its source.
         s = s.replace(/\\\[([^\\\]\n`]+)\](?!\s*[:([])/g, (match, label, offset) => {
           const atEnd = offset + match.length === s.length;
           if (atEnd && nextStartsBracket) return match;
-          return activeRefDefs.has(normalizeLabel(label)) ? match : `[${label}]`;
+          return activeRefDefs.has(normalizeLabel(math.restore(label))) ? match : `[${label}]`;
         });
 
         // 2. `\_` strictly between word chars: intra-word underscores never
@@ -255,7 +279,14 @@ const mdStringifier = unified()
           HOST_AFTER_AT.test(s.slice(offset + match.length)) ? match : "@",
         );
 
-        return s;
+        return math.restore(s);
+      },
+      // A `$$` block keeps the layout it was read with. Text that could not be
+      // read back that way is written as a ```math fence instead.
+      code(node, parent, state, info) {
+        const shape = node.data?.mathFence;
+        const source = shape && mathBlockSource(node.value, shape);
+        return source ?? defaultHandlers.code(node, parent, state, info);
       },
     },
   })
@@ -269,8 +300,10 @@ const mdStringifier = unified()
  * whitespace-collapsed by mdast/from-markdown; labels pulled from text nodes
  * are re-normalized before comparison in the handler).
  */
-export function serializeMdast(tree: Root): string {
+export function serializeMdast(tree: Root, { math = true } = {}): string {
   activeRefDefs = new Set<string>();
+  activeDollars = math ? crossNodeDollars(tree) : new Map();
+  shield = math ? shieldMath : (text) => ({ text, restore: (s) => s });
   visit(tree, "definition", (node) => {
     activeRefDefs.add(node.identifier);
   });
@@ -287,7 +320,7 @@ export function serializeMdast(tree: Root): string {
       activeRefDefs.add(normalizeLabel(m[1]));
     }
   });
-  return mdStringifier.stringify(tree);
+  return settleMaybeBlocks(mdStringifier.stringify(tree));
 }
 
 /**

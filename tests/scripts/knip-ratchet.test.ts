@@ -77,8 +77,8 @@ describe("knip ratchet wiring", () => {
     jobs: Record<string, { steps?: Step[]; "continue-on-error"?: unknown }>;
   };
 
-  it("runs in the required check job and can fail it", () => {
-    const check = ci.jobs.check;
+  it("runs in `check-static`, which `check` requires, and can fail it", () => {
+    const check = ci.jobs["check-static"];
     const steps = (check?.steps ?? []).filter((s) => s.run === "node scripts/ci/knip-ratchet.mjs");
     expect(steps).toHaveLength(1);
     expect(steps[0]["continue-on-error"]).toBeUndefined();

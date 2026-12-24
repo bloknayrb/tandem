@@ -16,8 +16,9 @@ export function insertChatMarkdown(
   editor: Editor,
   markdown: string,
   author: AuthorshipRange["author"],
+  format?: string,
 ): void {
-  const slice = markdownToSlice(markdown, editor.schema);
+  const slice = markdownToSlice(markdown, editor.schema, format);
   let transaction = editor.state.tr;
   if (slice) {
     transaction = transaction.replaceSelection(slice);
