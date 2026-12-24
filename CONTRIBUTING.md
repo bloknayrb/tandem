@@ -80,7 +80,7 @@ one-time model reconcile logs a refusal to the console and tries again at the ne
 [docs/configuration.md](docs/configuration.md).
 
 Start the server *before* connecting Claude Code. Vite hot-reloads client code; server changes need
-a `dev:server` restart and then `/mcp` in Claude Code.
+a `dev:server` restart. Claude Code normally reconnects on its next Tandem call; run `/mcp` if it doesn't.
 
 ## Running it
 

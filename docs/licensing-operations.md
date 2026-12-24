@@ -454,6 +454,14 @@ is what makes the Worker's revoke reach it, on both the matched path and the
      with the type rule for "No record" below. A later full adjustment of it
      finds the tombstone, revokes every indexed key and raises an
      `-unmatched` notice.
+
+     The other exception is a full record whose order has a **"key revoked,
+     order still paid" note** ("Revoke one key, not the order", §7), which
+     also keeps `"refunded": true` on purpose. It is current, and is marked
+     superseded, by the same rule as a "restored by hand" note. With a
+     current one, use the record's `type` and `email` as for
+     `"refunded": false` below. A later full adjustment of it revokes every
+     indexed key, the replacement included, and raises no notice.
    - A record with `"refunded": false`: use its `type`, and its `email`
      unless erased (below).
    - No record: use type `grandfathered` if the buyer's Paddle email is in
@@ -520,8 +528,9 @@ is what makes the Worker's revoke reach it, on both the matched path and the
    false` appearing where there was none (a retry minted the Worker's key;
    yours is indexed beside it). Also open the transaction in Paddle and
    check that no adjustment was created since step 1: for an order restored
-   by hand the record is a tombstone, which a late refund rewrites
-   unchanged, so the re-read alone can't see it. If one was, abort.
+   by hand, or one with a "key revoked, order still paid" note, the record
+   already reads `"refunded": true`, which a late refund rewrites unchanged,
+   so the re-read alone can't see it. If one was, abort.
 
    **To abort:** tombstone the new `licenseId` (§7, "Revoking updates"),
    don't send it, and mark its support record "aborted, never sent: leave
@@ -540,8 +549,8 @@ keep any earlier record and never record the tombstone as its value);
 step 4 and do step 5's wait and checks; if a refund landed meanwhile,
 tombstone the key as below. If the order reads
 `"refunded": true` and your support records hold no current "restored by
-hand" note for it (§2a step 1), also tombstone the key (§7, "Revoking updates"), so a later
-restore of the order covers it; a restored order's key stays live.
+hand" or "key revoked, order still paid" note for it (§2a step 1), also tombstone the key (§7, "Revoking updates"), so a later
+restore of the order covers it; the key of an order with a current note stays live.
 
 The buyer may now hold two working keys for one order, as after a double mint,
 and a refund revokes both. A key you give the same buyer for some **other**
@@ -576,7 +585,8 @@ re-send.
 2. **Check the new address works**: write to it and wait for a reply. A second
    typo would repeat the problem.
 3. **Correct the ledger record**, if `order:live:<txn_id>` has a full one
-   with `"refunded": false`: set `email` to the new address and `emailSent` to
+   with `"refunded": false`, or with `"refunded": true` and a current "key
+   revoked, order still paid" note (§2a step 1; leave the flag `true`): set `email` to the new address and `emailSent` to
    `true`, and put the whole record back as in "Revoke by hand" step 1 (§7).
    This keeps a stranger's address out of the ledger, and stops Paddle retries
    sending the first key again. Read the record right before the put. Right
@@ -1501,8 +1511,9 @@ failures that matter most, because they produce **no ledger record at all**:
    minute of the double mint may have missed the second (KV `list()` is
    eventually consistent), so tombstone any listed license that is still live on
    a refunded order (§7), unless your support records hold a current
-   "restored by hand" note for it (§2a step 1), whose keys are meant to be
-   live.
+   "restored by hand" or "key revoked, order still paid" note for it (§2a
+   step 1), whose keys are meant to be live, apart from any marked to stay
+   revoked (§7).
 
 5. **Acknowledge a failure that can never resolve itself.** The delivery check
    (§3.5b) alerts on a failed notification until the Worker has a record of
@@ -1813,7 +1824,8 @@ npx wrangler@4.130.0 r2 object get <bucket>/ledger/2026-12-04.ndjson --pipe --re
 # download was cut short, so do not restore from it.
 # Edit "$OUT" down to the keys you mean to restore: a bulk put overwrites, so
 # restoring the whole file over a live ledger rolls every newer record back to
-# that day.
+# that day. For an order with a current "key revoked, order still paid" note
+# (§7), make sure its line says "refunded": true, which an older export won't.
 npx wrangler@4.130.0 kv bulk put "$OUT" --namespace-id <LEDGER_KV id> --remote
 rm -f "$OUT"; unset OUT ERASED
 set +o pipefail
@@ -1886,7 +1898,9 @@ this only when you want the address gone sooner, e.g. because the buyer asked:
 exists.** `metadataFrom` puts id, email, type, createdAt, expiresAt, version
 and keyId into the signed blob — so the blob *is* a complete ledger record. A
 customer who emails you their key hands you everything needed to rebuild their
-record and re-`PUT` their entitlement.
+record and re-`PUT` their entitlement. First check your support records for
+its `licenseId`: never re-`PUT` one marked to stay revoked (§7), whoever sends
+you the key, because whoever holds a leaked key can send it too.
 
 ## 7. Refunds, revocation, and the kill switch
 
@@ -2041,8 +2055,11 @@ record and re-`PUT` their entitlement.
 
 ### Revoke by hand
 
-For any revocation you decide on. If your support records hold a
-"restored by hand" note for the order, mark it superseded (§2a step 1). For
+For any revocation of a whole order you decide on, such as a refund made
+outside Paddle. To stop one key while the order stays paid (a leaked key,
+say), use "Revoke one key, not the order" below instead. If your support
+records hold a "restored by hand" or "key revoked, order still paid" note
+for the order, mark it superseded (§2a step 1). For
 a key with no `txn_id` at all, use
 the "issued by hand and not indexed" case of step 4 of "An `-unmatched`
 notice" below, which records the key's value before tombstoning it. For a Paddle order with no record (a license issued by
@@ -2089,6 +2106,55 @@ not marked refunded):
 
 3. Delete the `notice:` key that prompted it, if there was one.
 
+### Revoke one key, not the order
+
+For a key whose updates you stop for a reason other than a refund, credit,
+chargeback or wrong address (§2b), when the order itself is still paid: a
+leaked key, say. It covers any key of a Paddle order, whether the Worker
+minted it or you signed it (§2a). The AI features keep working for anyone who
+holds the key, as after a refund.
+
+1. Read `order:live:<txn_id>`, and open the transaction in Paddle. Treat the
+   order as **not paid** if either is true:
+   - the record reads `"refunded": true` and your support records hold no
+     current "restored by hand" or "key revoked, order still paid" note for
+     it (§2a step 1). This includes a refund made outside Paddle.
+   - Paddle shows a full refund, credit or chargeback that has not been
+     reversed, and there is no such current note.
+
+   A chargeback or credit that was since reversed, on a record that reads
+   `"refunded": false`, is a restored order: carry on. For an order that is
+   not paid, do step 2's key mark only, check that the key already reads
+   `revoked` (tombstone it if not), and stop: the mark is what keeps a later
+   restore from bringing it back. If its record still reads
+   `"refunded": false`, also follow "Revoke by hand".
+2. **In your support records, before you change anything**, mark the key:
+   the date, the `txn_id`, the `licenseId`, the reason, the key's current
+   `LICENSE_KV` value if you signed it by hand, and the words **"revoked for
+   another reason, leave revoked"**. This mark never lapses. "Restore by
+   hand" and the `-unmatched` procedure read it for every key, the Worker's
+   own included.
+3. **Only if the key is the record's own `licenseId`:** note on the order
+   **"key revoked, order still paid"** with the date, then set
+   `"refunded": true` in the record and put it back as in "Revoke by hand"
+   step 1. The flag is what stops a replayed `transaction.completed` from
+   switching the key's updates back on, and the note is what tells the order
+   from a refunded one (§2a step 1). For any other key leave the record
+   alone: a replay re-asserts only the record's `licenseId`.
+4. Tombstone that one `licenseId` ("Revoking updates" above). Leave its
+   `txnlic:` entry in place, and the order's other keys live.
+5. Wait about a minute, then read the key's `LICENSE_KV` value again and, if
+   you did step 3, the order record too: a purchase event already running can
+   write either one back. If the record no longer reads `"refunded": true`,
+   repeat step 3's put on the record as it now reads. If the key does not
+   read `revoked`, repeat step 4. After any repeat, wait and check both
+   again. Then check Paddle again for a full
+   refund, credit or chargeback approved since step 1: if there is one,
+   follow "Revoke by hand", which supersedes the note.
+6. If the buyer should have a replacement, sign and index one through §2a.
+   Don't restore the old key, and don't replay the purchase: with the flag
+   set a replay mints and sends nothing.
+
 ### An `-unmatched` notice
 
 A `refund-unmatched`, `credit-unmatched` or `chargeback-unmatched` notice
@@ -2119,10 +2185,10 @@ cannot revoke again, keep the note, and delete the notice.
      hand" below; for one whose value reads `hand-issued`, the value your
      support records hold, §2a step 3, as "Restore by hand" step 2 reads it,
      and leave revoked one they mark "aborted, never sent", "wrong address"
-     (§2b) or revoked for another reason, never using it as the record's `licenseId`) instead of minting a second
+     (§2b) or revoked for another reason, never using it as the record's `licenseId`; the same goes for a key of the Worker's with one of those marks) instead of minting a second
      key, and rewrite the record from it rather than deleting it: from the
-     Worker's key (empty value) if there is one. With only a hand-signed key,
-     rewrite it only if the value your support records hold for that key is
+     Worker's key (empty value) if there is one without such a mark. With no such key but
+     an unmarked hand-signed one, rewrite it only if the value your support records hold for that key is
      `{"updateWindowEnd":null,"status":"personal"|"grandfathered","version":"1.0"}`,
      and write it in full:
      `{"orderId":"<txn_id>","licenseId":"<that id>","email":"<the buyer's Paddle email, or the corrected one (§2b)>","type":"<its status>","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":false,"version":"1.0","lines":1}`
@@ -2178,8 +2244,8 @@ cannot revoke again, keep the note, and delete the notice.
         If the key already reads `revoked` (a repeat notice, below, or a
         tombstone written earlier), look for why: keep any earlier record
         and don't overwrite it. If it was revoked earlier for another reason
-        (a leaked key, say), record that, and a restore of this order must
-        leave it revoked. With no earlier record at all, record the value as
+        (a leaked key, say), record that as "revoked for another reason, leave
+        revoked", and a restore of this order must leave it revoked. With no earlier record at all, record the value as
         "unknown (already revoked)" plus the decoded `expiresAt`, `type` and
         `version`, never the tombstone as the value.
 
@@ -2205,14 +2271,22 @@ those notices too.
 ### Restore by hand
 
 Throughout this section, leave revoked any `licenseId` your support records
-mark "wrong address, leave revoked" (§2b), the ledger's own included.
+mark "wrong address, leave revoked" (§2b), "aborted, never sent" (§2a) or
+"revoked for another reason" ("Revoke one key, not the order" above), whether
+the Worker minted it or you signed it, the ledger's own included.
 
 For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 `credit-reverse`, `adjustment-reversed`):
 
-1. Set `"refunded": false` in `order:live:<txn_id>`, as above.
+1. Set `"refunded": false` in `order:live:<txn_id>`, as above. **Exception:**
+   if the record's own `licenseId` is marked "revoked for another reason",
+   leave `"refunded": true`, or a replayed purchase would switch that key back
+   on, and write a new "key revoked, order still paid" note for the order
+   (§2a step 1), dated now.
 2. Re-`PUT` the live entitlement for the ledger's `licenseId` and every
-   `licenseId` under `txnlic:live:<txn_id>:`. For an id whose `txnlic:` value reads `hand-issued` (§2a), write the value your support records hold for
+   `licenseId` under `txnlic:live:<txn_id>:`, except those marked to stay
+   revoked. If that leaves the buyer with no live key and they should have
+   one, sign one through §2a after step 3. For an id whose `txnlic:` value reads `hand-issued` (§2a), write the value your support records hold for
    it, verbatim, unless they mark it "aborted, never sent" or revoked for
    another reason: leave that one revoked. If the recorded value is "absent"
    or "unknown (already revoked)" (a key backfilled under §2a), write what
@@ -2257,7 +2331,7 @@ step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
 its live entitlement: for a key under `txnlic:` whose value reads
 `hand-issued` (§2a), the value your support records hold for it (leave it
 revoked if they mark it "aborted, never sent" or revoked for another reason); for any
-other key under `txnlic:`, as in step 2's template
+other key under `txnlic:` not marked to stay revoked, as in step 2's template
 but not from the tombstone, whose `type` is a placeholder and which has no
 `version`: write `status` `grandfathered` if the buyer's Paddle email is in
 your copy of the Worker's `GRANDFATHER_EMAILS` (§1b) and `personal` otherwise, and `version` `"1.0"` (the
@@ -2272,8 +2346,8 @@ revoked)", write what `scripts/sign-license.ts` would have:
 `{"updateWindowEnd":"<the key's expiresAt>","status":"<its type>","version":"<its version>"}`,
 with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
 fields taken from the `expiresAt`, `type` and `version` step 4 recorded.
-If the procedure revoked nothing, nothing was ever
-issued, so hand-sign the buyer a license instead, through §2a (which indexes
+If every key it revoked is marked to stay revoked, or it revoked nothing
+(nothing was ever issued), hand-sign the buyer a license instead, through §2a (which indexes
 it), after the note above. The note matters because the tombstone still
 reads `"refunded": true`, and §2a and §5b read it to tell the order from a
 real refund. Do step 3 in
@@ -2343,7 +2417,12 @@ come to support@ instead: see §7) — never the license key (it contains their 
 paste it into a public issue if you let them) and never the license id (a
 customer with a broken license often can't read it).
 
-Then walk §5a steps 2–4 with that order number.
+Then check your support records for that order. With a current "key revoked,
+order still paid" note (§2a step 1), `"refunded": true` and a revoked ledger
+`licenseId` are expected and don't mean a refund: run §5a steps 3–4 on the
+replacement's `licenseId` instead (the support records name it, and it is
+listed under `txnlic:live:<txn_id>:`). Otherwise walk §5a steps 2–4 with that
+order number.
 
 ## 8. Pre-launch gate (all of these, before a stranger can pay)
 

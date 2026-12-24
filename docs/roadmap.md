@@ -97,8 +97,7 @@ Not scheduled, in no order.
     chat message left unanswered), #2041 (Windows gives Claude no time to finish on a forced shutdown),
     #2186 (a beta tester's messages not reaching Claude Desktop), #1354 and #1704 (setup paths that
     can't work), #2515 (troubleshooting copy).
-  - Desktop: #2160 (start-at-login can register for every Windows user), #2161 (crash-report scrubbing
-    is accepted; a real-crash check is owed).
+  - Desktop: #2160 (start-at-login can register for every Windows user).
   - Large documents: #2610. Large Markdown is refused instead of freezing Tandem; the parser is still slow.
   - Licensing and tests: #2244 (Paddle sandbox checks), #1911 (cold-cache test timeouts).
 - **Also open:** more AI clients validated, server auto-stop on idle, an authorship gutter, author avatars,
@@ -120,7 +119,6 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 |---|---|---|
 | monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
 | 2026-11-30 (**overdue**) | #1687 | Converge the lifecycle result families |
-| 2026-12-01 (**overdue**) | #1712 | Verify the app.css citations in the design-spec docs |
 | 2026-12-15 (**overdue**) | #2015 | Claude Code mods as a push path (in 1.4 above) |
 | 2027-01-27 | #2581 | Earliest end of fixes for MCP SDK v1 (in 1.3 above) |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
@@ -152,7 +150,7 @@ shows one, delete its line here.
   in the desktop app.
 - **Claude Code versions:** the connect, wake and reply loop on the current release and the previous minor
   (with #1506's monthly check).
-- **Licensing on a real build:** a trial that expires mid-session, and activating a real key (#2204). The
+- **Licensing on a real build:** the
   open items of [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay) are listed there.
 - **The in-app update on Linux**, and the banner for an update that may have failed.
 - **Screen readers:** full Narrator and VoiceOver walkthroughs ([a11y-gate-results.md](a11y-gate-results.md)).
