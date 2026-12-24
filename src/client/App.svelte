@@ -170,6 +170,7 @@ import {
   startCommentReveal,
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
+import { REMEDY_SECTION, withLocalModel } from "./ownership/local-model-line";
 import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "./panel-layout";
 import {
@@ -247,11 +248,11 @@ const yjsSync = createYjsSync({
 });
 onDestroy(() => yjsSync.destroy());
 
-// #864: persist unsaved scratchpad content for recovery + warn before losing
-// it. Logic lives in the hook to keep App.svelte minimal.
+// #864: keep a copy of unsaved scratchpad text, and warn before losing it.
 const scratchpadPersistence = createScratchpadPersistence(
   () => yjsSync.tabs,
   () => yjsSync.installId,
+  createScratchpad,
 );
 onDestroy(() => scratchpadPersistence.destroy());
 
@@ -375,12 +376,6 @@ const claudeActivity = $derived(
     },
     activeOwnerFields,
   ),
-);
-// #2358 PR 5b: the composer's "who answers" line (ownership design §10.2),
-// from the active document's published owner fields, or from the summary with
-// no tab. Null while ownership is off: a dark server publishes neither.
-const ownerComposerLine = $derived(
-  composerLine(activeOwnerFields, yjsSync.ownershipSummary, yjsSync.chatOwners),
 );
 const ownerTakeBackText = $derived(
   takeBackText(
@@ -801,9 +796,7 @@ function connectAi(): void {
 /** Re-polls launcher status twice after kicking off a launcher mutation, so
  *  the chip clears once Claude is back up instead of looking stuck until the
  *  next 8s background poll. The two staggered refreshes cover a slow cold
- *  start (MCP init / skill refresh). Shared by `restartClaude` and
- *  `startFreshClaude` — they differ only in which launcher action they kick
- *  off, not in how they wait for it. */
+ *  start (MCP init / skill refresh). */
 function refreshAiReadinessAfterLauncherAction(): void {
   setTimeout(() => aiReadiness.refresh(), 2_000);
   setTimeout(() => aiReadiness.refresh(), 5_000);
@@ -816,9 +809,7 @@ function refreshAiReadinessAfterLauncherAction(): void {
   setTimeout(() => cwdDrift.refresh(), 5_000);
 }
 
-/** Restarts the stopped Claude Code process (the "Restart Claude Code" CTA).
- * The re-probe is the action's own (`afterLauncherAction`), not this wrapper's —
- * it used to live here, which is how the palette entry point came to lack it. */
+/** The "Restart Claude Code" CTA. The action re-probes itself (`afterLauncherAction`). */
 function restartClaude(): void {
   relaunchClaudeCode();
 }
@@ -831,8 +822,7 @@ function startFreshClaude(): void {
   startFreshClaudeCode();
 }
 
-/** The Start control (#2195): start Tandem's Claude from standby. The re-probe
- *  is the action's own, as with `restartClaude`. */
+/** The Start control (#2195): start Tandem's Claude from standby. */
 function startClaude(): void {
   startTandemClaude();
 }
@@ -861,6 +851,16 @@ const localChatSetting = $derived(
   BYO_MODELS_ENABLED
     ? localChatSettingFor(chatAnswerer, aiReadiness.launcherHeldForLocalModel)
     : null,
+);
+/** The composer's "who answers" line (#2358 PR 5b, #2778); null while ownership is off. */
+const ownerComposerLine = $derived(
+  withLocalModel(
+    composerLine(activeOwnerFields, yjsSync.ownershipSummary, yjsSync.chatOwners),
+    chatAnswerer,
+    localChatSetting,
+    licenseStore.ui.aiOff,
+    yjsSync.activeTabId !== null,
+  ),
 );
 /** The pickup row's inputs (R5.5), or null while dark. */
 const localPickupInputs = $derived(
@@ -3382,7 +3382,7 @@ function dismissModelPicker() {
             ownerLine={ownerComposerLine}
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
-              remedy === "start" ? startClaude() : openSection("connect-app")}
+              remedy === "start" ? startClaude() : openSection(REMEDY_SECTION[remedy])}
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
             acpControls={acp.chatControls}
