@@ -8,6 +8,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  allowEditing,
   docCount,
   getActiveDocId,
   getCurrentDoc,
@@ -111,5 +112,20 @@ describe("DocumentRegistry — requireDocument", () => {
     expect(req?.docId).toBe(FIXTURE.id);
     expect(req?.filePath).toBe(FIXTURE.filePath);
     expect(req?.doc).toBeDefined();
+  });
+});
+
+describe("DocumentRegistry — allowEditing (#1590)", () => {
+  it("clears the flag on the same entry, so an operation in flight still recognises it", () => {
+    addDoc(FIXTURE.id, { ...FIXTURE, readOnly: true });
+    const entry = getOpenDocs().get(FIXTURE.id);
+    allowEditing(FIXTURE.id);
+    expect(getOpenDocs().get(FIXTURE.id)).toBe(entry);
+    expect(entry?.readOnly).toBe(false);
+  });
+
+  it("does nothing for a document that has been closed", () => {
+    allowEditing("closed");
+    expect(docCount()).toBe(0);
   });
 });
