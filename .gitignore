@@ -93,7 +93,7 @@ docs/design-system-impl/preview/baselines/baselines.html
 # Generated v1.0 performance-gate fixture (`node scripts/fixtures/make-perf-doc.mjs`).
 # ~200KB of seeded lorem plus its annotation seed — reproducible from the checked-in
 # generator, so the artifact itself is noise in the history. The GENERATOR is tracked;
-# this output is not. See docs/roadmap.md §"Performance gate".
+# this output is not. See docs/roadmap-v1.md §"Performance gate".
 tests/perf/.generated/
 
 # WhatsApp MCP (piwapp) session artifacts. These are LIVE CREDENTIALS -- the JSON

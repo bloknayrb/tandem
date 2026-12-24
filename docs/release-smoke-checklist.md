@@ -15,7 +15,7 @@ platform.
 
 This is the lightweight per-release pass. The deep one-time gates (install
 matrix across OS versions, observer soak, accessibility) live in
-[roadmap.md → v1.0.0 Exit Criteria](roadmap.md#v100-exit-criteria).
+[roadmap-v1.md → v1.0.0 Exit Criteria](roadmap-v1.md#v100-exit-criteria).
 
 ## 0. CI signal (before touching hardware)
 
@@ -422,6 +422,6 @@ one changes how a future run should be done:
 - [The release skill](../.claude/skills/release/SKILL.md) — the steps that produce the build this checklist checks.
 - [macOS signing and notarization runbook](428-macos-notarization-runbook.md) — what to do when a macOS signing row goes red.
 - [Troubleshooting](troubleshooting.md) — the user-facing fixes several rows link to.
-- [Roadmap: v1.0 exit criteria](roadmap.md#v100-exit-criteria) — the deeper one-time gates this pass does not replace.
+- [Roadmap: v1.0 exit criteria](roadmap-v1.md#v100-exit-criteria) — the deeper one-time gates this pass does not replace.
 - [Data locations](data-locations.md) — where `tandem.log`, sessions and credentials live when a row says to look.
 - [Glossary: ships dark](glossary.md#ships-dark) — why several rows check that a feature is absent.

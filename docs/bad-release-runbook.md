@@ -15,7 +15,7 @@ This runbook stops a rollout **at the source**. It does not roll back installed 
 rules out on the client. The two do not conflict: ADR-043 is about what the app does to itself,
 and this is about what the release channels offer.
 
-It is one of the v1.0 [documentation gates](roadmap.md#v100-exit-criteria): written, and
+It is one of the v1.0 [documentation gates](roadmap-v1.md#v100-exit-criteria): written, and
 rehearsed once without moving the real `latest` pointer. The rehearsal is
 [below](#rehearsal-v10-gate). It has **not been run yet** (see [Rehearsal record](#rehearsal-record)).
 
@@ -255,7 +255,7 @@ Windows. Nothing here touches the real `latest` pointer.
    `mcp-publisher status` is not rehearsed: any status change on a real version is public, and
    `--status active` reverses it.
 9. **Plugin.** Not rehearsed: step 3 is an ordinary PR.
-10. Record the outcome below, and tick the roadmap gate.
+10. Record the outcome below, and delete its line under "Still unchecked from v1.0" in [roadmap.md](roadmap.md#still-unchecked-from-v10).
 
 ## Rehearsal record
 

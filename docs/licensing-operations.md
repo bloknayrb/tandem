@@ -1336,7 +1336,7 @@ than that means editing the date and redeploying. That is the point.
 so a half-flip turns `master` red rather than shipping an armed run gate with an
 inert update window (#1785).
 
-1. Confirm the commercial-readiness exit criterion (ADR-040 / roadmap).
+1. Confirm the commercial-readiness exit criterion (ADR-040 / [roadmap-v1.md](roadmap-v1.md#v100-exit-criteria)).
 2. Flip `const LICENSE_GATE_ENABLED = false` → `true` in `tsup.config.ts`.
 3. Set `const LICENSE_UPDATE_ENDPOINT: &str = ""` in `src-tauri/src/lib.rs` to
    the deployed Worker URL, **in that same commit**. While it is empty,

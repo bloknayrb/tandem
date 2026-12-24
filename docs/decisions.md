@@ -4478,5 +4478,5 @@ What the flip was waiting for:
 - [Lessons learned](lessons-learned.md): the incidents that prompted several of these records.
 - [Gotchas](gotchas.md): the operational rules that follow from them.
 - [Security → Open findings](security.md#open-findings): accepted findings whose bounds cite ADR-056 and others.
-- [Roadmap](roadmap.md): the v1.0 flag flips the ships-dark records leave open.
+- [Roadmap](roadmap.md): which switched-off features are planned and which are not scheduled.
 - [Glossary → ADR](glossary.md#adr): what a decision record is.

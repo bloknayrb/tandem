@@ -67,7 +67,7 @@ Each of these breaks something when violated, usually without a type error:
 | Why a hook just fired | [.claude/hooks/README.md](.claude/hooks/README.md) |
 | "Why is it like this?" — 99 numbered lessons | [docs/lessons-learned.md](docs/lessons-learned.md) |
 | Architectural decisions, ADR-001–059 | [docs/decisions.md](docs/decisions.md) |
-| What shipped / what's left to v1.0 | [CHANGELOG.md](CHANGELOG.md), [docs/roadmap.md](docs/roadmap.md) |
+| What shipped / what's planned | [CHANGELOG.md](CHANGELOG.md), [docs/roadmap.md](docs/roadmap.md) |
 | Cutting a release | [.claude/skills/release/SKILL.md](.claude/skills/release/SKILL.md) |
 | Chaining dependent PRs | [docs/stacked-prs.md](docs/stacked-prs.md) — `gh stack`; hand-chaining `--base` silently closes children |
 | Planning a fix from the pre-v1.0 review | [docs/reviews/2026-09-02-v1-review/README.md](docs/reviews/2026-09-02-v1-review/README.md) — 84 issues (#1744–#1827, label `v1-review`), per-area ledgers keyed by file:line, fix tracks A–K, open decisions, repro scripts |
@@ -309,8 +309,8 @@ Mechanism, ops and failure modes: [docs/licensing-explained.md](docs/licensing-e
 
 ## Status
 
-Release history is [CHANGELOG.md](CHANGELOG.md); remaining v1.0 work is
-[docs/roadmap.md](docs/roadmap.md#active--toward-v10); what release smoke runs have settled —
+Release history is [CHANGELOG.md](CHANGELOG.md); what is planned is
+[docs/roadmap.md](docs/roadmap.md); what release smoke runs have settled —
 including why a successful update leaves nothing in `tandem.log` — is in
 [docs/release-smoke-checklist.md](docs/release-smoke-checklist.md#what-the-v0250-run-settled).
 
@@ -325,7 +325,7 @@ push paths (self-armed wake, plugin monitor, opt-in channel shim, supervisor std
 - **These systems ship dark behind flags:** `.docx` (`DOCX_ENABLED`, ADR-053), Cowork setup (`COWORK_ENABLED`, ADR-055) and the non-loopback bind (`LAN_BIND_ENABLED`, ADR-056). Multi-session document ownership and licensing shipped dark too and are on since their flips (ownership's bullet below; licensing at v1.0). ADR-055 and ADR-056 kept Cowork and the LAN bind out of v1.0. (Cowork and `.docx` are not runtime-inert; see their bullets.)
 - **Local models are on (`BYO_MODELS_ENABLED = true`, ADR-039, #1123, since v0.32.0).** Cloud providers stay hidden in the UI (ADR-039 P4). Turning the flag off again is its own reviewed release, not a one-line revert: a dark build misreads what a lit one left behind (ADR-039's flip amendment, R-a).
 - **Multi-session document ownership is on (`OWNERSHIP_ENABLED = true`, ADR-054, #2358, since the flip).** Each open document and each user chat message has one owner session, and only it answers; the flip PR also switched the shipped skill (version 44) and `tandem_checkInbox`'s description to the lit text. The literal in `src/shared/constants.ts` is injected into the server and cli bundles as `__OWNERSHIP_ENABLED__`, and `tsup.config.ts` reads no environment for it, so no shell export makes a half-on build. Without a define (tsx, vitest) `ownershipEnabled()` (`src/server/ownership-flag.ts`) reads a **set** `TANDEM_OWNERSHIP` (on for exactly `1`) and otherwise **follows the literal**, so `npm run dev:server` and the default vitest run are lit like a release. **`TANDEM_OWNERSHIP` is deliberately NOT in vitest's root `test.env`**: a test that pins the dark path stubs it to `""`, and `tests/server/ownership-module-seam.test.ts` pins which files do; `TANDEM_OWNERSHIP= npx vitest run` runs the whole suite dark. Only `tests/server/ownership-anchor.test.ts` may key a test on the flag, and it must never stub it. **The flip-blocker list still gates the literal**: `tests/server/ownership-flag.test.ts` fails while `OWNERSHIP_ENABLED` is `true` and any row of `tests/server/ownership-flip-blockers.ts` is open without `acceptedFor`, and since the Windows smoke (2026-11-26) none is: every remaining row is accepted, so a new row without `acceptedFor` turns `check` red. `check-unit` runs the suite flag-on (an unset variable follows the literal) and `check`'s "Ownership anchor ran flag-on" step refuses a run where `tests/server/ownership-anchor.test.ts` skipped; the separate `ownership-flag-on` job is deleted (Required checks, below). Setting the literal back to `false` is its own reviewed release, not a revert: the shipped skill describes the lit server, and `ownership-flag.test.ts`'s CHANGELOG guard turns red on purpose. With ownership on, the log sink's owner-handle redaction can rarely rewrite a line that holds no handle (a `th_` followed by 32 base64url characters, or a clamped partial one; PR 3a, Ruling D6), and its installer also moves `console.debug` and `console.dir` from stdout to stderr (stdout is reserved in stdio mode, Critical Rule 3). A session left open across the update keeps the dark output schemas and rejects `tandem_checkInbox` and `tandem_status` until it reconnects; the decided remedy is a restart (the skill, the CHANGELOG and `docs/troubleshooting.md` say so).
-- **v1.0.0 is the licensing flip** (tsup refuses an armed gate below 1.0); its install matrix and exit gates are in the roadmap linked above. Still dark: `.docx`, Cowork, the LAN bind.
+- **v1.0.0 is the licensing flip** (tsup refuses an armed gate below 1.0); its install matrix and exit gates are in [docs/roadmap-v1.md](docs/roadmap-v1.md#v100-exit-criteria). Still dark: `.docx`, Cowork, the LAN bind.
 
 ## Tandem-Specific Skills
 

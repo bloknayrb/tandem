@@ -46,6 +46,7 @@ const HISTORICAL = [
   "docs/triage/",
   "docs/plans/",
   "docs/roadmap-history.md",
+  "docs/roadmap-v1.md",
   "docs/decisions.md",
   "docs/perf-gate-results.md",
   "docs/v10-triage.md",
