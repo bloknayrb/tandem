@@ -176,6 +176,9 @@ describe("createAutostart", () => {
     active = false;
     flushSync();
     active = true;
+    flushSync();
+    // Reading again already: the last failure is not this read's answer.
+    expect([handle.loading, handle.loadFailed]).toEqual([true, false]);
     await settle();
     expect(handle.status).not.toBeNull();
     expect(handle.loadFailed).toBe(false);

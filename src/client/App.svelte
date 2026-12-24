@@ -214,7 +214,7 @@ import { isRenamable } from "./types.js";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
 import { createLaunchLatch } from "./utils/launch-latch.svelte";
-import { planLicenseGraceNotice } from "./utils/license-ui";
+import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
@@ -1449,7 +1449,7 @@ function openClaudeCodeSettings() {
 
 /** Settings → License (#1521): the AI-off notice, the pill CTA and EmptyState. */
 function openLicenseSettings() {
-  openSettingsModalWithAck(undefined, settingsSection("activate-license"));
+  openSettingsModalWithAck(undefined, settingsSection(aiOffSection(licenseStore.ui.aiNotice)));
 }
 
 function focusChat(): void {

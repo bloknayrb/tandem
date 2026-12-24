@@ -129,12 +129,12 @@ export function createAutostart(getActive: () => boolean): AutostartState {
 
   async function load(): Promise<void> {
     loading = true;
+    loadFailed = false;
     try {
       // `loadInvoke` is a dynamic `import()`, so the ESM module cache already
       // makes every call after the first a resolved-module lookup — memoizing
       // it here would save nothing.
       applyResult(await autostartGetStatus(await loadInvoke()));
-      loadFailed = false;
     } catch {
       // A rejected invoke means the command isn't reachable (non-Tauri build,
       // or a shell that predates the command). Leave `status` null so the

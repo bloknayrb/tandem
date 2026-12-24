@@ -23,6 +23,12 @@ export function createHelpActions(opts: {
   notifyError: (message: string) => void;
   onReplayTutorial: () => ((resetSeedIds: readonly string[]) => void) | undefined;
 }) {
+  // Counts closings, so a slow success never closes a Settings opened since.
+  let closings = 0;
+  $effect(() => {
+    if (opts.page() === null) closings += 1;
+  });
+
   function createAction(perform: () => Promise<Outcome>): HelpAction & { clearError(): void } {
     let loading = $state(false);
     let error = $state<string | null>(null);
@@ -38,12 +44,13 @@ export function createHelpActions(opts: {
       },
       async run() {
         const startedOn = opts.page();
+        const closingsBefore = closings;
         loading = true;
         error = null;
         const result = await perform();
         loading = false;
         if (result.ok) {
-          opts.onClose();
+          if (closings === closingsBefore) opts.onClose();
         } else if (startedOn !== null && opts.page() === startedOn) {
           error = result.error;
         } else {

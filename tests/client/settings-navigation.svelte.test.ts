@@ -464,4 +464,21 @@ describe("the changelog, license and replay buttons", () => {
     answer(404);
     await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   });
+
+  it("closes Settings on success, but not one opened again since", async () => {
+    const onClose = vi.fn();
+    const view = mount({ onClose });
+    await startChangelog(view);
+    answer(200);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+    await startChangelog(view);
+    await view.rerender({ open: false });
+    await view.rerender({ open: true });
+    const btn = () => view.find("settings-modal-view-changelog-btn") as HTMLButtonElement;
+    expect(btn().textContent).toContain("Opening");
+    answer(200);
+    await waitFor(() => expect(btn().textContent).not.toContain("Opening"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
