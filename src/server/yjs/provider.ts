@@ -367,22 +367,22 @@ export async function startHocuspocus(port: number): Promise<Hocuspocus> {
     maxPayload: MAX_SYNC_PAYLOAD_BYTES,
   });
   // biome-ignore lint/suspicious/noExplicitAny: reaching into Hocuspocus internals
-  const internal: Server = (hocuspocusInstance as any).server.httpServer;
+  const internal: Server | undefined = (hocuspocusInstance as any).server?.httpServer;
   let onBindError: (err: Error) => void = () => {};
   const bindFailed = new Promise<never>((_, reject) => {
     onBindError = reject;
   });
-  internal.on("error", onBindError);
+  internal?.on("error", onBindError);
   try {
     await Promise.race([listening, bindFailed]);
   } catch (err) {
     hocuspocusInstance = null;
     throw err;
   }
-  internal.on("error", (err: Error) => {
+  internal?.on("error", (err: Error) => {
     console.error(`[Tandem] Hocuspocus httpServer error: ${err.message}`);
   });
-  internal.removeListener("error", onBindError);
+  internal?.removeListener("error", onBindError);
 
   // Surface the frame-cap rejection. Same reach-in as above: Hocuspocus creates
   // the WebSocketServer inside listen(), so this cannot be wired earlier.

@@ -96,9 +96,18 @@ describe("portFailureMessage", () => {
   });
 
   it("does not claim a program holds a port the system refused", () => {
-    const message = portFailureMessage(listenError("EACCES"));
-    expect(message).toContain("did not let it use port 3479 (EACCES)");
+    const message = portFailureMessage(listenError("EACCES"), "win32");
+    expect(message).toContain("Windows did not let it use port 3479 (EACCES)");
     expect(message).not.toContain("still in use");
+  });
+
+  it("suggests a restart only for Windows, which reserves ports", () => {
+    expect(portFailureMessage(listenError("EACCES"), "win32")).toContain("Restart the computer");
+    for (const code of ["EACCES", "EADDRNOTAVAIL"]) {
+      const message = portFailureMessage(listenError(code), "linux");
+      expect(message).toContain(`(${code})`);
+      expect(message).not.toMatch(/restart/i);
+    }
   });
 
   it("leaves every other error alone", () => {
