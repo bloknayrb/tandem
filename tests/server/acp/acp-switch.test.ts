@@ -28,6 +28,10 @@ vi.mock("../../../src/server/sessions/ownership.js", async (load) => ({
 }));
 
 import {
+  createAcpSettingsStore,
+  defaultAcpSettings,
+} from "../../../src/server/acp/acp-settings.js";
+import {
   connectAcp,
   connectClaude,
   installAgentSeam,
@@ -194,6 +198,46 @@ describe("switching the agent", () => {
     expect(await Promise.all([there, back])).toEqual([{ ok: true }, { ok: true }]);
     expect(getManagedAgent()).toBe("claude");
     expect(steps.at(-1)).toBe("claude may start");
+  });
+});
+
+describe("Codex beside OpenCode", () => {
+  it("takes over from either agent and gives way to it", async () => {
+    vi.stubEnv("TANDEM_CODEX_AGENT", "1");
+    for (const agent of ["codex", "opencode", "codex", "claude"] as const) {
+      steps = [];
+      expect(await switchManagedAgent(agent, deps())).toEqual({ ok: true });
+      expect(getManagedAgent()).toBe(agent);
+      expect(steps).toHaveLength(2);
+      expect(steps[0]).toContain("stops, present false");
+      expect(savedChoice()).toBe(agent);
+      selectManagedAgent(agent);
+    }
+  });
+
+  it("is named apart from a Codex the user opened", async () => {
+    vi.stubEnv("TANDEM_CODEX_AGENT", "1");
+    await switchManagedAgent("codex", deps());
+    expect(tandemAgentName()).toBe("Tandem's Codex");
+  });
+
+  it("reads as Claude in a build that cannot run it", async () => {
+    vi.stubEnv("TANDEM_CODEX_AGENT", "1");
+    await switchManagedAgent("codex", deps());
+    vi.stubEnv("TANDEM_CODEX_AGENT", "");
+    expect(savedChoice()).toBe("claude");
+  });
+
+  it("keeps its own start mode", async () => {
+    let agent: "opencode" | "codex" = "opencode";
+    const store = createAcpSettingsStore(() => agent, dir);
+    await store.update({ startMode: "off" });
+    agent = "codex";
+    expect(store.read().startMode).toBe(defaultAcpSettings().startMode);
+    await store.update({ startMode: "on-click" });
+    agent = "opencode";
+    expect(store.read().startMode).toBe("off");
+    expect(createAcpSettingsStore(() => "codex", dir).read().startMode).toBe("on-click");
   });
 });
 

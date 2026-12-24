@@ -51,7 +51,9 @@ describe("npm tarball", () => {
   };
 
   it("`build` generates the notices as its LAST step, after every bundle exists", () => {
-    expect(pkg.scripts.build.endsWith(`&& tsup && ${GEN} npm`)).toBe(true);
+    expect(
+      pkg.scripts.build.endsWith(`&& tsup && node scripts/codex-acp/copy.mjs && ${GEN} npm`),
+    ).toBe(true);
   });
 
   it("`files` ships dist/ and excludes the build-only notices inputs", () => {

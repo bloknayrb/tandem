@@ -16,9 +16,15 @@ import { loopbackFetch } from "../shared/loopback-fetch.js";
  * imply the clients were re-pointed.
  *
  * An OpenCode install that was never connected is not that state: it was found,
- * and it holds no token to replace.
+ * and it holds no token to replace. Codex's entry never holds one.
  */
-function warnNothingUpdated(unconnected: readonly string[]): void {
+function warnNothingUpdated(unconnected: readonly string[], tokenless: readonly string[]): void {
+  if (tokenless.length > 0 && unconnected.length === 0) {
+    console.error(
+      `  ${tokenless.join(", ")} connects without a token, so there was no config file to update.`,
+    );
+    return;
+  }
   console.error(
     unconnected.length > 0
       ? `  Found ${unconnected.join(", ")}, which isn't connected to Tandem, so there was\n` +
@@ -173,12 +179,14 @@ export async function rotateToken(): Promise<void> {
   let configErrors: string[] = [];
   let staleTokenTargets: { label: string; kind: TargetKind }[] = [];
   let unconnected: string[] = [];
+  let tokenless: string[] = [];
   try {
     const result = await applyConfigWithToken(newToken);
     updatedCount = result.updated;
     configErrors = result.errors;
     staleTokenTargets = result.staleTokenTargets;
     unconnected = result.unconnected;
+    tokenless = result.tokenless;
   } catch (err) {
     console.error(
       `[tandem] Warning: failed to update MCP configs: ${err instanceof Error ? err.message : String(err)}`,
@@ -201,7 +209,7 @@ export async function rotateToken(): Promise<void> {
   console.error(`  New fingerprint: ${fingerprint(newToken)}`);
   console.error(`  Updated ${updatedCount} config file(s).`);
 
-  if (updatedCount === 0 && configErrors.length === 0) warnNothingUpdated(unconnected);
+  if (updatedCount === 0 && configErrors.length === 0) warnNothingUpdated(unconnected, tokenless);
 
   for (const e of configErrors) {
     console.error(`  Warning: could not update config — ${e}`);

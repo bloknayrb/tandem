@@ -4,20 +4,26 @@ import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import type { AcpErrorCode } from "../../shared/acp/contract.js";
+import {
+  ACP_AGENT_NAMES,
+  type AcpErrorCode,
+  TANDEM_ACP_HANDLE_HEADER,
+} from "../../shared/acp/contract.js";
 import { ReaperNeedsDesktopAppError } from "../launcher/reaper-path.js";
 import { loopbackBaseUrl } from "../launcher/run-files.js";
 import { type AcpSpawnBind, endAcpSpawn, registerAcpSpawn } from "../sessions/acp-handle-bind.js";
-import type { AcpAgentAdapter, AcpSpawnContext } from "./adapters/types.js";
+import type { AcpAgentAdapter, AcpLaunchResolution, AcpSpawnContext } from "./adapters/types.js";
+import { type AcpCallBook, createCallBook } from "./call-book.js";
 import { exitedWithin, hasExited, type StopTimings, stopAcpChild } from "./child-stop.js";
 import {
+  type AcpHttpMcpServer,
   AcpInitializeResultSchema,
   AcpSessionNewResultSchema,
   type AcpSessionUpdateParams,
   AcpSessionUpdateParamsSchema,
-  INITIALIZE_PARAMS,
+  initializeParams,
 } from "./protocol.js";
-import { type AcpTransport, createAcpTransport } from "./transport.js";
+import { AcpRpcError, type AcpTransport, createAcpTransport } from "./transport.js";
 
 /**
  * The managed agent's process (ADR-060): the only place that starts one, and
@@ -41,6 +47,8 @@ const BIND_TIMEOUT_MS = 60_000;
  *  last words name the cause. */
 const LAST_WORDS_MS = 1_000;
 const STDERR_TAIL_LIMIT = 4_096;
+/** ACP's own "sign in first". */
+const AUTH_REQUIRED = -32000;
 
 /** Why there is no usable run. `stopped`: somebody asked for a stop meanwhile. */
 export interface AcpStartFailure {
@@ -55,10 +63,14 @@ export interface AcpRun {
   readonly serverName: string;
   readonly transport: AcpTransport;
   readonly agentLabel: string;
+  /** The agent this run is of, whatever has been chosen since. */
+  readonly adapter: AcpAgentAdapter;
+  readonly calls: AcpCallBook;
 }
 
 export interface AcpProcessDeps {
-  adapter: AcpAgentAdapter;
+  /** The agent to start, asked at every start. */
+  adapter: () => AcpAgentAdapter;
   appDataDir: string;
   /** What the listener actually bound, or null before it has. */
   mcpAddress: () => { address: string; port: number } | null;
@@ -87,11 +99,11 @@ export interface AcpProcess {
 }
 
 interface Spawned {
+  readonly adapter: AcpAgentAdapter;
   readonly proc: ChildProcess;
   readonly bind: AcpSpawnBind;
   readonly context: AcpSpawnContext;
-  /** Never to be repeated in what the user or a log reads. */
-  readonly secrets: readonly string[];
+  readonly launch: Extract<AcpLaunchResolution, { ok: true }>;
   readonly transport: AcpTransport;
   readonly bound: Promise<void>;
   readonly closed: Promise<void>;
@@ -128,6 +140,24 @@ export function strayProjectFile(
   }
 }
 
+/** The mode an agent reports with its session or in a later update. */
+function modeOf(report: {
+  sessionUpdate?: string;
+  currentModeId?: string;
+  configOptions?: Array<{ id: string; currentValue?: unknown }>;
+}): unknown {
+  return report.sessionUpdate === "current_mode_update"
+    ? report.currentModeId
+    : report.configOptions?.find((o) => o.id === "mode")?.currentValue;
+}
+
+const mcpServer = (ctx: AcpSpawnContext): AcpHttpMcpServer => ({
+  type: "http",
+  name: ctx.serverName,
+  url: ctx.mcpUrl,
+  headers: [{ name: TANDEM_ACP_HANDLE_HEADER, value: ctx.acpHandle }],
+});
+
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = (): void => {};
   const promise = new Promise<void>((r) => {
@@ -139,6 +169,8 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
   let spawned: Spawned | null = null;
   let stopCount = 0;
+  /** Fires when a stop overtakes the start under way. */
+  let starting: AbortController | null = null;
   let chain: Promise<unknown> = Promise.resolve();
 
   const withLock = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -164,7 +196,8 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
 
   /** The agent's own words, fit to be shown. */
   const redacted = (s: Spawned, text: string): string =>
-    [s.bind.handle, ...s.secrets]
+    s.adapter.errorDetail ??
+    [s.bind.handle, ...s.launch.secrets]
       .reduce((rest, secret) => rest.replaceAll(secret, "[redacted]"), text)
       .trim()
       .slice(-400);
@@ -173,7 +206,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     if (s.failure) return s.failure;
     await exitedWithin(s.proc, LAST_WORDS_MS);
     const detail = redacted(s, s.stderrTail);
-    return { code: deps.adapter.classifyExit(s.stderrTail), ...(detail ? { detail } : {}) };
+    return { code: s.adapter.classifyExit(s.stderrTail), ...(detail ? { detail } : {}) };
   };
 
   /** The connection or the child of `s` is gone. */
@@ -187,12 +220,19 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     });
   };
 
+  /** It answered with an error instead of a session. */
+  const refusedBy = (s: Spawned, err: unknown): AcpStartFailure => {
+    const signIn = err instanceof AcpRpcError && err.code === AUTH_REQUIRED;
+    const detail = redacted(s, errorText(err));
+    return { code: signIn ? "auth-required" : "handshake-failed", detail };
+  };
+
   const failWith = (s: Spawned, failure: AcpStartFailure): void => {
     s.failure ??= failure;
     s.transport.close(failure.code);
   };
 
-  const emptyWorkdir = (): string => {
+  const emptyWorkdir = (projectFiles: readonly string[]): string => {
     const dir = path.join(deps.appDataDir, "acp-workdir");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // 1.x runs plugins it finds in its working folder and every folder above
@@ -201,7 +241,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     if (readdirSync(dir).length > 0) {
       throw new StartError({ code: "workdir-not-empty", detail: `Empty this folder: ${dir}` });
     }
-    const stray = strayProjectFile(dir, deps.adapter.projectFiles, deps.homeDir ?? homedir());
+    const stray = strayProjectFile(dir, projectFiles, deps.homeDir ?? homedir());
     if (stray) {
       throw new StartError({ code: "workdir-not-empty", detail: `Move or delete this: ${stray}` });
     }
@@ -228,8 +268,9 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     bind: AcpSpawnBind,
     bound: Promise<void>,
     asked: number,
+    signal: AbortSignal,
   ): Promise<Spawned> => {
-    // First: nobody should install OpenCode only to learn this install can't run it.
+    // First: nobody should install an agent only to learn this install can't run it.
     let reaper: string;
     try {
       reaper = deps.reaperPath();
@@ -239,8 +280,9 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
       }
       throw new StartError({ code: "reaper-missing", detail: errorText(err) });
     }
-    const context = spawnContext(bind, emptyWorkdir());
-    const launch = await deps.adapter.resolveLaunch(context);
+    const adapter = deps.adapter();
+    const context = spawnContext(bind, emptyWorkdir(adapter.projectFiles));
+    const launch = await adapter.resolveLaunch(context, signal);
     if (!launch.ok) throw new StartError({ code: launch.code, detail: launch.detail });
     if (asked !== stopCount) throw new StartError({ code: "stopped" });
     if (!deps.mayStart()) throw new StartError({ code: "gate-closed" });
@@ -253,10 +295,11 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     });
     const closed = deferred();
     const s: Spawned = {
+      adapter,
       proc,
       bind,
       context,
-      secrets: launch.secrets,
+      launch,
       bound,
       closed: closed.promise,
       stderrTail: "",
@@ -292,7 +335,8 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     const parsed = AcpSessionUpdateParamsSchema.safeParse(params);
     if (!parsed.success) return;
     const { update } = parsed.data;
-    if (deps.adapter.limitsApply(update, s.context) === false) {
+    const mode = modeOf(update);
+    if (mode !== undefined && mode !== s.adapter.limitedMode(s.context)) {
       failWith(s, { code: "policy-not-applied" });
       return;
     }
@@ -300,28 +344,42 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
   };
 
   const open = async (s: Spawned): Promise<AcpRun> => {
-    const { transport, context } = s;
+    const { adapter, launch, transport, context } = s;
     const hello = AcpInitializeResultSchema.parse(
-      await transport.request("initialize", INITIALIZE_PARAMS, HANDSHAKE_TIMEOUT_MS),
+      await transport.request(
+        "initialize",
+        initializeParams(adapter.clientCapabilities),
+        HANDSHAKE_TIMEOUT_MS,
+      ),
     );
     const session = AcpSessionNewResultSchema.parse(
       await transport.request(
         "session/new",
-        { cwd: context.workdir, mcpServers: [deps.adapter.mcpServer(context)] },
+        {
+          cwd: context.workdir,
+          mcpServers: [mcpServer(context)],
+          _meta: adapter.sessionMeta,
+        },
         NEW_SESSION_TIMEOUT_MS,
       ),
     );
-    if (deps.adapter.limitsApply(session, context) !== true) {
+    if (modeOf(session) !== adapter.limitedMode(context)) {
       throw new StartError({ code: "policy-not-applied" });
     }
     await waitForBind(s);
-    const version = hello.agentInfo?.version;
+    const refusal = await launch.recheck?.();
+    if (transport.isClosed()) throw new Error("the agent went away before its first prompt");
+    if (refusal) throw new StartError({ code: refusal.code, detail: refusal.detail });
+    const name = ACP_AGENT_NAMES[adapter.kind];
+    const version = launch.version ?? hello.agentInfo?.version;
     return {
       serial: s.bind.serial,
       sessionId: session.sessionId,
       serverName: context.serverName,
       transport,
-      agentLabel: version ? `${deps.adapter.displayName} ${version}` : deps.adapter.displayName,
+      agentLabel: version ? `${name} ${version}` : name,
+      adapter,
+      calls: createCallBook(adapter, context.serverName),
     };
   };
 
@@ -341,6 +399,8 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
   ): Promise<{ ok: true; run: AcpRun } | { ok: false; failure: AcpStartFailure }> => {
     if (asked !== stopCount) return { ok: false, failure: { code: "stopped" } };
     if (spawned?.run) return { ok: true, run: spawned.run };
+    // Before the first wait: a stop during it has to end this start.
+    const { signal } = (starting = new AbortController());
     if (spawned && !(await endChild(spawned))) {
       return { ok: false, failure: { code: "stop-failed" } };
     }
@@ -356,7 +416,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     });
     let s: Spawned | null = null;
     try {
-      s = await startChild(bind, firstBind.promise, asked);
+      s = await startChild(bind, firstBind.promise, asked, signal);
       s.run = await open(s);
       return { ok: true, run: s.run };
     } catch (err) {
@@ -366,7 +426,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
       else if (err instanceof StartError) failure = err.failure;
       else if (s === null) failure = { code: "spawn-failed", detail: errorText(err) };
       else if (s.transport.isClosed()) failure = await causeOf(s);
-      else failure = { code: "handshake-failed", detail: redacted(s, errorText(err)) };
+      else failure = refusedBy(s, err);
       if (s && !(await endChild(s))) failure = { code: "stop-failed" };
       return { ok: false, failure };
     }
@@ -380,6 +440,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
     },
     stop: () => {
       stopCount += 1;
+      starting?.abort();
       if (spawned) cutOff(spawned);
       return withLock(async () => spawned === null || hasExited(spawned.proc) || endChild(spawned));
     },

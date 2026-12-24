@@ -122,7 +122,7 @@ beforeEach(() => {
   settings = { startMode: "auto", idleTimeoutMs: 60_000 };
   startResult = { ok: true };
   refusal.now = null;
-  broker = createAcpPermissionBroker({ tandemTool: ({ title }) => title ?? null });
+  broker = createAcpPermissionBroker();
 });
 
 afterEach(() => {
@@ -194,8 +194,18 @@ describe("/api/acp/*", () => {
     const res = await post(API_ACP_MANAGED_AGENT, { agent: "opencode" });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: "ACP_STOP_FAILED" });
-    expect((await post(API_ACP_MANAGED_AGENT, { agent: "codex" })).status).toBe(400);
+    expect((await post(API_ACP_MANAGED_AGENT, { agent: "gemini" })).status).toBe(400);
     expect(switchAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Codex only in a build that can run it", async () => {
+    vi.stubEnv("TANDEM_CODEX_AGENT", "");
+    expect((await post(API_ACP_MANAGED_AGENT, { agent: "codex" })).status).toBe(400);
+    expect(switchAgent).not.toHaveBeenCalled();
+    vi.stubEnv("TANDEM_CODEX_AGENT", "1");
+    switchAgent.mockResolvedValueOnce({ ok: true });
+    expect((await post(API_ACP_MANAGED_AGENT, { agent: "codex" })).status).toBe(200);
+    expect(switchAgent).toHaveBeenCalledWith("codex");
   });
 
   it("applies a start mode only when it changed, and refuses a bad one", async () => {
@@ -219,7 +229,8 @@ describe("/api/acp/*", () => {
             { optionId: "no", name: "No", kind: "reject_once" },
           ],
         },
-        { serial, sessionId: "s", serverName: "t" },
+        { asked: { tool: "tandem_open", args: { filePath: "/a.md" } }, known: undefined },
+        { serial, sessionId: "s" },
       );
     };
 

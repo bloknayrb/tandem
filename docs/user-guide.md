@@ -669,7 +669,7 @@ Many sections end with a link to a related one on another page. The bottom of th
 
 ### AI Assistant settings
 
-- **Connect an app** — Sets up Claude Code, Claude Desktop or OpenCode with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
+- **Connect an app** — Sets up Claude Code, Claude Desktop, OpenCode or Codex with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
 - **Assistant Tandem runs** — Which assistant Tandem runs in the background: Claude Code (the default) or OpenCode. See [Using OpenCode instead](#using-opencode-instead). When OpenCode is chosen, **OpenCode startup** below it sets when it starts and stops.
 - **Tandem's Claude** — the Claude Code session Tandem runs in the background to answer your chat and comments (see [Tandem's Claude in chat](#tandems-claude-in-chat)):
   - *When should it start?* **Start automatically** (the default — when Tandem starts), **Wait until I click Start** (from the status bar or the chat panel), or **Off** (Tandem doesn't run its own Claude; choosing Off stops it now).

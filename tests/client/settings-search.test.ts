@@ -49,6 +49,7 @@ const DESKTOP: SettingsSearchFacts = {
   desktop: true,
   consoleTheme: false,
   managedAgents: true,
+  codexAgent: true,
   readOnly: false,
   marginCardsOff: false,
   replySoundOff: false,
@@ -231,8 +232,9 @@ describe("what is not offered, and what says why", () => {
     ["console sounds", "console-sounds", {}],
     ["managed agent", "managed-agent", { managedAgents: false }],
     ["opencode startup", "opencode-startup", { managedAgents: false }],
+    ["codex startup", "codex-startup", { codexAgent: false }],
   ])("%s, only while it exists", (query, section, without) => {
-    const having = { desktop: true, consoleTheme: true, managedAgents: true };
+    const having = { desktop: true, consoleTheme: true, managedAgents: true, codexAgent: true };
     expect(find(query, having).map((r) => r.section)).toContain(section);
     expect(find(query, { ...DESKTOP, ...without }).map((r) => r.section)).not.toContain(section);
   });

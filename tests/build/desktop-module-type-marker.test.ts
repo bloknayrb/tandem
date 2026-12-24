@@ -67,7 +67,12 @@ describe("desktop ESM module-type marker (#2763)", () => {
       ([source]) => source.startsWith("../dist/") && !NOT_NODE.has(source),
     );
     expect(distResources.map(([, t]) => t)).toEqual(
-      expect.arrayContaining(["dist/server/", "dist/channel/", "dist/stdio-bridge/"]),
+      expect.arrayContaining([
+        "dist/server/",
+        "dist/channel/",
+        "dist/stdio-bridge/",
+        "dist/codex-acp/",
+      ]),
     );
     for (const [source, target] of distResources) {
       const normalized = posix.normalize(target);

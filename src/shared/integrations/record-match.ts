@@ -48,7 +48,8 @@ export function isSelectableInstall(install: ExistingMcpInstall): boolean {
   const readable = install.status === "ok" || install.status === "missing";
   const failed =
     install.tandemValidation !== undefined && install.tandemValidation.status !== "valid";
-  return readable && !failed;
+  // Every write to a Codex file Tandem would not edit is refused, so none is offered.
+  return readable && !failed && install.manualEditFile !== "config.toml";
 }
 
 /**

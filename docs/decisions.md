@@ -4484,6 +4484,17 @@ What the flip was waiting for:
 - **Install channels.** `npm install -g opencode-ai` puts only script shims on PATH, which cannot be spawned without a shell. `resolveOpencodeLaunch` now starts the `opencode.exe` inside that npm package (`opencode-ai` 1.15.1 and later; earlier ones hold a script there, and Settings says OpenCode could not be started). The installers that put an `.exe` on PATH need nothing.
 - **Permission round trip, licence and Solo.** Run against real OpenCode 1.19.6 and 2.6.6 on Linux with a stand-in model server, and in `tests/server/acp/`. **Not run:** a turn with a signed-in account at a real model provider.
 
+**Amendment (2026-12-23): Codex is a second agent, dark.** Bryan asked for Codex "to the same standard". It ships behind its own `CODEX_AGENT_ENABLED = false` (`src/shared/acp/contract.ts`), which also needs `ACP_ENABLED`; while it is off the choice is not offered, the route refuses it and a saved `codex` reads as Claude. The shape is OpenCode's: one fixed wake line, answers only through Tandem's tools, no commands or files, a card and a ticket for each gated tool. What differs is in `adapters/codex.ts` and `adapters/codex-policy.ts`:
+
+- **`codex-acp` ships with Tandem.** Codex does not speak ACP; this one JavaScript file (Apache-2.0) does it for the Codex the user installed and signed in to. It is copied into `dist/codex-acp/` unbundled, pinned by the lockfile. The 200 MB Codex it depends on is replaced by an empty package (`scripts/codex-acp/no-codex`).
+- **The limits are asked back, at every start.** A company's managed config wins over the settings Tandem passes, so Tandem asks Codex itself which features and MCP servers are in effect, and whether web search is off (`config/read` through `codex app-server`; measured: a managed `web_search = "live"` beats Tandem's and gives the model a search tool). It refuses to start Codex when something is on that it does not know. All of it is asked again before the first prompt.
+- **No execution environment.** `apply_patch` cannot be switched off and reads its target before it asks, so a refused request would come too late. `CODEX_EXEC_SERVER_URL=none` leaves it nothing to read. A user's `environments.toml` beats that variable, so Codex is not started while one exists.
+- **Tested versions only**, 0.179 and 0.180 now: a new minor version may add a tool that asks nobody. Codex releases often. Adding one means naming the features it lists but will not take, reading what stays on, and running the real-Codex kit; 0.180 took minutes.
+- **Codex asks about every tool.** Tandem answers for the ones it lets Claude Code use without a card, and only when the request belongs to an open call that named Tandem's own server.
+- **Its start settings are its own** (`acp-settings-codex.json`), so "Off" for one agent is not "Off" for the other.
+
+Run on Linux against real Codex 0.179.0 and 0.180.0 with a stand-in model and a config that allows everything: chat, comments, thread replies, cards, a refused command and patch, Cancel, Stop, restart and Solo passed. **Before the flip:** the same on Windows, and a turn with a signed-in account. What a document can steer it into was accepted 2026-12-24 (#2839).
+
 ## Related
 
 - [Internals map → Decisions by topic](maps/internals.md#decisions-by-topic): these records grouped by what they govern.

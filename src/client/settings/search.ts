@@ -250,6 +250,10 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
     words: "restart agent, start mode, relaunch, start automatically",
     note: "Requires OpenCode as the assistant Tandem runs",
   },
+  "codex-startup": {
+    words: "restart agent, start mode, relaunch, start automatically, OpenAI",
+    note: "Requires Codex as the assistant Tandem runs",
+  },
   "tandem-claude": {
     words:
       "Claude Code startup, start automatically, idle timeout, inactivity, background, stop Claude",

@@ -256,7 +256,7 @@ afterEach(() => {
  */
 async function writeClaudeIntegration(workingDirectory: string | null = spawnDir): Promise<void> {
   const file: IntegrationsFile = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     integrations: [
       {
         kind: "claude-code",

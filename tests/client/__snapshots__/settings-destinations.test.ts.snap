@@ -54,6 +54,7 @@ exports[`where each control is > every control on claude-code, in order 1`] = `
   "settings-link-real-time-updates",
   "managed-agent-option-claude",
   "managed-agent-option-opencode",
+  "managed-agent-option-codex",
   "settings-modal-tandem-claude-start-auto",
   "settings-modal-tandem-claude-start-on-click",
   "settings-modal-tandem-claude-start-off",

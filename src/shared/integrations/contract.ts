@@ -15,6 +15,8 @@
  */
 
 import type { TandemClaudeAfterSetup } from "../launcher/contract.js";
+import type { ERROR_CODE_OWN_WINDOW_ONLY } from "../models/contract.js";
+import type { CodexNeededTool } from "./codex-entry-lines.js";
 import type { EntryCurrency } from "./entry-currency.js";
 
 // --- API paths ---------------------------------------------------------------
@@ -40,14 +42,14 @@ export function apiModelsSecretPath(ref: string): string {
 
 // --- Schema version ----------------------------------------------------------
 
-export const INTEGRATIONS_SCHEMA_VERSION = 4 as const;
+export const INTEGRATIONS_SCHEMA_VERSION = 5 as const;
 
-// --- Integration kinds (mirrors src/server/integrations/schema.ts v4 union) --
+// --- Integration kinds (mirrors src/server/integrations/schema.ts v5 union) --
 
 /**
  * Per-integration apply intent (added in v3). Controls whether
  * `POST /api/integrations/apply` writes this entry to the client's config:
- *   - `"create"` (default for claude-code/desktop/opencode): write the entry.
+ *   - `"create"` (default for claude-code/desktop/opencode/codex): write the entry.
  *   - `"update"`: same as create, but the wizard surfaced a diff against
  *     an existing entry that the user confirmed.
  *   - `"skip"`: persist Tandem's knowledge of the integration but don't
@@ -101,6 +103,19 @@ export interface OpenCodeIntegration {
   workingDirectory?: string;
 }
 
+/** A Codex the user runs themselves. Its entry holds no token, and the address
+ * written is always this server's own, never the `url` saved here. */
+export interface CodexIntegration {
+  kind: "codex";
+  id: string;
+  label: string;
+  configPath: string;
+  transport: "http";
+  url: string;
+  tokenSecretRef?: string;
+  apply?: ApplyIntent;
+}
+
 export interface OtherMcpIntegration {
   kind: "other-mcp";
   id: string;
@@ -118,6 +133,7 @@ export type IntegrationConfig =
   | ClaudeCodeIntegration
   | ClaudeDesktopIntegration
   | OpenCodeIntegration
+  | CodexIntegration
   | OtherMcpIntegration;
 
 export interface IntegrationsFile {
@@ -130,10 +146,32 @@ export interface IntegrationsFile {
 
 export type ExistingConfigReadStatus = "ok" | "missing" | "malformed" | "error";
 
+/** The assistants setup can connect. Every list of them derives from this one. */
+export const TARGET_KINDS = ["claude-code", "claude-desktop", "opencode", "codex"] as const;
+export type TargetKind = (typeof TARGET_KINDS)[number];
+
+export const TARGET_NAMES: Record<TargetKind, string> = {
+  "claude-code": "Claude Code",
+  "claude-desktop": "Claude Desktop",
+  opencode: "OpenCode",
+  codex: "Codex",
+};
+
+export const isTargetKind = (kind: unknown): kind is TargetKind =>
+  (TARGET_KINDS as readonly unknown[]).includes(kind);
+
+/** The assistants that are not Claude. */
+export type OtherClientKind = Exclude<TargetKind, "claude-code" | "claude-desktop">;
+
+export const isOtherClient = <T extends { kind: TargetKind }>(
+  target: T,
+): target is T & { kind: OtherClientKind } =>
+  target.kind !== "claude-code" && target.kind !== "claude-desktop";
+
 export interface DetectedTarget {
   label: string;
   configPath: string;
-  kind: "claude-code" | "claude-desktop" | "opencode";
+  kind: TargetKind;
 }
 
 /**
@@ -224,6 +262,28 @@ export function targetPushSupport(kind: DetectedTarget["kind"]): TargetPushSuppo
   return kind === "claude-code" ? "possible" : "none";
 }
 
+/** What the user's Codex settings let it do with Tandem's tools. Names from
+ * Tandem's own list only, never text out of the file. */
+export interface CodexPermissions {
+  /** Tools it needs to answer you but stops to ask about, so a woken Codex waits unseen. */
+  asksBefore: CodexNeededTool[];
+  /** Tools it needs to answer you that the settings hide from it. */
+  hidden: CodexNeededTool[];
+  /** The settings let it edit documents without asking. */
+  editsWithoutAsking: boolean;
+}
+
+/**
+ * What the user has to do in `config.toml`, because Tandem won't or can't:
+ * - `add`: add the whole entry.
+ * - `add-inline`: add it inside the braces of `mcp_servers = { … }`, where a
+ *   table of its own would make the file unreadable to Codex.
+ * - `approve`: add the approvals in `asksBefore`.
+ * - `start-over`: delete the entry and connect again. Adding lines to it would
+ *   leave a file Codex can't read.
+ */
+export type CodexHandEdit = "add" | "add-inline" | "approve" | "start-over";
+
 export interface ExistingMcpInstall {
   target: DetectedTarget;
   status: ExistingConfigReadStatus;
@@ -234,10 +294,13 @@ export interface ExistingMcpInstall {
   /** Is the entry one this build would write differently (#1610)? Enum-only. */
   tandemCurrency?: EntryCurrency;
   channelCurrency?: EntryCurrency;
-  /** OpenCode only: the entry says `enabled: false`. */
+  /** OpenCode and Codex: the entry is switched off in the client's settings. */
   tandemDisabled?: true;
-  /** OpenCode only: the file the user has to edit because Tandem won't. */
-  manualEditFile?: "opencode.json" | "opencode.jsonc";
+  /** The file the user has to edit because Tandem won't. */
+  manualEditFile?: "opencode.json" | "opencode.jsonc" | "config.toml";
+  /** Codex only, when it has a Tandem entry. */
+  codexPermissions?: CodexPermissions;
+  codexHandEdit?: CodexHandEdit;
   errorMessage?: string;
 }
 
@@ -295,9 +358,10 @@ export const ERROR_CODE_CONFIG_TOO_LARGE = "CONFIG_TOO_LARGE";
  *  untouched (#1802). One code for both because the remedy is the same: fix or
  *  restore the file. */
 export const ERROR_CODE_CONFIG_MALFORMED = "CONFIG_MALFORMED";
-/** The Tandem entry is in a file only the user can change (OpenCode, #2764): an
- *  `opencode.jsonc`, which Tandem never writes, or an `opencode.json` whose
- *  comments a rewrite would delete. The part that needs editing is untouched. */
+/** The Tandem entry is in a file only the user can change (#2764): an
+ *  `opencode.jsonc`, which Tandem never writes, an `opencode.json` whose
+ *  comments a rewrite would delete, or a Codex `config.toml` spelled in a way
+ *  the text edit does not know. The part that needs editing is untouched. */
 export const ERROR_CODE_CONFIG_MANUAL_EDIT = "CONFIG_MANUAL_EDIT";
 /** As {@link ERROR_CODE_CONFIG_MANUAL_EDIT}, for a removal. Its own code because
  *  the remedy is the opposite: running setup would keep the entry. */
@@ -313,7 +377,8 @@ export type ApplyItemErrorCode =
   | typeof ERROR_CODE_CONFIG_TOO_LARGE
   | typeof ERROR_CODE_CONFIG_MALFORMED
   | typeof ERROR_CODE_CONFIG_MANUAL_EDIT
-  | typeof ERROR_CODE_CONFIG_MANUAL_REMOVE;
+  | typeof ERROR_CODE_CONFIG_MANUAL_REMOVE
+  | typeof ERROR_CODE_OWN_WINDOW_ONLY;
 
 export interface ApplyItemResult {
   id: string;
@@ -322,12 +387,15 @@ export interface ApplyItemResult {
   code?: ApplyItemErrorCode;
   /** Human-readable detail. Never includes tokens or full file contents. */
   message?: string;
-  /** OpenCode: applied, but the user's own `enabled: false` was kept. */
+  /** OpenCode and Codex: applied, but the user's own off switch was kept. */
   switchedOff?: true;
   /** OpenCode: whether the plugin that wakes the user's own OpenCode is in place.
    *  "off": the user switched it off. Absent when Tandem did not try (a removal,
    *  or a switched-off entry). */
   wakePlugin?: "installed" | "off" | "failed";
+  /** Codex: applied, but the user's settings still make it ask before, or keep
+   * it from, replying. */
+  repliesHeld?: true;
 }
 
 export interface ApplyResponse {

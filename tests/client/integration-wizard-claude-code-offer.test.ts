@@ -173,13 +173,9 @@ describe("IntegrationWizardModal — the Claude Code offer for a Claude Desktop 
       },
     ],
     [
-      "there is no Claude Desktop and no Claude Code card",
+      "nothing was found, because the empty state makes the offer",
       () => {
         existing.length = 0;
-        existing.push({
-          ...codeInstall,
-          target: { ...codeInstall.target, kind: "cursor" },
-        } as never);
       },
     ],
   ])("hidden when %s", async (_l, arrange) => {
@@ -187,6 +183,16 @@ describe("IntegrationWizardModal — the Claude Code offer for a Claude Desktop 
     const { container } = mount();
     await tick();
     expect(q(container, "integration-wizard-claude-code-offer")).toBeNull();
+  });
+
+  it("is made beside another assistant, without Claude Desktop's sentences", async () => {
+    existing.length = 0;
+    existing.push({ ...codeInstall, target: { ...codeInstall.target, kind: "codex" } });
+    const { container } = mount();
+    await tick();
+    const offer = q(container, "integration-wizard-claude-code-offer");
+    expect(offer?.textContent).toContain("run its own Claude");
+    expect(offer?.textContent).not.toContain("Claude Desktop");
   });
 
   it("a Claude Code card with no Claude Code program: the same Install, as a repair", async () => {
