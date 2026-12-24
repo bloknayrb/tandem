@@ -263,8 +263,8 @@ file. Tandem opens the document's text for editing; everything else stays in the
   its other sections. If another program changes the file while it is open, Tandem asks which
   version to keep, as for any document.
 - **What Save tells you.** After a save, Tandem lists anything it changed besides your text. A
-  file with a fixed page layout loses that layout once its text changes, because the layout no
-  longer fits. A signature is kept but no longer matches the edited text. The file's comments
+  file with a recorded page layout gets it made again to fit the new text; if Tandem can't, the
+  file is saved without it and the notice says why. A signature is kept but no longer matches the edited text. The file's comments
   follow the text they are on; a comment whose passage you deleted is kept on the whole document,
   and a highlight whose passage you deleted is removed.
 - **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document

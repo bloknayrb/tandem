@@ -15,7 +15,9 @@
  *     before reading (a FIFO or a symlink to a device must not hang the save
  *     lock or fill the heap), then decoded as strict UTF-8, so replacement
  *     characters are never written into the sections the save keeps.
- *  3. After the worker, the file is read again BY PATH (a handle would miss
+ *     A layout the file had recorded is made again here too (`keepLayout`),
+ *     so the checks below also cover the time that takes.
+ *  3. After the workers, the file is read again BY PATH (a handle would miss
  *     an editor's atomic-rename save) and compared byte for byte, before the
  *     pre-overwrite snapshot, so a refusal leaves that once-per-run snapshot
  *     for the external version that is actually at risk.
@@ -46,6 +48,7 @@ import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher
 import { resolveAppDataDir } from "../platform.js";
 import { getDocument } from "../yjs/provider.js";
 import { contentGeneration } from "./content-generation.js";
+import { keepLayout } from "./pmd-save-layout.js";
 import { spotMessage, spotRange } from "./pmd-save-spot.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
 import { isReloadInProgress } from "./watcher.js";
@@ -176,13 +179,14 @@ function workerFailure(err: unknown, doc: Y.Doc, edited: string): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-type NoticeOf<K extends PmdNotice["kind"]> = Extract<PmdNotice, { kind: K }>;
+/** All but a dropped layout: `keepLayout` speaks of that, once it knows whether it is back. */
+type Told = Exclude<PmdNotice, { kind: "layout-dropped" }>;
+type NoticeOf<K extends Told["kind"]> = Extract<Told, { kind: K }>;
 
 /** "1 table block was" / "2 table blocks were". */
 const counted = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-const NOTICE_TEXT: { [K in PmdNotice["kind"]]: (n: NoticeOf<K>) => string } = {
-  "layout-dropped": () => "The file's page layout was removed because the text changed.",
+const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
   "signature-kept": () => "The file's signature no longer matches the edited text.",
   "marks-dropped": () =>
     "Some formatting wasn't saved: Portable Markdown has no underline, highlight, sub- or superscript, and some marks can't be written where they stand.",
@@ -205,7 +209,9 @@ const NOTICE_TEXT: { [K in PmdNotice["kind"]]: (n: NoticeOf<K>) => string } = {
 
 /** One sentence per notice, safe for Claude to read (counts, never file text). */
 export function describePmdNotices(notices: readonly PmdNotice[]): string[] {
-  return notices.map((n) => (NOTICE_TEXT[n.kind] as (n: PmdNotice) => string)(n));
+  return notices
+    .filter((n): n is Told => n.kind !== "layout-dropped")
+    .map((n) => (NOTICE_TEXT[n.kind] as (n: Told) => string)(n));
 }
 
 /** True when nothing that replaces or flags the document changed since `before`. */
@@ -271,6 +277,9 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
       "PMD_SAVE_REFUSED",
     );
   }
+  const laidOut = await keepLayout(docState.filePath, diskText, payload);
+  if (laidOut.notice) notices.unshift(laidOut.notice);
+  const { text } = laidOut;
 
   // 3. The file is still what was merged into, read again by path.
   const modified = { kind: "skipped" as const, skipCode: "FILE_MODIFIED" as const };
@@ -297,10 +306,11 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   if (changed) return changed;
   try {
     suppressNextChange(docState.filePath);
-    await atomicWrite(docState.filePath, payload.text);
-    recordSelfWrite(docState.filePath, payload.text);
+    await atomicWrite(docState.filePath, text);
+    recordSelfWrite(docState.filePath, text);
   } finally {
     rearmWatch(docState.filePath);
   }
+  laidOut.written();
   return { kind: "written", notices };
 }

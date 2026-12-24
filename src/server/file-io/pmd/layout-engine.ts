@@ -22,9 +22,11 @@
  * so a runaway file traps (`RuntimeError`) rather than growing without bound.
  */
 
+import { createHash } from "node:crypto";
 import type { PmdImageType } from "../../../shared/pmd/view-data.js";
 import { imageSize, readImageAssets, strictBase64 } from "./assets.js";
 import {
+  layoutSpan,
   type PmdContainer,
   type PmdSection,
   parseContainer,
@@ -68,7 +70,14 @@ export interface PmdLayoutInfo {
 }
 
 export type PreparedLayout =
-  | { ok: true; text: string; hadLayout: boolean; replacedImages: number }
+  | {
+      ok: true;
+      text: string;
+      /** The file without its recorded layout, its images as they are. */
+      container: PmdContainer;
+      hadLayout: boolean;
+      replacedImages: number;
+    }
   | { ok: false; reason: "not-pmd" };
 
 const SVG_TYPE = "image/svg+xml";
@@ -83,7 +92,24 @@ export function prepareForLayout(text: string): PreparedLayout {
   const hadLayout = c.sections.some((s) => s.name === "layout");
   if (hadLayout) c = withSection(c, "layout", null);
   const { container, replaced } = replaceUncheckedImages(c);
-  return { ok: true, text: serializeContainer(container), hadLayout, replacedImages: replaced };
+  return {
+    ok: true,
+    text: serializeContainer(container),
+    container: c,
+    hadLayout,
+    replacedImages: replaced,
+  };
+}
+
+/**
+ * The key a file's pages are kept under: what was laid out, and the module that
+ * did it (`moduleTag`). The recorded layout is left out, as it is from what is
+ * laid out, so a save that records one again does not lay the file out twice.
+ */
+export function pagesKey(text: string, moduleTag: string): string {
+  const { from, to } = layoutSpan(text) ?? { from: 0, to: 0 };
+  const hash = createHash("sha256").update(text.slice(0, from)).update(text.slice(to));
+  return `${hash.digest("hex")}:${moduleTag}`;
 }
 
 /** Every image asset Tandem would not draw becomes an empty box of its size. */
@@ -239,9 +265,17 @@ export class PmdEngineError extends Error {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/** What the module says of the file's own `%PMD:layout` section, and of the file. */
+export interface PmdVerdict {
+  valid: boolean;
+  recorded: boolean;
+  stale: boolean;
+}
+
 /** One file opened in its own instance of the module. */
 export class PmdLayout {
   readonly info: PmdLayoutInfo;
+  readonly verdict: PmdVerdict;
   #x: EngineExports;
 
   constructor(module: WasmModule, text: string) {
@@ -253,7 +287,11 @@ export class PmdLayout {
       new Uint8Array(this.#x.memory.buffer, at, bytes.length).set(bytes);
       return 1;
     });
-    this.info = readInfo(this.#answer(() => this.#x.pmd_open()));
+    const answer = this.#answer(() => this.#x.pmd_open());
+    this.info = readInfo(answer);
+    const { valid, recorded, stale } = JSON.parse(answer) as Partial<PmdVerdict>;
+    // Strict on both sides: a missing field must never read as a good layout.
+    this.verdict = { valid: valid === true, recorded: recorded === true, stale: stale !== false };
   }
 
   /** Page `index` (from 0) as SVG, checked. */

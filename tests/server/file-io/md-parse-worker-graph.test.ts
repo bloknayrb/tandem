@@ -113,6 +113,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd-pages-worker.ts",
   "src/server/file-io/pmd/anchor.ts",
   "src/server/file-io/pmd/assets.ts",
+  "src/server/file-io/pmd/block-like-runs.ts",
   "src/server/file-io/pmd/block-parse.ts",
   "src/server/file-io/pmd/blocks.ts",
   "src/server/file-io/pmd/canon.ts",
@@ -126,6 +127,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/leading-label.ts",
   "src/server/file-io/pmd/normalize.ts",
   "src/server/file-io/pmd/pair.ts",
+  "src/server/file-io/pmd/record-layout.ts",
   "src/server/file-io/pmd/save-error.ts",
   "src/server/file-io/pmd/save-markers.ts",
   "src/server/file-io/pmd/save.ts",
@@ -168,6 +170,7 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd-pages-worker.ts",
       "src/server/file-io/pmd/layout-engine.ts",
       "src/server/file-io/pmd/layout-hits.ts",
+      "src/server/file-io/pmd/record-layout.ts",
     ]);
   });
 });

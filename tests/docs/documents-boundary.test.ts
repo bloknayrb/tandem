@@ -594,6 +594,11 @@ const FAN_OUT = [
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/pmd-restore.ts -> shared/constants.ts (value) x1",
+  // Keep a .pmd's recorded page layout across a save.
+  "server/documents/pmd-save-layout.ts -> server/file-io/md-parse-worker.ts (type) x1",
+  "server/documents/pmd-save-layout.ts -> server/file-io/pmd-record.ts (value) x1",
+  "server/documents/pmd-save-layout.ts -> server/file-io/pmd/container.ts (value) x1",
+  "server/documents/pmd-save-layout.ts -> server/file-io/pmd/record-layout.ts (value) x1",
   // Where a refused .pmd save stopped, as flat offsets (#2799).
   "server/documents/pmd-save-spot.ts -> server/file-io/mdast-ydoc.ts (value) x1",
   "server/documents/pmd-save-spot.ts -> server/file-io/pmd/save-error.ts (type) x1",

@@ -17,7 +17,6 @@
  * (`tests/server/file-io/pmd-pages-worker-graph.test.ts`). Its console goes to the
  * stream the parent pipes to stderr (stdout is reserved, Critical Rule 3).
  */
-import { createHash } from "node:crypto";
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
 import { countComments } from "./pmd/comments.js";
@@ -27,6 +26,7 @@ import {
   PmdEngineError,
   PmdLayout,
   type PmdLayoutInfo,
+  pagesKey,
   prepareForLayout,
   type WasmModule,
 } from "./pmd/layout-engine.js";
@@ -38,6 +38,7 @@ import {
   pageHits,
   pageRanges,
 } from "./pmd/layout-hits.js";
+import { recordLayout } from "./pmd/record-layout.js";
 import { PmdSaveError } from "./pmd/save-error.js";
 
 /** Laid-out files kept for drawing: each holds up to the module's memory cap. */
@@ -60,7 +61,9 @@ export type PagesRequest =
       hits: boolean;
     }
   | { id: number; kind: "page"; key: string; index: number }
-  | { id: number; kind: "drop"; key: string };
+  | { id: number; kind: "drop"; key: string }
+  /** Record a saved file's layout (`pmd-record.ts`), in a worker of its own. */
+  | { id: number; kind: "record"; module: WasmModule; text: string; maxBytes: number };
 
 export interface LaidOut {
   info: PmdLayoutInfo;
@@ -89,10 +92,20 @@ export type PagesFailure =
   | "refused"
   | "gone"
   /** The edits cannot be merged into the file now (a save would refuse too). */
-  | "cannot-merge";
+  | "cannot-merge"
+  /** `record`: the file has a problem that a recorded layout may not have. */
+  | "invalid";
 
 export type PagesReply =
-  | { id: number; ok: true; laidOut?: LaidOut; key?: string; svg?: string; hits?: PageHits }
+  | {
+      id: number;
+      ok: true;
+      laidOut?: LaidOut;
+      key?: string;
+      svg?: string;
+      hits?: PageHits;
+      text?: string;
+    }
   | { id: number; ok: false; failure: PagesFailure };
 
 interface Kept {
@@ -128,6 +141,8 @@ export function handle(message: PagesRequest): PagesReply {
       case "drop":
         kept.delete(message.key);
         return { id, ok: true };
+      case "record":
+        return recordReply(id, message);
     }
   } catch (err) {
     if (err instanceof PmdEngineError) {
@@ -146,9 +161,16 @@ function liveReply(
 ): PagesReply {
   const merged = merge(message);
   if (typeof merged !== "object") return { id, ok: false, failure: merged };
-  const key = `${createHash("sha256").update(merged.text).digest("hex")}:${message.moduleTag}`;
+  const key = pagesKey(merged.text, message.moduleTag);
   const reply = layOutText(id, engine, key, merged.text, message.hits && !merged.reshaped);
   return reply.ok ? { ...reply, key } : reply;
+}
+
+function recordReply(id: number, message: Extract<PagesRequest, { kind: "record" }>): PagesReply {
+  const text = recordLayout(message.module, message.text);
+  if (text === null) return { id, ok: false, failure: "invalid" };
+  if (Buffer.byteLength(text) > message.maxBytes) return { id, ok: false, failure: "too-large" };
+  return { id, ok: true, text };
 }
 
 function pageReply(id: number, key: string, index: number): PagesReply {
