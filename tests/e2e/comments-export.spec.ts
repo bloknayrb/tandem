@@ -38,9 +38,13 @@ test.afterEach(async () => {
 });
 
 async function annotate(page: Page, nth: number, text: string, audience: "note" | "comment") {
-  await page.locator(".tiptap").click();
-  await selectTextStable(page.locator(".tiptap p").nth(nth));
-  await openAnnotatePopup(page);
+  // Retried as a whole: just after a submit the panel is still opening, and a
+  // selection made while the layout moves can land without raising the popup.
+  await expect(async () => {
+    await page.locator(".tiptap").click();
+    await selectTextStable(page.locator(".tiptap p").nth(nth));
+    await openAnnotatePopup(page);
+  }).toPass({ timeout: 15_000 });
   await page.keyboard.type(text);
   await submitAnnotation(page, audience);
 }
