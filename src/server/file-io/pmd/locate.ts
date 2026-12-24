@@ -19,9 +19,12 @@ import { canonicalize, keyOf } from "./canon.js";
 import { mergeBody, type SaveBodyResult } from "./save.js";
 import { type MarkType, PmdSaveError, type PmdSaveSpot } from "./save-error.js";
 
-/** Its own limits, well inside the save job's: past them there is no spot. */
-const TIME_LIMIT_MS = 4_000;
-const MAX_TRIES = 2_000;
+/**
+ * Its own limits, well inside the save job's, so a refusal is never told as a
+ * file too large. One try costs up to what the refused merge did, and the clock
+ * is read between tries, so after a slow merge there is no search at all.
+ */
+export const LOCATE_LIMITS = { searchMs: 4_000, mergeMs: 3_000 };
 
 /** A stretch of a block's text with one set of marks, in one link or none. */
 interface Run {
@@ -48,7 +51,7 @@ interface Leaf {
 
 type Found = Omit<PmdSaveSpot, "count">;
 
-class OutOfTries extends Error {}
+class OutOfTime extends Error {}
 
 /** May this block hold a link or image written by reference? Yes when in doubt. */
 function mayRefer(node: RootContent | PhrasingContent): boolean {
@@ -62,11 +65,24 @@ const isMark = (type: string): type is MarkType =>
 
 /** `mergeBody`, and on a refusal the place in the edited tree it is about. */
 export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
+  const started = Date.now();
   try {
     return mergeBody(diskBody, edited);
   } catch (err) {
     if (!(err instanceof PmdSaveError) || err.removedDefinition) throw err;
-    throw new PmdSaveError(false, locateRefusal(diskBody, edited));
+    if (Date.now() - started > LOCATE_LIMITS.mergeMs) throw err;
+    throw new PmdSaveError(false, spotOf(diskBody, edited));
+  }
+}
+
+/** The refusal stands without its place, so nothing thrown here may replace it. */
+function spotOf(diskBody: string, edited: Root): PmdSaveSpot | undefined {
+  try {
+    return locateRefusal(diskBody, edited);
+  } catch (err) {
+    // Its message could quote the document.
+    console.error("[pmd] could not locate a refused edit:", err instanceof Error ? err.name : "");
+    return undefined;
   }
 }
 
@@ -83,20 +99,20 @@ function savesAlone(blocks: RootContent[]): boolean {
 
 function locateRefusal(diskBody: string, edited: Root): PmdSaveSpot | undefined {
   const definitions = definitionBlocks(edited.children);
-  const until = Date.now() + TIME_LIMIT_MS;
-  let tries = 0;
+  const until = Date.now() + LOCATE_LIMITS.searchMs;
   const saves = (block: RootContent) => {
-    if (++tries > MAX_TRIES || Date.now() > until) throw new OutOfTries();
+    if (Date.now() >= until) throw new OutOfTime();
     // A link by reference reads as one only where its name is defined.
     return savesAlone(mayRefer(block) ? [...definitions, block] : [block]);
   };
   const onDisk = diskKeys(diskBody);
   const found: Found[] = [];
+  let partial = false;
   try {
     const leaves = leavesOf(edited.children);
     const leafKeys = keysOf(leaves.map(whole));
     leaves.forEach((leaf, k) => {
-      if (!onDisk.has(leafKeys[k]) && !saves(whole(leaf))) found.push(...spotsIn(leaf, saves));
+      if (!onDisk.has(leafKeys[k]) && !saves(whole(leaf))) findIn(leaf, saves, found);
     });
     if (found.length === 0) {
       const keys = keysOf(edited.children);
@@ -105,13 +121,14 @@ function locateRefusal(diskBody: string, edited: Root): PmdSaveSpot | undefined 
     }
   } catch (err) {
     // What was found before the limit still stands.
-    if (!(err instanceof OutOfTries)) throw err;
+    if (!(err instanceof OutOfTime)) throw err;
+    partial = true;
   }
-  return found[0] && { ...found[0], count: found.length };
+  return found[0] && { ...found[0], count: found.length, ...(partial ? { partial } : {}) };
 }
 
-/** What is wrong with a leaf that can't be saved alone, in document order. */
-function spotsIn(leaf: Leaf, saves: (block: RootContent) => boolean): Found[] {
+/** Add what is wrong with a leaf that can't be saved alone, in document order, as it is found. */
+function findIn(leaf: Leaf, saves: (block: RootContent) => boolean, found: Found[]): void {
   const runs = runsOf(leaf.children);
   const length = runs.at(-1)?.to ?? 0;
   const spans = spansOf(runs);
@@ -125,18 +142,17 @@ function spotsIn(leaf: Leaf, saves: (block: RootContent) => boolean): Found[] {
     path: leaf.path,
     range: { from: s.from, to: s.to, length },
   });
-  const out: Found[] = [];
+  const before = found.length;
   for (const s of spans) {
     if (tryWith([s])) continue;
-    if (tryWith([s], [s.from])) out.push(spot("before", s));
-    else if (tryWith([s], [s.to])) out.push(spot("after", s));
-    else if (tryWith([s], [s.from, s.to])) out.push(spot("around", s));
-    else if (tryWith([])) out.push(spot("clash", s));
+    if (tryWith([s], [s.from])) found.push(spot("before", s));
+    else if (tryWith([s], [s.to])) found.push(spot("after", s));
+    else if (tryWith([s], [s.from, s.to])) found.push(spot("around", s));
+    else if (tryWith([])) found.push(spot("clash", s));
   }
-  if (out.length > 0) return out;
+  if (found.length > before) return;
   const extra = spans.find((s) => tryWith(spans.filter((x) => x !== s)));
-  if (extra) return [spot("clash", extra)];
-  return [{ cause: "block", path: leaf.path }];
+  found.push(extra ? spot("clash", extra) : { cause: "block", path: leaf.path });
 }
 
 function runsOf(children: PhrasingContent[]): Run[] {

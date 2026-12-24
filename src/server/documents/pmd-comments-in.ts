@@ -99,7 +99,8 @@ async function syncOnce(id: string, filePath: string): Promise<void> {
     mirrorCommentChoice(doc, filePath);
     const text = decodePmd(bytes);
     const has = /^%PMD:comments/m.test(text);
-    if (!has && !hasImports(doc)) return;
+    // No body either: caught half written. Its notes stay for the next look.
+    if (!has && (!hasImports(doc) || !/^%PMD:body/m.test(text))) return;
     const edited = has ? JSON.stringify(yDocToMdast(doc)) : "";
     const listed: FileComments = has
       ? JSON.parse(await listPmdCommentsInWorker(text, edited))

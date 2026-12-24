@@ -146,7 +146,7 @@ function saveRefusalText(kind: PmdSaveRefusalKind): string {
 }
 
 /** Translate a worker failure into a save refusal, never the read copy of a parse limit. */
-function workerFailure(err: unknown, doc: Y.Doc, edited: string): Error {
+function workerFailure(err: unknown, doc: Y.Doc | undefined, edited: string): Error {
   if (err instanceof PmdWorkerRefusal) {
     if ("pmdFile" in err.refusal) return invalidDisk();
     const { pmdSave, spot } = err.refusal;
@@ -154,7 +154,7 @@ function workerFailure(err: unknown, doc: Y.Doc, edited: string): Error {
       ? new PmdSaveRefusal(
           `${spotMessage(spot)} ${EXPORT_HINT}`,
           "PMD_SAVE_REFUSED",
-          spotRange(doc, edited, spot),
+          doc && spotRange(doc, edited, spot),
         )
       : new PmdSaveRefusal(saveRefusalText(pmdSave), "PMD_SAVE_REFUSED");
   }
@@ -280,7 +280,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   try {
     payload = await merge(diskText, edited, input.comments);
   } catch (err) {
-    throw workerFailure(err, doc, edited);
+    // Offsets of a document replaced meanwhile would point at other text.
+    throw workerFailure(err, getDocument(id) === doc ? doc : undefined, edited);
   }
   const notices = describePmdNotices(payload.notices);
   const left = payload.commentsLeft ?? 0;

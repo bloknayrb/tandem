@@ -412,31 +412,37 @@ function canLink(url: string, bodyIds: Set<string>): boolean {
 
 function inlinesOf(nodes: PhrasingContent[], bodyIds: Set<string>): PhrasingContent[] {
   return nodes.flatMap((n): PhrasingContent[] => {
-    const inner = () =>
-      "children" in n ? inlinesOf(n.children as PhrasingContent[], bodyIds) : [];
-    const text = (value: string): PhrasingContent[] => (value ? [{ type: "text", value }] : []);
+    if (!("children" in n)) return leafOf(n);
+    const children = inlinesOf(n.children as PhrasingContent[], bodyIds);
     switch (n.type) {
-      case "text":
-      case "inlineCode":
-      case "break":
-        return [n];
       case "emphasis":
       case "strong":
       case "delete":
-        return [{ ...n, children: inner() }];
+        return [{ ...n, children }];
       case "link":
-        return canLink(n.url, bodyIds) ? [{ ...n, children: inner() } as PhrasingContent] : inner();
-      case "image":
-      case "imageReference":
-        return text(n.alt ?? "");
-      case "footnoteReference":
-        return text(`[^${n.identifier}]`);
-      case "html":
-        return text(n.value);
+        return canLink(n.url, bodyIds) ? [{ ...n, children } as PhrasingContent] : children;
       default:
-        return "value" in n ? text(String(n.value)) : inner();
+        return children;
     }
   });
+}
+
+/** An inline without children, or the text that stands for one PMD has no place for. */
+function leafOf(n: Exclude<PhrasingContent, { children: unknown }>): PhrasingContent[] {
+  const text = (value: string): PhrasingContent[] => (value ? [{ type: "text", value }] : []);
+  switch (n.type) {
+    case "text":
+    case "inlineCode":
+    case "break":
+      return [n];
+    case "image":
+    case "imageReference":
+      return text(n.alt ?? "");
+    case "footnoteReference":
+      return text(`[^${n.identifier}]`);
+    default:
+      return "value" in n ? text(String(n.value)) : [];
+  }
 }
 
 /** The ids a link in a comment can name. */

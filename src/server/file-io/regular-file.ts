@@ -44,11 +44,18 @@ export async function readWithin<T>(
   }
 }
 
-/** The bytes at a path, or null when it holds no regular file within the cap. */
+/**
+ * The bytes at a path, or null when it holds no regular file within the cap.
+ * One that shrank under every try is being written, and half of it is no answer.
+ */
 export async function readRegularFile(filePath: string): Promise<Buffer | null> {
   try {
-    const read = await readWithin<never>(filePath, () => null);
-    return read === "too-large" ? null : read.bytes;
+    for (let tries = 0; tries < 3; tries++) {
+      const read = await readWithin<never>(filePath, () => null);
+      if (read === "too-large") return null;
+      if (!Number.isNaN(read.stat.mtimeMs)) return read.bytes;
+    }
+    return null;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOTREG") return null;
     throw err;

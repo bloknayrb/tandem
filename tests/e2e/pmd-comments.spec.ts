@@ -66,10 +66,13 @@ test("a file's comments show in the margin, and follow the file", async ({ page 
   await card("Reads well.").locator('[data-testid^="dismiss-btn-"]').click();
   // Its card is there twice while it animates out.
   await expect(card("Reads well.")).toHaveCount(1);
+  const inClosedList = page.getByLabel("Resolved annotations").getByText("Reads well.");
+  await expect(inClosedList).toHaveCount(1);
   await expect(card("Reads well.")).toBeHidden();
   fs.writeFileSync(filePath, file("Is Friday really safe?"), "utf-8");
   await expect(card("Is Friday really safe?")).toHaveCount(1, { timeout: 15_000 });
   await expect(question).toHaveCount(0);
+  await expect(inClosedList).toHaveCount(1);
   await expect(card("Reads well.")).toBeHidden();
 });
 

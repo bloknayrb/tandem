@@ -70,6 +70,8 @@ test("a save that can't be written names the fix, shows the place, and then save
   await page.keyboard.press("ControlOrMeta+s");
   const toast = page.getByTestId("toast-container").getByText("Put a space before the italic text");
   await expect(toast).toHaveCount(1);
+  // Two copies with different ids would merge into one that counts.
+  await expect(page.locator('[data-testid^="toast-count-"]')).toHaveCount(0);
   await expect(toast).not.toContainText("draft");
   await expect(line).toBeInViewport();
   expect(onDisk()).toBe(DOC.join("\n"));
