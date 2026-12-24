@@ -20,7 +20,7 @@
     "src/client/actions/builtin.svelte.ts|Async function 'triggerSave'": 38,
     "src/client/components/integration-wizard-helpers.ts|Function 'tandemClaudeDoneCopy'": 18,
     "src/client/components/toast-focus.ts|Function 'toastFocusTarget'": 18,
-    "src/client/editor/context-menu/dispatch.ts|Async function 'dispatchContextAction'": 36,
+    "src/client/editor/context-menu/dispatch.ts|Async function 'dispatchContextAction'": 27,
     "src/client/editor/extensions/annotation.ts|Arrow function": 21,
     "src/client/editor/extensions/annotation.ts|Method 'apply'": 18,
     "src/client/editor/extensions/authorship.ts|Arrow function": 16,

@@ -42,7 +42,8 @@ export function detectContext(input: DetectInput): ContextMenuRequest | null {
 
   // Table-capability flags are computed by the caller (needs `editor.can()`);
   // detection only fills the booleans it can know. The caller overwrites
-  // canMergeCells/canSplitCell for the tableCell kind before invoking.
+  // canMergeCells/canSplitCell for the tableCell kind, and canRemoveHighlight,
+  // before invoking.
   const base = {
     hasSelection,
     isEditable,
@@ -50,6 +51,7 @@ export function detectContext(input: DetectInput): ContextMenuRequest | null {
     canMergeCells: false,
     canSplitCell: false,
     aiDisabled,
+    canRemoveHighlight: false,
   };
 
   if (overLink) {

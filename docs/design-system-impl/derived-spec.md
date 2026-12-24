@@ -255,10 +255,17 @@ Each row:
   a bottom-anchored motion for a top-pinned element; A24 is still **ADD**, so
   the canvas is the place to settle which one is right.
 
-- **Anti-patterns.** Do NOT show count = 0 (hide instead). Do NOT add a
-  third action button — the primary CTA is "Send N to Claude" (C7) or
-  "Accept N" / "Dismiss N" (C8); a third action invites accidental
-  destructive use. Do NOT block scroll under the bars — they sit above the
+- **Select mode (#989).** `BulkActions` also carries a neutral **Select…**
+  button. It swaps the row for a select-all checkbox, "N of M selected",
+  Accept, Dismiss and Done, and puts a checkbox on each pending card. Accept
+  and Dismiss go through the same confirm step, on the picked cards only.
+
+- **Anti-patterns.** Do NOT show count = 0 (hide instead); select mode is the
+  exception, where "0 of M selected" says that nothing is picked yet and both
+  actions are disabled. Do NOT add a third button that *resolves* anything —
+  the primary CTA is "Send N to Claude" (C7) or "Accept N" / "Dismiss N" (C8);
+  a third such action invites accidental destructive use (Select… and Done
+  change nothing). Do NOT block scroll under the bars — they sit above the
   annotation list inside the side panel's own scroller, and the list must
   still scroll beneath them. Do NOT make one bar
   suppress the other (see above) — that reads as a simplification and is a
