@@ -89,7 +89,7 @@ import {
 } from "../../shared/integrations/contract.js";
 import {
   detectOpencodeCli,
-  isOpencodeBareNameLaunchable,
+  resolveOpencodeLaunch,
 } from "../../shared/integrations/detect-opencode-cli.js";
 import type { TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
 import { isLoopback } from "../auth/middleware.js";
@@ -188,7 +188,7 @@ export interface IntegrationsRoutesDeps {
   isBareNameLaunchable?: typeof isBareNameLaunchable;
   /** Optional OpenCode CLI probe overrides (ADR-060 D4). */
   detectOpencodeCli?: typeof detectOpencodeCli;
-  isOpencodeBareNameLaunchable?: typeof isOpencodeBareNameLaunchable;
+  resolveOpencodeLaunch?: typeof resolveOpencodeLaunch;
   /**
    * Optional installer-runner override. Production leaves this undefined.
    * Tests inject a stub so the install route never downloads + executes the
@@ -1200,9 +1200,11 @@ function makeGetOpencodeCliStatusHandler(deps: IntegrationsRoutesDeps): Handler 
   return async (_req: Request, res: Response) => {
     try {
       const presence = (deps.detectOpencodeCli ?? detectOpencodeCli)();
+      const launch = (deps.resolveOpencodeLaunch ?? resolveOpencodeLaunch)();
       const body: OpencodeCliStatusResponse = {
         presence,
-        bareNameLaunchable: (deps.isOpencodeBareNameLaunchable ?? isOpencodeBareNameLaunchable)(),
+        bareNameLaunchable: !launch.knownUnstartable,
+        unfinishedInstall: launch.unfinishedInstall,
       };
       res.json(body);
     } catch (err) {

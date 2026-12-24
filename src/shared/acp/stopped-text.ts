@@ -6,6 +6,8 @@ import type { AcpErrorCode } from "./contract.js";
 const STOPPED: Partial<Record<AcpErrorCode, string>> = {
   "cli-missing": "OpenCode was not found on this computer, so it could not start.",
   "cli-unusable": "OpenCode was found but could not be started.",
+  "install-unfinished":
+    "OpenCode's npm install did not finish: its install script did not run. The details in Settings have the command that finishes it.",
   "unsupported-version":
     "This version of OpenCode does not work with Tandem. Tandem works with OpenCode 1 and 2.",
   "reaper-missing": "A part of Tandem that runs OpenCode is missing. Reinstall Tandem.",

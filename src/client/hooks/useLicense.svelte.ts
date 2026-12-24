@@ -17,7 +17,8 @@ import { fetchLicenseStatus } from "./useLicense";
  * AI is refused, so a `tandem activate` from the CLI brings the AI back within
  * seconds rather than a minute, and every 60 s otherwise. Ticks are skipped
  * while the tab is hidden, and one poll runs when it becomes visible again, so a
- * background tab does not poll the licence forever.
+ * background tab does not poll the licence forever. Until the first answer, a
+ * failed poll is retried after a second.
  *
  * The client's AI-off state is advisory and fails OPEN: while `status` is null
  * (the first poll still in flight, or every poll failing) `ui.aiNotice` is null
@@ -30,6 +31,12 @@ const POLL_INTERVAL_MS = 60_000;
 const RESTRICTED_POLL_INTERVAL_MS = 8_000;
 /** Under the restricted cadence, so a hung read never overlaps two ticks. */
 const LICENSE_READ_TIMEOUT_MS = 5_000;
+/**
+ * How soon to ask again when NO poll has answered yet. The desktop window opens
+ * before its server is up, so the first poll normally fails, and waiting out
+ * `POLL_INTERVAL_MS` left the License page on "unknown" for a minute.
+ */
+const FIRST_ANSWER_RETRY_MS = 1_000;
 
 function createLicenseStore() {
   let status = $state<LicenseStatusResponse | null>(null);
@@ -49,6 +56,10 @@ function createLicenseStore() {
   // The period of the interval currently armed. Plain `let`, not `$state`:
   // nothing renders it.
   let armedPeriodMs: number | null = null;
+  // The pending early retry, only ever set while `status` is null. A one-shot
+  // after a failure rather than a shorter interval: an interval tick would
+  // supersede a read still waiting for its answer (`pollSeq`).
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
   // Sequences polls against each other and against `set()`: only the most
   // recently issued observation may write. Without it a poll started before an
   // activation could resolve after `set(licensed)` and put the stale
@@ -81,6 +92,21 @@ function createLicenseStore() {
     if (started && !isHidden()) void poll();
   }
 
+  function clearRetry(): void {
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
+  // A hidden tab needs no retry: `onVisibilityChange` polls when it comes back.
+  function retryUntilFirstAnswer(): void {
+    if (!started || status !== null) return;
+    clearRetry();
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!isHidden()) void poll();
+    }, FIRST_ANSWER_RETRY_MS);
+  }
+
   /**
    * Re-arm the interval when the state calls for a different cadence. Called
    * after `status` is written in BOTH `poll()` and `set()`: the activate form
@@ -98,6 +124,7 @@ function createLicenseStore() {
       clearInterval(timer);
       timer = null;
     }
+    clearRetry();
     // Clear `started` so a later start() (App.svelte remount under HMR/tests,
     // or the dark-build self-stop below followed by a fresh mount) can re-arm
     // the interval. Without resetting it the singleton would stay permanently
@@ -112,6 +139,7 @@ function createLicenseStore() {
 
   async function poll(): Promise<void> {
     const mine = ++pollSeq;
+    clearRetry();
     let next: LicenseStatusResponse;
     // The try wraps the FETCH ONLY. `statusUnavailable` drives copy that names
     // the local server as unreachable, so it must be bound to a fetch/parse
@@ -144,6 +172,7 @@ function createLicenseStore() {
         );
       }
       statusUnavailable = true;
+      retryUntilFirstAnswer();
       return;
     }
     if (mine !== pollSeq) return;
@@ -189,6 +218,7 @@ function createLicenseStore() {
     set(next: LicenseStatusResponse): void {
       // Supersede any poll in flight, so it cannot overwrite this answer.
       pollSeq++;
+      clearRetry();
       status = next;
       // A successful observation by definition — this is the activate response.
       // Without the clear, a just-activated license renders beside a stale

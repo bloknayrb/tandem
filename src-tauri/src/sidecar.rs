@@ -103,9 +103,10 @@ pub(crate) const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long `wait_for_health_at` holds out for a `pid` before accepting a 2xx
 /// that carries none (#1812 review).
 ///
-/// A bounded degradation, not a loophole: a *current* sidecar always reports
-/// its pid, so only a responder that predates the identity check can reach this
-/// arm, and a different CURRENT process still mismatches and is still rejected
+/// A bounded degradation, not a loophole: the body must still be an old
+/// Tandem's (`health_body_is_legacy_tandem`), and a *current* sidecar always
+/// reports its pid, so only a Tandem that predates the identity check can reach
+/// this arm, and a different CURRENT process still mismatches and is still rejected
 /// for the full `HEALTH_TIMEOUT`. Without it, a Tauri shell paired with an
 /// older Node `dist` — every developer's stale `target/debug/dist`, and any
 /// release build whose two halves drifted — never starts at all: four attempts
@@ -682,9 +683,9 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
 /// `netstat` (huge connection table, a misbehaving NDIS/LSP filter) must not
 /// stop the user from getting a dialog at all — a generic message beats
 /// silence on the one path whose entire job is to tell the user something
-/// went wrong. On other platforms `describe_port_holder` is a pure `None`
-/// stub, so the async/timeout machinery would only add ceremony around a
-/// function that can't block or panic.
+/// went wrong. On other platforms `describe_port_holder` only tries to bind two
+/// loopback ports, so the async/timeout machinery would only add ceremony
+/// around a function that can't block or panic.
 #[cfg(not(target_os = "windows"))]
 pub(crate) async fn port_holder_for_dialog() -> Option<PortHolder> {
     describe_port_holder(&[WS_PORT, MCP_PORT])
@@ -2336,6 +2337,41 @@ fn health_body_pid(body: &str) -> Option<u32> {
         .ok()
 }
 
+/// Largest `/health` body worth reading. A real one is well under 1 KB; the cap
+/// is for another program on the port, which is asked again on every poll.
+const MAX_HEALTH_BODY_BYTES: usize = 64 * 1024;
+
+/// Read a `/health` body, or an empty string when it cannot be read or is too
+/// large to be Tandem's.
+async fn read_health_body(mut resp: reqwest::Response) -> String {
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if bytes.len() + chunk.len() > MAX_HEALTH_BODY_BYTES {
+            return String::new();
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Is this the `/health` body of a Tandem older than the identity check?
+///
+/// The pid-less grace exists for that server alone. Without this test any
+/// program answering 2xx on the port was taken for our sidecar: the real one
+/// then exited on the busy port, which read as a crash after start-up, and the
+/// user saw "restarted after a crash" three times instead of the dialog that
+/// names the port. `transport` is what sets the body apart from the common
+/// `{"status":"ok","version":"…"}` health check.
+fn health_body_is_legacy_tandem(body: &str) -> bool {
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    json.get("pid").is_none()
+        && json["status"] == "ok"
+        && json["version"].is_string()
+        && json["transport"] == "http"
+}
+
 /// Poll the health endpoint until the child we spawned answers it.
 /// Bails early if `sidecar_dead` is set (process terminated before becoming healthy).
 async fn wait_for_health(
@@ -2360,7 +2396,9 @@ async fn wait_for_health(
 /// timeout is what decides. Two distinct warn lines, each emitted once per
 /// distinct observed state: repeating either every 250 ms would bury the log.
 ///
-/// **A pid-LESS 2xx is accepted after `PIDLESS_HEALTH_GRACE`, loudly.** Holding
+/// **A pid-less body from an older TANDEM is accepted after
+/// `PIDLESS_HEALTH_GRACE`, loudly.** Any other body without a pid is another
+/// program (`health_body_is_legacy_tandem`) and is handled like a mismatch. Holding
 /// out for the whole `HEALTH_TIMEOUT` bricks any shell paired with a Node `dist`
 /// older than the identity check: `start_sidecar` retries `0..=MAX_RESTARTS`
 /// into the same failure and then shows "Retry Server Start", which retries into
@@ -2386,13 +2424,14 @@ async fn wait_for_health_at(
     let mut last_error: Option<String> = None;
     let mut warned_about: Option<u32> = None;
     let mut warned_unidentified = false;
+    let mut warned_foreign = false;
     while start.elapsed() < timeout {
         if sidecar_dead.load(Ordering::Acquire) {
             return Err("Sidecar process terminated before becoming healthy".to_string());
         }
         match client.get(health_url).send().await {
             Ok(resp) if resp.status().is_success() => {
-                let body = resp.text().await.unwrap_or_default();
+                let body = read_health_body(resp).await;
                 // A missing or unparseable `pid` is never "assume ours": an
                 // unidentified responder is exactly the previous-process case
                 // this check exists to catch.
@@ -2405,6 +2444,15 @@ async fn wait_for_health_at(
                             warned_about = Some(observed);
                             log::warn!(
                                 "health answered by a different process (pid {observed}, expected {child_pid}) — still waiting"
+                            );
+                        }
+                    }
+                    None if !health_body_is_legacy_tandem(&body) => {
+                        last_error = Some("answered by a program that is not Tandem".to_string());
+                        if !warned_foreign {
+                            warned_foreign = true;
+                            log::warn!(
+                                "health answered by a program that is not Tandem — still waiting"
                             );
                         }
                     }
@@ -2667,8 +2715,9 @@ fn run_system32_tool(exe: &str, args: &[&str]) -> Option<String> {
 pub(crate) enum PortHolder {
     /// A live process we can name and that a retry would terminate.
     Listener { port: u16, pid: u32, name: Option<String> },
-    /// A live process holds the port, but Windows reported its PID as 0, so it
-    /// can be neither named nor ended (#2343). Not `Lingering`: something IS
+    /// A live process holds the port, but it can be neither named nor ended:
+    /// Windows reported its PID as 0 (#2343), or this is macOS or Linux, where
+    /// Tandem only checks that the port is taken. Not `Lingering`: something IS
     /// using the port, and the retry will not free it on its own.
     HiddenListener { port: u16 },
     /// Windows TIME_WAIT: the old sidecar is gone, so there is no owning
@@ -2686,9 +2735,14 @@ impl PortHolder {
             PortHolder::Listener { port, pid, name } => {
                 format!("Port {port} appears to be held by {}.", describe_process(*pid, name.as_deref()))
             }
-            PortHolder::HiddenListener { port } => format!(
-                "Port {port} is in use by another program. Windows did not say which one."
-            ),
+            PortHolder::HiddenListener { port } => {
+                let who = if cfg!(target_os = "windows") {
+                    " Windows did not say which one."
+                } else {
+                    ""
+                };
+                format!("Port {port} is in use by another program.{who}")
+            }
             PortHolder::Lingering { port } => format!(
                 "Port {port} is still tied up by a connection from a previous run \
                  (Windows releases these after a short delay)."
@@ -2774,12 +2828,20 @@ fn describe_port_holder(ports: &[u16]) -> Option<PortHolder> {
     Some(PortHolder::Listener { port, pid, name })
 }
 
-/// Non-Windows: no diagnostic. The failures this serves are Windows-specific
-/// (a stale listener surviving an update, or TIME_WAIT after the restart), and
-/// the dialog degrades to its generic text when this returns None.
+/// macOS and Linux: say WHICH port is taken, not by whom. A bind attempt needs
+/// no external tool, and std sets `SO_REUSEADDR` on Unix, so a connection left
+/// over from a previous run does not count as taken. The probe socket is closed
+/// before this returns.
 #[cfg(not(target_os = "windows"))]
-fn describe_port_holder(_ports: &[u16]) -> Option<PortHolder> {
-    None
+fn describe_port_holder(ports: &[u16]) -> Option<PortHolder> {
+    ports.iter().copied().find_map(|port| {
+        match std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)) {
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                Some(PortHolder::HiddenListener { port })
+            }
+            _ => None,
+        }
+    })
 }
 
 /// Resolve the sidecar executable path (alongside the main binary).
@@ -3501,6 +3563,24 @@ Active Connections
     fn a_time_wait_row_is_not_a_hidden_listener() {
         let out = "  TCP    127.0.0.1:3479         127.0.0.1:52000        TIME_WAIT       0\n";
         assert_eq!(parse_netstat_hidden_listener_port(out, &[3479]), None);
+    }
+
+    /// Off Windows the dialog can still say WHICH port is taken.
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn a_held_port_is_named_and_a_free_one_is_not() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = held.local_addr().expect("local_addr").port();
+        let free = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let free_port = free.local_addr().expect("local_addr").port();
+        drop(free);
+
+        let holder = describe_port_holder(&[free_port, port]);
+        assert_eq!(holder, Some(PortHolder::HiddenListener { port }));
+        assert!(!holder.unwrap().message().contains("Windows"));
+
+        drop(held);
+        assert_eq!(describe_port_holder(&[port]), None);
     }
 
     #[test]
@@ -4912,7 +4992,7 @@ mod health_identity_tests {
         let client = build_http_client(Duration::from_secs(5)).expect("build client");
 
         let legacy = stub_health_body(
-            r#"{"status":"ok","version":"0.1.0"}"#,
+            r#"{"status":"ok","version":"0.1.0","transport":"http"}"#,
             Duration::from_secs(6),
         );
         let legacy_url = format!("http://{legacy}/health");
@@ -4949,6 +5029,58 @@ mod health_identity_tests {
             result.is_err(),
             "the grace must not extend to a body that names a different pid"
         );
+    }
+
+    /// The grace is for an old Tandem, not for whatever else answers 2xx. Each
+    /// body here was accepted before, and the user was then told that Tandem
+    /// had crashed instead of that the port was taken.
+    #[test]
+    fn wait_for_health_at_never_accepts_another_program() {
+        let dead = AtomicBool::new(false);
+        let client = build_http_client(Duration::from_secs(5)).expect("build client");
+        for body in ["hello", "{}", r#"{"status":"ok","version":"3.1.0"}"#] {
+            let other = stub_health_body(body, Duration::from_secs(3));
+            let result = tauri::async_runtime::block_on(wait_for_health_at(
+                &client,
+                &format!("http://{other}/health"),
+                &dead,
+                4242,
+                Duration::from_secs(1),
+            ));
+            let err = result.expect_err("another program must not be taken for our sidecar");
+            assert!(err.contains("not Tandem"), "{body}: {err}");
+        }
+    }
+
+    #[test]
+    fn only_an_old_tandem_health_body_is_legacy() {
+        let legacy = r#"{"status":"ok","version":"0.24.1","transport":"http"}"#;
+        assert!(health_body_is_legacy_tandem(legacy));
+        for other in [
+            "",
+            "hello",
+            "[]",
+            r#""ok""#,
+            r#"{"status":"ok","version":"1"}"#,
+            r#"{"status":"up","version":"1","transport":"http"}"#,
+            r#"{"status":"ok","version":1,"transport":"http"}"#,
+            // Names a pid, readable or not: the identity check decides.
+            r#"{"status":"ok","version":"1","transport":"http","pid":"x"}"#,
+        ] {
+            assert!(!health_body_is_legacy_tandem(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn an_oversized_health_body_reads_as_empty() {
+        let big: &'static str =
+            Box::leak("x".repeat(MAX_HEALTH_BODY_BYTES + 1).into_boxed_str());
+        let addr = stub_health_body(big, Duration::from_secs(3));
+        let client = build_http_client(Duration::from_secs(5)).expect("build client");
+        let body = tauri::async_runtime::block_on(async {
+            read_health_body(client.get(format!("http://{addr}")).send().await.unwrap()).await
+        });
+        assert_eq!(body, "");
     }
 
     #[derive(Clone, Copy)]

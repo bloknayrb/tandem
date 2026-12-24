@@ -517,7 +517,7 @@ When to start it, and whether it stops after a stretch of idle time, are set in 
 
 #### Using OpenCode instead
 
-The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
+The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer; if npm left the install unfinished, Tandem [gives you the command that finishes it](troubleshooting.md#opencodes-npm-install-did-not-finish)), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
 
 - It answers comments, replies and chat by itself, as Tandem's Claude does. Solo holds back your comments and replies, not chat.
 - It works only on documents that are open in Tandem. It can't run commands, browse the web or read other files.

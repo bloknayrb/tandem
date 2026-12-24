@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The desktop app says when another program is using its port.** If the other program answered web requests, Tandem took it for its own server, then said "Tandem server restarted after a crash" three times and never named the port. It now shows the "Server Error" window, which on macOS and Linux also says which port is taken.
+- **Tandem finds OpenCode 2 installed with npm on Windows** (`npm install -g @opencode/cli`). It said that OpenCode was found but could not be started. If npm skipped the package's install script, as npm 12 does, OpenCode can't start on any system; Tandem now says so and gives the command that finishes the install.
+- **The License page and the trial reminder no longer take a minute to appear** after you start the desktop app. Until then the page said "License status unknown".
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.
 - **Choosing a shortcut's new keys no longer catches typing elsewhere.** Moving to another field cancels the recording.
 - **OpenCode run by Tandem is no longer cut off by another app.** Tandem keeps up to 16 connections and, when full, closes the one that has been quiet longest. An app that kept opening new ones could push out the OpenCode Tandem runs while it was thinking, and Tandem then stopped it before it had answered. Tandem no longer closes the connection of the assistant it runs to make room, whether that is OpenCode or Claude. Claude did reconnect, but its next step came seconds late.
