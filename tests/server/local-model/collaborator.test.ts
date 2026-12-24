@@ -1073,7 +1073,7 @@ describe("classifyFailure — chosen by the failure tag, never by the error's te
     badRequest:
       "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
     refusedAccess:
-      "Your local model's server refused access to Tandem. Tandem sends no API key to local servers, so if the server requires one, turn that requirement off in the server.",
+      "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models.",
     serverError:
       "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
     unreadable:

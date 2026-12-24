@@ -450,6 +450,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   historical `appearance-` prefix; Critical Rule 7 forbids renaming it)
 - `editor-source-line-wrap` (#1738 — source-view line wrap; the label wrapper,
   descend to its `<input>`)
+- `editor-show-soft-breaks` (line ends inside a Markdown paragraph; the label
+  wrapper, descend to its `<input>`)
 - `editor-spellcheck-toggle`, `editor-smart-typography`
 - `settings-default-save-folder{,-input,-pick,-reset}` (the Editor tab's
   default save folder block)

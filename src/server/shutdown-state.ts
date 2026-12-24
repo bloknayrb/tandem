@@ -39,6 +39,25 @@ export function markShuttingDown(): boolean {
   return true;
 }
 
+/**
+ * The signals that shut down gracefully. SIGHUP is a closed terminal window.
+ * One Ctrl+C can arrive twice (the terminal signals the whole process group and
+ * `tandem` forwards its own), so a second signal must not cut the save short;
+ * {@link armShutdownDeadline} is what ends a shutdown that hangs.
+ */
+export const SHUTDOWN_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+
+/** Longer than every bounded wait in `shutdown()` together. */
+const SHUTDOWN_DEADLINE_MS = 30_000;
+
+/** End the process if the shutdown that just began never finishes. */
+export function armShutdownDeadline(): void {
+  setTimeout(() => {
+    console.error("[Tandem] Shutdown did not finish in time; exiting.");
+    process.exit(1);
+  }, SHUTDOWN_DEADLINE_MS).unref();
+}
+
 /** Tests only: reset the module-level latch between cases. */
 export function resetShutdownStateForTests(): void {
   shuttingDown = false;

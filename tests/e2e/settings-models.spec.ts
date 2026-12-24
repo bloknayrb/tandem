@@ -188,6 +188,58 @@ test("empty state — CTA opens the edit modal", async ({ page }) => {
   await expect(page.locator("[data-testid='models-empty-state']")).toBeVisible();
 });
 
+/** Every one of `selectors` is wholly inside the window and inside Settings
+ *  (which clips), and is what a click at its centre would hit. */
+async function expectReachable(page: Page, selectors: string[]): Promise<void> {
+  for (const selector of selectors) {
+    const seen = await page.locator(selector).evaluate((el, settings) => {
+      const r = el.getBoundingClientRect();
+      const s = document.querySelector(settings)?.getBoundingClientRect();
+      if (!s) return "no Settings box";
+      const inside =
+        r.top >= Math.max(0, s.top) &&
+        r.left >= Math.max(0, s.left) &&
+        r.bottom <= Math.min(window.innerHeight, s.bottom) &&
+        r.right <= Math.min(window.innerWidth, s.right);
+      if (!inside) return `outside: ${JSON.stringify(r)} in ${JSON.stringify(s)}`;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return el.contains(hit) ? "reachable" : `covered by ${hit?.className}`;
+    }, SETTINGS_MODAL);
+    expect(seen, selector).toBe("reachable");
+  }
+}
+
+// #2778: the window is laid out inside Settings' own box, so its buttons were
+// cut off whatever the size of the screen.
+for (const [width, height] of [
+  [1920, 1080],
+  [1280, 800],
+  [800, 600],
+  [400, 300],
+]) {
+  test(`the add-model window's buttons can be reached at ${width}x${height}`, async ({ page }) => {
+    await gotoModelsTab(page);
+    await page.locator(ADD_BTN).click();
+    await page.setViewportSize({ width, height });
+    // The tallest form: the network notice and a Save reason both show.
+    await page.locator("[data-testid='model-edit-endpoint']").fill("http://192.168.1.50:11434");
+    await expect(page.locator("[data-testid='model-edit-endpoint-lan-notice']")).toBeVisible();
+    await expect(page.locator("[data-testid='model-edit-save-reason']")).toBeVisible();
+    const save = "[data-testid='model-edit-save']";
+    // Above 480px tall the buttons are pinned: in view with the form at its top.
+    const dialog = page.locator(".mem-dialog");
+    await dialog.evaluate((el, pinned) => {
+      el.scrollTop = pinned ? 0 : el.scrollHeight;
+    }, height > 480);
+    await expectReachable(page, [save, ".mem-btn--ghost"]);
+    // Every field Tab reaches is clear of the pinned footer.
+    for (const id of ["displayname", "modelid", "endpoint"]) {
+      await page.locator(`[data-testid='model-edit-${id}']`).focus();
+      await expectReachable(page, [`[data-testid='model-edit-${id}']`]);
+    }
+  });
+}
+
 test("add a local model: prefill, Save's reasons in order, optional name, first model is Default", async ({
   page,
 }) => {

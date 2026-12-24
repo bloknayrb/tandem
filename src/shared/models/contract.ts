@@ -186,7 +186,7 @@ export const MODELS_ENTRY_MAX = 50;
 /**
  * The persisted registry entry — the client `ModelRegistryEntry` minus the
  * transient `_legacyApiKey` (plaintext, never persisted) and any plaintext
- * `apiKey` (lives in the OS keychain, service `tandem-models`; only the opaque
+ * `apiKey` (saved by the server in `model-keys.json`; only the opaque
  * `apiKeyRef` crosses the wire). The server schema is `.strict()`, so a stray
  * plaintext key on a request body is rejected, never silently stored.
  */
@@ -196,7 +196,7 @@ export interface ModelsEntry {
   provider: ModelProvider;
   displayName: string;
   modelId: string;
-  /** Opaque keychain reference (base64url, ≤64). Cloud providers only. */
+  /** Opaque reference to a saved API key (base64url, ≤64). */
   apiKeyRef?: string;
   /** Loopback or private LAN endpoint URL. Local providers only. Validated at resolve time. */
   endpoint?: string;

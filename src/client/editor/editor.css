@@ -781,9 +781,16 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   font-family: inherit;
   font-size: inherit;
 }
-/* A soft line end draws as a space (LAYOUT 6.1): a collapsible newline. */
+/* A soft line end draws as a space: a collapsible newline. In a .pmd by LAYOUT
+ * 6.1 (pmd-view.ts), in a Markdown file by soft-wrap.ts. */
+.tandem-editor .tandem-soft-wrap,
 .tandem-editor .pmd-soft {
   white-space: normal;
+}
+/* Settings > Editor > "Show line breaks inside paragraphs". Markdown only: a
+ * .pmd's format says how its lines join. */
+.show-soft-breaks .tandem-editor .tandem-soft-wrap {
+  white-space: break-spaces;
 }
 
 /* Marker lines: the directive's name stays as a small label. */

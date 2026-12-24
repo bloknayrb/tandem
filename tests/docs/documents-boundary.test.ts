@@ -352,6 +352,8 @@ const FAN_IN = [
   // #2273: the read-only-file prompt, the conflict flag's sibling. Its state
   // is server memory the save path, close and the resolve route all consult.
   "server/mcp/document-service.ts -> server/documents/read-only-file.ts (value) x1",
+  // The last run's tab order, read as the restore starts and applied as it opens.
+  "server/mcp/document-service.ts -> server/documents/tab-order.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/watcher.ts (value) x1",
   // The restore path, by its name on the seam. This edge replaced a dynamic
   // import whose only purpose was breaking the cycle; a static edge here is

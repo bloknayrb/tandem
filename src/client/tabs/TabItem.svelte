@@ -110,8 +110,13 @@ $effect(() => {
     dirty = meta.get(Y_MAP_DIRTY) === true;
   }, 500);
 
-  const onFragmentChange = () => {
+  const onFragmentChange = (_events: Y.YEvent<Y.AbstractType<unknown>>[], tx: Y.Transaction) => {
     if (!armed) return;
+    // A change from the server (the first sync of a slow start, Claude's edit)
+    // comes with the server's own flag, which `onMetaChange` follows. Guessing
+    // here marked every tab unsaved when the first sync landed after the arm
+    // timer. Without the flag (scratchpad, older server) a change still counts.
+    if (!tx.local && typeof meta.get(Y_MAP_DIRTY) === "boolean") return;
     dirty = true;
   };
   fragment.observeDeep(onFragmentChange);

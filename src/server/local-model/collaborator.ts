@@ -554,7 +554,7 @@ export const RUN_FAILURE_TEXT: Record<RunFailureCause, string> = {
   "bad-request":
     "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
   "refused-access":
-    "Your local model's server refused access to Tandem. Tandem sends no API key to local servers, so if the server requires one, turn that requirement off in the server.",
+    "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models.",
   "server-error":
     "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
   unreadable:
@@ -574,8 +574,8 @@ function runFailureCause(failure: LocalModelFailure | undefined): RunFailureCaus
     case "too-large":
       return failure.kind;
     case "http":
-      // Tandem sends no key to a local server, so a server that requires one
-      // refuses every request.
+      // The server wants an API key and none, or the wrong one, is saved for
+      // this model.
       if (failure.status === 401 || failure.status === 403) return "refused-access";
       if (failure.status === 404) return "not-found";
       if (failure.status === 400) return "bad-request";

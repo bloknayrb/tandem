@@ -255,7 +255,9 @@ file. Tandem opens the document's text for editing; everything else stays in the
   underline, superscript, subscript or highlight, so a `.pmd` doesn't offer them: their shortcuts
   do nothing, and pasted text loses those marks.
 - **Closing with unsaved edits.** Tandem asks first. If you close anyway, your edits are kept in
-  Version history, where you can bring them back after reopening the file.
+  Version history, where you can bring them back after reopening the file. If Tandem was still
+  asking whether to keep them or reload the file, or the file is read-only, they come back by
+  themselves when you open the file again. The message after closing says which.
 - **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
   new tab; the `.pmd` is not changed. Use it when a file can't be saved into: Tandem refuses to
   save into a `.pmd` it can't write back exactly (one with Windows line endings, a byte-order mark,
@@ -620,6 +622,7 @@ Most of what shapes the reading surface lives here.
 - **Smart typography** — Converts straight quotes, dashes, and `...` to typographic characters as you type. Opt-in.
 - **Spellcheck** — Shows the browser's spelling underlines. On by default; turn it off here.
 - **Show raw markdown** — Reveals footnotes, reference-style links, and inline HTML that Tandem keeps as raw source. When hidden they stay in the file and always save; only the on-screen markers are hidden. (This control used to sit under Appearance.)
+- **Show line breaks inside paragraphs** — Some Markdown files break their paragraphs into short lines. Off (the default), Tandem joins those lines to fill the page, as GitHub does; on, each line shows as it is in the file. The file itself is unchanged either way, and a real line break (Shift+Enter) always shows.
 - **Wrap long lines in Markdown source** — In the Markdown source view (`Ctrl+Shift+E`), long paragraphs wrap to the width of the view instead of scrolling sideways. Off by default; the file itself is unchanged either way.
 
 ### AI Assistant settings
