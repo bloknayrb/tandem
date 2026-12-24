@@ -68,9 +68,18 @@ $effect(() => {
 
   // Outside: close and leave focus to whatever was pressed.
   const stopOutside = onOutsideEvent(() => rootEl, ["pointerdown"], closeThemedMenu);
-  // Only when the text or list under the menu moves away from it.
-  const onScroll = (e: Event) => {
-    if (e.target instanceof Node && e.target.contains(open.target)) closeThemedMenu();
+  // Only when the text or list under the menu moves away from it. An event
+  // alone doesn't say so: one from before the menu can arrive after it.
+  const offset = (scroller: Element) => `${scroller.scrollLeft},${scroller.scrollTop}`;
+  const offsets = new Map<EventTarget, string>();
+  for (let node: Node | null = open.target; node; node = node.parentNode) {
+    if (node instanceof Element) offsets.set(node, offset(node));
+  }
+  const onScroll = ({ target }: Event) => {
+    const scroller = target === document ? document.scrollingElement : target;
+    if (!(scroller instanceof Element)) return;
+    const before = offsets.get(scroller);
+    if (before !== undefined && before !== offset(scroller)) closeThemedMenu();
   };
   window.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", closeThemedMenu);

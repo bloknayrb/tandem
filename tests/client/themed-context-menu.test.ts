@@ -134,8 +134,11 @@ describe("ThemedContextMenu", () => {
     document.body.append(elsewhere);
     await fireEvent.scroll(elsewhere);
     await fireEvent.scroll(getByTestId("context-menu"));
+    // Left over from before the menu: nothing has moved since.
+    await fireEvent.scroll(surface);
     expect(queryByTestId("context-menu")).not.toBeNull();
-    await fireEvent.scroll(document);
+    surface.scrollTop = 40;
+    await fireEvent.scroll(surface);
     await tick();
     expect(queryByTestId("context-menu")).toBeNull();
   });

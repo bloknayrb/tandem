@@ -186,6 +186,9 @@ for (const opener of ["dot", "hover"] as const) {
 test("Escape lets go of a rail that is only out for the pointer", async ({ page }) => {
   await mcp.callTool("tandem_comment", { from: 2, to: 6, text: "A remark" });
   await page.goto("/");
+  await setRailVisible(page, "right", true);
+  await switchToAnnotationsTab(page);
+  await editor(page).locator("p").first().click();
   await setRailVisible(page, "right", false);
   const shell = page.locator(".rail-shell").last();
   const box = await shell.boundingBox();
@@ -193,7 +196,6 @@ test("Escape lets go of a rail that is only out for the pointer", async ({ page 
   await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
   const float = page.getByTestId("rail-float-right");
   await expect(float).toBeVisible();
-  await switchToAnnotationsTab(page);
   await page.locator("[data-testid^='annotation-card-']").first().click({ button: "right" });
   await expect(menu(page)).toBeVisible();
   // Held while the menu is open, although the pointer has left it.
