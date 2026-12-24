@@ -284,7 +284,7 @@ $effect(() => {
         type: "general-error",
         severity: "warning",
         message:
-          "Tandem wasn't allowed to read the clipboard. Press Ctrl+V (⌘V on a Mac) to paste.",
+          "Tandem wasn't allowed to read the clipboard. Press Ctrl+V (⌘V on a Mac) to paste; that works even if you chose Block.",
         dedupKey: "paste-blocked",
         timestamp: Date.now(),
       }),

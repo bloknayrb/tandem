@@ -127,3 +127,24 @@ describe("OutlinePanel current section while typing", () => {
     expect(coordsAtPos).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("OutlinePanel current section at the top of the document", () => {
+  it.each([
+    { opens: "with a heading", pos: 0, expected: 0 },
+    { opens: "with text above the first heading", pos: 12, expected: -1 },
+  ])("a document that opens $opens", ({ pos, expected }) => {
+    const editor = {
+      isDestroyed: false,
+      state: { doc: { content: { size: 20 } } },
+      // Below the threshold: the page's own top margin.
+      view: { dom: document.createElement("div"), coordsAtPos: () => ({ top: 90 }) },
+      on() {},
+      off() {},
+    } as unknown as ComponentProps<typeof OutlinePanel>["editor"];
+    const onSectionChange = vi.fn();
+    render(OutlinePanel, {
+      props: baseProps({ editor, headings: [heading(1, "A", pos)], onSectionChange }),
+    });
+    expect(onSectionChange).toHaveBeenLastCalledWith(expected);
+  });
+});

@@ -107,6 +107,9 @@ $effect(() => {
         // pos may be stale after a concurrent edit
       }
     }
+    // The page's top margin keeps a heading that opens the document below the
+    // threshold until you scroll, but there is nothing before it to be reading.
+    if (activeIdx === -1 && headings[0].pos === 0) activeIdx = 0;
     scrollSpyIndex = activeIdx;
     onSectionChange?.(activeIdx);
   }

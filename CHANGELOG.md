@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The outline marks the first heading when you are at the top of a document that starts with one.** It marked nothing until you scrolled a little.
 - **A right-click table command does nothing in a document that turned read-only while the menu was open.** It used to change the table.
 - **"Paste as Raw Text" says so when Tandem isn't allowed to read the clipboard.** It used to do nothing.
 - **The desktop right-click menu can comment on a read-only document.** Ask AI, Comment to AI and Private Note were greyed out there, although the toolbar allowed them.

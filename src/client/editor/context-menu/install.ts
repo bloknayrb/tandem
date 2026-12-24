@@ -16,6 +16,7 @@ import type { HighlightColor } from "../../../shared/types";
 import { showContextMenu } from "../../context-menu/show-menu";
 import { closeThemedMenuIn } from "../../context-menu/themed-menu.svelte";
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
+import { readWithPermission } from "./clipboard";
 import { detectContext, normalizePlatform, type Platform } from "./detect";
 import { dispatchContextAction } from "./dispatch";
 import { canRunEditCommand, runEditCommand } from "./edit-commands";
@@ -49,7 +50,7 @@ export interface ContextMenuHostDeps {
 
 async function readClipboardText(): Promise<string | null> {
   try {
-    return await navigator.clipboard.readText();
+    return await readWithPermission(() => navigator.clipboard.readText());
   } catch {
     return null; // permission denied / unavailable — no-op paste
   }
