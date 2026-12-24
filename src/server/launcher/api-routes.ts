@@ -48,9 +48,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-
 import type { Express, Request, Response } from "express";
-
 import {
   API_LAUNCHER_CWD_PREVIEW,
   API_LAUNCHER_NONCE,
@@ -62,22 +60,19 @@ import {
   API_LAUNCHER_WORKING_DIRECTORY,
 } from "../../shared/api-paths.js";
 import type { ClaudeCodeIntegration } from "../../shared/integrations/contract.js";
+import { appliedUnsavedMessage } from "../../shared/launcher/applied-unsaved.js";
 import {
   BOUND_TRANSPORT_KINDS,
   type BoundTransport,
   isPromotableByStartRoute,
   LAUNCHER_CWD_MAX_LENGTH,
-  LAUNCHER_ERROR_CLI_UNUSABLE,
-  LAUNCHER_ERROR_IN_PROGRESS,
   LAUNCHER_ERROR_INVALID_BODY,
   LAUNCHER_ERROR_INVALID_NONCE,
   LAUNCHER_ERROR_NO_INTEGRATION,
-  LAUNCHER_ERROR_NOT_AVAILABLE,
   LAUNCHER_ERROR_OFF_NOT_SAVED,
   LAUNCHER_ERROR_PATH_REJECTED,
   LAUNCHER_ERROR_REAPER_NOT_FOUND,
   LAUNCHER_ERROR_SETTINGS_NEWER,
-  LAUNCHER_ERROR_SHUTTING_DOWN,
   LAUNCHER_ERROR_UNLICENSED,
   type LauncherCwdPreview,
   type LauncherSettingsResponse,
@@ -93,16 +88,18 @@ import type { IntegrationConfig } from "../integrations/schema.js";
 import type { IntegrationsStore } from "../integrations/storage.js";
 import { type AiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
 import type { Handler } from "../mcp/routes/_shared.js";
+import { type OwnWindowPolicy, refuseNotOwnWindow } from "../models/own-window.js";
 import { previewCwdDrift } from "./cwd-preview.js";
 import { reaperMissingText } from "./reaper-path.js";
-import { readLauncherSettings, SettingsNewerError, updateLauncherSettings } from "./settings.js";
 import {
-  LicenseRefusedError,
-  type RespawnResult,
-  RunFileGuardError,
-  resolveRouteCwd,
-  type Supervisor,
-} from "./supervisor.js";
+  sendBadRequest,
+  sendInProgress,
+  sendNotAvailable,
+  sendNotSpawned,
+} from "./route-responses.js";
+import { resolveRouteCwd } from "./safe-cwd.js";
+import { readLauncherSettings, SettingsNewerError, updateLauncherSettings } from "./settings.js";
+import { LicenseRefusedError, RunFileGuardError, type Supervisor } from "./supervisor.js";
 
 /**
  * Single-use nonce gate for mutating launcher routes.
@@ -210,6 +207,9 @@ export interface LauncherRoutesDeps {
    * `src/server/index.ts`. Only reachable via `POST /start` and only in the
    * `deferred-autostart` state (#1236). */
   startSupervisor: () => Promise<void>;
+  /** Is a request from Tandem's own window? Gates the one action that sends a
+   * saved conversation to another account (#2727); absent refuses it. */
+  ownWindow?: OwnWindowPolicy;
   /** Reads/writes the integrations file. Same store passed to integrations routes. */
   store: IntegrationsStore;
   /** Directory holding `launcher-settings.json` (the app-data dir). Used
@@ -322,6 +322,7 @@ function makeStatusHandler(deps: LauncherRoutesDeps): Handler {
           ...(raw.startsOnMessage ? { startsOnMessage: true as const } : {}),
           ...(raw.greetingLate ? { greetingLate: true as const } : {}),
           ...(raw.heldForLocalModel ? { heldForLocalModel: true as const } : {}),
+          startRefusal: raw.startRefusal,
         };
     if (raw.running) {
       if (!loopback) {
@@ -351,6 +352,7 @@ function makeStatusHandler(deps: LauncherRoutesDeps): Handler {
         ...(raw.greetingLate ? { greetingLate: true as const } : {}),
         ...(raw.heldForLocalModel ? { heldForLocalModel: true as const } : {}),
         ...(raw.accessDenied ? { accessDenied: true as const } : {}),
+        actionsUnchecked: raw.actionsUnchecked,
         ...bindFields,
         ...boundTransportFields(deps),
         ...ignored,
@@ -437,54 +439,6 @@ function boundTransportFields(deps: LauncherRoutesDeps): { boundTransports?: Bou
   return clean.length > 0 ? { boundTransports: clean } : {};
 }
 
-/** A start that spawned nothing: no integration, or (#2199) no Claude Code
- * program to start (409, a running Claude left alone). */
-function sendNotSpawned(
-  res: Response,
-  why: Extract<RespawnResult, { spawned: false }>["why"],
-): void {
-  switch (why) {
-    case "cli-unusable":
-      res.status(409).json({
-        error: "CONFLICT",
-        code: LAUNCHER_ERROR_CLI_UNUSABLE,
-        message: "Tandem can't find Claude Code to start. Install it from Connect AI.",
-      });
-      return;
-    case "shutting-down":
-      // #2358 PR 3a (ownership on only): a relaunch caught by shutdown.
-      res.status(503).json({
-        error: "SERVICE_UNAVAILABLE",
-        code: LAUNCHER_ERROR_SHUTTING_DOWN,
-        message: "Tandem is shutting down, so Claude was not started.",
-      });
-      return;
-    case "no-integration":
-      sendNoIntegration(res);
-      return;
-    case "held-by-local-model":
-      // #1123 A2: only a message start is held, and no route makes one (a
-      // route's relaunch or start is the user's own, honoured during the
-      // local period, R4.4). Unreachable here; named so the switch stays total.
-      throw new Error("a launcher route never makes a message start");
-    default: {
-      const unreachable: never = why;
-      throw new Error(`unhandled not-spawned reason ${String(unreachable)}`);
-    }
-  }
-}
-
-/** 404 for a relaunch / start-fresh whose plan found no launchable claude-code
- * entry (#2180). The message is shown to the user verbatim by the client's
- * launcher toast, so it says what to do. */
-function sendNoIntegration(res: Response): void {
-  res.status(404).json({
-    error: "NOT_FOUND",
-    code: LAUNCHER_ERROR_NO_INTEGRATION,
-    message: "Claude Code isn't set up in Tandem yet. Use Connect AI to set it up.",
-  });
-}
-
 /**
  * The nonce GET's origin check. `assertOriginAllowlisted`, plus one case it
  * cannot see: a browser sends NO `Origin` on a same-origin GET (measured
@@ -555,23 +509,6 @@ function consumeNonce(received: unknown, res: Response): boolean {
   return ok;
 }
 
-function sendBadRequest(res: Response, code: string, message: string): void {
-  res.status(400).json({ error: "BAD_REQUEST", code, message });
-}
-
-/** The `LAUNCHER_NOT_AVAILABLE` 503 shape, emitted from two places
- * (`requireSupervisor` and the deferred-start route). One definition so the
- * `reason` field's disclosure posture is decided once rather than drifting
- * between them. */
-function sendNotAvailable(res: Response, reason: LauncherUnavailableReason, message: string): void {
-  res.status(503).json({
-    error: "SERVICE_UNAVAILABLE",
-    code: LAUNCHER_ERROR_NOT_AVAILABLE,
-    reason,
-    message,
-  });
-}
-
 /** The bare loopback check the read-shaped routes use (`cwd-preview`,
  * `GET /settings`): `enforceLoopbackMutation` does not cover them. Returns true
  * when it answered 403. */
@@ -579,14 +516,6 @@ function refuseNonLoopbackRead(req: Request, res: Response): boolean {
   if (isLoopback(req.socket.remoteAddress)) return false;
   res.status(403).json({ error: "FORBIDDEN", message: "Loopback only." });
   return true;
-}
-
-function sendInProgress(res: Response, message: string): void {
-  res.status(429).json({
-    error: "TOO_MANY_REQUESTS",
-    code: LAUNCHER_ERROR_IN_PROGRESS,
-    message,
-  });
 }
 
 type CwdPrecheck = { ok: true; cwd: string } | { ok: false; reason: "not-a-string" | "too-long" };
@@ -680,6 +609,41 @@ function landedCwd(sup: Supervisor, requested: string | undefined): string | nul
   return st.running ? st.cwd : (requested ?? null);
 }
 
+/**
+ * Is the request NOT from Tandem's own window? The origin gate admits any page
+ * on a 127.0.0.1 port, which is too wide for a choice only the user may make.
+ * Returns true when it answered 403.
+ */
+function refuseOtherWindow(
+  req: Request,
+  res: Response,
+  deps: LauncherRoutesDeps,
+  message: string,
+): boolean {
+  if (deps.ownWindow && deps.ownWindow.classify(req) !== null) return false;
+  refuseNotOwnWindow(res, message);
+  return true;
+}
+
+/** The extra checks on "Carry on with this conversation" (#2727), which sends
+ * the conversation to another account. Returns true when it answered. */
+function refuseCarryOn(
+  req: Request,
+  res: Response,
+  deps: LauncherRoutesDeps,
+  body: Record<string, unknown>,
+): boolean {
+  const message = "This choice can only be made in Tandem's own window.";
+  if (refuseOtherWindow(req, res, deps, message)) return true;
+  if (body.cwd === undefined) return false;
+  sendBadRequest(
+    res,
+    LAUNCHER_ERROR_INVALID_BODY,
+    "allowAccountSwitch resumes the conversation in its own folder, so cwd is not accepted",
+  );
+  return true;
+}
+
 function makeRelaunchHandler(deps: LauncherRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
     if (assertOriginAllowlisted(req, res, API_LAUNCHER_RELAUNCH)) return;
@@ -689,6 +653,10 @@ function makeRelaunchHandler(deps: LauncherRoutesDeps): Handler {
     // Nonce consumption MUST precede cwd validation — the nonce rotates on
     // every mutating attempt (good or bad) to prevent replay.
     if (!consumeNonce(body.nonce, res)) return;
+    // Strict `=== true`, as for `persistCwd` below: anything else is a plain
+    // relaunch, which asks again.
+    const carryOn = body.allowAccountSwitch === true;
+    if (carryOn && refuseCarryOn(req, res, deps, body)) return;
     // Absence and garbage are different: an omitted cwd means "restart where
     // you're configured to run" (the chip CTAs, which can fire with no document
     // open), while a present-but-invalid one is still a 400. Mirrors the
@@ -711,7 +679,9 @@ function makeRelaunchHandler(deps: LauncherRoutesDeps): Handler {
     inflight.relaunch = true;
     try {
       if (deps.relaunchHook) await deps.relaunchHook();
-      const result = await sup.relaunch(cwd, { persistCwd: parsePersistCwd(body) });
+      const result = carryOn
+        ? await sup.carryOnAfterAccountSwitch()
+        : await sup.relaunch(cwd, { persistCwd: parsePersistCwd(body) });
       if (!result.spawned) {
         sendNotSpawned(res, result.why);
         return;
@@ -977,9 +947,12 @@ function makeSettingsGetHandler(deps: LauncherRoutesDeps): Handler {
     // Settings must say so. Show what Tandem is actually acting on: the
     // supervisor's last good read when it has one (a file that broke mid-run
     // leaves Claude on the mode it had), else the fallback.
+    const sup = deps.getSupervisor();
+    // Turned back on and not saved: show what holds now, not the file's `true`.
+    if (sup?.safetyCheckForcedOn()) body.settings = { ...read.settings, skipSafetyCheck: false };
     if (read.source === "fallback") {
       body.unreadable = true;
-      const applied = deps.getSupervisor()?.appliedSettings() ?? null;
+      const applied = sup?.appliedSettings() ?? null;
       if (applied) {
         body.settings = applied;
         body.keptLastGood = true;
@@ -1024,6 +997,12 @@ function makeSettingsPostHandler(deps: LauncherRoutesDeps): Handler {
       );
       return;
     }
+    // Skipping Claude Code's safety check is the user's own act, so turning it
+    // on needs Tandem's own window. Turning it off needs only the gates above.
+    const ownWindowOnly = "This setting can only be turned on in Tandem's own window.";
+    if (parsed.patch.skipSafetyCheck === true && refuseOtherWindow(req, res, deps, ownWindowOnly)) {
+      return;
+    }
     // No in-flight 429: writes queue behind the supervisor's lock and the
     // settings module's queue, which is safe, so a second save waits rather
     // than failing.
@@ -1036,15 +1015,13 @@ function makeSettingsPostHandler(deps: LauncherRoutesDeps): Handler {
         : await updateLauncherSettings(deps.settingsBase, parsed.patch);
       res.json({ ok: true, settings });
     } catch (err) {
-      // `updateSettings` stops Claude for an Off even when the save fails, so
-      // the answer is "off now, not saved", never "couldn't turn off".
-      if (parsed.patch.startMode === "off" && sup) {
-        console.error("[Launcher] Turned Tandem's Claude off but could not save it:", err);
+      const applied = sup ? appliedUnsavedMessage(parsed.patch) : null;
+      if (applied !== null) {
+        console.error("[Launcher] Applied a launcher setting but could not save it:", err);
         res.status(409).json({
           error: "CONFLICT",
           code: LAUNCHER_ERROR_OFF_NOT_SAVED,
-          message:
-            "Tandem's Claude is off now, but Tandem couldn't save that, so it may start again the next time Tandem starts.",
+          message: applied,
         });
         return;
       }

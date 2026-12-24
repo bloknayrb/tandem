@@ -1,4 +1,4 @@
-import type { AiRemedy } from "../hooks/useAiReadiness.svelte";
+import type { AiRemedy } from "../status/ai-cta";
 
 /**
  * The chat panel's note when Tandem's Claude was asked for its one-time hello
@@ -44,5 +44,7 @@ export function greetingNoteAction(i: GreetingNoteInputs): GreetingAction | null
   if (!i.greetingLate || i.serverUnreachable || i.aiOff || i.stoppedByChoice || i.busy) {
     return null;
   }
+  // Claude Code already said what is wrong, and it isn't what this note guesses.
+  if (!i.running && (i.remedy === "account-choice" || i.remedy === "start-refused")) return null;
   return i.running ? "relaunch" : i.remedy;
 }

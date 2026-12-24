@@ -30,7 +30,7 @@ import {
   API_ACP_PERMISSIONS_STREAM,
   API_ACP_STATUS,
 } from "../../src/shared/acp/contract";
-import { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../src/shared/launcher/contract";
+import { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../src/shared/launcher/claude-flags";
 import type { ChatMessage } from "../../src/shared/types";
 
 type AddressedAiInputs = Parameters<typeof addressedAiNotice>[0];

@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Math in a Markdown file is drawn.** A LaTeX formula, `$e^{i\pi} + 1 = 0$` in a sentence or a `$$` block on its own lines, now shows as math instead of as its source. Click it, or move the caret into it, to edit the source; a block keeps its drawing underneath while you type. Type `$$` and press Enter, or pick **Math block** from the `/` menu, to start a block. The Markdown shortcuts stand aside inside a formula, so `*` and `_` stay as typed. A formula that can't be drawn stays as its source, underlined, with the reason on hover; formulas that define their own macros (`\newcommand`, `\def`) are not drawn. Everything needed ships with Tandem, so it works offline.
 - **The bundled Tandem skill is now version 49.** It tells Claude how to write a formula in a Markdown file. A Tandem server started after the update refreshes the installed skill.
 - **Find a setting.** A search field at the top of Settings finds a setting by its name, its old name or everyday words such as "bigger text" or "stop sounds", says which page it is on, and takes you to it.
+- **Tandem's Claude says when it can't edit, and why (#2387, #2678).** Claude Code safety-checks what Claude opens, edits and saves. Where that check isn't available, for example with telemetry turned off, Claude could comment but every edit failed without a word. Settings and the status bar now explain it, and Settings then offers a choice to let it edit and save open documents without the check. It is off unless you turn it on, and hidden instructions in a document could then change your files too.
 
 ### Changed
 
@@ -22,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Switching Claude Code to another account no longer leaves Tandem's Claude stuck (#2727).** Claude Code sends nothing when a conversation began under a different account or API key. Tandem now asks each time: carry on with the conversation, or start a fresh one.
+- **Tandem's Claude keeps its conversation when Claude Code can't start (#2339).** Two failed starts in a row, for example because of a broken settings file, threw the saved conversation away. Tandem now keeps it, says what kind of problem it is, and offers **Try again**.
+- **Tandem's Claude comes back after a crash even if Tandem's connection settings were being written at that moment (#2145).** It read the half-written file as "not set up" and stayed stopped without saying so.
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.
 - **Choosing a shortcut's new keys no longer catches typing elsewhere.** Moving to another field cancels the recording.
 - **OpenCode run by Tandem is no longer cut off by another app.** Tandem keeps up to 16 connections and, when full, closes the one that has been quiet longest. An app that kept opening new ones could push out the OpenCode Tandem runs while it was thinking, and Tandem then stopped it before it had answered. Tandem no longer closes the connection of the assistant it runs to make room, whether that is OpenCode or Claude. Claude did reconnect, but its next step came seconds late.

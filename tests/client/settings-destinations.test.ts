@@ -373,7 +373,11 @@ describe("buttons outside Settings that open it", () => {
       2,
     ],
     ["the decorations menus", /onOpenSettings=\{\(\) => openSection\("text-marks"\)\}/g, 2],
-    ["the chat box's setup pointer", /startClaude\(\) : openSection\("connect-app"\)/g, 1],
+    [
+      "the chat box's setup pointer",
+      /startClaude\(\)\s*: openSection\(remedySection\(aiReadiness\.launcherRemedy\)\)/g,
+      1,
+    ],
     ["the wizard's models row", /onSetupModels=\{\(\) => openSection\("local-models"\)\}/g, 1],
     ["the empty state", /onOpenSettings=\{\(\) => openSection\("document-sync"\)\}/g, 1],
   ])("%s", (_name, call, times) => {

@@ -1,5 +1,5 @@
 import type { LauncherStandby } from "../../shared/launcher/contract";
-import type { AiRemedy } from "../hooks/useAiReadiness.svelte";
+import type { AiRemedy } from "../status/ai-cta";
 
 /**
  * The chat panel's "Claude is resuming…" row (#2196): what happened to a chat

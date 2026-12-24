@@ -30,8 +30,8 @@ import {
   resolveRouteCwdAsync,
   resolveSafeCwd,
   resolveSafeCwdAsync,
-  sessionCwdMatches,
-} from "../../../src/server/launcher/supervisor.js";
+} from "../../../src/server/launcher/safe-cwd.js";
+import { sessionCwdMatches } from "../../../src/server/launcher/supervisor.js";
 
 const BS = String.fromCharCode(92);
 const WIN = process.platform === "win32";

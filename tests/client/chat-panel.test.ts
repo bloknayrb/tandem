@@ -3,10 +3,10 @@
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_CTA } from "../../src/client/hooks/useAiReadiness.svelte";
 import ChatPanel from "../../src/client/panels/ChatPanel.svelte";
 import { GREETING_LATE_TEXT, type GreetingAction } from "../../src/client/panels/chat-greeting";
 import type { ChatResume } from "../../src/client/panels/chat-resume";
+import { AI_CTA } from "../../src/client/status/ai-cta";
 import type { ChatMessage } from "../../src/shared/types";
 import { reactiveCell } from "../helpers/reactive-cell.svelte";
 import { spyChatAutoScroll } from "./chat-auto-scroll";

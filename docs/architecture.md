@@ -456,6 +456,15 @@ Whether Tandem runs its Claude is a setting of its own, separate from the claude
 - **Standby** (`off`, `awaiting-start`, `idle`) is reported on `GET /api/launcher/status` (loopback-only), never beside a `lastError`, so a failed stop still shows as a failure; beside `restartPending` it means a Start from standby is in progress ("Starting Claude…"). The client renders it as a Start control at tier 2 of the pill for its first minute — the window in which the stopped child's own MCP entry still counts as live — and after that a live session shows as connected, because it is someone else's.
 - **What is owed across a standby:** `off` owes nothing, like a user stop (#1866). `idle` and `awaiting-start` keep the gap watch armed, so a chat sent while Claude is stopped is delivered by a wake turn on the spawn that brings it back.
 - **Writes are partial patches** (`POST /api/launcher/settings`), serialized in one queue, so a stale view cannot put back a field another window changed.
+- **`skipSafetyCheck`** (#2387, #2678; off by default) adds `TANDEM_CHECK_SKIPPED_TOOLS` to the spawn's allow rules. Turning it on needs Tandem's own window (`OwnWindowPolicy.classify`). A change restarts a running Claude in its folder under the op lock; turning it off stops the child first. A failed save answers 409 and leaves the check on, whatever the file says.
+
+### When Claude Code refuses (#2339, #2727, #2387, #2678)
+
+`src/server/launcher/cli-verdicts.ts` reads the child's `result` envelopes and stderr; what it matches was measured in [spikes/launcher-cli-refusals.md](spikes/launcher-cli-refusals.md).
+
+- **A refused start** (`startup_failure_reason`) keeps the saved conversation and owes its turn to the next spawn. The crash breaker still counts it; tripped, `lastError` is `start-refused`, with a closed `startRefusal` group on the loopback-only status. The raw reason goes to the log only.
+- **An account switch** trips the breaker at once with `account-changed`. `POST /api/launcher/relaunch` with `allowAccountSwitch: true` carries on, for that spawn only, from Tandem's own window and only in that state (else 409). Claude Code's own text about it can name an account, so it is withheld from the log.
+- **An unchecked action** (`auto_mode_unchecked`) is not a failed turn. The status carries `actionsUnchecked`: `no-check` holds until the next spawn, `no-verdict` until a turn without one.
 
 ### A message starts a stopped Claude (#2196)
 

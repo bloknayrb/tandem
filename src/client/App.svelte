@@ -8,7 +8,6 @@ import {
   Y_MAP_ANNOTATIONS,
 } from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
-import { isHeldInSoloMarker } from "../shared/sanitize";
 import {
   type Annotation,
   type ChatMessage,
@@ -18,10 +17,11 @@ import {
 import { generateNotificationId } from "../shared/utils";
 import { bannerStackHeight } from "./actions/bannerStackHeight.svelte.js";
 import {
+  carryOnAfterAccountSwitch,
   createScratchpad,
-  deriveCwdFromDocPath,
   relaunchClaudeCode,
   relaunchClaudeHere,
+  retryTandemClaude,
   SCRATCHPAD_EMPTY_STATE_DEBOUNCE_MS,
   saveStore,
   shouldAutoOpenScratchpad,
@@ -33,6 +33,7 @@ import {
 } from "./actions/builtin.svelte.js";
 import { mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
+import { deriveCwdFromDocPath } from "./actions/launcher-requests.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
 import ActivityTray from "./components/ActivityTray.svelte";
@@ -74,13 +75,7 @@ import Toolbar from "./editor/toolbar/Toolbar.svelte";
 import { bumpBackupsRevision } from "./hooks/backupsRevision.svelte";
 import { createAccentHue } from "./hooks/useAccentHue.svelte";
 import { createAcpAppBridge } from "./hooks/useAcpAppBridge.svelte";
-import {
-  AI_CTA,
-  type AiCtaAction,
-  type AiRemedy,
-  createAiReadiness,
-  ctaHandler,
-} from "./hooks/useAiReadiness.svelte";
+import { createAiReadiness } from "./hooks/useAiReadiness.svelte";
 import {
   nextAnnotationId,
   prevAnnotationId,
@@ -179,6 +174,7 @@ import { claudeCodeOfferEligible } from "./panels/chat-claude-code-offer";
 import { exportChatToScratchpad } from "./panels/chat-export";
 import { type GreetingAction, greetingNoteAction } from "./panels/chat-greeting";
 import { insertChatMarkdown } from "./panels/chat-insert";
+import { focusToggleTarget } from "./panels/focus-toggle-target";
 import MarginColumn from "./panels/MarginColumn.svelte";
 import { isLeftMarginAnnotation, isRightMarginAnnotation } from "./panels/marginSides";
 import PeekStrip from "./panels/PeekStrip.svelte";
@@ -199,6 +195,13 @@ import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
 import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
+import {
+  AI_CTA,
+  type AiCtaAction,
+  type AiRemedy,
+  ctaHandler,
+  remedySection,
+} from "./status/ai-cta";
 import { attributeActivity } from "./status/attributed-activity";
 import {
   dismissDrift,
@@ -206,6 +209,7 @@ import {
   noteDriftSeen,
   optOutOfDriftNudge,
 } from "./status/cwdDriftDismiss.svelte";
+import { countHeldInSolo } from "./status/held-count";
 import StatusBar from "./status/StatusBar.svelte";
 import {
   cwdDriftPill,
@@ -825,6 +829,20 @@ function startFreshClaude(): void {
   startFreshClaudeCode();
 }
 
+/** "Try again" after Claude Code refused to start (#2339), and "Carry on" after
+ *  an account switch (#2727). Wrapped, so a click's event is not taken for the
+ *  actions' `onDone`. */
+function retryClaude(): void {
+  retryTandemClaude();
+}
+function carryOnClaude(): void {
+  carryOnAfterAccountSwitch();
+}
+
+function openClaudeSettings(): void {
+  openSection("tandem-claude");
+}
+
 /** The Start control (#2195): start Tandem's Claude from standby. The re-probe
  *  is the action's own, as with `restartClaude`. */
 function startClaude(): void {
@@ -976,7 +994,9 @@ function aiCtaHandler(action: AiCtaAction): () => void {
   return ctaHandler(action, {
     connect: connectAi,
     restart: restartClaude,
+    retry: retryClaude,
     start: startClaude,
+    openClaudeSettings,
     openLicenseSettings,
   });
 }
@@ -1828,21 +1848,6 @@ const dragResizeRight = createDragResize({
 // LayoutModel owns Console pinning and the solo-mode override (ADR-037).
 const effectiveLeftVisible = $derived(layoutModel.leftVisible);
 const effectiveRightVisible = $derived(layoutModel.rightVisible);
-// After a keyboard-driven toggle the activated element unmounts (collapse
-// zone → peek strip and vice versa). Without explicit focus restoration the
-// browser drops focus to <body> and the user loses their tab position.
-// queueMicrotask defers until after Svelte mounts the replacement element.
-function focusToggleTarget(side: "left" | "right", nextVisible: boolean) {
-  queueMicrotask(() => {
-    const id = nextVisible ? `panel-edge-collapse-${side}` : `peek-strip-${side}`;
-    const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-    if (el) {
-      el.focus();
-    } else {
-      console.warn(`[tandem] focusToggleTarget: ${id} not mounted; focus dropped to body`);
-    }
-  });
-}
 const toggleLeftPanel = () => {
   if (consoleTheme) return notifications.push(outlinePinnedNotice());
   // Clear the float before committing an expanded width.
@@ -2955,23 +2960,7 @@ const marginReplies = createAnnotationReplies({
   getYdoc: () => activeTab?.ydoc ?? null,
 });
 
-// WS-A2: umbrella held-count for the StatusBar signal. Counts every item the
-// AI hasn't seen yet because the user is in Solo — held comments plus held
-// replies ON comments (note/highlight replies never reach the AI, so a held
-// marker there is not "held from the AI" and must not inflate the count).
-// Derived from the persisted `heldInSolo` field, NEVER from live mode, so it
-// matches the per-card "Held" pill and survives a server restart.
-const heldCount = $derived.by(() => {
-  let n = 0;
-  for (const a of visibleAnnotations) {
-    if (isHeldInSoloMarker(a.heldInSolo)) n++;
-    if (a.type === "comment") {
-      const replies = marginReplies.byId.get(a.id);
-      if (replies) for (const r of replies) if (isHeldInSoloMarker(r.heldInSolo)) n++;
-    }
-  }
-  return n;
-});
+const heldCount = $derived(countHeldInSolo(visibleAnnotations, marginReplies.byId));
 
 // All six handlers + ydoc/docId in one $derived so closures capture the same
 // activeTab snapshot. Per-property access at call sites preserves reactivity
@@ -3401,7 +3390,9 @@ function dismissModelPicker() {
             ownerLine={ownerComposerLine}
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
-              remedy === "start" ? startClaude() : openSection("connect-app")}
+              remedy === "start"
+                ? startClaude()
+                : openSection(remedySection(aiReadiness.launcherRemedy))}
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
             acpControls={acp.chatControls}
@@ -3464,6 +3455,7 @@ function dismissModelPicker() {
         aiLocalChat={localChatSetting}
         aiLauncherRestarting={aiReadiness.launcherRestarting}
         aiLauncherStarting={aiReadiness.launcherStarting}
+        aiLauncherActionsUnchecked={aiReadiness.launcherActionsUnchecked}
         aiLauncherStandby={aiReadiness.launcherStandby}
         aiLauncherStandbyRecent={aiReadiness.launcherStandbyRecent}
         aiSessionCount={aiReadiness.sessionCount}
@@ -3474,6 +3466,8 @@ function dismissModelPicker() {
         onConnectAi={connectAi}
         onRestartClaude={restartClaude}
         onStartClaude={startClaude}
+        onRetryClaude={retryClaude}
+        onOpenClaudeSettings={openClaudeSettings}
         startTakeBack={ownerTakeBackText}
         onOpenLicenseSettings={openLicenseSettings}
         aiNotice={aiReadiness.aiNotice}
@@ -4009,6 +4003,9 @@ function dismissModelPicker() {
               onConnectAi={connectAi}
               onRestartClaude={restartClaude}
               onStartFreshClaude={startFreshClaude}
+              onCarryOnClaude={carryOnClaude}
+              onRetryClaude={retryClaude}
+              startRefusal={aiReadiness.launcherStartRefusal}
               onStartClaude={startClaude}
               aiNotice={aiReadiness.aiNotice}
               onOpenLicenseSettings={openLicenseSettings}

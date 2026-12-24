@@ -277,11 +277,46 @@ Related: [Channel shim fails to start](#channel-shim-fails-to-start), [`claude p
 On a first run (and once on the first run of v1.0) [Tandem's own Claude](glossary.md#tandems-claude) greets you in the chat panel after setup. If nothing arrives within about a minute, the chat panel says **Tandem's Claude hasn't said hello**. The usual causes:
 
 - **Claude Code isn't signed in.** Tandem's Claude is Claude Code running in the background, and it can't answer until you sign in. Open a terminal, run `claude` and sign in, then click the note's button (**Check Claude sign-in** or **Restart Tandem's Claude**).
-- **It isn't allowed to use Tandem's tools.** It runs without a window, so it cannot ask you to approve a tool the way an interactive session does. Tandem pre-approves its reading, commenting and chat tools and starts it in Claude Code's auto mode, so this should be rare; a tool it still isn't allowed to use is refused. Open a terminal in the same folder, run `claude`, ask it to use one of Tandem's tools (for example "check the Tandem inbox"), and choose to always allow Tandem's tools. Then click **Restart Tandem's Claude**.
+- **It isn't allowed to use Tandem's tools.** It runs without a window, so it cannot ask you to approve a tool the way an interactive session does. Tandem pre-approves its reading, commenting and chat tools and starts it in Claude Code's auto mode, so this should be rare; a tool it still isn't allowed to use is refused. If it can chat but not edit, see [Claude can comment but not edit](#claude-can-comment-but-not-edit). Otherwise, open a terminal in the same folder, run `claude`, ask it to use one of Tandem's tools (for example "check the Tandem inbox"), and choose to always allow Tandem's tools. Then click **Restart Tandem's Claude**.
 - **Chat is set to a local model.** While it is, Tandem does not start its own Claude, so there is no hello. Set **Who answers your chat** back to **Connected assistant** in Settings → Models & chat.
 - **Your Claude Code is older than auto mode.** Tandem starts its Claude with `--permission-mode auto`, which a Claude Code release from before auto mode existed refuses, so Tandem's Claude never starts. Update Claude Code (`claude update`), then click **Restart Tandem's Claude**. A Claude you start yourself in a terminal is unaffected.
 
 If Claude wasn't signed in, the hello is tried again on the start after you sign in. Otherwise it is sent once and not repeated: after a tool-permission fix Claude works normally but does not say hello again, which is expected. In Solo mode it waits: Tandem's Claude only speaks when spoken to there, so the hello comes on the first start after you switch to Tandem mode.
+
+## Claude can comment but not edit
+
+Tandem's Claude reads, comments and chats, but asked to open, edit or save something it says it couldn't. **Settings → AI Assistant → Tandem's Claude** then says that Claude Code's safety check isn't available.
+
+Nobody is there to approve what Tandem's Claude does, so Claude Code checks those actions itself. When it has no check to run, it refuses them. The usual causes:
+
+- **Telemetry or feature flags are turned off**, for example with `DISABLE_TELEMETRY` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in your environment or Claude Code's settings.
+- **Claude Code goes through a gateway** that doesn't pass the check on.
+
+What you can do, safest first:
+
+1. **Remove the cause**, then restart Tandem's Claude.
+2. **Leave it.** Claude can still suggest replacement text in a comment, and you accept it.
+3. **Turn on Let it edit and save without the check**, in the same place in Settings. Claude then changes and saves documents that are open in Tandem without asking, and hidden instructions in a document could make it do that too. It still can't open files, so open them yourself. The option appears once the check has been missing.
+4. **Set `CLAUDE_CODE_AUTO_MODE_SERVER=0`** for Claude Code, which brings back its older check. Claude Code's documentation says that versions 2.1.345 and later stop reading it on 2027-02-16. Tandem doesn't set it for you.
+
+If Settings says instead that the check **gave no answer**, that was one moment and not a setting. Ask Claude again.
+
+A Claude you start yourself in a terminal asks you instead, so none of this applies to it.
+
+## Tandem's Claude stopped because of a different account
+
+Claude Code notices when the account or API key it uses is not the one a conversation began with, and sends nothing. Tandem's Claude then stays stopped until you choose, under **Settings → AI Assistant → Tandem's Claude** or, with no document open, on the start screen:
+
+- **Carry on with this conversation** sends the earlier conversation to the account Claude Code uses now.
+- **Start a fresh conversation** leaves the earlier one behind. Your documents, comments and chat stay.
+
+Tandem asks at each switch. To avoid the question, switch Claude Code back to the first account, then carry on.
+
+## Claude Code wouldn't start
+
+Tandem says this when Claude Code itself refused, several times in a row. Your conversation is kept. Settings, and the start screen when no document is open, say what they can about the cause: an old version, a sign-in, a setting that isn't valid, your organization's rules, or another Claude Code holding the conversation.
+
+Open a terminal, run `claude`, and follow what it says. Then click **Try again**. In the desktop app, `tandem.log` has the reason Claude Code gave, on a line starting `[Launcher] Claude Code refused to start`.
 
 ## A local model doesn't answer
 

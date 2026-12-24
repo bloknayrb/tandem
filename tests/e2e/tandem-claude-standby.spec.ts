@@ -64,7 +64,7 @@ async function stubLauncher(
       body: JSON.stringify({ nonce: "e2e-nonce" }),
     }),
   );
-  for (const path of ["start", "settings"]) {
+  for (const path of ["start", "settings", "relaunch"]) {
     await page.route(`**/api/launcher/${path}`, async (route) => {
       const req = route.request();
       if (req.method() !== "POST") return route.fallback();
@@ -73,7 +73,7 @@ async function stubLauncher(
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(
-          path === "start"
+          path !== "settings"
             ? { ok: true, started: true }
             : {
                 ok: true,
@@ -269,4 +269,28 @@ test("the greeting that never came shows how to fix it, and only while late (#21
   // The hello arrives (the server stops reporting it late): the note goes.
   status = { ...status, greetingLate: undefined };
   await expect(note).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("another account: the empty state asks, and Settings asks the same (#2727)", async ({
+  page,
+}) => {
+  const { posts } = await stubLauncher(page, {
+    available: true,
+    running: false,
+    lastError: "account-changed",
+  });
+  await page.route("**/api/scratchpad", () => {});
+  await closeAllDocuments();
+  await page.goto("/");
+  await expect(page.getByTestId("empty-state-carry-on")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("empty-state-account-start-fresh")).toBeVisible();
+
+  // The status bar opens the question; it never answers it.
+  await page.getByTestId("status-ai-indicator").click();
+  await expect(page.getByTestId("settings-modal-tandem-claude-account")).toBeVisible();
+  expect(posts).toEqual([]);
+  await page.getByTestId("settings-modal-tandem-claude-carry-on").click();
+  await expect
+    .poll(() => posts.find((p) => p.url === "relaunch")?.body)
+    .toEqual({ allowAccountSwitch: true, nonce: "e2e-nonce" });
 });

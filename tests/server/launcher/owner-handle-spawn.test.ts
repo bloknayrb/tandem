@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TandemEvent } from "../../../src/server/events/types.js";
 import type { IntegrationsFile } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
+import { childEnv } from "../../../src/server/launcher/child-env.js";
 import {
   deleteRunFile,
   listInstalledTandemPluginKeys,
@@ -29,7 +30,6 @@ import {
 } from "../../../src/server/launcher/run-files.js";
 import {
   buildClaudeArgs,
-  childEnv,
   createSupervisor as createRealSupervisor,
   LicenseRefusedError,
   RunFileGuardError,
@@ -41,10 +41,8 @@ import {
   ownerHandleBindSnapshotForTests,
   resetOwnerHandleBindForTests,
 } from "../../../src/server/sessions/owner-handle-bind.js";
-import {
-  CLAUDE_STREAM_JSON_FLAGS,
-  REAPER_NOT_FOUND_MARKER,
-} from "../../../src/shared/launcher/contract.js";
+import { CLAUDE_STREAM_JSON_FLAGS } from "../../../src/shared/launcher/claude-flags.js";
+import { REAPER_NOT_FOUND_MARKER } from "../../../src/shared/launcher/contract.js";
 
 /**
  * #2440: a barrier around each `writeRunFile` call, armed only inside the
@@ -1364,7 +1362,10 @@ describe("flag off: master's spawn exactly (Ruling I, the dark requirement)", ()
     };
     for (const flag of ["", "1"]) {
       vi.stubEnv("TANDEM_OWNERSHIP", flag);
-      expect(childEnv(base, [])).toEqual({ PATH: "/bin" });
+      expect(childEnv(base, [])).toEqual({
+        PATH: "/bin",
+        CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
+      });
     }
   });
 });
