@@ -313,6 +313,39 @@ describe("SettingsManagedAgentSection", () => {
     vi.useRealTimers();
   });
 
+  it("does not switch to the assistant already chosen", async () => {
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify(makeStatus())));
+    const { container } = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const option = container.querySelector("[data-testid='managed-agent-option-opencode']")!;
+    await waitFor(() => expect(option.getAttribute("aria-checked")).toBe("true"));
+    await fireEvent.click(option);
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+  });
+
+  it("shows a failed read beside the choice, even after a startup button worked", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let readStatus = 200;
+    fetchSpy.mockImplementation(
+      async (_url, init) =>
+        new Response(JSON.stringify(makeStatus()), {
+          status: init?.method === "POST" ? 200 : readStatus,
+        }),
+    );
+    const { container } = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const find = (id: string) => container.querySelector(`[data-testid='${id}']`);
+    await waitFor(() => expect(find("settings-opencode-start")).not.toBeNull());
+    await fireEvent.click(find("settings-opencode-start")!);
+    readStatus = 500;
+    await vi.advanceTimersByTimeAsync(4_000);
+    await waitFor(() => expect(find("settings-managed-agent-error")).not.toBeNull());
+    expect(
+      find("settings-managed-agent-error")?.closest(
+        "[data-testid='settings-opencode-acp-controls']",
+      ),
+    ).toBeNull();
+    vi.useRealTimers();
+  });
+
   it("reports a failure in the section whose button was pressed", async () => {
     fetchSpy.mockImplementation(async (_url, init) =>
       init?.method === "POST"

@@ -37,6 +37,8 @@ export interface AcpStatusStore {
   readonly isOpencodeActive: boolean;
   readonly loading: boolean;
   readonly error: string | null;
+  /** Whether `error` is why an action failed, and not a failed read. */
+  readonly actionFailed: boolean;
   /** This server has no such setting (404), which is not a failure to read it. */
   readonly unavailable: boolean;
   refresh(): Promise<AcpStatusResponse | null>;
@@ -204,6 +206,9 @@ export function createAcpStatusStore(opts?: {
     },
     get error() {
       return actionError ?? readError;
+    },
+    get actionFailed() {
+      return actionError !== null;
     },
     get unavailable() {
       return unavailable;

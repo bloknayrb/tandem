@@ -42,7 +42,7 @@ const blocked = $derived(busy || store.unavailable);
 
 /** An error shows in the section whose button was pressed, or beside the choice. */
 let pressedStartup = $state(false);
-const errorInStartup = $derived(pressedStartup && chosen === "opencode");
+const errorInStartup = $derived(pressedStartup && store.actionFailed && chosen === "opencode");
 
 async function runAction(fn: () => Promise<unknown>, startup = true): Promise<void> {
   if (blocked) return;
@@ -68,6 +68,8 @@ const agentRadios = createRadioGroup<ManagedAgentKind>(
 );
 
 async function selectAgent(agent: ManagedAgentKind): Promise<void> {
+  // Already running it: no switch, which would restart it, but read again.
+  if (agent === chosen) return void (await store.refresh());
   await runAction(() => store.setManagedAgent(agent), false);
 }
 
