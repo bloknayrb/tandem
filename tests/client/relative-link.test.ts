@@ -180,13 +180,17 @@ describe("resolveRelativeLink — percent-encoding (#1421)", () => {
     expect(resolved(href, POSIX)).toBe(`/home/u/docs/${name}`);
   });
 
-  it.each(["docs%2Fspec.md", "docs%2fspec.md", "..%5C..%5Cx.md", "a%00.md", "a%0A.md", "a%7f.md"])(
-    "refuses an encoded separator or control character: %s",
-    (href) => {
-      expect(rejected(href, WIN)).toBe("encoded-separator");
-      expect(rejected(href, POSIX)).toBe("encoded-separator");
-    },
-  );
+  it.each([
+    ["docs%2Fspec.md", "encoded-separator"],
+    ["docs%2fspec.md", "encoded-separator"],
+    ["..%5C..%5Cx.md", "encoded-separator"],
+    ["a%00.md", "encoded-control"],
+    ["a%0A.md", "encoded-control"],
+    ["a%7f.md", "encoded-control"],
+  ])("refuses an encoded separator or control character: %s", (href, reason) => {
+    expect(rejected(href, WIN)).toBe(reason);
+    expect(rejected(href, POSIX)).toBe(reason);
+  });
 
   it("judges encoded dots by the same guards as plain ones", () => {
     expect(resolved("%2e%2e/spec.md", POSIX)).toBe("/home/u/spec.md");
@@ -201,6 +205,7 @@ describe("resolveRelativeLink — percent-encoding (#1421)", () => {
 
   it("does not call an encoded slash an attack", () => {
     expect(linkRefusalMessage("docs%2Fspec.md", "encoded-separator")).toContain("plain /");
+    expect(linkRefusalMessage("a%09.md", "encoded-control")).not.toContain("slash");
     expect(linkRefusalMessage("../../x.md", "escapes-root")).toContain("Blocked");
     expect(linkRefusalMessage("x.pdf", "unsupported-ext")).toContain(".md");
   });

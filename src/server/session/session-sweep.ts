@@ -12,7 +12,12 @@ import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { atomicWrite } from "../file-io/index.js";
 import { PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { SESSION_DIR } from "../platform.js";
-import { holdsUnsavedWork, isDocumentSessionFile, mtimeOf } from "./manager.js";
+import {
+  holdsUnsavedWork,
+  isDocumentSessionFile,
+  mtimeOf,
+  sessionNamesNewestFirst,
+} from "./manager.js";
 import { holdsOpenScratchpad } from "./scratchpad-file.js";
 
 /**
@@ -43,13 +48,18 @@ export async function wasToldOfStrandedEdits(sessionPath: string): Promise<boole
  * Record that the user was told about the edits `sessionPath` held when it was
  * last written at `heldSince`. Nothing is recorded if it was written again
  * since: a notice can wait hours for a window, and newer edits are news.
+ * `filePath`'s other session file (#1750), if any, is the older one, so it is
+ * marked too: nothing would ever announce it, and it would never expire.
  */
 export async function markToldOfStrandedEdits(
+  filePath: string,
   sessionPath: string,
   heldSince: number | null,
 ): Promise<void> {
   if ((await mtimeOf(sessionPath)) !== heldSince) return;
-  await atomicWrite(sessionPath + TOLD_SUFFIX, "", { maxMode: PRIVATE_FILE_MODE });
+  for (const name of await sessionNamesNewestFirst(filePath)) {
+    await atomicWrite(name + TOLD_SUFFIX, "", { maxMode: PRIVATE_FILE_MODE });
+  }
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   getFindState,
   replaceActive,
   replaceAll,
+  whyPartial,
 } from "../extensions/find-replace.js";
 
 interface CrossDocMatch {
@@ -312,11 +313,10 @@ async function handleReplaceAll() {
   replaceProgress = { replaced: 0, total: currentCount };
 
   try {
-    const { replaced, partial, tooLarge } = await replaceAll(ed.view, replaceText, (r, t) => {
+    const result = await replaceAll(ed.view, replaceText, (r, t) => {
       replaceProgress = { replaced: r, total: t };
     });
-    const rest = tooLarge ? "the document has no room for the rest" : "re-run to continue";
-    if (partial) partialWarning = `Replaced ${replaced} of ${currentCount}; ${rest}`;
+    partialWarning = whyPartial(result, currentCount);
   } finally {
     // The busy flag now goes up before the dialog, so a throwing replace must
     // not leave Replace / Replace All disabled until the bar remounts.

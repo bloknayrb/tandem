@@ -7,7 +7,7 @@
 
 import { Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
-import { TextSelection } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { prosemirrorToYXmlFragment } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -22,6 +22,7 @@ import {
   FindReplaceExtension,
   replaceActive,
   replaceAll,
+  whyPartial,
 } from "../../src/client/editor/extensions/find-replace";
 import { SizeGuardExtension, warnAsItGrows } from "../../src/client/editor/extensions/size-guard";
 import { insertChatMarkdown } from "../../src/client/panels/chat-insert";
@@ -163,6 +164,20 @@ describe("a refused change is not reported as made", () => {
     expect(result).toEqual({ replaced: 0, partial: true, tooLarge: true });
     expect(editor.state.doc).toBe(before);
     expect(told()).toContain("document-size:refused");
+  });
+
+  it("by a Replace all another plugin refuses, without blaming the size", async () => {
+    open("<p>cat</p>");
+    editor.registerPlugin(new Plugin({ filterTransaction: (tr) => !tr.docChanged }));
+    editor.commands.find({
+      query: "cat",
+      caseSensitive: false,
+      wholeWord: false,
+      regexMode: false,
+    });
+    const result = await replaceAll(editor.view, "dog");
+    expect(result).toEqual({ replaced: 0, partial: true, refused: true });
+    expect(whyPartial(result, 1)).not.toMatch(/room|re-run/);
   });
 
   it("by Insert in chat", () => {

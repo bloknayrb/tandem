@@ -3,11 +3,12 @@
  * the same text a backup of the open document would hold. The worker cannot
  * import the format adapters, so this is what holds the two together.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { unsavedEditsText } from "../../../src/server/documents/keep-unsaved.js";
 import { getAdapter } from "../../../src/server/file-io/index.js";
 import {
+  RESTORE_PARSE_BUDGET_MS,
   readSessionTextInWorker,
   shutdownMarkdownParser,
 } from "../../../src/server/file-io/md-parse.js";
@@ -18,6 +19,7 @@ import {
   markShuttingDown,
   resetShutdownStateForTests,
 } from "../../../src/server/shutdown-state.js";
+import { beginStartupRestore, clearStartupNotices } from "../../../src/server/startup-notices.js";
 import { withInternal } from "../../../src/shared/origins.js";
 
 const WORKER_TEST_TIMEOUT = 60_000;
@@ -35,7 +37,10 @@ async function docFrom(format: "md" | "txt", content: string): Promise<Y.Doc> {
 
 const base64 = (doc: Y.Doc) => Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
 
-afterEach(() => resetShutdownStateForTests());
+afterEach(() => {
+  resetShutdownStateForTests();
+  clearStartupNotices();
+});
 
 describe("session-text (#2619)", () => {
   it.each([
@@ -79,6 +84,26 @@ describe("session-text (#2619)", () => {
       await expect(
         readSessionTextInWorker(base64(doc), "txt", { timeLimitMs: 1 }),
       ).rejects.toMatchObject({ code: "FILE_TOO_LARGE", reason: "parse-time" });
+    },
+    WORKER_TEST_TIMEOUT,
+  );
+
+  it(
+    "runs one at a time, and an open that boot restore waits for is not held past its budget",
+    async () => {
+      const state = base64(await docFrom("txt", "x"));
+      const done: string[] = [];
+      const first = readSessionTextInWorker(state, "txt").then(() => done.push("first"));
+      const second = readSessionTextInWorker(state, "txt").then(() => done.push("second"));
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - RESTORE_PARSE_BUDGET_MS });
+      beginStartupRestore();
+      vi.useRealTimers();
+      await expect(
+        readSessionTextInWorker(state, "txt", {}, { blocksRestore: true }),
+      ).rejects.toMatchObject({ code: "PARSE_BUSY" });
+      expect(done).toEqual([]);
+      await Promise.all([first, second]);
+      expect(done).toEqual(["first", "second"]);
     },
     WORKER_TEST_TIMEOUT,
   );

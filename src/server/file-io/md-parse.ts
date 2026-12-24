@@ -192,11 +192,7 @@ function enqueue<T>(
   const job = tail.then(() => {
     queuedChars -= chars;
     if (isShuttingDown()) return Promise.reject(busyError("Tandem is shutting down."));
-    const restoreStart = startupRestoreStartedAt();
-    const left =
-      restoreStart === null
-        ? Number.POSITIVE_INFINITY
-        : restoreStart + RESTORE_PARSE_BUDGET_MS - Date.now();
+    const left = restoreBudgetLeft();
     if (left <= 0) return Promise.reject(busyError("Tandem is still reopening documents."));
     // Cut short by the restore's budget to under half its own limit: the file never
     // had a fair run, so the refusal is retryable (#2610 review). One that had at
@@ -210,6 +206,12 @@ function enqueue<T>(
     () => undefined,
   );
   return job;
+}
+
+/** What is left of boot restore's shared budget; infinite outside a restore. */
+function restoreBudgetLeft(): number {
+  const start = startupRestoreStartedAt();
+  return start === null ? Number.POSITIVE_INFINITY : start + RESTORE_PARSE_BUDGET_MS - Date.now();
 }
 
 /** Retryable: nothing was parsed. `PARSE_BUSY` is HTTP 503 and a tool's `PARSE_BUSY`. */
@@ -236,6 +238,8 @@ export function isParseRefusal(err: unknown): err is Error & { code: string } {
 
 let tail: Promise<void> = Promise.resolve();
 let queuedChars = 0;
+/** The session-text jobs, one at a time. */
+let sessionTail: Promise<void> = Promise.resolve();
 /** The parse worker, and at most one session-text worker beside it (#2619). */
 const running = new Set<Worker>();
 
@@ -410,13 +414,18 @@ const SESSION_TEXT_TIME_LIMIT_MS = 60_000;
 /**
  * Write a saved session's document out as the text a backup of its unsaved
  * edits would hold (#2619). Beside the parse queue, not in it: it can take a
- * minute, and every open of a large file would wait behind it. The caller runs
- * one at a time (`documents/stranded-edits.ts`).
+ * minute, and every open of a large file would wait behind it. One at a time,
+ * whoever asks.
+ *
+ * `blocksRestore`: the caller is an open, which boot restore waits for, so
+ * during a restore the wait and the run together get only what is left of its
+ * budget. A rescue in the background is not cut short.
  */
 export function readSessionTextInWorker(
   ydocState: string,
   format: string,
   limits: Partial<ParseLimits> = {},
+  { blocksRestore = false } = {},
 ): Promise<string> {
   if (isShuttingDown()) return Promise.reject(busyError("Tandem is shutting down."));
   const merged = {
@@ -425,12 +434,29 @@ export function readSessionTextInWorker(
     timeLimitMs: SESSION_TEXT_TIME_LIMIT_MS,
     ...limits,
   };
-  return runInWorker(
-    { kind: "session-text", ydocState, format, ...wire(merged) },
-    merged,
-    false,
-    "saved session",
+  const deadline = Date.now() + (blocksRestore ? restoreBudgetLeft() : Number.POSITIVE_INFINITY);
+  const outOfBudget = () => busyError("Tandem is still reopening documents.");
+  const job = sessionTail.then(() => {
+    if (isShuttingDown()) throw busyError("Tandem is shutting down.");
+    const left = deadline - Date.now();
+    if (left <= 0) throw outOfBudget();
+    return runInWorker(
+      { kind: "session-text", ydocState, format, ...wire(merged) },
+      { ...merged, timeLimitMs: Math.min(merged.timeLimitMs, left) },
+      left < merged.timeLimitMs,
+      "saved session",
+    );
+  });
+  sessionTail = job.then(
+    () => undefined,
+    () => undefined,
   );
+  if (deadline === Number.POSITIVE_INFINITY) return job;
+  // The wait for the job in front counts too.
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(outOfBudget()), Math.max(0, deadline - Date.now()));
+    job.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
 }
 
 /** Stop the running workers at shutdown; queued parses refuse once `isShuttingDown()`. */

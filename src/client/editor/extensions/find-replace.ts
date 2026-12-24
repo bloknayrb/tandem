@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { replaceable } from "./frontmatter-guard";
-import { hasRoomFor } from "./size-guard";
+import { hasRoomFor, refusedForSize } from "./size-guard";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -317,11 +317,30 @@ function replacementBytes(
   return bytes;
 }
 
+interface ReplaceAllResult {
+  replaced: number;
+  partial: boolean;
+  /** A plugin refused the next batch; every retry would be refused too. */
+  refused?: true;
+  /** The document has no room for the rest. */
+  tooLarge?: true;
+}
+
+/** What to tell the user when Replace all stopped early; null when it did not. */
+export function whyPartial(result: ReplaceAllResult, total: number): string | null {
+  if (!result.partial) return null;
+  let rest = "re-run to continue";
+  if (result.tooLarge) rest = "the document has no room for the rest";
+  else if (result.refused)
+    rest = "the next one can't be changed there, so replace the others one by one";
+  return `Replaced ${result.replaced} of ${total}; ${rest}`;
+}
+
 export async function replaceAll(
   view: { state: EditorState; dispatch: (tr: Transaction) => void },
   replaceText: string,
   onProgress?: (replaced: number, total: number) => void,
-): Promise<{ replaced: number; partial: boolean; tooLarge?: true }> {
+): Promise<ReplaceAllResult> {
   const CHUNK = 100;
   const MAX_PASSES = 50;
   let replaced = 0;
@@ -353,7 +372,8 @@ export async function replaceAll(
       view.dispatch(tr);
       if (view.state.doc === before) {
         // Refused by a plugin, as in `replaceActive`: every retry would be too.
-        return { replaced, partial: true, tooLarge: true };
+        const why = refusedForSize(view.state, tr) ? { tooLarge: true as const } : {};
+        return { replaced, partial: true, refused: true, ...why };
       }
       replaced += chunk.length;
       onProgress?.(replaced, replaced + (matches.length - chunk.length));

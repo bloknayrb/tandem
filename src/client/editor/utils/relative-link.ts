@@ -29,12 +29,18 @@ const TRAILING_EXT_RE = /\.[^./\\]+$/;
 const PATH_SEP_RE = /[/\\]/;
 
 /**
- * An escaped separator, control character or DEL. Tested on the RAW path: after
+ * An escaped separator, and an escaped control character or DEL. Tested on the RAW path: after
  * decoding, `%2F` is already a `/`, while `%252F` is only the text `%2F`. A
  * browser never reads `%2F` as a separator, so walking it as one would make the
  * link mean two different things.
  */
-const ENCODED_UNSAFE_RE = /%(?:2f|5c|[01][0-9a-f]|7f)/i;
+const ENCODED_SEPARATOR_RE = /%(?:2f|5c)/i;
+const ENCODED_CONTROL_RE = /%(?:[01][0-9a-f]|7f)/i;
+
+function encodedUnsafe(rawPath: string): "encoded-separator" | "encoded-control" | null {
+  if (ENCODED_SEPARATOR_RE.test(rawPath)) return "encoded-separator";
+  return ENCODED_CONTROL_RE.test(rawPath) ? "encoded-control" : null;
+}
 
 /**
  * Percent-decode once, one run of escapes at a time, so a stray `%` (`100%.md`)
@@ -65,8 +71,10 @@ export type LinkRejectReason =
   | "fragment"
   /** The href itself is UNC- or device-namespace-shaped. */
   | "unsafe-prefix"
-  /** A percent-encoded `/`, `\` or control character. */
+  /** A percent-encoded `/` or `\`. */
   | "encoded-separator"
+  /** A percent-encoded control character. */
+  | "encoded-control"
   /** Not a format Tandem opens in a tab. */
   | "unsupported-ext"
   /** `currentFilePath` has no separator, so there is no directory to resolve against. */
@@ -90,6 +98,9 @@ export function linkRefusalMessage(href: string, reason: LinkRejectReason): stri
   }
   if (reason === "encoded-separator") {
     return `Can't open "${href}" — write the slashes in the link as plain / characters.`;
+  }
+  if (reason === "encoded-control") {
+    return `Can't open "${href}" — the link has a hidden character in it, such as a tab. Remove it and try again.`;
   }
   return `Can't open "${href}" — Tandem follows links to ${LINKABLE_EXTS_LABEL} files relative to this document.`;
 }
@@ -148,7 +159,8 @@ export function resolveRelativeLink(href: string, currentFilePath: string): Link
   // `my%20file.md` names "my file.md" (#1421). Decoded after the `#`/`?` cut, so
   // `%23` is a `#` in the name, and before every guard below, so each one judges
   // the path that will be opened.
-  if (ENCODED_UNSAFE_RE.test(rawPath)) return { ok: false, reason: "encoded-separator" };
+  const unsafe = encodedUnsafe(rawPath);
+  if (unsafe) return { ok: false, reason: unsafe };
   const hrefPath = percentDecode(rawPath);
 
   // A protocol-relative (`//host/x`), UNC-shaped (`\\host\x`) or

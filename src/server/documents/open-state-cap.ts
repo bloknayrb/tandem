@@ -215,7 +215,7 @@ export async function loadSessionWithinStateCap(
       holdsUnsavedWork(loaded.session) &&
       !(await keepSessionEdits({ id, resolved, format }, () =>
         // Not here: decoding a state this large can take more memory than the server has.
-        readSessionTextInWorker(ydocState, format),
+        readSessionTextInWorker(ydocState, format, {}, { blocksRestore: true }),
       ))
     ) {
       throw documentTooLargeError(fileName, bytes, "session");

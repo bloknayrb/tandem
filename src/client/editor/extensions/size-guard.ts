@@ -67,6 +67,7 @@ export const SizeGuardExtension = Extension.create<{
           if (!room) refuse();
           return room;
         },
+        tooLarge: (tr: Transaction) => !fits(tr, ydoc),
         view(view) {
           current = view;
           const stopWarning = warnAsItGrows(ydoc, tell);
@@ -98,6 +99,11 @@ const sizeGuardKey = new PluginKey("sizeGuard");
  */
 export function hasRoomFor(state: EditorState, bytes: number): boolean {
   return sizeGuardKey.get(state)?.spec.hasRoomFor(bytes) ?? true;
+}
+
+/** Whether it was this guard, and not another plugin, that refused `tr`. */
+export function refusedForSize(state: EditorState, tr: Transaction): boolean {
+  return sizeGuardKey.get(state)?.spec.tooLarge(tr) ?? false;
 }
 
 const MAKE_ROOM =

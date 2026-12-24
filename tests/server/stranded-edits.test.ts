@@ -60,7 +60,12 @@ import {
   subscribe as subscribeNotifications,
 } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
-import { saveSession, sessionKey, stopAutoSave } from "../../src/server/session/manager.js";
+import {
+  legacySessionKey,
+  saveSession,
+  sessionKey,
+  stopAutoSave,
+} from "../../src/server/session/manager.js";
 import {
   cleanupSessions,
   markToldOfStrandedEdits,
@@ -117,7 +122,7 @@ async function seedSession(file: string, opts = { dirty: true }, format = "md"):
 
 async function markTold(file: string): Promise<void> {
   const { mtimeMs } = await fs.stat(sessionFile(file));
-  await markToldOfStrandedEdits(sessionFile(file), mtimeMs);
+  await markToldOfStrandedEdits(file, sessionFile(file), mtimeMs);
 }
 
 async function boot(): Promise<void> {
@@ -157,13 +162,14 @@ describe("a dirty session whose file cannot be reopened at boot", () => {
     await boot();
 
     expect(await keptCopy(file)).toBe(EDITED);
+    // Its path is worth copying, so it is not on a timer the first time.
+    expect(getStartupNotices()[0].stay).toBe(true);
     const [message] = await connectWindow();
+    expect(getStartupNotices()[0].stay).toBeUndefined();
     expect(message).toMatch(
       /^report\.md was over Tandem's .* MB limit, so its last session was not reopened\./,
     );
     expect(message).toMatch(/kept in a copy.*30 days: .*doc-backups/);
-    // Its path is worth copying, so it is not on a timer.
-    expect(getStartupNotices()[0].stay).toBe(true);
     expect(await exists(sessionFile(file))).toBe(true);
   });
 
@@ -204,6 +210,37 @@ describe("a dirty session whose file cannot be reopened at boot", () => {
     expect(getStartupNotices()[0].message).toMatch(
       /could not be copied\. Tandem still holds them, and will try/,
     );
+  });
+
+  it("tries the copy again on the next boot, and never expires the session before one works", async () => {
+    const file = path.join(dir, "retry.md");
+    await seedSession(file);
+    extract.mockRejectedValueOnce(
+      Object.assign(new Error("slow"), { code: "FILE_TOO_LARGE", reason: "parse-time" }),
+    );
+    await boot();
+    expect(getStartupNotices()[0].message).toMatch(/will try again the next time it starts\.$/);
+    for (const n of getStartupNotices()) markStartupNoticeDelivered(n);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await exists(`${sessionFile(file)}.told`)).toBe(false);
+    await age(sessionFile(file), SESSION_MAX_AGE * 2);
+    await cleanupSessions();
+    expect(await exists(sessionFile(file))).toBe(true);
+
+    clearStartupNotices();
+    await boot();
+    expect(await keptCopy(file)).toBe(EDITED);
+    await connectWindow();
+  });
+
+  it("does not try again when the session needs more memory than the worker may use", async () => {
+    const file = path.join(dir, "memory.md");
+    await seedSession(file);
+    extract.mockRejectedValueOnce(
+      Object.assign(new Error("memory"), { code: "FILE_TOO_LARGE", reason: "parse-memory" }),
+    );
+    await boot();
+    expect(await connectWindow()).toEqual([expect.stringMatching(/within 30 days\.$/)]);
   });
 
   it("promises no copy for a format Tandem does not save", async () => {
@@ -350,6 +387,20 @@ describe("the 30-day session sweep", () => {
     await age(sessionFile(file), EXPIRED);
     expect(await cleanupSessions()).toBe(0);
     expect(await exists(sessionFile(file))).toBe(true);
+  });
+
+  it("lets an older copy under the pre-#1750 name expire with the session that was announced", async () => {
+    const file = path.join(dir, "two-names.md");
+    const older = path.join(SESSION_DIR, `${legacySessionKey(file)}.json`);
+    await seedSession(file);
+    await fs.copyFile(sessionFile(file), older);
+    await age(older, EXPIRED + 60_000);
+    await age(sessionFile(file), EXPIRED);
+    await markTold(file);
+    await age(`${sessionFile(file)}.told`, EXPIRED);
+    await age(`${older}.told`, EXPIRED);
+    await cleanupSessions();
+    expect(await fs.readdir(SESSION_DIR)).toEqual([]);
   });
 
   it("deletes them, and the marker, 30 days after the user was told", async () => {

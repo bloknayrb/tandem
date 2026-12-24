@@ -12,7 +12,9 @@
  * that size can need gigabytes (`readSessionTextInWorker`).
  *
  * The user is told once. `cleanupSessions` keeps an expired session until 30
- * days after that, so nothing is deleted unannounced.
+ * days after that, so nothing is deleted unannounced. A copy that failed for a
+ * reason that can pass (a full disk, a busy machine) does not count as told:
+ * the next boot tries again, and until one works the session is kept.
  */
 
 import { homedir } from "os";
@@ -77,9 +79,9 @@ async function rescue(filePath: string, openError: unknown): Promise<void> {
   const copy = await copyEdits(filePath, loaded.session.ydocState, loaded.session.format);
   // Opened while the copy was being made: its edits are in the editor.
   if (isShuttingDown() || isOpen(filePath)) return;
-  tell(strandedNotice(filePath, openError, copy), () =>
-    markToldOfStrandedEdits(loaded.path, heldSince),
-  );
+  tell(strandedNotice(filePath, openError, copy), async () => {
+    if (copy !== "retry") await markToldOfStrandedEdits(filePath, loaded.path, heldSince);
+  });
 }
 
 /** A file can be over the limit on disk while its document is still open and holding the edits. */
@@ -90,34 +92,41 @@ function isOpen(filePath: string): boolean {
   );
 }
 
-/** Copy the session's text into a backup. Its path, or null when it could not be copied. */
-async function copyEdits(
-  filePath: string,
-  ydocState: string,
-  format: string,
-): Promise<string | null> {
-  if (!keepsUnsavedEditsOnDiscard({ format, source: "file" })) return null;
+/**
+ * Where the edits were copied to; `"never"` when no later try can do better;
+ * `"retry"` when one can.
+ */
+type CopyResult = { at: string } | "never" | "retry";
+
+/** Copy the session's text into a backup. */
+async function copyEdits(filePath: string, ydocState: string, format: string): Promise<CopyResult> {
+  if (!keepsUnsavedEditsOnDiscard({ format, source: "file" })) return "never";
   try {
     const text = await readSessionTextInWorker(ydocState, format);
     const kept = await keepUnsavedEdits(filePath, text, undefined, undefined, "user");
-    return kept ? docBackupSnapshotPath(filePath, resolveAppDataDir(), kept.name) : null;
+    const at = kept && docBackupSnapshotPath(filePath, resolveAppDataDir(), kept.name);
+    return at ? { at } : "retry";
   } catch (err) {
     console.error("[StrandedEdits] could not copy the edits of %s:", filePath, err);
-    return null;
+    // The same session needs the same memory and depth next time. Time depends on the machine.
+    const reason = (err as { reason?: unknown } | null)?.reason;
+    return reason === "parse-memory" || reason === "parse-depth" ? "never" : "retry";
   }
 }
 
 function strandedNotice(
   filePath: string,
   openError: unknown,
-  copy: string | null,
+  copy: CopyResult,
 ): TandemNotification {
   const name = path.basename(filePath);
   const edits =
-    copy !== null
-      ? `Its unsaved edits were kept in a copy, which Tandem deletes after ${KEPT_DAYS} days: ${shortenHome(copy)}`
-      : "Its unsaved edits could not be copied. Tandem still holds them, and will try to " +
-        `restore them if the file can be opened within ${KEPT_DAYS} days.`;
+    typeof copy === "object"
+      ? `Its unsaved edits were kept in a copy, which Tandem deletes after ${KEPT_DAYS} days: ${shortenHome(copy.at)}`
+      : "Its unsaved edits could not be copied. Tandem still holds them, and will try " +
+        (copy === "retry"
+          ? "again the next time it starts."
+          : `to restore them if the file can be opened within ${KEPT_DAYS} days.`);
   return {
     id: generateNotificationId(),
     type: "documents-not-reopened",
@@ -176,5 +185,10 @@ function tell(notice: TandemNotification, record: () => Promise<void>): void {
   }
   // No window yet, as at boot: the first one to connect gets it.
   addStartupNotice(notice);
-  onStartupNoticeDelivered(notice.dedupKey as string, told);
+  onStartupNoticeDelivered(notice.dedupKey as string, () => {
+    told();
+    // Every later page load gets it again (startup-notices.ts), but one toast that
+    // has to be closed by hand is enough.
+    addStartupNotice({ ...notice, stay: undefined });
+  });
 }

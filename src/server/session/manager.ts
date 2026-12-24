@@ -766,7 +766,7 @@ export async function peekSessionReadOnly(filePath: string): Promise<boolean | n
  * {@link loadSessionWithPath} prefers them: the pre-#1750 name first only when
  * it is strictly newer by modification time than the current name.
  */
-async function sessionNamesNewestFirst(filePath: string): Promise<string[]> {
+export async function sessionNamesNewestFirst(filePath: string): Promise<string[]> {
   const currentPath = sessionPathFor(filePath);
   const legacyPath = legacySessionPath(filePath);
   const current = await mtimeOf(currentPath);
