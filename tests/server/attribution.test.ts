@@ -121,6 +121,19 @@ describe("colours across a content swap", () => {
     expect(aiText(doc).join("").length).toBe("alpha gamma".length);
   });
 
+  it.each([
+    ["bananas and kiwis", "bananas and OUTSIDE2 plums", ["bananas and "]],
+    ["an unhappy end", "an happy end", ["an ", " end"]],
+    ["one word", "one words", ["one "]],
+    ["one two", "one, two", ["one", " two"]],
+    ["\u8bed\u6587\u8bfe\u672c", "\u8bed\u6570\u8bfe\u672c", ["\u8bed", "\u8bfe\u672c"]],
+  ])("a word another program changed loses its colour whole: %s", (was, now, kept) => {
+    const doc = markdownDoc(was);
+    colour(doc, was);
+    swap(doc, now);
+    expect(aiText(doc)).toEqual(kept);
+  });
+
   it("cuts one stretch at the blocks it covers", () => {
     const doc = markdownDoc("one\n\n## two\n\nthree");
     withInternal(doc, () =>

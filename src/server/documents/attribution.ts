@@ -157,6 +157,39 @@ export function survivingParts(span: AuthorSpan, hunks: readonly Hunk[]): Author
   return parts;
 }
 
+/** A letter or digit of a script that puts spaces between its words. */
+const IN_WORD =
+  /(?!\p{sc=Han}|\p{sc=Hiragana}|\p{sc=Katakana}|\p{sc=Thai}|\p{sc=Lao}|\p{sc=Khmer}|\p{sc=Myanmar})[\p{L}\p{N}\p{M}]/u;
+
+/**
+ * The changes, each grown over the rest of a word it changed only part of: the
+ * shared "s" of "kiwis" and "plums" is not a letter the AI wrote.
+ */
+export function wholeWordHunks(hunks: readonly Hunk[], oldText: string, newText: string): Hunk[] {
+  const cuts = (text: string, at: number) =>
+    at > 0 && at < text.length && IN_WORD.test(text[at - 1]) && IN_WORD.test(text[at]);
+  return hunks.map((hunk, i) => {
+    const { oldFrom, oldTo, newFrom, newTo } = hunk;
+    const start = i > 0 ? hunks[i - 1].oldTo : 0;
+    const end = hunks[i + 1]?.oldFrom ?? oldText.length;
+    let before = 0;
+    let after = 0;
+    if (cuts(oldText, oldFrom) || cuts(newText, newFrom)) {
+      while (oldFrom - before > start && IN_WORD.test(oldText[oldFrom - before - 1])) before++;
+    }
+    if (cuts(oldText, oldTo) || cuts(newText, newTo)) {
+      while (oldTo + after < end && IN_WORD.test(oldText[oldTo + after])) after++;
+    }
+    return {
+      ...hunk,
+      oldFrom: oldFrom - before,
+      oldTo: oldTo + after,
+      newFrom: newFrom - before,
+      newTo: newTo + after,
+    };
+  });
+}
+
 /** `span` cut at the text blocks it covers, as entries anchored in each. */
 function entriesFor(span: AuthorSpan, blocks: TextBlock[]): AuthorshipRange[] {
   let low = 0;
@@ -240,7 +273,8 @@ export function applyAttribution(
   known: readonly Hunk[] | null = null,
 ): void {
   if (spans.length === 0 && edits.length === 0) return;
-  const hunks = known ?? (spans.length > 0 ? lineHunks(text, extractText(doc)) : []);
+  const now = spans.length > 0 ? extractText(doc) : "";
+  const hunks = spans.length > 0 ? wholeWordHunks(known ?? lineHunks(text, now), text, now) : [];
   writeAttribution(
     doc,
     spans.flatMap((span) => survivingParts(span, hunks)),
