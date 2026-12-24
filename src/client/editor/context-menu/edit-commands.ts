@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import type { EditCommand } from "../../context-menu/themed-menu.svelte";
+import { readWithPermission } from "./clipboard";
 
 /**
  * The themed editor menu's Undo, Redo, Cut, Copy, Paste and Select All (#1370).
@@ -51,7 +52,7 @@ async function paste(editor: Editor, onPasteBlocked: () => void): Promise<void> 
   const { selection } = editor.state;
   let data: DataTransfer;
   try {
-    data = await readClipboard();
+    data = await readWithPermission(readClipboard);
   } catch {
     onPasteBlocked();
     return;

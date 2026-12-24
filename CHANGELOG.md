@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The desktop app says when another program is using its port.** If the other program answered web requests, Tandem took it for its own server, then said "Tandem server restarted after a crash" three times and never named the port. It now shows the "Server Error" window, which on macOS and Linux also says which port is taken.
 - **Tandem finds OpenCode 2 installed with npm on Windows** (`npm install -g @opencode/cli`). It said that OpenCode was found but could not be started. If npm skipped the package's install script, as npm 12 does, OpenCode can't start on any system; Tandem now says so and gives the command that finishes the install.
 - **The License page and the trial reminder no longer take a minute to appear** after you start the desktop app. Until then the page said "License status unknown". The page also stops saying that it can't read the license terms once the server is up.
+- **The outline marks the first heading when you are at the top of a document that starts with one.** It marked nothing until you scrolled a little.
 - **A right-click table command does nothing in a document that turned read-only while the menu was open.** It used to change the table.
 - **"Paste as Raw Text" says so when Tandem isn't allowed to read the clipboard.** It used to do nothing.
 - **The desktop right-click menu can comment on a read-only document.** Ask AI, Comment to AI and Private Note were greyed out there, although the toolbar allowed them.

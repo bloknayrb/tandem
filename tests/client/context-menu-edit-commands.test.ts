@@ -66,6 +66,47 @@ describe("runEditCommand", () => {
     expect(blocked).toHaveBeenCalledOnce();
   });
 
+  describe("the first Paste, which asks", () => {
+    const refused = new DOMException("Document is not focused", "NotAllowedError");
+    const stubClipboard = (state: string, read: () => Promise<unknown[]>) =>
+      vi.stubGlobal("navigator", {
+        clipboard: { read },
+        permissions: { query: async () => ({ state }) },
+      });
+
+    it("pastes after Allow, although the prompt still has the focus", async () => {
+      const { editor, raw } = stubEditor();
+      const read = vi.fn(async () => []).mockRejectedValueOnce(refused);
+      stubClipboard("granted", read);
+      const pasted = vi.fn();
+      const blocked = vi.fn();
+      raw.view.dom.addEventListener("paste", pasted);
+      await runEditCommand("paste", editor, blocked);
+      expect(pasted).toHaveBeenCalledOnce();
+      expect(blocked).not.toHaveBeenCalled();
+    });
+
+    it("does not ask again when the prompt was closed", async () => {
+      const read = vi.fn(async () => []).mockRejectedValue(refused);
+      stubClipboard("prompt", read);
+      const blocked = vi.fn();
+      await runEditCommand("paste", stubEditor().editor, blocked);
+      expect(read).toHaveBeenCalledOnce();
+      expect(blocked).toHaveBeenCalledOnce();
+    });
+
+    it("gives up when the focus never comes back", async () => {
+      vi.useFakeTimers();
+      stubClipboard("granted", () => Promise.reject(refused));
+      const blocked = vi.fn();
+      const done = runEditCommand("paste", stubEditor().editor, blocked);
+      await vi.advanceTimersByTimeAsync(2200);
+      await done;
+      vi.useRealTimers();
+      expect(blocked).toHaveBeenCalledOnce();
+    });
+  });
+
   it("does not paste into a document that turned read-only behind the prompt", async () => {
     const { editor, raw } = stubEditor();
     vi.stubGlobal("navigator", {
