@@ -140,9 +140,7 @@ export function withdrawStrandedNotice(filePath: string): void {
  * its folder was moved and linked back, say. The session is under the old path,
  * where nothing would ever read or announce it.
  */
-export const OPENED_ELSEWHERE = Object.assign(new Error("opened under another path"), {
-  code: "OPENED_ELSEWHERE",
-});
+export const OPENED_ELSEWHERE = new Error("opened under another path");
 
 function whyNotOpened(err: unknown): string {
   if (isTooLargeError(err)) {
