@@ -27,6 +27,7 @@ import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
+import { sweepClosed } from "./documents/closed-attribution.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
@@ -636,7 +637,8 @@ async function main() {
     }
   }
 
-  // Clean up sessions older than 30 days
+  // Clean up sessions, and what closed files left (#1517), older than 30 days
+  void sweepClosed();
   cleanupSessions()
     .then((n) => {
       if (n > 0) console.error(`[Tandem] Cleaned up ${n} stale session(s)`);
@@ -645,11 +647,9 @@ async function main() {
       console.error("[Tandem] Failed to clean up stale sessions:", err);
     });
 
-  // Sweep orphaned atomic-write temp files (`.tandem-tmp-*`) left behind when
-  // the process was SIGKILLed between writeFile and rename. Only the app-data
-  // dirs we own — never user document dirs. Skipped in read-only mode (another
-  // instance holds the store lock). Fire-and-forget with a belt-and-braces
-  // .catch(): an escaping rejection would hit the unhandledRejection handler.
+  // Sweep atomic-write temp files (`.tandem-tmp-*`) a SIGKILL orphaned. Only the
+  // app-data dirs we own, never user document dirs, and not in read-only mode
+  // (another instance holds the lock). An escaping rejection would exit.
   if (!isStoreReadOnly()) {
     // #2266: owner-only store dirs, tightened even if an older build made them
     // wider. Not awaited, for the reason in `ensurePrivateStoreDir`.

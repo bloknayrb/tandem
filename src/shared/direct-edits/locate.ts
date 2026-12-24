@@ -6,8 +6,10 @@
  * Yjs id alive with the user's text under it, so putting back on the strength
  * of an anchor would delete that text. An edit therefore has a place only when
  * the content now at it equals what the AI left (`record.after`). The anchors
- * say where to look first; when they are dead (Enter and a reload re-create the
- * text), the content with its recorded surroundings must occur exactly once.
+ * say where to look first; when they are dead (Enter re-creates the text), the
+ * content with its recorded surroundings must occur exactly once, and must have
+ * done so all along: with a second copy about (`record.twin`), deleting the
+ * AI's would leave the user's own as the only match.
  *
  * An edit that left nothing behind (a deletion) is a gap. It has a place only
  * while its neighbours still touch, so text typed there, or a file reverted
@@ -15,7 +17,7 @@
  */
 
 import * as Y from "yjs";
-import { childrenOf, isTextblockName } from "../positions/ydoc.js";
+import { childrenOf, getElementTextLength, isTextblockName } from "../positions/ydoc.js";
 import {
   type DirectEditRecord,
   type EditAnchors,
@@ -142,13 +144,6 @@ export function placeJson(place: Place): NodeJson[] | null {
     : blocksJson(place.parent, place.from, place.to);
 }
 
-/** How long a text block is, one unit per character and per line break. */
-export function inlineLength(block: Y.XmlFragment): number {
-  let length = 0;
-  for (const child of childrenOf(block)) length += child instanceof Y.XmlText ? child.length : 1;
-  return length;
-}
-
 function blockText(block: Y.XmlFragment): string {
   let text = "";
   for (const child of childrenOf(block)) {
@@ -166,25 +161,33 @@ function blockText(block: Y.XmlFragment): string {
 // Surroundings and anchors
 // ---------------------------------------------------------------------------
 
-/** One neighbour block, or the edge of its parent. Long ones are cut: this only tells copies apart. */
-function neighbour(children: readonly (Y.XmlElement | Y.XmlText)[], index: number): string {
-  const node = children[index];
-  if (!node) return EDGE;
+/** `text` without the half of a character a cut can leave at either end: Yjs can't store one. */
+const wholeCharacters = (text: string): string =>
+  text.replace(/^[\uDC00-\uDFFF]/, "").replace(/[\uD800-\uDBFF]$/, "");
+
+/** A neighbour block's signature, or the edge of its parent. Long ones are cut: this only tells copies apart. */
+const neighbour = (signature: string | undefined): string =>
+  signature === undefined ? EDGE : wholeCharacters(signature.slice(0, 200));
+
+function blockSignature(node: Y.XmlElement | Y.XmlText): string {
   const json = nodeJson(node);
-  return json ? signature([json]).slice(0, 200) : "?";
+  return json ? signature([json]) : "?";
+}
+
+/** The characters on both sides of a range of a block's text. */
+function textAround(text: string, from: number, to: number) {
+  const prev = from < CONTEXT ? EDGE + text.slice(0, from) : text.slice(from - CONTEXT, from);
+  const next = to + CONTEXT > text.length ? text.slice(to) + EDGE : text.slice(to, to + CONTEXT);
+  return { prev: wholeCharacters(prev), next: wholeCharacters(next) };
 }
 
 /** What stands directly before and after a place. */
 export function surroundings(place: Place): { prev: string; next: string } {
-  if (place.kind === "blocks") {
-    const children = childrenOf(place.parent);
-    return { prev: neighbour(children, place.from - 1), next: neighbour(children, place.to) };
-  }
-  const text = `${EDGE}${blockText(place.parent)}${EDGE}`;
-  return {
-    prev: text.slice(Math.max(0, place.from + 1 - CONTEXT), place.from + 1),
-    next: text.slice(place.to + 1, place.to + 1 + CONTEXT),
-  };
+  if (place.kind === "inline") return textAround(blockText(place.parent), place.from, place.to);
+  const children = childrenOf(place.parent);
+  const at = (index: number) =>
+    neighbour(children[index] ? blockSignature(children[index]) : undefined);
+  return { prev: at(place.from - 1), next: at(place.to) };
 }
 
 /** The Y.XmlText and index holding an offset, taking the run on the given side at a boundary. */
@@ -326,7 +329,7 @@ function matchingSides(place: Place, record: DirectEditRecord) {
  */
 function isStranded(place: Place, record: DirectEditRecord): boolean {
   if (place.kind !== "inline" || (record.prev === EDGE && record.next === EDGE)) return false;
-  return place.from === 0 && place.to === inlineLength(place.parent);
+  return place.from === 0 && place.to === getElementTextLength(place.parent as Y.XmlElement);
 }
 
 /**
@@ -351,97 +354,133 @@ function holds(place: Place, record: DirectEditRecord, beside: boolean): boolean
 // Search
 // ---------------------------------------------------------------------------
 
-/** A parent of the document and what a search compares: a block's text, or its children's signatures. */
-interface Searched {
+interface Searched<T> {
   parent: Y.XmlFragment;
   path: number[];
-  text?: string;
-  signatures?: string[];
+  content: T;
 }
 
-function searchIndex(root: Y.XmlFragment): Searched[] {
-  const index: Searched[] = [];
-  const step = (parent: Y.XmlFragment, path: number[]) => {
-    if (parent instanceof Y.XmlElement && isTextblockName(parent.nodeName)) {
-      index.push({ parent, path, text: blockText(parent) });
-      return;
-    }
-    const children = childrenOf(parent);
-    index.push({
-      parent,
-      path,
-      signatures: children.map((child) => {
-        const json = nodeJson(child);
-        return json ? signature([json]) : "?";
-      }),
-    });
-    children.forEach((child, i) => {
-      if (child instanceof Y.XmlElement) step(child, [...path, i]);
-    });
+/** What a search reads, once: every block's text, and every other parent's children as signatures. */
+function documentIndex(root: Y.XmlFragment) {
+  const walk = (visit: (parent: Y.XmlFragment, path: number[], isText: boolean) => void) => {
+    const step = (parent: Y.XmlFragment, path: number[]) => {
+      const isText = parent instanceof Y.XmlElement && isTextblockName(parent.nodeName);
+      visit(parent, path, isText);
+      if (isText) return;
+      childrenOf(parent).forEach((child, i) => {
+        if (child instanceof Y.XmlElement) step(child, [...path, i]);
+      });
+    };
+    step(root, []);
   };
-  step(root, []);
-  return index;
+  let texts: Searched<string>[] | undefined;
+  let parents: Searched<string[]>[] | undefined;
+  return {
+    texts() {
+      if (texts) return texts;
+      const found: Searched<string>[] = [];
+      walk((parent, path, isText) => {
+        if (isText) found.push({ parent, path, content: blockText(parent) });
+      });
+      texts = found;
+      return found;
+    },
+    parents() {
+      if (parents) return parents;
+      const found: Searched<string[]>[] = [];
+      walk((parent, path, isText) => {
+        if (!isText) found.push({ parent, path, content: childrenOf(parent).map(blockSignature) });
+      });
+      parents = found;
+      return found;
+    },
+  };
 }
 
-/** Whether a copy found by search is the edit: enough of its surroundings, or of itself, agree. */
-function identified(place: Place, record: DirectEditRecord, text: string): boolean {
-  const { prev, next } = matchingSides(place, record);
-  const own = text.length < SELF_IDENTIFYING ? 0 : place.kind === "blocks" ? 2 : 1;
-  return Number(prev) + Number(next) + own >= 2;
+const identifiesItself = (record: DirectEditRecord): boolean =>
+  plainText(record.after).length >= SELF_IDENTIFYING;
+
+/** Whether these are the record's surroundings: both sides, or a real one for content that is long enough. */
+function agrees(record: DirectEditRecord, { prev, next }: { prev: string; next: string }): boolean {
+  const [before, after] = [prev === record.prev, next === record.next];
+  if (before && after) return true;
+  // The edge of a block or list is no evidence by itself: everything has one.
+  const real = (before && prev !== EDGE) || (after && next !== EDGE);
+  return real && identifiesItself(record);
 }
 
-function searchInline(index: Searched[], record: DirectEditRecord): Place[] {
+function textCopies(index: Searched<string>[], record: DirectEditRecord): Place[] {
   const needle = plainText(record.after);
   const wanted = signature(record.after);
+  // A deletion left nothing to look for but the place where its two sides meet.
+  const [lead, tail] = [record.prev.replace(EDGE, ""), record.next.replace(EDGE, "")];
+  const pattern = needle === "" ? lead + tail : needle;
+  const shift = needle === "" ? lead.length : 0;
   const found: Place[] = [];
-  for (const { parent, path, text } of index) {
-    if (text === undefined) continue;
-    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
-      const place: Place = { kind: "inline", parent, path, from: at, to: at + needle.length };
-      if (identified(place, record, needle) && signature(placeJson(place) ?? []) === wanted) {
+  for (const { parent, path, content: text } of index) {
+    for (let hit = text.indexOf(pattern); hit !== -1; hit = text.indexOf(pattern, hit + 1)) {
+      const from = hit + shift;
+      const place: Place = { kind: "inline", parent, path, from, to: from + needle.length };
+      if (
+        agrees(record, textAround(text, place.from, place.to)) &&
+        !isStranded(place, record) &&
+        signature(placeJson(place) ?? []) === wanted
+      ) {
         found.push(place);
-        if (found.length > 1) return found;
       }
-      if (at >= text.length) break; // `indexOf("")` answers the end for ever.
+      if (hit >= text.length) break; // `indexOf("")` answers the end for ever.
     }
   }
   return found;
 }
 
-function searchBlocks(index: Searched[], record: DirectEditRecord): Place[] {
-  const text = plainText(record.after);
+function blockCopies(index: Searched<string[]>[], record: DirectEditRecord): Place[] {
   const wanted = record.after.map((node) => signature([node]));
   const found: Place[] = [];
-  for (const { parent, path, signatures } of index) {
-    if (!signatures) continue;
-    for (let from = 0; from + wanted.length <= signatures.length; from++) {
-      if (!wanted.every((one, i) => signatures[from + i] === one)) continue;
-      const place: Place = { kind: "blocks", parent, path, from, to: from + wanted.length };
-      if (!identified(place, record, text)) continue;
-      found.push(place);
-      if (found.length > 1) return found;
+  for (const { parent, path, content: all } of index) {
+    for (let from = 0; from + wanted.length <= all.length; from++) {
+      const to = from + wanted.length;
+      if (!wanted.every((one, i) => all[from + i] === one)) continue;
+      if (!agrees(record, { prev: neighbour(all[from - 1]), next: neighbour(all[to]) })) continue;
+      found.push({ kind: "blocks", parent, path, from, to });
     }
   }
   return found;
 }
 
 /**
- * Finds edits in the document as it is now: the place of one, or null when its
- * text changed, went, or cannot be told from a copy. The document is read for
- * searching at most once, so use one locator for several edits, and a new one
- * after any change.
+ * Every place that reads like the edit, its surroundings included, in document
+ * order. The document is read at most once: use a new one after any change.
  */
-export function createLocator(doc: Y.Doc): (record: DirectEditRecord) => Place | null {
+export function createCopyFinder(doc: Y.Doc): (record: DirectEditRecord) => Place[] {
+  const index = documentIndex(doc.getXmlFragment("default"));
+  return (record) =>
+    record.kind === "inline"
+      ? textCopies(index.texts(), record)
+      : blockCopies(index.parents(), record);
+}
+
+/** Whether the only copy can be trusted to be the edit: something about it has to be its own. */
+const isTelling = (record: DirectEditRecord): boolean =>
+  !record.twin && (record.prev !== EDGE || record.next !== EDGE || identifiesItself(record));
+
+/**
+ * Finds edits in the document as it is now: the place of one, or null when its
+ * text changed, went, or cannot be told from a copy. Use one locator for
+ * several edits, and a new one after any change.
+ */
+export function createLocator(
+  doc: Y.Doc,
+  copiesOf = createCopyFinder(doc),
+): (record: DirectEditRecord) => Place | null {
   const root = doc.getXmlFragment("default");
-  let index: Searched[] | undefined;
   return (record) => {
     if (record.before === null) return null;
     const anchored = anchoredPlace(doc, root, record);
     const beside = isAlive(doc, record.anchors?.from) || isAlive(doc, record.anchors?.to);
     if (anchored && holds(anchored, record, beside)) return anchored;
-    index ??= searchIndex(root);
-    const search = record.kind === "inline" ? searchInline : searchBlocks;
-    const found = search(index, record);
+    if (!isTelling(record)) return null;
+    const found = copiesOf(record);
     return found.length === 1 ? found[0] : null;
   };
 }

@@ -1,7 +1,6 @@
 /** Reading recorded direct edits, and undoing them on a JSON copy of the document. */
 
 import type * as Y from "yjs";
-import { directEditsOf } from "../../src/server/documents/direct-edits.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
@@ -9,7 +8,7 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../src/shared/constants.js";
 import { blocksJson, locate, type Place } from "../../src/shared/direct-edits/locate.js";
-import { type NodeJson, signature } from "../../src/shared/direct-edits/record.js";
+import { directEditsOf, type NodeJson, signature } from "../../src/shared/direct-edits/record.js";
 import { withInternal } from "../../src/shared/origins.js";
 
 /** Turn the user's option on or off, where the server reads it. */

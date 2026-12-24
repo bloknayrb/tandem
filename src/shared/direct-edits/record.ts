@@ -3,8 +3,11 @@
  *
  * Records live in `Y.Map('directEdits')` as plain JSON. Any browser in the room
  * can write that map, so every reader goes through {@link readDirectEdit}: one
- * bounded shape for the map, the closed-tab file and the editor.
+ * checked shape for the map, the closed-tab file and the editor.
  */
+
+import type * as Y from "yjs";
+import { Y_MAP_DIRECT_EDITS } from "../constants.js";
 
 /** A node or a text run as ProseMirror's JSON holds it. */
 export interface NodeJson {
@@ -41,6 +44,8 @@ export interface DirectEditRecord {
   /** What stood directly before and after the edit (see `locate.ts`). */
   prev: string;
   next: string;
+  /** Another place read just like this one, so only the anchors can tell them apart. */
+  twin?: true;
   anchors?: EditAnchors;
 }
 
@@ -80,7 +85,7 @@ function isNodeList(value: unknown, depth = 0): value is NodeJson[] {
 /** A stored value as a record, or null when it is not one. `key` is its map key, which wins. */
 export function readDirectEdit(key: string, value: unknown): DirectEditRecord | null {
   if (!isPlainObject(value)) return null;
-  const { kind, at, before, after, prev, next, anchors } = value;
+  const { kind, at, before, after, prev, next, twin, anchors } = value;
   if (kind !== "inline" && kind !== "blocks") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   if (typeof prev !== "string" || typeof next !== "string") return null;
@@ -93,8 +98,19 @@ export function readDirectEdit(key: string, value: unknown): DirectEditRecord | 
     after,
     prev,
     next,
+    ...(twin ? { twin: true } : {}),
     ...(isPlainObject(anchors) ? { anchors: { from: anchors.from, to: anchors.to } } : {}),
   };
+}
+
+/** Every record a document holds. */
+export function directEditsOf(doc: Y.Doc): DirectEditRecord[] {
+  const records: DirectEditRecord[] = [];
+  doc.getMap(Y_MAP_DIRECT_EDITS).forEach((value, key) => {
+    const record = readDirectEdit(key, value);
+    if (record) records.push(record);
+  });
+  return records;
 }
 
 /** The attributes that change what a reader sees. The rest are bookkeeping the editor fills in. */
@@ -103,7 +119,11 @@ const MEANINGFUL_ATTRS = ["level", "checked", "language", "href", "src", "alt"] 
 function attrSignature(attrs: Record<string, unknown> | undefined): string {
   if (!attrs) return "";
   return MEANINGFUL_ATTRS.filter((k) => attrs[k] !== undefined && attrs[k] !== null)
-    .map((k) => `${k}=${JSON.stringify(String(attrs[k]))}`)
+    .map((k) => {
+      // Not `String` for an object: a browser can write one that refuses it.
+      const value = attrs[k];
+      return `${k}=${JSON.stringify(typeof value === "object" ? value : String(value))}`;
+    })
     .join(",");
 }
 

@@ -7,11 +7,11 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type * as Y from "yjs";
-import { directEditsOf } from "../../src/server/documents/direct-edits.js";
 import { extractText, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { Y_MAP_DIRECT_EDITS } from "../../src/shared/constants.js";
 import { blocksJson, locate } from "../../src/shared/direct-edits/locate.js";
 import {
+  directEditsOf,
   MAX_DIRECT_EDIT_BYTES,
   plainText,
   readDirectEdit,
@@ -273,7 +273,34 @@ describe("finding an edit again", () => {
   });
 });
 
+describe("searching a long paragraph", () => {
+  it("does not read it again for every character", async () => {
+    const doc = open(`one two ${"lorem ipsum ".repeat(8_000)}`);
+    await edit(doc, "two ", "");
+    const [{ anchors: _dead, ...record }] = directEditsOf(doc);
+    const start = performance.now();
+    expect(locate(doc, record)).not.toBeNull();
+    expect(locate(doc, { ...record, prev: "nowhere" })).toBeNull();
+    // It took 2 s when every offset rebuilt the text; it takes a few ms.
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it("remembers whole characters around an edit", async () => {
+    const doc = open(`ab\u{1F600}${"x".repeat(15)}two three`);
+    await edit(doc, "two", "2");
+    const [{ prev }] = directEditsOf(doc);
+    expect(prev).toBe("x".repeat(15));
+  });
+});
+
 describe("reading a stored record", () => {
+  it("reads attributes that refuse to be a string", () => {
+    const src = { toString: null, valueOf: null };
+    const value = { ...good, after: [{ type: "image", attrs: { src } }] };
+    const record = readDirectEdit("k", value);
+    expect(record && locate(open("one"), record)).toBeNull();
+  });
+
   const good = { kind: "inline", at: 1, before: [], after: [], prev: "", next: "" };
 
   it("takes the map key as the id", () => {

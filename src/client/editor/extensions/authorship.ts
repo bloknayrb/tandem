@@ -11,7 +11,7 @@ import { type DocumentRange, type PmPos, toPmPos } from "../../../shared/positio
 import { anchorFlatRange } from "../../../shared/positions/ydoc";
 import type { AuthorshipRange } from "../../../shared/types";
 import { isAuthorshipAuthor } from "../../../shared/types";
-import { generateAuthorshipId } from "../../../shared/utils";
+import { generateAuthorshipId, pieceId } from "../../../shared/utils";
 import {
   flatOffsetToPmPos,
   pmPosToFlatOffset,
@@ -307,7 +307,7 @@ function splitCoveringEntries(
         index === 0
           ? { ...entry, range: span, relRange }
           : {
-              id: `${entry.id}#${index}`,
+              id: pieceId((id) => authorshipMap.has(id), entry.id, index),
               author: entry.author,
               range: span,
               relRange,

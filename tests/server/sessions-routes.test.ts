@@ -115,7 +115,10 @@ describe("session management routes (#103)", () => {
     const res = await request(buildApp(), "GET", API_SESSIONS);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      data: { sessions: [{ filePath: "/tmp/a.md", lastAccessed: 100, annotationCount: 2 }] },
+      data: {
+        closedFiles: 0,
+        sessions: [{ filePath: "/tmp/a.md", lastAccessed: 100, annotationCount: 2 }],
+      },
     });
   });
 
@@ -184,6 +187,7 @@ describe("session management routes (#103)", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       data: {
+        closedFiles: 0,
         sessions: [{ filePath: "work.md", lastAccessed: 100, annotationCount: 2 }],
       },
     });
@@ -198,6 +202,7 @@ describe("session management routes (#103)", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       data: {
+        closedFiles: 0,
         sessions: [
           { filePath: "/home/user/Documents/work.md", lastAccessed: 100, annotationCount: 2 },
         ],

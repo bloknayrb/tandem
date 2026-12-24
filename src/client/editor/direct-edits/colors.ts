@@ -7,20 +7,27 @@ import { withBrowser } from "../../../shared/origins";
 import { toPmPos } from "../../../shared/positions/types";
 import { anchorFlatRange } from "../../../shared/positions/ydoc";
 import type { AuthorshipRange } from "../../../shared/types";
-import { generateAuthorshipId } from "../../../shared/utils";
+import { pieceId } from "../../../shared/utils";
 import { pmSelectionToFlat, relRangeToPmPositions } from "../../positions";
 import type { PmRange } from "./put-back";
+
+/** One of the AI's colours inside an edit, as offsets from the edit's start. */
+export interface ColorPiece extends PmRange {
+  id: string;
+  timestamp: number;
+}
 
 function stamp(
   ydoc: Y.Doc,
   doc: PmNode,
   span: PmRange,
-  base: Pick<AuthorshipRange, "id" | "author" | "timestamp">,
+  base: Pick<AuthorshipRange, "id" | "timestamp">,
 ): AuthorshipRange | null {
   if (span.from >= span.to) return null;
   const range = pmSelectionToFlat(doc, { from: toPmPos(span.from), to: toPmPos(span.to) });
   const relRange = anchorFlatRange(ydoc, range.from, range.to);
-  return relRange && { ...base, range, relRange };
+  if (!relRange) return null;
+  return { id: base.id, author: "claude", timestamp: base.timestamp, range, relRange };
 }
 
 /** The parts of `span` outside `cuts`, which are in document order. */
@@ -37,53 +44,72 @@ function outside(span: PmRange, cuts: readonly PmRange[]): PmRange[] {
 }
 
 /**
- * Take every colour off `ranges`, just before their text is replaced. Yjs keeps
- * the letters the old and new text share, so a colour left alone would show on
- * the user's own words as the AI's.
+ * Take the AI's colour off `ranges`, just before their text is replaced. Yjs
+ * keeps the letters the old and new text share, so a colour left alone would
+ * show on the user's own words as the AI's. The user's own colours stay: an
+ * edit's range can hold words the AI never touched.
+ *
+ * Returns what was taken off each range, for {@link restoreColors}.
  */
-export function clearColors(ydoc: Y.Doc, doc: PmNode, ranges: readonly PmRange[]): void {
+export function clearColors(
+  ydoc: Y.Doc,
+  doc: PmNode,
+  ranges: readonly PmRange[],
+): Map<PmRange, ColorPiece[]> {
   const map = ydoc.getMap(Y_MAP_AUTHORSHIP);
   const cuts = ranges.filter((r) => r.from < r.to).sort((a, b) => a.from - b.from);
-  if (cuts.length === 0) return;
+  const taken = new Map<PmRange, ColorPiece[]>(cuts.map((cut) => [cut, []]));
+  if (cuts.length === 0) return taken;
   const gone: string[] = [];
-  const kept: AuthorshipRange[] = [];
+  const kept = new Map<string, AuthorshipRange>();
   map.forEach((value, key) => {
     const entry = value as AuthorshipRange | undefined;
-    const at = entry?.relRange && relRangeToPmPositions(ydoc, doc, entry.relRange);
-    if (!entry || !at || !cuts.some((cut) => cut.from < at.to && at.from < cut.to)) return;
+    if (entry?.author !== "claude" || !entry.relRange) return;
+    const at = relRangeToPmPositions(ydoc, doc, entry.relRange);
+    const hit = at ? cuts.filter((cut) => cut.from < at.to && at.from < cut.to) : [];
+    if (!at || hit.length === 0) return;
     gone.push(key);
+    const { timestamp } = entry;
+    for (const cut of hit) {
+      const [from, to] = [Math.max(at.from, cut.from), Math.min(at.to, cut.to)];
+      taken.get(cut)?.push({ id: key, timestamp, from: from - cut.from, to: to - cut.from });
+    }
     outside(at, cuts).forEach((span, i) => {
-      const piece = stamp(ydoc, doc, span, { ...entry, id: i === 0 ? key : `${key}#${i}` });
-      if (piece) kept.push(piece);
+      const id = i === 0 ? key : pieceId((other) => map.has(other) || kept.has(other), key, i);
+      const piece = stamp(ydoc, doc, span, { id, timestamp });
+      if (piece) kept.set(id, piece);
     });
   });
-  if (gone.length === 0) return;
+  if (gone.length === 0) return taken;
   withBrowser(ydoc, () => {
     for (const key of gone) map.delete(key);
-    for (const entry of kept) map.set(entry.id, entry);
+    for (const [id, entry] of kept) map.set(id, entry);
   });
+  return taken;
 }
 
-/** Colour the text of a range as the AI's, one entry per text block. */
-export function colorAsAi(ydoc: Y.Doc, doc: PmNode, range: PmRange): void {
-  const entries: AuthorshipRange[] = [];
-  doc.nodesBetween(range.from, range.to, (node, pos) => {
-    if (!node.isTextblock) return true;
-    const span = {
-      from: Math.max(range.from, pos + 1),
-      to: Math.min(range.to, pos + 1 + node.content.size),
-    };
-    const entry = stamp(ydoc, doc, span, {
-      id: generateAuthorshipId("claude"),
-      author: "claude",
-      timestamp: Date.now(),
-    });
-    if (entry) entries.push(entry);
-    return false;
-  });
-  if (entries.length === 0) return;
+/** Put colours back on an edit that starts at `from` again. Returns the ids they now have. */
+export function restoreColors(
+  ydoc: Y.Doc,
+  doc: PmNode,
+  from: number,
+  pieces: readonly ColorPiece[],
+): string[] {
   const map = ydoc.getMap(Y_MAP_AUTHORSHIP);
+  const entries = new Map<string, AuthorshipRange>();
+  for (const { id: base, timestamp, ...span } of pieces) {
+    const isTaken = (id: string) => map.has(id) || entries.has(id);
+    const id = isTaken(base) ? pieceId(isTaken, base, 1) : base;
+    const entry = stamp(
+      ydoc,
+      doc,
+      { from: from + span.from, to: from + span.to },
+      { id, timestamp },
+    );
+    if (entry) entries.set(id, entry);
+  }
   withBrowser(ydoc, () => {
-    for (const entry of entries) map.set(entry.id, entry);
+    for (const [id, entry] of entries) map.set(id, entry);
   });
+  return [...entries.keys()];
 }

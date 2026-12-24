@@ -48,6 +48,14 @@ let recentFiles = $state<string[]>(recentFilePaths(openableRecentFiles(loadRecen
 
 // --- Saved sessions (#103) ---
 let sessions = $state<SessionMetadata[]>([]);
+/** Closed files with no session that something is still kept for (#1517). */
+let closedFiles = $state(0);
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const clearable = $derived(
+  sessions.length > 0
+    ? `all ${count(sessions.length, "saved session")}`
+    : `the AI's colors and edits kept for ${count(closedFiles, "closed file")}`,
+);
 let sessionsExpanded = $state(false);
 let sessionsLoading = $state(false);
 // Tracks whether a load has succeeded at least once, so collapse/expand (or
@@ -137,7 +145,7 @@ async function loadSessions() {
   sessionsError = null;
   const result = await fetchSessions();
   if (result.ok) {
-    sessions = result.data;
+    ({ sessions, closedFiles } = result.data);
     sessionsLoaded = true;
   } else {
     sessionsError = result.error;
@@ -147,8 +155,7 @@ async function loadSessions() {
 
 function toggleSessions() {
   sessionsExpanded = !sessionsExpanded;
-  // Collapsing disarms, so re-expanding never re-mounts into a confirm state.
-  pendingDeletePath = null;
+  pendingDeletePath = null; // Never re-expand into a confirm state.
   clearAllArmed = false;
   if (sessionsExpanded && !sessionsLoaded && !sessionsLoading) {
     void loadSessions();
@@ -173,6 +180,7 @@ async function clearSessions(): Promise<boolean> {
   const result = await clearAllSessions();
   if (result.ok) {
     sessions = [];
+    closedFiles = 0;
   } else {
     sessionsError = result.error;
   }
@@ -566,7 +574,7 @@ function handleBrowse() {
           >
             Loading…
           </p>
-        {:else if sessions.length === 0}
+        {:else if sessions.length + closedFiles === 0}
           <p
             data-testid="sessions-empty"
             style="margin: 8px 0 0; font-size: 12px; color: var(--tandem-fg-subtle);"
@@ -578,27 +586,19 @@ function handleBrowse() {
             style="display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin: 6px 0;"
           >
             {#if clearAllArmed}
-              <!-- #1773: Clear all keeps its OWN confirm rather than sharing the
-                   row-level flag — one flag carrying a third value renders the
-                   wrong wording against the wrong action. -->
+              <!-- #1773: its OWN confirm flag, not a third value of the row's. -->
               <span style="font-size: 11px; color: var(--tandem-fg);">
-                Clear all {sessions.length} saved session{sessions.length === 1 ? "" : "s"}?
+                Clear {clearable}?
               </span>
-              <!-- aria-label, not the bare text: focusOnMount moves focus here the
-                   instant the arm button ("Clear all…") is activated, and an
-                   unlabelled confirm announces as "Clear all, button" — near
-                   enough identical to what was just pressed that a second Enter
-                   reads as a retry and irreversibly destroys every session. The
-                   question lives in a sibling <span> a screen reader never
-                   reaches on focus, so the count goes in the name (#1773). -->
+              <!-- aria-label, not the bare text: focus lands here as soon as
+                   "Clear all…" is pressed, and a second Enter must not read as a
+                   retry. The question's <span> is never read on focus (#1773). -->
               <button
                 type="button"
                 data-testid="sessions-clear-all-confirm"
                 {@attach focusOnMount}
                 aria-disabled={actionInFlight}
-                aria-label={`Confirm clearing all ${sessions.length} saved session${
-                  sessions.length === 1 ? "" : "s"
-                }`}
+                aria-label={`Confirm clearing ${clearable}`}
                 onclick={async () => {
                   if (actionInFlight) return;
                   actionInFlight = true;

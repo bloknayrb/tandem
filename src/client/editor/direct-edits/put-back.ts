@@ -126,41 +126,56 @@ function deleteWithEmptyParents(tr: Transaction, range: PmRange): boolean {
   return true;
 }
 
-/** Replace one range in `tr` with what was there before the AI's edit. False, and no step, if it can't. */
-function putBackOne(tr: Transaction, range: PmRange, before: readonly NodeJson[]): boolean {
+/** Replace one range in `tr` with what was there before the AI's edit. Null, and no step, if it can't. */
+function putBackOne(
+  tr: Transaction,
+  range: PmRange,
+  before: readonly NodeJson[],
+): "text" | "settings" | null {
   const content = toFragment(tr.doc.type.schema, before);
-  if (!content) return false;
+  if (!content) return null;
   const only = changedSettings(tr, range, content);
   if (only) {
     tr.setNodeMarkup(range.from, only.type, only.attrs, only.marks);
-    return true;
+    return "settings";
   }
   const $from = tr.doc.resolve(range.from);
   const $to = tr.doc.resolve(range.to);
   if ($from.parent.canReplace($from.index(), $to.indexAfter(), content)) {
     // Not `replaceWith`: an exact slice is never fitted somewhere else.
     tr.replace(range.from, range.to, new Slice(content, 0, 0));
-    return true;
+    return "text";
   }
-  return content.size === 0 && deleteWithEmptyParents(tr, range);
+  return content.size === 0 && deleteWithEmptyParents(tr, range) ? "text" : null;
+}
+
+/** An edit that went back in, and whether its text did or only its block's settings. */
+export interface PutBack {
+  record: DirectEditRecord;
+  range: PmRange;
+  changed: "text" | "settings";
 }
 
 /**
  * Put `items` back in `tr`, last one first so the earlier positions stay true.
- * Returns the ones that went in.
+ * Returns the ones that went in. Two edits can end up over the same words; the
+ * second is left out, since it would replace what the first just restored.
  */
-export function putBackInto(tr: Transaction, items: readonly ReviewItem[]): ReviewItem[] {
-  const done: ReviewItem[] = [];
+export function putBackInto(tr: Transaction, items: readonly ReviewItem[]): PutBack[] {
+  const done: PutBack[] = [];
   const lastFirst = items
     .filter((item) => item.range && item.record.before)
     .sort((a, b) => b.range!.from - a.range!.from || b.range!.to - a.range!.to);
-  for (const item of lastFirst) {
-    const range = item.range!;
-    // Positions at or before an earlier step's start are untouched by it.
-    const start = tr.mapping.mapResult(range.from, -1);
-    if (start.deleted || start.pos !== range.from || range.to > tr.doc.content.size) continue;
+  for (const { record, range } of lastFirst) {
+    const { from, to } = range!;
+    const last = done.at(-1)?.range;
+    if (last && (to > last.from || (from === last.from && last.to === last.from))) continue;
+    // Deleting an emptied parent can reach back past the start of an edit.
+    const start = tr.mapping.mapResult(from, -1);
+    if (start.deleted || start.pos !== from || to > tr.doc.content.size) continue;
     try {
-      if (putBackOne(tr, range, item.record.before!)) done.push(item);
+      const changed = putBackOne(tr, range!, record.before!);
+      if (changed) done.push({ record, range: range!, changed });
     } catch (err) {
       console.warn("[direct-edits] An edit could not be put back:", err);
     }

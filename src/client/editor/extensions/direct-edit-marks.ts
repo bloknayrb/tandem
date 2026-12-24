@@ -20,8 +20,21 @@ export interface EditMark {
 
 export const directEditMarksKey = new PluginKey<DecorationSet>("tandemDirectEditMarks");
 
-export const setEditMarks = (tr: Transaction, marks: readonly EditMark[]): Transaction =>
-  tr.setMeta(directEditMarksKey, marks);
+/** Room for the review bar at the foot of the editor, and ProseMirror's own margin without it. */
+const BAR_MARGIN = 260;
+const PLAIN_MARGIN = 5;
+
+interface MarksMeta {
+  marks: readonly EditMark[];
+  /** Whether edits wait, so the bar covers the foot of the editor. */
+  waiting: boolean;
+}
+
+export const setEditMarks = (
+  tr: Transaction,
+  marks: readonly EditMark[],
+  waiting: boolean,
+): Transaction => tr.setMeta(directEditMarksKey, { marks, waiting } satisfies MarksMeta);
 
 function draw(doc: PmNode, marks: readonly EditMark[]): DecorationSet {
   return DecorationSet.create(
@@ -48,17 +61,33 @@ export const DirectEditMarksExtension = Extension.create({
   name: "tandemDirectEditMarks",
 
   addProseMirrorPlugins() {
+    // One object for the view's life, changed in place: ProseMirror reads it at
+    // each scroll, so the caret is kept clear of the bar while it shows.
+    const margin = {
+      top: PLAIN_MARGIN,
+      right: PLAIN_MARGIN,
+      bottom: PLAIN_MARGIN,
+      left: PLAIN_MARGIN,
+    };
+    const threshold = { top: 0, right: 0, bottom: 0, left: 0 };
     return [
       new Plugin<DecorationSet>({
         key: directEditMarksKey,
         state: {
           init: () => DecorationSet.empty,
           apply(tr, set) {
-            const marks = tr.getMeta(directEditMarksKey) as readonly EditMark[] | undefined;
-            return marks ? draw(tr.doc, marks) : set.map(tr.mapping, tr.doc);
+            const meta = tr.getMeta(directEditMarksKey) as MarksMeta | undefined;
+            if (!meta) return set.map(tr.mapping, tr.doc);
+            margin.bottom = meta.waiting ? BAR_MARGIN : PLAIN_MARGIN;
+            threshold.bottom = meta.waiting ? BAR_MARGIN : 0;
+            return draw(tr.doc, meta.marks);
           },
         },
-        props: { decorations: (state) => directEditMarksKey.getState(state) },
+        props: {
+          decorations: (state) => directEditMarksKey.getState(state),
+          scrollMargin: margin,
+          scrollThreshold: threshold,
+        },
       }),
     ];
   },

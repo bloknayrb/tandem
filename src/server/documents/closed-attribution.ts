@@ -17,31 +17,30 @@ import path from "node:path";
 import { diffArrays } from "diff";
 import type * as Y from "yjs";
 import { SESSION_MAX_AGE } from "../../shared/constants.js";
-import { createLocator } from "../../shared/direct-edits/locate.js";
-import { type DirectEditRecord, readDirectEdit } from "../../shared/direct-edits/record.js";
+import { MAX_DIRECT_EDITS, readDirectEdit } from "../../shared/direct-edits/record.js";
 import { withInternal } from "../../shared/origins.js";
 import type { SessionData } from "../../shared/types.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { isStoreReadOnly } from "../annotations/store.js";
-import { atomicWrite } from "../file-io/index.js";
+import { atomicWrite, runSerialized } from "../file-io/index.js";
 import { PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { reapOrphanedTemps } from "../file-io/reaper.js";
 import { extractText } from "../mcp/document-model.js";
 import { SESSION_DIR } from "../platform.js";
-import { decodeSessionToScratchDoc, ensureSessionDirPrivate } from "../session/manager.js";
+import { decodeSessionToScratchDoc } from "../session/manager.js";
 import {
   type AuthorSpan,
   applyAttribution,
+  type CapturedEdit,
   captureAttribution,
   writeAttribution,
 } from "./attribution.js";
 import type { OpenDoc } from "./registry.js";
+import { MAX_DIFF_WORK } from "./reload-remap.js";
 
 const closedDir = (): string => path.join(SESSION_DIR, "closed");
 const RECORD_NAME = /^[0-9a-f]{64}\.json$/;
 const COLOURS_MAX_AGE = 365 * 24 * 60 * 60 * 1000;
-/** The most line comparisons one diff may cost, as in `reload-remap.ts`. */
-const MAX_DIFF_WORK = 20_000_000;
 
 interface ClosedRecord {
   version: 1;
@@ -51,7 +50,7 @@ interface ClosedRecord {
   lines: string[];
   /** `[line, from, to]` for each stretch the AI wrote. */
   ai: [number, number, number][];
-  edits: DirectEditRecord[];
+  edits: CapturedEdit[];
 }
 
 // ---------------------------------------------------------------------------
@@ -74,10 +73,6 @@ function lineStarts(text: string): number[] {
 /** What to remember about a document that is closing, or null when there is nothing. */
 export function closedRecordOf(doc: Y.Doc, now: number): ClosedRecord | null {
   const { text, spans, edits } = captureAttribution(doc);
-  const locate = createLocator(doc);
-  const waiting = edits
-    .filter((edit) => locate(edit) !== null)
-    .map(({ anchors: _dead, ...edit }) => edit);
   const starts = lineStarts(text);
   const ai: ClosedRecord["ai"] = [];
   const written = spans.filter((s) => s.author === "claude").sort((a, b) => a.from - b.from);
@@ -90,9 +85,9 @@ export function closedRecordOf(doc: Y.Doc, now: number): ClosedRecord | null {
       if (lo < hi) ai.push([i, lo - starts[i], hi - starts[i]]);
     }
   }
-  if (ai.length === 0 && waiting.length === 0) return null;
+  if (ai.length === 0 && edits.length === 0) return null;
   const salt = randomBytes(16).toString("base64url");
-  return { version: 1, savedAt: now, salt, lines: hashLines(text, salt), ai, edits: waiting };
+  return { version: 1, savedAt: now, salt, lines: hashLines(text, salt), ai, edits };
 }
 
 /** Which line of the new text each unchanged old line is. */
@@ -130,6 +125,16 @@ function isColour(value: unknown): value is [number, number, number] {
   return [line, from, to].every((n) => Number.isSafeInteger(n) && n >= 0) && from < to;
 }
 
+/** One stored edit, or nothing. A `copy` that says nothing sensible counts as text that went. */
+function readCaptured(value: Partial<CapturedEdit> | null): CapturedEdit[] {
+  const id: unknown = value?.record?.id;
+  const record = typeof id === "string" ? readDirectEdit(id, value?.record) : null;
+  if (!record) return [];
+  const { index, of } = value?.copy ?? {};
+  if (typeof index !== "number" || typeof of !== "number") return [{ record }];
+  return index >= 0 && index < of ? [{ record, copy: { index, of } }] : [];
+}
+
 /** A stored record, or null when it is not one. Edits past their time are left out. */
 export function parseClosedRecord(raw: string, now: number): ClosedRecord | null {
   let value: Partial<ClosedRecord> | null;
@@ -144,11 +149,7 @@ export function parseClosedRecord(raw: string, now: number): ClosedRecord | null
   if (!Array.isArray(ai) || !ai.every(isColour) || !Array.isArray(edits)) return null;
   if (!lines.every((line) => typeof line === "string")) return null;
   const fresh = now - savedAt <= SESSION_MAX_AGE;
-  const waiting = (fresh ? edits : [])
-    .map((edit: Partial<DirectEditRecord> | null) =>
-      typeof edit?.id === "string" ? readDirectEdit(edit.id, edit) : null,
-    )
-    .filter((edit) => edit !== null);
+  const waiting = (fresh ? edits : []).slice(0, MAX_DIRECT_EDITS).flatMap(readCaptured);
   return { version: 1, savedAt, salt, lines, ai, edits: waiting };
 }
 
@@ -157,22 +158,22 @@ export function parseClosedRecord(raw: string, now: number): ClosedRecord | null
 // that is still writing.
 // ---------------------------------------------------------------------------
 
-const queues = new Map<string, Promise<unknown>>();
+const queues = new Map<string, Promise<void>>();
 
-function inOrder<T>(name: string, work: () => Promise<T>): Promise<T | undefined> {
-  const previous = queues.get(name) ?? Promise.resolve();
-  const next = previous.then(work).catch((err: unknown) => {
+const inOrder = (name: string, work: () => Promise<void>): Promise<void> =>
+  runSerialized(queues, name, work).catch((err: unknown) => {
     console.error("[closed-attribution] %s:", name, err);
-    return undefined;
   });
-  queues.set(name, next);
-  void next.then(() => {
-    if (queues.get(name) === next) queues.delete(name);
-  });
-  return next;
-}
 
-const recordName = (filePath: string): string => `${docHash(filePath)}.json`;
+/**
+ * The record's file name, or null for a path that has none. `docHash` answers
+ * an upload's path with the id written in it, which a request can fill with
+ * anything, `..\\` included, so only a real hash may become a file name.
+ */
+export function recordName(filePath: string): string | null {
+  const name = `${docHash(filePath)}.json`;
+  return RECORD_NAME.test(name) ? name : null;
+}
 
 async function readRecord(name: string): Promise<ClosedRecord | null> {
   let raw: string;
@@ -188,7 +189,6 @@ async function readRecord(name: string): Promise<ClosedRecord | null> {
 async function storeRecord(name: string, record: ClosedRecord | null): Promise<void> {
   const file = path.join(closedDir(), name);
   if (!record) return fs.rm(file, { force: true });
-  await ensureSessionDirPrivate();
   await fs.mkdir(closedDir(), { recursive: true, mode: 0o700 });
   await atomicWrite(file, JSON.stringify(record), { maxMode: PRIVATE_FILE_MODE });
 }
@@ -203,38 +203,30 @@ export function rememberOnClose(
   doc: Y.Doc | undefined,
   keepsSession: boolean,
 ): Promise<void> {
-  if (source !== "file" || !doc || isStoreReadOnly()) return Promise.resolve();
+  const name = recordName(filePath);
+  if (source !== "file" || !name || !doc || isStoreReadOnly()) return Promise.resolve();
   let record: ClosedRecord | null = null;
   try {
     if (!keepsSession) record = closedRecordOf(doc, Date.now());
   } catch (err) {
     console.error("[closed-attribution] The colours of a closed file were not kept:", err);
   }
-  const name = recordName(filePath);
   return inOrder(name, () => storeRecord(name, record));
 }
 
 /**
- * After an open read the file: put back the colours and edits its last session
- * or its last close remembered. A session carries them itself.
+ * After an open read the file: put back the colours and edits its last close
+ * remembered, or those of a session that was dropped because the file changed.
+ * A session that was restored carries them itself.
  */
 export async function restoreAttribution(
   doc: Y.Doc,
-  {
-    restored,
-    staleSession,
-    changedSession,
-  }: {
-    restored: boolean;
-    staleSession?: SessionData;
-    changedSession?: SessionData;
-  },
+  opened: { restored: boolean; staleSession?: SessionData; changedSession?: SessionData },
   filePath: string,
 ): Promise<void> {
-  void sweepOnce();
-  if (restored) return;
   const name = recordName(filePath);
-  const session = staleSession ?? changedSession;
+  if (!name || opened.restored) return;
+  const session = opened.staleSession ?? opened.changedSession;
   await inOrder(name, async () => {
     if (session) {
       const scratch = decodeSessionToScratchDoc(session);
@@ -250,8 +242,8 @@ export async function restoreAttribution(
 
 /** The user deleted this file's session, or renamed the file. */
 export async function forgetClosed(filePath: string): Promise<void> {
-  if (isStoreReadOnly()) return;
   const name = recordName(filePath);
+  if (!name || isStoreReadOnly()) return;
   await inOrder(name, () => storeRecord(name, null));
 }
 
@@ -264,14 +256,23 @@ async function recordNames(): Promise<string[]> {
   }
 }
 
+/** How many closed files something is kept for. */
+export const countClosed = async (): Promise<number> => (await recordNames()).length;
+
 /** The user cleared every session. */
 export async function forgetAllClosed(): Promise<void> {
   if (isStoreReadOnly()) return;
   for (const name of await recordNames()) await inOrder(name, () => storeRecord(name, null));
 }
 
-/** Delete colours after a year, and the text waiting edits hold after 30 days. */
+/** At start: delete colours after a year, and the text waiting edits hold after 30 days. Never throws. */
 export async function sweepClosed(now: number = Date.now()): Promise<void> {
+  await sweepRecords(now).catch((err: unknown) => {
+    console.error("[closed-attribution] Old records were not cleaned up:", err);
+  });
+}
+
+async function sweepRecords(now: number): Promise<void> {
   if (isStoreReadOnly()) return;
   await reapOrphanedTemps([closedDir()]);
   for (const name of await recordNames()) {
@@ -286,13 +287,4 @@ export async function sweepClosed(now: number = Date.now()): Promise<void> {
       await storeRecord(name, keep ? record : null);
     });
   }
-}
-
-let swept: Promise<void> | undefined;
-
-function sweepOnce(): Promise<void> {
-  swept ??= sweepClosed().catch((err) => {
-    console.error("[closed-attribution] Old records were not cleaned up:", err);
-  });
-  return swept;
 }

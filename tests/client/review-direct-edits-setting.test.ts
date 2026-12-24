@@ -51,6 +51,13 @@ describe("the review setting", () => {
     expect(setting(doc)).toBeUndefined();
   });
 
+  it("is off limits while Tandem's server can't be reached", async () => {
+    render(SettingsCollaborationTab, { props: { ...SETTINGS_PROPS, connected: false } });
+    render(TandemModeHarness, { props: { doc: new Y.Doc(), synced: true } });
+    await tick();
+    expect(toggle().disabled).toBe(true);
+  });
+
   it("writes the user's choice to the room as a browser write", async () => {
     const doc = new Y.Doc();
     await mount(doc);

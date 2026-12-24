@@ -22,9 +22,9 @@ import {
   directEditMarksKey,
 } from "../../src/client/editor/extensions/direct-edit-marks";
 import { relRangeToPmPositions } from "../../src/client/positions";
-import { directEditsOf } from "../../src/server/documents/direct-edits.js";
 import { extractText, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { Y_MAP_ANNOTATIONS, Y_MAP_AUTHORSHIP } from "../../src/shared/constants";
+import { directEditsOf } from "../../src/shared/direct-edits/record.js";
 import { withBrowser } from "../../src/shared/origins";
 import { toFlatOffset } from "../../src/shared/positions/types";
 import { anchorFlatRange } from "../../src/shared/positions/ydoc";
@@ -128,6 +128,24 @@ function type({ editor }: Rig, after: string, words: string) {
   editor.view.dispatch(editor.state.tr.insertText(words, at));
 }
 
+/** Delete a word, or with `node` the whole row, item or paragraph that reads like it. */
+function remove({ editor }: Rig, text: string, node?: string, last = false) {
+  const found: [number, number][] = [];
+  editor.state.doc.descendants((child, pos) => {
+    if (node) {
+      if (child.type.name === node && child.textContent === text) {
+        found.push([pos, pos + child.nodeSize]);
+      }
+      return;
+    }
+    const i = child.isText ? (child.text ?? "").indexOf(text) : -1;
+    if (i !== -1) found.push([pos + i, pos + i + text.length]);
+  });
+  const range = last ? found.at(-1) : found[0];
+  expect(range, text).toBeDefined();
+  editor.view.dispatch(editor.state.tr.delete(...range!));
+}
+
 const CASES: [string, string, (rig: Rig) => Promise<void>][] = [
   ["a replacement", "one two three", (r) => edit(r, "two", "2")],
   ["a deletion", "one two three", (r) => edit(r, "two ", "")],
@@ -170,6 +188,111 @@ const CASES: [string, string, (rig: Rig) => Promise<void>][] = [
   ],
   ["a table cell", "| a | b |\n| - | - |\n| c | d |", (r) => edit(r, "c", "see")],
 ];
+
+describe("the user's own words", () => {
+  it("are not taken for the AI's copy after that one was deleted", async () => {
+    const rig = open("Thanks for reading everyone.\n\nmiddle");
+    await call("tandem_appendContent", { content: "Thanks for reading everyone." });
+    remove(rig, "Thanks for reading everyone.", "paragraph", true);
+    settle(rig);
+    expect(rig.review.items[0].range).toBeNull();
+    expect(rig.review.putBack(ids(rig))).toBeNull();
+    remove(rig, "middle", "paragraph");
+    settle(rig);
+    expect(rig.review.putBack(ids(rig))).toBeNull();
+    expect(extractText(rig.doc)).toBe("Thanks for reading everyone.");
+  });
+
+  it("are not rewritten when another item read the same", async () => {
+    const rig = open("- status: done\n- status: open");
+    await edit(rig, "done", "open");
+    settle(rig);
+    remove(rig, "status: open", "listItem");
+    settle(rig);
+    expect(rig.review.putBack(ids(rig))).toBeNull();
+    expect(extractText(rig.doc)).toBe("status: open");
+  });
+
+  it("are not written into another empty cell", async () => {
+    const rig = open("| a | b |\n| - | - |\n| c | d |\n| e |  |");
+    await edit(rig, "c", "");
+    remove(rig, "d", "tableRow");
+    const before = extractText(rig.doc);
+    settle(rig);
+    expect(rig.review.putBack(ids(rig))).toBeNull();
+    expect(extractText(rig.doc)).toBe(before);
+  });
+
+  it("are not put in twice when the AI makes the same edit again", async () => {
+    const rig = open("one two three");
+    await edit(rig, "two", "2");
+    remove(rig, "2");
+    type(rig, "one ", "two");
+    await edit(rig, "two", "2");
+    expect(ids(rig)).toHaveLength(1);
+    rig.review.putBack(ids(rig));
+    expect(extractText(rig.doc)).toBe("one two three");
+  });
+
+  it("survive putting back all of two edits that came to overlap", async () => {
+    const rig = open("one two three\n\nend");
+    await edit(rig, "two", "a long replacement");
+    const kept = rig.review.keep(ids(rig));
+    await edit(rig, "one a long replacement", "uno a long replacement");
+    kept?.undo();
+    settle(rig);
+    expect(rig.review.items).toHaveLength(2);
+    expect(rig.review.putBack(ids(rig))?.count).toBe(1);
+    expect(["one a long replacement three\nend", "uno two three\nend"]).toContain(
+      extractText(rig.doc),
+    );
+  });
+
+  it("keep their colour when only a box was ticked", async () => {
+    const rig = open("- [ ] buy");
+    type(rig, "buy", " milk");
+    await editList(rig, "buy", { op: "setChecked", checked: true });
+    rig.review.putBack(ids(rig));
+    expect(coloured(rig, "user")).toEqual([" milk"]);
+    rig.editor.commands.undo();
+    expect(coloured(rig, "user")).toEqual([" milk"]);
+    expect(coloured(rig, "claude")).toEqual([]);
+  });
+
+  it("never turn into the AI's when a put-back is undone", async () => {
+    const rig = open("alpha words\n\nbeta\n\ngamma");
+    type(rig, "alpha", " mine");
+    await edit(rig, "words\nbeta\ngam", "X");
+    rig.review.putBack(ids(rig));
+    expect(coloured(rig, "claude")).toEqual([]);
+    rig.editor.commands.undo();
+    expect(coloured(rig, "claude")).toEqual(["X"]);
+    rig.editor.commands.redo();
+    expect(coloured(rig, "claude")).toEqual([]);
+    expect(extractText(rig.doc)).toBe("alpha mine words\nbeta\ngamma");
+  });
+});
+
+it("keeps the rest of the AI's colour when one passage is put back twice", async () => {
+  const rig = open("start");
+  await call("tandem_appendContent", { content: "aa bb cc dd ee ff gg" });
+  rig.review.keep(ids(rig));
+  await edit(rig, "ff", "FF");
+  rig.review.putBack(ids(rig));
+  await edit(rig, "bb", "BB");
+  rig.review.putBack(ids(rig));
+  expect(coloured(rig, "claude").join("|")).toContain("gg");
+});
+
+it("leaves an edit waiting that took an undone one in, after a redo", async () => {
+  const rig = open("one two three");
+  await edit(rig, "two", "2");
+  rig.review.putBack(ids(rig));
+  rig.editor.commands.undo();
+  await edit(rig, "2", "3");
+  rig.editor.commands.redo();
+  expect(ids(rig)).toHaveLength(1);
+});
 
 describe("putting back", () => {
   it.each(CASES)("restores %s, and undo and redo go both ways", async (_name, md, run) => {
@@ -479,7 +602,14 @@ describe("random edits", () => {
         if (rnd() < 0.5) await randomAiEdit(rig, rnd, `${i};`);
         else randomUserEdit(rig, rnd, `U${i};`);
       }
+      // Taking a Keep back can bring an edit in over one made since.
+      if (seed % 3 === 0) {
+        const kept = rig.review.keep(ids(rig).slice(0, 1));
+        await randomAiEdit(rig, rnd, "8;");
+        kept?.undo();
+      }
       const before = extractText(rig.doc);
+      if (seed % 2 === 0) rig.review.putBack(ids(rig));
       for (const id of ids(rig)) rig.review.putBack([id]);
       const after = extractText(rig.doc);
       for (let i = 0; i < 8; i++) {

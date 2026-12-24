@@ -3,8 +3,10 @@ import type { Editor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
 import { reviewDirectEdits } from "../../hooks/useReviewDirectEdits.svelte";
 import { createTandemSettings } from "../../hooks/useTandemSettings.svelte";
+import { motionOff } from "../../panels/cardMotion";
 import { createCoalescingTick } from "../../utils/coalescing-tick";
-import { describeEdit, editCount } from "./describe";
+import { expandSectionsAround } from "../extensions/heading-collapse";
+import { announceEdit, describeEdit, editCount } from "./describe";
 import type { ReviewItem } from "./put-back";
 import { createDirectEditsReview, type DirectEditsReview, type ReviewOutcome } from "./review";
 
@@ -24,6 +26,8 @@ let tick = $state(0);
 let outcome = $state.raw<{ text: string; undo?: ReviewOutcome["undo"] } | null>(null);
 let outcomeTimer: ReturnType<typeof setTimeout> | undefined;
 let bar = $state<HTMLElement | null>(null);
+/** What a screen reader is told after a step. Only then: the count also changes when the AI edits. */
+let stepped = $state("");
 
 // The review reports from inside editor and Yjs events, where `$state` must not
 // be written.
@@ -60,25 +64,34 @@ onDestroy(() => clearTimeout(outcomeTimer));
 function reveal(item: ReviewItem) {
   const ed = editor;
   if (!ed || !item.near) return;
+  expandSectionsAround(ed.view, item.near.from);
   const { node, offset } = ed.view.domAtPos(item.near.from);
   const at = node.childNodes[offset] ?? node;
   const element = at instanceof HTMLElement ? at : at.parentElement;
-  const still =
-    settingsState.settings.reduceMotion ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const still = motionOff(settingsState.settings.reduceMotion);
   element?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
 }
 
 function say(next: typeof outcome) {
   clearTimeout(outcomeTimer);
   outcome = next;
-  if (next) outcomeTimer = setTimeout(() => (outcome = null), OUTCOME_MS);
+  // Never from under someone who is about to press Undo.
+  const expire = () => {
+    if (bar?.matches(":hover, :focus-within")) outcomeTimer = setTimeout(expire, OUTCOME_MS);
+    else outcome = null;
+  };
+  if (next) outcomeTimer = setTimeout(expire, OUTCOME_MS);
 }
 
-function finish(result: ReviewOutcome | null, asked: number) {
+function step(by: number) {
+  review?.step(by);
+  const { items = [], current = null } = review ?? {};
+  stepped = current ? announceEdit(current, items.indexOf(current) + 1, items.length) : "";
+}
+
+function finish(result: ReviewOutcome | null, asked: number, refused?: string) {
   if (!result) {
-    // Only a put-back is refused; a keep comes back empty when another window was first.
-    say(view.current ? { text: "Nothing was put back: this text changed since." } : null);
+    say(refused ? { text: refused } : null);
     return;
   }
   const { action, count, undo } = result;
@@ -92,7 +105,7 @@ const idsOf = (items: readonly ReviewItem[]) => items.map((item) => item.record.
 const keep = (items: readonly ReviewItem[]) =>
   finish(review?.keep(idsOf(items)) ?? null, items.length);
 const putBack = (items: readonly ReviewItem[]) =>
-  finish(review?.putBack(idsOf(items)) ?? null, items.length);
+  finish(review?.putBack(idsOf(items)) ?? null, items.length, "Nothing could be put back.");
 
 function undo() {
   const undone = outcome?.undo?.();
@@ -124,7 +137,7 @@ function keepFocus() {
           data-testid="direct-edits-previous"
           aria-label="Previous edit"
           title="Previous edit"
-          onclick={() => review?.step(-1)}
+          onclick={() => step(-1)}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg>
         </button>
@@ -133,11 +146,11 @@ function keepFocus() {
           data-testid="direct-edits-next"
           aria-label="Next edit"
           title="Next edit"
-          onclick={() => review?.step(1)}
+          onclick={() => step(1)}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </button>
-        <span class="de-title" data-testid="direct-edits-position" aria-live="polite">
+        <span class="de-title" data-testid="direct-edits-position">
           AI edit {view.position} of {view.items.length}
         </span>
         {#if view.items.length > 1}
@@ -168,6 +181,7 @@ function keepFocus() {
         {/if}
       </div>
     {/if}
+    <div class="de-spoken" role="status">{stepped}</div>
     <div class="de-row de-foot">
       <span class="de-outcome" role="status" data-testid="direct-edits-outcome">{outcome?.text ?? ""}</span>
       {#if outcome?.undo}
@@ -216,6 +230,18 @@ function keepFocus() {
     font-size: var(--tandem-text-sm);
     color: var(--tandem-fg);
     overflow: hidden;
+  }
+  /* That theme already ends the column above the pills. */
+  :global(:root[data-theme="console"]) .de {
+    bottom: var(--tandem-space-2);
+  }
+  .de-spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .de-row {
     display: flex;

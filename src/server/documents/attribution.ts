@@ -10,13 +10,18 @@
 
 import * as Y from "yjs";
 import { Y_MAP_AUTHORSHIP, Y_MAP_DIRECT_EDITS } from "../../shared/constants.js";
-import { anchorsFor, createLocator } from "../../shared/direct-edits/locate.js";
-import type { DirectEditRecord } from "../../shared/direct-edits/record.js";
+import {
+  anchorsFor,
+  createCopyFinder,
+  createLocator,
+  surroundings,
+} from "../../shared/direct-edits/locate.js";
+import { type DirectEditRecord, directEditsOf } from "../../shared/direct-edits/record.js";
 import { toFlatOffset } from "../../shared/positions/types.js";
 import { childrenOf, elementOffsetToRelPos } from "../../shared/positions/ydoc.js";
-import type { AuthorshipRange } from "../../shared/types.js";
+import { type AuthorshipRange, isAuthorshipAuthor } from "../../shared/types.js";
+import { pieceId } from "../../shared/utils.js";
 import { collectBlocks, extractText } from "../mcp/document-model.js";
-import { directEditsOf } from "./direct-edits.js";
 import {
   applyRemap,
   captureRemapInput,
@@ -32,10 +37,19 @@ export interface AuthorSpan extends Pick<AuthorshipRange, "id" | "author" | "tim
   to: number;
 }
 
+/**
+ * A direct edit read off content that is about to go, without its anchors.
+ * `copy` says which of the places reading like it was the edit, when it had one.
+ */
+export interface CapturedEdit {
+  record: DirectEditRecord;
+  copy?: { index: number; of: number };
+}
+
 export interface Attribution {
   text: string;
   spans: AuthorSpan[];
-  edits: DirectEditRecord[];
+  edits: CapturedEdit[];
 }
 
 interface TextBlock {
@@ -89,15 +103,30 @@ function flatOf(doc: Y.Doc, starts: Map<unknown, number>, relative: unknown): nu
 function isAuthorship(raw: unknown): raw is AuthorshipRange {
   const entry = raw as Partial<AuthorshipRange> | null | undefined;
   return (
-    (entry?.author === "user" || entry?.author === "claude") &&
+    isAuthorshipAuthor(entry?.author) &&
     typeof entry.timestamp === "number" &&
     typeof entry.range?.from === "number" &&
     typeof entry.range.to === "number"
   );
 }
 
-/** Read colours and direct edits off the content that is about to go. */
-export function captureAttribution(doc: Y.Doc): Attribution {
+function captureEdits(doc: Y.Doc): CapturedEdit[] {
+  const copiesOf = createCopyFinder(doc);
+  const locate = createLocator(doc, copiesOf);
+  return directEditsOf(doc).map(({ anchors, ...kept }) => {
+    const place = locate({ ...kept, anchors });
+    if (!place) return { record: kept };
+    const record = { ...kept, ...surroundings(place) };
+    const copies = copiesOf(record);
+    const index = copies.findIndex((c) => c.parent === place.parent && c.from === place.from);
+    return index === -1 ? { record: kept } : { record, copy: { index, of: copies.length } };
+  });
+}
+
+/** Read colours and direct edits off the content that is about to go. `text` is its flat text. */
+export function captureAttribution(doc: Y.Doc, text = extractText(doc)): Attribution {
+  const edits = captureEdits(doc);
+  if (doc.getMap(Y_MAP_AUTHORSHIP).size === 0) return { text, spans: [], edits };
   const starts = textStarts(textBlocks(doc));
   const spans: AuthorSpan[] = [];
   doc.getMap(Y_MAP_AUTHORSHIP).forEach((raw, id) => {
@@ -107,7 +136,7 @@ export function captureAttribution(doc: Y.Doc): Attribution {
     const to = relRange ? flatOf(doc, starts, relRange.toRel) : range.to;
     if (from !== null && to !== null && from < to) spans.push({ id, author, timestamp, from, to });
   });
-  return { text: extractText(doc), spans, edits: directEditsOf(doc) };
+  return { text, spans, edits };
 }
 
 /** The parts of a span outside every changed region, where they are in the new text. */
@@ -159,41 +188,59 @@ function entriesFor(span: AuthorSpan, blocks: TextBlock[]): AuthorshipRange[] {
 /**
  * Replace the document's colours and direct edits with these, on the content it
  * has now. `spans` are positions in that content; edits are looked for by what
- * they left, and one whose text is not there any more is dropped. Call it
+ * they left. One that this change of content took the text from is dropped; one
+ * the user had already typed over stays listed, for its earlier text. Call it
  * inside a transaction with a server origin.
  */
 export function writeAttribution(
   doc: Y.Doc,
   spans: readonly AuthorSpan[],
-  edits: readonly DirectEditRecord[],
+  edits: readonly CapturedEdit[],
 ): void {
   const colours = doc.getMap(Y_MAP_AUTHORSHIP);
   for (const key of [...colours.keys()]) colours.delete(key);
   const blocks = textBlocks(doc);
+  const taken = new Set(spans.map((span) => span.id));
   const pieces = new Map<string, number>();
   for (const span of spans) {
     for (const entry of entriesFor(span, blocks)) {
       // The pieces of one entry keep its id with `#n` after it, as the editor's splits do.
       const n = pieces.get(entry.id) ?? 0;
       pieces.set(entry.id, n + 1);
-      const id = n === 0 ? entry.id : `${entry.id}#${n}`;
+      const id = n === 0 ? entry.id : pieceId((key) => taken.has(key), entry.id, n);
+      taken.add(id);
       colours.set(id, { ...entry, id });
     }
   }
 
   const map = doc.getMap(Y_MAP_DIRECT_EDITS);
   for (const key of [...map.keys()]) map.delete(key);
-  const locate = createLocator(doc);
-  for (const edit of edits) {
-    const place = locate(edit);
-    if (place) map.set(edit.id, { ...edit, anchors: anchorsFor(place) });
+  const copiesOf = createCopyFinder(doc);
+  for (const { record, copy } of edits) {
+    if (!copy) {
+      map.set(record.id, record);
+      continue;
+    }
+    const copies = copiesOf(record);
+    if (copies.length !== copy.of) continue;
+    const place = copies[copy.index];
+    const { twin: _was, ...edit } = record;
+    map.set(record.id, {
+      ...edit,
+      ...(copy.of > 1 ? { twin: true } : {}),
+      anchors: anchorsFor(place),
+    });
   }
 }
 
 /** Put what was captured on the content that replaced it. */
-export function applyAttribution(doc: Y.Doc, { text, spans, edits }: Attribution): void {
+export function applyAttribution(
+  doc: Y.Doc,
+  { text, spans, edits }: Attribution,
+  known: readonly Hunk[] | null = null,
+): void {
   if (spans.length === 0 && edits.length === 0) return;
-  const hunks = spans.length > 0 ? lineHunks(text, extractText(doc)) : [];
+  const hunks = known ?? (spans.length > 0 ? lineHunks(text, extractText(doc)) : []);
   writeAttribution(
     doc,
     spans.flatMap((span) => survivingParts(span, hunks)),
@@ -221,12 +268,16 @@ function guarded<T>(what: string, run: () => T): T | null {
 
 /** Read everything anchored in the content, while it is still there. */
 export function captureForSwap(doc: Y.Doc, filePath: string): SwapInput {
-  const attribution = guarded("read who wrote what", () => captureAttribution(doc));
-  return { remap: captureRemapInput(doc, filePath), attribution };
+  const remap = captureRemapInput(doc, filePath);
+  const attribution = guarded("read who wrote what", () => captureAttribution(doc, remap.oldText));
+  return { remap, attribution };
 }
 
 /** Anchor it again in the content that replaced it. */
 export function applyAfterSwap(doc: Y.Doc, { remap, attribution }: SwapInput): ReloadRemap {
-  if (attribution) guarded("write who wrote what", () => applyAttribution(doc, attribution));
-  return applyRemap(doc, remap);
+  const result = applyRemap(doc, remap);
+  if (attribution) {
+    guarded("write who wrote what", () => applyAttribution(doc, attribution, result.hunks));
+  }
+  return result;
 }

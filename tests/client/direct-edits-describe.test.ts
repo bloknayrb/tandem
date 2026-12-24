@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { describeEdit, editCount } from "../../src/client/editor/direct-edits/describe";
+import {
+  announceEdit,
+  describeEdit,
+  editCount,
+} from "../../src/client/editor/direct-edits/describe";
 import type { ReviewItem } from "../../src/client/editor/direct-edits/put-back";
 import type { DirectEditRecord, NodeJson } from "../../src/shared/direct-edits/record";
 
@@ -41,4 +45,15 @@ describe("describeEdit", () => {
 
 it("counts in words", () => {
   expect([editCount(1), editCount(2)]).toEqual(["1 edit", "2 edits"]);
+});
+
+describe("announceEdit", () => {
+  it("says where you are and what was there, cut short when long", () => {
+    expect(announceEdit(item(text("old"), text("new")), 2, 3)).toBe(
+      "AI edit 2 of 3. Before the AI's edit: old",
+    );
+    const long = announceEdit(item(text("x".repeat(500)), text("new")), 1, 1);
+    expect(long).toContain(`${"x".repeat(200)}…`);
+    expect(long).not.toContain("x".repeat(201));
+  });
 });

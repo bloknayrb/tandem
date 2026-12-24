@@ -12,7 +12,7 @@ import SettingsToggle from "./SettingsToggle.svelte";
  * Settings → Panels & annotations. The file and the page id (`collaboration`)
  * keep their first name, which selectors rely on.
  */
-let { settings, onUpdate, readOnly }: SettingsTabContext = $props();
+let { settings, onUpdate, readOnly, connected }: SettingsTabContext = $props();
 
 // Mirrors the Decorations menu: changing any row also unmutes the master
 // overlay, in the same update.
@@ -164,14 +164,14 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
     data-testid="settings-review-direct-edits"
     label="Review the AI's direct edits"
     checked={reviewDirectEdits.on}
-    disabled={!reviewDirectEdits.ready}
+    disabled={!connected || !reviewDirectEdits.ready}
     onToggle={(on) => reviewDirectEdits.set(on)}
   >
     {#snippet hint()}
       Marks each change the AI makes in the text by itself, and lets you step through them to keep
       each one or put the earlier text back. The changes still appear at once, and ones made while
       this is off are not listed. Suggestions are not affected: they always wait for you.
-      {#if !reviewDirectEdits.ready}Tandem has to be connected to change this.{/if}
+      {#if !connected || !reviewDirectEdits.ready}Tandem has to be connected to change this.{/if}
     {/snippet}
   </SettingsToggle>
 </SettingsSection>

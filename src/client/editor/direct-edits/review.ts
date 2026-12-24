@@ -10,23 +10,40 @@
  */
 
 import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
-import { Y_MAP_DIRECT_EDITS } from "../../../shared/constants";
+import { Y_MAP_AUTHORSHIP, Y_MAP_DIRECT_EDITS } from "../../../shared/constants";
 import { anchorsFor, createLocator, surroundings } from "../../../shared/direct-edits/locate";
-import { type DirectEditRecord, readDirectEdit } from "../../../shared/direct-edits/record";
+import {
+  type DirectEditRecord,
+  directEditsOf,
+  readDirectEdit,
+  signature,
+} from "../../../shared/direct-edits/record";
 import { withBrowser } from "../../../shared/origins";
 import { SKIP_AUTO_DISMISS_META } from "../extensions/annotation-auto-dismiss";
 import { authorshipPluginKey } from "../extensions/authorship";
 import { type EditMark, setEditMarks } from "../extensions/direct-edit-marks";
-import { clearColors, colorAsAi } from "./colors";
-import { findItems, pmRangeOf, putBackInto, type ReviewItem } from "./put-back";
+import { type ColorPiece, clearColors, restoreColors } from "./colors";
+import { findItems, type PmRange, pmRangeOf, putBackInto, type ReviewItem } from "./put-back";
 
-/** How long typing has to pause before the edits are looked up again. */
-const REFRESH_MS = 150;
+/** How long typing has to pause before the edits are looked up again: a long document is read whole. */
+const TYPING_MS = 400;
+/** How soon after the first of several other changes (a remote one drops every mark). */
+const CHANGE_MS = 150;
 
-/** The key the put-back records are kept under on an undo step. */
+/** The key the put-back edits are kept under on an undo step. */
 const UNDO_META = "tandemDirectEdits";
+
+/** One edit on an undo step. */
+interface Undoable {
+  record: DirectEditRecord;
+  /** The AI's colours a put-back took off its text. */
+  colors: ColorPiece[];
+  /** The ids of those colours while an undo has them back. */
+  restored: string[];
+}
 
 /** What the last press did, for the message and its Undo. */
 export interface ReviewOutcome {
@@ -61,26 +78,26 @@ export function createDirectEditsReview(
   let items: ReviewItem[] = [];
   let currentId: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let changePending = false;
+  /** Where the edits with a twin are, kept up to date between refreshes. */
+  let twins: { record: DirectEditRecord; range: PmRange }[] = [];
   let destroyed = false;
 
   const indexOfCurrent = () => items.findIndex((item) => item.record.id === currentId);
 
   function find(): ReviewItem[] {
-    const records: DirectEditRecord[] = [];
-    map.forEach((value, key) => {
-      const record = readDirectEdit(key, value);
-      if (record) records.push(record);
-    });
+    const records = directEditsOf(ydoc!);
     return records.length > 0 ? findItems(editor.state.doc, ydoc!, records) : [];
   }
 
-  function refresh() {
+  function refresh(found = find()) {
     clearTimeout(timer);
-    timer = undefined;
+    changePending = false;
     if (destroyed || editor.isDestroyed) return;
     const at = Math.max(0, indexOfCurrent());
     const had = items.length;
-    items = find();
+    items = found;
+    twins = items.flatMap(({ record, range }) => (record.twin && range ? [{ record, range }] : []));
     if (indexOfCurrent() === -1) {
       // The one shown is gone: show what took its place.
       currentId = (items[at] ?? items.at(-1))?.record.id ?? null;
@@ -89,14 +106,51 @@ export function createDirectEditsReview(
       const marks = items.flatMap(({ record, range }): EditMark[] =>
         range ? [{ ...range, current: record.id === currentId }] : [],
       );
-      editor.view.dispatch(setEditMarks(editor.state.tr, marks));
+      editor.view.dispatch(setEditMarks(editor.state.tr, marks, items.length > 0));
     }
     opts.onChange();
   }
 
+  /** Not put off by later changes, so a run of them can't keep the marks away. */
   const refreshSoon = () => {
+    if (changePending) return;
+    changePending = true;
     clearTimeout(timer);
-    timer = setTimeout(refresh, REFRESH_MS);
+    timer = setTimeout(() => refresh(), CHANGE_MS);
+  };
+
+  /**
+   * Of two items that read the same, Yjs drops either one when the user deletes
+   * one. If that was the AI's, its anchors now sit on the user's: let them go.
+   */
+  function followTwins({ mapping }: Transaction) {
+    const [left, deleted] = [[] as typeof twins, [] as typeof twins];
+    for (const { record, range } of twins) {
+      const { from, to } = range;
+      const [start, end] = [mapping.mapResult(from, 1), mapping.mapResult(to, -1)];
+      const went = from < to ? end.pos <= start.pos : start.deletedAcross;
+      if (went) deleted.push({ record, range });
+      else left.push({ record, range: { from: start.pos, to: Math.max(start.pos, end.pos) } });
+    }
+    twins = left;
+    if (deleted.length === 0) return;
+    withBrowser(ydoc!, () => {
+      for (const { record } of deleted) {
+        const { anchors: _another, ...rest } = record;
+        if (map.has(record.id)) map.set(record.id, rest);
+      }
+    });
+  }
+
+  const onUpdate = ({ transaction }: { transaction: Transaction }) => {
+    if (transaction.getMeta(ySyncPluginKey)) {
+      twins = []; // The whole document was replaced: these positions mean nothing now.
+      return refreshSoon();
+    }
+    followTwins(transaction);
+    if (changePending) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => refresh(), TYPING_MS);
   };
 
   function reveal() {
@@ -109,40 +163,50 @@ export function createDirectEditsReview(
     refresh();
   }
 
-  /** List edits again whose AI text an undo just brought back, and colour it as the AI's. */
-  function relist(records: readonly DirectEditRecord[]) {
+  /** List edits again whose AI text an undo just brought back, in the colours it had. */
+  function relist(undoables: readonly Undoable[]) {
     const locate = createLocator(ydoc!);
-    for (const record of records) {
+    for (const undoable of undoables) {
+      const { record, colors } = undoable;
       const place = locate(record);
       if (!place || map.has(record.id)) continue;
       const range = pmRangeOf(editor.state.doc, place);
       // Fresh anchors: the old ones follow the undone text in this window only.
       const fresh = { ...record, ...surroundings(place), anchors: anchorsFor(place) };
       withBrowser(ydoc!, () => map.set(record.id, fresh));
-      if (range) colorAsAi(ydoc!, editor.state.doc, range);
+      if (range) undoable.restored = restoreColors(ydoc!, editor.state.doc, range.from, colors);
     }
+  }
+
+  /** The other way round: a redo has just put the edits back again. */
+  function unlist(undoables: readonly Undoable[]) {
+    const authorship = ydoc!.getMap(Y_MAP_AUTHORSHIP);
+    withBrowser(ydoc!, () => {
+      for (const { record, restored } of undoables) {
+        for (const id of restored) authorship.delete(id);
+        // A newer edit of the AI's may have taken this one in: that one still waits.
+        const now = readDirectEdit(record.id, map.get(record.id));
+        if (now && signature(now.after) === signature(record.after)) map.delete(record.id);
+      }
+    });
   }
 
   const onPopped = (event: {
     stackItem: { meta: Map<unknown, unknown> };
     type: "undo" | "redo";
   }) => {
-    const records = event.stackItem.meta.get(UNDO_META) as DirectEditRecord[] | undefined;
-    if (!records) return;
+    const undoables = event.stackItem.meta.get(UNDO_META) as Undoable[] | undefined;
+    if (!undoables) return;
     // Undoing made the matching redo step, and the other way round: it carries them on.
     const other = event.type === "undo" ? undoManager.redoStack : undoManager.undoStack;
-    other.at(-1)?.meta.set(UNDO_META, records);
-    if (event.type === "undo") relist(records);
-    else {
-      withBrowser(ydoc, () => {
-        for (const { id } of records) map.delete(id);
-      });
-    }
+    other.at(-1)?.meta.set(UNDO_META, undoables);
+    if (event.type === "undo") relist(undoables);
+    else unlist(undoables);
     refreshSoon();
   };
 
   map.observe(refreshSoon);
-  editor.on("update", refreshSoon);
+  editor.on("update", onUpdate);
   undoManager.on("stack-item-popped", onPopped);
   refresh();
 
@@ -156,16 +220,19 @@ export function createDirectEditsReview(
 
     step(by) {
       items = find();
-      if (items.length === 0) return refresh();
+      if (items.length === 0) return refresh(items);
       const next = (Math.max(0, indexOfCurrent()) + by + items.length) % items.length;
       currentId = items[next].record.id;
-      refresh();
+      refresh(items);
       reveal();
     },
 
     keep(ids) {
       const kept = new Map(ids.filter((id) => map.has(id)).map((id) => [id, map.get(id)]));
-      if (kept.size === 0) return null;
+      if (kept.size === 0) {
+        refresh(); // Another window was first.
+        return null;
+      }
       write(() => {
         for (const id of kept.keys()) map.delete(id);
       });
@@ -195,36 +262,42 @@ export function createDirectEditsReview(
         items.filter((item) => ids.includes(item.record.id)),
       );
       if (done.length === 0) {
-        refresh();
+        refresh(items);
         return null;
       }
       // Its own undo step, not merged with the typing before or after it.
       undoManager.stopCapturing();
       const depth = undoManager.undoStack.length;
-      clearColors(
+      const colors = clearColors(
         ydoc,
         state.doc,
-        done.map((item) => item.range!),
+        done.filter((item) => item.changed === "text").map((item) => item.range),
       );
       // The restored text is nobody's new writing, and not the user deleting some.
       tr.setMeta(authorshipPluginKey, { type: "put-back" }).setMeta(SKIP_AUTO_DISMISS_META, true);
       editor.view.dispatch(tr);
-      const records = done.map((item) => item.record);
+      const undoables = done.map(
+        ({ record, range }): Undoable => ({
+          record,
+          colors: colors.get(range) ?? [],
+          restored: [],
+        }),
+      );
       const undoStep = undoManager.undoStack.at(-1);
-      if (undoManager.undoStack.length > depth) undoStep?.meta.set(UNDO_META, records);
+      if (undoManager.undoStack.length > depth) undoStep?.meta.set(UNDO_META, undoables);
       undoManager.stopCapturing();
       write(() => {
-        for (const { id } of records) map.delete(id);
+        for (const { record } of undoables) map.delete(record.id);
       });
       reveal();
       return {
         action: "put-back",
-        count: records.length,
+        count: undoables.length,
         undo() {
           // Only while it is still the last thing done, or this would undo something else.
-          if (destroyed || undoStep?.meta.get(UNDO_META) !== records) return false;
+          if (destroyed || undoStep?.meta.get(UNDO_META) !== undoables) return false;
           if (undoManager.undoStack.at(-1) !== undoStep) return false;
-          currentId = records[0].id;
+          currentId = undoables[0].record.id;
           undoManager.undo();
           refresh();
           reveal();
@@ -237,9 +310,9 @@ export function createDirectEditsReview(
       destroyed = true;
       clearTimeout(timer);
       map.unobserve(refreshSoon);
-      editor.off("update", refreshSoon);
+      editor.off("update", onUpdate);
       undoManager.off("stack-item-popped", onPopped);
-      if (!editor.isDestroyed) editor.view.dispatch(setEditMarks(editor.state.tr, []));
+      if (!editor.isDestroyed) editor.view.dispatch(setEditMarks(editor.state.tr, [], false));
     },
   };
 }

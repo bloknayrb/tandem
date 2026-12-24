@@ -5,7 +5,7 @@ import type { Request, Response } from "express";
 import { API_SESSIONS_CLEAR, API_SESSIONS_DELETE } from "../../../shared/api-paths.js";
 import { isStoreReadOnly } from "../../annotations/store.js";
 import { isLoopback } from "../../auth/middleware.js";
-import { forgetAllClosed, forgetClosed } from "../../documents/closed-attribution.js";
+import { countClosed, forgetAllClosed, forgetClosed } from "../../documents/closed-attribution.js";
 import { isDarkDocx } from "../../file-io/docx-flag.js";
 import {
   assertLoopbackForMutation,
@@ -33,7 +33,8 @@ export async function handleListSessions(req: Request, res: Response): Promise<v
     const data = loopback
       ? sessions
       : sessions.map((s) => ({ ...s, filePath: path.basename(s.filePath) }));
-    res.json({ data: { sessions: data } });
+    // Files with no session, whose AI colours or waiting edits "Clear all" would drop.
+    res.json({ data: { sessions: data, closedFiles: loopback ? await countClosed() : 0 } });
   } catch (err: unknown) {
     sendApiError(res, err);
   }

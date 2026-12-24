@@ -150,7 +150,7 @@ const MAX_EDIT_LINES = 2000;
  * wall-clock `timeout`, so the remap never depends on machine speed; past it the
  * coarse one-hunk fallback above applies.
  */
-const MAX_DIFF_WORK = 20_000_000;
+export const MAX_DIFF_WORK = 20_000_000;
 
 /** The edit budget for texts of these sizes (at least 1, at most {@link MAX_EDIT_LINES}). */
 export function editBudgetFor(oldText: string, newText: string): number {

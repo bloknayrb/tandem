@@ -460,6 +460,20 @@ describe("FileOpenDialog unified (#378)", () => {
       expect(document.activeElement).toBe(getByTestId("sessions-toggle"));
     });
 
+    it("(i2) Clear all is offered for closed files' records alone, and says so", async () => {
+      fetchMock.mockImplementation(async () => ({
+        ok: true,
+        json: async () => ({ data: { sessions: [], closedFiles: 2 } }),
+      }));
+      const { getByTestId, queryByTestId } = await renderExpanded();
+      expect(queryByTestId("sessions-empty")).toBeNull();
+      await fireEvent.click(getByTestId("sessions-clear-all"));
+      await tick();
+      expect(getByTestId("sessions-clear-all-confirm").parentElement?.textContent).toContain(
+        "Clear the AI's colors and edits kept for 2 closed files?",
+      );
+    });
+
     it("(j2) Clear all is likewise gated — a second press issues no second clear", async () => {
       const settle = gateMutations({ ok: true });
       const { getByTestId, queryByTestId } = await renderExpanded();

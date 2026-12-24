@@ -27,9 +27,9 @@ import {
   forgetAllClosed,
   forgetClosed,
   parseClosedRecord,
+  recordName,
   sweepClosed,
 } from "../../src/server/documents/closed-attribution.js";
-import { directEditsOf } from "../../src/server/documents/direct-edits.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import {
   reloadDocumentFromMarkdown,
@@ -52,8 +52,8 @@ import { cleanupSessions, saveSession } from "../../src/server/session/manager.j
 import { getDocument } from "../../src/server/yjs/provider.js";
 import { SESSION_MAX_AGE, Y_MAP_AUTHORSHIP } from "../../src/shared/constants.js";
 import { locate } from "../../src/shared/direct-edits/locate.js";
-import { plainText } from "../../src/shared/direct-edits/record.js";
-import { withInternal } from "../../src/shared/origins.js";
+import { directEditsOf, plainText } from "../../src/shared/direct-edits/record.js";
+import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import { toFlatOffset } from "../../src/shared/positions/types.js";
 import { aiEdit } from "../helpers/ai-edit.js";
 import {
@@ -64,6 +64,7 @@ import {
 import { clearOpenDocs } from "../helpers/doc-service.js";
 
 const DAY = 24 * 60 * 60 * 1000;
+const NOW = 1_800_000_000_000;
 
 function markdownDoc(md: string): Y.Doc {
   const doc = new Y.Doc();
@@ -152,8 +153,6 @@ describe("colours across a content swap", () => {
 });
 
 describe("the record of a closed file", () => {
-  const NOW = 1_800_000_000_000;
-
   it("puts colours back line by line, and drops a changed line's", () => {
     const doc = markdownDoc("alpha beta\n\ngamma delta\n\nomega");
     for (const target of ["beta", "delta", "omega"]) colour(doc, target);
@@ -200,6 +199,89 @@ describe("the record of a closed file", () => {
     });
     expect(aiText(next)).toEqual(["pha"]);
   });
+});
+
+describe("carrying repeated and changed edits over", () => {
+  beforeEach(() => setReviewDirectEdits(true));
+  afterEach(() => setReviewDirectEdits(false));
+
+  const reopened = (doc: Y.Doc, md: string) => {
+    const next = markdownDoc(md);
+    applyClosedRecord(next, parseClosedRecord(JSON.stringify(closedRecordOf(doc, NOW)), NOW)!);
+    return next;
+  };
+
+  it("finds the right one of several places that read the same", () => {
+    const doc = markdownDoc("- status: open\n- status: done\n- status: open");
+    aiEdit(doc, "done", "open");
+    const same = "- status: open\n- status: open\n- status: open";
+    const next = reopened(doc, same);
+    const [edit] = directEditsOf(next);
+    expect(edit.twin).toBe(true);
+    expect(locate(next, edit)?.path).toEqual([0, 1, 0]);
+    // One fewer: there is no telling which one went.
+    expect(directEditsOf(reopened(doc, "- status: open\n- status: open"))).toEqual([]);
+    swap(doc, same);
+    expect(locate(doc, directEditsOf(doc)[0])?.path).toEqual([0, 1, 0]);
+  });
+
+  it("still finds an edit whose neighbours the user changed first", () => {
+    const doc = markdownDoc("one two three");
+    aiEdit(doc, "two", "2");
+    withBrowser(doc, () => {
+      const text = (doc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      text.insert(4, "and ");
+    });
+    const next = reopened(doc, "one and 2 three");
+    expect(locate(next, directEditsOf(next)[0])).toMatchObject({ from: 8, to: 9 });
+  });
+
+  it("still lists an edit the user had typed over, for its earlier text", () => {
+    const doc = markdownDoc("one two three");
+    aiEdit(doc, "two", "twenty");
+    withBrowser(doc, () => {
+      const text = (doc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      text.insert(6, "XX");
+    });
+    const next = reopened(doc, extractText(doc));
+    const [edit] = directEditsOf(next);
+    expect(plainText(edit.before ?? [])).toBe("two");
+    expect(locate(next, edit)).toBeNull();
+    swap(next, `${extractText(doc)}\n\nmore`);
+    expect(directEditsOf(next)).toHaveLength(1);
+  });
+
+  it("keeps the colour of every piece of an entry that was split before", () => {
+    const doc = markdownDoc("aaa bbb ccc\n\nother");
+    const map = doc.getMap("authorship");
+    colour(doc, "aaa");
+    const [[id, entry]] = [...map.entries()] as [string, { id: string }][];
+    colour(doc, "ccc");
+    const [last] = [...map.keys()].filter((key) => key !== id);
+    withInternal(doc, () => {
+      const piece = map.get(last) as object;
+      map.delete(last);
+      map.set(`${id}#1`, { ...piece, id: `${id}#1` });
+      // The first piece covers two blocks after all, so it is cut again.
+      map.set(id, { ...entry, relRange: undefined, range: { from: 0, to: 17 } });
+    });
+    const covered = aiText(doc).join("").length;
+    swap(doc, "aaa bbb ccc\n\nother\n\nnew");
+    expect(aiText(doc).join("").length).toBeGreaterThanOrEqual(covered - 1);
+    expect(aiText(doc)).toContain("ccc");
+  });
+});
+
+it("never takes a file name from a request (#1517)", async () => {
+  expect(recordName("/tmp/a.md")).toMatch(/^[0-9a-f]{64}\.json$/);
+  expect(recordName("upload://abc/x")).toBeNull();
+  expect(recordName("upload://x\\..\\..\\..\\.claude/x")).toBeNull();
+  const bait = path.join(SESSION_DIR, "closed", "upload_abc.json");
+  await fs.mkdir(path.dirname(bait), { recursive: true });
+  await fs.writeFile(bait, "{}");
+  await forgetClosed("upload://abc/x");
+  expect(await fs.readFile(bait, "utf-8")).toBe("{}");
+  await fs.rm(bait);
 });
 
 describe("closing a tab and opening the file again", () => {

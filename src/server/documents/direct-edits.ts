@@ -23,27 +23,27 @@ import {
 } from "../../shared/constants.js";
 import {
   anchorsFor,
-  blocksJson,
   contains,
+  createCopyFinder,
   createLocator,
   elementJson,
   inlineJson,
-  inlineLength,
+  nodeJson,
   type Place,
   placeJson,
   surroundings,
 } from "../../shared/direct-edits/locate.js";
 import {
   type DirectEditRecord,
+  directEditsOf,
   MAX_DIRECT_EDIT_BYTES,
   MAX_DIRECT_EDITS,
   MAX_DIRECT_EDITS_BYTES,
   type NodeJson,
-  readDirectEdit,
   signature,
 } from "../../shared/direct-edits/record.js";
 import { withMcp } from "../../shared/origins.js";
-import { childrenOf, isTextblockName } from "../../shared/positions/ydoc.js";
+import { childrenOf, getElementTextLength, isTextblockName } from "../../shared/positions/ydoc.js";
 import { generateDirectEditId } from "../../shared/utils.js";
 import { getDocument } from "../yjs/provider.js";
 
@@ -63,17 +63,10 @@ export function reviewsDirectEdits(): boolean {
   return ctrl?.getMap(Y_MAP_USER_AWARENESS).get(Y_MAP_REVIEW_DIRECT_EDITS) === true;
 }
 
-export function directEditsOf(doc: Y.Doc): DirectEditRecord[] {
-  const records: DirectEditRecord[] = [];
-  doc.getMap(Y_MAP_DIRECT_EDITS).forEach((value, key) => {
-    const record = readDirectEdit(key, value);
-    if (record) records.push(record);
-  });
-  return records;
-}
-
 function lengthOf(place: Pick<Place, "kind" | "parent">): number {
-  return place.kind === "inline" ? inlineLength(place.parent) : childrenOf(place.parent).length;
+  return place.kind === "inline"
+    ? getElementTextLength(place.parent as Y.XmlElement)
+    : childrenOf(place.parent).length;
 }
 
 /**
@@ -131,14 +124,15 @@ function undoneJson(place: Place, taken: Located[]): NodeJson[] | null {
 function plainJson(place: Place, taken: Located[]): NodeJson[] | null {
   if (place.kind === "inline") return inlineJson(place.parent, place.from, place.to);
   const out: NodeJson[] = [];
+  const children = childrenOf(place.parent);
   for (let i = place.from; i < place.to; i++) {
-    const child = childrenOf(place.parent)[i] as Y.XmlElement;
+    const child = children[i] as Y.XmlElement;
     const path = [...place.path, i];
     const inside = taken.filter((item) => path.every((step, k) => item.place.path[k] === step));
     if (inside.length === 0) {
-      const json = blocksJson(place.parent, i, i + 1);
+      const json = nodeJson(child);
       if (!json) return null;
-      out.push(...json);
+      out.push(json);
       continue;
     }
     const kind = isTextblockName(child.nodeName) ? "inline" : "blocks";
@@ -150,7 +144,7 @@ function plainJson(place: Place, taken: Located[]): NodeJson[] | null {
   return out;
 }
 
-const sizeOf = (value: unknown): number => JSON.stringify(value).length;
+const sizeOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
 /** The record as it is kept: without its text once it, or the document's edits together, are too big. */
 function withinLimits(record: DirectEditRecord, others: DirectEditRecord[]): DirectEditRecord {
@@ -172,28 +166,47 @@ function begin(doc: Y.Doc, region: Place, leavesGap: boolean): FinishDirectEdit 
   const before = undoneJson(grown, taken);
   if (!before) return NOTHING;
   const tail = lengthOf(grown) - grown.to;
+  const found = new Set(earlier.map((item) => item.record.id));
 
   return () => {
     const place = { ...grown, to: lengthOf(grown) - tail };
     const after = placeJson(place);
     if (!after) return;
     const map = doc.getMap(Y_MAP_DIRECT_EDITS);
-    const ids = new Set(taken.map((item) => item.record.id));
-    const others = directEditsOf(doc).filter((record) => !ids.has(record.id));
+    const gone = new Set(taken.map((item) => item.record.id));
+    let others = directEditsOf(doc).filter((record) => !gone.has(record.id));
+    if (signature(before) === signature(after) || others.length >= MAX_DIRECT_EDITS) {
+      withMcp(doc, () => gone.forEach((id) => map.delete(id)));
+      return;
+    }
+    const id = taken[0]?.record.id ?? generateDirectEditId();
+    const record: DirectEditRecord = {
+      id,
+      kind: place.kind,
+      at: Date.now(),
+      before,
+      after,
+      ...surroundings(place),
+      anchors: anchorsFor(place),
+    };
+    const copiesOf = createCopyFinder(doc);
+    const alike = others.filter((other) => signature(other.after) === signature(after));
+    // An earlier edit whose text the user had changed can read like itself again
+    // through this one. It would claim the same words, so it goes.
+    const locateNow = createLocator(doc, copiesOf);
+    for (const other of alike) {
+      const claimed = found.has(other.id) ? null : locateNow(other);
+      if (claimed?.parent === place.parent && entangled(place, claimed, false)) gone.add(other.id);
+    }
+    others = others.filter((other) => !gone.has(other.id));
+    if (copiesOf(record).length > 1) record.twin = true;
     withMcp(doc, () => {
-      for (const id of ids) map.delete(id);
-      if (signature(before) === signature(after) || others.length >= MAX_DIRECT_EDITS) return;
-      const id = taken[0]?.record.id ?? generateDirectEditId();
-      const record: DirectEditRecord = {
-        id,
-        kind: place.kind,
-        at: Date.now(),
-        before,
-        after,
-        ...surroundings(place),
-        anchors: anchorsFor(place),
-      };
+      for (const old of gone) map.delete(old);
       map.set(id, withinLimits(record, others));
+      for (const other of alike) {
+        if (gone.has(other.id) || other.twin || copiesOf(other).length < 2) continue;
+        map.set(other.id, { ...other, twin: true });
+      }
     });
   };
 }

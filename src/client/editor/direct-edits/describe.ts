@@ -30,3 +30,10 @@ export function describeEdit({ record, range }: ReviewItem): EditDescription {
 }
 
 export const editCount = (count: number): string => (count === 1 ? "1 edit" : `${count} edits`);
+
+/** The same in one sentence, for a screen reader after a step. */
+export function announceEdit(item: ReviewItem, position: number, total: number): string {
+  const { label, before, blocked } = describeEdit(item);
+  const text = before && (before.length > 200 ? `${before.slice(0, 200)}…` : before);
+  return [`AI edit ${position} of ${total}.`, label, text, blocked].filter(Boolean).join(" ");
+}

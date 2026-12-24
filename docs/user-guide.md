@@ -454,9 +454,13 @@ If you rewrite the AI's words, the edit can no longer be put back automatically,
 delete your text. The bar still shows the earlier text, so you can copy it. An edit of more than about
 256 KB is listed without its earlier text.
 
-You can close the document halfway through and go on later, for up to 30 days. Not listed: a whole
-document the AI creates, a version it restores (see [Version history](#saving)), and changes made to
-the file outside Tandem.
+The same goes when the document holds another passage that reads exactly the same and Tandem can no longer
+tell which one is the AI's.
+
+You can close the document halfway through and go on later, for up to 30 days. If another program
+changes the text of an edit meanwhile, that edit leaves the list. Not listed: a whole document the AI
+creates, a version it restores (see [Version history](#saving)), changes made to the file outside
+Tandem, and new edits once 500 are waiting.
 
 ### Keyboard Review
 
