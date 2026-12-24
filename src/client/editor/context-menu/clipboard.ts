@@ -10,14 +10,16 @@ const RETRY_FOR_MS = 2000;
  * which would only ask again.
  */
 export async function readWithPermission<T>(read: () => Promise<T>): Promise<T> {
-  const giveUpAt = Date.now() + RETRY_FOR_MS;
-  let retrying = false;
+  /** From the first refusal: the prompt can stay open for any length of time. */
+  let giveUpAt: number | null = null;
   for (;;) {
     try {
       return await read();
     } catch (err) {
-      if (!retrying && !(await isGranted())) throw err;
-      retrying = true;
+      if (giveUpAt === null) {
+        if (!(await isGranted())) throw err;
+        giveUpAt = Date.now() + RETRY_FOR_MS;
+      }
       if (Date.now() >= giveUpAt) throw err;
       await new Promise((done) => setTimeout(done, RETRY_MS));
     }

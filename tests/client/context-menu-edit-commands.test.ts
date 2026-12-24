@@ -27,7 +27,10 @@ function stubEditor(over: { isEditable?: boolean; isDestroyed?: boolean; empty?:
 
 const allowed = (editor: Editor) => ALL.filter((c) => canRunEditCommand(c, editor));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("canRunEditCommand", () => {
   it("offers everything with a selection in an editable document", () => {
@@ -75,13 +78,25 @@ describe("runEditCommand", () => {
       });
 
     it("pastes after Allow, although the prompt still has the focus", async () => {
+      vi.useFakeTimers();
       const { editor, raw } = stubEditor();
-      const read = vi.fn(async () => []).mockRejectedValueOnce(refused);
+      // Allow is pressed after ten seconds; the focus is back 230 ms later.
+      let answered = 0;
+      const read = async () => {
+        if (answered === 0) {
+          await new Promise((done) => setTimeout(done, 10_000));
+          answered = Date.now();
+        }
+        if (Date.now() - answered < 230) throw refused;
+        return [];
+      };
       stubClipboard("granted", read);
       const pasted = vi.fn();
       const blocked = vi.fn();
       raw.view.dom.addEventListener("paste", pasted);
-      await runEditCommand("paste", editor, blocked);
+      const done = runEditCommand("paste", editor, blocked);
+      await vi.advanceTimersByTimeAsync(10_500);
+      await done;
       expect(pasted).toHaveBeenCalledOnce();
       expect(blocked).not.toHaveBeenCalled();
     });
@@ -102,7 +117,6 @@ describe("runEditCommand", () => {
       const done = runEditCommand("paste", stubEditor().editor, blocked);
       await vi.advanceTimersByTimeAsync(2200);
       await done;
-      vi.useRealTimers();
       expect(blocked).toHaveBeenCalledOnce();
     });
   });
