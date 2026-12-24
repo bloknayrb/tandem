@@ -1,12 +1,15 @@
 /**
  * Saving a Portable Markdown file from the editor: a save that can't be
- * written says where and scrolls there (#2799).
+ * written says where and scrolls there (#2799), and an edit keeps the file's
+ * recorded page layout.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { PmdLayout } from "../../src/server/file-io/pmd/layout-engine.js";
+import { recordLayout } from "../../src/server/file-io/pmd/record-layout.js";
 import { cleanupAllOpenDocuments, cleanupFixtureDir, McpTestClient } from "./helpers";
 
 const filler = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of the filler.`);
@@ -83,4 +86,29 @@ test("a save that can't be written names the fix, shows the place, and then save
   await page.keyboard.type(" ");
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(onDisk).toContain("Opening line. v2 *(draft)*");
+});
+
+test("an edit keeps the file's recorded page layout, made again for the new text", async ({
+  page,
+}) => {
+  const root = path.resolve(import.meta.dirname, "../..");
+  const engine = await WebAssembly.compile(
+    fs.readFileSync(path.join(root, "vendor/pmd-web/pmd.wasm")),
+  );
+  const recorded = recordLayout(
+    engine,
+    fs.readFileSync(path.join(root, "tests/fixtures/pmd/article.pmd"), "utf-8"),
+  );
+  if (!recorded) throw new Error("the document could not be laid out");
+  await open(page, recorded, "A sample of running text");
+  await page.locator(".tiptap p", { hasText: "A sample of running text" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Edited");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(onDisk).toContain(" Edited");
+  expect(new PmdLayout(engine, onDisk()).verdict).toEqual({
+    valid: true,
+    recorded: true,
+    stale: false,
+  });
 });
