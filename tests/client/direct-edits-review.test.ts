@@ -5,27 +5,35 @@
  */
 
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { Editor } from "@tiptap/core";
+import { Editor, type Extensions } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 import {
   createDirectEditsReview,
   type DirectEditsReview,
 } from "../../src/client/editor/direct-edits/review";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { AnnotationAutoDismiss } from "../../src/client/editor/extensions/annotation-auto-dismiss";
+import { AnnotationPingExtension } from "../../src/client/editor/extensions/annotationPing";
 import { AuthorshipExtension } from "../../src/client/editor/extensions/authorship";
+import { AwarenessExtension } from "../../src/client/editor/extensions/awareness";
 import {
   DirectEditMarksExtension,
   directEditMarksKey,
 } from "../../src/client/editor/extensions/direct-edit-marks";
 import { relRangeToPmPositions } from "../../src/client/positions";
+import { loadMarkdown } from "../../src/server/file-io/markdown.js";
 import { extractText, registerDocumentTools } from "../../src/server/mcp/document.js";
-import { Y_MAP_ANNOTATIONS, Y_MAP_AUTHORSHIP } from "../../src/shared/constants";
+import {
+  AUTHORSHIP_TOGGLE_KEY,
+  Y_MAP_ANNOTATIONS,
+  Y_MAP_AUTHORSHIP,
+  Y_MAP_AWARENESS,
+} from "../../src/shared/constants";
 import { directEditsOf } from "../../src/shared/direct-edits/record.js";
-import { withBrowser } from "../../src/shared/origins";
+import { withBrowser, withInternal } from "../../src/shared/origins";
 import { toFlatOffset } from "../../src/shared/positions/types";
 import { anchorFlatRange } from "../../src/shared/positions/ydoc";
 import type { AuthorshipRange } from "../../src/shared/types";
@@ -188,6 +196,54 @@ const CASES: [string, string, (rig: Rig) => Promise<void>][] = [
   ],
   ["a table cell", "| a | b |\n| - | - |\n| c | d |", (r) => edit(r, "c", "see")],
 ];
+
+describe("a reload from disk while the editor is open", () => {
+  /** The editor's own document, joined to the server's as over the network. */
+  function openSynced(md: string, extensions: (doc: Y.Doc) => Extensions) {
+    const server = setupMarkdownDoc(`direct-edits-sync-${n++}`, md);
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(server));
+    server.on("update", (update: Uint8Array) => Y.applyUpdate(doc, update));
+    doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin) Y.applyUpdate(server, update);
+    });
+    const editor = new Editor({
+      extensions: [
+        ...buildSchemaExtensions(),
+        Collaboration.configure({ document: doc }),
+        ...extensions(doc),
+      ],
+    });
+    cleanups.push(() => editor.destroy());
+    return { server, editor };
+  }
+
+  it.each([
+    ["authorship", Y_MAP_AUTHORSHIP, (ydoc: Y.Doc) => AuthorshipExtension.configure({ ydoc })],
+    ["awareness", Y_MAP_AWARENESS, (ydoc: Y.Doc) => AwarenessExtension.configure({ ydoc })],
+    ["pings", Y_MAP_ANNOTATIONS, (ydoc: Y.Doc) => AnnotationPingExtension.configure({ ydoc })],
+  ])("is not undone by the %s redraw it causes", async (_name, map, extension) => {
+    localStorage.setItem(AUTHORSHIP_TOGGLE_KEY, "true");
+    cleanups.push(() => localStorage.removeItem(AUTHORSHIP_TOGGLE_KEY));
+    const { server, editor } = openSynced("old words", (doc) => [extension(doc)]);
+    // Past the quiet time after which a new annotation pings.
+    await new Promise((r) => setTimeout(r, 1_100));
+    withInternal(server, () => {
+      loadMarkdown(server, "new words");
+      server.getMap(map).set("ann_new", {
+        id: "ann_new",
+        type: "comment",
+        author: "claude",
+        status: "pending",
+        content: "hi",
+        range: { from: 0, to: 3 },
+        timestamp: 1,
+      });
+    });
+    expect(editor.getText()).toBe("new words");
+    expect(extractText(server)).toBe("new words");
+  });
+});
 
 describe("the user's own words", () => {
   it("are not taken for the AI's copy after that one was deleted", async () => {

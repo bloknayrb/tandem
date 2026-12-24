@@ -18,6 +18,7 @@ import {
   pmSelectionToFlat,
   relRangeToPmPositions,
 } from "../../positions";
+import { afterYjsTransaction } from "./after-yjs-transaction";
 
 export const authorshipPluginKey = new PluginKey("tandemAuthorship");
 
@@ -1119,14 +1120,12 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
 
         view(editorView) {
           // Observe Y.Map changes and trigger decoration rebuild
-          const observer = () => {
+          const rebuild = () => {
             // `buildAuthorshipDecorations` short-circuits to an empty set while
             // the overlay is hidden, so a rebuild dispatched now is a whole
             // ProseMirror transaction for a discarded result. Nothing is lost
-            // by skipping: the `toggle` branch rebuilds from scratch when the
-            // overlay comes back on. This matters because the reap made map
-            // writes fire on DELETIONS too — backspacing over your own recent
-            // text hits this on nearly every keypress.
+            // by skipping: the `toggle` branch rebuilds from scratch. The reap
+            // writes the map on DELETIONS too, so nearly every backspace hits this.
             const current = authorshipPluginKey.getState(editorView.state) as
               | AuthorshipPluginState
               | undefined;
@@ -1134,17 +1133,17 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
             const tr = editorView.state.tr.setMeta(authorshipPluginKey, { type: "rebuild" });
             editorView.dispatch(tr);
           };
-          authorshipMap.observe(observer);
+          const redraw = afterYjsTransaction(ydoc, rebuild);
+          authorshipMap.observe(redraw.request);
 
           // Rebuild after initial sync — data may arrive before the observer is attached
-          const syncRebuild = setTimeout(() => {
-            if (authorshipMap.size > 0) observer();
-          }, 500);
+          const syncRebuild = setTimeout(() => authorshipMap.size > 0 && rebuild(), 500);
 
           return {
             destroy() {
               clearTimeout(syncRebuild);
-              authorshipMap.unobserve(observer);
+              redraw.cancel();
+              authorshipMap.unobserve(redraw.request);
             },
           };
         },

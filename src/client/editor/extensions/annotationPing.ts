@@ -6,6 +6,7 @@ import { Y_MAP_ANNOTATIONS } from "../../../shared/constants";
 import type { Annotation } from "../../../shared/types";
 import { loadSettings } from "../../hooks/useTandemSettings";
 import { annotationToPmRange } from "../../positions";
+import { afterYjsTransaction } from "./after-yjs-transaction";
 import {
   type DecorationVisibility,
   parseStoredVisibility,
@@ -196,6 +197,11 @@ export const AnnotationPingExtension = Extension.create<{ ydoc: Y.Doc | null }>(
             settleTimer = setTimeout(goLive, SETTLE_MS);
           };
 
+          const arrived: [string, Annotation][] = [];
+          const pings = afterYjsTransaction(ydoc, () => {
+            for (const [id, ann] of arrived.splice(0)) schedulePing(id, ann);
+          });
+
           const observer = (event: Y.YMapEvent<unknown>) => {
             // Still settling: defer go-live until the sync burst quiets. (Keys are
             // also folded into seenIds below, so this window can never ping.)
@@ -207,8 +213,9 @@ export const AnnotationPingExtension = Extension.create<{ ydoc: Y.Doc | null }>(
               const ann = annotationsMap.get(id) as Annotation | undefined;
               const ping = shouldPing(ann, { isLive, alreadySeen: seenIds.has(id), visible });
               seenIds.add(id);
-              if (ping && ann) schedulePing(id, ann);
+              if (ping && ann) arrived.push([id, ann]);
             }
+            if (arrived.length > 0) pings.request();
           };
           annotationsMap.observe(observer);
           armGoLive(); // also covers the no-annotations / no-observer-fire case
@@ -216,6 +223,7 @@ export const AnnotationPingExtension = Extension.create<{ ydoc: Y.Doc | null }>(
           return {
             destroy() {
               destroyed = true;
+              pings.cancel();
               clearTimeout(settleTimer);
               for (const timer of pingTimers.values()) clearTimeout(timer);
               pingTimers.clear();
