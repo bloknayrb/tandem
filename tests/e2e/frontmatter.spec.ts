@@ -167,7 +167,11 @@ test("names: added with a value, renamed, removed", async ({ page }) => {
   await expect(remove).toHaveCount(1);
   await page.locator('[data-property="tags"]').getByTestId("property-item-remove").click();
   await expect(page.getByTestId("property-item")).toHaveCount(0);
-  await page.keyboard.press("ControlOrMeta+z");
+  // Ctrl+Z on a German keyboard, where Z is the key that is Y elsewhere.
+  await page.evaluate(() => {
+    const init = { key: "z", code: "KeyY", ctrlKey: true, bubbles: true, cancelable: true };
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", init));
+  });
   await expect(page.getByTestId("property-item")).toHaveCount(1);
   await page.locator('[data-property="tags"]').hover();
   await remove.click();

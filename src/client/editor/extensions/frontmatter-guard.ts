@@ -411,6 +411,8 @@ function pasteWithFrontmatter(view: EditorView, text: string): boolean {
   const end = frontmatterEnd(text);
   const { $from, $to } = view.state.selection;
   if (end === null || !startsWithProperties(text) || $from.pos > 1) return false;
+  // Pasted into a code block, it is an example.
+  if ($from.parent.type.spec.code && $from.sameParent($to)) return false;
   // Into an empty first block, or over the whole note.
   if ($to.pos < view.state.doc.content.size - 1 && view.state.doc.firstChild?.content.size) {
     return false;

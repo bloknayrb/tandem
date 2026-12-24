@@ -53,8 +53,19 @@ describe("reading", () => {
       "aliases list One|Two",
       "nested fixed a: 1",
       "long fixed | x y",
-      "notADay text 2026-13-40",
+      "notADay fixed 2026-13-40",
     ]);
+  });
+
+  it("leaves what a YAML 1.1 program reads as no text to the source", () => {
+    const yaml = "at: 2024-01-01T10:00:00Z\npub: yes\nlen: 1:30\nq: 'yes'\n";
+    expect(kinds(yaml)).toEqual([
+      "at fixed 2024-01-01T10:00:00Z",
+      "pub fixed yes",
+      "len fixed 1:30",
+      "q text yes",
+    ]);
+    expect(after(yaml, set("pub", "no"))).toBe("refused: unsupported");
   });
 
   it("reads a block with nothing in it, or only comments, as no properties", () => {

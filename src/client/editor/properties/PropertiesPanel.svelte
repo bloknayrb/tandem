@@ -191,8 +191,10 @@ function hasOwnUndo(field: EventTarget | null): boolean {
 /** Undo and Redo anywhere else in the list are the note's. */
 function onkeydown(e: KeyboardEvent): void {
   if (readOnly || !(e.ctrlKey || e.metaKey) || e.altKey || hasOwnUndo(e.target)) return;
-  const redo = e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey);
-  if (!redo && e.code !== "KeyZ") return;
+  // By the letter, as the editor's own Undo, or by the key where that types no Latin one.
+  const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.slice(-1).toLowerCase();
+  const redo = letter === "y" || (letter === "z" && e.shiftKey);
+  if (!redo && letter !== "z") return;
   e.preventDefault();
   if (redo) editor.commands.redo();
   else editor.commands.undo();

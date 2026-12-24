@@ -292,6 +292,17 @@ describe("paste", () => {
     expect(read(editor)).toEqual([FM, "heading:Head", "paragraph:Text"]);
   });
 
+  it("an example pasted into a code block at the top stays in it", () => {
+    for (const below of [[], [para("Body")]]) {
+      const editor = makeEditor([{ type: "codeBlock" }, ...below]);
+      select(editor, 1);
+      paste(editor, `${FM}\n\nmore`);
+      expect(frontmatterBlock(editor.state.doc)).toBe(null);
+      expect(editor.state.doc.firstChild?.type.name).toBe("codeBlock");
+      expect(editor.state.doc.firstChild?.textContent).toContain("title: My Note");
+    }
+  });
+
   it("prose between two rules pasted into an empty note stays prose", () => {
     const editor = makeEditor([para("")]);
     select(editor, 1);

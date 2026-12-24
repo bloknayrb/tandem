@@ -34,7 +34,7 @@ export type PropertyKind =
   | "checkbox"
   | "date"
   | "datetime"
-  /** Shown, not edited here: nested values and text over several lines. */
+  /** Shown, not edited here: nested values, text over several lines, and what only some programs read as text. */
   | "fixed";
 
 /** How a text value is quoted. */
@@ -224,19 +224,21 @@ function readValue(name: string, source: string, node: Node): Value {
     return { kind, value: "", items: items as string[], quotes: "" };
   }
   if (!isScalar(node) || source.includes("\n") || node.type?.startsWith("BLOCK")) return fixed;
-  if (typeof node.value === "string") return readString(node as Scalar<string>);
+  if (typeof node.value === "string") return readString(node as Scalar<string>, fixed);
   if (node.value === null) return text("");
   if (typeof node.value === "boolean") return { ...text(String(node.value)), kind: "checkbox" };
   return NUMBER.test(source) ? { ...text(source), kind: "number" } : fixed;
 }
 
-function readString(node: Scalar<string>): Value {
+function readString(node: Scalar<string>, fixed: Value): Value {
   if (node.type === "QUOTE_SINGLE") return text(node.value, "'");
   if (node.type === "QUOTE_DOUBLE") return oneLine(text(node.value, '"'));
   for (const kind of ["date", "datetime"] as const) {
     if (isValidValue(kind, node.value)) return { ...text(node.value), kind };
   }
-  return text(node.value);
+  // `yes` or `2026-11-03T10:00:00Z` is no text to a YAML 1.1 program, and an edited
+  // one would be written in quotes, as text.
+  return readsAsText(node.value, false) ? text(node.value) : fixed;
 }
 
 /** Text with a line break of its own (`"a\nb"`) has no single-line field to be edited in. */

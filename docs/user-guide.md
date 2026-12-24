@@ -111,7 +111,7 @@ A Markdown file can start with *front matter*: lines between two `---` that hold
 - **Add property** adds one. In a note that has none, type `/property`, or run **Add a property to this note** from the command palette.
 - **Properties**, the heading, folds the list. Tandem remembers that for every note.
 
-Only the lines you change are changed: comments, quotes and the order of the rest stay as they were. **Edit as text** shows the source between its `---` lines, and **Show as a list** goes back. To change what kind of value a property holds, or to edit a value that itself holds properties, use the text.
+Only the lines you change are changed: comments, quotes and the order of the rest stay as they were. **Edit as text** shows the source between its `---` lines, and **Show as a list** goes back. To change what kind of value a property holds, or to edit a value that itself holds properties, a time with a time zone, or an unquoted `yes` or `no`, use the text.
 
 The source is shown on its own when the list can't show it: TOML front matter (`+++`), YAML that isn't valid, YAML with anchors, aliases or tags of its own, or more than the list has room for. Tandem edits the properties of the open file. It does not read an Obsidian vault, so it doesn't suggest tags or property names from other notes.
 
