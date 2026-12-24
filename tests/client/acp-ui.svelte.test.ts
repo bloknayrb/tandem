@@ -334,6 +334,13 @@ describe("SettingsManagedAgentSection", () => {
       ),
     );
     expect(findSecond("settings-managed-agent-error")).toBeNull();
+
+    // A press would only trade the explanation for an HTTP error.
+    const option = findSecond("managed-agent-option-opencode")!;
+    expect(option.getAttribute("aria-disabled")).toBe("true");
+    await fireEvent.click(option);
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+    expect(findSecond("settings-managed-agent-unavailable")).not.toBeNull();
   });
 });
 

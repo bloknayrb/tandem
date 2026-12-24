@@ -37,9 +37,11 @@ onDestroy(() => {
   store.destroy();
 });
 
-/** Buttons say `aria-disabled` while busy: a disabled one drops the focus it holds. */
+/** Buttons say `aria-disabled` while blocked: a disabled one drops the focus it holds. */
+const blocked = $derived(busy || store.unavailable);
+
 async function runAction(fn: () => Promise<unknown>): Promise<void> {
-  if (busy) return;
+  if (blocked) return;
   busy = true;
   try {
     await fn();
@@ -94,7 +96,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
         class:selected={chosen === "claude"}
         data-testid="managed-agent-option-claude"
         tabindex={agentRadios.tabIndexFor("claude")}
-        aria-disabled={busy}
+        aria-disabled={blocked}
         onfocus={() => (focusedAgent = "claude")}
         onclick={() => selectAgent("claude")}
       >
@@ -108,7 +110,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
         class:selected={chosen === "opencode"}
         data-testid="managed-agent-option-opencode"
         tabindex={agentRadios.tabIndexFor("opencode")}
-        aria-disabled={busy}
+        aria-disabled={blocked}
         onfocus={() => (focusedAgent = "opencode")}
         onclick={() => selectAgent("opencode")}
       >
@@ -154,7 +156,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
             type="button"
             class="acp-small-btn"
             data-testid="settings-opencode-start"
-            aria-disabled={busy}
+            aria-disabled={blocked}
             onclick={() => runAction(() => store.start())}
           >
             Start
@@ -163,7 +165,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
             type="button"
             class="acp-small-btn"
             data-testid="settings-opencode-stop"
-            aria-disabled={busy}
+            aria-disabled={blocked}
             onclick={() => runAction(() => store.stop())}
           >
             Stop
@@ -172,7 +174,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
             type="button"
             class="acp-small-btn"
             data-testid="settings-opencode-relaunch"
-            aria-disabled={busy}
+            aria-disabled={blocked}
             onclick={() => runAction(() => store.relaunch())}
           >
             Relaunch
@@ -203,7 +205,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
               class:selected={store.status?.startMode === mode}
               aria-pressed={store.status?.startMode === mode}
               data-testid={`settings-opencode-mode-${mode}`}
-              aria-disabled={busy}
+              aria-disabled={blocked}
               onclick={() => selectStartMode(mode)}
             >
               {mode === "auto" ? "Automatic" : mode === "on-click" ? "On click" : "Off"}
