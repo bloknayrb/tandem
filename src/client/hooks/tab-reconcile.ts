@@ -22,8 +22,10 @@ export function resolveActiveTabId(params: {
   removedCount: number;
   /** Activation epoch carried by this reconcile (null if the key is absent). */
   serverEpoch: number | null;
-  /** Epoch the client last applied. */
+  /** Epoch the client last applied; null after the server restarted. */
   lastAppliedEpoch: number | null;
+  /** The server's active id when the client last applied one, kept across a restart. */
+  lastServerActiveId?: string | null;
 }): string | null {
   const { prev, serverActiveId, serverIds, removedCount, serverEpoch, lastAppliedEpoch } = params;
 
@@ -36,6 +38,11 @@ export function resolveActiveTabId(params: {
   // A different tab closed and the server's active matches our current tab —
   // keep current (no switch intended).
   if (removedCount > 0 && serverActiveId === prev) return prev;
+
+  // First list after a restart, with the active document as it was: keep the tab
+  // the user was on, since the server never hears about a tab click. A different
+  // one was opened meanwhile, and is followed below.
+  if (lastAppliedEpoch === null && serverActiveId === params.lastServerActiveId) return prev;
 
   // Genuine (re)activation: the epoch advanced since we last applied. Includes
   // re-opening the already-active doc (intentional focus-steal).

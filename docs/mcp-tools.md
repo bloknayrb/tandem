@@ -88,7 +88,7 @@ The hinted tools also carry `openWorldHint: false`. Everything else is unannotat
 | `FILE_NOT_FOUND` | File doesn't exist, or (`tandem_applyChanges`) the backup directory doesn't. A UNC path is `INVALID_PATH`. |
 | `FILE_LOCKED` | File is open in another program (e.g., Word): `EBUSY`, or `EPERM` from any syscall but `open`. Close it first. On Windows, an `EPERM` on the atomic write's `rename` can also be a file with the read-only attribute, which the errno cannot tell apart from a lock. `tandem_open`, `tandem_save` and `tandem_applyChanges` all draw this split the same way. |
 | `FORMAT_ERROR` | Unsupported format, file too large (over 16 MB, or too large to keep in sync), invalid regex, or a `tandem_save` write failure no more specific code covers (the errno is in `details.errorCode`). A read-only document is `READ_ONLY`, not this. |
-| `FILE_TOO_LARGE` | Inline content exceeds the tool's size cap (e.g. `tandem_appendContent`), or (#1982) `tandem_restoreBackup`'s backup is over the 16 MB file limit or would be too large to keep in sync. `tandem_open` reports the file and sync-state limits as `FORMAT_ERROR`. |
+| `FILE_TOO_LARGE` | Inline content exceeds the tool's size cap (e.g. `tandem_appendContent`), or (#2618) `tandem_edit`, `tandem_appendContent` or `tandem_editList` would take the document past the 60 MB Tandem can keep in sync (nothing was written; the message says what to tell the user), or (#1982) `tandem_restoreBackup`'s backup is over the 16 MB file limit or would be too large to keep in sync. `tandem_open` reports the file and sync-state limits as `FORMAT_ERROR`. |
 | `INVALID_RANGE` | Offset out of bounds, non-integer, inverted, zero-length, splitting a surrogate pair, text not found, or a range overlapping heading markup. **Usually — not always — carries `details.reason`** (see `tandem_edit`): the two rejections that come from somewhere other than the range validator carry none, namely `tandem_resolveRange`'s "pattern not found" and `tandem_edit`'s heading-markup overlap. Treat `details.reason` as optional. |
 | `EMPTY_DOCUMENT` | `tandem_edit` called on an empty document — seed content with `tandem_appendContent` / `tandem_scratchpad({ content })` first. |
 | `INVALID_ARGUMENT` | The arguments were well-typed but not usable together. The ones you will actually hit: a newline in `tandem_edit`'s `newText` on a plaintext document (#1460); a `textSnapshot` on a point insertion; `tandem_editList` missing the `markdown` / `checked` its `op` needs; an ADR-027 private note or private comment aimed at `tandem_resolveAnnotation` / `tandem_removeAnnotation` / `tandem_editAnnotation` / `tandem_annotationReply`; an empty `tandem_editAnnotation` patch; `suggestedText` on a non-comment; and `tandem_annotationReply` against a highlight Claude authored, with over-long text, or with `inProgress` alongside `suggestedText` (a user's highlight answers `NOT_OWNED`). |
@@ -395,7 +395,7 @@ Append **structured** markdown to the end of the document. Unlike `tandem_edit` 
 { "appended": true, "blockCount": 3 }
 ```
 
-**Errors:** `READ_ONLY` (read-only document), `FORMAT_ERROR` (non-markdown document), `FILE_TOO_LARGE` (content over the 1 MB inline cap), `NO_DOCUMENT`
+**Errors:** `READ_ONLY` (read-only document), `FORMAT_ERROR` (non-markdown document), `FILE_TOO_LARGE` (content over the 1 MB inline cap, or no room for it in the document), `NO_DOCUMENT`
 
 **Example:**
 ```
