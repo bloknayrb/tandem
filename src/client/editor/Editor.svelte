@@ -45,6 +45,8 @@ import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
+import { canClearRange, highlightRange } from "./toolbar/highlight-range";
+import type { RemoveHighlights } from "./toolbar/highlight-toggle";
 import LinkEditor from "./toolbar/LinkEditor.svelte";
 // resolveRelativeLink + INTERNAL_LINK_EXTS hoisted to ./utils/relative-link.ts:
 // module-private here, it had zero test coverage, and its fail-closed traversal
@@ -87,6 +89,8 @@ interface Props {
    * duplicate the SSE subscription and the tray.
    */
   onNotify?: (n: TandemNotification) => void;
+  /** The tab's highlight remover, as both toolbars take it (null with no tab). */
+  removeHighlights?: RemoveHighlights | null;
   /** #2167: the document's published owner fields; Claude's focus marker shows only from its holder. */
   claudeFocusOwner?: PublishedOwnerFields;
 }
@@ -105,6 +109,7 @@ const {
   onFocusChat,
   onComposeAnnotation,
   onNotify,
+  removeHighlights = null,
   claudeFocusOwner,
 }: Props = $props();
 
@@ -265,6 +270,16 @@ $effect(() => {
     composeAnnotation: (kind) => onComposeAnnotation?.(kind),
     // #1521: a live read of the module singleton at gesture/action time.
     isAiDisabled: () => licenseStore.ui.aiOff,
+    // Props are read when the item fires, never in this effect's body: a new
+    // `removeHighlights` function (any tab rename) must not rebuild the editor.
+    applyHighlight: (color) => {
+      if (!removeHighlights) return;
+      const { selection } = next.state;
+      highlightRange(next, ydoc, selection, color, removeHighlights);
+      // As the selection popup does (#768): the blue selection hides the color.
+      next.commands.setTextSelection(selection.to); // selection-ok: collapsed caret
+    },
+    canRemoveHighlight: () => canClearRange(next, ydoc, next.state.selection),
     editLink: () => {
       // Re-read from the current PM selection; the href captured by the
       // right-click host remains private and is never round-tripped through Rust.
