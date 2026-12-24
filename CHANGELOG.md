@@ -19,9 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Buttons and notices that open Settings go to the section they are about**, not only to its page.
 - **The chat choice called "Claude" is now "Connected assistant"**, because it also covers other apps you connect and an OpenCode that Tandem runs. Who gets your chat has not changed.
 - **Leaving AI Assistant with an unsaved Claude working folder asks first**, instead of dropping what you typed.
-
-### Changed
-
 - **Desktop, macOS: Tandem now needs macOS 13.5 (Ventura) or later (#2742).** The Node.js the desktop app ships with moved from 22 to 26, because Node 22 stops getting security fixes on April 30, 2027, and Node 26 needs macOS 13.5. On an older Mac, 1.2.1 is the last version that runs. If you have 1.1 or 1.2 there, Tandem keeps it and tells you why when you check for updates. **If you have 1.0 or older on such a Mac, don't accept this update:** those versions can't tell that the Mac is too old, and the updated app won't open. Installing the [1.2.1 `.dmg`](https://github.com/bloknayrb/tandem/releases/tag/v1.2.1) by hand fixes it, and your documents are safe either way. [Troubleshooting](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#tandem-needs-a-newer-macos) has the steps. The npm install still runs on Node.js 22.12 or newer.
 - **Desktop, Linux: the `.deb` and `.rpm` now need `libatomic` (#2742).** Most desktops already have it. If yours doesn't, an update from inside Tandem can stop partway; [one command finishes it](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#a-linux-update-stops-on-libatomic). The AppImage includes it.
 

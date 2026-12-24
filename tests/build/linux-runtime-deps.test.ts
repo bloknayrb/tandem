@@ -125,10 +125,22 @@ describe("Linux runtime dependencies the bundler cannot infer", () => {
  * the GCC C++ runtime every WebKitGTK install already needs. An unlisted major
  * fails: read its binary, never guess.
  */
-const NODE_EXTRA_LIBS_BY_MAJOR: Record<number, { soname: string; deb: string; rpm: string }[]> = {
+const NODE_EXTRA_LIBS_BY_MAJOR: Record<
+  number,
+  { soname: string; deb: string; rpm: string; verifiedBy: string }[]
+> = {
   22: [],
   24: [],
-  26: [{ soname: "libatomic.so.1", deb: "libatomic1", rpm: "libatomic" }],
+  26: [
+    {
+      soname: "libatomic.so.1",
+      deb: "libatomic1",
+      rpm: "libatomic",
+      verifiedBy:
+        "deb: `dpkg -S libatomic.so.1` on Ubuntu 24.04. rpm: not yet installed anywhere; " +
+        "the release build's linux-package-smoke.sh fails in its Fedora container if it is wrong",
+    },
+  ],
 };
 
 describe("Linux libraries the bundled Node needs", () => {

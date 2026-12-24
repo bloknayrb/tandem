@@ -257,7 +257,8 @@ export function fetchBytes(clip: string): Promise<ArrayBuffer> {
   const cached = bytes.get(clip);
   if (cached) return cached;
   // AbortController + timer rather than AbortSignal.timeout(): the latter is
-  // missing from Safari 15.
+  // missing from Safari 15, which the npm install's browser tab can still be
+  // (the desktop app's macOS floor does not apply there).
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   const load = (async () => {
     const res = await fetch(clipUrl(clip), controller ? { signal: controller.signal } : undefined);

@@ -75,11 +75,19 @@ export async function makeTunnel(reg: Pick<Registry, "servers">) {
       return;
     }
     proxied.push(target.host);
-    // Every test upstream is on this computer, so the host is one of two
-    // literals and never the caller's: this proxy can reach nothing else.
+    // The host is one of two literals and never the caller's, so this proxy can
+    // reach nothing off this computer. Anything else (the private LAN control)
+    // is recorded and refused: a control asserts only that the proxy saw it.
+    const host = { "127.0.0.1": "127.0.0.1", localhost: "127.0.0.1", "[::1]": "::1" }[
+      target.hostname
+    ];
+    if (host === undefined) {
+      res.writeHead(502).end();
+      return;
+    }
     const upstream = httpRequest(
       {
-        host: target.hostname === "[::1]" ? "::1" : "127.0.0.1",
+        host,
         port: target.port,
         path: target.pathname + target.search,
         method: req.method,
