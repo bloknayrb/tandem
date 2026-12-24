@@ -1,6 +1,7 @@
 /** The notice for text or comments a restarted server never received (#2837). */
 import type { TandemNotification } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
+import { reopenNotice } from "../notifications/reopen-notice.js";
 import type { ToastAction } from "./useNotifications.svelte.js";
 import type { WindowCopyReport } from "./window-copy.js";
 
@@ -31,7 +32,7 @@ function describe(report: WindowCopyReport): string {
  * `warning` or `error`, never `info`: both stay in the activity tray, and the
  * user may not be at the screen when the server comes back.
  */
-export function windowCopyNotice(
+function windowCopyNotice(
   report: WindowCopyReport,
   viewBackups: (documentId: string) => void,
   openTab: (documentId: string) => void,
@@ -61,4 +62,18 @@ export function windowCopyNotice(
     };
   }
   return { notification };
+}
+
+/** Tell the user, with "Open" leading to the scratchpad for as long as it has a tab. */
+export function reportWindowCopy(
+  report: WindowCopyReport,
+  tabs: { tabs: readonly { id: string }[]; setActiveTabId: (id: string) => void },
+  push: (notification: TandemNotification, action?: ToastAction) => void,
+  viewBackups: (documentId: string) => void,
+): void {
+  const { notification, action } = windowCopyNotice(report, viewBackups, (id) => {
+    if (tabs.tabs.some((tab) => tab.id === id)) tabs.setActiveTabId(id);
+    else push(reopenNotice("scratchpad-closed", id));
+  });
+  push(notification, action);
 }

@@ -64,6 +64,8 @@ interface WindowCopy {
   unsaved: boolean;
   /** The user's pending annotations in it, by key. */
   comments: string[];
+  /** How many of those were made while disconnected, so the server never got them. */
+  offlineComments: number;
 }
 
 /** The events of `HocuspocusProvider` this needs. */
@@ -131,9 +133,9 @@ export function createWindowCopies(deps: {
       const live = synced.get(copy.documentId);
       if (live) compare(copy, live);
       else if (openIds.has(copy.documentId)) still.push(copy);
-      // Not open any more. Its comments are saved with the file, and whether one
-      // is missing there cannot be asked from here, so only the text is sent.
-      else queue(copy, { text: copy.unsaved, comments: 0 });
+      // Not open any more, so nothing can be added to it. The comments the
+      // server had are saved with the file; the others are gone, and said to be.
+      else queue(copy, { text: copy.unsaved, comments: 0, lost: copy.offlineComments });
     }
     waiting = still;
     // Not kept past their use: a tab closed later would stay in memory.
@@ -150,14 +152,18 @@ export function createWindowCopies(deps: {
       text = !bodyHoldsAll(live, old);
       old.destroy();
     }
-    queue(copy, { text, comments });
+    queue(copy, { text, comments, lost: 0 });
   }
 
-  function queue(copy: WindowCopy, missing: { text: boolean; comments: number }): void {
-    if (!missing.text && missing.comments === 0) return;
-    sending = sending.then(async () => {
+  /** `comments` are asked for; `lost` ones are only reported. */
+  function queue(
+    copy: WindowCopy,
+    missing: { text: boolean; comments: number; lost: number },
+  ): void {
+    if (!missing.text && missing.comments + missing.lost === 0) return;
+    const keep = async () => {
       let text: WindowTextOutcome = { kind: "nothing-lost" };
-      let comments: WindowCommentsOutcome = { added: 0, unplaced: 0, lost: 0 };
+      let comments: WindowCommentsOutcome = { added: 0, unplaced: 0, lost: missing.lost };
       if (missing.text) text = (await send(copy, "text")) ?? { kind: "failed" };
       if (missing.comments > 0) {
         comments = (await send(copy, "comments")) ?? { ...comments, lost: missing.comments };
@@ -166,7 +172,11 @@ export function createWindowCopies(deps: {
       if (destroyed || nothing) return;
       const { copyId, documentId, fileName } = copy;
       deps.report({ copyId, documentId, fileName, text, comments });
-    });
+    };
+    // Caught, or one failure would stop every copy after it.
+    sending = sending
+      .then(keep)
+      .catch((err) => console.error("[window-copy] a copy was not handled:", err));
   }
 
   function send(copy: WindowCopy, part: "text"): Promise<WindowTextOutcome | null>;
@@ -234,9 +244,17 @@ export function createWindowCopies(deps: {
           resendLostChat(heldChat, ydoc);
         }
         heldChat = null;
-        const open = ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_OPEN_DOCUMENTS);
-        openIds = new Set(((open ?? []) as Array<{ id: string }>).map((doc) => doc.id));
-        settle();
+        // Again on every change: a document closed before it synced here would
+        // otherwise be waited for without end.
+        const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+        const settleOpen = () => {
+          if (control !== ydoc) return;
+          const open = (meta.get(Y_MAP_OPEN_DOCUMENTS) ?? []) as Array<{ id: string }>;
+          openIds = new Set(open.map((doc) => doc.id));
+          settle();
+        };
+        meta.observe(settleOpen);
+        settleOpen();
       });
     },
 
@@ -267,6 +285,7 @@ export function createWindowCopies(deps: {
           state: Y.encodeStateAsUpdate(tab.ydoc) as Uint8Array<ArrayBuffer>,
           unsaved,
           comments,
+          offlineComments: droppedAt === null ? 0 : madeSince(tab.ydoc, comments, droppedAt),
         });
       }
     },
@@ -285,6 +304,11 @@ function ownPendingComments(ydoc: Y.Doc): string[] {
     if (author === "user" && status === "pending") ids.push(id);
   });
   return ids;
+}
+
+function madeSince(ydoc: Y.Doc, ids: string[], since: number): number {
+  const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
+  return ids.filter((id) => (annotations.get(id) as Annotation).timestamp >= since).length;
 }
 
 /** How far back a crash can have lost chat the server had already received. */
@@ -317,7 +341,6 @@ export function resendLostChat({ rows, documentNames, since }: HeldChat, ctrl: Y
   for (const row of rows) {
     if (row.author !== "user" || row.timestamp < since - CHAT_CRASH_MARGIN_MS) continue;
     if (chat.has(row.id) || answered.has(row.id)) continue;
-    const name = row.documentId ? documentNames.get(row.documentId) : undefined;
-    writeUserChat(ctrl, row, typeof name === "string" ? name : undefined);
+    writeUserChat(ctrl, row, row.documentId ? documentNames.get(row.documentId) : undefined);
   }
 }

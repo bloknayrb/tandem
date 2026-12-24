@@ -146,7 +146,7 @@ import { createUpdaterBanner } from "./hooks/useUpdaterBanner.svelte";
 import { createViewportWidth } from "./hooks/useViewportWidth.svelte";
 import { createWebViewZoom } from "./hooks/useWebViewZoom.svelte";
 import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
-import { windowCopyNotice } from "./hooks/window-copy-notice";
+import { reportWindowCopy } from "./hooks/window-copy-notice";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
@@ -167,6 +167,7 @@ import {
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
 import { reopenNotice } from "./notifications/reopen-notice";
+import { REMEDY_SECTION, withLocalModel } from "./ownership/local-model-line";
 import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "./panel-layout";
 import {
@@ -241,11 +242,8 @@ import {
 const yjsSync = createYjsSync({
   getRetryStrategy: () => settingsState.settings.sidecarRetryStrategy,
   getMode: () => modeState.tandemMode,
-  onWindowCopy: (report) => {
-    const openTab = (id: string) => yjsSync.setActiveTabId(id);
-    const { notification, action } = windowCopyNotice(report, openVersionHistory, openTab);
-    notifications.push(notification, action);
-  },
+  onWindowCopy: (report) =>
+    reportWindowCopy(report, yjsSync, notifications.push, openVersionHistory),
 });
 onDestroy(() => yjsSync.destroy());
 
@@ -377,12 +375,6 @@ const claudeActivity = $derived(
     },
     activeOwnerFields,
   ),
-);
-// #2358 PR 5b: the composer's "who answers" line (ownership design §10.2),
-// from the active document's published owner fields, or from the summary with
-// no tab. Null while ownership is off: a dark server publishes neither.
-const ownerComposerLine = $derived(
-  composerLine(activeOwnerFields, yjsSync.ownershipSummary, yjsSync.chatOwners),
 );
 const ownerTakeBackText = $derived(
   takeBackText(
@@ -803,9 +795,7 @@ function connectAi(): void {
 /** Re-polls launcher status twice after kicking off a launcher mutation, so
  *  the chip clears once Claude is back up instead of looking stuck until the
  *  next 8s background poll. The two staggered refreshes cover a slow cold
- *  start (MCP init / skill refresh). Shared by `restartClaude` and
- *  `startFreshClaude` — they differ only in which launcher action they kick
- *  off, not in how they wait for it. */
+ *  start (MCP init / skill refresh). */
 function refreshAiReadinessAfterLauncherAction(): void {
   setTimeout(() => aiReadiness.refresh(), 2_000);
   setTimeout(() => aiReadiness.refresh(), 5_000);
@@ -818,9 +808,7 @@ function refreshAiReadinessAfterLauncherAction(): void {
   setTimeout(() => cwdDrift.refresh(), 5_000);
 }
 
-/** Restarts the stopped Claude Code process (the "Restart Claude Code" CTA).
- * The re-probe is the action's own (`afterLauncherAction`), not this wrapper's —
- * it used to live here, which is how the palette entry point came to lack it. */
+/** The "Restart Claude Code" CTA. The action re-probes itself (`afterLauncherAction`). */
 function restartClaude(): void {
   relaunchClaudeCode();
 }
@@ -833,8 +821,7 @@ function startFreshClaude(): void {
   startFreshClaudeCode();
 }
 
-/** The Start control (#2195): start Tandem's Claude from standby. The re-probe
- *  is the action's own, as with `restartClaude`. */
+/** The Start control (#2195): start Tandem's Claude from standby. */
 function startClaude(): void {
   startTandemClaude();
 }
@@ -863,6 +850,16 @@ const localChatSetting = $derived(
   BYO_MODELS_ENABLED
     ? localChatSettingFor(chatAnswerer, aiReadiness.launcherHeldForLocalModel)
     : null,
+);
+/** The composer's "who answers" line (#2358 PR 5b, #2778); null while ownership is off. */
+const ownerComposerLine = $derived(
+  withLocalModel(
+    composerLine(activeOwnerFields, yjsSync.ownershipSummary, yjsSync.chatOwners),
+    chatAnswerer,
+    localChatSetting,
+    licenseStore.ui.aiOff,
+    yjsSync.activeTabId !== null,
+  ),
 );
 /** The pickup row's inputs (R5.5), or null while dark. */
 const localPickupInputs = $derived(
@@ -3402,7 +3399,7 @@ function dismissModelPicker() {
             ownerLine={ownerComposerLine}
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
-              remedy === "start" ? startClaude() : openSection("connect-app")}
+              remedy === "start" ? startClaude() : openSection(REMEDY_SECTION[remedy])}
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
             acpControls={acp.chatControls}

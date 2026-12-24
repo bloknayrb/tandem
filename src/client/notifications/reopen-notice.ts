@@ -2,6 +2,7 @@ import type { TandemNotification } from "../../shared/types.js";
 
 const MESSAGES = {
   "version-history-closed": "Reopen the document to see its version history.",
+  "scratchpad-closed": "That scratchpad has been closed.",
   "retry-unavailable": "Reopen the document to retry the save.",
 };
 

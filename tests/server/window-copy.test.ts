@@ -181,6 +181,17 @@ describe("keepWindowText", () => {
     expect(extractText(getOrCreateDocument(scratchpad))).toContain("one precious");
   });
 
+  it("keeps nothing of an unchanged document in a format Tandem does not save", async () => {
+    const { id } = await open("w.md", "one\n\ntwo\n");
+    getOpenDocs().get(id)!.format = "docx";
+    const before = getOpenDocs().size;
+    const same = await keepWindowText(id, await parsed("one\n\ntwo\n"), COPY_ID);
+    expect(same).toEqual({ kind: "nothing-lost" });
+    expect(getOpenDocs().size).toBe(before);
+    const changed = await keepWindowText(id, await parsed("one\n\ntwo more\n"), COPY_ID);
+    expect(changed.kind).toBe("scratchpad");
+  });
+
   it("uses a scratchpad when the document is no longer open", async () => {
     const outcome = await keepWindowText("gone-000", await parsed("orphan text\n"), COPY_ID);
     expect(outcome.kind).toBe("scratchpad");

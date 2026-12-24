@@ -60,7 +60,11 @@ export async function keepWindowText(
 
     const text = unsavedEditsText(copy, entry.format);
     // Null for a format Tandem does not save, which has no backups either.
-    if (text === null) return await keepAsScratchpad(copy, entry.format, copyId);
+    if (text === null) {
+      const shown = unsavedEditsText(copy, "md");
+      if (shown !== null && shown === unsavedEditsText(live, "md")) return { kind: "nothing-lost" };
+      return await keepAsScratchpad(copy, entry.format, copyId);
+    }
     if (await liveHolds(live, text, entry.format)) return { kind: "nothing-lost" };
     if (keepsUnsavedEditsOnDiscard(entry) && fitsAFile(text)) {
       try {

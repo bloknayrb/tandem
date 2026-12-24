@@ -12,7 +12,7 @@ import {
   type WindowCopies,
   type WindowCopyReport,
 } from "../../src/client/hooks/window-copy.js";
-import { windowCopyNotice } from "../../src/client/hooks/window-copy-notice.js";
+import { reportWindowCopy } from "../../src/client/hooks/window-copy-notice.js";
 import {
   Y_MAP_ANNOTATIONS,
   Y_MAP_AWARENESS,
@@ -89,8 +89,11 @@ const reports: WindowCopyReport[] = [];
 let answers: Array<{ status: number; body?: unknown } | "unreachable">;
 let sent: URLSearchParams[];
 let installId: string | null;
+/** Which report throws, counted from 1. */
+let throwOnReport: number;
 
 beforeEach(() => {
+  throwOnReport = 0;
   reports.length = 0;
   answers = [];
   sent = [];
@@ -101,7 +104,9 @@ function make() {
   return createWindowCopies({
     getInstallId: () => installId,
     getMode: () => "tandem",
-    report: (r) => reports.push(r),
+    report: (r) => {
+      if (reports.push(r) === throwOnReport) throw new Error("report failed");
+    },
     sleep: async () => {},
     fetch: (async (url: string) => {
       sent.push(new URL(url).searchParams);
@@ -215,6 +220,55 @@ describe("createWindowCopies", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("says that a comment made offline is lost when its document did not come back", async () => {
+    const live = docOf("one");
+    const ydoc = copyOf(live);
+    const copies = make();
+    const ctrl = control(copies, ["a"]);
+    ctrl.sync();
+    copies.track("a", ydoc, new FakeProvider());
+    // The server had this one, and saved it with the file.
+    comment(ydoc, "saved", { timestamp: Date.now() - 60_000 });
+    ctrl.provider.emit("status", { status: "disconnected" });
+    comment(ydoc, "offline", { timestamp: Date.now() + 1 });
+    copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    control(copies, []).sync();
+    await vi.waitFor(() => expect(reports).toHaveLength(1));
+    expect(sent).toEqual([]);
+    expect(reports[0]).toMatchObject({
+      text: { kind: "nothing-lost" },
+      comments: { added: 0, lost: 1 },
+    });
+  });
+
+  it("sends the text of a document closed before it synced again", async () => {
+    const { ydoc, copies } = setup();
+    type(ydoc, "typed ");
+    copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    const ctrl = control(copies, ["a"]);
+    ctrl.sync();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(sent).toEqual([]);
+    withInternal(ctrl.ydoc, () =>
+      ctrl.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_OPEN_DOCUMENTS, []),
+    );
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("still handles the next copy when a report throws", async () => {
+    const { ydoc, restart } = setup();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    throwOnReport = 1;
+    type(ydoc, "typed ");
+    answers = [
+      { status: 200, body: { kind: "backup", backupName: "b1" } },
+      { status: 200, body: { kind: "backup", backupName: "b2" } },
+    ];
+    await restart();
+    await restart();
+    await vi.waitFor(() => expect(reports).toHaveLength(2));
+  });
+
   it("leaves a scratchpad's text to the scratchpad recovery", async () => {
     const { ydoc, restart } = setup("upload://scratchpad/u/Scratchpad.md");
     type(ydoc, "typed ");
@@ -301,7 +355,7 @@ describe("resendLostChat", () => {
   const ids = (doc: Y.Doc) => [...doc.getMap(Y_MAP_CHAT).keys()];
   const held = (rows: ChatMessage[]) => ({
     rows,
-    documentNames: new Map([["d", "plan.md"]]),
+    documentNames: new Map([["d", " /home/me/plan.md "]]),
     since: NOW,
     installId: "install-a",
   });
@@ -362,7 +416,7 @@ describe("resendLostChat", () => {
   });
 });
 
-describe("windowCopyNotice", () => {
+describe("reportWindowCopy", () => {
   const base: WindowCopyReport = {
     copyId: "c",
     documentId: "a",
@@ -371,42 +425,45 @@ describe("windowCopyNotice", () => {
     comments: { added: 0, unplaced: 0, lost: 0 },
   };
   const viewBackups = vi.fn();
-  const openTab = vi.fn();
+  const setActiveTabId = vi.fn();
+  const push = vi.fn();
+  const tabs = { tabs: [{ id: "s" }], setActiveTabId };
+  /** What the user is shown, and its button. */
+  function shown(over: Partial<WindowCopyReport>) {
+    push.mockClear();
+    reportWindowCopy({ ...base, ...over }, tabs, push, viewBackups);
+    const [notification, action] = push.mock.calls[0];
+    return { notification, action };
+  }
 
   it("opens the version history, or the scratchpad, that holds the text", () => {
-    const kept = windowCopyNotice(
-      { ...base, text: { kind: "backup", backupName: "b" } },
-      viewBackups,
-      openTab,
-    );
+    const kept = shown({ text: { kind: "backup", backupName: "b" } });
     expect(kept.notification).toMatchObject({ type: "unsaved-edits-kept", severity: "warning" });
-    kept.action?.onClick();
+    kept.action.onClick();
     expect(viewBackups).toHaveBeenCalledWith("a");
 
-    windowCopyNotice(
-      { ...base, text: { kind: "scratchpad", documentId: "s" } },
-      viewBackups,
-      openTab,
-    ).action?.onClick();
-    expect(openTab).toHaveBeenCalledWith("s");
+    shown({ text: { kind: "scratchpad", documentId: "s" } }).action.onClick();
+    expect(setActiveTabId).toHaveBeenCalledWith("s");
+  });
+
+  it("does not switch to a scratchpad that has been closed since", () => {
+    setActiveTabId.mockClear();
+    shown({ text: { kind: "scratchpad", documentId: "closed" } }).action.onClick();
+    expect(setActiveTabId).not.toHaveBeenCalled();
+    expect(push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "That scratchpad has been closed." }),
+    );
   });
 
   it("says what came back and what did not", () => {
-    const { notification, action } = windowCopyNotice(
-      { ...base, comments: { added: 2, unplaced: 1, lost: 0 } },
-      viewBackups,
-      openTab,
-    );
+    const { notification, action } = shown({ comments: { added: 2, unplaced: 1, lost: 0 } });
     expect(notification.message).toBe(
       "Tandem restarted before it had received your latest comments on a.md. " +
         "2 comments were added back. " +
         "1 comment covered text that is gone, so it has no place in the document.",
     );
     expect(action).toBeUndefined();
-    expect(
-      windowCopyNotice({ ...base, text: { kind: "failed" } }, viewBackups, openTab).notification
-        .severity,
-    ).toBe("error");
+    expect(shown({ text: { kind: "failed" } }).notification.severity).toBe("error");
   });
 });
 

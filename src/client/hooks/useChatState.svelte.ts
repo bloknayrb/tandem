@@ -13,7 +13,7 @@ import type { CapturedAnchor, ChatMessage } from "../../shared/types";
 import { generateMessageId } from "../../shared/utils";
 import { createReplyDetector } from "../notifications/reply-detector";
 import { MCP_BASE_URL } from "../utils/backend-ports";
-import { writeUserChat } from "./chat-row.js";
+import { safeFileName, writeUserChat } from "./chat-row.js";
 
 const MAX_SEEN_MESSAGE_IDS = 400;
 
@@ -103,12 +103,6 @@ export function createChatState(options: {
         return fileName ? [[id, fileName] as const] : [];
       }),
     );
-  }
-
-  function safeFileName(value: unknown): string | null {
-    if (typeof value !== "string") return null;
-    const fileName = value.split(/[\\/]/).pop()?.trim();
-    return fileName ? fileName : null;
   }
 
   function pruneSeen(doc: Y.Doc): void {
@@ -286,7 +280,7 @@ export function createChatState(options: {
       const message = writeUserChat(
         doc,
         { id: generateMessageId(), text: trimmed, timestamp: Date.now(), documentId, anchor },
-        safeFileName(open?.fileName) ?? undefined,
+        open?.fileName,
       );
       options.onSent?.(message);
       return true;
