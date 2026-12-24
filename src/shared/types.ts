@@ -574,9 +574,8 @@ export interface SessionData {
    * Persisting this deliberately makes read-only sticky. Before it, restarting
    * silently downgraded a read-only tab to writable — which is the bug, since
    * the autosave gates stop protecting the file — but that accident was also
-   * the only way back to editable. `openFromDisk` only upgrades and
-   * `handleAlreadyOpen` never downgrades: the way back is the status bar's
-   * "Make editable" (#1590, `documents/make-editable.ts`).
+   * the only way back to editable. No later open downgrades it: the way
+   * back is the status bar's "Make editable" (#1590, `make-editable.ts`).
    *
    * Absent means false — that is the shape of every record written before this
    * field existed, and of every writable document today.
