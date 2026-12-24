@@ -16,7 +16,8 @@
 import type { Editor } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const invoke = vi.fn(async () => undefined);
+// No entries: the themed menu (#1370) asks for its items and draws nothing.
+const invoke = vi.fn(async (_cmd: string): Promise<unknown> => []);
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 let actionHandler: ((e: { payload?: { id?: string } }) => void) | null = null;
@@ -27,6 +28,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
+const { closeThemedMenu, themedMenu } = await import(
+  "../../src/client/context-menu/themed-menu.svelte"
+);
 const { installContextMenu } = await import("../../src/client/editor/context-menu/install");
 
 function stubEditor(): { editor: Editor; target: HTMLElement } {
@@ -53,7 +57,7 @@ async function rightClick(target: HTMLElement): Promise<Record<string, unknown>>
   target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
   const [cmd, args] = invoke.mock.calls[0] as unknown as [string, { req: Record<string, unknown> }];
-  expect(cmd).toBe("show_context_menu");
+  expect(cmd).toBe("context_menu_items");
   return args.req;
 }
 
@@ -144,5 +148,71 @@ describe("installContextMenu — the licence getter", () => {
     await fireAction("ctx:selection:comment");
     expect(focusChat).toHaveBeenCalledTimes(1);
     expect(composeAnnotation).toHaveBeenCalledWith("comment");
+  });
+});
+
+describe("installContextMenu — who draws the menu (#1370)", () => {
+  const items = [{ type: "item", id: "ctx:selection:askAi", label: "Ask AI", enabled: true }];
+
+  afterEach(() => {
+    closeThemedMenu();
+    invoke.mockImplementation(async () => []);
+  });
+
+  function install(platform: "windows" | "linux", deps: { focusChat?: () => void } = {}) {
+    const stub = stubEditor();
+    let aiDisabled = false;
+    teardown = installContextMenu(stub.editor, {
+      openHref: vi.fn(),
+      isAiDisabled: () => aiDisabled,
+      platform,
+      ...deps,
+    });
+    const press = () =>
+      stub.target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    return { press, turnAiOff: () => (aiDisabled = true) };
+  }
+
+  it("a themed pick re-reads the licence, like a native one", async () => {
+    invoke.mockImplementation(async () => items);
+    const focusChat = vi.fn();
+    const { press, turnAiOff } = install("windows", { focusChat });
+    press();
+    await vi.waitFor(() => expect(themedMenu.current).not.toBeNull());
+    themedMenu.current?.run("ctx:selection:askAi");
+    expect(focusChat).toHaveBeenCalledOnce();
+    turnAiOff();
+    themedMenu.current?.run("ctx:selection:askAi");
+    themedMenu.current?.run("ctx:evil");
+    expect(focusChat).toHaveBeenCalledOnce();
+  });
+
+  it("closing the document closes its menu", async () => {
+    invoke.mockImplementation(async () => items);
+    install("windows").press();
+    await vi.waitFor(() => expect(themedMenu.current).not.toBeNull());
+    teardown?.();
+    expect(themedMenu.current).toBeNull();
+  });
+
+  it("falls back to the native menu when the items cannot be had", async () => {
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === "context_menu_items") throw new Error("unknown command");
+    });
+    install("windows").press();
+    await vi.waitFor(() =>
+      expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual([
+        "context_menu_items",
+        "show_context_menu",
+      ]),
+    );
+    expect(themedMenu.current).toBeNull();
+  });
+
+  it("goes straight to the native menu off Windows, where Paste needs it", async () => {
+    install("linux").press();
+    await vi.waitFor(() =>
+      expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(["show_context_menu"]),
+    );
   });
 });

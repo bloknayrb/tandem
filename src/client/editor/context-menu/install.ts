@@ -1,8 +1,8 @@
-// Wiring for the native editor context menu — issue #923.
+// Wiring for the editor context menu — issue #923.
 //
 // Attaches a `contextmenu` listener to the Tiptap content DOM and a Tauri
 // `context-menu-action` event listener, translating right-clicks into a
-// `show_context_menu` invoke and routing emitted action ids back to Tiptap.
+// context menu (`showContextMenu`) and routing emitted action ids back to Tiptap.
 //
 // Lifecycle (per the Svelte review): this is called from inside the editor's
 // creation `$effect` with the *local* editor instance, and the returned
@@ -13,11 +13,13 @@
 import type { Editor } from "@tiptap/core";
 import type { Selection } from "@tiptap/pm/state";
 import type { HighlightColor } from "../../../shared/types";
+import { showContextMenu } from "../../context-menu/show-menu";
+import { closeThemedMenuIn } from "../../context-menu/themed-menu.svelte";
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
-import { loadInvoke } from "../../cowork/cowork-invoke";
 import { detectContext, normalizePlatform, type Platform } from "./detect";
 import { dispatchContextAction } from "./dispatch";
-import { type ContextMenuRequest, isContextMenuActionId } from "./types";
+import { canRunEditCommand, runEditCommand } from "./edit-commands";
+import { isContextMenuActionId } from "./types";
 
 export interface ContextMenuHostDeps {
   /** Navigate a link href; MUST re-validate via `isSafeExternalHref`. */
@@ -39,6 +41,8 @@ export interface ContextMenuHostDeps {
    * that fails open.
    */
   isAiDisabled: () => boolean;
+  /** Tandem was refused the clipboard: say how to paste instead. */
+  onPasteBlocked?: () => void;
   /** Optional platform override (tests); defaults to runtime detection. */
   platform?: Platform;
 }
@@ -79,6 +83,23 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
   // The clicked ProseMirror selection is non-sensitive and lets delayed native
   // events reject a target that moved or changed. Link hrefs are never retained.
   let contextSelection: Selection | null = null;
+
+  const runAction = (id: unknown, target: Selection | null) => {
+    if (!isContextMenuActionId(id)) return; // drop unknown/forged ids
+    void dispatchContextAction(id, {
+      editor,
+      openHref: deps.openHref,
+      isTargetCurrent: () => target !== null && editor.state.selection.eq(target),
+      readClipboardText,
+      writeClipboardText,
+      onPasteBlocked: deps.onPasteBlocked,
+      focusChat: deps.focusChat,
+      composeAnnotation: deps.composeAnnotation,
+      editLink: deps.editLink,
+      applyHighlight: deps.applyHighlight,
+      isAiDisabled: deps.isAiDisabled,
+    });
+  };
 
   const onContextMenu = async (e: MouseEvent) => {
     const targetEl = e.target as HTMLElement | null;
@@ -130,13 +151,19 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
     // Native Cut/Copy/Paste/Select All act on the focused webview selection.
     editor.view.focus();
 
-    try {
-      const invoke = await loadInvoke();
-      await invoke<void>("show_context_menu", { req: req satisfies ContextMenuRequest });
-    } catch {
-      /* Tauri unavailable or command error — the native menu was already
-         suppressed; nothing more we can do this gesture. */
-    }
+    const target = editor.state.selection;
+    await showContextMenu("editor", req, {
+      platform,
+      event: e,
+      run: (id) => runAction(id, target),
+      edit: {
+        enabled: (command) => canRunEditCommand(command, editor),
+        run: (command) => void runEditCommand(command, editor, () => deps.onPasteBlocked?.()),
+      },
+      restoreFocus: () => {
+        if (!editor.isDestroyed) editor.view.focus();
+      },
+    });
   };
 
   dom.addEventListener("contextmenu", onContextMenu);
@@ -145,27 +172,14 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
   // the editor is destroyed before listen() resolves (async-ordering race).
   const unlistenP = import("@tauri-apps/api/event").then(({ listen }) =>
     listen<{ id?: string }>("context-menu-action", (event) => {
-      const id = event.payload?.id;
-      if (!isContextMenuActionId(id)) return; // drop unknown/forged ids
-      void dispatchContextAction(id, {
-        editor,
-        openHref: deps.openHref,
-        isTargetCurrent: () =>
-          contextSelection !== null && editor.state.selection.eq(contextSelection),
-        readClipboardText,
-        writeClipboardText,
-        focusChat: deps.focusChat,
-        composeAnnotation: deps.composeAnnotation,
-        editLink: deps.editLink,
-        applyHighlight: deps.applyHighlight,
-        isAiDisabled: deps.isAiDisabled,
-      });
+      runAction(event.payload?.id, contextSelection);
     }),
   );
   unlistenP.catch(() => {});
 
   return () => {
     dom.removeEventListener("contextmenu", onContextMenu);
+    closeThemedMenuIn(dom);
     unlistenP.then((un) => un()).catch(() => {});
   };
 }

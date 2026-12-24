@@ -57,6 +57,8 @@ import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
+import ThemedContextMenu from "./context-menu/ThemedContextMenu.svelte";
+import { closeThemedMenu, themedMenu } from "./context-menu/themed-menu.svelte";
 import { isTauriRuntime } from "./cowork/cowork-helpers";
 import Editor from "./editor/Editor.svelte";
 import { annotationPluginKey } from "./editor/extensions/annotation";
@@ -1936,7 +1938,7 @@ function onRailShellEnter(side: RailSide) {
 
 function maybeHideFloat(side: RailSide) {
   // Float stays open while EITHER the pointer or focus is inside the shell.
-  if (pointerInside[side] || focusInside[side]) return;
+  if (pointerInside[side] || focusInside[side] || themedMenu.current) return;
   if (!railFloat[side]) return;
   railFloat[side] = false;
   // No retreat slide when the rail is pinned (still visible via its non-collapsed
@@ -1973,6 +1975,21 @@ function onRailShellLeave(side: RailSide) {
   clearTimeout(hoverTimer[side]);
   hoverTimer[side] = setTimeout(() => maybeHideFloat(side), HOVER_LEAVE_MS);
 }
+
+// A card's menu (#1370) takes the pointer and focus out of a hover-float that
+// still belongs to it. Once it closes, judge the float as if the pointer had
+// just left: Reply… needs that moment to focus its box inside the panel.
+$effect(() => {
+  if (!themedMenu.current) return;
+  return () => {
+    for (const side of ["left", "right"] as const) if (!pointerInside[side]) onRailShellLeave(side);
+  };
+});
+// Its target is in the document being left.
+$effect(() => {
+  void yjsSync.activeTabId;
+  untrack(closeThemedMenu);
+});
 
 function onRailShellFocusIn(side: RailSide) {
   focusInside[side] = true;
@@ -3443,6 +3460,8 @@ function dismissModelPicker() {
         })}
       onReplayTutorial={tutorial.restartTutorial}
     />
+
+    <ThemedContextMenu />
 
     <HelpModal
       open={showHelp}
