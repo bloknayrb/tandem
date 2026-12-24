@@ -545,6 +545,130 @@ describe("models store — keychain ordering on failed writes (terminal-only del
     expect(models.models[0].apiKeyRef).toBe(oldRef); // rolled back to the still-backed ref
   });
 
+  it.each([
+    ["the connection drops", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the answer is cut short", async () => new Response("{", { status: 200 })],
+  ])("keeps the new key when %s: the server may have saved the entry", async (_name, answer) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", stubFetch());
+    const models = createModels();
+    const entry = {
+      provider: "local-other",
+      displayName: "A",
+      modelId: "m",
+      enabled: true,
+    } as const;
+    const id = await models.addModel(entry, "old-secret");
+
+    const rec = recordingFetch(false);
+    const lost = vi.fn((url: string, init?: { method?: string }) =>
+      init?.method === "POST" && !String(url).includes("/secrets/") ? answer() : rec.fn(url, init),
+    );
+    vi.stubGlobal("fetch", lost);
+    expect(await models.updateModel(id as string, {}, "new-secret")).toBe(false);
+    expect(await models.addModel(entry, "another")).toBeNull();
+
+    expect(rec.stored().length).toBe(2);
+    expect(rec.ops.filter((o) => o.method === "DELETE")).toEqual([]);
+    expect(models.saveError).toBe("Failed to save model changes.");
+  });
+
+  describe("the save landed but its answer was lost", () => {
+    const entry = {
+      provider: "local-other",
+      displayName: "A",
+      modelId: "m",
+      enabled: true,
+    } as const;
+
+    /** Saves every registry POST, then drops the connection instead of answering. */
+    function landsUnanswered() {
+      const rec = recordingFetch(false);
+      const fn = vi.fn((url: string, init?: { method?: string; body?: string }) => {
+        if (init?.method === "POST" && !String(url).includes("/secrets/")) {
+          serverFile = JSON.parse(init.body as string).file;
+          return Promise.reject(new TypeError("Failed to fetch"));
+        }
+        return rec.fn(url, init);
+      });
+      vi.stubGlobal("fetch", fn);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      return rec;
+    }
+
+    it("every change is found on the server and reported as saved", async () => {
+      const rec = landsUnanswered();
+      const models = createModels();
+
+      const id = (await models.addModel(entry, "first")) as string;
+      expect(models.models.map((m) => m.id)).toEqual([id]);
+
+      expect(await models.updateModel(id, { displayName: "B" }, "second")).toBe(true);
+      const [oldRef, newRef] = rec.stored();
+      expect(models.models[0]).toMatchObject({ displayName: "B", apiKeyRef: newRef });
+
+      expect(await models.updateModel(id, { params: { temperature: 0.2 } })).toBe(true);
+      expect(await models.setDefault(id)).toBe(true);
+      await models.toggleEnabled(id);
+      expect(models.models[0].enabled).toBe(false);
+      await models.deleteModel(id);
+      expect(models.models).toEqual([]);
+
+      expect(models.saveError).toBeNull();
+      // The replaced key, then the deleted model's.
+      const deleted = rec.ops.filter((o) => o.method === "DELETE").map((o) => o.ref);
+      expect(deleted).toEqual([oldRef, newRef]);
+    });
+  });
+
+  it("a lost save that did not land is never reported as saved, removing a key included", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const models = createModels();
+    const id = (await models.addModel(
+      { provider: "local-other", displayName: "A", modelId: "m", enabled: true },
+      "secret",
+    )) as string;
+    serverFile = { ...serverFile, models: [...models.models], defaultModelId: id };
+    const rec = recordingFetch(false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: { method?: string }) =>
+        init?.method === "POST"
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : rec.fn(url, init),
+      ),
+    );
+    expect(await models.updateModel(id, { displayName: "A" }, null)).toBe(false);
+    expect(await models.updateModel(id, { params: { temperature: 0.2 } })).toBe(false);
+    expect(models.saveError).toBe("Failed to save model changes.");
+    expect(models.models[0].apiKeyRef).toBeTruthy();
+    expect(rec.ops).toEqual([]);
+  });
+
+  it("deletes the new key when the connection drops only after a refused save", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rec = recordingFetch(false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: { method?: string }) => {
+        if (String(url).includes("/secrets/")) return rec.fn(url, init);
+        if (init?.method === "POST") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ code: "MODELS_STALE" }), { status: 409 }),
+          );
+        }
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }),
+    );
+    const models = createModels();
+    const id = await models.addModel(
+      { provider: "local-other", displayName: "A", modelId: "m", enabled: true },
+      "secret",
+    );
+    expect(id).toBeNull();
+    expect(rec.ops).toContainEqual({ method: "DELETE", ref: rec.stored()[0] });
+  });
+
   it("deleteModel rollback keeps the ref (does not delete a secret for a still-live entry)", async () => {
     vi.stubGlobal("fetch", stubFetch());
     const models = createModels();
