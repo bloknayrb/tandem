@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 import { ESCAPE_OWNER_ATTR } from "../utils/escape-owner";
 import { focusMenuEntryPoint, handleMenuArrowKeys, menuItems } from "../utils/menuKeys";
@@ -14,6 +15,12 @@ import {
 } from "./themed-menu.svelte";
 
 /** Mounted once, in App; draws the open menu of `themed-menu.svelte.ts`. */
+interface Props {
+  /** The document on screen. The menu's target is in it, so leaving it closes the menu. */
+  documentId?: string | null;
+  onClosed?: () => void;
+}
+const { documentId = null, onClosed }: Props = $props();
 
 type Leaf = Extract<MenuEntry, { type: "edit" | "item" }>;
 type Submenu = Extract<MenuEntry, { type: "submenu" }>;
@@ -39,6 +46,14 @@ function place(el: HTMLElement, at: { left: number; top: number }) {
   el.style.left = `${at.left}px`;
   el.style.top = `${at.top}px`;
 }
+
+$effect(() => {
+  void documentId;
+  untrack(closeThemedMenu);
+});
+$effect(() => {
+  if (menu) return () => onClosed?.();
+});
 
 const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
 

@@ -360,20 +360,8 @@ impl TrayAvailable {
     }
 }
 
-/// `Some(reasons)` when the tray backend cannot be loaded, so `setup()` must
-/// skip `TrayIconBuilder::build` rather than let it panic (#2359). Linux only:
-/// macOS and Windows link their tray APIs and never take this branch.
 #[cfg(target_os = "linux")]
-fn tray_backend_unavailable() -> Option<String> {
-    match tray_probe::probe_appindicator() {
-        Ok(soname) => {
-            log::debug!("Tray backend: loaded {soname}");
-            None
-        }
-        Err(reasons) => Some(reasons),
-    }
-}
-
+use tray_probe::tray_backend_unavailable;
 #[cfg(not(target_os = "linux"))]
 fn tray_backend_unavailable() -> Option<String> {
     None
