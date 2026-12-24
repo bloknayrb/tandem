@@ -412,18 +412,18 @@ describe("checkBindConfig — IPv6 '::' wildcard bind", () => {
 // ── Test 8: Hocuspocus stays loopback (static check) ─────────────────────────
 
 describe("Hocuspocus stays loopback", () => {
-  it("provider.ts hardcodes address: '127.0.0.1' (static check)", async () => {
+  it("its listener hardcodes 127.0.0.1 (static check)", async () => {
     const { readFile } = await import("node:fs/promises");
     const { fileURLToPath } = await import("node:url");
     const { dirname, join } = await import("node:path");
     const dir = dirname(fileURLToPath(import.meta.url));
-    const providerPath = join(dir, "../../src/server/yjs/provider.ts");
-    const content = await readFile(providerPath, "utf8");
+    const listenerPath = join(dir, "../../src/server/yjs/sync-socket.ts");
+    const content = await readFile(listenerPath, "utf8");
 
     // The hardcoded loopback address must be present
-    expect(content).toContain('address: "127.0.0.1"');
+    expect(content).toContain('BIND_HOST = "127.0.0.1"');
 
-    // TANDEM_BIND_HOST must NOT appear in provider.ts — Hocuspocus ignores the env var
+    // TANDEM_BIND_HOST must NOT appear: the listener ignores the env var
     expect(content).not.toContain("TANDEM_BIND_HOST");
   });
 });

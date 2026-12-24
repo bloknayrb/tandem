@@ -164,7 +164,7 @@ export function describeRejectedToken(token: string | undefined): string {
  * the collaboration socket.
  *
  * **Rejection happens at the frame header**, on the declared `_payloadLength`,
- * which is structurally before `onConnect`/`onAuthenticate` — so an
+ * which is structurally before `onAuthenticate` — so an
  * unauthenticated peer is refused without the bytes ever being read. ws answers
  * close code 1009.
  *
@@ -268,7 +268,13 @@ function retireRoomDocument(documentName: string): void {
     return;
   }
   if (documents.has(documentName)) {
-    lifecycle?.onDocUnloaded(documentName);
+    try {
+      lifecycle?.onDocUnloaded(documentName);
+    } catch (err) {
+      // Nothing awaits the unload hook, so a throw would be an unhandled
+      // rejection; and the entry has to go either way.
+      console.error(`[Hocuspocus] Unload callback failed for ${documentName}:`, err);
+    }
     documents.delete(documentName);
     console.error(`[Hocuspocus] Unloaded document from map: ${documentName}`);
   }
@@ -279,7 +285,7 @@ function adoptRoomDocument(documentName: string, document: Y.Doc): void {
   // If MCP tools have already created and populated a doc for this room,
   // merge its state into the Hocuspocus-provided doc, then swap the map entry
   const existing = documents.get(documentName);
-  const replaced = existing && existing !== document ? existing : undefined;
+  const replaced = existing !== document ? existing : undefined;
   if (replaced) {
     Y.applyUpdate(document, Y.encodeStateAsUpdate(replaced));
     replaced.destroy();
@@ -362,10 +368,6 @@ export async function startHocuspocus(port: number): Promise<HocuspocusServer> {
       // push/wake, the launcher, the local model — via `license/ai-refusal.ts`.
     },
 
-    async connected({ context }) {
-      context.peer.serving = true;
-    },
-
     async onDisconnect({ documentName }) {
       console.error(`[Hocuspocus] Client disconnected from: ${documentName}`);
     },
@@ -385,12 +387,7 @@ export async function startHocuspocus(port: number): Promise<HocuspocusServer> {
     },
 
     async afterUnloadDocument({ documentName }) {
-      try {
-        retireRoomDocument(documentName);
-      } catch (err) {
-        // Nothing awaits this hook: a throw would be an unhandled rejection.
-        console.error(`[Hocuspocus] Unloading ${documentName} failed:`, err);
-      }
+      retireRoomDocument(documentName);
     },
   });
 

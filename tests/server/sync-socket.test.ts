@@ -1,10 +1,12 @@
 import { once } from "node:events";
 import http from "node:http";
+import { PassThrough } from "node:stream";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import * as Y from "yjs";
 import { docIdFromPath } from "../../src/server/mcp/document-model.js";
+import { clientConnectionOf } from "../../src/server/yjs/client-origin.js";
 import {
   getDocument,
   getOrCreateDocument,
@@ -18,6 +20,7 @@ import {
 import { PING_INTERVAL_MS, roomOfFrame } from "../../src/server/yjs/sync-socket.js";
 import { CTRL_ROOM } from "../../src/shared/constants.js";
 import { allocPort } from "../helpers/alloc-port.js";
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
 
 /**
  * The listener Tandem runs under `@hocuspocus/server` 4, over real sockets.
@@ -28,16 +31,11 @@ import { allocPort } from "../helpers/alloc-port.js";
 const ORIGIN = "http://127.0.0.1";
 const GEN = "gen-current";
 
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: ORIGIN } });
-  }
-}
-
 let hp: HocuspocusServer;
 let port: number;
 let kept: Set<string>;
-let onSwap: (name: string) => void;
+let onSwap: (name: string, doc: Y.Doc) => void;
+let onUnload: () => void;
 const providers: HocuspocusProvider[] = [];
 const sockets: WebSocket[] = [];
 
@@ -45,10 +43,11 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   kept = new Set();
   onSwap = () => {};
+  onUnload = () => {};
   installHocuspocusLifecycle({
     shouldKeepDocument: (name) => kept.has(name) || name === CTRL_ROOM,
-    onDocSwapped: (name) => onSwap(name),
-    onDocUnloaded: () => {},
+    onDocSwapped: (name, doc) => onSwap(name, doc),
+    onDocUnloaded: () => onUnload(),
     expectedGenerationToken: () => GEN,
   });
   port = await allocPort();
@@ -86,6 +85,13 @@ async function openRaw(options: WebSocket.ClientOptions = {}): Promise<WebSocket
   sockets.push(ws);
   await once(ws, "open");
   return ws;
+}
+
+/** Restart the server on a clock the test moves; the sockets stay real. */
+async function underFakeClock(): Promise<void> {
+  await hp.destroy();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  hp = await startHocuspocus(port);
 }
 
 /** A frame for `room`; every length here fits a one-byte varint. */
@@ -127,6 +133,16 @@ describe("the listener", () => {
     await openRaw();
   });
 
+  it("survives a refused peer that resets the connection", () => {
+    // Node takes its own error listener off before `upgrade`; without ours the
+    // reset is an uncaught exception, which ends the process. Emitted by hand,
+    // because a real reset seldom lands in that window.
+    const refused = new PassThrough();
+    hp.httpServer.emit("upgrade", { headers: {}, socket: {} }, refused, Buffer.alloc(0));
+    expect(refused.destroyed).toBe(true);
+    expect(() => refused.emit("error", new Error("read ECONNRESET"))).not.toThrow();
+  });
+
   it("answers a plain request instead of holding it", async () => {
     const [res] = await once(http.get(`http://127.0.0.1:${port}/`), "response");
     expect(res.statusCode).toBe(426);
@@ -160,6 +176,11 @@ describe("the room a frame names", () => {
     expect(roomOfFrame(frame(room, 0))).toBeNull();
   });
 
+  it("refuses a frame shorter than the name it declares", () => {
+    expect(roomOfFrame(Uint8Array.from([40, ...Buffer.from("a-b")]))).toBeNull();
+    expect(roomOfFrame(new Uint8Array())).toBeNull();
+  });
+
   it("closes the socket that sent one", async () => {
     const ws = await openRaw();
     ws.send(auth("__proto__", GEN));
@@ -189,6 +210,16 @@ describe("a refused token", () => {
 });
 
 describe("closing", () => {
+  it("closes a refused socket within 30 s, which the client's recovery relies on", async () => {
+    await underFakeClock();
+    const ws = await openRaw();
+    ws.send(auth("refused-2", "gen-previous"));
+    await once(ws, "message");
+    const closed = once(ws, "close");
+    await vi.advanceTimersByTimeAsync(30_000);
+    await closed;
+  });
+
   it("closes the socket with its document, so the client syncs again at once", async () => {
     getOrCreateDocument("server-close-1");
     kept.add("server-close-1");
@@ -209,11 +240,7 @@ describe("closing", () => {
   });
 
   it("keeps a client that only answers pings, and drops one that does not", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    // Started again under the fake clock, so its timers are on it.
-    await hp.destroy();
-    hp = await startHocuspocus(port);
-
+    await underFakeClock();
     const quiet = await openRaw();
     const dead = await openRaw({ autoPong: false });
     for (const ws of [quiet, dead]) {
@@ -228,6 +255,30 @@ describe("closing", () => {
     expect(dead.readyState).toBe(WebSocket.CLOSED);
     expect(quiet.readyState).toBe(WebSocket.OPEN);
   });
+});
+
+it("sends the server's answer to a write before it acknowledges the write", async () => {
+  // The chat and reply undos answer a client's write from an observer. The
+  // client must not read "all synced" while it still shows what was undone.
+  onSwap = (_name, doc) => {
+    doc.getMap("m").observe((_event, txn) => {
+      if (clientConnectionOf(txn.origin)) doc.getMap("answer").set("k", 1);
+    });
+  };
+  const ws = await openRaw();
+  ws.send(auth("order-1", GEN));
+  await expect.poll(() => getDocument("order-1")).toBeDefined();
+  await settle();
+
+  const types: string[] = [];
+  ws.on("message", (raw: Buffer) => {
+    const [type, step] = raw.subarray(1 + raw[0]);
+    if (type === 0 && step === 2) types.push("update");
+    if (type === 8) types.push("acknowledgement");
+  });
+  ws.send(update("order-1", "typed"));
+  await expect.poll(() => types).toContain("acknowledgement");
+  expect(types).toEqual(["update", "update", "acknowledgement"]);
 });
 
 describe("loading a room", () => {
@@ -260,6 +311,16 @@ describe("loading a room", () => {
     ws.send(auth("untracked-1", GEN));
     await once(ws, "close");
     expect(getDocument("untracked-1")).toBeUndefined();
+  });
+
+  it("forgets an unloaded document even when the unload callback throws", async () => {
+    onUnload = () => {
+      throw new Error("detach failed");
+    };
+    const provider = openProvider("unload-1");
+    await expect.poll(() => provider.isSynced).toBe(true);
+    provider.destroy();
+    await expect.poll(() => getDocument("unload-1")).toBeUndefined();
   });
 
   it("does not release a document while its room is loading (#1982)", async () => {

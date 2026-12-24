@@ -2,9 +2,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
+import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { WebSocket } from "ws";
 import * as Y from "yjs";
 
 /**
@@ -46,13 +45,8 @@ import {
 import { withBrowser } from "../../src/shared/origins.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
 import { createAnnotation, rangeOf } from "../helpers/ydoc-factory.js";
-
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: "http://127.0.0.1" } });
-  }
-}
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -127,8 +121,8 @@ async function connect(room: string): Promise<{ clientDoc: Y.Doc; provider: Hocu
     name: room,
     document: clientDoc,
     token: GEN,
-    WebSocketPolyfill: LoopbackOriginWebSocket as unknown as typeof globalThis.WebSocket,
-  } as HocuspocusProviderConfiguration);
+    WebSocketPolyfill: LoopbackOriginWebSocket,
+  });
   await waitFor(() => provider.isSynced, `the provider for ${room} to sync`);
   return { clientDoc, provider };
 }

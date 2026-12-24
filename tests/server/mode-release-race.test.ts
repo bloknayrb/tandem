@@ -8,8 +8,7 @@
  * to Claude while the UI still promised they were held. The route now VERIFIES
  * instead of writing: 409 `MODE_NOT_TANDEM` when the room does not read Tandem.
  *
- * Window writes go in as REMOTE origins (`clientOrigin()`, the Hocuspocus
- * `Connection` shape) applied from a scratch doc that is synced FIRST — without
+ * Window writes go in as REMOTE origins (`clientOrigin()`) applied from a scratch doc that is synced FIRST — without
  * the sync each write is concurrent with `beforeEach`'s delete and the row
  * passes or fails by clientID coin flip. Assertions are `toBe("solo")` rather
  * than `not.toBe("tandem")` for the same reason: "indeterminate" must not read

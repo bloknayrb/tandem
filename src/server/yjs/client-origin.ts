@@ -1,3 +1,5 @@
+import type { ConnectionTransactionOrigin } from "@hocuspocus/server";
+
 /**
  * Which client connection a Yjs transaction came from.
  *
@@ -12,16 +14,12 @@
  * Only the 4.x shape is accepted. Accepting the old one too would keep a test
  * fake with the old shape green after the library had moved on.
  */
-export interface ClientConnectionOrigin {
-  readonly socketId: string;
-}
 
 /** The connection behind a client's write, or `null` for any other origin. */
-export function clientConnectionOf(origin: unknown): ClientConnectionOrigin | null {
+export function clientConnectionOf(
+  origin: unknown,
+): ConnectionTransactionOrigin["connection"] | null {
   if (typeof origin !== "object" || origin === null) return null;
-  const { source, connection } = origin as { source?: unknown; connection?: unknown };
-  if (source !== "connection" || typeof connection !== "object" || connection === null) return null;
-  return typeof (connection as { socketId?: unknown }).socketId === "string"
-    ? (connection as ClientConnectionOrigin)
-    : null;
+  const { source, connection } = origin as Partial<ConnectionTransactionOrigin>;
+  return source === "connection" && typeof connection?.socketId === "string" ? connection : null;
 }

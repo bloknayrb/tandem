@@ -39,7 +39,6 @@
 import type * as Y from "yjs";
 import { withInternal } from "../../../shared/origins.js";
 import type { ChatMessage } from "../../../shared/types.js";
-import { clientConnectionOf } from "../../yjs/client-origin.js";
 
 /** Which of the three categories each `ChatMessage` field is in (R4.1). */
 export type ChatFieldCategory = "server-only" | "fixed" | "client";
@@ -78,11 +77,6 @@ const CLIENT_FIELDS = Object.freeze(
     (field) => CHAT_FIELD_CATEGORY[field] === "client",
   ),
 );
-
-/** Whether a transaction's origin is a Hocuspocus client connection. */
-export function isClientConnection(origin: unknown): boolean {
-  return clientConnectionOf(origin) !== null;
-}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;

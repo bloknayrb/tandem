@@ -15,9 +15,8 @@
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
+import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { WebSocket } from "ws";
 import * as Y from "yjs";
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import {
@@ -90,6 +89,7 @@ import {
   OWNERSHIP_STALE_AFTER_MS,
   type OwnershipSummary,
 } from "../../src/shared/ownership-published.js";
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
 
 const T = "claude:published-terminal";
 const U = "claude:published-other";
@@ -823,12 +823,6 @@ describe("in process", () => {
 // ---------------------------------------------------------------------------
 // A real client connection, and the swap Hocuspocus makes at load.
 
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: "http://127.0.0.1" } });
-  }
-}
-
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -879,8 +873,8 @@ describe("through a real Hocuspocus connection (the guard after the load's swap)
       name: room,
       document: clientDoc,
       token: GEN,
-      WebSocketPolyfill: LoopbackOriginWebSocket as unknown as typeof globalThis.WebSocket,
-    } as HocuspocusProviderConfiguration);
+      WebSocketPolyfill: LoopbackOriginWebSocket,
+    });
     providers.push(provider);
     await waitFor(() => provider.isSynced, `the ${room} provider to sync`);
     return clientDoc;

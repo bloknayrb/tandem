@@ -1,9 +1,6 @@
-import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterEach, describe, expect, it } from "vitest";
-import WebSocket from "ws";
 import * as Y from "yjs";
 import { clientConnectionOf } from "../../src/server/yjs/client-origin.js";
 import {
@@ -15,12 +12,8 @@ import {
 } from "../../src/server/yjs/provider.js";
 import { allocPort } from "../helpers/alloc-port.js";
 import { clientOrigin } from "../helpers/client-origin.js";
-
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: "http://127.0.0.1" } });
-  }
-}
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
+import { filesMentioning, readTree, stripComments } from "../helpers/src-tree.js";
 
 describe("clientConnectionOf", () => {
   let hp: HocuspocusServer | undefined;
@@ -84,24 +77,16 @@ describe("clientConnectionOf", () => {
  * The bug class: a reader of the origin's shape fails silently when the
  * library changes it, because the write then looks like the server's own.
  */
-it("only the helper reads the origin's shape, and only the shared fake builds it", async () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const using = async (dir: string, pattern: RegExp) => {
-    const hits: string[] = [];
-    for (const file of await fs.readdir(path.join(root, dir), { recursive: true })) {
-      if (!/\.(ts|svelte)$/.test(file)) continue;
-      const source = (await fs.readFile(path.join(root, dir, file), "utf8"))
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-      if (pattern.test(source)) hits.push(file.replace(/\\/g, "/"));
-    }
-    return hits.sort();
-  };
+it("only the helper reads the origin's shape, and only the shared fake builds it", () => {
   // `mode.ts` prints the id of the connection the helper returned.
-  expect(await using("src", /socketId/)).toEqual(["server/mode.ts", "server/yjs/client-origin.ts"]);
-  expect(await using("src", /origin\b[^\n]*\bsocketId/)).toEqual([]);
-  expect(await using("tests", /\{\s*socketId\b/)).toEqual([
-    "helpers/client-origin.ts",
-    "server/client-origin.test.ts",
+  expect(filesMentioning("socketId")).toEqual([
+    "src/server/mode.ts",
+    "src/server/yjs/client-origin.ts",
+  ]);
+  const tests = readTree(path.dirname(import.meta.dirname), (name) => name.endsWith(".ts"));
+  const building = [...tests].filter(([, source]) => /\{\s*socketId\b/.test(stripComments(source)));
+  expect(building.map(([file]) => file).sort()).toEqual([
+    "tests/helpers/client-origin.ts",
+    "tests/server/client-origin.test.ts",
   ]);
 });

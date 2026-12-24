@@ -1,5 +1,5 @@
 import net from "node:net";
-import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
+import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import * as Y from "yjs";
@@ -15,6 +15,7 @@ import {
 } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
 import { makeDoc } from "../helpers/ydoc-factory.js";
 
 /**
@@ -28,14 +29,6 @@ import { makeDoc } from "../helpers/ydoc-factory.js";
  * Real WebSockets, real Hocuspocus — not mocks: the ordering guarantee
  * (rejection precedes ALL sync processing) is exactly what mocks can't prove.
  */
-
-/** ws subclass that presents an allowlisted Origin (the server's DNS-rebinding
- *  check requires one; the provider constructs the socket with one arg). */
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: "http://127.0.0.1" } });
-  }
-}
 
 /** ws subclass presenting a disallowed Origin — simulates a DNS-rebinding page. */
 class EvilOriginWebSocket extends WebSocket {
@@ -88,8 +81,8 @@ function makeClient(port: number, roomName: string, token: string | null, ydoc?:
     name: roomName,
     document: ydoc ?? new Y.Doc(),
     token,
-    WebSocketPolyfill: LoopbackOriginWebSocket as unknown as typeof globalThis.WebSocket,
-  } as HocuspocusProviderConfiguration);
+    WebSocketPolyfill: LoopbackOriginWebSocket,
+  });
 }
 
 describe("stale-tab generation gate", () => {
@@ -200,8 +193,8 @@ describe("stale-tab generation gate", () => {
       name: "room-evil-origin",
       document: makeDoc("evil content"),
       token: "gen-current",
-      WebSocketPolyfill: EvilOriginWebSocket as unknown as typeof globalThis.WebSocket,
-    } as HocuspocusProviderConfiguration);
+      WebSocketPolyfill: EvilOriginWebSocket,
+    });
     clients.push(evil);
 
     const outcome = await Promise.race([

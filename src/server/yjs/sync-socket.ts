@@ -35,8 +35,6 @@ const DOCUMENT_ROOM = /^[A-Za-z0-9-]*-[A-Za-z0-9]+$/;
 
 /** What the Hocuspocus hooks may do to the socket a request came in on. */
 export class SyncPeer {
-  /** Whether a document is being served, so a pong counts as activity. */
-  serving = false;
   /** Whether its token was refused, after which nothing it sends is read. */
   refused = false;
 
@@ -68,7 +66,7 @@ export interface SyncContext {
  */
 export function roomOfFrame(data: Uint8Array): string | null {
   const length = data[0];
-  if (length === undefined || length > MAX_ROOM_NAME_LENGTH) return null;
+  if (length === undefined || length > MAX_ROOM_NAME_LENGTH || data.length <= length) return null;
   const room = Buffer.from(data.subarray(1, 1 + length)).toString("latin1");
   return room === CTRL_ROOM || DOCUMENT_ROOM.test(room) ? room : null;
 }
@@ -151,11 +149,9 @@ export async function startSyncSocket(options: SyncSocketOptions): Promise<SyncS
       }
       connection.handleMessage(data);
     });
-    // Not while no document is served: a peer whose load failed must still go
-    // idle and be closed, or it would stay connected and unsynced.
-    ws.on("pong", () => {
-      if (peer.serving) connection.touch();
-    });
+    // Extends the idle timeout only: before a token is accepted, Hocuspocus
+    // applies a deadline this does not move.
+    ws.on("pong", () => connection.touch());
     ws.on("close", (code, reason) => {
       connection.handleClose({ code, reason: reason.toString() });
     });
