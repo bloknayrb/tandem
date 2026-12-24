@@ -29,7 +29,12 @@
  * document's text. Web streams for the body.
  */
 import { localOrLanFetch } from "../../shared/loopback-fetch.js";
-import { type LocalModelConfig, type LocalModelTransport, validateEndpoint } from "./config.js";
+import {
+  type LocalModelConfig,
+  type LocalModelTransport,
+  requestOrigin,
+  validateEndpoint,
+} from "./config.js";
 
 export interface ToolSchema {
   name: string;
@@ -69,7 +74,7 @@ export interface ChatResult {
 export type ToolChoice = "auto" | "none" | { type: "function"; function: { name: string } };
 
 export interface ChatOpts {
-  config: Pick<LocalModelConfig, "endpoint" | "modelId" | "transport">;
+  config: Pick<LocalModelConfig, "endpoint" | "modelId" | "transport" | "apiKey">;
   messages: ChatMessage[];
   tools: ToolSchema[];
   temperature?: number;
@@ -242,7 +247,7 @@ async function readBoundedText(res: Response, capBytes: number): Promise<string>
 async function postLoopback<T>(
   url: string,
   payload: unknown,
-  opts: { timeoutMs: number; signal?: AbortSignal },
+  opts: { timeoutMs: number; signal?: AbortSignal; apiKey?: string },
   consume: (res: Response) => Promise<T>,
 ): Promise<T> {
   // Serialized before anything else, so a throw here is Tandem's own and is
@@ -256,7 +261,10 @@ async function postLoopback<T>(
   try {
     const init: RequestInit = {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}),
+      },
       body,
       // A redirect to another host would defeat the allowlist — never follow.
       redirect: "error",
@@ -296,7 +304,7 @@ async function postLoopback<T>(
 async function postJson(
   url: string,
   payload: unknown,
-  opts: { timeoutMs: number; maxResponseBytes: number; signal?: AbortSignal },
+  opts: { timeoutMs: number; maxResponseBytes: number; signal?: AbortSignal; apiKey?: string },
 ): Promise<unknown> {
   return postLoopback(url, payload, opts, async (res) => {
     const text = await readBoundedText(res, opts.maxResponseBytes);
@@ -404,11 +412,9 @@ function buildNativeBody(
  * build from here.
  */
 function baseUrl(validated: URL): string {
-  const url = new URL(validated);
-  if (url.hostname.toLowerCase() === "localhost") url.hostname = "127.0.0.1";
-  let path = url.pathname.replace(/\/+$/, "");
+  let path = validated.pathname.replace(/\/+$/, "");
   if (path.endsWith("/v1") && path.charAt(path.length - 4) !== "/") path = path.slice(0, -3);
-  return url.origin + path;
+  return requestOrigin(validated) + path;
 }
 
 // ---------------------------------------------------------------------------
@@ -581,7 +587,7 @@ async function readStream(
 async function fetchStream(
   url: string,
   payload: unknown,
-  opts: { timeoutMs: number; maxResponseBytes: number; signal?: AbortSignal },
+  opts: { timeoutMs: number; maxResponseBytes: number; signal?: AbortSignal; apiKey?: string },
   onLine: (line: string) => boolean,
 ): Promise<void> {
   return postLoopback(url, payload, opts, (res) => readStream(res, opts.maxResponseBytes, onLine));
@@ -615,7 +621,8 @@ async function chatStreaming(
       ? (line: string) => handleV1Line(line, acc, onContentDelta)
       : (line: string) => handleNativeLine(line, acc, onContentDelta);
 
-  await fetchStream(url, body, { timeoutMs, maxResponseBytes, signal }, onLine);
+  const { apiKey } = config;
+  await fetchStream(url, body, { timeoutMs, maxResponseBytes, signal, apiKey }, onLine);
 
   // A 200 that produced zero recognizable frames (e.g. a reverse-proxy HTML
   // page despite stream:true) is a non-JSON response — body-free, like postJson.
@@ -676,6 +683,7 @@ export async function chat(opts: ChatOpts): Promise<ChatResult> {
       timeoutMs,
       maxResponseBytes,
       signal,
+      apiKey: config.apiKey,
     })) as {
       choices?: {
         message?: {
@@ -698,6 +706,7 @@ export async function chat(opts: ChatOpts): Promise<ChatResult> {
     timeoutMs,
     maxResponseBytes,
     signal,
+    apiKey: config.apiKey,
   })) as {
     message?: {
       content?: string;

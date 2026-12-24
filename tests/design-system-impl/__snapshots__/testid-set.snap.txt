@@ -216,6 +216,7 @@ editor-root
 editor-scroll-container
 editor-scroll-pill
 editor-scroll-pill-thumb
+editor-show-soft-breaks
 editor-smart-typography
 editor-source-line-wrap
 editor-spellcheck-toggle
@@ -422,6 +423,8 @@ model-delete-btn-{*}
 model-delete-cancel-{*}
 model-delete-confirm-{*}
 model-edit-apikey
+model-edit-apikey-hint
+model-edit-apikey-remove-btn
 model-edit-apikey-replace-btn
 model-edit-btn-{*}
 model-edit-cancel

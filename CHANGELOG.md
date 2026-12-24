@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Saving a Markdown file no longer damages its math.** Tandem did not know about LaTeX formulas (`$...$` and `$$` blocks), so a save dropped backslashes (`$\{x\}$` became `${x}$`), added others (`$x_{a}$` became `$x\_{a}$`), joined matrix rows, and could turn lines of a block into a list. Formulas are now kept exactly as written when a file is opened, edited, pasted into and saved; a price such as `$5` stays a price. Formulas still show as their source. A formula an earlier save already damaged stays damaged, and so does one in a file that had unsaved edits when you updated. `\(...\)` and `\[...\]` are not supported.
+- **Pasting Markdown with wrapped lines no longer joins words.** The last word of a line and the first word of the next ran together; they now have a space between them.
+
+## [1.2.1] - 2026-12-23
+
+### What's New
+
+Fixes for what turned up in the first day of 1.2, and an API key for local models that ask for one.
+
+- Save and Cancel are always in view when you add a model, and a local model can have an API key
+- Closing a `.pmd` says where your unsaved edits went
+- Tabs come back in the order you opened them, and an unchanged document no longer shows the unsaved dot
+- On the desktop, the source of a `.pmd` table shows one row per line again
+- A setting shows the line breaks inside a Markdown paragraph
+- On Windows 11, the light line along the top of the window is gone
+
+### Added
+
+- **An API key for a local model.** Settings → Models has an optional "API key" field for servers that ask for one. When you fill it in, Tandem sends it with every request to that server, as `Authorization: Bearer`. Tandem keeps it in a file in your user folder, without encryption, and sends it only to the address you typed it for. To a server on your network it travels unencrypted, like the rest of the request (#2778).
+- **A setting to show the line breaks inside a Markdown paragraph.** Some Markdown files break their paragraphs into short lines. Tandem joins those lines to fill the page; turn on **Settings → Editor → Show line breaks inside paragraphs** to see each line as it is in the file. The file keeps its lines either way.
+
+### Changed
+
+- **The browser version now joins a paragraph's lines too.** It used to show every line end in the file as a line break, while the desktop app joined the lines, as GitHub does. The setting above brings the breaks back. A real line break (Shift+Enter) always shows.
+
+### Fixed
+
+- **Save and Cancel can always be reached when you add or edit a model.** In a short window the bottom of the form was cut off, and both buttons with it. The form now scrolls and the buttons stay in view, there and in the first-run window (#2778).
+- **Closing a `.pmd` says where your unsaved edits went.** While Tandem was still asking whether to keep restored edits or reload the file, closing it said a copy was kept in Version history. The edits were kept with the document instead, and came back when you opened it again. The question before closing no longer names a place, and the message after it says which of the two happened. If Tandem can't keep the edits at all, it now says so and leaves the document open; before, a failed write went unmentioned.
+- **An expired OpenCode key gets the right advice.** When OpenCode's model provider refused it, Tandem only said to sign in. It now also says the key may be missing, wrong or expired, and to replace it.
+- **Tabs come back in the order you opened them.** Each restart used to reverse them. An order you drag them into is still not remembered.
+- **An unchanged document no longer shows the unsaved dot after a slow start.** When a document took more than half a second to load into its tab, its first load was taken for an edit.
+- **Desktop: line breaks and spaces show as they are.** The desktop app left out some of the editor's basic styling, so a `.pmd` table's source and other source blocks ran together on one line. Typing two spaces in a row could also save one of them as a no-break space, which looks the same but doesn't match an ordinary space in a search. Such characters already in a file stay until you retype them.
+- **Stopping the server saves your open documents.** Ending `tandem` with Ctrl+C could quit before the open documents, unsaved edits and chat were saved, so the next start came up without them. On macOS and Linux, a stop signal or closing the terminal window did the same. `tandem` now waits for the server to save before it ends.
+- **Windows 11: no more light line along the top of the window.** Windows was still drawing the first row or two of its own title bar above Tandem's, with a Close button you could click there. Tandem's window now reaches the top edge.
+- **Console theme: no more dark line through the bars at the top and bottom.** It showed at some display scales and zoom levels.
+
 ## [1.2.0] - 2026-12-23
 
 ### What's New

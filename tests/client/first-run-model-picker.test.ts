@@ -711,7 +711,7 @@ describe("FirstRunModelPickerModal — a save the server refused as not Tandem's
 
 describe("FirstRunModelPickerModal — the network-address line (#2778)", () => {
   const LINE =
-    "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.";
+    "This is a local network address. Anything Tandem sends to this model, including your messages, your document's text and any API key, travels over plain http, without encryption.";
   const HINT = "first-run-endpoint-hint";
   const NOTICE = "first-run-endpoint-lan-notice";
 

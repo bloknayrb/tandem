@@ -445,6 +445,27 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
     </div>
   </div>
 
+  <!-- Hand-wrapped lines (Bryan 2026-12-23): joined by default, as Markdown viewers do. -->
+  <div style="margin-top: var(--tandem-space-5);">
+    <label
+      data-testid="editor-show-soft-breaks"
+      style="display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: var(--tandem-text-sm); color: var(--tandem-fg); min-height: var(--tandem-space-5);"
+    >
+      <input
+        type="checkbox"
+        checked={settings.showSoftBreaks}
+        disabled={readOnly}
+        onchange={(e) => onUpdate({ showSoftBreaks: (e.target as HTMLInputElement).checked })}
+        style="accent-color: var(--tandem-accent); {disabledControlStyle(readOnly)}"
+      />
+      <span>Show line breaks inside paragraphs</span>
+    </label>
+    <div style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);">
+      Some Markdown files break their paragraphs into short lines. When this is off, those
+      lines join to fill the page. The file itself is unchanged.
+    </div>
+  </div>
+
   <!-- Source-view line wrap (#1738). Sits beside the raw-markdown toggle, its
        precedent; both are about how Markdown source is shown. -->
   <div style="margin-top: var(--tandem-space-5);">

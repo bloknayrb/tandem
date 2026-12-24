@@ -118,6 +118,23 @@ function rawHttpIpv4Host(endpoint: string): string | null {
 }
 
 /**
+ * The origin a request to a validated endpoint goes to. `localhost` becomes
+ * `127.0.0.1`: the checked name and the connected address are then the same
+ * thing (#1295 L4), and a key saved for one is good for the other.
+ */
+export function requestOrigin(validated: URL): string {
+  const url = new URL(validated);
+  if (url.hostname.toLowerCase() === "localhost") url.hostname = "127.0.0.1";
+  return url.origin;
+}
+
+/** {@link requestOrigin} of an endpoint as typed or saved, or null if it is refused. */
+export function endpointOrigin(endpoint: string): string | null {
+  const check = validateEndpoint(endpoint.trim());
+  return check.ok ? requestOrigin(check.url) : null;
+}
+
+/**
  * Validate a user-supplied local-model endpoint to the loopback-or-private-LAN
  * posture. Pure + synchronous. The server relies only on its own calls, at
  * resolve and again at fetch. The add-model and first-run windows also call it,

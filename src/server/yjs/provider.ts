@@ -262,6 +262,9 @@ export async function startHocuspocus(port: number): Promise<Hocuspocus> {
     // Hocuspocus always binds loopback — the MCP bind-host env var does not apply here.
     // WebSocket collaboration traffic stays local-only per the Cowork architecture.
     address: "127.0.0.1",
+    // Its default handler calls `process.exit(0)` on SIGINT/SIGTERM, ending
+    // Tandem's own shutdown before the sessions are saved.
+    stopOnSignals: false,
     quiet: true, // stdout is the MCP wire — suppress the startup banner
 
     async onConnect({ request, documentName }) {

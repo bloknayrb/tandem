@@ -2,7 +2,7 @@
 /**
  * Did the flag-on test run actually run ownership flag-on? (#2358, ADR-054)
  *
- * `check` runs the whole vitest suite flag-on: since the flip an unset
+ * `check-unit` runs the whole vitest suite flag-on: since the flip an unset
  * `TANDEM_OWNERSHIP` follows the `true` literal. (Before it, a separate
  * `ownership-flag-on` job set the variable to "1"; that job is gone.) Almost
  * everything in the suite also passes flag-off, so a run that came out
@@ -82,25 +82,42 @@ export function evaluateAnchors(report, repoRoot) {
   return { code: EXIT_OK, reason: `${assertions.length} anchor assertion(s) passed flag-on` };
 }
 
-/** Read and judge one report file; an unreadable one cannot be evaluated. */
-function judgeFile(file, repoRoot) {
-  if (!file) {
+/**
+ * The shards' reports as one run's. Pure. A shard with no `testResults` leaves the
+ * whole run unevaluable; one that ran the wrong half is the file anchor's to catch.
+ *
+ * @param {any[]} reports
+ */
+export function mergeReports(reports) {
+  if (!reports.every((r) => Array.isArray(r?.testResults))) return null;
+  return {
+    success: reports.every((r) => r.success === true),
+    numFailedTests: reports.reduce((n, r) => n + r.numFailedTests, 0),
+    testResults: reports.flatMap((r) => r.testResults),
+  };
+}
+
+/** Read and judge the report files; an unreadable one cannot be evaluated. */
+function judgeFiles(files, repoRoot) {
+  if (files.length === 0) {
     return {
       code: EXIT_CANNOT_EVALUATE,
-      reason: "usage: ownership-flag-on-runner.mjs <report.json>",
+      reason: "usage: ownership-flag-on-runner.mjs <report.json>...",
     };
   }
-  let report;
-  try {
-    report = JSON.parse(readFileSync(file, "utf8"));
-  } catch (err) {
-    return { code: EXIT_CANNOT_EVALUATE, reason: `cannot read ${file}: ${err?.message ?? err}` };
+  const reports = [];
+  for (const file of files) {
+    try {
+      reports.push(JSON.parse(readFileSync(file, "utf8")));
+    } catch (err) {
+      return { code: EXIT_CANNOT_EVALUATE, reason: `cannot read ${file}: ${err?.message ?? err}` };
+    }
   }
-  return evaluateAnchors(report, repoRoot);
+  return evaluateAnchors(mergeReports(reports), repoRoot);
 }
 
 export function main(argv = process.argv.slice(2), repoRoot = process.cwd()) {
-  const verdict = judgeFile(argv[0], repoRoot);
+  const verdict = judgeFiles(argv, repoRoot);
   const tag =
     verdict.code === EXIT_OK ? "OK" : verdict.code === EXIT_FAILED ? "FAIL" : "CANNOT EVALUATE";
   const out = verdict.code === EXIT_OK ? console.log : console.error;

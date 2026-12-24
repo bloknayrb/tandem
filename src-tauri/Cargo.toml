@@ -1,6 +1,6 @@
 [package]
 name = "tandem-desktop"
-version = "1.2.0"
+version = "1.2.1"
 description = "Collaborative AI-human document editor"
 authors = ["Bryan Kolb"]
 license = "BUSL-1.1"
@@ -162,6 +162,8 @@ tauri-plugin-autostart = "2"
 # gates them.
 # Registry (#2160): Tandem's own HKCU-only start-at-login registration
 # (`autostart_win.rs`), in place of tauri-plugin-autostart on Windows.
+# UI::Shell: the window subclass in `win_chrome.rs` that removes the
+# native title bar rows tao leaves above the client area.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
@@ -173,6 +175,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 # Reads the running Windows build number via `RtlGetVersion` (the standard

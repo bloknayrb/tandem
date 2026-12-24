@@ -72,8 +72,8 @@ export function makeEditorProps(
     // text isn't markdown-ish, we fall through to plain-text parsing.
     clipboardTextParser: (text, $context, plain, view) => {
       if (!plain) {
-        const slice = markdownToSlice(text, view.state.schema);
-        // A markdown soft/hard break becomes a `hardBreak` node
+        const slice = markdownToSlice(text, view.state.schema, getFormat());
+        // A markdown hard break becomes a `hardBreak` node
         // (`markdown-paste.ts`'s token spec), which a plaintext document cannot
         // store (#1460) — so this is a SIXTH producer, and the one reached by an
         // ordinary Ctrl+V of `text/plain` alone. `transformPastedHTML` never runs

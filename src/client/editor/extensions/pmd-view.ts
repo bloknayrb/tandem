@@ -511,7 +511,7 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
 }
 
 /** A soft line end draws as a space, as LAYOUT 6.1 joins the lines; the text keeps its `\n`. */
-function softBreakOffsets(block: PmNode): number[] {
+export function softBreakOffsets(block: PmNode): number[] {
   const out: number[] = [];
   block.forEach((child, offset) => {
     if (!child.isText) return;

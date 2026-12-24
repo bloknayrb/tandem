@@ -1616,7 +1616,7 @@ His picks, each picked from options (label, then the option's description exactl
 *Owed* (each owed until its closing condition holds):
 - **13.** The E2E Models specs, `settings-models.spec.ts` (including its stale cloud-key tests) and `agent-identity.spec.ts`: owed; closes when both pass in a flag-on E2E run (the E2E change). *(Closed 2026-11-19: see the amendment of that date on E2E for the Models specs below.)*
 - **14.** Enter on the chat-answerer radios: owed; closes when the Enter step in `chat-answerer.spec.ts` passes in a flag-on E2E run. *(Closed 2026-11-19: see the amendment of that date on E2E for the Models specs below.)*
-- **15.** The Default radio group in a real WebView: owed; closes when checked by hand on Windows; macOS and Linux unverified. *(Still owed: the flip merged with it owed by the owner's pick of 2026-11-20 (picked from options, "Merge now, keep it owed"; see the amendment of that date on the flip). The same control passed in installed Microsoft Edge, the engine the desktop window uses, and in E2E, but not in the desktop window itself; it is next checked in the 0.32 release smoke on the built desktop app.)*
+- **15.** The Default radio group in a real WebView: ~~owed; closes when checked by hand on Windows~~ **closed 2026-12-23**: it passed in the installed 1.2.0 desktop app on Windows (results in a comment on PR #2818); macOS and Linux unverified. *(Before that, still owed: the flip merged with it owed by the owner's pick of 2026-11-20 (picked from options, "Merge now, keep it owed"; see the amendment of that date on the flip). The same control passed in installed Microsoft Edge, the engine the desktop window uses, and in E2E, but not in the desktop window itself; it is next checked in the 0.32 release smoke on the built desktop app.)*
 - **17.** The agent label: owed; closes when Claude's replies and comments (P10(1)) and the "Send to" labels and aria-labels (V3) say Claude whatever models are saved, and a local model's name appears only on rows carrying its `agentIdentity`, with tests. *(See the amendment 2026-11-17 (agent labels) below.)* *(Closed 2026-11-20 by the flip: built lit as that amendment records, and the flag is now on; see the amendment of that date on the flip.)*
 - **18.** The refusal text "Claude can only reply to comments that are shared with it" returned to a local model: owed; closes when the text a local model receives does not name Claude. *(Closed 2026-11-18: see the amendment of that date on the reply refusals below.)*
 - **19.** LM Studio (P8): owed; closes when one chat reply and one comment with a small model work on the review session's laptop, or LM Studio is hidden from the edit modal and the first-run picker, its stored value kept valid and its name dropped from the copy, as the 2026-11-11 amendment's owed bullet describes. *(Closed 2026-11-20 on the review session's note on #2503, head `4ece3f58`: LM Studio serving `qwen/qwen3-4b` on the review session's Windows 11 laptop gave one chat reply, labelled with the model's name, and, with commenting on in Tandem mode, one comment anchored on the selected sentence with its card naming the model. The comment carried no suggested replacement. Scripted through installed Edge against a from-source run on throwaway app data; see the amendment of that date on the flip.)*
@@ -1950,7 +1950,18 @@ His picks, each picked from options (label, then the option's description exactl
   - **Private LAN IP literals:** RFC 1918 IPv4 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, canonical dotted-decimal only so obfuscated integer/octal/hex/short forms cannot disguise an IP in Settings) or RFC 4193 IPv6 ULA (`fc00::/7`, bracketed with a 4-hex-digit first hextet `/^f[cd][0-9a-f]{2}:/`).
 - **What stays rejected (`NON_LOCAL_HOST` / `NON_HTTP` / `MALFORMED_URL` / `HAS_CREDENTIALS`):** `https://`, `0.0.0.0`, `[::]`, other `127/8` addresses, link-local `169.254.0.0/16` (cloud metadata) and `fe80::/10`, CGNAT `100.64.0.0/10` (shared ISP subscriber space + Alibaba IMDS), IPv4-mapped IPv6 (`[::ffff:...]`), the known cloud metadata addresses inside `fc00::/7` (AWS, Google, Oracle, Scaleway, Akamai; `METADATA_ULA_PREFIXES`), public IPs, and all DNS / `.local` hostnames (no DNS resolution preserves the anti-DNS-rebinding guarantee).
 - **Proxy bypass (`localOrLanFetch`).** `ollama-client.ts` now posts through `localOrLanFetch` (`src/shared/loopback-fetch.ts`), which uses a dedicated proxy-free undici `Agent` (isolated from Tandem's loopback MCP/SSE agent) for loopback and private LAN IP targets so prompts never leak through `HTTP_PROXY` / `NODE_USE_ENV_PROXY=1`, while delegating public targets to `globalThis.fetch` and leaving `loopbackFetch` unchanged for CLI/auth callers.
-- **Accepted trade-offs (#2410 re-accepted in `docs/security.md`).** Plaintext HTTP over the LAN (including roaming same-subnet `192.168.x.x` collisions and on-path LAN MITM), dormant LAN entries in `models.json` becoming active on upgrade (the windows' unencrypted-traffic line shows only when such an entry is edited), and the desktop `tauri.localhost` port 80/443 residual extending to private LAN egress. Local/LAN models still send no API key (`apiKeyRef` remains unread while `/api/models/secrets/:ref` stays on the shared allowlist).
+- **Accepted trade-offs (#2410 re-accepted in `docs/security.md`).** Plaintext HTTP over the LAN (including roaming same-subnet `192.168.x.x` collisions and on-path LAN MITM), dormant LAN entries in `models.json` becoming active on upgrade (the windows' unencrypted-traffic line shows only when such an entry is edited), and the desktop `tauri.localhost` port 80/443 residual extending to private LAN egress. Local/LAN models still send no API key (`apiKeyRef` remains unread while `/api/models/secrets/:ref` stays on the shared allowlist). *(superseded 2026-12-23, next amendment)*
+
+**Amendment 2026-12-23 (an optional API key for a local model, #2778; Bryan's decision).** Supersedes "Local/LAN models still send no API key" above, and the `refused-access` sentence of the 2026-11-19 amendment on clearer failure messages.
+
+- **Why.** A user's server on their network requires `Authorization: Bearer`, and some servers offer no way to turn that off.
+- **What it does.** The add and edit windows have an optional "API key" field. When a key is saved, every request to that model carries it. Left blank, nothing is sent, as before.
+- **Where it is kept.** In `model-keys.json` in Tandem's app-data folder, in plain text and readable only by the user's account (`0600`). Bryan picked this "private file" over the OS keychain, because the npm install has no working keychain and one place serves both installs. `models.json` still holds only the opaque `apiKeyRef`, and no route returns a key.
+- **Where it is sent.** Only to the origin it was typed for (scheme, host and port, with `localhost` read as `127.0.0.1`). Changing an entry's address to another origin asks for the key again. This is what lets the file sit beside `models.json`, which another program can edit.
+- **Who can change it.** `POST` and `DELETE /api/models/secrets/:ref` accept Tandem's own window only, like the other model routes (#2404).
+- **When it goes.** It is deleted when the model is removed, when the user removes or replaces it, and at start for a key no saved model refers to.
+- **Failure copy.** A 401 or 403 now reads "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models."
+- **Not changed.** Cloud providers stay hidden (P4), and a cloud key an earlier version put in the keychain is never read. The risk is recorded under #2410 in `docs/security.md`.
 
 **Cross-references:** #1123 (engineering tracker, M0–M4), #2778 (private LAN IP endpoints), ADR-038 §3, ADR-040 §1/§2/§3, ADR-031 (origins), ADR-026/027 (the `author` model #1123 M3 extends), roadmap Wave 5M / v0.17.0.
 
@@ -2846,13 +2857,15 @@ Instances:
 | `tauri-release.yml`'s signing gates | `tests/scripts/release-signing-gates.test.ts` |
 | `node-sidecar-pin` | `tests/scripts/node-sidecar-pin-wiring.test.ts` |
 | `node-sidecar-windows`: the release build's Windows sidecar download and unpack, run before a tag (#2500), advisory. The test pins the job's shape and its command's equality with the release leg's; a red run still blocks nobody | `tests/scripts/node-sidecar-windows-wiring.test.ts` |
-| `check`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
+| `check-unit`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
 | Release/CI hygiene: `npm ci --ignore-scripts`, the updater-signature gate | `tests/scripts/release-ci-hygiene.test.ts` |
 | `check`'s doc-link and vault-reachability step | `tests/scripts/check-links-wiring.test.ts` |
 | `reaper-build`'s `cargo test` (the Linux sidecar trampoline, #1988; the stdio contract on its windows leg, #1869) | `tests/scripts/reaper-test-wiring.test.ts` |
+| `macos-arm64`: the Rust and reaper tests on Apple silicon, on pushes to master and runs started by hand, since PRs run them on Intel Macs (2026-12-24) | `tests/scripts/mac-runners-wiring.test.ts` |
 | `vitest-windows`: the full vitest suite on `windows-latest` (#2397), advisory; #2398 holds the dated decision on making it required | `tests/scripts/vitest-windows-wiring.test.ts` |
+| `check`, `coverage` and `vitest-windows` as verdicts on the jobs each was split into (2026-12-24): a failed, skipped or missing part fails them, and the file and E2E anchors run over every shard | `tests/scripts/check-split-wiring.test.ts`, which `check` also runs as a step of its own |
 | `perf-harness-smoke`: `npm run perf:gate` in smoke mode, timing thresholds off, with an anchor requiring one passed test (#1825), advisory | `tests/scripts/perf-harness-smoke-wiring.test.ts` |
-| `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — both steps sit in `check` itself, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
+| `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — the probe sits in `check-static` and the anchor in `check`, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
 
 **`vitest-windows` baseline (2026-11-11, PR #2399; the decision in #2398 is recorded here when it is taken).**
 Measured on `windows-latest` at PR head `e9b1bed`, which has `master` at 0b833ac merged in. These
@@ -2949,8 +2962,8 @@ makes disarming expensive; it does not make an advisory job blocking.
 does not change that, and describing such a job as "enforced" is the overclaim it
 exists to make unnecessary. What it buys is that the job cannot be *silently*
 neutered: the guarantee's shape is pinned by something that does block. Whether a
-given advisory job should become required is a separate, dated decision (#1728
-for `coverage`).
+given advisory job should become required is a separate, dated decision. (#1728
+made `coverage` required on 2026-12-22.)
 
 **Declined:** moving the work itself into `check`. For `coverage` that was
 measured — on the 2026-09-01 master run `check` took 15m43s and `coverage` 5m36s

@@ -2806,7 +2806,7 @@ function insertChatMessage(message: ChatMessage): boolean {
   if (!chatCanInsert || !targetEditor) return false;
   // A notice row is Tandem's, not a reply: never inserted (#1123 part B, R6.1).
   if (BYO_MODELS_ENABLED && isChatNoticeRow(message)) return false;
-  insertChatMarkdown(targetEditor, message.text, message.author);
+  insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
   return true;
 }
 
@@ -3755,16 +3755,16 @@ function dismissModelPicker() {
          landmark rules do not apply. Exactly one editor column, so exactly one
          `main`. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <!-- The warning is right in general and wrong here: a scroll container with
-         no focusable content is the documented exception (it is what axe's
-         `scrollable-region-focusable` asks for), and the value is `undefined`
-         whenever the editor IS focusable. See `editorScrollTabIndex`. -->
+    <!-- Wrong here: a scroll container with no focusable content is the
+         documented exception (axe's `scrollable-region-focusable`), and the value is
+         `undefined` whenever the editor IS focusable. See `editorScrollTabIndex`. -->
     <div
       bind:this={editorScrollEl}
       data-testid="editor-scroll-container"
       tabindex={editorScrollTabIndex}
       class="editor-scroll tandem-scroll-fade-y"
       class:hide-raw-md={!settingsState.settings.showRawMarkdown && activeTab?.format !== "pmd"}
+      class:show-soft-breaks={settingsState.settings.showSoftBreaks}
       class:tandem-scroll-pill-surface={!documentWorkspace.inSourceView}
       class:tandem-scroll-pill-host={scrollPillEnabled}
       use:scrollFade={"y"}
@@ -3859,7 +3859,7 @@ function dismissModelPicker() {
         provider={activeTab!.provider}
         readOnly={isReadOnly}
         currentFilePath={activeTab!.filePath}
-        format={activeTab!.format}
+        format={activeTab?.format}
         activeAnnotationId={railContent.activeAnnotationId}
         onEditorReady={(ed) => (editor = ed)}
         onAnnotationClick={(id) => {

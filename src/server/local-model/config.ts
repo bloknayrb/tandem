@@ -27,6 +27,7 @@ import type { AgentIdentity } from "../../shared/types.js";
 export {
   type EndpointRejectCode,
   type EndpointValidation,
+  requestOrigin,
   validateEndpoint,
 } from "../../shared/models/local-endpoint.js";
 
@@ -39,6 +40,8 @@ export interface LocalModelConfig {
   modelId: string;
   /** Wire transport — OpenAI-compatible `/v1` or Ollama-native `/api/chat`. */
   transport: LocalModelTransport;
+  /** Sent as `Authorization: Bearer` with every request (#2778). Never logged. */
+  apiKey?: string;
   /**
    * The authoring agent's identity (#1123 M3) — the registry entry's provider +
    * display name, built ONCE by the resolver (which previously read and
