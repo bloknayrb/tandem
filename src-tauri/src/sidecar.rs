@@ -66,6 +66,8 @@ use crate::{
     surface_startup_rejection, PendingOpens, RejectionBatch, LAUNCHER_DEFERRED,
 };
 use crate::{desktop_acp_token, sentry_reporting, token_store};
+use crate::health_body::{health_body_is_legacy_tandem, health_body_pid, read_health_body};
+use crate::port_holder::PortHolder;
 #[cfg(target_os = "windows")]
 use crate::sidecar_job;
 #[cfg(target_os = "linux")]
@@ -2322,56 +2324,6 @@ pub(crate) async fn start_sidecar(
     ))
 }
 
-/// The `pid` a `/health` body reports, if it reports one at all.
-///
-/// `None` covers a non-JSON body, a body with no `pid` key, and a `pid` that is
-/// not a `u32` — all of which mean "this responder did not identify itself",
-/// never "this responder is ours". `/health` publishes `pid` to loopback
-/// callers only, which is every caller here.
-fn health_body_pid(body: &str) -> Option<u32> {
-    serde_json::from_str::<serde_json::Value>(body)
-        .ok()?
-        .get("pid")?
-        .as_u64()?
-        .try_into()
-        .ok()
-}
-
-/// Largest `/health` body worth reading. A real one is well under 1 KB; the cap
-/// is for another program on the port, which is asked again on every poll.
-const MAX_HEALTH_BODY_BYTES: usize = 64 * 1024;
-
-/// Read a `/health` body, or an empty string when it cannot be read or is too
-/// large to be Tandem's.
-async fn read_health_body(mut resp: reqwest::Response) -> String {
-    let mut bytes: Vec<u8> = Vec::new();
-    while let Ok(Some(chunk)) = resp.chunk().await {
-        if bytes.len() + chunk.len() > MAX_HEALTH_BODY_BYTES {
-            return String::new();
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
-}
-
-/// Is this the `/health` body of a Tandem older than the identity check?
-///
-/// The pid-less grace exists for that server alone. Without this test any
-/// program answering 2xx on the port was taken for our sidecar: the real one
-/// then exited on the busy port, which read as a crash after start-up, and the
-/// user saw "restarted after a crash" three times instead of the dialog that
-/// names the port. `transport` is what sets the body apart from the common
-/// `{"status":"ok","version":"…"}` health check.
-fn health_body_is_legacy_tandem(body: &str) -> bool {
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(body) else {
-        return false;
-    };
-    json.get("pid").is_none()
-        && json["status"] == "ok"
-        && json["version"].is_string()
-        && json["transport"] == "http"
-}
-
 /// Poll the health endpoint until the child we spawned answers it.
 /// Bails early if `sidecar_dead` is set (process terminated before becoming healthy).
 async fn wait_for_health(
@@ -2698,77 +2650,6 @@ fn run_system32_tool(exe: &str, args: &[&str]) -> Option<String> {
     // netstat/tasklist both report "nothing matched" on exit 0, so a non-zero
     // status is a genuine tool failure and the parsers handle the empty case.
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// What is holding one of the sidecar's ports, and whether the retry can do
-/// anything about it. An enum rather than a `{ message, killable_process }`
-/// struct deliberately: those two fields were only ever kept in sync by both
-/// return sites of `describe_port_holder` being written carefully by hand —
-/// nothing stopped a future construction site from naming a process in
-/// `message` while leaving `killable_process` `None`, which is exactly the
-/// kind of contradictory-dialog bug this type exists to prevent. With the
-/// population as the only source of truth, `message()` and
-/// `killable_process()` below derive both user-facing strings from the same
-/// value, so that drift is unrepresentable rather than merely avoided.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub(crate) enum PortHolder {
-    /// A live process we can name and that a retry would terminate.
-    Listener { port: u16, pid: u32, name: Option<String> },
-    /// A live process holds the port, but it can be neither named nor ended:
-    /// Windows reported its PID as 0 (#2343), or this is macOS or Linux, where
-    /// Tandem only checks that the port is taken. Not `Lingering`: something IS
-    /// using the port, and the retry will not free it on its own.
-    HiddenListener { port: u16 },
-    /// Windows TIME_WAIT: the old sidecar is gone, so there is no owning
-    /// process, but the OS hasn't released the port yet. Nothing to kill;
-    /// the retry works only because time passed.
-    Lingering { port: u16 },
-}
-
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-impl PortHolder {
-    /// User-facing sentence, already hedged. Never logged or emitted — it goes
-    /// straight into the native dialog.
-    pub(crate) fn message(&self) -> String {
-        match self {
-            PortHolder::Listener { port, pid, name } => {
-                format!("Port {port} appears to be held by {}.", describe_process(*pid, name.as_deref()))
-            }
-            PortHolder::HiddenListener { port } => {
-                let who = if cfg!(target_os = "windows") {
-                    " Windows did not say which one."
-                } else {
-                    ""
-                };
-                format!("Port {port} is in use by another program.{who}")
-            }
-            PortHolder::Lingering { port } => format!(
-                "Port {port} is still tied up by a connection from a previous run \
-                 (Windows releases these after a short delay)."
-            ),
-        }
-    }
-
-    /// A description of the process a retry would terminate, or `None` when
-    /// there is nothing a retry can end: `Lingering` has no process, and
-    /// `HiddenListener`'s process cannot be identified.
-    pub(crate) fn killable_process(&self) -> Option<String> {
-        match self {
-            PortHolder::Listener { pid, name, .. } => Some(describe_process(*pid, name.as_deref())),
-            PortHolder::HiddenListener { .. } | PortHolder::Lingering { .. } => None,
-        }
-    }
-}
-
-/// Shared by `PortHolder::message` and `PortHolder::killable_process` so the
-/// two can't describe the same process differently.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn describe_process(pid: u32, name: Option<&str>) -> String {
-    match name {
-        Some(n) => format!("{n} (PID {pid})"),
-        None => format!("PID {pid}"),
-    }
 }
 
 /// Describe what is holding one of `ports`.
@@ -4883,6 +4764,7 @@ mod shutdown_guard_tests {
 #[cfg(test)]
 mod health_identity_tests {
     use super::*;
+    use crate::health_body::MAX_HEALTH_BODY_BYTES;
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener};
     use std::sync::atomic::AtomicUsize;

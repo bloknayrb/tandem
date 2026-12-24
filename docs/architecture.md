@@ -1336,6 +1336,8 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `src/open_candidate.rs` -- `ScreenedOpenPath` and the shared validator for argv and macOS `RunEvent::Opened` (#1415)
 - `src/pending_update.rs` -- The post-update marker and its hint surface (#1118, Unit 11a)
 - `src/os_floor.rs` -- The updater's macOS floor guard (#2687): reads `minimum_macos` from the update manifest, compares it with the running macOS, and refuses (fail closed) in both `check_for_update` and `install_update` before anything is downloaded
+- `src/health_body.rs` -- Reads the sidecar's `/health` answer: its `pid`, whether it is an older Tandem's, and a size cap
+- `src/port_holder.rs` -- What holds a server port, and the text of the "Server Error" dialog
 - `src/update_dialogs.rs` -- The updater's native dialogs (available, up to date, in progress, error, withheld, window ended, below the macOS floor), moved out of `lib.rs` (#2687)
 - `src/startup_rejection.rs` -- The one-slot buffer that carries a startup-file rejection code to the WebView, its four wire codes and the `RejectionBatch` that collapses one OS batch into one of them (#630, #1344, #1416, Unit 11f)
 - `src/system_paths.rs` -- Anchored System32 program paths, so no planted `netsh.exe`/`powershell.exe` on PATH is ever spawned

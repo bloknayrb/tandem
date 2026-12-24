@@ -1199,14 +1199,12 @@ function makeGetClaudeCliStatusHandler(deps: IntegrationsRoutesDeps): Handler {
 function makeGetOpencodeCliStatusHandler(deps: IntegrationsRoutesDeps): Handler {
   return async (_req: Request, res: Response) => {
     try {
-      const presence = (deps.detectOpencodeCli ?? detectOpencodeCli)();
       const launch = (deps.resolveOpencodeLaunch ?? resolveOpencodeLaunch)();
-      const body: OpencodeCliStatusResponse = {
-        presence,
+      res.json({
+        presence: (deps.detectOpencodeCli ?? detectOpencodeCli)(),
         bareNameLaunchable: !launch.knownUnstartable,
         unfinishedInstall: launch.unfinishedInstall,
-      };
-      res.json(body);
+      } satisfies OpencodeCliStatusResponse);
     } catch (err) {
       sendInternal(res, err, "Failed to probe OpenCode CLI status");
     }

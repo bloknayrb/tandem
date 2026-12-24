@@ -238,7 +238,6 @@ const emptyStateFoundInstall = $derived(
 // land in the NON-empty branch, where the empty state's CLI messaging never
 // renders, so gating this on it would reach nearly nobody.
 const showShimWarning = $derived(cliStatus.bareNameLaunchable === false);
-const recheckOpencode = () => wizard.refreshDetected({ pickNewOfKind: "opencode" });
 /** The Claude Code offer (#2199, below): `idle` → the offer itself;
  * `installed` → installed here and its card ticked; `not-detected` →
  * installed, but no Claude Code card appeared yet. Per mount, like the rest. */
@@ -1135,7 +1134,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   again. To connect a different MCP-compatible app manually, point it at:
                 </p>
                 <code class="iw-code">{MCP_BASE_URL}/mcp</code>
-                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={recheckOpencode} />
+                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={() => wizard.refreshDetected({ pickNewOfKind: "opencode" })} />
               </div>
             {:else}
               <p class="iw-intro">
@@ -1148,8 +1147,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   <IntegrationTargetCard {install} selected={isPicked(install)} onToggle={() => togglePicked(install)} />
                 {/each}
               </div>
-              <OpencodeInstallHint problemsOnly active={open && wizard.step === "connect"} onRecheck={recheckOpencode} />
-
+              <OpencodeInstallHint problemsOnly active={open && wizard.step === "connect"} onRecheck={() => wizard.refreshDetected({ pickNewOfKind: "opencode" })} />
               {#if wizard.picked.length > 0}
                 <details class="iw-advanced" data-testid="integration-wizard-advanced">
                   <summary>
