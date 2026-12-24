@@ -68,6 +68,18 @@ describe("reading", () => {
     expect(after(yaml, set("pub", "no"))).toBe("refused: unsupported");
   });
 
+  it("leaves a date the browser's own field can't hold to the source", () => {
+    const values = [
+      "2026-12-24T24:00",
+      "2026-12-24T09:60",
+      "2026-12-24T09:30:60",
+      "2026-12-32T09:30",
+      "0000-01-01T00:00",
+      "0000-01-01",
+    ];
+    for (const value of values) expect(kinds(`a: ${value}\n`)).toEqual([`a fixed ${value}`]);
+  });
+
   it("reads a block with nothing in it, or only comments, as no properties", () => {
     expect(kinds("")).toEqual([]);
     expect(kinds("# nothing yet\n\n")).toEqual([]);
