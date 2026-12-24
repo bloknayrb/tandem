@@ -323,6 +323,12 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
     ["a hidden comment", { status: "dismissed" as const }, [], "kept"],
     ["one sent to Claude", { author: "user" as const, type: "comment" as const }, [], "kept"],
     ["one the user answered", {}, [{ author: "user" as const }], "kept"],
+    [
+      "one whose text was deleted",
+      { status: "dismissed" as const, dismissReason: "text-deleted" as const },
+      [],
+      "cleaned",
+    ],
     ["one nobody touched", {}, [{ author: "import" as const, private: true }], "cleaned"],
   ])("a .pmd's own comments: %s", async (_, note, replies, want) => {
     const envelope = {

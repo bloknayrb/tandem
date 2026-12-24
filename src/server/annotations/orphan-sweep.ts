@@ -146,7 +146,9 @@ function holdsPmdDecision(doc: AnnotationDocV1): boolean {
   const imported = new Set<string>();
   for (const a of doc.annotations) {
     if (!a.id.startsWith(IMPORT_ANNOTATION_ID_PREFIX)) continue;
-    if (a.status !== "pending" || a.author !== "import") return true;
+    // One dismissed because its text was deleted is no one's decision.
+    const decided = a.status !== "pending" && a.dismissReason !== "text-deleted";
+    if (decided || a.author !== "import") return true;
     imported.add(a.id);
   }
   return doc.replies.some((r) => r.author !== "import" && imported.has(r.annotationId));

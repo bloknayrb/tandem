@@ -30,7 +30,11 @@ interface FailedSave {
  */
 export function reportSaveError(documentId: string, result: FailedSave): void {
   const reason = result.reason ?? "The document could not be saved.";
-  notifyUser("error", `Save failed: ${reason}`, {
+  // Named as the server's copy names it, since either may be the one that stays.
+  const deps = currentActionDeps();
+  const path = deps?.getActiveTabId() === documentId ? deps.getActiveDocumentPath() : null;
+  const what = path ? `Save failed for ${path.split(/[\\/]/).pop()}` : "Save failed";
+  notifyUser("error", `${what}: ${reason}`, {
     type: "save-error",
     // Shown after the message, when it adds anything (`formatActivityMessage`).
     errorCode: result.errorCode,
@@ -38,7 +42,7 @@ export function reportSaveError(documentId: string, result: FailedSave): void {
     id: result.noticeId,
     dedupKey: `manual:${documentId}`,
   });
-  if (result.spot) currentActionDeps()?.revealInDocument(documentId, result.spot);
+  if (result.spot) deps?.revealInDocument(documentId, result.spot);
 }
 
 let exportInflight = false;

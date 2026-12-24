@@ -17,11 +17,12 @@ const MARK_NAME: Record<MarkType, string> = {
   delete: "strikethrough",
 };
 
-/** What is wrong and what to do about it. Every remedy named was tried on the block. */
-export function spotMessage({ cause, mark, count }: PmdSaveSpot): string {
-  const more = count > 1 ? ` This is the first of ${count} such places.` : "";
+/** What is wrong and what to do about it. The remedy was tried with that mark alone (`SpotCause`). */
+export function spotMessage({ cause, mark, count, partial }: PmdSaveSpot): string {
+  const more =
+    count > 1 ? ` This is the first of ${partial ? "at least " : ""}${count} such places.` : "";
   if (cause === "block" || !mark) {
-    return `One edited block can't be written as Portable Markdown without changing other text. Undo the edit there or take its formatting off, then save again.${more}`;
+    return `One edited block can't be written as Portable Markdown without changing other text. Undo the edit to that block, or take out its formatting and line breaks, then save again.${more}`;
   }
   const name = MARK_NAME[mark];
   const orOff = `the ${name} text, or take the ${name} off`;

@@ -3,7 +3,8 @@ export type MarkType = "emphasis" | "strong" | "delete";
 
 /**
  * What stops a block from being written, found by trying the remedy
- * (`locate.ts`), so each names something that was seen to work:
+ * (`locate.ts`) on the paragraph with that mark alone. Where marks overlap, the
+ * rest can still refuse the next save, which then names what is left:
  *
  *  - `before` / `after` / `around`: the mark can't start / end / do either
  *    straight against the text beside it; a space there, or taking the mark
@@ -30,8 +31,10 @@ export interface PmdSaveSpot extends TreePlace {
   cause: SpotCause;
   /** The mark at fault; absent for `block`. */
   mark?: MarkType;
-  /** How many such places the document has, this one included. */
+  /** How many such places were found, this one included. */
   count: number;
+  /** The search ran out of time, so there may be more. */
+  partial?: true;
 }
 
 /** A `.pmd` save refused because the edit cannot be written to read back the same. */
