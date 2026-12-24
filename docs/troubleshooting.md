@@ -202,7 +202,7 @@ tandem
 
 All three need to match — `TANDEM_URL` is what the channel shim and MCP clients connect to. (If you are developing Tandem itself, avoid the port pairs reserved by the repo's test harnesses — listed in `scripts/test-ports.ts` — because the test runners kill whatever holds them.)
 
-If the port is still held after the wait (15s), the server logs `Port {port} still not available after {timeoutMs}ms` and tries to bind anyway — so the visible symptom is usually an `EADDRINUSE` a moment later, not the wait message. Identify the holding process with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows).
+If the port is still held after the wait (15s), the server logs `Port {port} still not available after {timeoutMs}ms`, tries once more, and then stops with a message that starts `Tandem could not start: port {port} is still in use`. (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says the computer *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that. Identify the holding process with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows).
 
 **In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and on Windows it first tells you what is going on:
 

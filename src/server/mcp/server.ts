@@ -1438,8 +1438,9 @@ export async function startMcpServerHttp(
   app.use(bodyErrorHandler);
 
   return new Promise<Server>((resolve, reject) => {
-    const httpServer = app.listen(port, host, () => {
-      httpServer.removeListener("error", reject);
+    const httpServer = app.listen(port, host, (err?: Error) => {
+      // Express 5 calls this for a FAILED bind too, with the error.
+      if (err) return reject(err);
       httpServer.on("error", (err: Error) => console.error("[Tandem] HTTP server error:", err));
       // What the listener is REALLY bound to, not the configured values: a
       // caller that listens on port 0 must not make `http://127.0.0.1:0` an
@@ -1458,6 +1459,5 @@ export async function startMcpServerHttp(
       console.error(`[Tandem] MCP HTTP server on http://${host}:${port}/mcp`);
       resolve(httpServer);
     });
-    httpServer.on("error", reject);
   });
 }

@@ -39,6 +39,7 @@ import { unwatchAll } from "./file-watcher.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
 import { armFirstRunGreeting, isGreetingOwed, markGreeted } from "./launcher/greeting.js";
 import { resolveInitialLauncherReason } from "./launcher/initial-reason.js";
+import { exitOnStartupFailure } from "./listen-failure.js";
 import {
   localModelResolvesNow,
   startLocalModelCollaborator,
@@ -1211,10 +1212,8 @@ async function main() {
         isSidecar: isTauriSidecar(),
       });
       if (action === "skip-freeport") {
-        // Do NOT exit: an MCP client's init would fail. This branch already
-        // tolerates a Hocuspocus bind failure, so skipping the kill turns
-        // "silently killed the desktop" into "MCP works, Hocuspocus did not
-        // bind" — the honest outcome.
+        // Never kill the running Tandem. The bind below then fails and this
+        // process exits: see `exitOnStartupFailure` for why it must not live on.
         console.error(`[Tandem] Another Tandem is serving :${mcpPort} — leaving :${wsPort} alone`);
       } else {
         freePort(wsPort);
@@ -1238,16 +1237,11 @@ async function main() {
       }
       await startHocuspocus(wsPort);
       console.error(`[Tandem] Hocuspocus WebSocket server running on ws://127.0.0.1:${wsPort}`);
-    })().catch((err) => {
-      console.error("[Tandem] Hocuspocus startup error:", err);
-    });
+    })().catch(exitOnStartupFailure);
 
     await startMcpServerStdio({ wsPort, mcpPort });
     console.error("[Tandem] MCP server running on stdio");
   }
 }
 
-main().catch((err) => {
-  console.error("[Tandem] Fatal error:", err);
-  process.exit(1);
-});
+main().catch(exitOnStartupFailure);

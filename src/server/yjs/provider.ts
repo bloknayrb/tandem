@@ -1,3 +1,4 @@
+import type { Server } from "node:http";
 import { Hocuspocus } from "@hocuspocus/server";
 import * as Y from "yjs";
 import {
@@ -352,28 +353,36 @@ export async function startHocuspocus(port: number): Promise<Hocuspocus> {
     },
   });
 
-  // Hocuspocus.listen() never rejects on EADDRINUSE — the error goes to
-  // uncaughtException instead. Race listen() against an error listener on the
-  // internal httpServer so we surface bind failures properly.
-  // NOTE: Hocuspocus creates .server (and .server.httpServer) inside listen(),
-  // so it's not available before the call. We call listen() first, then attach
-  // the error listener on the next tick if the internal is available.
+  // Hocuspocus.listen() never settles when the bind fails: the error is an
+  // "error" event on its internal httpServer. listen() creates that server
+  // before it returns, and Node reports a bind error later, so a listener
+  // attached right after the call cannot miss it.
   // The websocket options are `listen`'s THIRD positional argument — they reach
   // `new Server(this, websocketOptions)` → `new WebSocketServer({ noServer: true,
   // ...websocketOptions })`. `typeof null !== "number"`, so passing null for the
   // port leaves the constructor's `port` in place. A `maxPayload` put on the
   // Hocuspocus config object instead is silently ignored, which is why
   // `hocuspocus-max-payload.test.ts` reads it back off the live WebSocketServer.
-  await hocuspocusInstance.listen(null, null, { maxPayload: MAX_SYNC_PAYLOAD_BYTES });
-
-  // Post-listen: attach an error handler for runtime bind errors (e.g., port stolen)
+  const listening = hocuspocusInstance.listen(null, null, {
+    maxPayload: MAX_SYNC_PAYLOAD_BYTES,
+  });
   // biome-ignore lint/suspicious/noExplicitAny: reaching into Hocuspocus internals
-  const internal = (hocuspocusInstance as any).server?.httpServer;
-  if (internal) {
-    internal.on("error", (err: Error) => {
-      console.error(`[Tandem] Hocuspocus httpServer error: ${err.message}`);
-    });
+  const internal: Server = (hocuspocusInstance as any).server.httpServer;
+  let onBindError: (err: Error) => void = () => {};
+  const bindFailed = new Promise<never>((_, reject) => {
+    onBindError = reject;
+  });
+  internal.on("error", onBindError);
+  try {
+    await Promise.race([listening, bindFailed]);
+  } catch (err) {
+    hocuspocusInstance = null;
+    throw err;
   }
+  internal.on("error", (err: Error) => {
+    console.error(`[Tandem] Hocuspocus httpServer error: ${err.message}`);
+  });
+  internal.removeListener("error", onBindError);
 
   // Surface the frame-cap rejection. Same reach-in as above: Hocuspocus creates
   // the WebSocketServer inside listen(), so this cannot be wired earlier.
