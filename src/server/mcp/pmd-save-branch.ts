@@ -24,6 +24,24 @@ export function contentFreeRefusal(err: unknown): SaveVerificationError | PmdSav
   return err instanceof SaveVerificationError || err instanceof PmdSaveRefusal ? err : null;
 }
 
+/** The `error` result of a save that threw, announced on the notify stream as `noticeId`. */
+export function failedSave(err: unknown, noticeId: string): SaveResult {
+  const { code, syscall } = err as NodeJS.ErrnoException;
+  return {
+    status: "error",
+    // cr-3 (#1816 follow-up): `triggerSave` (builtin.svelte.ts) always
+    // prefixes this reason with "Save failed: ". A generic reason that
+    // repeats the same phrase stutters — "Save failed: The save failed.
+    // (EACCES)". Match Save-As's non-repeating "The document could not
+    // be saved to that location." shape instead.
+    reason: contentFreeRefusal(err)?.message ?? "The document could not be saved.",
+    errorCode: code,
+    errorSyscall: syscall,
+    noticeId,
+    ...(err instanceof PmdSaveRefusal && err.spot ? { spot: err.spot } : {}),
+  };
+}
+
 /**
  * The `.pmd` branch of `saveDocumentToDisk`: a result to return now (skipped, or
  * saved with nothing to write), or the notices of a write to finish as usual.

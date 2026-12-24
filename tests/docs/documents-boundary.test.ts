@@ -593,6 +593,10 @@ const FAN_OUT = [
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/pmd-restore.ts -> shared/constants.ts (value) x1",
+  // Where a refused .pmd save stopped, as flat offsets (#2799).
+  "server/documents/pmd-save-spot.ts -> server/file-io/mdast-ydoc.ts (value) x1",
+  "server/documents/pmd-save-spot.ts -> server/file-io/pmd/save-error.ts (type) x1",
+  "server/documents/pmd-save-spot.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/index.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/md-parse-worker.ts (type) x1",

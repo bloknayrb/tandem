@@ -20,7 +20,9 @@ import { readImageAssets } from "./pmd/assets.js";
 import { countComments } from "./pmd/comments.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
+import { saveBody } from "./pmd/locate.js";
 import { PmdSaveError } from "./pmd/save.js";
+import type { PmdSaveSpot } from "./pmd/save-error.js";
 import { pmdViewData } from "./pmd/view-data.js";
 
 export type LimitReason = "parse-depth" | "parse-memory" | "block-count";
@@ -34,7 +36,7 @@ export type WorkerReply =
   /** `pmd-load` / `pmd-save`: the file is not one Tandem can read or merge into. */
   | { ok: false; pmdFile: PmdFileError["detail"] }
   /** `pmd-save`: the edit could not be written without changing other text. */
-  | { ok: false; pmdSave: PmdSaveRefusalKind };
+  | { ok: false; pmdSave: PmdSaveRefusalKind; spot?: PmdSaveSpot };
 
 interface Limits {
   maxDepth: number;
@@ -169,13 +171,14 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     if (comments && countComments(comments.lines, message.maxComments) > message.maxComments) {
       return { ok: false, pmdSave: "too-many-comments" };
     }
-    const saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root);
+    const saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root, saveBody);
     const payload: PmdSavePayload = saved;
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
     if (err instanceof PmdSaveError) {
-      return { ok: false, pmdSave: err.removedDefinition ? "removed-definition" : "refused" };
+      const kind = err.removedDefinition ? "removed-definition" : "refused";
+      return { ok: false, pmdSave: kind, ...(err.spot ? { spot: err.spot } : {}) };
     }
     throw err;
   }

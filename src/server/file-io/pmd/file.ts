@@ -38,7 +38,7 @@ import {
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
 import { textSignature } from "./normalize.js";
-import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
+import { mergeBody, PmdSaveError, type SaveBodyResult } from "./save.js";
 
 export type PmdNotice =
   | { kind: "layout-dropped" }
@@ -554,12 +554,21 @@ function lossNotices(saved: SaveBodyResult): PmdNotice[] {
   return out;
 }
 
-export function savePmd(diskText: string, edited: Root): SavedPmd {
+/**
+ * `merge` is `saveBody` (`locate.ts`) for a save the user is waiting on, which
+ * also finds the place a refusal is about. That can take seconds, so the live
+ * pages view, which has no use for it, leaves it out.
+ */
+export function savePmd(
+  diskText: string,
+  edited: Root,
+  merge: typeof mergeBody = mergeBody,
+): SavedPmd {
   let container = openForSave(diskText);
   const notices: PmdNotice[] = [];
 
   const diskBody = bodyText(container);
-  const saved = saveBody(diskBody, edited);
+  const saved = merge(diskBody, edited);
   if (!saved.changed) {
     // Nothing to write, but a mark the user added that PMD cannot hold is
     // still lost (the file never gets it), so they are told, as they are of

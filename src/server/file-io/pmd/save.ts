@@ -760,7 +760,7 @@ function directiveDepth(value: string): number {
   return net;
 }
 
-export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
+export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const before = diskReads(diskBody);
   const { root: closed, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const edited = typedDefinitions(closed, before);

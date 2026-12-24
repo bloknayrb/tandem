@@ -63,9 +63,17 @@ export function relativeTime(timestamp: number, now: number = Date.now()): strin
  * `blockReasonMessage` specifically to be a complete, content-free sentence —
  * including the #1123-0e "your original file was left unchanged"
  * reassurance — so a jargon code tacked onto the end would undercut the
- * reassurance rather than add a diagnostic detail.
+ * reassurance rather than add a diagnostic detail. The `.pmd` refusals (`documents/pmd-save.ts`)
+ * are complete sentences too, a busy
+ * parse queue's (`PARSE_BUSY`, "try again in a moment") included.
  */
-const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set(["UNKNOWN", "VERIFY_BLOCKED"]);
+export const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set([
+  "UNKNOWN",
+  "VERIFY_BLOCKED",
+  "PMD_SAVE_REFUSED",
+  "PMD_DISK_INVALID",
+  "PARSE_BUSY",
+]);
 
 export function formatActivityMessage(
   item: Pick<TandemNotification, "type" | "message" | "errorCode">,

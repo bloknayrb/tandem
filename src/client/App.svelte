@@ -31,7 +31,7 @@ import {
   triggerSaveAs,
   turnOffTandemClaude,
 } from "./actions/builtin.svelte.js";
-import { mountActionExecutor } from "./actions/executor.js";
+import { actionToast, mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
@@ -67,6 +67,7 @@ import { annotationPluginKey } from "./editor/extensions/annotation";
 import { authorshipPluginKey } from "./editor/extensions/authorship";
 import { getFindState } from "./editor/extensions/find-replace.js";
 import FindReplaceBar from "./editor/find-replace/FindReplaceBar.svelte";
+import { revealSpot } from "./editor/reveal-range";
 import ScrollPill from "./editor/ScrollPill.svelte";
 import SourceView from "./editor/SourceView.svelte";
 import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
@@ -1496,22 +1497,8 @@ const actionExecutor = mountActionExecutor({
     const tab = yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId);
     return tab && !isUploadPath(tab.filePath) ? tab.filePath : null;
   },
-  // `opts` lets a non-launcher caller (the executor's failure funnel) classify
-  // its toast correctly instead of inheriting `type: "launcher"`, and supply a
-  // deterministic id. The default id is millisecond-keyed and ToastContainer
-  // keys its `{#each}` on it when the toast has no `dedupKey` (`toastKey`), so
-  // two such toasts pushed in the same millisecond are an `each_key_duplicate`
-  // throw.
-  notify: (severity, message, opts) => {
-    notifications.push({
-      id: opts?.id ?? `launcher-${Date.now()}`,
-      type: opts?.type ?? "launcher",
-      severity,
-      message,
-      timestamp: Date.now(),
-      dedupKey: opts?.dedupKey,
-    });
-  },
+  notify: (severity, message, opts) => notifications.push(actionToast(severity, message, opts)),
+  revealInDocument: (id, range) => id === yjsSync.activeTabId && revealSpot(editor, range),
   afterLauncherAction: refreshAiReadinessAfterLauncherAction,
   aiNotice: () => licenseStore.ui.aiNotice,
   openSettings: openSettingsModalWithAck,

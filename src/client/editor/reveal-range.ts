@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import type { FlatOffset } from "../../shared/positions/types";
+import { type FlatOffset, toFlatOffset } from "../../shared/positions/types";
 import { flatOffsetToPmPos } from "../positions";
 import { setRevealFlash } from "./extensions/reveal-flash";
 
@@ -44,8 +44,12 @@ export function revealRange(
       return true;
     })
     .run();
-  const domAtPos = editor.view.domAtPos(from);
-  const el = domAtPos.node instanceof HTMLElement ? domAtPos.node : domAtPos.node.parentElement;
+  centre(editor, from, behavior);
+}
+
+function centre(editor: Editor, pos: number, behavior: ScrollBehavior): void {
+  const { node } = editor.view.domAtPos(pos);
+  const el = node instanceof HTMLElement ? node : node.parentElement;
   el?.scrollIntoView({ behavior, block: "center" });
 }
 
@@ -61,4 +65,23 @@ export function revealFlatRange(
     { from: flatOffsetToPmPos(doc, range.from), to: flatOffsetToPmPos(doc, range.to) },
     behavior,
   );
+}
+
+/**
+ * Scroll to a flat range and tint it, leaving focus and the caret alone: for a
+ * reveal the user did not click for (a save that failed, #2799), who may still
+ * be typing somewhere else. Never throws: the message that came with it stands
+ * on its own.
+ */
+export function revealSpot(editor: Editor | null, range: { from: number; to: number }): void {
+  if (!editor || editor.isDestroyed) return;
+  try {
+    const { doc, tr } = editor.state;
+    const from = flatOffsetToPmPos(doc, toFlatOffset(range.from));
+    const to = flatOffsetToPmPos(doc, toFlatOffset(range.to));
+    editor.view.dispatch(setRevealFlash(tr, from, to));
+    centre(editor, from, "auto");
+  } catch (err) {
+    console.warn("[reveal] could not show the range:", err instanceof Error ? err.message : err);
+  }
 }

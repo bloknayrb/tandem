@@ -78,7 +78,7 @@ import {
   verifyDocxRoundtrips,
 } from "../file-io/docx-verify.js";
 import { validateRenameFilename } from "../file-io/filename-safety.js";
-import { contentFreeRefusal, savePmdBranch } from "./pmd-save-branch.js";
+import { contentFreeRefusal, failedSave, savePmdBranch } from "./pmd-save-branch.js";
 import {
   EXTERNAL_CONFLICT_SKIP_REASON,
   type SaveResult,
@@ -782,8 +782,9 @@ export async function saveDocumentToDisk(
     // A `.pmd` refusal's message is content-free too (`pmd-save.ts`), and it
     // carries the way out (Export), so it is surfaced the same way.
     const verificationBlock = contentFreeRefusal(err);
+    const noticeId = generateNotificationId();
     pushNotification({
-      id: generateNotificationId(),
+      id: noticeId,
       type: "save-error",
       severity: "error",
       message: verificationBlock
@@ -795,17 +796,7 @@ export async function saveDocumentToDisk(
       dedupKey: `${source}:${safeDocId}`,
       timestamp: Date.now(),
     });
-    return {
-      status: "error",
-      // cr-3 (#1816 follow-up): `triggerSave` (builtin.svelte.ts) always
-      // prefixes this reason with "Save failed: ". A generic reason that
-      // repeats the same phrase stutters — "Save failed: The save failed.
-      // (EACCES)". Match Save-As's non-repeating "The document could not
-      // be saved to that location." shape instead.
-      reason: verificationBlock ? verificationBlock.message : "The document could not be saved.",
-      errorCode: (err as NodeJS.ErrnoException).code,
-      errorSyscall: (err as NodeJS.ErrnoException).syscall,
-    };
+    return failedSave(err, noticeId);
   } finally {
     savingDocs.delete(safeDocId);
   }

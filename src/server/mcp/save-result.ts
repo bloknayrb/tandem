@@ -52,6 +52,16 @@ export interface SaveResult {
    */
   errorSyscall?: string;
   /**
+   * An `error` result of a `.pmd` save: flat offsets of the text it could not
+   * write (#2799), for the editor to scroll to. Offsets only, never the text.
+   */
+  spot?: { from: number; to: number };
+  /**
+   * The id of the notice an `error` result was also announced with on the
+   * notify stream, so the window that asked for the save shows it once.
+   */
+  noticeId?: string;
+  /**
    * Body-export fidelity warnings (#576, `.docx` only) — content the export
    * downgraded (unsupported blocks, non-embedded images). Present on a
    * successful binary save so the caller can surface a post-save notice. The

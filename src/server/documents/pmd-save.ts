@@ -46,6 +46,7 @@ import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher
 import { resolveAppDataDir } from "../platform.js";
 import { getDocument } from "../yjs/provider.js";
 import { contentGeneration } from "./content-generation.js";
+import { spotMessage, spotRange } from "./pmd-save-spot.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
 import { isReloadInProgress } from "./watcher.js";
 
@@ -56,6 +57,8 @@ export class PmdSaveRefusal extends Error {
   constructor(
     message: string,
     readonly code: "PMD_DISK_INVALID" | "PMD_SAVE_REFUSED" | "PARSE_BUSY",
+    /** Flat offsets of the text the save could not write, when that is known. */
+    readonly spot?: { from: number; to: number },
   ) {
     super(message);
     this.name = "PmdSaveRefusal";
@@ -145,10 +148,17 @@ function saveRefusalText(kind: PmdSaveRefusalKind): string {
 }
 
 /** Translate a worker failure into a save refusal, never the read copy of a parse limit. */
-function workerFailure(err: unknown): Error {
+function workerFailure(err: unknown, doc: Y.Doc, edited: string): Error {
   if (err instanceof PmdWorkerRefusal) {
     if ("pmdFile" in err.refusal) return invalidDisk();
-    return new PmdSaveRefusal(saveRefusalText(err.refusal.pmdSave), "PMD_SAVE_REFUSED");
+    const { pmdSave, spot } = err.refusal;
+    return spot
+      ? new PmdSaveRefusal(
+          `${spotMessage(spot)} ${EXPORT_HINT}`,
+          "PMD_SAVE_REFUSED",
+          spotRange(doc, edited, spot),
+        )
+      : new PmdSaveRefusal(saveRefusalText(pmdSave), "PMD_SAVE_REFUSED");
   }
   const code = (err as { code?: unknown } | null)?.code;
   if (code === "PARSE_BUSY") {
@@ -235,7 +245,7 @@ function nullIfMissing(err: unknown): null {
 export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome> {
   const { id, doc, docState } = input;
   // 1. Synchronously, with the caller's dirty snapshot.
-  const edited = yDocToMdast(doc);
+  const edited = JSON.stringify(yDocToMdast(doc));
   const generation = contentGeneration(doc);
 
   // 2. The disk bytes, unless the file went away since the caller's stat.
@@ -249,9 +259,9 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   }
   let payload: PmdSavePayload;
   try {
-    payload = JSON.parse(await savePmdInWorker(diskText, JSON.stringify(edited))) as PmdSavePayload;
+    payload = JSON.parse(await savePmdInWorker(diskText, edited)) as PmdSavePayload;
   } catch (err) {
-    throw workerFailure(err);
+    throw workerFailure(err, doc, edited);
   }
   const notices = describePmdNotices(payload.notices);
   if (!payload.changed) return { kind: "unchanged", notices };
