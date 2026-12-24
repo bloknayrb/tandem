@@ -13,6 +13,7 @@ import * as Y from "yjs";
 import PmdPages from "../../src/client/editor/PmdPages.svelte";
 import { setPmdPagesMode } from "../../src/client/utils/pmd-pages-mode.svelte.js";
 import { API_PMD_PAGE, API_PMD_PAGES } from "../../src/shared/api-paths.js";
+import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../src/shared/constants.js";
 
 const key = `${"a".repeat(64)}:${"b".repeat(16)}`;
 const answer = {
@@ -66,6 +67,27 @@ describe("PmdPages", () => {
     const { unmount } = render(PmdPages, { documentId: "doc-idle", ydoc, editor: null });
     await new Promise((r) => setTimeout(r, 300));
     expect(pagesCalls).toBe(1);
+    unmount();
+  });
+
+  // The desktop test of the combined .pmd work: a live layout of a saved file
+  // said "Pages include your unsaved edits."
+  it("says the pages are the saved file when nothing is unsaved", async () => {
+    setPmdPagesMode("doc-saved", "pages");
+    const ydoc = new Y.Doc();
+    const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+    meta.set(Y_MAP_DIRTY, false);
+    const { container, unmount } = render(PmdPages, {
+      documentId: "doc-saved",
+      ydoc,
+      editor: null,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(container.textContent).toContain("Pages show the file as saved.");
+    expect(container.textContent).not.toContain("unsaved edits");
+    meta.set(Y_MAP_DIRTY, true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(container.textContent).toContain("Pages include your unsaved edits");
     unmount();
   });
 });

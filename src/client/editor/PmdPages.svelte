@@ -3,6 +3,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { onDestroy, tick } from "svelte";
 import type * as Y from "yjs";
+import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { blockAt, blockMap, pagesNotices, pathPosition, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import {
   pmdPagesMode,
@@ -46,6 +47,19 @@ const drawn = $derived(session?.drawn ?? {});
 
 // One session per Y.Doc: a reload that swaps the doc under the same id starts
 // a new one, and this view moves to it.
+// The server's unsaved flag, so a live layout of a saved file does not claim
+// unsaved edits. An absent flag (an older server) reads as unsaved, as before.
+let unsaved = $state(true);
+$effect(() => {
+  const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+  const read = () => {
+    unsaved = meta.get(Y_MAP_DIRTY) !== false;
+  };
+  read();
+  meta.observe(read);
+  return () => meta.unobserve(read);
+});
+
 $effect(() => {
   const a = attachPmdPages(documentId, ydoc);
   attached = a;
@@ -198,9 +212,11 @@ const note = $derived(
     ? "Pages show the file as last saved: your edits can't be laid out until they can be saved."
     : !pages || !pages.live
       ? "Pages show the file as last saved."
-      : session?.slow
-        ? "Pages include your unsaved edits, and catch up when you pause."
-        : "Pages include your unsaved edits.",
+      : !unsaved
+        ? "Pages show the file as saved."
+        : session?.slow
+          ? "Pages include your unsaved edits, and catch up when you pause."
+          : "Pages include your unsaved edits.",
 );
 
 async function onKeydown(e: KeyboardEvent): Promise<void> {
