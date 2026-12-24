@@ -48,6 +48,8 @@ function validLocalModelState(v: unknown): v is LocalModelState {
   return typeof v === "string" && (LOCAL_MODEL_STATES as readonly string[]).includes(v);
 }
 
+const numberOrNull = (value: unknown): number | null => (typeof value === "number" ? value : null);
+
 export async function fetchRead(): Promise<ReadOutcome> {
   let res: Response;
   try {
@@ -84,6 +86,6 @@ export async function fetchRead(): Promise<ReadOutcome> {
       "localModelState" in body ? (body.localModelState as LocalModelState) : "threw",
     runGeneration: body.runGeneration,
     // Anything but a number reads as "not known", never as a failed read.
-    localSince: typeof body.localSince === "number" ? body.localSince : null,
+    localSince: numberOrNull(body.localSince),
   };
 }

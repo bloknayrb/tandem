@@ -183,4 +183,21 @@ describe("createReplyDetector (#2168)", () => {
     expect(observeIds(detector, { doc, messages, unfinished: { s: "silent" } })).toEqual([]);
     expect(observeIds(detector, { doc, messages })).toEqual([]);
   });
+
+  it("a live reply first judged by the stopped server's run id is still announced", () => {
+    const detector = make();
+    const doc = {};
+    const baselineIds = ["s"];
+    const messages = [msg("s")];
+    const at = (phase?: "running" | "silent") =>
+      observeIds(detector, {
+        doc,
+        baselineIds,
+        messages,
+        unfinished: phase ? { s: phase } : {},
+      });
+    expect([at("silent"), at("running"), at("running")]).toEqual([[], [], []]);
+    expect(at()).toEqual(["s"]);
+    expect(at()).toEqual([]);
+  });
 });

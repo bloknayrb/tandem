@@ -72,29 +72,43 @@ class LoneCloseContext {
   private lineStart = true;
   private marker = "";
   private markerRun = 0;
-  private inCode = false;
+  /** Backticks just seen, and how many opened the inline code we are in (0: none). */
+  private ticks = 0;
+  private codeTicks = 0;
   /** The last character that is not a symmetric mark, and whether marks follow it. */
   private lastSolid = "\n";
   private marked = false;
 
   see(c: string): void {
     if (c === "\n") {
+      this.settleTicks();
+      // A fence that starts after a list marker or `>`, left open by its line.
+      if (this.fence === "" && this.markerRun === 0 && this.codeTicks >= 3) this.fence = "`";
       this.lineStart = true;
       this.marker = "";
       this.markerRun = 0;
-      this.inCode = false;
+      this.codeTicks = 0;
       this.lastSolid = c;
       this.marked = false;
       return;
     }
     if (this.lineStart) this.seeLineStart(c);
-    if (c === "`") this.inCode = !this.inCode;
+    if (c === "`") this.ticks += 1;
+    else this.settleTicks();
     if (SYMMETRIC_MARKS.includes(c)) {
       this.marked = true;
     } else {
       this.lastSolid = c;
       this.marked = false;
     }
+  }
+
+  /** A run of backticks ended: it opens inline code, or closes one its length opened. */
+  private settleTicks(): void {
+    if (this.ticks === 0) return;
+    if (this.codeTicks === 0) this.codeTicks = this.ticks;
+    else if (this.codeTicks === this.ticks) this.codeTicks = 0;
+    this.ticks = 0;
   }
 
   private seeLineStart(c: string): void {
@@ -110,7 +124,8 @@ class LoneCloseContext {
   }
 
   isOwnTag(): boolean {
-    if (this.fence !== "" || this.inCode) return false;
+    this.settleTicks();
+    if (this.fence !== "" || this.codeTicks > 0) return false;
     if (isInlineSpace(this.lastSolid) || OPENING_MARKS.includes(this.lastSolid)) return false;
     // A quote or emphasis mark at the start of a line opens; after a word it closes.
     return !(this.marked && this.lastSolid === "\n");
@@ -194,6 +209,9 @@ export class ThinkFilter {
   private context = new LoneCloseContext();
   /** No think tag has acted this turn, so a lone closing one still may (#2471). */
   private mayCut = true;
+  /** The cut was made. A further lone tag before any answer is the same leak
+   *  repeated, not text: kept, it would pass for the answer. */
+  private hasCut = false;
   private cutTag: string | null = null;
   private cut: ThinkCut | null = null;
 
@@ -271,6 +289,7 @@ export class ThinkFilter {
     this.leadHigh = "";
     this.context = new LoneCloseContext();
     this.mayCut = true;
+    this.hasCut = false;
     this.cut = null;
     return out;
   }
@@ -281,7 +300,12 @@ export class ThinkFilter {
     const lower = asciiLower(candidate);
     const inBlock = this.mode === "hiding" || this.mode === "holding";
     if (!inBlock && OPEN.startsWith(lower)) return OPEN;
-    return (inBlock || this.mayCut) && CLOSE.startsWith(lower) ? CLOSE : undefined;
+    const actsOnClose = inBlock || this.mayCut || this.repeatsCut();
+    return actsOnClose && CLOSE.startsWith(lower) ? CLOSE : undefined;
+  }
+
+  private repeatsCut(): boolean {
+    return this.hasCut && this.mode === "lead";
   }
 
   private step(c: string): string {
@@ -318,8 +342,10 @@ export class ThinkFilter {
 
   /** A `</think>` with no block open: the end of leaked reasoning, or text. */
   private loneClose(written: string): string {
+    if (this.repeatsCut()) return "";
     if (this.context.isOwnTag()) {
       this.mayCut = false;
+      this.hasCut = true;
       this.cutTag = written;
       // The answer starts here, so a block opening it is hidden like any lead.
       this.mode = "lead";

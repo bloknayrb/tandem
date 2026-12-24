@@ -85,13 +85,17 @@ export function createReplyDetector(
       const seeding = seededFor !== doc;
       if (seeding) {
         seededFor = doc;
-        // A reply still being written when this window loaded is not history:
-        // left out of the baseline, it is announced when its run ends (#2499).
-        known = new Set(baselineIds.filter((id) => unfinished?.get(id) !== "running"));
+        known = new Set(baselineIds);
       }
       const fresh: ChatMessage[] = [];
       const cutoff = seeding ? now() - staleMs : Number.NEGATIVE_INFINITY;
       for (const message of messages) {
+        const phase = unfinished?.get(message.id);
+        // A reply still being written is not known yet, whatever was thought of
+        // it: it may be in the baseline (the window loaded mid-reply), or have
+        // read `silent` for a moment, judged by the run id of the server that
+        // stopped before the new one's was read (#2499).
+        if (phase === "running") known.delete(message.id);
         if (message.author !== "claude" || known.has(message.id) || !wanted(message)) continue;
         // A reply still being written is left unknown and announced once it is
         // complete, with its whole text (#2499). The local model mints its row
@@ -99,7 +103,6 @@ export function createReplyDetector(
         // so the sidecar alone does not say so: its run on the user's message
         // does. A held row is announced on a later, non-seeding pass, so its
         // timestamp (the first flush) is never measured against the cutoff.
-        const phase = unfinished?.get(message.id);
         if (phase === "running" || streamingIds.has(message.id)) continue;
         known.add(message.id);
         if (phase === "silent") continue;

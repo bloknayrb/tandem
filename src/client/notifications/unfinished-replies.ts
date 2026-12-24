@@ -11,44 +11,55 @@ import { LOCAL_RUN_UNJUDGED_MAX_MS } from "../panels/chat-pickup";
  *
  * - `running`: still being written. Neither announced, seen nor unread yet.
  * - `silent`: it will never be finished (Tandem restarted mid-run, or the user
- *   sent a newer message over it), so there is no reply to announce.
+ *   sent a newer message over it), so there is no reply to announce or count.
  * - `done`: everything else, and every row the local model did not write.
  */
 export type ReplyPhase = "running" | "silent" | "done";
+
+type Unfinished = Exclude<ReplyPhase, "done">;
 
 /** Rows not in the map are `done`. */
 export function unfinishedReplies(
   messages: readonly ChatMessage[],
   runGeneration: string | null,
   now: number,
-): ReadonlyMap<string, Exclude<ReplyPhase, "done">> {
-  const phases = new Map<string, Exclude<ReplyPhase, "done">>();
+): ReadonlyMap<string, Unfinished> {
+  const phases = new Map<string, Unfinished>();
   if (!BYO_MODELS_ENABLED) return phases;
   const asked = new Map<string, ChatMessage>();
   let newestAsked = Number.NEGATIVE_INFINITY;
   for (const message of messages) {
     if (message.author !== "user") continue;
     newestAsked = Math.max(newestAsked, message.timestamp);
-    if (message.localRun !== undefined) asked.set(message.id, message);
+    asked.set(message.id, message);
   }
   for (const message of messages) {
-    if (message.author !== "claude" || message.agentIdentity === undefined) continue;
-    if (isChatNoticeRow(message)) continue;
-    const question = message.replyTo === undefined ? undefined : asked.get(message.replyTo);
+    if (!isLocalModelReply(message)) continue;
+    const question = asked.get(message.replyTo ?? "");
     if (question === undefined) continue;
-    const run = effectiveLocalRun(question.localRun, runGeneration);
-    if (run?.status === "running") {
-      // Without the server's run id a `running` left by a dead server cannot be
-      // told from a live one; past the pickup row's own bound it is not live.
-      const unjudgedTooLong =
-        runGeneration === null && now - question.timestamp > LOCAL_RUN_UNJUDGED_MAX_MS;
-      phases.set(message.id, unjudgedTooLong ? "silent" : "running");
-    } else if (
-      run?.reason === "interrupted" ||
-      (run?.reason === "aborted" && newestAsked > question.timestamp)
-    ) {
-      phases.set(message.id, "silent");
-    }
+    const phase = runPhase(question, runGeneration, now, newestAsked);
+    if (phase !== "done") phases.set(message.id, phase);
   }
   return phases;
+}
+
+const isLocalModelReply = (message: ChatMessage): boolean =>
+  message.author === "claude" && message.agentIdentity !== undefined && !isChatNoticeRow(message);
+
+function runPhase(
+  question: ChatMessage,
+  runGeneration: string | null,
+  now: number,
+  newestAsked: number,
+): ReplyPhase {
+  const run = effectiveLocalRun(question.localRun, runGeneration);
+  if (run?.status === "running") {
+    // Without the server's run id a `running` left by a dead server cannot be
+    // told from a live one; past the pickup row's own bound it is not live.
+    const unjudgedTooLong =
+      runGeneration === null && now - question.timestamp > LOCAL_RUN_UNJUDGED_MAX_MS;
+    return unjudgedTooLong ? "silent" : "running";
+  }
+  if (run?.reason === "interrupted") return "silent";
+  return run?.reason === "aborted" && newestAsked > question.timestamp ? "silent" : "done";
 }

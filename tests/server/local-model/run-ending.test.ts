@@ -300,6 +300,14 @@ describe("hiding <think> (R2)", () => {
       expect(row("u1")?.localRun?.status).toBe("replied");
     });
 
+    it("the tag repeated at the end is no answer either: the text goes back", async () => {
+      const { final } = await cleanTurn(["The answer is 42.</think>", "</think>"]);
+      expect(final).toBe("The answer is 42.</think>");
+      expect(shownText("The answer is 42.\n</think>\n\n</think>", true)).toBe(
+        "The answer is 42.\n</think>\n\n",
+      );
+    });
+
     it("nothing before the tag: only the tag goes", async () => {
       const { final } = await cleanTurn(["\n</think>", "Answer."]);
       expect(final).toBe("Answer.");
@@ -347,11 +355,17 @@ describe("hiding <think> (R2)", () => {
       ["**Sure**</think>Hi", "Hi"],
       ["Ran `ls`</think>Hi", "Hi"],
       ["```\ncode\n```\nok</think>Hi", "Hi"],
+      ["Ran ``a`b``</think>Hi", "Hi"],
+      ["1. ```sh\n   ls\n   ```\nok</think>Hi", "Hi"],
+      // The tag repeated: never an answer of its own.
+      ["reason</think>\n</think>\nHi", "\n\nHi"],
       ["~~~\ncode\n~~~\nok</think>Hi", "Hi"],
       // An answer that quotes the tag.
       ["The tag is `</think>`, which closes it."],
       ["Use </think> to close."],
       ['It ends with "</think>" there.'],
+      ["The output is ``why</think>so`` ok."],
+      ["1. ```text\n   why</think>so\n   ```\nThat is all."],
       ["(</think>) closes it."],
       ["Write **</think>** last."],
       ['"</think>" closes the block.'],

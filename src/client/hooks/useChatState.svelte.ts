@@ -71,9 +71,7 @@ export function createChatState(options: {
   // and left the chat is still told when the answer is there.
   const unfinished = $derived(unfinishedReplies(messages, chatAnswerer.runGeneration, Date.now()));
   const finishedReplies = $derived(
-    messages.filter(
-      (message) => message.author === "claude" && unfinished.get(message.id) !== "running",
-    ),
+    messages.filter((message) => message.author === "claude" && !unfinished.has(message.id)),
   );
   const unreadCount = $derived(
     options.getInitialSyncComplete()
@@ -195,7 +193,11 @@ export function createChatState(options: {
     if (!doc || !synced) return;
     const seen = doc.getMap(Y_MAP_CHAT_SEEN);
     if (seen.get(Y_MAP_CHAT_SEEN_INITIALIZED) !== true) {
-      acknowledgeIds(doc, initialClaudeIds, true);
+      acknowledgeIds(
+        doc,
+        initialClaudeIds.filter((id) => !unfinished.has(id)),
+        true,
+      );
       return;
     }
     if (options.getVisible()) acknowledgeVisibleMessages(doc);
