@@ -162,6 +162,8 @@ describe("a dirty session whose file cannot be reopened at boot", () => {
       /^report\.md was over Tandem's .* MB limit, so its last session was not reopened\./,
     );
     expect(message).toMatch(/kept in a copy.*30 days: .*doc-backups/);
+    // Its path is worth copying, so it is not on a timer.
+    expect(getStartupNotices()[0].stay).toBe(true);
     expect(await exists(sessionFile(file))).toBe(true);
   });
 

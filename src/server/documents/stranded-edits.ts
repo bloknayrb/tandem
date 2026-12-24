@@ -122,6 +122,7 @@ function strandedNotice(
     id: generateNotificationId(),
     type: "documents-not-reopened",
     severity: "warning",
+    stay: true,
     message: `${name} ${whyNotOpened(openError)}, so its last session was not reopened. ${edits}`,
     dedupKey: noticeKey(filePath),
     timestamp: Date.now(),
