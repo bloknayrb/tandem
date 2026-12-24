@@ -162,7 +162,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/apply.ts": {
-      "lines": 3800,
+      "lines": 3798,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/node-binary.ts": {
@@ -174,11 +174,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/launcher/run-files.ts": {
-      "lines": 977,
+      "lines": 974,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/launcher/supervisor.ts": {
-      "lines": 6070,
+      "lines": 6059,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/local-model/collaborator.ts": {

@@ -387,6 +387,43 @@ describe("the installed-plugin lookup before the write (smoke S1, Windows)", () 
     ]);
   });
 
+  it("#2440: creates both run files while the plugin lookup runs, empty until it answers", async () => {
+    const gate = deferred();
+    const sup = makeSupervisor({
+      listInstalledPlugins: async () => {
+        await gate.promise;
+        return { ok: true, keys: ["tandem@synced"], dropped: 0 };
+      },
+    });
+    const started = sup.startFresh(spawnDir);
+    await waitFor(() => runFilesOnDisk().length === 2, "both files created");
+    await sleep(100);
+    // The MCP file holds the owner handle, so it waits like the other one.
+    for (const n of runFilesOnDisk()) {
+      expect(fs.statSync(path.join(launcherDir(), n)).size).toBe(0);
+    }
+    expect(records("runfiles-")).toEqual([]);
+    gate.resolve();
+    await started;
+    const { run } = await settingsOfFirstSpawn();
+    expect(run.settings?.value?.enabledPlugins["tandem@synced"]).toBe(false);
+    expect(run.mcp?.ok).toBe(true);
+  });
+
+  it("#2440: a failed file does not wait on, or leave, the other one", async () => {
+    const lines = captureErrors();
+    const sup = makeSupervisor({
+      runFileNameSuffix: (kind) => (kind === "settings" ? "nodir/x" : "0".repeat(32)),
+      listInstalledPlugins: async () => {
+        await sleep(150);
+        return { ok: true, keys: [], dropped: 0 };
+      },
+    });
+    await sup.start();
+    await waitFor(() => runFilesOnDisk().length === 0, "the tracked deletes", 3_000);
+    expect(lines().some((l) => l.includes("Not passing the run files: settings-"))).toBe(true);
+  });
+
   it("a lookup that rejects (a broken seam) falls back the same way", async () => {
     const errors = captureErrors();
     const sup = makeSupervisor({

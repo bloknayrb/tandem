@@ -7,6 +7,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -30,6 +31,10 @@ import {
   SWEEP_BACKUP_PREFIX,
   writeBackup,
 } from "../../../src/server/integrations/backup.js";
+import {
+  _setKeptNodeScratchRootsForTests,
+  mayKeepClaudeCodeNode,
+} from "../../../src/server/integrations/claude-code-node.js";
 import { resolveAppDataDir } from "../../../src/server/platform.js";
 
 /**
@@ -70,11 +75,14 @@ beforeEach(() => {
   writeFileSync(node, "#!/bin/sh\n");
   writeFileSync(script, "// bridge\n");
   _setClaudeCodeBridgeForTests({ command: node, script });
+  // The fixtures live under the real scratch root, which a kept Node may not.
+  _setKeptNodeScratchRootsForTests([]);
   errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
   _setClaudeCodeBridgeForTests(undefined);
+  _setKeptNodeScratchRootsForTests(undefined);
   _setSweepBeforeCommitForTests(undefined);
   _setSweepAfterPrepareForTests(undefined);
   errSpy.mockRestore();
@@ -825,5 +833,122 @@ describe("the config rename's retry re-checks the file first (review H1)", () =>
     );
     // And the re-check is the same one the commit guard runs.
     expect(source.match(/await recheckUnchanged\(\);/g)).toHaveLength(1);
+  });
+});
+
+describe("a kept Node path is screened again when Tandem rewrites the entry (#2480)", () => {
+  /** A Node in a place Tandem never records: a project's own dependencies. */
+  const projectNode = () => {
+    const dir = join(home, "project", "node_modules", ".bin");
+    mkdirSync(dir, { recursive: true });
+    const n = join(dir, "node");
+    writeFileSync(n, "#!/bin/sh\n");
+    return n;
+  };
+  const applyHttp = async () => {
+    _setClaudeCodeBridgeForTests(null);
+    await applyConfig(claudeJson(), {
+      create: {
+        tandem: buildMcpEntries("/c", { targetKind: "claude-code", token: TOKEN }).tandem,
+      },
+      remove: [],
+    });
+  };
+
+  it("does not keep a refused Node: writes the direct connection and says so", async () => {
+    writeConfig({ mcpServers: { tandem: { command: projectNode(), args: [script], env: {} } } });
+
+    await applyHttp();
+
+    expect(readConfig().mcpServers.tandem.type).toBe("http");
+    expect(stderr()).toContain("Did not keep the Node path in Claude Code's tandem entry");
+    expect(stderr()).not.toContain(TOKEN);
+  });
+
+  it("refuses a Node in a scratch folder", async () => {
+    _setKeptNodeScratchRootsForTests([home]);
+    writeConfig({ mcpServers: { tandem: { command: node, args: [script], env: {} } } });
+
+    await applyHttp();
+
+    expect(readConfig().mcpServers.tandem.type).toBe("http");
+  });
+
+  it("a moved script does not carry a refused Node along", async () => {
+    const refused = projectNode();
+    writeConfig({
+      mcpServers: {
+        tandem: {
+          command: refused,
+          args: [join(home, "gone", "dist", "stdio-bridge", "index.js")],
+          env: {},
+        },
+      },
+    });
+
+    await refreshAllMcpEntryBinaries({ homeOverride: home });
+
+    expect(readConfig().mcpServers.tandem).toMatchObject({ command: node, args: [script] });
+    expect(stderr()).toContain("the old Node is in a place Tandem does not record");
+  });
+
+  it("a refused live Node moves to the bundled one when that is all there is", async () => {
+    const bundled = join(home, "Desktop", "node-sidecar-x86_64-pc-windows-msvc.exe");
+    mkdirSync(join(bundled, ".."), { recursive: true });
+    writeFileSync(bundled, "");
+    _setClaudeCodeBridgeForTests({ command: bundled, script });
+    writeConfig({
+      mcpServers: {
+        tandem: {
+          command: projectNode(),
+          args: [join(home, "gone", "dist", "stdio-bridge", "index.js")],
+          env: {},
+        },
+      },
+    });
+
+    await refreshAllMcpEntryBinaries({ homeOverride: home });
+
+    expect(readConfig().mcpServers.tandem.command).toBe(bundled);
+  });
+
+  it("leaves an entry nothing else makes Tandem rewrite byte for byte", async () => {
+    writeConfig({ mcpServers: { tandem: { command: projectNode(), args: [script], env: {} } } });
+    const before = readFileSync(claudeJson());
+
+    await refreshAllMcpEntryBinaries({ homeOverride: home });
+
+    expect(readFileSync(claudeJson()).equals(before)).toBe(true);
+  });
+
+  it("keeps the bundled Node wherever the desktop app is installed", () => {
+    // A bundled Node is recorded without the system Node's install-folder rule
+    // (`durableRunningNode`), so keeping it must not add one: refusing it would
+    // flip the entry between the bridge and a direct connection for good.
+    const bundled = join(home, "Desktop", "node-sidecar-x86_64-pc-windows-msvc.exe");
+    mkdirSync(join(bundled, ".."), { recursive: true });
+    writeFileSync(bundled, "");
+    expect(mayKeepClaudeCodeNode(bundled)).toBe(true);
+    _setKeptNodeScratchRootsForTests([home]);
+    expect(mayKeepClaudeCodeNode(bundled)).toBe(false);
+  });
+
+  it("refuses bare names, UNC paths and links to a program that is not Node", () => {
+    expect(mayKeepClaudeCodeNode("node")).toBe(false);
+    expect(mayKeepClaudeCodeNode("\\\\host\\share\\node.exe")).toBe(false);
+    expect(mayKeepClaudeCodeNode("//host/share/node")).toBe(false);
+    expect(mayKeepClaudeCodeNode(join(home, "gone", "node"))).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("judges where a link leads, not its name", () => {
+    const other = join(bin, "not-node");
+    writeFileSync(other, "");
+    const link = join(home, "linked", "node");
+    mkdirSync(join(link, ".."), { recursive: true });
+    symlinkSync(other, link);
+    expect(mayKeepClaudeCodeNode(link)).toBe(false);
+    rmSync(link);
+    symlinkSync(node, link);
+    expect(mayKeepClaudeCodeNode(link)).toBe(true);
   });
 });
