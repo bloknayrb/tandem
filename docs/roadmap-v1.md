@@ -119,7 +119,7 @@ outcome is keep, replace or retire.
 |---|---|---|
 | monthly — next 2026-10-29 (**overdue**) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no. An interim, Claude Code-only check on 2026-10-22 also said no |
 | 2026-11-30 (**passed, outcome owed**) | #1687 | Converge the lifecycle result families. No keep, replace or retire recorded |
-| 2026-12-01 (**passed, outcome owed**) | #1712 | Verify the app.css citations in the design-spec docs. No keep, replace or retire recorded |
+| 2026-12-01 (**done 2026-12-24: kept**) | #1712 | Verify the app.css citations in the design-spec docs. All 24 are right for the 2026-05-21 export they were written against, and the docs now name that export as their source |
 | 2026-12-15 | #2015 | Claude Code function hooks as a fifth push path |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |

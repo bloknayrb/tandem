@@ -67,6 +67,7 @@ import {
   anchoredRange,
   flatOffsetToRelPos,
   refreshRange,
+  relPosToFlatOffset,
   resolveToElement,
 } from "../../src/server/positions.js";
 import { toFlatOffset } from "../../src/shared/positions/index.js";
@@ -322,12 +323,16 @@ describe("Phase 1b: Stale relRange after content replacement", () => {
 
     const refreshed = refreshRange(ann, doc);
 
-    // refreshRange should strip the dead relRange (deleted Y.items → null
-    // resolution) and attempt re-anchor from flat offsets. Both outcomes
-    // surface as a RefreshResult — kind 'repaired' (re-anchor succeeded) or
-    // 'degraded' (relRange stripped, flat range preserved).
-    expect(refreshed.annotation).toBeDefined();
-    expect(refreshed.annotation.id).toBe("ann_test_stale");
-    expect(["repaired", "degraded"]).toContain(refreshed.kind);
+    // The dead relRange (deleted Y.items → null resolution) is replaced by a
+    // fresh anchor at the SAME flat offsets. This record has no textSnapshot,
+    // so there is nothing to check the new text against and it lands on
+    // whatever is there now; with a snapshot that no longer matches it is
+    // `degraded` instead (`reload.test.ts`). Pinned exactly (#2631): the old
+    // assertion took either kind and never said where the repair landed.
+    expect(refreshed.kind).toBe("repaired");
+    expect(refreshed.annotation.range).toEqual({ from: oldFrom, to: oldTo });
+    const { fromRel, toRel } = refreshed.annotation.relRange!;
+    expect(relPosToFlatOffset(doc, fromRel)).toBe(oldFrom);
+    expect(relPosToFlatOffset(doc, toRel)).toBe(oldTo);
   });
 });

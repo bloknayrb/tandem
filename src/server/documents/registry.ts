@@ -102,6 +102,14 @@ export function getOpenDocs(): ReadonlyMap<string, OpenDoc> {
   return openDocs;
 }
 
+/**
+ * Whether `id` is open and still at `filePath`: false once it is closed, and
+ * once Save As has moved it to another path. For `saveSession`'s `stillOpen`.
+ */
+export function isStillOpenAs(id: string, filePath: string): boolean {
+  return openDocs.get(id)?.filePath === filePath;
+}
+
 export function hasDoc(id: string): boolean {
   return openDocs.has(id);
 }

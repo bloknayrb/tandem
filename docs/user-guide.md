@@ -237,10 +237,11 @@ Tandem keeps a saved session for each file you have had open: its editing state 
 
 A [scratchpad](glossary.md#scratchpad) is a Markdown document that isn't tied to a file — somewhere to draft, paste or think before you decide where the text belongs. To keep one, use **Save As** (`Ctrl+Shift+S`): it becomes an ordinary file, in the same tab.
 
-Until then, a scratchpad lives only in this window, so Tandem guards it in two ways:
+Until then, there is no file to go back to, so Tandem guards it in three ways:
 
+- **Reopening** — the scratchpads that were open when Tandem stopped come back when it next starts, with their text and annotations, whether it was closed normally or crashed. After a crash, the last few seconds of typing can be missing; see Recovery.
 - **Close warning** — closing a scratchpad tab that has text in it asks "This scratchpad has unsaved content that will be lost. Close it anyway?". In the browser, closing or reloading the Tandem tab while a scratchpad has text in it triggers the browser's own leave-page warning.
-- **Recovery** — as you type, Tandem keeps a copy of a scratchpad's text in this browser's (or the desktop app's) local storage. If Tandem, the window or the computer goes away without the scratchpad being saved or closed, the next new scratchpad you open starts with that text. Only the text comes back; annotations on a scratchpad are not recovered. Closing a scratchpad and confirming the warning discards its copy.
+- **Recovery** — as you type, Tandem also keeps a copy of a scratchpad's text in this browser's (or the desktop app's) local storage. If it holds changes Tandem's server never received, for example ones made while it was restarting, that version opens in a separate scratchpad and a message says so. If a scratchpad could not be reopened at all, the next new scratchpad you open starts with its text. This copy holds only the text, not annotations. Closing a scratchpad and confirming the warning discards it everywhere.
 
 ### Supported Formats
 
@@ -355,7 +356,7 @@ Press `Ctrl+S` to save the active document to disk. Your AI can also save via `t
 - a file whose [disk-change banner](#when-a-file-changes-on-disk) is waiting for your answer;
 - a file that is [read-only on disk](#read-only-files), until you choose to overwrite it.
 
-Separately from the file itself, Tandem saves each open document's editing state and annotations every 60 seconds, so a restart (or a crash) brings your tabs back where you left them. If that state held edits that never reached the file, the document reopens with a banner asking whether to keep them; see [When a file changes on disk](#when-a-file-changes-on-disk). Before Tandem first writes to a file in a session, it keeps a copy of the file as it was — see the note under [Markdown Formatting](#markdown-formatting).
+Separately from the file itself, Tandem saves each open document's editing state and annotations every 60 seconds (a scratchpad's within a few seconds of a change), so a restart (or a crash) brings your tabs back where you left them. If that state held edits that never reached the file, the document reopens with a banner asking whether to keep them; see [When a file changes on disk](#when-a-file-changes-on-disk). Before Tandem first writes to a file in a session, it keeps a copy of the file as it was — see the note under [Markdown Formatting](#markdown-formatting).
 
 ### When a File Changes on Disk
 
@@ -778,7 +779,7 @@ Claude can check the connection with `tandem_status`, which reports open documen
 
 Your chat messages, the comments and replies you write, and your accepts, dismisses and edits of annotations can push to Claude in real time rather than waiting for it to poll (in Solo, only chat messages are pushed — see [Solo / Tandem Mode](#solo--tandem-mode)). A text selection isn't pushed on its own; it travels with your next chat message. Sessions Tandem launches for you already get this and need no setup. In a session you start yourself, first Tandem use runs the bundled skill; on the first Tandem response that returns a wake-stream address — `tandem_open`, `tandem_scratchpad` or a read-mode `tandem_status` — the skill automatically arms one [built-in Monitor watch](glossary.md#wake-watch) using it. Claude Code ends each watch after at most 30 minutes, and the skill re-arms it when that happens, which costs one short turn every 30 minutes while the session is idle.
 
-The **built-in Monitor watch** needs no installation or flag and lasts only for that session. It requires a Claude Code account where Monitor is enabled and, on Windows, Git Bash. Asking Claude to watch is recovery if the automatic attempt was skipped or the watch ended (for example after Tandem restarted), not a required setup step.
+The **built-in Monitor watch** needs no installation or flag and lasts only for that session. It requires a Claude Code account where Monitor is enabled and, on Windows, Git Bash. It also follows your own permission rules: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (the plugin below isn't affected). Asking Claude to watch is recovery if the automatic attempt was skipped or the watch ended (for example after Tandem restarted), not a required setup step.
 
 The **Tandem plugin** also needs no flag — install it once and every `claude` you start afterwards picks it up, though it begins watching only when Claude first uses Tandem's skill in that session. Ask for Tandem by name and it starts; a session that has never heard of Tandem is not listening yet. Start `claude` from a terminal, since its [plugin monitor](glossary.md#plugin-monitor) uses that session's program path to find Node.
 

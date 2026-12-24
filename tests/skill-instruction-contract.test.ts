@@ -209,7 +209,9 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // the wake section.
   // 49 adds Hard Rule 10 (math in a Markdown file is LaTeX between dollars). Outside the wake
   // section.
-  // 50 adds the `frontmatter` reason to `INVALID_RANGE`. Outside the wake section.
+  // 50 adds the `frontmatter` reason to `INVALID_RANGE`, outside the wake section, and #2388: the
+  // user's Bash permission rules can take away or prompt for the watch, and a declined prompt is
+  // a failed attempt. That is inside the wake section; pinned below.
   expect(skill).toMatch(/^version:\s*50$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
@@ -338,6 +340,21 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toMatch(
     /If the Monitor tool is absent or the attempt fails, say so once and stop trying/i,
   );
+  // #2388: the user's Bash permission rules, measured on Claude Code 2.1.358. Without the
+  // declined-prompt halves, a session under an "ask" rule prompts again at every expiry.
+  expect(wake).toMatch(
+    /a rule that denies every Bash command \(`Bash` or `Bash\(\*\)`\) removes the Monitor tool/i,
+  );
+  expect(wake).toMatch(/a rule that asks about every Bash command prompts the user each time/i);
+  expect(wake).toMatch(/The plugin monitor does not follow those rules/i);
+  expect(wake).toMatch(/offer them as possibilities, never as the reason/i);
+  expect(wake).toMatch(
+    /A prompt the user declines and a refused call both count as a failed attempt/i,
+  );
+  expect(wake).toMatch(/If the user declined the prompt, skip the causes and the setup advice/i);
+  expect(wake).toMatch(
+    /A re-arm prompt the user declines is a failed re-arm: do not put the same prompt in front of them again unless they ask you to watch/i,
+  );
   expect(wake).toMatch(/channel shim/i);
 }
 
@@ -428,6 +445,11 @@ describe("shipped Tandem skill instruction contract", () => {
       "the failed-attempt stop rule",
       "If the Monitor tool is absent or the attempt fails, say so once and stop trying.",
       "If the Monitor tool is absent or the attempt fails, retry it on every turn.",
+    ],
+    [
+      "the declined-prompt rule",
+      "A prompt the user declines and a refused call both count as a failed attempt.",
+      "A prompt the user declines is not a failure, so ask again.",
     ],
     [
       "the re-arm-on-expiry exception",
@@ -615,7 +637,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "50", bodyHash: "ea5b7688e764" });
+    ).toEqual({ version: "50", bodyHash: "01c48012e99e" });
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake

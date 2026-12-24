@@ -3,7 +3,9 @@
  *
  * A scratchpad is an in-memory document with no file on disk. It appears in
  * the tab bar as "Scratchpad.md", is writable, and its content is gone after
- * the tab is closed. It must not appear in recent files or be session-restored.
+ * the tab is closed. It must not appear in recent files. An open one reopens when
+ * the server restarts (#2361), which `tests/server/scratchpad-restore.test.ts`
+ * covers: this suite shares one server and cannot restart it.
  *
  * The scratchpad can be opened via:
  * - The command palette "New Scratchpad" action (Ctrl+Shift+P → type scratchpad)
