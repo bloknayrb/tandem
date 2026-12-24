@@ -44,7 +44,7 @@ interface Props {
    * licence does not refuse AI, the saved list has loaded and the saved
    * Default is an enabled local model (`resolveDefaultModelChip`), and `null`
    * while `BYO_MODELS_ENABLED` is off. When set, the title bar renders
-   * a small chip with the name that opens Settings → Models on click; its
+   * a small chip with the name that opens Settings → Models & chat on click; its
    * hover and accessible text say chat is set to that model. `null` /
    * `undefined` renders no chip.
    */

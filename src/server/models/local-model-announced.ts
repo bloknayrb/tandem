@@ -120,12 +120,12 @@ const MAX_BYTES = 4096;
  *  more than is known, and carries no endpoint, path or credential. */
 export { SETTINGS_CHANGED_NOTICE_KEY };
 export const SETTINGS_CHANGED_NOTICE =
-  "Your local-model settings changed since Tandem last recorded them. If you did not change them, check Settings → Models: remove any model you do not recognise, switch commenting off, and set who answers your chat back to Claude. This can also appear after an upgrade or after restoring Tandem's data.";
+  "Your local-model settings changed since Tandem last recorded them. If you did not change them, check Settings → Models & chat: remove any model you do not recognise, switch commenting off, and set who answers your chat back to Claude. This can also appear after an upgrade or after restoring Tandem's data.";
 /** The same notice when its parts include the switch: it says first that chat
  *  is now answered by a local model (#1123), which is what the user most needs
  *  to know. One replay key, so the parts still merge into one notice. */
 export const SETTINGS_CHANGED_ANSWERER_LOCAL_NOTICE =
-  "Your chat is now set to be answered by a local model, and your local-model settings changed since Tandem last recorded them. If you did not change them, check Settings → Models: set who answers your chat back to Claude, remove any model you do not recognise, and switch commenting off. This can also appear after an upgrade or after restoring Tandem's data.";
+  "Your chat is now set to be answered by a local model, and your local-model settings changed since Tandem last recorded them. If you did not change them, check Settings → Models & chat: set who answers your chat back to Claude, remove any model you do not recognise, and switch commenting off. This can also appear after an upgrade or after restoring Tandem's data.";
 
 /** Replay key of the notice that chat is answered by Claude again although the
  *  user's recorded choice was the local model, by anything but their own

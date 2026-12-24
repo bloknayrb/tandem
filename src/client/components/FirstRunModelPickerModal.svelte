@@ -56,7 +56,7 @@ const { onComplete, onNotify }: Props = $props();
 /** Said once, after the window has closed, when its set-default failed. Past
  *  tense, because a warning stays in the tray (`TandemNotification.severity`). */
 const DEFAULT_NOT_SET_MESSAGE =
-  "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models.";
+  "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models & chat.";
 
 const models = createModels();
 // Once the server has refused a save from this page (#2404: only Tandem's own
@@ -73,7 +73,7 @@ interface ProviderOption {
 
 // Picker-only per-provider data. `Record`s, so a provider added to the
 // contract is a type error here until it has a row. The cloud labels keep
-// their brand hint; the local ones are the Models tab's.
+// their brand hint; the local ones are the Models & chat page's.
 const PICKER_LABEL: Record<ModelProvider, string> = {
   ...PROVIDER_LABEL,
   anthropic: "Anthropic (Claude)",
@@ -216,7 +216,7 @@ async function handleSave(e: SubmitEvent) {
     // Closed while the add was in flight (R2.4): the model is saved if the add
     // committed, and not otherwise (and made the default only when its own
     // write marked it, CD-2: the window's own `setDefault` below is skipped);
-    // a rollback's error is not left on the store for Settings → Models.
+    // a rollback's error is not left on the store for Settings → Models & chat.
     if (closed) {
       models.clearError();
       return;
@@ -239,7 +239,7 @@ async function handleSave(e: SubmitEvent) {
     // back (a concurrent writer or a blip); the model exists either way, so
     // the window closes as a success (once: a close while it was pending has
     // already completed it) and drops the store's rollback message, which
-    // would otherwise surface later in Settings → Models. Then, read after
+    // would otherwise surface later in Settings → Models & chat. Then, read after
     // the write resolved, if the model is still saved and still not the
     // Default, one notice says so (ADR-039's title-chip amendment of
     // 2026-11-18, replacing RW-5's silence): he
@@ -284,7 +284,7 @@ async function handleSave(e: SubmitEvent) {
 
 function handleSkip() {
   // Drop any error left on the shared store singleton (e.g. a rolled-back add)
-  // so it can't co-show on the next Settings → Models open.
+  // so it can't co-show on the next Settings → Models & chat open.
   models.clearError();
   finish();
 }

@@ -335,7 +335,7 @@ export function answeringSwitchedNotice(now: AnsweringLocalModel): string {
  * one while local models were off. Never the Endpoint or the model id.
  */
 export function baselineAdoptedNotice(now: AnsweringLocalModel): string {
-  return `Local models are now available in Tandem. A local model was already saved, ${quotableName(now.displayName)}, and it is the one used when your chat is answered by a local model. If you did not add it, remove it in Settings → Models.`;
+  return `Local models are now available in Tandem. A local model was already saved, ${quotableName(now.displayName)}, and it is the one used when your chat is answered by a local model. If you did not add it, remove it in Settings → Models & chat.`;
 }
 
 /**
@@ -402,7 +402,7 @@ export function autoDefaultHonoured(
  * because it stays in the activity tray.
  */
 export function answeringChangedNotice(now: AnsweringLocalModel): string {
-  return `The local model used when your chat is answered by a local model was set or changed: a model was chosen, or its Endpoint or model was edited. It was set to ${quotableName(now.displayName)}. If you did not do this, check Settings → Models.`;
+  return `The local model used when your chat is answered by a local model was set or changed: a model was chosen, or its Endpoint or model was edited. It was set to ${quotableName(now.displayName)}. If you did not do this, check Settings → Models & chat.`;
 }
 
 /**
@@ -414,17 +414,17 @@ export function answeringChangedNotice(now: AnsweringLocalModel): string {
  */
 export const UNUSABLE_NOTICE: Record<LocalModelUnusableReason, string> = {
   "no-default-chosen":
-    "Your saved local models did not answer, because none of them was marked Default. Mark one as Default in Settings → Models.",
+    "Your saved local models did not answer, because none of them was marked Default. Mark one as Default in Settings → Models & chat.",
   "endpoint-rejected":
-    "Your local model did not answer, because its Endpoint was not accepted. It must be a plain http address on this computer (such as http://127.0.0.1 followed by the server's port) or a private LAN IP address, with no user name or password. Edit the model in Settings → Models, then send your message again.",
+    "Your local model did not answer, because its Endpoint was not accepted. It must be a plain http address on this computer (such as http://127.0.0.1 followed by the server's port) or a private LAN IP address, with no user name or password. Edit the model in Settings → Models & chat, then send your message again.",
   "no-endpoint":
-    "Your local model did not answer, because it had no Endpoint saved. Edit the model in Settings → Models, then send your message again.",
+    "Your local model did not answer, because it had no Endpoint saved. Edit the model in Settings → Models & chat, then send your message again.",
 };
 
 /**
  * The chat notices (#1123): one short message in the chat, per chat message
  * the local model could not answer. Fixed strings, never a model name,
- * endpoint or id. They name "Settings → Models" as the remedy, where the
+ * endpoint or id. They name "Settings → Models & chat" as the remedy, where the
  * switch is, under "Who answers your chat" (#1123 part B, R2). The fourth
  * kind, `"claude-again"`, is not the local model's: Tandem writes it at the
  * user's own switch back (`local-period-wiring.ts`).
@@ -434,7 +434,7 @@ export const CHAT_NOTICE_TEXT: Record<LocalModelChatNoticeKind, string> = {
   "no-document":
     "The local model could not answer this message, because no document was open for it. Open the document you want to ask about and send your message again.",
   "no-local-model":
-    "No local model could answer this message. In Settings → Models, add or turn on a local model and mark it as Default, or set who answers your chat back to Claude and send your message again.",
+    "No local model could answer this message. In Settings → Models & chat, add or turn on a local model and mark it as Default, or set who answers your chat back to Claude and send your message again.",
   // #1123 part C (R3.3): a fact, no instruction, no model named, no cause
   // guessed. Posted after a `clean` run that showed nothing.
   "no-reply": "Your local model produced no reply.",
@@ -447,11 +447,11 @@ export const CHAT_NOTICE_TEXT: Record<LocalModelChatNoticeKind, string> = {
  */
 export const CHAT_NOTICE_UNUSABLE_TEXT: Record<LocalModelUnusableReason, string> = {
   "no-default-chosen":
-    "No local model could answer this message, because none of your saved local models was marked Default. Mark one as Default in Settings → Models, or set who answers your chat back to Claude there.",
+    "No local model could answer this message, because none of your saved local models was marked Default. Mark one as Default in Settings → Models & chat, or set who answers your chat back to Claude there.",
   "endpoint-rejected":
-    "No local model could answer this message, because its Endpoint was not accepted. Edit the model in Settings → Models, or set who answers your chat back to Claude there.",
+    "No local model could answer this message, because its Endpoint was not accepted. Edit the model in Settings → Models & chat, or set who answers your chat back to Claude there.",
   "no-endpoint":
-    "No local model could answer this message, because it had no Endpoint saved. Edit the model in Settings → Models, or set who answers your chat back to Claude there.",
+    "No local model could answer this message, because it had no Endpoint saved. Edit the model in Settings → Models & chat, or set who answers your chat back to Claude there.",
 };
 
 /**
@@ -548,21 +548,21 @@ export type RunFailureCause =
  */
 export const RUN_FAILURE_TEXT: Record<RunFailureCause, string> = {
   unreachable:
-    "Tandem's request to your local model's server did not complete. Check that the server is running, then edit the model in Settings → Models to check its Endpoint.",
+    "Tandem's request to your local model's server did not complete. Check that the server is running, then edit the model in Settings → Models & chat to check its Endpoint.",
   "not-found":
-    "Your local model's server could not find the model or address Tandem asked for. Check that the model is downloaded, then check its Model ID and Endpoint in Settings → Models.",
+    "Your local model's server could not find the model or address Tandem asked for. Check that the model is downloaded, then check its Model ID and Endpoint in Settings → Models & chat.",
   "bad-request":
-    "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
+    "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
   "refused-access":
-    "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models.",
+    "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models & chat.",
   "server-error":
-    "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
+    "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
   unreadable:
-    "Your local model's server sent a reply Tandem could not read. Its own log may say why; also check that the model's Endpoint in Settings → Models is the server's address.",
+    "Your local model's server sent a reply Tandem could not read. Its own log may say why; also check that the model's Endpoint in Settings → Models & chat is the server's address.",
   "too-large":
     "Your local model's reply grew too large, so Tandem stopped it. Send your message again, or try another model. Any comments your local model already added are still there.",
   unknown:
-    "Your local model's reply stopped because of an error. Send your message again, or set chat to Claude in Settings → Models and send it again. Any comments your local model already added are still there.",
+    "Your local model's reply stopped because of an error. Send your message again, or set chat to Claude in Settings → Models & chat and send it again. Any comments your local model already added are still there.",
 };
 
 /** The cause, from the tag alone; first match wins. */

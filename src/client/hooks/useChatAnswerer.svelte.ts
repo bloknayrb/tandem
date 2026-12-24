@@ -692,7 +692,7 @@ export function createCardSendNotice(deps: {
 
 export const FIRST_LOCAL_MODEL_TOAST_KEY = "tandem:first-local-model-chat-toast";
 export const FIRST_LOCAL_MODEL_TOAST_TEXT =
-  "Chat is still set to Claude. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models.";
+  "Chat is still set to Claude. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models & chat.";
 
 function toastAlreadyShown(): boolean {
   if (_toastShownInMemory) return true;
@@ -748,13 +748,13 @@ export const USE_IT_FOR_CHAT_NOTICES = {
     severity: "warning",
     dedupKey: "use-it-for-chat-not-confirmed",
     message:
-      "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models.",
+      "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models & chat.",
   },
   notRead: {
     severity: "warning",
     dedupKey: "use-it-for-chat-not-read",
     message:
-      "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models.",
+      "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models & chat.",
   },
 } as const satisfies Record<
   string,
@@ -825,7 +825,7 @@ export async function pressUseItForChat(): Promise<void> {
   // kept so a switch that was never sent is never reported.
   if (result.kind === "not-sent") return;
   // This notice carries the result; a line left behind would be announced at
-  // the next Settings → Models open, against the tab's rule.
+  // the next Settings → Models & chat open, against the tab's rule.
   clearChatAnswererOutcome();
   if (result.kind === "answered" && result.effective === "local") {
     pushUseItNotice(result.saved ? "set" : "notSaved");

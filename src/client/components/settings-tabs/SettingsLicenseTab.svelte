@@ -12,6 +12,7 @@ import { deactivateLicenseClient } from "../../hooks/useLicense";
 import { licenseStore } from "../../hooks/useLicense.svelte";
 import LicenseActivateForm from "../LicenseActivateForm.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsActionButton from "./SettingsActionButton.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 
 // Settings → License (#1116). Shows the current status and reuses the shared
@@ -273,11 +274,41 @@ async function confirmRemove(): Promise<void> {
 
 </SettingsSection>
 
+<SettingsSection id="license-terms">
+  <div class="settings-hint" style="margin-bottom: var(--tandem-space-2);">
+    The legal text Tandem is offered under. Your own license key is separate.
+  </div>
+  {#if ctx.help?.licenseOpenable}
+    <SettingsActionButton
+      data-testid="settings-modal-view-license-btn"
+      action={ctx.help.license}
+      ready={ctx.help.ready}
+      label="Read license terms"
+      busyLabel="Opening…"
+    />
+    {#if ctx.help.license.error}
+      <div role="alert" data-testid="settings-modal-license-error" class="settings-action-error">
+        {ctx.help.license.error}
+      </div>
+    {/if}
+  {:else if ctx.help?.licensePath}
+    <div class="settings-hint license-path" data-testid="license-terms-path" data-allow-context-menu>
+      The text is in this file: <code>{ctx.help.licensePath}</code>
+    </div>
+  {:else if ctx.help?.ready}
+    <div class="settings-hint">Tandem couldn't find the license file for this copy.</div>
+  {/if}
+</SettingsSection>
+
   {#if canRemove}
     <!-- #1943: local only — deletes this device's license file and grace
-         record, releases no seat. Inline two-step confirm (the Models tab's
+         record, releases no seat. Inline two-step confirm (the Models & chat page's
          pattern), never `window.confirm`. -->
-    <SettingsSection id="remove-license" data-testid="license-remove-section">
+    <SettingsSection
+      id="remove-license"
+      data-testid="license-remove-section"
+      style="padding-top: var(--tandem-space-5); border-top: 1px solid var(--tandem-border);"
+    >
       {#if removeConfirming}
         <div class="license-warning" data-testid="license-remove-confirm">
           Remove the license from this device? {removeConsequence}
@@ -349,6 +380,9 @@ async function confirmRemove(): Promise<void> {
   background: var(--tandem-warning-bg);
   border: 1px solid var(--tandem-warning-border);
   border-radius: var(--tandem-r-2);
+}
+.license-path code {
+  overflow-wrap: anywhere;
 }
 .license-remove-actions {
   display: flex;

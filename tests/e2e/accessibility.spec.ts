@@ -530,6 +530,16 @@ const SURFACES: Surface[] = [
     },
   },
   {
+    name: "settings appearance",
+    modal: { scrim: '[data-testid="settings-modal-scrim"]' },
+    open: async (page) => {
+      await bootEditor(page);
+      await openSettingsViaBrandMenu(page);
+      await page.locator("[data-testid='settings-modal-tab-appearance']").click();
+      await expect(page.locator("[data-testid='accent-hue-slider']")).toBeVisible();
+    },
+  },
+  {
     name: "brand menu",
     incompleteWaivers: {
       [TRIAL_BANNER_TEXT]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
@@ -782,6 +792,32 @@ for (const theme of THEMES) {
           await surface.close?.(page);
         }
       });
+    }
+  });
+}
+
+// The two Settings surfaces above also decide what axe leaves incomplete. The
+// other pages get axe's own verdict, in one visit per theme.
+for (const theme of THEMES) {
+  test(`every Settings page has no violations — ${theme} mode`, async ({ page }) => {
+    test.setTimeout(120_000); // twelve scans
+    await page.addInitScript((t) => {
+      if (t !== "console") return;
+      const key = "tandem:settings";
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
+      localStorage.setItem(key, JSON.stringify({ ...stored, theme: t }));
+    }, theme);
+    await bootEditor(page);
+    await openSettingsViaBrandMenu(page);
+    await setTheme(page, theme);
+    const tabs = page.locator("[data-testid^='settings-modal-tab-']");
+    await expect(tabs).toHaveCount(12);
+    for (const tab of await tabs.all()) {
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-current", "page");
+      await settle(page);
+      const { violations } = await scan(page);
+      expect(violations, (await tab.textContent()) ?? "").toEqual([]);
     }
   });
 }

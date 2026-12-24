@@ -3560,7 +3560,7 @@ async function checkAnnotationStore(r: Recorder, listArchivePaths: boolean): Pro
  *
  * A downgrade leaves a file this build cannot read, and every
  * `/api/integrations/*` route then rejects — so the wizard and the Settings
- * Claude Code tab are dead. `doctor` had no check for it at all, which made the
+ * AI Assistant page are dead. `doctor` had no check for it at all, which made the
  * one diagnostic a user is told to run silent on the cause.
  *
  * Read-only and total. An absent file is a pass, and so is an unparseable one,
@@ -3584,7 +3584,7 @@ async function checkIntegrationsFile(r: Recorder): Promise<void> {
     } else {
       r.warn(
         `integrations.json could not be read (${code ?? errMsg(err)})`,
-        `Until it is readable the integrations wizard and the Settings Claude Code tab will not load. Check the file's permissions: ${filePath}`,
+        `Until it is readable the integrations wizard and Settings → AI Assistant will not load. Check the file's permissions: ${filePath}`,
         { exists: true, code: code ?? null },
       );
     }
@@ -3607,7 +3607,7 @@ async function checkIntegrationsFile(r: Recorder): Promise<void> {
   if (typeof found === "number" && found > INTEGRATIONS_SCHEMA_VERSION) {
     r.warn(
       `integrations.json carries schemaVersion ${found}, newer than this build supports (${INTEGRATIONS_SCHEMA_VERSION})`,
-      "Written by a newer Tandem. Update Tandem, or remove the integrations file; until then the integrations wizard and the Settings Claude Code tab will not load.",
+      "Written by a newer Tandem. Update Tandem, or remove the integrations file; until then the integrations wizard and Settings → AI Assistant will not load.",
       { schemaVersion: found, supported: INTEGRATIONS_SCHEMA_VERSION },
     );
     return;

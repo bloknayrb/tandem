@@ -918,7 +918,7 @@ async function relaunchConfirmed(
   if (!cwd && cwdRequired) {
     d.notify(
       "warning",
-      "Active document isn't saved to a folder. Set a working directory in Settings → Claude Code.",
+      "Active document isn't saved to a folder. Set Claude's working folder in Settings → AI Assistant.",
     );
     return;
   }

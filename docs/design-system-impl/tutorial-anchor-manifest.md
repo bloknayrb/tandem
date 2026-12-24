@@ -48,7 +48,7 @@ The `tutorial-` prefix is `TUTORIAL_ANNOTATION_PREFIX` from
 idempotent — re-injection skips entries whose IDs already exist in the
 Y.Map, and also skips a seed the user deleted: an id tombstoned in the
 ledger for that file is not re-created (#1696). The exception is an explicit
-replay request (Settings → Replay tutorial), which re-creates tombstoned
+replay request (Settings → Help & about → Replay tutorial), which re-creates tombstoned
 seeds at a `rev` above their tombstone; the function returns how many it
 re-created, and a caller that gets a non-zero count must persist a snapshot
 for the replay to outlive the session. Each seed states its author and

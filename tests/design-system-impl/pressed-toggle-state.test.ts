@@ -73,7 +73,7 @@ const ACCENT_FILL_RE =
  */
 const ACCENT_SELECTION_INDICATORS = new Set([
   "src/client/components/IntegrationTargetCard.svelte::.itc-card.is-selected",
-  'src/client/components/SettingsModal.svelte::.settings-modal-nav-btn[data-active="true"]',
+  'src/client/components/SettingsSidebar.svelte::.settings-modal-nav-btn[data-active="true"]',
   "src/client/shell/TitleBar.svelte::.brand-theme-sw.on",
   // The Decorations dropdown's checkmark — a checked-item marker inside a menu,
   // the same category as a menuitemradio. The menu ROW is not accent-filled.

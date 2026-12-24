@@ -508,7 +508,7 @@ function cycleWordMode() {
      bar carried (connection, count, saving, held badge, Review-Only, Claude
      state) plus a word-count chip that cycles through words / chars /
      sentences / paragraphs on click. The display-name editor lives in
-     Settings → Collaboration (`settings-modal-display-name`), not here — the
+     Settings → General (`settings-modal-display-name`), not here — the
      duplicate inline editor was removed in the design-fidelity pass. -->
 <!-- Status pill is faint until hover/focus-within. Pure-CSS opacity
      transition; `:focus-within` reveals on keyboard focus so the word-count

@@ -101,7 +101,7 @@ export interface AutostartState {
 }
 
 /**
- * Start-at-login state for the Settings → Network toggle (#1236).
+ * Start-at-login state for the Settings → General toggle (#1236).
  *
  * Deliberately NOT backed by `tandem:settings`. The registration is an OS
  * artifact the user can change outside Tandem — Task Manager → Startup, System

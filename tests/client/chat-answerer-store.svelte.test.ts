@@ -738,13 +738,13 @@ describe("'Use it for chat' (the brief's R2, R3, R4)", () => {
         severity: "warning",
         dedupKey: "use-it-for-chat-not-confirmed",
         message:
-          "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models.",
+          "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models & chat.",
       },
       notRead: {
         severity: "warning",
         dedupKey: "use-it-for-chat-not-read",
         message:
-          "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models.",
+          "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models & chat.",
       },
     });
   });

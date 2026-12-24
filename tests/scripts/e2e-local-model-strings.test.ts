@@ -53,7 +53,7 @@ describe("tests/e2e/local-model-strings.ts matches its sources", () => {
   it("the Models tab says what the specs expect", () => {
     const src = read("src/client/components/settings-tabs/SettingsModelsTab.svelte");
     // The old cloud row's sentence, as markup text.
-    expect(src).toContain(`>\n                        ${copies.MODEL_UNAVAILABLE_TEXT}\n`);
+    expect(src).toContain(`>\n                          ${copies.MODEL_UNAVAILABLE_TEXT}\n`);
     expect(src).toContain(`lines.push(${JSON.stringify(copies.CHAT_ANSWERER_CLAUDE_STATUS)});`);
     // DD1's line: the template the tab builds, and its "cloud" arm.
     expect(src).toContain(

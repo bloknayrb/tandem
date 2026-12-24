@@ -17,30 +17,28 @@ import {
  */
 interface Props extends Omit<HTMLAttributes<HTMLElement>, "id"> {
   id: SettingsSectionId;
-  /** Id of the one field the section is, so clicking its heading reaches it. */
-  labelFor?: string;
+  /** 4 for a section inside another one. */
+  level?: 3 | 4;
   /** Shown at the end of the heading's row: a current value, a reset button. */
   aside?: Snippet;
   children?: Snippet;
 }
 
-let { id, labelFor, aside, children, ...rest }: Props = $props();
+let { id, level = 3, aside, children, ...rest }: Props = $props();
 </script>
 
 <section data-settings-section={id} {...rest}>
   <div class="settings-section-head">
-    <h3
+    <svelte:element
+      this={`h${level}`}
       id={sectionHeadingId(id)}
       class="settings-section-heading"
+      class:nested={level === 4}
       tabindex="-1"
       data-settings-heading
     >
-      {#if labelFor}
-        <label for={labelFor}>{SETTINGS_SECTIONS[id].label}</label>
-      {:else}
-        {SETTINGS_SECTIONS[id].label}
-      {/if}
-    </h3>
+      {SETTINGS_SECTIONS[id].label}
+    </svelte:element>
     {@render aside?.()}
   </div>
   {@render children?.()}
@@ -65,6 +63,10 @@ let { id, labelFor, aside, children, ...rest }: Props = $props();
     border-radius: var(--tandem-r-1);
     /* Clear of the pane's faded top edge (24px) when a jump scrolls it there. */
     scroll-margin-top: 36px;
+  }
+
+  .settings-section-heading.nested {
+    font-size: 13px;
   }
 
   /* A click also focuses a heading; only a jump marks one. */

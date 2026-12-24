@@ -11,8 +11,8 @@ import { acpStatusView } from "../../status/acp-status-view";
 import SettingsSection from "./SettingsSection.svelte";
 
 /**
- * Settings > Integrations section for choosing Tandem's managed CLI agent
- * (Claude Code or OpenCode) and OpenCode's start mode (ADR-060).
+ * Two sections of Settings → AI Assistant: which assistant Tandem runs itself
+ * (Claude Code or OpenCode), and OpenCode's status and start mode (ADR-060).
  *
  * Renders nothing while `ACP_ENABLED` is false.
  */
@@ -63,7 +63,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
   <SettingsSection id="managed-agent" data-testid="settings-managed-agent-section">
   <div class="acp-settings">
     <p class="settings-hint acp-settings-hint">
-      Choose which CLI agent Tandem starts and manages for you in Chat.
+      Choose which assistant Tandem starts and looks after for you.
     </p>
     <div class="acp-agent-toggle" role="radiogroup" aria-labelledby={sectionHeadingId("managed-agent")}>
       <button
@@ -92,8 +92,20 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
       </button>
     </div>
 
-    {#if loaded && store.status?.managedAgent === "opencode"}
-      <div class="acp-subpanel" data-testid="settings-opencode-acp-controls">
+    {#if store.error}
+      <div class="acp-error" role="alert" data-testid="settings-managed-agent-error">
+        {store.error}
+      </div>
+    {:else if store.unavailable}
+      <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-unavailable">
+        This choice isn't available on the Tandem server you're connected to.
+      </p>
+    {/if}
+  </div>
+  </SettingsSection>
+{#if loaded && store.status?.managedAgent === "opencode"}
+  <SettingsSection id="opencode-startup" data-testid="settings-opencode-acp-controls">
+      <div class="acp-settings">
         <div class="acp-row">
           <span class="acp-label">Status</span>
           <span class="acp-value" data-testid="settings-opencode-acp-state">
@@ -161,19 +173,8 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
           </div>
         </div>
       </div>
-    {/if}
-
-    {#if store.error}
-      <div class="acp-error" role="alert" data-testid="settings-managed-agent-error">
-        {store.error}
-      </div>
-    {:else if store.unavailable}
-      <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-unavailable">
-        This choice isn't available on the Tandem server you're connected to.
-      </p>
-    {/if}
-  </div>
   </SettingsSection>
+{/if}
 {/if}
 
 <style>
@@ -207,13 +208,6 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
     background: var(--tandem-accent-bg);
     color: var(--tandem-accent-fg-strong);
     font-weight: 600;
-  }
-  .acp-subpanel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tandem-space-2);
-    padding-top: var(--tandem-space-2);
-    border-top: 1px solid var(--tandem-border);
   }
   .acp-row {
     display: flex;

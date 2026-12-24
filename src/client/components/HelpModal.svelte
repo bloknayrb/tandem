@@ -16,7 +16,7 @@ interface Props {
 
 let { open, onClose, effectiveShortcutLabels }: Props = $props();
 
-// Registry-derived sections — same source as Settings → Shortcuts tab. Rows
+// Registry-derived sections — same source as Settings → Shortcuts. Rows
 // for remappable actions reflect the user's effective binding.
 const registryShortcutSections = $derived.by(() => {
   const actionsMap = getActionsMap();

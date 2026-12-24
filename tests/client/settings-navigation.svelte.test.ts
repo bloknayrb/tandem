@@ -17,19 +17,22 @@ import {
   settingsSection,
 } from "../../src/client/settings/destinations";
 import type { SettingsTab, SettingsTabContext } from "../../src/client/settings/ids";
+import { type SettingsNav, settingsNav } from "../../src/client/settings/nav";
 import { DEFAULT_SETTINGS_TABS } from "../../src/client/settings/tabs";
 import { createSettingsTarget } from "../../src/client/settings/target.svelte";
 import { API_INFO, API_OPEN } from "../../src/shared/api-paths";
 import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
-/** A page that hands the test the context every page gets. */
+/** A page that hands the test the context every page gets, and the dialog's mover. */
 let ctx: SettingsTabContext;
+let nav: SettingsNav | undefined;
 const probe: SettingsTab = {
   id: "probe",
   label: "Probe",
   icon: "",
   component: ((_anchor: unknown, props: SettingsTabContext) => {
     ctx = props;
+    nav = settingsNav();
   }) as unknown as Component<SettingsTabContext>,
 };
 
@@ -55,10 +58,9 @@ function mount(props: Record<string, unknown> = {}) {
   return { ...view, find, heading, page };
 }
 
-/** The dialog's own mover, taken from a page's context. */
 function mountWithGoTo() {
   const view = mount({ initialTabId: "probe" });
-  const goTo = ctx.goTo as (target: SettingsTarget) => void;
+  const goTo = (target: SettingsTarget) => nav?.goTo(target);
   return { ...view, goTo };
 }
 
@@ -108,7 +110,7 @@ describe("opening Settings at a section", () => {
 
     const second = mount({ initialTabId: "nowhere" });
     await tick();
-    expect(second.page()).toBe("settings-modal-tab-appearance");
+    expect(second.page()).toBe("settings-modal-tab-general");
     expect(document.activeElement).toBe(second.find("settings-modal"));
   });
 
@@ -191,7 +193,7 @@ describe("moving inside Settings", () => {
     const outside = document.createElement("button");
     document.body.append(outside);
     const view = mount({ initialTabId: "probe", returnFocusEl: outside });
-    ctx.goTo?.(settingsSection("contrast"));
+    nav?.goTo(settingsSection("contrast"));
     await view.rerender({ open: false });
     await tick();
     expect(document.activeElement).toBe(outside);
@@ -223,10 +225,36 @@ describe("moving inside Settings", () => {
     const { container, find } = mount();
     const pane = container.querySelector(".settings-modal-content-body") as HTMLElement;
     pane.scrollTop = 200;
-    await fireEvent.click(find("settings-modal-tab-appearance") as HTMLElement);
+    await fireEvent.click(find("settings-modal-tab-general") as HTMLElement);
     expect(pane.scrollTop).toBe(200);
     await fireEvent.click(find("settings-modal-tab-editor") as HTMLElement);
     expect(pane.scrollTop).toBe(0);
+  });
+
+  it("opens the drawer on the current page's button, with the page behind it out of reach", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const { container, find } = mount({ initialTabId: "network" });
+    const drawer = () => container.querySelector(".settings-modal-sidebar") as HTMLElement;
+    expect(drawer().inert).toBe(true);
+    expect(find("settings-modal-content")?.inert).toBe(false);
+
+    await fireEvent.click(find("settings-modal-narrow-hamburger") as HTMLElement);
+    await tick();
+    expect(document.activeElement).toBe(find("settings-modal-tab-network"));
+    expect(drawer().inert).toBe(false);
+    expect(find("settings-modal-content")?.inert).toBe(true);
+    // Close stays outside both, and so in reach.
+    expect(find("settings-modal-close-btn")?.closest("[inert]")).toBeNull();
+
+    await fireEvent.pointerDown(find("settings-modal-tab-network") as HTMLElement);
+    expect(drawer().inert).toBe(false);
+    // What a browser targets when the press is on the inert page.
+    await fireEvent.pointerDown(container.querySelector(".settings-modal-panes") as HTMLElement);
+    expect(drawer().inert).toBe(true);
   });
 
   it("puts focus on the page's name when the drawer it was picked from closes", async () => {
@@ -408,7 +436,7 @@ describe("a request from outside", () => {
   });
 });
 
-describe("the changelog, license and replay buttons", () => {
+describe("the buttons that open Tandem's own files", () => {
   const INFO = { version: "0.0.0-test", toolCount: 1, mcpSdkVersion: "0", transport: "http" };
 
   /** A changelog request the test answers when it wants to. */
@@ -425,7 +453,13 @@ describe("the changelog, license and replay buttons", () => {
       vi.fn((url: string) => {
         if (String(url).endsWith(API_INFO)) {
           return Promise.resolve(
-            new Response(JSON.stringify({ ...INFO, changelogPath: "/opt/CHANGELOG.md" })),
+            new Response(
+              JSON.stringify({
+                ...INFO,
+                changelogPath: "/opt/CHANGELOG.md",
+                workflowsPath: "/opt/workflows.md",
+              }),
+            ),
           );
         }
         if (String(url).endsWith(API_OPEN)) {
@@ -440,7 +474,7 @@ describe("the changelog, license and replay buttons", () => {
 
   it("shows a failure by the button while the user is still there", async () => {
     const notify = vi.fn();
-    const view = mount({ notify });
+    const view = mount({ notify, initialTabId: "about" });
     await startChangelog(view);
     answer(404);
     await waitFor(() =>
@@ -451,7 +485,7 @@ describe("the changelog, license and replay buttons", () => {
 
   it("shows it as a notice once they have gone to another page, or closed Settings", async () => {
     const notify = vi.fn();
-    const view = mount({ notify });
+    const view = mount({ notify, initialTabId: "about" });
     await startChangelog(view);
     await fireEvent.click(view.find("settings-modal-tab-editor") as HTMLElement);
     answer(404);
@@ -459,6 +493,7 @@ describe("the changelog, license and replay buttons", () => {
     expect(view.find("settings-modal-changelog-error")).toBeNull();
 
     notify.mockClear();
+    await fireEvent.click(view.find("settings-modal-tab-about") as HTMLElement);
     await startChangelog(view);
     await view.rerender({ open: false });
     answer(404);
@@ -467,7 +502,7 @@ describe("the changelog, license and replay buttons", () => {
 
   it("closes Settings on success, but not one opened again since", async () => {
     const onClose = vi.fn();
-    const view = mount({ onClose });
+    const view = mount({ onClose, initialTabId: "about" });
     await startChangelog(view);
     answer(200);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -480,5 +515,86 @@ describe("the changelog, license and replay buttons", () => {
     answer(200);
     await waitFor(() => expect(btn().textContent).not.toContain("Opening"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a failure when Settings closes", async () => {
+    const view = mount({ initialTabId: "about" });
+    await startChangelog(view);
+    answer(404);
+    await waitFor(() => expect(view.find("settings-modal-changelog-error")).not.toBeNull());
+    await view.rerender({ open: false });
+    // From the menu: no page asked for, so it opens where it was.
+    await view.rerender({ open: true, initialTabId: null });
+    expect(view.page()).toBe("settings-modal-tab-about");
+    expect(view.find("settings-modal-changelog-error")).toBeNull();
+  });
+
+  it.each([
+    ["changelog", true],
+    ["documentation", false],
+  ])("once it has opened the %s, closes Settings: %s", async (file, closes) => {
+    const onClose = vi.fn();
+    const view = mount({ onClose, initialTabId: "about" });
+    const btn = () => view.find(`settings-modal-view-${file}-btn`) as HTMLButtonElement;
+    await waitFor(() => expect(btn().disabled).toBe(false));
+    await fireEvent.click(btn());
+    expect(btn().disabled).toBe(true);
+    answer(200);
+    await waitFor(() => expect(btn().disabled).toBe(false));
+    expect(onClose).toHaveBeenCalledTimes(closes ? 1 : 0);
+  });
+});
+
+describe("the list of pages", () => {
+  const groups = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>("nav [role='group']")].map((group) => ({
+      name: document
+        .getElementById(group.getAttribute("aria-labelledby") ?? "")
+        ?.textContent?.trim(),
+      pages: [...group.querySelectorAll("button")].map((b) => b.textContent?.trim()),
+    }));
+
+  it("opens on General, with every page under one of three headings", () => {
+    const { container, page } = mount({ tabs: DEFAULT_SETTINGS_TABS });
+    expect(page()).toBe("settings-modal-tab-general");
+    expect(groups(container)).toEqual([
+      {
+        name: "Preferences",
+        pages: [
+          "General",
+          "Appearance",
+          "Editor",
+          "Panels & annotations",
+          "Accessibility",
+          "Notifications",
+          "Shortcuts",
+        ],
+      },
+      { name: "AI", pages: ["AI Assistant", "Models & chat"] },
+      { name: "System & help", pages: ["Server", "License", "Help & about"] },
+    ]);
+    expect(container.querySelectorAll("nav [aria-current='page']")).toHaveLength(1);
+  });
+
+  it("lists a caller's own pages without a heading, in the order given", () => {
+    const { container } = mount({ tabs: [probe, { ...probe, id: "second", label: "Second" }] });
+    expect(groups(container)).toEqual([]);
+    expect([...container.querySelectorAll("nav button")].map((b) => b.textContent?.trim())).toEqual(
+      ["Probe", "Second"],
+    );
+  });
+
+  it("names the dialog Settings, and the sync status once for a screen reader", async () => {
+    const view = mount({ connected: false, reconnectAttempts: 2 });
+    const dialog = view.find("settings-modal") as HTMLElement;
+    const name = document.getElementById(dialog.getAttribute("aria-labelledby") ?? "");
+    expect(name?.textContent?.trim()).toBe("Settings");
+    expect(view.find("settings-modal-mcp-status")?.textContent?.trim()).toBe("Sync reconnecting…");
+    // The visible copy sits in a drawer that can be inert, so it is not live.
+    expect(view.find("settings-modal-mcp-status")?.closest("[aria-live]")).toBeNull();
+    const announcer = view.find("settings-modal-sync-announcer");
+    expect(announcer?.closest(".settings-modal-sidebar")).toBeNull();
+    await view.rerender({ connected: true });
+    expect(announcer?.textContent?.trim()).toBe("Sync connected");
   });
 });

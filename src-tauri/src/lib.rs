@@ -1425,7 +1425,7 @@ pub fn run() {
                 // Hold RESTART_IN_PROGRESS across the initial spawn. The window
                 // mounts while this is still looping — and that loop is now up
                 // to ~2 minutes (HEALTH_TIMEOUT 30s x 4 attempts) — so Settings
-                // → Network → Restart server is clickable the whole time. Without
+                // → Server → Restart server is clickable the whole time. Without
                 // the gate, `restart_sidecar` would find it free and run a second
                 // start_sidecar concurrently, racing this one over SidecarState
                 // and orphaning a child. That is the exact failure the gate was
@@ -1963,7 +1963,7 @@ fn attach_main_window_or_warn<R: tauri::Runtime>(
 ///
 /// `allow_retry: false` on the second showing — an unbounded retry loop at ~2
 /// minutes a cycle is worse than an honest dead end, and the dead end names the
-/// real remaining exit (Settings → Network → Restart server).
+/// real remaining exit (Settings → Server → Restart server).
 ///
 /// Non-blocking `.show(cb)` deliberately: `blocking_show()` from inside a
 /// `tauri::async_runtime::spawn` task parks this task's worker (see
@@ -2024,7 +2024,7 @@ fn show_server_error_dialog(
         }
     } else {
         message.push_str(
-            "\n\nClose this dialog, then use Settings \u{2192} Network \u{2192} Restart server \
+            "\n\nClose this dialog, then use Settings \u{2192} Server \u{2192} Restart server \
              to try again.",
         );
     }
@@ -2079,7 +2079,7 @@ fn show_server_error_dialog(
                     // Do not just log: the modal is already dismissed, so a
                     // bare return means the user's explicit click produced
                     // nothing at all on screen. (Reachable when they hit
-                    // Settings → Network → Restart server first.)
+                    // Settings → Server → Restart server first.)
                     log::warn!("Server-start retry ignored — a restart is already in flight");
                     show_server_error_dialog(
                         &handle,
@@ -2096,7 +2096,7 @@ fn show_server_error_dialog(
                 // setup() FAILED, so nothing was opened — dropping it would
                 // silently land a user who double-clicked a .md on welcome.md.
                 let result = start_sidecar(&handle, &client, cold_start_file.as_deref()).await;
-                // Released before anything user-facing, so Settings → Restart
+                // Released before anything user-facing, so Settings → Server → Restart
                 // server is usable again while the second dialog is on screen.
                 // Explicit `drop` rather than letting it fall out of scope: the
                 // early release is the point, and a dialog can sit on screen for
@@ -2465,7 +2465,7 @@ impl WithheldReason {
             Self::StatusUnavailable => (
                 "Update Check Unavailable",
                 "Tandem could not reach its own local server, so it could not check for updates.\n\n\
-                 Nothing is wrong with your copy of Tandem. Try Settings -> Restart server, or \
+                 Nothing is wrong with your copy of Tandem. Try Settings -> Server -> Restart server, or \
                  restart Tandem, then check again.",
             ),
             Self::NoEntitlement => (
@@ -2881,14 +2881,14 @@ async fn perform_install(
     version: &str,
 ) {
     // Hold `SIDECAR_SHUTTING_DOWN` across the download AND the install so the
-    // four spawn producers (Settings -> Restart server, start_sidecar's retry
+    // four spawn producers (Settings -> Server -> Restart server, start_sidecar's retry
     // loop, the Retry Server Start dialog, and the #1809 crash handler) decline
     // instead of racing a fresh child into the slot we are about to overwrite
     // on disk.
     //
     // The latch is acquired here, before the download, rather than with the
     // stop below: two clicks on "Restart to install" must not both download,
-    // and a Settings -> Restart server racing an imminent install is exactly
+    // and a Settings -> Server -> Restart server racing an imminent install is exactly
     // what the latch exists to refuse. The accepted consequence is that a
     // sidecar crash *during* the download is not restarted while the guard is
     // held — the alternative is a fresh child landing in the slot the
@@ -3099,7 +3099,7 @@ async fn perform_install(
             // `install_inner` ends in `std::process::exit(0)` on success, so a
             // failure here means the installer could not even be launched — a
             // terminal state whose recovery is this dialog plus
-            // Settings -> Network -> Restart server. Spawning a child while an
+            // Settings -> Server -> Restart server. Spawning a child while an
             // installer may be mid-write over the binary is what
             // `SIDECAR_SHUTTING_DOWN` exists to prevent.
             pending_update::clear_pending_update(app);

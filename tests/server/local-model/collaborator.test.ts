@@ -1067,21 +1067,21 @@ describe("classifyFailure — chosen by the failure tag, never by the error's te
   // Each message written out, so a change of wording is a change of this test.
   const TEXT = {
     unreachable:
-      "Tandem's request to your local model's server did not complete. Check that the server is running, then edit the model in Settings → Models to check its Endpoint.",
+      "Tandem's request to your local model's server did not complete. Check that the server is running, then edit the model in Settings → Models & chat to check its Endpoint.",
     notFound:
-      "Your local model's server could not find the model or address Tandem asked for. Check that the model is downloaded, then check its Model ID and Endpoint in Settings → Models.",
+      "Your local model's server could not find the model or address Tandem asked for. Check that the model is downloaded, then check its Model ID and Endpoint in Settings → Models & chat.",
     badRequest:
-      "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
+      "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
     refusedAccess:
-      "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models.",
+      "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models & chat.",
     serverError:
-      "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models and send your message again. Any comments your local model already added are still there.",
+      "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
     unreadable:
-      "Your local model's server sent a reply Tandem could not read. Its own log may say why; also check that the model's Endpoint in Settings → Models is the server's address.",
+      "Your local model's server sent a reply Tandem could not read. Its own log may say why; also check that the model's Endpoint in Settings → Models & chat is the server's address.",
     tooLarge:
       "Your local model's reply grew too large, so Tandem stopped it. Send your message again, or try another model. Any comments your local model already added are still there.",
     unknown:
-      "Your local model's reply stopped because of an error. Send your message again, or set chat to Claude in Settings → Models and send it again. Any comments your local model already added are still there.",
+      "Your local model's reply stopped because of an error. Send your message again, or set chat to Claude in Settings → Models & chat and send it again. Any comments your local model already added are still there.",
   };
 
   // Each `errorMessage` names ANOTHER cause, so a build that still reads the
@@ -1135,7 +1135,7 @@ describe("classifyFailure — chosen by the failure tag, never by the error's te
 describe("the no-local-model chat notice text (#1123)", () => {
   it("names adding or turning on a local model, marking it Default, and sending again after setting Claude", () => {
     expect(CHAT_NOTICE_TEXT["no-local-model"]).toBe(
-      "No local model could answer this message. In Settings → Models, add or turn on a local model and mark it as Default, or set who answers your chat back to Claude and send your message again.",
+      "No local model could answer this message. In Settings → Models & chat, add or turn on a local model and mark it as Default, or set who answers your chat back to Claude and send your message again.",
     );
   });
 });
@@ -1958,7 +1958,7 @@ describe("collaborator — unusable-model notice, once per state (#1123 R1.3–R
     // appears exactly once, in the one notice that gives it.
     const EXAMPLE = "http://127.0.0.1 followed by the server's port";
     expect(UNUSABLE_NOTICE["endpoint-rejected"]).toBe(
-      `Your local model did not answer, because its Endpoint was not accepted. It must be a plain http address on this computer (such as ${EXAMPLE}) or a private LAN IP address, with no user name or password. Edit the model in Settings → Models, then send your message again.`,
+      `Your local model did not answer, because its Endpoint was not accepted. It must be a plain http address on this computer (such as ${EXAMPLE}) or a private LAN IP address, with no user name or password. Edit the model in Settings → Models & chat, then send your message again.`,
     );
     expect(texts.join("\n").split(EXAMPLE)).toHaveLength(2);
     for (const text of texts) {
@@ -2697,7 +2697,7 @@ describe("answeringChangedNotice — what it may carry (#2404)", () => {
   it("names the model in quotes and never carries the endpoint, the model id or the entry id", () => {
     const text = answeringChangedNotice(base);
     expect(text).toContain('It was set to "Local One".');
-    expect(text).toContain("Settings → Models");
+    expect(text).toContain("Settings → Models & chat");
     for (const secret of [
       base.endpoint,
       base.modelId,
@@ -2762,7 +2762,7 @@ describe("answeringChangedNotice — what it may carry (#2404)", () => {
   // was told about, so it says "set or changed" and no longer asserts an edit.
   it("the notice, whole", () => {
     expect(answeringChangedNotice(base)).toBe(
-      'The local model used when your chat is answered by a local model was set or changed: a model was chosen, or its Endpoint or model was edited. It was set to "Local One". If you did not do this, check Settings → Models.',
+      'The local model used when your chat is answered by a local model was set or changed: a model was chosen, or its Endpoint or model was edited. It was set to "Local One". If you did not do this, check Settings → Models & chat.',
     );
   });
 
