@@ -1,5 +1,6 @@
 import type { AcpErrorCode } from "../../../shared/acp/contract.js";
 import type { AcpHttpMcpServer } from "../protocol.js";
+import type { AcpModelRetry, AcpProviderRefusal } from "../turns.js";
 
 /**
  * Adapter seam for ACP-compatible agents (ADR-060). Only OpenCode exists; the
@@ -56,4 +57,8 @@ export interface AcpAgentAdapter {
   /** A tool call that only tells the model its call was wrong. */
   isHarmlessTool(call: { title?: string; name?: string }): boolean;
   classifyExit(stderrTail: string): AcpErrorCode;
+  /** What a failed turn's error means; total, whatever the agent sent. */
+  classifyTurnError(err: unknown): AcpProviderRefusal | "error";
+  /** The agent's report that it is asking its model again, or null. */
+  modelRetry(update: Record<string, unknown>): AcpModelRetry | null;
 }

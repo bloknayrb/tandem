@@ -152,6 +152,14 @@ describe("/api/acp/*", () => {
     const other = "https://evil.example";
     for (const p of READS) expect((await get(p, other)).status, p).toBe(403);
     for (const p of WRITES) expect((await post(p, {}, other)).status, p).toBe(403);
+    // In the assistant's words: the rule is the model settings', the subject is not.
+    const { message } = (await (await post(API_ACP_START, {}, other)).json()) as Record<
+      string,
+      string
+    >;
+    expect(message).toBe(
+      "The assistant Tandem runs can only be controlled in Tandem's own window.",
+    );
     const seen = (await (await get(API_ACP_STATUS, other)).json()) as object;
     expect(seen).toMatchObject({ lastError: "crashed" });
     expect(seen).not.toHaveProperty("lastErrorDetail");

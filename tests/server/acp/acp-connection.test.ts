@@ -8,6 +8,7 @@ import {
   startMcpServerHttp,
 } from "../../../src/server/mcp/server.js";
 import {
+  ACP_UNBOUND_GRACE_MS,
   endAcpSpawn,
   MAX_ACP_CONNECTIONS,
   registerAcpSpawn,
@@ -114,6 +115,15 @@ describe("the managed agent's connection", () => {
       expect((await initialize(handle)).status).toBe(403);
     }
     expect(mcpSessionOwnerIdsForTests()).toEqual([]);
+  });
+
+  it("keeps its connection while another client opens one after another", async () => {
+    const onUnbound = vi.fn();
+    const id = await connect(registerAcpSpawn({ onUnbound }).handle);
+    for (let i = 0; i < 40; i++) await connect();
+    expect((await call(id, "tandem_status")).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, ACP_UNBOUND_GRACE_MS + 200));
+    expect(onUnbound).not.toHaveBeenCalled();
   });
 
   it("ends every connection with the run, and refuses more than it could need", async () => {

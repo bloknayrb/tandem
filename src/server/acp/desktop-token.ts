@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 
 import {
   TANDEM_DESKTOP_ACP_HEADER,
@@ -52,6 +52,13 @@ export function verifyDesktopAcpToken(
   return timingSafeEqual(a, b);
 }
 
+/** The refusal in the assistant's words: these routes share the models' rule,
+ *  not their subject. On the desktop the token is what a browser tab lacks. */
+export function refuseAcpNotOwnWindow(res: Response): void {
+  const where = desktopAcpTokenRequired() ? "the Tandem desktop app" : "Tandem's own window";
+  refuseNotOwnWindow(res, `The assistant Tandem runs can only be controlled in ${where}.`);
+}
+
 /**
  * Pre-parse own-window + D5 desktop-token gate for `/api/acp/*` POST routes.
  * Passes straight through while `!acpEnabled()` so dark builds return `404`
@@ -64,7 +71,7 @@ export function acpOwnWindowGate(policy: OwnWindowPolicy): Handler {
       return;
     }
     if (policy.classify(req) === null || !verifyDesktopAcpToken(req)) {
-      refuseNotOwnWindow(res);
+      refuseAcpNotOwnWindow(res);
       return;
     }
     next();

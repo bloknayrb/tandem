@@ -20,7 +20,13 @@ import { type AcpPermissionBroker, createAcpPermissionBroker } from "./permissio
 import { AcpRequestPermissionParamsSchema } from "./protocol.js";
 import { type AcpToolCallName, createToolWatch } from "./tool-watch.js";
 import { AcpRpcError, JSONRPC_METHOD_NOT_FOUND } from "./transport.js";
-import { type AcpTurn, type AcpTurnResult, type AcpTurnTimings, startAcpTurn } from "./turns.js";
+import {
+  type AcpTurn,
+  type AcpTurnResult,
+  type AcpTurnTimings,
+  isProviderRefusal,
+  startAcpTurn,
+} from "./turns.js";
 import { type AcpNotice, type AcpWake, createAcpWaker } from "./wake.js";
 
 /**
@@ -178,7 +184,8 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
       transport: run.transport,
       sessionId: run.sessionId,
       tandemTool: (call) => adapter.tandemTool(call, run.serverName),
-      needsSignIn: (message) => adapter.classifyExit(message) === "auth-required",
+      classifyError: adapter.classifyTurnError,
+      modelRetry: adapter.modelRetry,
       timings: deps.turnTimings,
       onStuck: () => void agent.stop(),
     });
@@ -187,7 +194,7 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     turn = null;
     permissions.cancelAll();
     dropAcpTickets();
-    if (result.outcome.kind === "failed" && result.outcome.reason === "auth-required") {
+    if (result.outcome.kind === "failed" && isProviderRefusal(result.outcome.reason)) {
       await agent.stop();
     }
     return result;
@@ -348,7 +355,8 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
         notSetUp: error?.code === "cli-missing",
         stayingDown: error !== null,
         bindFailed: error?.code === "bind-failed",
-        startable: error?.code !== "cli-missing" && gate() === null,
+        startable:
+          error?.code !== "cli-missing" && error?.code !== "needs-desktop-app" && gate() === null,
       };
     },
     attachEvents: () => subscribe(onEvent, "internal"),
