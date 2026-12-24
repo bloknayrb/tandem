@@ -51,7 +51,7 @@ import LinkEditor from "./toolbar/LinkEditor.svelte";
 // guards are exactly the kind of thing that has to be tested.
 import { interceptAnchorGesture } from "./utils/anchor-intercept";
 import {
-  LINKABLE_EXTS_LABEL,
+  linkRefusalMessage,
   resolveRelativeLink,
   SECURITY_REJECT_REASONS,
 } from "./utils/relative-link";
@@ -477,9 +477,7 @@ async function openHref(href: string) {
     // durable record, not a line in a console nobody can open.
     const hostile = SECURITY_REJECT_REASONS.has(resolved.reason);
     notifyLinkProblem(
-      hostile
-        ? `Blocked a link pointing outside this document's folder: "${href}"`
-        : `Can't open "${href}" — Tandem follows links to ${LINKABLE_EXTS_LABEL} files relative to this document.`,
+      linkRefusalMessage(href, resolved.reason),
       hostile ? "error" : "warning",
       `link-rejected:${resolved.reason}:${href}`,
     );

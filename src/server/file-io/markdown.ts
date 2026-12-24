@@ -7,6 +7,7 @@ import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import * as Y from "yjs";
 import { mathBlockSource } from "../../shared/math/scan.js";
+import { joinTightItemBlocks } from "./block-join.js";
 import {
   normalizeAndRecordLineEnding,
   restoreBom,
@@ -146,6 +147,7 @@ const mdStringifier = unified()
   .use(remarkGfm, { tablePipeAlign: false })
   .use(remarkStringify, {
     ...stringifyOptions,
+    join: [joinTightItemBlocks],
     handlers: {
       // Call state.safe() first (mirroring the default text handler) so
       // block-context escapes (line-leading `# `, `- `, `> `, fence runs,

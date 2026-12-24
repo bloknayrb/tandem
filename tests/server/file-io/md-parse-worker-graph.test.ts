@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 const ENTRY = "src/server/file-io/md-parse-worker.ts";
 
 const REACHABLE = [
+  "src/server/file-io/block-join.ts",
   "src/server/file-io/code-block.ts",
   "src/server/file-io/hardbreak-normalize.ts",
   "src/server/file-io/line-endings.ts",
