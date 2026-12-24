@@ -119,26 +119,21 @@ fn save_to_file(path: &Path, token: &str) -> Result<String, String> {
     tmp.write_all(token.as_bytes())
         .and_then(|()| tmp.as_file().sync_all())
         .map_err(|e| format!("write failed: {e}"))?;
-    let tmp = match tmp.persist_noclobber(path) {
+    let failed = match tmp.persist_noclobber(path) {
         Ok(_) => return Ok(token.to_string()),
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => e.file,
-        // Some filesystems can't publish without overwriting.
-        Err(e) if read_token_file(path) == FileState::Missing => {
-            return e
-                .file
-                .persist(path)
-                .map(|_| token.to_string())
-                .map_err(|e| format!("publish failed: {}", e.error));
-        }
-        Err(e) => return Err(format!("publish failed: {}", e.error)),
+        Err(e) => e,
     };
     match read_token_file_settled(path) {
         FileState::Token(theirs) => Ok(theirs),
-        FileState::Empty => tmp
+        FileState::Missing if failed.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err("the token path exists but leads nowhere".to_string())
+        }
+        // `Missing`: some filesystems can't publish without overwriting.
+        FileState::Empty | FileState::Missing => failed
+            .file
             .persist(path)
             .map(|_| token.to_string())
-            .map_err(|e| format!("replace failed: {}", e.error)),
-        FileState::Missing => Err("the token path exists but leads nowhere".to_string()),
+            .map_err(|e| format!("publish failed: {}", e.error)),
         FileState::Unreadable(e) => Err(format!("another file is there and can't be read: {e}")),
     }
 }
@@ -287,6 +282,11 @@ impl Policy<'_> {
                 self.keychain_holds_our_token();
                 return AuthToken { value: token.clone(), durable: true };
             }
+            // A locked Secret Service can answer "no entry" for one it has, and
+            // a write would then unlock it and replace that one.
+            KeychainRead::Absent if self.keychain_worked_before() => {
+                return self.without_the_keychain(stand_in);
+            }
             KeychainRead::Absent => keychain_writable = true,
             KeychainRead::Unusable(e) => {
                 static WARNED: Once = Once::new();
@@ -334,10 +334,6 @@ impl Policy<'_> {
                     self.keychain_holds_our_token();
                     return AuthToken { value: token, durable: true };
                 }
-                // A locked Secret Service can answer "no entry" for one it has.
-                Err(e) if self.keychain_worked_before() => {
-                    return self.use_stand_in(stand_in, &format!("the keychain can't be written: {e}"));
-                }
                 Err(e) => {
                     log::warn!("{KEYRING_LOG_PREFIX} write failed (writing the token file instead): {e}");
                 }
@@ -377,7 +373,11 @@ impl Policy<'_> {
         let value = stand_in.get_or_insert_with(|| {
             let token = generate_token();
             let Some(path) = &self.file else { return token };
-            save_to_file(&path.with_file_name(STAND_IN_FILE_NAME), &token).unwrap_or(token)
+            let path = path.with_file_name(STAND_IN_FILE_NAME);
+            match read_token_file(&path) {
+                FileState::Token(kept) => kept,
+                _ => save_to_file(&path, &token).unwrap_or(token),
+            }
         });
         AuthToken { value: value.clone(), durable: false }
     }
@@ -768,16 +768,33 @@ mod tests {
         }
     }
 
-    /// Linux: a locked Secret Service can say it has no entry.
+    /// Linux: a locked Secret Service can say it has no entry, and writing one
+    /// would unlock it and replace the token it has.
     #[test]
-    fn a_keychain_that_worked_before_and_refuses_a_write_gets_no_second_token() {
+    fn a_keychain_that_held_the_token_before_is_not_written_when_it_says_it_has_none() {
         let home = Home::new();
-        let mut keychain = FakeKeychain::new(KeychainRead::Absent);
-        keychain.accepts_writes = false;
+        let keychain = FakeKeychain::new(KeychainRead::Absent);
         let policy = home.policy(&keychain, false);
         policy.keychain_holds_our_token();
-        assert!(!policy.resolve(&mut None).durable);
+        let first = policy.resolve(&mut None);
+        assert!(!first.durable);
+        assert_eq!(policy.resolve(&mut None), first);
+        assert_eq!(keychain.writes(), 0);
         assert!(!home.file().exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_stand_in_is_used_in_a_folder_that_became_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = Home::new();
+        let keychain = FakeKeychain::new(locked());
+        let first = home.policy(&keychain, true).resolve(&mut None);
+        let dir = home.file().parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let again = home.policy(&keychain, true).resolve(&mut None);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(again, first);
     }
 
     #[test]
