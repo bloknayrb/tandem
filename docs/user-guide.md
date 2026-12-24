@@ -78,7 +78,7 @@ If you'd rather not see the popup at all, turn off **Settings → Editor → Sho
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, and a 3×3 Table with a header row. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block is offered in Markdown files only.
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, a 3×3 Table with a header row, and Property. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`, `prop`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block and Property are offered in Markdown files only.
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
@@ -100,6 +100,20 @@ Click a formula, or move the caret into it, to edit its source; it is drawn agai
 - A formula Tandem can't draw stays as its source with a wavy underline; hover it to see why. Formulas that define their own macros (`\newcommand`, `\def`) are not drawn.
 - The file keeps your LaTeX exactly as you wrote it, so it reads the same on GitHub, in Obsidian and elsewhere. Claude sees and edits the source.
 - `\( … \)` and `\[ … \]` are not read as math, and `.pmd`, `.txt` and `.html` files have none.
+
+### Properties
+
+A Markdown file can start with *front matter*: lines between two `---` that hold tags, aliases, dates and so on. Obsidian calls them properties. Tandem shows them as a list above the text.
+
+- Click a value to change it. Each valid change goes into the document as you type. A value that can't be used, such as a letter in a number, is marked and not saved.
+- Tags, aliases and other lists show as chips. Type and press `Enter` to add one, and select its × to remove it.
+- Click a property's name to rename it, and point at its row for the × that removes it.
+- **Add property** adds one. In a note that has none, type `/property`, or run **Add a property to this note** from the command palette.
+- **Properties**, the heading, folds the list. Tandem remembers that for every note.
+
+Only the lines you change are changed: comments, quotes and the order of the rest stay as they were. **Edit as text** shows the source between its `---` lines, and **Show as a list** goes back. To change what kind of value a property holds, or to edit a value that itself holds properties, use the text.
+
+The source is shown on its own when the list can't show it: TOML front matter (`+++`), YAML that isn't valid, YAML with anchors, aliases or tags of its own, or more than the list has room for. Tandem edits the properties of the open file. It does not read an Obsidian vault, so it doesn't suggest tags or property names from other notes.
 
 ### Links
 

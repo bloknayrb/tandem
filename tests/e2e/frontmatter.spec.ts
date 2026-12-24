@@ -52,11 +52,15 @@ async function caretAt(page: Page, offset: number): Promise<void> {
 }
 
 const block = (page: Page) => page.locator("[data-markdown-frontmatter]");
+const asText = (page: Page) => page.getByTestId("properties-as-text").click();
+const field = (page: Page, name: string) =>
+  page.locator(`[data-property="${name}"] [data-property-field]`);
 
 test("typing where the caret starts, and after the closing fence, goes to the body", async ({
   page,
 }) => {
   await open(page, `${FM}\n\nBody.\n`);
+  await asText(page);
   await block(page).click();
   await page.keyboard.press("ControlOrMeta+Home");
   await caretAt(page, 0);
@@ -77,6 +81,7 @@ test("typing where the caret starts, and after the closing fence, goes to the bo
 
 test("a line added inside stays inside", async ({ page }) => {
   await open(page, `${FM}\n\nBody.\n`);
+  await asText(page);
   await block(page).click();
   await page.keyboard.press("ControlOrMeta+Home");
   await caretAt(page, 0);
@@ -95,6 +100,138 @@ test("the whole note cut and pasted back keeps its front matter", async ({ page 
   await page.keyboard.press("ControlOrMeta+x");
   await expect(block(page)).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+v");
-  await expect(block(page)).toHaveText(FM, { useInnerText: true });
+  await expect(block(page)).toHaveText(FM);
   await expect.poll(saved).toBe(`${FM}\n\nBody.\n`);
+});
+
+const PROPERTIES = `---
+# about this note
+title: Old title # keep me
+tags: [book]
+rating: 4.5
+done: false
+day: 2026-11-03
+nested:
+  a:   1
+---`;
+
+test("the list edits each value in the file and nothing else", async ({ page }) => {
+  await open(page, `${PROPERTIES}\n\nBody.\n`);
+  await expect(page.getByTestId("property-row")).toHaveCount(6);
+  await expect(block(page)).toHaveCSS("height", "0px");
+
+  await field(page, "title").fill("");
+  await field(page, "title").pressSequentially("Yes: new");
+  await field(page, "rating").fill("5x");
+  await expect(page.getByTestId("property-problem")).toBeVisible();
+  await field(page, "tags").click();
+  await page.keyboard.type("#systems/flow second,");
+  await page.locator('[data-property="tags"]').getByTestId("property-item-remove").first().click();
+  await expect(field(page, "rating")).toHaveValue("4.5");
+  await field(page, "done").check();
+  await field(page, "day").fill("2026-12-24");
+
+  const edited = PROPERTIES.replace("Old title", '"Yes: new"')
+    .replace("[book]", "[systems/flow, second]")
+    .replace("false", "true")
+    .replace("11-03", "12-24");
+  await expect.poll(saved).toBe(`${edited}\n\nBody.\n`);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(field(page, "day")).toHaveValue("2026-11-03");
+  await expect(field(page, "done")).toBeChecked();
+});
+
+test("names: added with a value, renamed, removed", async ({ page }) => {
+  await open(page, `${FM}\n\nBody.\n`);
+  await page.getByTestId("property-add").click();
+  await page.keyboard.type("status");
+  await page.keyboard.press("Enter");
+  await expect(field(page, "status")).toBeFocused();
+  await page.keyboard.type("in progress");
+  // The renamed row's own field is next.
+  await page.locator('[data-property="title"]').getByTestId("property-name").fill("name");
+  await page.keyboard.press("Tab");
+  await expect(field(page, "name")).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" 2");
+  await page.locator('[data-property="status"]').getByTestId("property-name").fill("name");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("property-problem")).toContainText("another property");
+  const remove = page.locator('[data-property="tags"]').getByTestId("property-remove");
+  await page.locator('[data-property="tags"]').hover();
+  await remove.click();
+  const next = page.locator('[data-property="status"]').getByTestId("property-remove");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(remove).toHaveCount(1);
+  await page.locator('[data-property="tags"]').getByTestId("property-item-remove").click();
+  await expect(page.getByTestId("property-item")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByTestId("property-item")).toHaveCount(1);
+  await page.locator('[data-property="tags"]').hover();
+  await remove.click();
+  await expect.poll(saved).toBe("---\nname: My Note 2\nstatus: in progress\n---\n\nBody.\n");
+});
+
+test("the caret stays out of the hidden source", async ({ page }) => {
+  await open(page, `${FM}\n\nBody.\n`);
+  await expect(page.getByTestId("property-row")).toHaveCount(2);
+  // Where the caret is when a note opens.
+  await page.locator(".tandem-editor").focus();
+  await page.keyboard.type("First. ");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Home");
+  await page.keyboard.type("Top. ");
+  await page.keyboard.press("Shift+ControlOrMeta+Home");
+  await page.keyboard.press("Delete");
+  await expect.poll(saved).toBe(`${FM}\n\nFirst. Body.\n`);
+});
+
+test("a note that is only properties can be written in", async ({ page }) => {
+  await open(page, `${FM}\n`);
+  await expect(page.getByTestId("property-row")).toHaveCount(2);
+  await page.locator(".tandem-editor").focus();
+  await page.keyboard.press("ControlOrMeta+Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("Hello");
+  await expect.poll(saved).toBe(`${FM}\n\nHello\n`);
+  // Emptied again, then text that comes without a key press.
+  for (let i = 0; i < 7; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.insertText("Dictated");
+  await expect.poll(saved).toBe(`${FM}\n\nDictated\n`);
+});
+
+test("a note without properties gets them from the slash menu", async ({ page }) => {
+  await open(page, "Body.\n");
+  await expect(page.getByTestId("properties-panel")).toHaveCount(0);
+  await page.locator(".tandem-editor p").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/property");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("property-add-name")).toBeFocused();
+  await page.keyboard.type("tags");
+  await page.keyboard.press("Enter");
+  await expect(field(page, "tags")).toBeFocused();
+  await page.keyboard.type("book ");
+  await expect.poll(saved).toBe("---\ntags:\n  - book\n---\n\nBody.\n\n");
+  await page.getByTestId("property-remove").click();
+  await expect(page.getByTestId("properties-panel")).toHaveCount(0);
+  await expect.poll(saved).toBe("Body.\n\n");
+});
+
+test("what the list can't show, and what is found in it, is shown as text", async ({ page }) => {
+  await open(page, "---\na: b: c\n---\n\nBody.\n");
+  await expect(page.getByTestId("properties-why-text")).toBeVisible();
+  await expect(block(page)).toContainText("a: b: c");
+
+  await open(page, `${FM}\n\nBody.\n`);
+  await expect(page.getByTestId("property-row")).toHaveCount(2);
+  await page.locator(".tandem-editor p", { hasText: "Body." }).click();
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("My Note");
+  await expect(page.locator(".tandem-find-active")).toBeVisible();
 });

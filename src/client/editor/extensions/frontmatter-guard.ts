@@ -112,7 +112,7 @@ function deleteBlock(tr: Transaction, pos: number): void {
 }
 
 /** Makes the text of the block at `pos` read `source`, changing only what differs. */
-function setSource(tr: Transaction, pos: number, source: string): void {
+export function setSource(tr: Transaction, pos: number, source: string): void {
   const text = sourceText(tr.doc.nodeAt(pos) as PmNode);
   let a = 0;
   while (a < text.length && a < source.length && text[a] === source[a]) a++;
@@ -131,7 +131,7 @@ function setSource(tr: Transaction, pos: number, source: string): void {
   else if (to > from) tr.delete(from, to);
 }
 
-const FRONTMATTER_ATTRS = { markdownRaw: true, markdownFrontmatter: true };
+export const FRONTMATTER_ATTRS = { markdownRaw: true, markdownFrontmatter: true };
 
 /** The transaction that puts the front matter right, or null when nothing is wrong. */
 function repairStep(doc: PmNode, tr: Transaction, value: GuardState): Transaction | null {

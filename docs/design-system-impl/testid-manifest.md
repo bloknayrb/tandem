@@ -127,6 +127,15 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `editor/extensions/heading-collapse.ts`; backs 7 Playwright locators in
   `tests/e2e/heading-collapse.spec.ts`
 
+### Properties list (front matter)
+
+- `properties-panel`, `properties-toggle`, `properties-as-text`, `properties-why-text`
+- `property-row`, `property-name`, `property-value`, `property-problem`, `property-remove`
+- `property-item`, `property-item-add`, `property-item-remove` (chips of a list)
+- `property-add`, and its form: `property-add-form`, `property-add-kind`, `property-add-name`,
+  `property-add-problem`, `property-add-submit`, `property-add-cancel`
+  (`src/client/editor/properties/`)
+
 ### Selection popup (audience-first, ADR-027)
 - `popup-{annotate-btn,annotation-input,note-submit,comment-submit,highlight-{*},show-formatbar-btn}`
 - `popup-annotation-submit` — the composer's primary submit (note or comment,
