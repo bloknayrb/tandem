@@ -28,10 +28,15 @@
  * tells the user to clear Read-only in the file's Properties instead.
  */
 
+import { createHash } from "node:crypto";
 import fs from "fs/promises";
 import path from "path";
 import type * as Y from "yjs";
-import { Y_MAP_DOCUMENT_META, Y_MAP_READ_ONLY_FILE } from "../../shared/constants.js";
+import {
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_READ_ONLY_FILE,
+  Y_MAP_SAVED_AT_VERSION,
+} from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
 import type { ReadOnlyFileState } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
@@ -41,6 +46,19 @@ interface Episode {
   detectedAt: number;
   declined: boolean;
 }
+
+/**
+ * The file as it stood when its read-only flag refused a save that had passed
+ * every other guard: the version that save would have replaced. Compared by
+ * content and modified time, so another program's edit never matches.
+ */
+interface RefusedVersion {
+  filePath: string;
+  mtimeMs: number;
+  hash: string;
+}
+
+const refusedVersions = new Map<string, RefusedVersion>();
 
 const episodes = new Map<string, Episode>();
 const approvals = new Map<string, string>();
@@ -86,13 +104,21 @@ export async function isWritableOnDisk(filePath: string): Promise<boolean> {
  * episode: autosave stays silent, and so does `tandem_save`, which must not
  * re-show a banner the user dismissed.
  */
-export function gateReadOnlyFileSave(
+export async function gateReadOnlyFileSave(
   id: string,
   doc: Y.Doc,
   filePath: string,
-  source: "auto-save" | "manual" | "mcp",
-): boolean {
+  source: SaveSource,
+): Promise<boolean> {
   if (canOverwriteReadOnly() && approvals.get(id) === filePath) return true;
+  raisePrompt(id, doc, filePath, source);
+  await noteRefusedVersion(id, doc, filePath);
+  return false;
+}
+
+type SaveSource = "auto-save" | "manual" | "mcp";
+
+function raisePrompt(id: string, doc: Y.Doc, filePath: string, source: SaveSource): void {
   const live = episodes.get(id);
   if (live && (!live.declined || source !== "manual")) {
     // Re-mirror a live prompt whose mirror vanished (any WS peer can delete
@@ -100,7 +126,7 @@ export function gateReadOnlyFileSave(
     if (!live.declined && !doc.getMap(Y_MAP_DOCUMENT_META).has(Y_MAP_READ_ONLY_FILE)) {
       mirror(doc, live);
     }
-    return false;
+    return;
   }
   // Strictly increasing per document, so a re-raise within the same
   // millisecond is still a different episode to the resolve route.
@@ -109,8 +135,8 @@ export function gateReadOnlyFileSave(
   const episode = { detectedAt, declined: false };
   episodes.set(id, episode);
   mirror(doc, episode);
-  // The user's own save already answers with a message of its own, beside the banner.
-  if (source === "manual") return false;
+  // Ctrl+S answers with a message of its own, and the banner is in the document in front.
+  if (source === "manual") return;
   pushNotification({
     id: generateNotificationId(),
     type: "read-only-file",
@@ -120,7 +146,6 @@ export function gateReadOnlyFileSave(
     dedupKey: `read-only-file:${id}`,
     timestamp: Date.now(),
   });
-  return false;
 }
 
 /**
@@ -133,6 +158,49 @@ export function revokeOverwriteApproval(id: string): void {
   approvals.delete(id);
 }
 
+/** Read `filePath`, or null when it can't be read or changed during the read. */
+async function versionOf(filePath: string): Promise<RefusedVersion | null> {
+  try {
+    const { mtimeMs } = await fs.stat(filePath);
+    const hash = createHash("sha256")
+      .update(await fs.readFile(filePath))
+      .digest("hex");
+    return (await fs.stat(filePath)).mtimeMs === mtimeMs ? { filePath, mtimeMs, hash } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remember the version a refused save would have replaced. The first one stands
+ * until a save, a reload or a conflict: a later autosave tick must not adopt an
+ * edit whose watcher event is still on its way.
+ */
+async function noteRefusedVersion(id: string, doc: Y.Doc, filePath: string): Promise<void> {
+  if (refusedVersions.get(id)?.filePath === filePath) return;
+  const version = await versionOf(filePath);
+  const savedAt = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION);
+  // The save guard's own test, asked again of the bytes just read: a newer write is another
+  // program's, not the version the save accepted.
+  const accepted =
+    version !== null && typeof savedAt === "number" && version.mtimeMs <= savedAt + 1000;
+  if (accepted && episodes.has(id)) refusedVersions.set(id, version);
+  else refusedVersions.delete(id);
+}
+
+/** Does the disk still hold it, so that a watcher event was about attributes only? */
+export async function isRefusedVersion(id: string, filePath: string): Promise<boolean> {
+  const refused = refusedVersions.get(id);
+  if (refused?.filePath !== filePath) return false;
+  const now = await versionOf(filePath);
+  return now?.mtimeMs === refused.mtimeMs && now.hash === refused.hash;
+}
+
+/** A conflict was raised or the content replaced: the edits no longer sit on that version. */
+export function forgetRefusedVersion(id: string): void {
+  refusedVersions.delete(id);
+}
+
 /** A probe found the file writable: drop the approval and any prompt. */
 export function noteFileWritable(id: string, doc: Y.Doc): void {
   approvals.delete(id);
@@ -142,6 +210,7 @@ export function noteFileWritable(id: string, doc: Y.Doc): void {
 /** End the prompt (a save landed, or the content was reloaded from disk). */
 export function endReadOnlyFileEpisode(id: string, doc: Y.Doc): void {
   episodes.delete(id);
+  refusedVersions.delete(id);
   const meta = doc.getMap(Y_MAP_DOCUMENT_META);
   if (meta.has(Y_MAP_READ_ONLY_FILE)) withInternal(doc, () => meta.delete(Y_MAP_READ_ONLY_FILE));
 }
@@ -154,6 +223,7 @@ export function hasReadOnlyFileEpisode(id: string): boolean {
 /** Close: forget everything for this document. */
 export function clearReadOnlyFileState(id: string): void {
   episodes.delete(id);
+  refusedVersions.delete(id);
   approvals.delete(id);
   lastIssued.delete(id);
 }
@@ -194,6 +264,7 @@ function mirror(doc: Y.Doc, episode: Episode): void {
 /** Test-only. */
 export function resetReadOnlyFileStateForTests(): void {
   episodes.clear();
+  refusedVersions.clear();
   approvals.clear();
   lastIssued.clear();
 }

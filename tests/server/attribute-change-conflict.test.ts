@@ -1,19 +1,19 @@
 /**
- * A file whose attributes changed is not a file that changed. Clearing
- * Read-only, as the read-only banner asks, makes `fs.watch` report a `change`,
- * and a document with unsaved edits then got the "changed on disk" conflict,
- * which refused the very save the banner had promised. Real watcher, real files.
+ * Clearing Read-only, as the read-only banner asks, makes `fs.watch` report a
+ * `change`, and the document then got the "changed on disk" conflict, which
+ * refused the very save the banner had promised. Real watcher, real files.
  */
 
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { readPendingConflict } from "../../src/server/documents/conflict.js";
 import { resetForTesting as resetDirtyState } from "../../src/server/documents/dirty.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
-import { isUnchangedOnDisk, unwatchFile } from "../../src/server/file-watcher.js";
+import { resolveExternalConflict } from "../../src/server/documents/reload-family.js";
+import { unwatchFile } from "../../src/server/file-watcher.js";
 import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { withBrowser } from "../../src/shared/origins.js";
@@ -60,12 +60,25 @@ afterEach(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
 });
 
-describe("an attribute change under unsaved edits", () => {
-  it("raises no conflict, and the next save lands", async () => {
-    const { id, doc } = await openDirty();
-    await fs.chmod(file, 0o444);
-    await settle();
-    await fs.chmod(file, 0o644);
+/** Root can write any file, so the probe is stubbed for that one save. */
+async function refuseSave(id: string) {
+  vi.spyOn(fs, "access").mockRejectedValue(Object.assign(new Error("stub"), { code: "EPERM" }));
+  expect(await saveDocumentToDisk(id, "manual")).toMatchObject({ skipCode: "READ_ONLY_FILE" });
+  vi.restoreAllMocks();
+}
+
+/** Edits whose save was refused because the file is read-only. */
+async function refused() {
+  const { id, doc } = await openDirty();
+  await fs.chmod(file, 0o444);
+  await refuseSave(id);
+  await fs.chmod(file, 0o644);
+  return { id, doc };
+}
+
+describe("after a save refused by a read-only file", () => {
+  it("clearing Read-only raises no conflict, and the next save lands", async () => {
+    const { id, doc } = await refused();
     await settle();
     expect(readPendingConflict(doc)).toBeUndefined();
 
@@ -73,38 +86,46 @@ describe("an attribute change under unsaved edits", () => {
     expect(await fs.readFile(file, "utf-8")).toBe("Original.\n\nUnsaved.\n");
   });
 
-  it("raises none after Tandem's own save either", async () => {
-    const { id, doc } = await openDirty();
-    await saveDocumentToDisk(id, "manual");
-    type(doc, "More.");
-    await fs.chmod(file, 0o444);
-    await fs.chmod(file, 0o644);
-    await settle();
-    expect(await isUnchangedOnDisk(file)).toBe(true);
-    expect(readPendingConflict(doc)).toBeUndefined();
-  });
-
-  it("still raises one for new content, even of the same length", async () => {
-    const { doc } = await openDirty();
+  it("another program's edit still raises one, with the same length and modified time", async () => {
+    const { doc } = await refused();
     await fs.writeFile(file, "0riginal.\n");
+    await fs.utimes(file, OLD, OLD);
     await settle();
     expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit", diskChanged: true });
   });
 
-  it("still raises one after Tandem's save when the modified time was put back", async () => {
-    const { id, doc } = await openDirty();
-    await saveDocumentToDisk(id, "manual");
-    const { atime, mtime } = await fs.stat(file);
-    type(doc, "More.");
-    await fs.writeFile(file, "0riginal.\n\nUnsaved.\n");
-    await fs.utimes(file, atime, mtime);
+  it("a moved modified time still raises one: the save guard would refuse", async () => {
+    const { doc } = await refused();
+    await fs.utimes(file, new Date(), new Date());
     await settle();
     expect(readPendingConflict(doc)).toBeDefined();
   });
 
-  it("still raises one when only the modified time moved: the save guard would refuse", async () => {
+  it("after Keep, putting the old version back raises one again", async () => {
+    const { id, doc } = await refused();
+    await fs.writeFile(file, "Theirs.\n");
+    await settle();
+    await resolveExternalConflict(id, "keep");
+    expect(readPendingConflict(doc)).toBeUndefined();
+    await fs.writeFile(file, "Original.\n");
+    await fs.utimes(file, OLD, OLD);
+    await settle();
+    expect(readPendingConflict(doc)).toBeDefined();
+  });
+
+  it("a second refused save does not adopt an edit whose event is still on its way", async () => {
+    const { id, doc } = await refused();
+    await fs.writeFile(file, "0riginal.\n");
+    await fs.utimes(file, OLD, OLD);
+    await refuseSave(id);
+    await settle();
+    expect(readPendingConflict(doc)).toBeDefined();
+  });
+
+  it("without a refused save, an edit that keeps the modified time raises one", async () => {
     const { doc } = await openDirty();
-    await fs.utimes(file, new Date(), new Date());
+    await fs.writeFile(file, "0riginal.\n");
+    await fs.utimes(file, OLD, OLD);
     await settle();
     expect(readPendingConflict(doc)).toBeDefined();
   });

@@ -461,7 +461,7 @@ export async function saveDocumentToDisk(
         endReadOnlyFileEpisode(safeDocId, doc);
         return { status: "skipped", reason: "No unsaved changes", skipCode: "NO_CHANGES" };
       }
-      if (!gateReadOnlyFileSave(safeDocId, doc, docState.filePath, source)) {
+      if (!(await gateReadOnlyFileSave(safeDocId, doc, docState.filePath, source))) {
         return {
           status: "skipped",
           reason: READ_ONLY_FILE_SKIP_REASON,
