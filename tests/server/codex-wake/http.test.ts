@@ -58,6 +58,7 @@ let ranFile: string;
 let baseUrl: string;
 let server: Server;
 let streams: AbortController;
+const openStreams: Response[] = [];
 
 beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -100,6 +101,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   streams.abort();
+  openStreams.length = 0;
   await closeMcpSession();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   removeDoc(DOC);
@@ -144,7 +146,8 @@ async function connect(clientName: string, extra: Record<string, string> = {}): 
       r.text(),
     );
   await post({ jsonrpc: "2.0", method: "notifications/initialized" });
-  await fetch(`${baseUrl}/mcp`, { headers, signal: streams.signal });
+  // Held, or the garbage collector ends the stream and with it the session's place.
+  openStreams.push(await fetch(`${baseUrl}/mcp`, { headers, signal: streams.signal }));
   const call: Call = (name, args = {}) =>
     post({
       jsonrpc: "2.0",
