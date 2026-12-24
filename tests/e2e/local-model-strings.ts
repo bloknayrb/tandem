@@ -46,7 +46,9 @@ export function defaultIsCloudLine(name: string): string {
 
 // --- #1123 PR 8b: chat against a stubbed local model ---------------------------
 
-export { LOCAL_COMMENT_INFO_TEXT } from "../../src/client/status/addressed-ai-notice.js";
+import { localCommentInfoText } from "../../src/client/status/addressed-ai-notice.js";
+
+export const LOCAL_COMMENT_INFO_TEXT = localCommentInfoText("Claude");
 
 /** `LOCAL_PERIOD_STATUS_LINE`, `src/server/mcp/awareness.ts`. */
 export const LOCAL_PERIOD_STATUS_LINE =

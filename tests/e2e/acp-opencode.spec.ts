@@ -1,6 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
+import path from "path";
 import { API_ACP_MANAGED_AGENT } from "../../src/shared/acp/contract";
-import { openSettingsViaBrandMenu } from "./helpers";
+import {
+  cleanupAllOpenDocuments,
+  cleanupFixtureDir,
+  createFixtureDir,
+  McpTestClient,
+  openAnnotatePopup,
+  openSettingsViaBrandMenu,
+  selectTextStable,
+} from "./helpers";
 
 /**
  * Choosing the OpenCode that Tandem runs (ADR-060). No OpenCode is installed
@@ -41,5 +50,30 @@ test.describe("OpenCode as the agent Tandem runs (ADR-060)", () => {
     await page.getByTestId("chat-tab").click();
     await expect(page.getByTestId("acp-chat-bar")).toBeVisible();
     await expect(page.getByTestId("acp-chat-status")).toBeVisible();
+  });
+
+  test("the comment box says the comment goes to OpenCode", async ({ page }) => {
+    const mcp = new McpTestClient();
+    const dir = createFixtureDir("sample.md");
+    try {
+      await mcp.connect();
+      await mcp.callTool("tandem_open", { filePath: path.join(dir, "sample.md") });
+      await openAgentSettings(page);
+      await pick(page, "opencode");
+      await page.goto("/");
+      await selectTextStable(page.locator(".tandem-editor p").first());
+      await openAnnotatePopup(page);
+
+      const segment = page.getByTestId("popup-comment-submit");
+      await expect(segment).toHaveText("OpenCode");
+      await expect(segment).toHaveAttribute("title", "Send to OpenCode as an outbound comment");
+      await expect(page.getByTestId("popup-annotation-submit")).toHaveAccessibleName(
+        "Add — send to OpenCode (Ctrl+Enter)",
+      );
+    } finally {
+      await cleanupAllOpenDocuments(mcp);
+      await mcp.close();
+      cleanupFixtureDir(dir);
+    }
   });
 });

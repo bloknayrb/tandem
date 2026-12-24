@@ -338,7 +338,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
-- `wake-stall-banner` (Track D-5 — "Claude hasn't picked this up for N
+- `wake-stall-banner` (Track D-5 — "Your AI hasn't picked this up for N
   minutes"). No dismiss selector, deliberately: like `fidelity-report-banner`
   it is a projection of live state rather than an event, so it erases itself
   when `/health` reports a poll and has nothing to acknowledge.

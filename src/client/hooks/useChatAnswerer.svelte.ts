@@ -13,7 +13,8 @@ import type { ChatMessage, TandemMode, TandemNotification } from "../../shared/t
 import { generateNotificationId } from "../../shared/utils.js";
 import { onModelsWriteCommitted } from "../models/models-write-signal.js";
 import { noteModelsWriteRefused } from "../models/write-refusal.js";
-import { LOCAL_COMMENT_INFO_TEXT } from "../status/addressed-ai-notice.js";
+import { localCommentInfoText } from "../status/addressed-ai-notice.js";
+import { recipientName } from "../status/tandem-agent.svelte.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { modelsPageAccess } from "./useModelsWriteAccess.svelte.js";
 import type { ToastAction } from "./useNotifications.svelte.js";
@@ -653,9 +654,8 @@ export function localChatSettingFor(
  *
  * Creating it reads no getter (App builds it before `aiReadiness` exists), and
  * no value is cached: each raise reads them all. It reads nothing about the
- * annotation, fetches nothing and dispatches nothing (ADR-027; R3.2). Its
- * callers refuse at click while the licence refuses AI, so it has no licence
- * row of its own.
+ * annotation, fetches nothing and dispatches nothing (ADR-027; R3.2). Its callers
+ * refuse at click while the licence refuses AI, so it has no licence row.
  */
 export function createCardSendNotice(deps: {
   getHeld: () => boolean;
@@ -673,7 +673,7 @@ export function createCardSendNotice(deps: {
       id: `ai-local-comment-comment-${now}`,
       type: "launcher",
       severity: "info",
-      message: LOCAL_COMMENT_INFO_TEXT,
+      message: localCommentInfoText(recipientName("Claude")),
       dedupKey: "ai-local-comment-comment",
       timestamp: now,
     });

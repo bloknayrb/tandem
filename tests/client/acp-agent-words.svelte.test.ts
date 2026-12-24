@@ -6,21 +6,35 @@
  * Claude that is not running.
  */
 
+import { render } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startTandemClaude, turnOffTandemClaude } from "../../src/client/actions/builtin.svelte";
 import { getActionsMap } from "../../src/client/actions/registry.svelte";
+import OnboardingTutorial from "../../src/client/components/OnboardingTutorial.svelte";
+import { createAgentLabel } from "../../src/client/hooks/useAgentLabel.svelte";
+import { buildAnnotationMenuContext } from "../../src/client/panels/annotation-context-menu";
 import {
   type AcpStatusBadgeView,
   agentIndicatorView,
 } from "../../src/client/status/acp-status-view";
+import { noticeAction } from "../../src/client/status/addressed-ai-notice";
 import {
   isTandemAgentKind,
   otherAgent,
   setOtherAgentSource,
   tandemAgentName,
 } from "../../src/client/status/tandem-agent.svelte";
+import { buildTabMenuContext } from "../../src/client/tabs/tab-context-menu";
 import { chatReplyRefusal } from "../../src/server/sessions/ownership-refusal";
 import { setTandemAgentName } from "../../src/server/sessions/tandem-agent-name";
+import {
+  batchSendTo,
+  cardAuthor,
+  cardSendTo,
+  cardWorking,
+  chatByline,
+  replyByline,
+} from "../helpers/agent-label-surfaces";
 
 const BUSY: AcpStatusBadgeView = {
   label: "OpenCode working",
@@ -109,6 +123,72 @@ describe("the agent Tandem runs, by name", () => {
     for (const text of [words("not-present"), words("unbound-child")]) {
       expect(text).toContain("OpenCode");
       expect(text).not.toContain("Tandem's Claude");
+    }
+  });
+});
+
+describe("where a comment goes, by name (ADR-060 D1)", () => {
+  const NOTE = { author: "user", type: "note", status: "pending" } as const;
+
+  it("says OpenCode on every send control while Tandem runs it, and Claude again after", () => {
+    const label = createAgentLabel();
+    const menu = () => buildAnnotationMenuContext(NOTE, false, false).toOpenCode;
+    expect([label.recipient, cardSendTo(), menu()]).toEqual(["Claude", "Send to Claude", false]);
+    choose();
+    expect([label.recipient, cardSendTo(), menu()]).toEqual(["OpenCode", "Send to OpenCode", true]);
+    expect(batchSendTo()).toEqual({ request: "Send 2 to OpenCode", commit: "Send to OpenCode" });
+    undo();
+    expect([label.recipient, cardSendTo(), menu()]).toEqual(["Claude", "Send to Claude", false]);
+  });
+
+  it("names OpenCode in the tab menu's Release and in the Getting started list", () => {
+    const releases = () => buildTabMenuContext([], "a").tandemRunsOpenCode;
+    expect(releases()).toBe(false);
+    choose();
+    expect(releases()).toBe(true);
+    const { container, unmount } = render(OnboardingTutorial, {
+      props: {
+        reviewed: false,
+        asked: false,
+        edited: false,
+        allDone: false,
+        showCowork: false,
+        coworkStatus: null,
+        onDismiss: vi.fn(),
+        onCoworkAdvance: vi.fn(),
+      },
+    });
+    const ask = container.querySelector("[data-testid='tutorial-item-ask']")?.textContent;
+    expect(ask).toContain("Ask OpenCode something");
+    expect(ask).toContain("send it to OpenCode");
+    unmount();
+  });
+
+  it("does not rename what Claude already wrote", async () => {
+    choose();
+    expect(createAgentLabel().family).toBe("Claude");
+    expect(cardAuthor()).toBe("Claude");
+    expect(await chatByline()).toBe("Claude");
+    expect(await replyByline()).toBe("Claude");
+  });
+
+  it("does not guess who is at work on a card while OpenCode is chosen", () => {
+    choose();
+    expect(cardWorking()).toEqual({
+      ariaLabel: "Your AI is working on this annotation",
+      title: "Your AI is working on this annotation",
+    });
+  });
+
+  it("is named in the notices a sent comment gets", () => {
+    for (const notice of [
+      { kind: "local-comment" },
+      { kind: "no-agent", chip: "start", localComment: true },
+      { kind: "ai-off" },
+    ] as const) {
+      const { message } = noticeAction(notice, "Comment", "OpenCode");
+      expect(message).toContain("OpenCode");
+      expect(message).not.toContain("Claude");
     }
   });
 });
