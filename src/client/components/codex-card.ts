@@ -29,11 +29,21 @@ function blockedText(install: ExistingMcpInstall): string {
   }
 }
 
+function portOf(url: string | undefined): string | null {
+  return url !== undefined && URL.canParse(url) ? new URL(url).port : null;
+}
+
 /** Read and well-formed files only: the card says the rest for every assistant. */
 export function codexStatusLine(install: ExistingMcpInstall): CodexStatusLine {
   const may = install.codexPermissions;
   if (install.manualEditFile) return { text: blockedText(install), family: "warning" };
   if (!may) return { text: `Ready to connect. ${LETS_IT_REPLY}`, family: null };
+  if (portOf(install.tandemEntry?.url) !== portOf(MCP_BASE_URL)) {
+    return {
+      text: "Connected to another address, so Codex doesn't reach this Tandem. Connect it again to update that",
+      family: "warning",
+    };
+  }
   if (install.tandemDisabled) {
     return { text: "Connected, but switched off in Codex's own settings", family: "warning" };
   }

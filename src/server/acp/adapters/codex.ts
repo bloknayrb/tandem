@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { accountHome } from "../../../shared/integrations/account-home.js";
 import { resolveCodexCommand } from "../../../shared/integrations/detect-codex-cli.js";
 import { isPlainArguments } from "../../sessions/acp-tool-gate.js";
-import { accountHome } from "../own-home.js";
 import { AcpRpcError } from "../transport.js";
 import { type CodexCli, codexCli } from "./codex-cli.js";
 import {

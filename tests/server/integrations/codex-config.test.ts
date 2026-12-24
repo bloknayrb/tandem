@@ -150,4 +150,16 @@ describe("codexConfigTarget", () => {
   it("has no path for a relative CODEX_HOME", () => {
     expect(codexConfigTarget({ codexHomeOverride: "codex" }).path).toBeNull();
   });
+
+  it("has no path when USERPROFILE is not the Windows account's folder", () => {
+    vi.stubEnv("CODEX_HOME", "");
+    vi.stubEnv("HOME", path.resolve("/elsewhere"));
+    vi.stubEnv("USERPROFILE", path.resolve("/elsewhere"));
+    const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    try {
+      expect(codexConfigTarget()).toMatchObject({ path: null, unclear: "other-home" });
+    } finally {
+      platform.mockRestore();
+    }
+  });
 });

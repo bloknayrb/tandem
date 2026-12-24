@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { rejectUnsafeWindowsPrefix } from "../windows-path-safety.js";
-import { codexConfigTarget } from "./client-config-paths.js";
+import { type CodexHomeUnclear, codexConfigTarget } from "./client-config-paths.js";
 import { readCodexConfigText } from "./codex-entry.js";
 import { MAX_CLIENT_CONFIG_BYTES } from "./contract.js";
 
@@ -29,9 +29,15 @@ export const CODEX_PROBLEM_TEXT: Record<CodexConfigProblem, string> = {
   malformed: "Codex's config.toml is not valid TOML",
 };
 
+/** Why Tandem can't tell which folder Codex uses. */
+export const CODEX_HOME_TEXT: Record<CodexHomeUnclear, string> = {
+  "relative-home": "CODEX_HOME is a relative path",
+  "other-home": "USERPROFILE is not this Windows account's own folder",
+};
+
 export type CodexConfigLocation =
   | { state: "found"; path: string }
-  | { state: "absent" | "relative-home" | "unsafe-path" };
+  | { state: "absent" | "unsafe-path" | CodexHomeUnclear };
 
 /** Where Codex keeps its file, if there is a Codex: it makes the folder on its
  * first run. A folder the system won't show counts, so its error is reported. */
@@ -40,7 +46,7 @@ export function locateCodexConfig(
 ): CodexConfigLocation {
   const target = codexConfigTarget(opts);
   if (rejectUnsafeWindowsPrefix(target.screenInput) !== null) return { state: "unsafe-path" };
-  if (target.path === null) return { state: "relative-home" };
+  if (target.path === null) return { state: target.unclear ?? "relative-home" };
   if (rejectUnsafeWindowsPrefix(target.path) !== null) return { state: "unsafe-path" };
   try {
     const folder = fs.lstatSync(path.dirname(target.path), { throwIfNoEntry: false });

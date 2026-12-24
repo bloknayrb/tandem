@@ -50,7 +50,7 @@ const OWNERSHIP_DEFINE = JSON.stringify(OWNERSHIP_ENABLED);
 // Managed OpenCode via ACP (#2764, ADR-060): on since 1.2. Injected into
 // server + cli bundles only.
 const ACP_DEFINE = JSON.stringify(ACP_ENABLED);
-// Codex as one of those agents (ADR-060): dark. Same rules.
+// Codex as one of those agents (ADR-060). Same rules.
 const CODEX_AGENT_DEFINE = JSON.stringify(CODEX_AGENT_ENABLED);
 
 // The ORIGINAL `sample/welcome.md`, baked into the server bundle so Settings >

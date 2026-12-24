@@ -95,6 +95,11 @@ describe("the Codex card", () => {
     expect(card(connected()).status).toBe("Already connected");
   });
 
+  it("does not call an entry for another Tandem's address connected", () => {
+    const old = { type: "http" as const, url: "http://127.0.0.1:4000/mcp" };
+    expect(card(connected({ tandemEntry: old })).status).toContain("another address");
+  });
+
   it("keeps the shared wording for a file that can't be read", () => {
     expect(card({ status: "malformed" }).status).toContain("we'll leave it alone");
   });

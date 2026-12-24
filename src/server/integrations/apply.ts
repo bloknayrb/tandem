@@ -3545,13 +3545,13 @@ export function shouldRegisterChannelShim(
   return override ?? false;
 }
 
-/** Re-exported for `tandem setup` orchestration in `src/cli/setup.ts`. */
 /** Take Tandem's entries out of any client's config, for uninstall. */
 export const removeTargetConfigEntries = (target: DetectedTarget, names: RemovableEntry[]) =>
   isOtherClient(target)
     ? removeOtherClientEntry(target)
     : removeConfigEntries(target.configPath, names);
 
+/** Re-exported for `tandem setup` orchestration in `src/cli/setup.ts`. */
 export { CHANNEL_DIST, MCP_URL, PACKAGE_ROOT, resolveCliVersion, STDIO_BRIDGE_DIST };
 
 /**

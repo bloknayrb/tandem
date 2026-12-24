@@ -1,6 +1,6 @@
 import os from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { accountHome } from "../../../src/server/acp/own-home.js";
+import { accountHome } from "../../src/shared/integrations/account-home.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();

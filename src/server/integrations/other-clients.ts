@@ -5,7 +5,11 @@ import type {
   LeafRefusedCallback,
   RemoveEntriesResult,
 } from "./apply.js";
-import { detectCodexTargets, removeCodexConfigEntryForScrub } from "./codex-config.js";
+import {
+  detectCodexTargets,
+  inspectCodexConfig,
+  removeCodexConfigEntryForScrub,
+} from "./codex-config.js";
 import {
   detectOpencodeTargets,
   removeOpencodeConfigEntryForScrub,
@@ -22,7 +26,10 @@ export function detectOtherClients(
   opts: DetectOptions,
   onLeafRefused?: LeafRefusedCallback,
 ): DetectedTarget[] {
-  return [...detectOpencodeTargets(opts, onLeafRefused), ...detectCodexTargets(opts)];
+  return [
+    ...detectOpencodeTargets(opts, onLeafRefused),
+    ...detectCodexTargets(opts, onLeafRefused),
+  ];
 }
 
 export function removeOtherClientEntry(target: OtherClientTarget): Promise<RemoveEntriesResult> {
@@ -38,6 +45,8 @@ export async function rotateOtherClient(
   url: string,
   token: string | null,
 ): Promise<"updated" | "unconnected" | "tokenless"> {
-  if (target.kind === "codex") return "tokenless";
+  if (target.kind === "codex") {
+    return inspectCodexConfig(target.configPath, url).entry ? "tokenless" : "unconnected";
+  }
   return (await rotateOpencodeToken(target.configPath, url, token)) ? "updated" : "unconnected";
 }

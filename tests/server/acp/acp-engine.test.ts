@@ -105,6 +105,7 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
     let settings: AcpSettings;
     let gates: Gates;
     let notices: AcpNotice[];
+    let noticesAbout: string[];
     let work: boolean;
     let unanswered: boolean;
     let otherAi: boolean;
@@ -136,6 +137,7 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
       settings = { startMode: "auto", idleTimeoutMs: 0 };
       gates = {};
       notices = [];
+      noticesAbout = [];
       work = true;
       unanswered = false;
       otherAi = false;
@@ -227,7 +229,10 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
           reOwed += 1;
         },
         ownerOf: () => "tandem",
-        notify: (notice) => notices.push(notice),
+        notify: (notice, about) => {
+          notices.push(notice);
+          noticesAbout.push(about);
+        },
         onRunStart: () => {
           runStarts += 1;
         },
@@ -679,6 +684,16 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
         expect(starts()).toHaveLength(agent === "codex" ? 2 : 1);
         expect(starts().filter(alive)).toHaveLength(1);
         expect(reOwed).toBe(1);
+      });
+
+      it("names the agent whose work failed, whichever is chosen by then", async () => {
+        const other = AGENTS[agent === "codex" ? "opencode" : "codex"].adapter;
+        let chosen: typeof adapter = adapter;
+        create({ turns: [[{ exit: 1 }], [{ error: "boom" }]] }, { adapter: () => chosen });
+        sup.gateOpened();
+        await eventually(() => expect(prompts()).toHaveLength(2));
+        chosen = other;
+        await eventually(() => expect(noticesAbout).toEqual([agent]));
       });
 
       it("says when the agent asks for a sign-in instead of a session", async () => {

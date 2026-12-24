@@ -1,4 +1,5 @@
 import {
+  CODEX_HOME_TEXT,
   CODEX_PROBLEM_TEXT,
   type CodexConfigProblem,
   locateCodexConfig,
@@ -112,10 +113,13 @@ export function checkCodexMcpConfigOutcome(
     case "unsafe-path":
       return problem(found.state);
     case "relative-home":
+    case "other-home":
       return warn(
         found.state,
-        "CODEX_HOME is a relative path, so Tandem can't tell which folder Codex uses",
-        "Set CODEX_HOME to a full path, or remove it",
+        `${CODEX_HOME_TEXT[found.state]}, so Tandem can't tell which folder Codex uses`,
+        found.state === "relative-home"
+          ? "Set CODEX_HOME to a full path, or remove it"
+          : "Set CODEX_HOME to the full path of Codex's folder",
       );
     case "found": {
       const file = readCodexConfigFile(found.path);

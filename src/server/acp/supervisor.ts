@@ -1,4 +1,5 @@
 import type {
+  AcpAgentKind,
   AcpErrorCode,
   AcpStartMode,
   AcpStatusResponse,
@@ -52,7 +53,8 @@ export interface AcpSupervisorDeps
   unanswered: () => boolean;
   reOwe: () => void;
   ownerOf: (documentId: string) => string | undefined;
-  notify: (notice: AcpNotice) => void;
+  /** `agent`: the one it is about, whichever is chosen by now. */
+  notify: (notice: AcpNotice, agent: AcpAgentKind) => void;
   /** The run bound; called once per run, after presence was announced. */
   onRunStart: () => void;
   /** Presence, the launcher facts or the status may have changed. */
@@ -206,11 +208,19 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     return true;
   };
 
+  /** The agent last started or asked to start. */
+  let lastAgent = deps.adapter().kind;
+
   const waker = createAcpWaker({
     gate,
     startMode,
     current: agent.current,
-    ensureReady: agent.ensureReady,
+    ensureReady: async () => {
+      lastAgent = deps.adapter().kind;
+      const result = await agent.ensureReady();
+      if (result.ok) lastAgent = result.run.adapter.kind;
+      return result;
+    },
     runTurn,
     otherAiLive: deps.otherAiLive,
     workWaiting: deps.workWaiting,
@@ -218,7 +228,7 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     reOwe: deps.reOwe,
     notify: (notice) => {
       if (notice.kind === "stopped") lastRunBound = false;
-      deps.notify(notice);
+      deps.notify(notice, lastAgent);
     },
     retryMs: deps.retryMs,
     onChange: () => {

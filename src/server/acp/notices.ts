@@ -33,7 +33,7 @@ export function pushAcpNotice(notice: AcpNotice, agent: AcpAgentKind): void {
     type: "launcher",
     severity: "warning",
     message: textFor(notice, agent),
-    dedupKey: `acp:${notice.kind}:${notice.kind === "stopped" ? notice.failure.code : ""}`,
+    dedupKey: `acp:${agent}:${notice.kind}:${notice.kind === "stopped" ? notice.failure.code : ""}`,
     timestamp: Date.now(),
   };
   pushNotification(notification);

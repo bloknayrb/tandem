@@ -116,7 +116,7 @@ function initAcpServer(opts: AcpServerOptions): void {
     unanswered: tandemWorkUnanswered,
     reOwe: reOweTandemWork,
     ownerOf: (documentId) => getDocOwner(documentId)?.ownerId,
-    notify: (notice) => pushAcpNotice(notice, agentNow()),
+    notify: pushAcpNotice,
     onRunStart: noteTandemRunStart,
     onChange: noteAcpChanged,
   });

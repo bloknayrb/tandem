@@ -9,13 +9,13 @@ import {
   type AcpErrorCode,
   TANDEM_ACP_HANDLE_HEADER,
 } from "../../shared/acp/contract.js";
+import { accountHome } from "../../shared/integrations/account-home.js";
 import { ReaperNeedsDesktopAppError } from "../launcher/reaper-path.js";
 import { loopbackBaseUrl } from "../launcher/run-files.js";
 import { type AcpSpawnBind, endAcpSpawn, registerAcpSpawn } from "../sessions/acp-handle-bind.js";
 import type { AcpAgentAdapter, AcpLaunchResolution, AcpSpawnContext } from "./adapters/types.js";
 import { type AcpCallBook, createCallBook } from "./call-book.js";
 import { exitedWithin, hasExited, type StopTimings, stopAcpChild } from "./child-stop.js";
-import { accountHome } from "./own-home.js";
 import {
   type AcpHttpMcpServer,
   AcpInitializeResultSchema,

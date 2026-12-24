@@ -74,6 +74,14 @@ describe("Codex in setup", () => {
       expect(detectCodexTargets({ codexHomeOverride: "\\\\attacker\\share" })).toEqual([]);
       expect(said.join("\n")).toContain("CODEX_HOME is a relative path");
     });
+
+    it("tells the uninstall about a folder it could not look in", () => {
+      const refused = vi.fn();
+      for (const codexHomeOverride of [".codex", "\\\\attacker\\share"]) {
+        detectCodexTargets({ codexHomeOverride }, refused);
+      }
+      expect(refused).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe("what the setup window is told", () => {
@@ -140,6 +148,14 @@ describe("Codex in setup", () => {
     });
     await refreshAllMcpEntryBinaries({ homeOverride: home });
     expect(fs.readFileSync(configPath, "utf8")).toBe(text);
+  });
+
+  it("a token rotation counts a Codex without Tandem as not connected", async () => {
+    write('model = "x"\n');
+    expect(await applyConfigWithToken("new", { homeOverride: home })).toMatchObject({
+      unconnected: ["Codex"],
+      tokenless: [],
+    });
   });
 
   it("never repeats another server's key when the file has a mistake beside it", async () => {

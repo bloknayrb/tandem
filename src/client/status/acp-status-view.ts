@@ -1,6 +1,7 @@
 import {
   ACP_AGENT_NAMES,
   ACP_ENABLED,
+  type AcpAgentKind,
   type AcpStatusResponse,
   type AcpSupervisorState,
   isAcpAgentKind,
@@ -39,7 +40,7 @@ const stopped = (status: AcpStatusResponse, name: string): StateView =>
 
 const STATE_VIEWS: Record<
   AcpSupervisorState,
-  (status: AcpStatusResponse, name: string) => StateView
+  (status: AcpStatusResponse, name: string, kind: AcpAgentKind) => StateView
 > = {
   busy: (_status, name) => ({
     label: `${name} working`,
@@ -61,9 +62,9 @@ const STATE_VIEWS: Record<
     detail: status.refusal?.message ?? `Activate a Tandem license to use ${name}.`,
     tone: "muted",
   }),
-  error: (status, name) => ({
+  error: (status, name, kind) => ({
     label: `${name} error`,
-    detail: acpStoppedText(status.lastError, status.agentKind),
+    detail: acpStoppedText(status.lastError, kind),
     tone: "error",
   }),
   stopped,
@@ -89,7 +90,7 @@ export function acpStatusView(
   }
   // A server from another version may send a state this client doesn't know.
   const view = Object.hasOwn(STATE_VIEWS, status.state) ? STATE_VIEWS[status.state] : stopped;
-  return { ...view(status, name), pendingPermissions: 0 };
+  return { ...view(status, name, status.managedAgent), pendingPermissions: 0 };
 }
 
 const INDICATOR_TONE: Record<AcpStatusTone, AiIndicatorTone> = {

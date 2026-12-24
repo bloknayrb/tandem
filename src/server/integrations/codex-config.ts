@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import {
+  CODEX_HOME_TEXT,
   CODEX_PROBLEM_TEXT,
   type CodexConfigFile,
   type CodexConfigProblem,
@@ -21,7 +22,12 @@ import {
   ERROR_CODE_CONFIG_MANUAL_REMOVE,
   ERROR_CODE_CONFIG_TOO_LARGE,
 } from "../../shared/integrations/contract.js";
-import type { DetectedTarget, DetectOptions, RemoveEntriesResult } from "./apply.js";
+import type {
+  DetectedTarget,
+  DetectOptions,
+  LeafRefusedCallback,
+  RemoveEntriesResult,
+} from "./apply.js";
 import { replaceClientConfig } from "./client-config-write.js";
 import { assertPathSafe, ConfigRefusalError, PathRejectedError } from "./path-safety.js";
 
@@ -62,6 +68,7 @@ export const repliesHeld = (entry: CodexEntryState): boolean =>
  */
 export function detectCodexTargets(
   opts: DetectOptions & { codexHomeOverride?: string },
+  onLeafRefused?: LeafRefusedCallback,
 ): DetectedTarget[] {
   const found = locateCodexConfig(opts);
   if (found.state === "found") {
@@ -69,8 +76,9 @@ export function detectCodexTargets(
   }
   if (found.state !== "absent") {
     const why =
-      found.state === "relative-home" ? "CODEX_HOME is a relative path" : "it is on a network path";
+      found.state === "unsafe-path" ? "it is on a network path" : CODEX_HOME_TEXT[found.state];
     console.error(`[Tandem] Codex config folder rejected: ${why}`);
+    onLeafRefused?.("Codex's config.toml", why);
   }
   return [];
 }
