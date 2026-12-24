@@ -22,7 +22,7 @@ const WORKFLOWS = path.resolve(
   "../../.github/workflows",
 );
 type Step = Record<string, unknown> & { with?: Record<string, unknown> };
-type Job = { steps?: Step[] };
+type Job = Record<string, unknown> & { steps?: Step[] };
 
 function jobsOf(file: string): Record<string, Job> {
   const doc = parse(readFileSync(path.join(WORKFLOWS, file), "utf-8")) as {
@@ -43,10 +43,12 @@ const floor = SYSTEM_NODE_MIN_VERSION;
 
 /** Every job that does not run on the bundled major alone, and why. */
 const EXCEPTIONS: Record<string, string[]> = {
-  // The npm floor's line: the one whole-suite run left on it.
+  // The npm floor's line: the one whole-suite run left on it, and the job that
+  // merges its two halves.
+  "ci.yml/coverage-shard": [floor.split(".")[0] as string],
   "ci.yml/coverage": [floor.split(".")[0] as string],
   // The bundled major, then the exact floor for the built bundles (below).
-  "ci.yml/check": [bundledMajor, floor],
+  "ci.yml/check-static": [bundledMajor, floor],
   // npm Trusted Publishing: the line npm's own example uses.
   "publish.yml/publish": ["24"],
   // Runs the review tool, not Tandem. A PR that edits this workflow cannot be
@@ -66,7 +68,9 @@ describe("CI runs the Node versions Tandem ships on", () => {
     expect(Object.keys(actual)).toEqual(
       expect.arrayContaining([
         ...Object.keys(EXCEPTIONS),
-        "ci.yml/vitest-windows",
+        "ci.yml/check-unit",
+        "ci.yml/check-e2e",
+        "ci.yml/vitest-windows-shard",
         "tauri-release.yml/build-tauri",
       ]),
     );
@@ -75,9 +79,9 @@ describe("CI runs the Node versions Tandem ships on", () => {
     }
   });
 
-  it("check ends by starting the built bundles on exactly the engines floor", () => {
+  it("check-static ends by starting the built bundles on exactly the engines floor", () => {
     // Whole steps, so an `if:`, a `continue-on-error` or an `env` fails here.
-    const [setup, run] = (jobsOf("ci.yml").check?.steps ?? []).slice(-2);
+    const [setup, run] = (jobsOf("ci.yml")["check-static"]?.steps ?? []).slice(-2);
     expect(setup).toEqual({
       name: "Set up the oldest supported Node",
       uses: expect.stringMatching(/^actions\/setup-node@[0-9a-f]{40}$/),
@@ -93,5 +97,36 @@ describe("CI runs the Node versions Tandem ships on", () => {
       ].join("\n"),
       "timeout-minutes": 4,
     });
+  });
+
+  it("the server starts on the bundled Node on an Intel and an Apple silicon Mac", () => {
+    const { steps = [], ...job } = jobsOf("ci.yml")["node-sidecar-macos"] ?? {};
+    expect(job).toEqual({
+      // Mac machines are scarce, so not on pull requests (see `macos-arm64`).
+      if: "github.event_name == 'push' || github.event_name == 'workflow_dispatch'",
+      strategy: {
+        "fail-fast": false,
+        matrix: {
+          include: [
+            { os: "macos-15-intel", triple: "x86_64-apple-darwin" },
+            { os: "macos-latest", triple: "aarch64-apple-darwin" },
+          ],
+        },
+      },
+      "runs-on": "${{ matrix.os }}",
+      "timeout-minutes": 20,
+    });
+    // Whole steps again: the downloaded binary runs the probe, and the probe
+    // starts the server with the Node it is running on.
+    expect(steps.slice(-2)).toEqual([
+      {
+        name: "Download the bundled Node as the release build does",
+        run: "node scripts/download-node-sidecar.mjs --target ${{ matrix.triple }}",
+      },
+      {
+        name: "The server runs on the bundled Node",
+        run: "src-tauri/binaries/node-sidecar-${{ matrix.triple }} scripts/ci/ownership-bundle-probe.mjs --expect on",
+      },
+    ]);
   });
 });

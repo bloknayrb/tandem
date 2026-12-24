@@ -346,11 +346,11 @@ async function openWithMarginAnnotations(): Promise<string> {
   const documentId = await openWelcome();
   const text = await documentText(documentId);
 
-  const pasteText = "its suggested rewrites wait beside your words";
+  const rewritesText = "its suggested rewrites wait beside your words";
   await annotate({
-    ...findRange(text, pasteText),
+    ...findRange(text, rewritesText),
     text: "This is the sentence that lands the whole pitch.",
-    textSnapshot: pasteText,
+    textSnapshot: rewritesText,
   });
 
   const openerText = "Both you and your AI can see and edit this document at the same time";
@@ -884,7 +884,7 @@ test("06-claude-presence", async ({ page }) => {
 
 /**
  * Report a configured Claude Code integration. The harness backend has none,
- * so without this the Claude Code tab leads with the "No AI connected yet"
+ * so without this the Claude Code tab leads with the "Set up an AI app"
  * callout while the same frame's status pill reads "AI attached" (the e2e
  * client IS attached) — a contradiction a reader cannot resolve.
  */
@@ -939,7 +939,7 @@ test("07-toast-notification", async ({ page }) => {
   // assertions fail loudly rather than leaving the previous file in place.
   const toast = page.getByTestId("toast-container");
   await expect(toast).toBeVisible({ timeout: 5_000 });
-  await expect(toast).toContainText("Working directory saved.");
+  await expect(toast).toContainText("Working folder saved.");
   await expect(page.locator("[data-testid^='toast-dismiss-']").first()).toBeVisible();
   // Close Settings before the shot so the clip shows the toast over the page,
   // not over the modal's 70% backdrop. (Until #2257 the toast also painted
@@ -950,7 +950,7 @@ test("07-toast-notification", async ({ page }) => {
   // tests/e2e/settings-modal.spec.ts), but the button is the direct path.
   await page.getByTestId("settings-modal-close-btn").click();
   await expect(page.getByTestId("settings-modal")).toHaveCount(0);
-  await expect(toast).toContainText("Working directory saved.");
+  await expect(toast).toContainText("Working folder saved.");
   // And wait out the 200ms slide-in: `toBeVisible` passes on its first frame.
   await waitForAnimations(toast);
 
@@ -997,7 +997,7 @@ test("09-settings-modal", async ({ page }) => {
   await expect(page.getByTestId("settings-modal-working-directory")).toBeVisible({
     timeout: 5_000,
   });
-  await expect(modal).not.toContainText("No AI connected yet");
+  await expect(modal).not.toContainText("Set up an AI app");
   await page.waitForTimeout(300);
   // Gate 3 (#1453 review): font barrier -- swap-loaded faces must be settled
   // before the pixel capture, not just after a fixed sleep.
@@ -1040,7 +1040,7 @@ test("11-margin-annotations", async ({ page }) => {
   await setRailVisible(page, "left", false);
   await setRailVisible(page, "right", false);
 
-  await openSettingsTab(page, "editor");
+  await openSettingsTab(page, "collaboration");
   const marginToggle = page.locator("[data-testid='settings-modal-margin-view-toggle'] input");
   if (!(await marginToggle.isChecked())) await marginToggle.click();
   await expect(marginToggle).toBeChecked();

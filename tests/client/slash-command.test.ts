@@ -70,6 +70,9 @@ describe("slash command filtering", () => {
   });
 
   it("matches labels and aliases", () => {
+    expect(filterSlashCommands("latex", "md").map((command) => command.id)).toEqual(["math-block"]);
+    // Only a Markdown file has math.
+    expect(filterSlashCommands("latex", "pmd")).toEqual([]);
     expect(filterSlashCommands("h2").map((command) => command.id)).toEqual(["heading-2"]);
     expect(filterSlashCommands("ordered").map((command) => command.id)).toEqual(["numbered-list"]);
   });
@@ -504,7 +507,7 @@ describe("slash command plugin state", () => {
     expect(state?.active?.query).toBe("h");
     // h1, h2, h3, horizontal-rule (via "horizontal"), task-list (via
     // "checkbox"/"checklist"), and paragraph — whose LABEL ends in "h", which
-    // is easy to miss when scanning keywords. Substring match on label +
+    // is easy to miss when scanning keywords ("math" does too). Substring match on label +
     // keywords, so a match can come from either.
     //
     // Asserting ids rather than a length: same revert-protection, but a failure
@@ -515,6 +518,7 @@ describe("slash command plugin state", () => {
       "heading-2",
       "heading-3",
       "task-list",
+      "math-block",
       "horizontal-rule",
     ]);
     expect(state?.active?.selectedIndex).toBeLessThan(filterSlashCommands("h").length);

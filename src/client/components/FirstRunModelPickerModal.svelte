@@ -35,6 +35,7 @@ import { createModelsWriteAccess } from "../hooks/useModelsWriteAccess.svelte";
 import { trapTab } from "../utils/focus-trap.js";
 import {
   endpointHint,
+  lanEndpointNotice,
   PICKER_LOCAL_SUBTITLE,
   PICKER_MODEL_ID_HINT,
   PICKER_TITLE,
@@ -55,7 +56,7 @@ const { onComplete, onNotify }: Props = $props();
 /** Said once, after the window has closed, when its set-default failed. Past
  *  tense, because a warning stays in the tray (`TandemNotification.severity`). */
 const DEFAULT_NOT_SET_MESSAGE =
-  "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models.";
+  "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models & chat.";
 
 const models = createModels();
 // Once the server has refused a save from this page (#2404: only Tandem's own
@@ -72,7 +73,7 @@ interface ProviderOption {
 
 // Picker-only per-provider data. `Record`s, so a provider added to the
 // contract is a type error here until it has a row. The cloud labels keep
-// their brand hint; the local ones are the Models tab's.
+// their brand hint; the local ones are the Models & chat page's.
 const PICKER_LABEL: Record<ModelProvider, string> = {
   ...PROVIDER_LABEL,
   anthropic: "Anthropic (Claude)",
@@ -127,6 +128,7 @@ const isCloud = $derived(!isLocalProvider(provider));
 // visible reason and Save's state never disagree. The cloud test stays for the
 // unreachable cloud branch.
 const saveReason = $derived(isCloud ? null : pickerSaveReason({ endpoint, modelId }));
+const lanNotice = $derived(lanEndpointNotice(endpoint));
 const canSave = $derived(
   isCloud ? modelId.trim().length > 0 && apiKey.trim().length > 0 : saveReason === null,
 );
@@ -214,7 +216,7 @@ async function handleSave(e: SubmitEvent) {
     // Closed while the add was in flight (R2.4): the model is saved if the add
     // committed, and not otherwise (and made the default only when its own
     // write marked it, CD-2: the window's own `setDefault` below is skipped);
-    // a rollback's error is not left on the store for Settings → Models.
+    // a rollback's error is not left on the store for Settings → Models & chat.
     if (closed) {
       models.clearError();
       return;
@@ -237,7 +239,7 @@ async function handleSave(e: SubmitEvent) {
     // back (a concurrent writer or a blip); the model exists either way, so
     // the window closes as a success (once: a close while it was pending has
     // already completed it) and drops the store's rollback message, which
-    // would otherwise surface later in Settings → Models. Then, read after
+    // would otherwise surface later in Settings → Models & chat. Then, read after
     // the write resolved, if the model is still saved and still not the
     // Default, one notice says so (ADR-039's title-chip amendment of
     // 2026-11-18, replacing RW-5's silence): he
@@ -282,7 +284,7 @@ async function handleSave(e: SubmitEvent) {
 
 function handleSkip() {
   // Drop any error left on the shared store singleton (e.g. a rolled-back add)
-  // so it can't co-show on the next Settings → Models open.
+  // so it can't co-show on the next Settings → Models & chat open.
   models.clearError();
   finish();
 }
@@ -401,54 +403,67 @@ function handleSkip() {
               bind:value={endpoint}
               autocomplete="off"
               class="frm-mono"
-              aria-describedby="first-run-endpoint-hint"
+              aria-describedby={lanNotice
+                ? "first-run-endpoint-hint first-run-endpoint-lan-notice"
+                : "first-run-endpoint-hint"}
             />
           </label>
           <p id="first-run-endpoint-hint" class="frm-hint" data-testid="first-run-endpoint-hint">
             {endpointHint(endpointPrefill(provider))}
           </p>
+          {#if lanNotice}
+            <p
+              id="first-run-endpoint-lan-notice"
+              class="frm-hint"
+              data-testid="first-run-endpoint-lan-notice"
+            >
+              {lanNotice}
+            </p>
+          {/if}
         </div>
       {/if}
 
-      {#if shownError}
-        <div role="alert" id="first-run-error-text" class="frm-error" data-testid="first-run-error">
-          {shownError}
-        </div>
-      {/if}
+      <div class="frm-footer">
+        {#if shownError}
+          <div role="alert" id="first-run-error-text" class="frm-error" data-testid="first-run-error">
+            {shownError}
+          </div>
+        {/if}
 
-      <div class="frm-actions">
-        <button
-          type="button"
-          onclick={handleSkip}
-          data-testid="first-run-skip-secondary"
-          class="frm-btn frm-btn-secondary"
-        >
-          No thanks
-        </button>
-        <!-- V14: while Save cannot save it stays focusable (aria-disabled) and
-             is described by the reason; the own-window refusal, when shown,
-             wins. Natively disabled only while a save is in flight. -->
-        <button
-          type="submit"
-          bind:this={saveEl}
-          disabled={saving}
-          aria-disabled={saveInert}
-          aria-describedby={access.blocked
-            ? "first-run-error-text"
-            : saveReason !== null
-              ? "first-run-save-reason"
-              : undefined}
-          data-testid="first-run-save"
-          class="frm-btn frm-btn-primary"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
+        <div class="frm-actions">
+          <button
+            type="button"
+            onclick={handleSkip}
+            data-testid="first-run-skip-secondary"
+            class="frm-btn frm-btn-secondary"
+          >
+            No thanks
+          </button>
+          <!-- V14: while Save cannot save it stays focusable (aria-disabled) and
+               is described by the reason; the own-window refusal, when shown,
+               wins. Natively disabled only while a save is in flight. -->
+          <button
+            type="submit"
+            bind:this={saveEl}
+            disabled={saving}
+            aria-disabled={saveInert}
+            aria-describedby={access.blocked
+              ? "first-run-error-text"
+              : saveReason !== null
+                ? "first-run-save-reason"
+                : undefined}
+            data-testid="first-run-save"
+            class="frm-btn frm-btn-primary"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+        {#if saveReason !== null && !access.blocked}
+          <p id="first-run-save-reason" class="frm-hint frm-save-reason" data-testid="first-run-save-reason">
+            {saveReason}
+          </p>
+        {/if}
       </div>
-      {#if saveReason !== null && !access.blocked}
-        <p id="first-run-save-reason" class="frm-hint frm-save-reason" data-testid="first-run-save-reason">
-          {saveReason}
-        </p>
-      {/if}
     </form>
   </div>
 </div>
@@ -461,7 +476,7 @@ function handleSkip() {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 80px;
+  padding: var(--tandem-space-5);
   /* Theme-adaptive backdrop (cluster 3.2 modal recipe). */
   background: color-mix(in srgb, var(--tandem-bg) 70%, transparent);
 }
@@ -471,7 +486,12 @@ function handleSkip() {
   border-radius: var(--tandem-r-5);
   box-shadow: var(--tandem-shadow-4);
   width: 520px;
-  max-width: calc(100vw - 40px);
+  max-width: 100%;
+  /* Bounded by the window and scrolls inside it (#2778). */
+  max-height: 100%;
+  overflow-y: auto;
+  /* A field focused by Tab stops above the footer, not behind it. */
+  scroll-padding-bottom: 104px;
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -600,11 +620,31 @@ function handleSkip() {
   color: var(--tandem-error-fg-strong);
   font-size: 12px;
 }
+/* The error, the buttons and Save's reason stay in view while the fields
+   scroll. Pulled out over the dialog's padding so nothing shows beneath. */
+.frm-footer {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tandem-space-3);
+  margin: 0 -24px -24px;
+  padding: var(--tandem-space-2) 24px 24px;
+  background: var(--tandem-surface);
+}
+/* Too short for a pinned footer (or zoomed in): the whole dialog scrolls. */
+@media (max-height: 480px) {
+  .frm-dialog {
+    scroll-padding-bottom: 0;
+  }
+  .frm-footer {
+    position: static;
+  }
+}
 .frm-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--tandem-space-2);
-  margin-top: var(--tandem-space-2);
 }
 .frm-btn {
   padding: 8px 14px;

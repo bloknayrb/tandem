@@ -124,11 +124,13 @@ function stepByMarker(job: Job, marker: string): { index: number; step: Step } {
  * site arrive red rather than silently unflagged. (#1345 retired
  * tauri-webdriver.yml, which held one; `vitest-windows`, #2397, added a
  * seventh, and deleting the `ownership-flag-on` job after the ownership
- * flip, #2358, took one away; `perf-harness-smoke`, #1825, added one back.)
+ * flip, #2358, took one away; `perf-harness-smoke`, #1825, added one back. Splitting `check`,
+ * `coverage` and `vitest-windows` into shards added four, and
+ * `node-sidecar-macos`, #2742, added one.)
  */
 describe("#1832 npm ci runs no dependency lifecycle scripts", () => {
   const EXPECTED = "npm ci --ignore-scripts";
-  const EXPECTED_SITES = 7;
+  const EXPECTED_SITES = 12;
 
   function installSteps() {
     return allSteps().filter(({ step }) => step.run?.includes("npm ci"));
@@ -303,12 +305,12 @@ describe("#1748 a prerelease tag reaches neither update channel", () => {
     }
   });
 
-  it("runs Build before Test in `check`, so the dist-gated suites assert", () => {
-    const steps = jobOf("ci.yml", "check").steps ?? [];
-    const build = steps.findIndex((s) => s.run?.trim() === "npm run build");
+  it("runs Build before Test in `check-unit`, so the dist-gated suites assert", () => {
+    const steps = jobOf("ci.yml", "check-unit").steps ?? [];
+    const build = steps.findIndex((s) => s.run?.trim() === "npm run build:server");
     const test = steps.findIndex((s) => /^npm test\b/.test(s.run?.trim() ?? ""));
-    if (build === -1) throw new Error("ci.yml:check has no `npm run build` step");
-    if (test === -1) throw new Error("ci.yml:check has no `npm test` step");
+    if (build === -1) throw new Error("ci.yml:check-unit has no `npm run build:server` step");
+    if (test === -1) throw new Error("ci.yml:check-unit has no `npm test` step");
     // Reorder these back and both dist-gated suites silently stop asserting:
     // version-baked.test.ts skips, and build-artifact.test.ts skips visibly
     // only because #1748 replaced its two early `return`s with a skipIf.

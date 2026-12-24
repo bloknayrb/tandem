@@ -318,8 +318,8 @@ describe("the coverage baseline measures what it claims", () => {
     expect(job, "no `coverage` job in ci.yml").toBeDefined();
 
     const steps = job.steps ?? [];
-    const run = steps.find((s) => s.run?.includes("test:coverage"));
-    expect(run, "the coverage job never runs test:coverage").toBeDefined();
+    const run = steps.find((s) => s.run?.includes("coverage:merge"));
+    expect(run, "the coverage job never runs coverage:merge").toBeDefined();
     // No `|| true` on the measurement. The unit's instruction is that no
     // repository-wide THRESHOLD is enforced -- that is a statement about the
     // coverage level, not a licence for the job to pass when it could not

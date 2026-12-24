@@ -33,6 +33,7 @@ import {
   type OwnerChoice,
   postMessageOwnership,
 } from "../ownership/ownership-api";
+import { keyColumnReserve } from "../shell/key-column.js";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 
 interface Props {
@@ -140,7 +141,10 @@ function toggleMenu() {
   // when the line sits in the lower half of the window (the composer is below),
   // and kept inside the window's right edge (the chat panel usually sits there).
   const r = assignEl.getBoundingClientRect();
-  const left = Math.max(EDGE, Math.min(r.left, window.innerWidth - MENU_MAX_WIDTH - EDGE));
+  const left = Math.max(
+    EDGE,
+    Math.min(r.left, window.innerWidth - keyColumnReserve() - MENU_MAX_WIDTH - EDGE),
+  );
   menuAt =
     r.bottom > window.innerHeight / 2
       ? { left, top: null, bottom: window.innerHeight - r.top + 4 }

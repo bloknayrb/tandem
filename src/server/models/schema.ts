@@ -6,7 +6,7 @@
  * carrying an unexpected key (most importantly a plaintext `apiKey` or the
  * client-transient `_legacyApiKey`) is REJECTED, not silently stripped. That
  * loud rejection is the enforcement point for "no new plaintext-secret surface":
- * only `apiKeyRef` (an opaque keychain handle) is ever persisted.
+ * only `apiKeyRef` (an opaque handle into `model-keys.json`) is ever persisted.
  */
 
 import { z } from "zod";
@@ -20,7 +20,7 @@ import {
 // than re-constructed so the two can't drift.
 import { ModelProviderSchema } from "../../shared/types.js";
 
-/** Opaque keychain ref: base64url, ≤64. Matches the client + secrets-route shape. */
+/** Opaque key ref: base64url, ≤64. Matches the client + secrets-route shape. */
 const ApiKeyRef = z
   .string()
   .min(1)
@@ -40,8 +40,8 @@ export const ModelsEntrySchema = z
     displayName: z.string(),
     modelId: z.string(),
     apiKeyRef: ApiKeyRef.optional(),
-    // Endpoint is stored verbatim; loopback enforcement happens at resolve +
-    // fetch time (`validateEndpoint`), so a non-loopback value here just makes
+    // Endpoint is stored verbatim; address enforcement happens at resolve +
+    // fetch time (`validateEndpoint`), so a value that is neither loopback nor private LAN here just makes
     // the entry inert rather than rejecting the whole file.
     endpoint: z.string().optional(),
     enabled: z.boolean(),

@@ -162,7 +162,7 @@ void _everyProviderListed;
 export const VALID_MODEL_PROVIDERS: readonly ModelProvider[] = ALL_PROVIDERS;
 
 /**
- * Local providers drive an OpenAI-compatible loopback endpoint and carry no
+ * Local providers drive an OpenAI-compatible loopback or private LAN endpoint and carry no
  * key material. The local-model collaborator loop (#1123, ADR-039) only
  * resolves a config when the default entry is one of these; a cloud default
  * leaves the loop inert (cloud BYO keys are v1.1).
@@ -186,7 +186,7 @@ export const MODELS_ENTRY_MAX = 50;
 /**
  * The persisted registry entry — the client `ModelRegistryEntry` minus the
  * transient `_legacyApiKey` (plaintext, never persisted) and any plaintext
- * `apiKey` (lives in the OS keychain, service `tandem-models`; only the opaque
+ * `apiKey` (saved by the server in `model-keys.json`; only the opaque
  * `apiKeyRef` crosses the wire). The server schema is `.strict()`, so a stray
  * plaintext key on a request body is rejected, never silently stored.
  */
@@ -196,9 +196,9 @@ export interface ModelsEntry {
   provider: ModelProvider;
   displayName: string;
   modelId: string;
-  /** Opaque keychain reference (base64url, ≤64). Cloud providers only. */
+  /** Opaque reference to a saved API key (base64url, ≤64). */
   apiKeyRef?: string;
-  /** Loopback endpoint URL. Local providers only. Validated at resolve time. */
+  /** Loopback or private LAN endpoint URL. Local providers only. Validated at resolve time. */
   endpoint?: string;
   enabled: boolean;
   params?: Record<string, number | string | boolean>;

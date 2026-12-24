@@ -5,7 +5,7 @@
 //! On Windows, `set_theme` reaches no visible surface: `tauri.conf.json` sets
 //! `"decorations": false` and `tauri-plugin-decorum` calls `set_decorations(false)`
 //! again, so there is no native title bar for `DWMWA_USE_IMMERSIVE_DARK_MODE`
-//! to paint (`apply_window_chrome` in `lib.rs` already owns the border/corner
+//! to paint (`apply_window_chrome` in `win_chrome.rs` already owns the border/corner
 //! styling). Tauri re-themes menus through `self.menu()` — a window MENU BAR,
 //! which this app does not have; its menus are a tray menu and `popup_menu`
 //! calls, and `muda`'s popup path is a bare `TrackPopupMenu`. The mechanism

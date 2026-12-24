@@ -1264,7 +1264,9 @@ for (const ownership of ["", "1"] as const) {
 
       /** Wait until the switch's own queued write (the third write site) holds `open`. */
       async function switchWrote(open: boolean): Promise<void> {
-        for (let i = 0; i < 200; i++) {
+        // Ten seconds, under the 15 s test limit: two were too few in a loaded full run.
+        const deadline = Date.now() + 10_000;
+        while (Date.now() < deadline) {
           try {
             if ((record() as { open?: boolean } | undefined)?.open === open) return;
           } catch {

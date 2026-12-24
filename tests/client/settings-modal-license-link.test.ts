@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsModal from "../../src/client/components/SettingsModal.svelte";
 import { _resetAppInfoCache } from "../../src/client/hooks/useAppInfo";
 import { loadSettings } from "../../src/client/hooks/useTandemSettings";
+import { DETAILS_UNREAD } from "../../src/client/settings/help-actions.svelte";
 import { hasOpenableExtension } from "../../src/client/utils/server-paths";
 import { API_INFO, API_OPEN } from "../../src/shared/api-paths";
 import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
@@ -50,6 +51,7 @@ function renderModal(onClose = vi.fn()) {
       onUpdate: vi.fn(),
       connected: true,
       reconnectAttempts: 0,
+      initialTabId: "license",
     },
   });
   return { ...view, onClose };
@@ -121,13 +123,27 @@ describe("SettingsModal License link", () => {
     const { container } = renderModal();
     await waitForInfo(container);
     expect(byTestId(container, "settings-modal-view-license-btn")).toBeNull();
+    // The path stands in for it, so every copy can say where the text is.
+    expect(byTestId(container, "license-terms-path")?.textContent).toContain(
+      "/usr/lib/node_modules/tandem-editor/LICENSE",
+    );
   });
 
   it("offers no button when the server found no licence", async () => {
     stubFetch(BASE_INFO);
     const { container } = renderModal();
-    await waitForInfo(container);
+    // Not before the answer: the section says nothing while it is still asking.
+    await waitFor(() =>
+      expect(container.textContent).toContain("couldn't find the license file for this copy"),
+    );
     expect(byTestId(container, "settings-modal-view-license-btn")).toBeNull();
+  });
+
+  it("does not call the file missing when the server never answered", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const { container } = renderModal();
+    await waitFor(() => expect(container.textContent).toContain(DETAILS_UNREAD));
+    expect(container.textContent).not.toContain("couldn't find the license file");
   });
 });
 

@@ -36,14 +36,19 @@ import { formatWithOptions } from "node:util";
 /** What a redacted handle reads as in the log. */
 export const REDACTED_OWNER_HANDLE = "th_[redacted]";
 
+/** The managed agent's handle (ADR-060): the same secret for another agent. */
+const ACP_HANDLE = /acp_[0-9a-f]{16,32}/g;
+const REDACTED_ACP_HANDLE = "acp_[redacted]";
+
 const FULL_HANDLE = /th_[A-Za-z0-9_-]{32}/g;
 const CLAMPED_HANDLE = /th_[A-Za-z0-9_-]{16,31}(?=…)/g;
 
 /** Redact every owner handle (and every clamped partial one) in `line`. A line
- * with no `th_` is returned unchanged, byte for byte. */
+ * with no `th_` or `acp_` is returned unchanged, byte for byte. */
 export function redactOwnerHandles(line: string): string {
-  if (!line.includes("th_")) return line;
+  if (!line.includes("th_") && !line.includes("acp_")) return line;
   return line
+    .replace(ACP_HANDLE, REDACTED_ACP_HANDLE)
     .replace(FULL_HANDLE, REDACTED_OWNER_HANDLE)
     .replace(CLAMPED_HANDLE, REDACTED_OWNER_HANDLE);
 }

@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AiOffNotice from "../../src/client/components/AiOffNotice.svelte";
 import { licenseStore } from "../../src/client/hooks/useLicense.svelte";
 import { aiOffCopy, type LicenseStatusResponse } from "../../src/client/utils/license-ui";
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants";
+import { TANDEM_SITE_URL } from "../../src/shared/constants";
 import type { LicenseUnverifiableCode } from "../../src/shared/license-copy";
 
 const KEY = "tandem:ai-off-notice-collapsed";
@@ -107,9 +107,9 @@ describe("AiOffNotice", () => {
     const { container, unmount } = render(AiOffNotice, { props: PROPS });
     const t = text(container);
     expect(t).toContain("could not be verified");
-    expect(t).not.toContain(TANDEM_PURCHASE_URL);
+    expect(t).not.toContain(TANDEM_SITE_URL);
     expect(t).not.toMatch(/unlicensed/i);
-    expect(container.querySelector(`a[href='${TANDEM_PURCHASE_URL}']`)).toBeNull();
+    expect(container.querySelector(`a[href^='${TANDEM_SITE_URL}']`)).toBeNull();
     unmount();
   });
 

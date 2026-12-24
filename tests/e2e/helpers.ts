@@ -73,10 +73,15 @@ export class McpTestClient {
    * `claudeSessionId` makes the client present as a Claude Code session (an
    * `X-Claude-Session-Id`, whose record outranks the shared bridge id's), so
    * the owner mark shows "terminal" rather than the bridge's "other app".
+   * `clientName` is what the client says it is: only a `claude…` name has its
+   * work labelled Claude, and the default reads "Assistant" (#2455).
    */
-  constructor(mcpUrl: string = MCP_URL, opts: { claudeSessionId?: string } = {}) {
+  constructor(
+    mcpUrl: string = MCP_URL,
+    opts: { claudeSessionId?: string; clientName?: string } = {},
+  ) {
     this.mcpUrl = mcpUrl;
-    this.client = new Client({ name: "tandem-e2e-test", version: "1.0.0" });
+    this.client = new Client({ name: opts.clientName ?? "tandem-e2e-test", version: "1.0.0" });
     this.claudeSessionId = opts.claudeSessionId;
   }
 
@@ -560,6 +565,28 @@ export async function clearChat(tag: string): Promise<void> {
   } catch (err) {
     console.warn(`[${tag}] clearing chat failed:`, err);
   }
+}
+
+// Turns on Windows High Contrast emulation.
+// NOT `test.use({ forcedColors: "active" })`.
+//
+// That is the documented option and it is inert here: on Playwright 1.58 with
+// bundled headless Chromium 145, `matchMedia("(forced-colors: active)")`
+// reports false under it — verified on a blank `setContent` page, so it is the
+// emulation and not anything about Tandem. It fails silently, which is the
+// dangerous shape: every assertion in forced-colors.spec.ts would have run against ordinary
+// rendering and passed, reporting a criterion as covered that was never once
+// exercised. That is precisely what that file's guard test exists to catch, and
+// it caught it on the first run.
+//
+// The same emulation driven straight over CDP does work, so this sends
+// `Emulation.setEmulatedMedia` itself. Chromium-only, which is acceptable: the
+// criterion is Windows High Contrast, and Tandem's desktop WebView is Chromium.
+export async function enableForcedColors(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "forced-colors", value: "active" }],
+  });
 }
 
 /**

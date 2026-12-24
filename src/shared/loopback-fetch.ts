@@ -11,22 +11,27 @@
  * starts, so nothing Tandem does afterwards can switch it off on the global
  * `fetch`.
  *
- * So a request whose host is `127.0.0.1` or `[::1]` is made through undici's
- * own `fetch` and a plain `Agent`, which reads no proxy variable at all. Any
- * other host goes to the global `fetch` exactly as before: with
- * `LAN_BIND_ENABLED` on, `tokenMayGoTo` admits any URL, and a real proxy may
- * then be what the user needs. `localhost` is deliberately not matched; Tandem
- * only ever writes the two IP literals (`resolveTandemUrl`).
+ * So `loopbackFetch` sends a request whose host is `127.0.0.1` or `[::1]`
+ * through undici's own `fetch` and a plain `Agent`, which reads no proxy
+ * variable at all. Any other host goes to the global `fetch` exactly as before:
+ * with `LAN_BIND_ENABLED` on, `tokenMayGoTo` admits any URL, and a real proxy
+ * may then be what the user needs. `localhost` is deliberately not matched;
+ * Tandem only ever writes the two IP literals (`resolveTandemUrl`).
  *
- * Used by the programs that carry the auth token, the owner handle or a
- * licence to the local server: the stdio bridge's MCP transport and preflight,
- * `authFetch` (the channel shim, the monitor and the SSE consumer),
- * `tandem rotate-token`, and the licence commands (`tandem activate` /
- * `deactivate`). The SSE body streams as before. In the server (#1123): the
- * local-model client, whose POST carries the chat prompt and so the
- * document's text, and the start-up instance probe (`probeHealthOnce`), which
- * decides whether `freePort` may kill a port's listener (#1758).
- * Redirects are not touched: the caller's `redirect` mode passes through.
+ * `localOrLanFetch` (#2778) extends that proxy-free routing to private LAN IP
+ * literals (RFC 1918 IPv4 and RFC 4193 IPv6 ULA) through an isolated undici
+ * `Agent` (`proxyFreeLanAgent`), while still delegating public targets to the
+ * global `fetch`.
+ *
+ * `loopbackFetch` is used by the programs that carry the auth token, the owner
+ * handle or a licence to the local server: the stdio bridge's MCP transport and
+ * preflight, `authFetch` (the channel shim, the monitor and the SSE consumer),
+ * `tandem rotate-token`, the licence commands (`tandem activate` / `deactivate`),
+ * and the start-up instance probe (`probeHealthOnce`), which decides whether
+ * `freePort` may kill a port's listener (#1758). `localOrLanFetch` is used by
+ * the local-model client (`ollama-client.ts`), whose POST carries the chat
+ * prompt and so the document's text. Redirects are not touched: the caller's
+ * `redirect` mode passes through.
  *
  * Importing this module evaluates the installed undici, whose `lib/global.js`
  * sets `Symbol.for("undici.globalDispatcher.1")` to a plain undici `Agent` when
@@ -50,6 +55,7 @@
  */
 
 import { Agent, fetch as undiciFetch } from "undici";
+import { isPrivateLanHost } from "./models/local-endpoint.js";
 
 /** The loopback hosts Tandem writes. `URL.hostname` keeps the IPv6 brackets. */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "[::1]"]);
@@ -73,6 +79,14 @@ export function isLoopbackTarget(input: FetchInput): boolean {
   return url !== undefined && LOOPBACK_HOSTS.has(url.hostname);
 }
 
+/** Whether `input` names loopback (`127.0.0.1` / `[::1]`) or a private LAN IP
+ *  literal (RFC 1918 IPv4 or RFC 4193 IPv6 ULA). */
+export function isLocalOrPrivateTarget(input: FetchInput): boolean {
+  const url = targetUrl(input);
+  if (url === undefined) return false;
+  return LOOPBACK_HOSTS.has(url.hostname) || isPrivateLanHost(url.hostname);
+}
+
 // Lazy: nothing is allocated in a program that never makes the request.
 let agent: Agent | undefined;
 function proxyFreeAgent(): Agent {
@@ -80,17 +94,20 @@ function proxyFreeAgent(): Agent {
   return agent;
 }
 
-/**
- * Drop-in `fetch`. Loopback targets use undici with a proxy-free agent; every
- * other target uses the global `fetch`, looked up at call time.
- *
- * undici's `fetch` is a different implementation from the global one, and its
- * `Request` is a different class, so a global `Request` handed to it would
- * throw. A loopback `Request` is therefore unpacked into its URL and the init
- * it carries (an explicit `init` still wins, as it does in `fetch`).
- */
-export const loopbackFetch: typeof fetch = async (input, init) => {
-  if (!isLoopbackTarget(input)) return globalThis.fetch(input, init);
+// Isolated from `proxyFreeAgent()` so slow/blackholed LAN model servers never
+// share connection-pool state with Tandem's own loopback MCP/SSE traffic. The
+// pool is the only difference: both keep undici's own 10 s connect timeout.
+let lanAgent: Agent | undefined;
+function proxyFreeLanAgent(): Agent {
+  lanAgent ??= new Agent();
+  return lanAgent;
+}
+
+async function fetchViaAgent(
+  input: FetchInput,
+  init: RequestInit | undefined,
+  dispatcher: Agent,
+): Promise<Response> {
   let target: string | URL = input as string | URL;
   let merged = init;
   if (typeof Request !== "undefined" && input instanceof Request) {
@@ -111,6 +128,33 @@ export const loopbackFetch: typeof fetch = async (input, init) => {
     ...(merged as Parameters<typeof undiciFetch>[1]),
     // The point of the module. undici's `fetch` with no dispatcher shares
     // Node's global one, and so follows an environment proxy.
-    dispatcher: proxyFreeAgent(),
+    dispatcher,
   }) as unknown as Promise<Response>;
+}
+
+/**
+ * Drop-in `fetch`. Loopback targets use undici with a proxy-free agent; every
+ * other target uses the global `fetch`, looked up at call time.
+ *
+ * undici's `fetch` is a different implementation from the global one, and its
+ * `Request` is a different class, so a global `Request` handed to it would
+ * throw. A loopback `Request` is therefore unpacked into its URL and the init
+ * it carries (an explicit `init` still wins, as it does in `fetch`).
+ */
+export const loopbackFetch: typeof fetch = async (input, init) => {
+  if (!isLoopbackTarget(input)) return globalThis.fetch(input, init);
+  return fetchViaAgent(input, init, proxyFreeAgent());
+};
+
+/**
+ * Drop-in `fetch` for the local-model client (#2778): bypasses environment
+ * proxies for loopback AND private LAN IP literals (RFC 1918 + IPv6 ULA), so
+ * document prompts never leak through `HTTP_PROXY` / `NODE_USE_ENV_PROXY=1`.
+ * Public targets still delegate to `globalThis.fetch` (never an unrestricted
+ * proxy bypass).
+ */
+export const localOrLanFetch: typeof fetch = async (input, init) => {
+  if (isLoopbackTarget(input)) return fetchViaAgent(input, init, proxyFreeAgent());
+  if (isLocalOrPrivateTarget(input)) return fetchViaAgent(input, init, proxyFreeLanAgent());
+  return globalThis.fetch(input, init);
 };

@@ -99,7 +99,7 @@ async function commentOnFirstParagraph(page: Page, text: string): Promise<void> 
 
 test.beforeAll(async () => {
   stub = await startStubModel();
-  mcp = new McpTestClient();
+  mcp = new McpTestClient(undefined, { clientName: "claude-code" });
   await mcp.connect();
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-e2e-local-chat-"));
   filePath = path.join(tmpDir, "sample.md");
@@ -290,4 +290,43 @@ test("a failed run names its cause", async ({ page }) => {
   await expect(alerts).toHaveCount(1);
   // Exactly the text, not a substring of something longer.
   await expect(alerts.locator(".msg")).toHaveText(RUN_FAILURE_NOT_FOUND);
+});
+
+test("an API key saved in Settings goes with each request, and stops when removed", async ({
+  page,
+}) => {
+  const openModel = async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { __tandemTest?: { openSettingsModal: () => void } };
+      w.__tandemTest?.openSettingsModal();
+    });
+    await page.locator("[data-testid='settings-modal-tab-models']").click();
+    await page.locator("[data-testid='model-edit-btn-e2e-stub-ollama']").click();
+    await expect(page.locator("[data-testid='model-edit-modal']")).toBeVisible();
+  };
+  const saveModel = async () => {
+    await page.locator("[data-testid='model-edit-save']").click();
+    await expect(page.locator("[data-testid='model-edit-modal']")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-testid='settings-modal']")).toHaveCount(0);
+  };
+
+  await openModel();
+  await page.locator("[data-testid='model-edit-apikey']").fill("e2e-stub-key");
+  await saveModel();
+
+  await sendChat(page, "with the key");
+  await expect.poll(() => requestsCarrying("with the key").length).toBe(1);
+  expect(requestsCarrying("with the key")[0].authorization).toBe("Bearer e2e-stub-key");
+  await expect(bubbleWith(page, STUB_REPLY).bubble).toBeVisible();
+
+  await openModel();
+  // A saved key is never shown again, only that there is one.
+  await expect(page.locator("[data-testid='model-edit-apikey']")).toHaveCount(0);
+  await page.locator("[data-testid='model-edit-apikey-remove-btn']").click();
+  await saveModel();
+
+  await sendChat(page, "without the key");
+  await expect.poll(() => requestsCarrying("without the key").length).toBe(1);
+  expect(requestsCarrying("without the key")[0].authorization).toBeUndefined();
 });

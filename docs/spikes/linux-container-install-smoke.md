@@ -6,7 +6,7 @@ Desktop
 
 ## Question
 
-The [v1.0 exit criteria](../roadmap.md#v100-exit-criteria) list Ubuntu 22.04
+The [v1.0 exit criteria](../roadmap-v1.md#v100-exit-criteria) list Ubuntu 22.04
 and Fedora 39 in the install matrix, and the standing assumption has been that
 the whole matrix is hardware-gated — no Linux box, no verification. This spike
 asked whether the *Linux* rows can be closed with containers on hardware we

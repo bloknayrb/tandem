@@ -1,0 +1,142 @@
+import {
+  ACP_ENABLED,
+  type AcpPermissionRequestView,
+  type AcpStatusResponse,
+} from "../../shared/acp/contract";
+import { notifyUser } from "../actions/executor";
+import type { AcpPickupInputs } from "../panels/chat-pickup";
+import { acpStatusView } from "../status/acp-status-view";
+import { type OtherAgent, setOtherAgentSource } from "../status/tandem-agent.svelte";
+import { createAcpPermissionsStore } from "./useAcpPermissions.svelte";
+import { createAcpStatusStore } from "./useAcpStatus.svelte";
+
+/**
+ * Single App-level coordinator combining ACP status polling + permission SSE
+ * stream into the compact props `App.svelte` hands `ChatPanel` and
+ * `addressedAiNotice` (ADR-060).
+ *
+ * Dark-flag invariant: when `ACP_ENABLED` is false, both inner stores stay
+ * completely inert (0 fetches, 0 EventSources, `chatControls = null`).
+ */
+export interface AcpChatControlsData {
+  active: boolean;
+  pickup: AcpPickupInputs | null;
+  status: AcpStatusResponse | null;
+  pendingPermissions: AcpPermissionRequestView[];
+  /** How many more wait behind the one shown. */
+  waitingPermissions: number;
+  permissionAnnouncement: string;
+  decidingPermissionId: string | null;
+  permissionError: string | null;
+  onStart: () => void | Promise<unknown>;
+  onStop: () => void | Promise<unknown>;
+  onCancel: () => void | Promise<unknown>;
+  onDecidePermission: (
+    requestId: string,
+    outcome: "selected" | "cancelled",
+    optionId?: string,
+    digest?: string,
+  ) => void | Promise<unknown>;
+}
+
+export interface AcpAppBridge {
+  readonly active: boolean;
+  /** The chosen agent is up or starting, so a Start would change nothing. */
+  readonly running: boolean;
+  readonly pendingPermissionCount: number;
+  readonly chatControls: AcpChatControlsData | null;
+  destroy(): void;
+}
+
+export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
+  const isEnabled = opts?.enabled ?? ACP_ENABLED;
+  const statusStore = createAcpStatusStore({ enabled: isEnabled });
+  const permStore = createAcpPermissionsStore({
+    enabled: isEnabled,
+    getActive: () => statusStore.isOpencodeActive,
+  });
+
+  if (isEnabled) {
+    // A browser allows six connections to one server over all its tabs, and the
+    // notify stream holds one per tab. A tab nobody sees gives this one back.
+    let visible = $state(document.visibilityState !== "hidden");
+    $effect(() => {
+      const onChange = () => {
+        visible = document.visibilityState !== "hidden";
+      };
+      document.addEventListener("visibilitychange", onChange);
+      return () => document.removeEventListener("visibilitychange", onChange);
+    });
+    $effect(() => {
+      if (statusStore.isOpencodeActive && visible) {
+        void permStore.connect();
+      } else {
+        permStore.disconnect();
+      }
+    });
+  }
+
+  /** A click that failed says why; the status alone would only stay as it was. */
+  async function reportFailure(action: Promise<unknown>): Promise<void> {
+    if (!(await action) && statusStore.error) notifyUser("warning", statusStore.error);
+  }
+  const start = () => void reportFailure(statusStore.start());
+
+  const otherAgent = $derived<OtherAgent | null>(
+    statusStore.isOpencodeActive
+      ? {
+          view: acpStatusView(statusStore.status, permStore.pendingCount, isEnabled),
+          start,
+          turnOff: () => void reportFailure(statusStore.updateSettings({ startMode: "off" })),
+        }
+      : null,
+  );
+  const clearOtherAgent = isEnabled ? setOtherAgentSource(() => otherAgent) : () => {};
+
+  const chatControls = $derived<AcpChatControlsData | null>(
+    isEnabled
+      ? {
+          active: statusStore.isOpencodeActive,
+          pickup:
+            statusStore.isOpencodeActive && statusStore.status
+              ? {
+                  state: statusStore.status.state,
+                  pendingPermissions: permStore.pendingCount,
+                }
+              : null,
+          status: statusStore.status,
+          pendingPermissions: permStore.pending,
+          waitingPermissions: permStore.waiting,
+          permissionAnnouncement: permStore.announcement,
+          decidingPermissionId: permStore.decidingId,
+          permissionError: permStore.error,
+          onStart: start,
+          onStop: () => reportFailure(statusStore.stop()),
+          onCancel: () => reportFailure(statusStore.cancelTurn()),
+          onDecidePermission: (requestId, outcome, optionId, digest) =>
+            permStore.decide(requestId, outcome, optionId, digest),
+        }
+      : null,
+  );
+
+  return {
+    get active() {
+      return statusStore.isOpencodeActive;
+    },
+    get running() {
+      const state = statusStore.isOpencodeActive ? statusStore.status?.state : undefined;
+      return state === "starting" || state === "ready" || state === "busy";
+    },
+    get pendingPermissionCount() {
+      return isEnabled ? permStore.pendingCount : 0;
+    },
+    get chatControls() {
+      return chatControls;
+    },
+    destroy() {
+      clearOtherAgent();
+      permStore.destroy();
+      statusStore.destroy();
+    },
+  };
+}

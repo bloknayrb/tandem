@@ -1,4 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  forgetOpencodeWatch,
+  noteOpencodeWatch,
+} from "../../src/server/events/opencode-watchers.js";
+import { subscribe, unsubscribe } from "../../src/server/events/queue.js";
 import {
   isErrorEnvelope,
   mcpError,
@@ -11,6 +16,7 @@ import {
   takeWakeAdvisory,
   WAKE_ADVISORY_TEXT,
 } from "../../src/server/mcp/wake-advisory.js";
+import { TANDEM_OWNER_ID } from "../../src/server/sessions/ownership.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
 
@@ -56,6 +62,12 @@ describe("takeWakeAdvisory", () => {
     expect(takeWakeAdvisory(0)).not.toBeNull();
     expect(takeWakeAdvisory(0)).toBeNull();
     expect(takeWakeAdvisory(1)).toBeNull(); // consumer attaches — re-arms
+    expect(takeWakeAdvisory(0)).toBe(WAKE_ADVISORY_TEXT);
+  });
+
+  it("is not for the agent Tandem runs, which Tandem wakes, and leaves it owed", () => {
+    // The managed agent's waker (ADR-060) is no external subscriber.
+    expect(takeWakeAdvisory(0, true)).toBeNull();
     expect(takeWakeAdvisory(0)).toBe(WAKE_ADVISORY_TEXT);
   });
 
@@ -137,7 +149,33 @@ describe("withErrorBoundary decoration", () => {
     resetWakeAdvisoryForTests();
     setCtrlMode("tandem");
   });
-  afterEach(resetWakeAdvisoryForTests);
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetWakeAdvisoryForTests();
+  });
+
+  it("knows the agent Tandem runs by its owner record", async () => {
+    vi.stubEnv("TANDEM_OWNERSHIP", "1"); // only then is there such a record
+    const tool = withErrorBoundary("tandem_status", async () => mcpSuccess({}));
+    const asked = await asTestCaller(() => tool({}), { ownerId: TANDEM_OWNER_ID });
+    expect(asked.content).toHaveLength(1);
+    expect((await asTestCaller(() => tool({}))).content).toHaveLength(2);
+  });
+
+  it("tells a Claude session that only OpenCode's plugin is attached, and never that OpenCode", async () => {
+    const plugin = () => {};
+    subscribe(plugin, "external");
+    noteOpencodeWatch(plugin);
+    try {
+      const tool = withErrorBoundary("tandem_status", async () => mcpSuccess({}));
+      const from = (clientName: string) => asTestCaller(() => tool({}), { clientName });
+      expect((await from("opencode")).content).toHaveLength(1);
+      expect((await from("claude-code")).content).toHaveLength(2);
+    } finally {
+      forgetOpencodeWatch(plugin);
+      unsubscribe(plugin);
+    }
+  });
 
   const wrap =
     (fn: () => Promise<ReturnType<typeof mcpSuccess>>) =>

@@ -6,7 +6,8 @@
 :root[data-theme="console"] {
   --console-band: 32px;
   --console-inset: clamp(6px, 1.1vw, 16px);
-  --tandem-status-clearance-total: calc(70px + var(--tandem-space-3));
+  --tandem-status-clearance: 70px;
+  --tandem-status-clearance-total: calc(var(--tandem-status-clearance) + var(--tandem-space-3));
 }
 :root[data-theme="console"] [data-tandem-mode] {
   --console-col: min(var(--console-width, 200px), calc(42vw - 40px), max(200px, 100vw - 670px));
@@ -78,7 +79,9 @@
   flex: 1;
   /* Uneven cuts, one of them half height, measured from the right. A bar too
      short for them stays whole. The colours are a border image because the
-     accessibility checks can't measure text near a background image. */
+     accessibility checks can't measure text near a background image. The mask
+     draws the full-height pieces in one layer: two stacked halves leave a line
+     where they meet when the display scale puts that edge between pixels. */
   --end: clamp(0px, (100% - 115px) * 9, 26px);
   --cut: clamp(0px, (100% - 115px) * 9, 5px);
   --half: clamp(0px, (100% - 115px) * 9, 40px);
@@ -100,13 +103,9 @@
   mask:
     linear-gradient(
       to left,
-      var(--tandem-lcars-ink) var(--end),
-      transparent 0 var(--a),
+      transparent var(--a),
       var(--tandem-lcars-ink) 0 var(--b),
-      transparent 0 var(--c),
-      var(--tandem-lcars-ink) 0 var(--d),
-      transparent 0 var(--e),
-      var(--tandem-lcars-ink) 0
+      transparent 0
     )
     bottom / 100% 50% no-repeat border-box,
     linear-gradient(
@@ -117,7 +116,7 @@
       transparent 0 var(--e),
       var(--tandem-lcars-ink) 0
     )
-    top / 100% 50% no-repeat border-box;
+    border-box;
   margin-left: 6px;
   pointer-events: none;
 }
@@ -478,6 +477,12 @@
 :root[data-theme="console"] .settings-modal-sidebar-nav {
   gap: 0;
 }
+:root[data-theme="console"] .settings-modal-nav-group-label {
+  font: 600 14px / 1.25 var(--tandem-font-sans);
+  color: var(--tandem-lcars-tan);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 :root[data-theme="console"] .settings-modal-nav-btn {
   justify-content: flex-end;
   padding-right: 16px;
@@ -485,20 +490,24 @@
 :root[data-theme="console"] .settings-modal-nav-btn svg {
   margin-right: auto;
 }
-/* The option cards carry inline colours, hence !important. */
+/* All twelve pages have to fit the dialog's full height. The extra class
+   outranks the shared menu-row margin above. */
+:root[data-theme="console"] .settings-modal-sidebar-nav .settings-modal-nav-btn {
+  margin-block: 1px;
+}
 :root[data-theme="console"] .settings-modal .settings-card {
-  border-radius: 0 !important;
-  font-size: 14px !important;
+  border-radius: 0;
+  font-size: 14px;
 }
 :root[data-theme="console"] .settings-modal .settings-card:not([aria-disabled="true"], :disabled) {
-  background: var(--tandem-lcars-bluegrey) !important;
-  color: var(--tandem-lcars-ink) !important;
-  border-color: transparent !important;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  border-color: transparent;
 }
 :root[data-theme="console"]
   .settings-modal
   .settings-card[aria-checked="true"]:not([aria-disabled="true"], :disabled) {
-  background: var(--tandem-lcars-orange) !important;
+  background: var(--tandem-lcars-orange);
   box-shadow: inset 6px 0 var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .settings-modal .settings-card:focus-visible {
@@ -1072,13 +1081,9 @@
   mask:
     linear-gradient(
       to left,
-      var(--tandem-lcars-ink) var(--end),
-      transparent 0 var(--a),
+      transparent var(--a),
       var(--tandem-lcars-ink) 0 var(--b),
-      transparent 0 var(--c),
-      var(--tandem-lcars-ink) 0 var(--d),
-      transparent 0 var(--e),
-      var(--tandem-lcars-ink) 0
+      transparent 0
     )
     top / 100% 50% no-repeat border-box,
     linear-gradient(
@@ -1089,7 +1094,7 @@
       transparent 0 var(--e),
       var(--tandem-lcars-ink) 0
     )
-    bottom / 100% 50% no-repeat border-box;
+    border-box;
   pointer-events: none;
 }
 :root[data-theme="console"] .status-dock .title-bar-mode {

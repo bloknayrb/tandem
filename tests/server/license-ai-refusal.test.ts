@@ -25,7 +25,7 @@ import {
   startMcpServerHttp,
   startMcpServerStdio,
 } from "../../src/server/mcp/server.js";
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { TANDEM_PURCHASE_URL, TANDEM_SITE_URL } from "../../src/shared/constants.js";
 import { LICENSE_REQUIRED } from "../../src/shared/license-copy.js";
 import { allocPort } from "../helpers/alloc-port.js";
 
@@ -92,7 +92,7 @@ describe("aiRefusalFor (pure)", () => {
       const refusal = aiRefusalFor({ ...RESTRICTED, licenseUnverifiable: code });
       expect(refusal).toMatchObject({ error: LICENSE_REQUIRED, kind: "unverifiable" });
       expect(refusal?.message).toMatch(/^Tandem's AI features are off because your license/);
-      expect(refusal?.message).not.toContain(TANDEM_PURCHASE_URL);
+      expect(refusal?.message).not.toContain(TANDEM_SITE_URL);
     },
   );
 

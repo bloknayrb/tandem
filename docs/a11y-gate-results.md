@@ -7,7 +7,7 @@ aliases: [Accessibility gate results, A11y gate, Accessibility gate]
 
 [Home](README.md) › [Releases and operations](maps/releases-and-ops.md)
 
-v1.0 exit criterion, `docs/roadmap.md` § "v1.0.0 Exit Criteria → Accessibility".
+v1.0 exit criterion, `docs/roadmap-v1.md` § "v1.0.0 Exit Criteria → Accessibility".
 Run date: 2026-08-05. Branch: `feat/v10-accessibility-gate`.
 
 Six criteria. **Four automated and passing, two unrun** — the two screen-reader
@@ -427,7 +427,7 @@ caught by noticing a causally impossible reading, not by review.
 ## Related
 
 - [Releases and operations map](maps/releases-and-ops.md) — the other v1.0 gates and the release process.
-- [Roadmap: v1.0 exit criteria](roadmap.md#v100-exit-criteria) — where the accessibility criteria are defined.
+- [Roadmap: v1.0 exit criteria](roadmap-v1.md#v100-exit-criteria) — where the accessibility criteria are defined.
 - [Semantic tokens](semantic-tokens.md) — the colour tokens whose contrast A6 measures.
 - [Performance gate results](perf-gate-results.md) — the sibling gate's recorded runs.
 - [Glossary: annotation](glossary.md#annotation) — the cards and underlines several criteria scan.

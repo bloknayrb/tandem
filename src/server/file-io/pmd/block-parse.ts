@@ -18,6 +18,7 @@
  */
 import {
   atxOf,
+  boxOf,
   closesFence,
   fenceOpenOf,
   isCloserLine,
@@ -27,12 +28,13 @@ import {
   type ListMarker,
   listMarkerOf,
   setextLevel,
+  startsBlock,
   unindented,
 } from "../../../shared/pmd/block-starts.js";
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseDefinitions } from "../../../shared/pmd/refs.js";
-import { isDelimiterLine, rowCellCount } from "../../../shared/pmd/table.js";
+import { hasPipe, isClosedRow, isDelimiterLine, rowCellCount } from "../../../shared/pmd/table.js";
 
 export interface Line {
   text: string;
@@ -77,6 +79,8 @@ export interface PLeaf {
   /** rawdir: directives still open inside it. */
   rawOpen?: number;
   setext?: 1 | 2;
+  /** para: the text after a list item's box, which holds no definitions (SPEC 3.1). */
+  afterBox?: boolean;
 }
 
 export type ContKind = "root" | "quote" | "list" | "item" | "directive";
@@ -97,6 +101,11 @@ export interface PCont {
   /** item: the content's column, counted from where the marker line starts in its container. */
   contentCol?: number;
   startedBlank?: boolean;
+  /**
+   * item: its box (SPEC 3.1, Boxes): the box as written with the spaces and
+   * tabs after it, whether it is ticked, and whether nothing followed it.
+   */
+  box?: ItemBox;
   /** list */
   ordered?: boolean;
   listKind?: string;
@@ -108,6 +117,12 @@ export interface PCont {
 }
 
 export type PNode = PLeaf | PCont;
+
+export interface ItemBox {
+  text: string;
+  checked: boolean;
+  alone: boolean;
+}
 
 export const MAX_DEPTH = 32;
 
@@ -261,12 +276,14 @@ function viewsOf(st: State, v0: Line, idx: number): Line[] {
 // -- Tables ----------------------------------------------------------------------
 
 /**
- * Does a table start at line `i` in container `c` (the chain up to it)? A
- * run of lines that start with a pipe holds a table at its first delimiter
- * row that has a row with as many cells straight above it; the table starts
- * at the first of the rows above with that many cells (its header rows), and
- * what is above them is a paragraph (SPEC 3.1). A delimiter row with no such
- * row above is text. A run is scanned once per container.
+ * Does a table start at line `i` in container `c` (the chain up to it)? Line `i`
+ * may read like a block alone (`2. a | b` under a paragraph: GFM takes a paragraph's
+ * last line as a header); the lines after it hold a pipe and start no block. A table at its
+ * first delimiter row that has a row with as many cells straight above it;
+ * the table starts at that row, or higher at the rows above it that start and
+ * end with a pipe and have as many cells (its header rows), and what is above
+ * them is a paragraph (SPEC 3.1). A delimiter row with no such row above is
+ * text. A lazy line is never in the run. A run is scanned once per container.
  */
 function tableStartsAt(st: State, upTo: number, i: number, first: string): boolean {
   const c = st.chain[upTo];
@@ -277,28 +294,48 @@ function tableStartsAt(st: State, upTo: number, i: number, first: string): boole
   }
   const known = memo.get(i);
   if (known !== undefined) return known;
+  const texts = [first, ...rowRun(st, upTo, i)];
+  const start = headerStart(texts);
+  // Lines before the table's first header row start none. The table takes
+  // the lines after it as rows, so none of them is asked again.
+  for (let k = 0; k < texts.length && k <= start; k++) memo.set(i + k, k === start);
+  if (start === -1) for (let k = 0; k < texts.length; k++) memo.set(i + k, false);
+  return memo.get(i) as boolean;
+}
+
+/** The lines after `i` in container `upTo` that could be rows above or at a delimiter row. */
+function rowRun(st: State, upTo: number, i: number): string[] {
   const chain = st.chain.slice(0, upTo + 1);
-  const run: number[] = [i];
-  const texts: string[] = [first];
+  const texts: string[] = [];
   for (let j = i + 1; j < st.lines.length; j++) {
     const m = matchChain(chain, { text: st.lines[j], abs: j + 1, col: 0 });
     if (m.idx !== upTo) break;
     const t = unindented(m.v.text, m.v.col);
-    if (t === null || !t.startsWith("|")) break;
-    run.push(j);
+    if (t === null || !t.includes("|") || startsBlock(t)) break;
     texts.push(t);
   }
+  return texts;
+}
+
+/** The index of a run's first header row, or -1 when it holds no table. */
+function headerStart(texts: string[]): number {
   const counts = texts.map(rowCellCount);
-  let start = -1;
-  for (let k = 1; k < texts.length && start === -1; k++) {
-    if (!isDelimiterLine(texts[k]) || counts[k - 1] !== counts[k]) continue;
+  for (let k = 1; k < texts.length; k++) {
+    // The row straight above the delimiter row has a pipe of its own (SPEC 3.1).
+    if (!isDelimiterLine(texts[k]) || counts[k - 1] !== counts[k] || !hasPipe(texts[k - 1])) {
+      continue;
+    }
     let h = k - 1;
-    while (h > 0 && counts[h - 1] === counts[k]) h--;
-    start = h;
+    while (h > 0 && counts[h - 1] === counts[k] && isClosedRow(texts[h - 1])) h--;
+    return h;
   }
-  // Lines before the table's first header row start none; the table takes the rest.
-  run.forEach((j, k) => memo.set(j, start !== -1 && k >= start));
-  return memo.get(i) as boolean;
+  return -1;
+}
+
+/** Does the line end a table: a blank line, an indented one, or one that starts another block? */
+function endsTable(v: Line): boolean {
+  const t = unindented(v.text, v.col);
+  return t === null || isBlankText(t) || startsBlock(t);
 }
 
 // -- Starts --------------------------------------------------------------------
@@ -313,13 +350,15 @@ interface Ctx {
 }
 
 function startsTable(ctx: Ctx, t: string): boolean {
-  return t.startsWith("|") && tableStartsAt(ctx.st, ctx.at, ctx.i, t);
+  return t.includes("|") && tableStartsAt(ctx.st, ctx.at, ctx.i, t);
 }
 
 /**
  * Does this line start a block where a paragraph could otherwise go on
  * lazily? Any list item and any HTML block may start there; an indented line
- * never does, and a setext underline does not apply.
+ * never does, and a setext underline does not apply. A table does not: a row
+ * of a table is not written lazily (SPEC 3.1), so the line goes on with the
+ * paragraph, as GitHub Flavored Markdown reads it.
  */
 function startsBlockLazily(ctx: Ctx): boolean {
   const t = unindented(ctx.v.text, ctx.v.col);
@@ -327,8 +366,7 @@ function startsBlockLazily(ctx: Ctx): boolean {
   if (t.startsWith(">") || atxOf(t) || fenceOpenOf(t) || isRule(t)) return true;
   // A paragraph is open, so a type 7 line cannot interrupt it: it is lazy text.
   if (htmlBlockStart(t, true) !== 0 || listMarkerOf(t)) return true;
-  if (isCloserLine(t) || isDirectiveOpen(t) || isLeafDirective(t)) return true;
-  return startsTable(ctx, t);
+  return isCloserLine(t) || isDirectiveOpen(t) !== null || isLeafDirective(t) !== null;
 }
 
 function cont(ctx: Ctx): PCont {
@@ -388,8 +426,9 @@ function closeDirective(ctx: Ctx): void {
   ctx.st.chain.pop();
 }
 
-/** The marker as written and the item's first content line. */
-function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; content: Line } {
+/** An item's first line: its marker, content column and content; `base` is the column after the marker itself. */
+type FirstLine = { marker: string; w: number; base: number; content: Line };
+function itemFirstLine(ctx: Ctx, m: ListMarker): FirstLine {
   const v = ctx.v;
   const lead = leadingSpace(v.text, v.col);
   const afterAt = lead.chars + m.length;
@@ -400,6 +439,7 @@ function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; co
     return {
       marker: v.text.slice(0, afterAt),
       w: base + 1,
+      base,
       content: { text: "", abs: v.abs, col: v.col + base + 1 },
     };
   }
@@ -408,6 +448,7 @@ function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; co
     return {
       marker: v.text.slice(0, afterAt + sp.chars),
       w: base + sp.cols,
+      base,
       content: { text: after.slice(sp.chars), abs: v.abs, col: markerCol + sp.cols },
     };
   }
@@ -415,7 +456,7 @@ function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; co
   const text = dropColumns(after, markerCol, 1);
   const marker =
     text.length < after.length ? v.text.slice(0, afterAt + 1) : v.text.slice(0, afterAt);
-  return { marker, w: base + 1, content: { text, abs: v.abs, col: markerCol + 1 } };
+  return { marker, w: base + 1, base, content: { text, abs: v.abs, col: markerCol + 1 } };
 }
 
 function sameList(c: PCont, m: ListMarker): boolean {
@@ -441,13 +482,55 @@ function startItem(ctx: Ctx, m: ListMarker): boolean {
   } else {
     closeFrom(ctx.st, ctx.at);
   }
+  const box = boxOf(first.content.text);
   const item = newCont("item", cont(ctx), ctx.v.abs, {
     marker: first.marker,
     contentCol: first.w,
     startedBlank: first.content.text === "",
   });
   pushCont(ctx, item, first.content);
-  return first.content.text !== "";
+  if (box) startBoxed(ctx, item, box, first);
+  return box === null && first.content.text !== "";
+}
+
+/**
+ * An item that starts with a box (SPEC 3.1, Boxes): the box leaves its text,
+ * and what follows it on the line is a paragraph whatever it starts with,
+ * though the line under it can still make it a heading or a table. With
+ * nothing after it, the item holds the box, so a blank line does not end it,
+ * and its blocks start on the next line one column after the marker, as an
+ * item's with nothing after its marker do.
+ */
+function startBoxed(
+  ctx: Ctx,
+  item: PCont,
+  box: { checked: boolean; length: number },
+  first: { base: number; content: Line },
+): void {
+  const text = first.content.text;
+  const rest = text.slice(box.length);
+  const alone = isBlankText(rest);
+  item.box = { text: text.slice(0, box.length), checked: box.checked, alone };
+  item.startedBlank = false;
+  if (alone) {
+    // One column after the marker, counted in columns (a tab in the indent).
+    item.contentCol = first.base + 1;
+    return;
+  }
+  ctx.v = {
+    text: rest,
+    abs: first.content.abs,
+    col: columnAfter(text, box.length, first.content.col),
+  };
+  if (startsTable(ctx, rest)) leafHere(ctx, "table", true);
+  else leafHere(ctx, "para", true, { afterBox: true });
+}
+
+/** The column after the first `n` characters of `text`, which starts at `col`. */
+function columnAfter(text: string, n: number, col: number): number {
+  let c = col;
+  for (let k = 0; k < n; k++) c = text[k] === "\t" ? c + 4 - (c % 4) : c + 1;
+  return c;
 }
 
 function paraTip(ctx: Ctx): PLeaf | null {
@@ -512,8 +595,7 @@ function tryLeafStart(ctx: Ctx, t: string, interrupting: boolean): boolean {
   // text). At most two such checks per paragraph: one that finds definitions
   // alone adds the underline as text, which no definition can hold.
   const under = para ? setextLevel(t) : 0;
-  const level =
-    under !== 0 && definitionLines(para?.lines ?? []) < (para?.lines.length ?? 0) ? under : 0;
+  const level = under !== 0 && leafDefinitionLines(para) < (para?.lines.length ?? 0) ? under : 0;
   if (para && level !== 0) {
     para.lines.push(ctx.v);
     para.kind = "setext";
@@ -526,6 +608,11 @@ function tryLeafStart(ctx: Ctx, t: string, interrupting: boolean): boolean {
     return true;
   }
   return false;
+}
+
+/** How many of an open paragraph's first lines are definitions: none after a box. */
+export function leafDefinitionLines(leaf: PLeaf | null): number {
+  return !leaf || leaf.afterBox ? 0 : definitionLines(leaf.lines);
 }
 
 /**
@@ -606,15 +693,13 @@ function feedTip(ctx: Ctx, tip: PLeaf): boolean {
       }
       closeLeaf(ctx.st, tip);
       return false;
-    case "table": {
-      const t = unindented(v.text, v.col);
-      if (t?.startsWith("|")) {
+    case "table":
+      if (!endsTable(v)) {
         tip.lines.push(v);
         return true;
       }
       closeLeaf(ctx.st, tip);
       return false;
-    }
     case "rawdir":
       feedRawDirective(ctx.st, tip, v);
       return true;

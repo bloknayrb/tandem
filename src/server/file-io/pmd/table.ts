@@ -11,7 +11,7 @@ import { alignOf, type PmdTable, type Row } from "../../../shared/pmd/table.js";
 
 /** Can Tandem's GFM-shaped editor table hold this table exactly? */
 function fitsEditorTable(t: PmdTable, refs: RefMap): boolean {
-  if (t.delimiterAt !== 1) return false;
+  if (t.delimiterAt !== 1 || t.badRows.length > 0) return false;
   const width = t.rows[1].cells.length;
   return t.rows.every(
     (r) =>

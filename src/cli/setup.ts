@@ -11,6 +11,7 @@ import {
   detectionRefusal,
   detectTargets,
   installSkill,
+  MCP_URL,
   PACKAGE_ROOT,
   PathRejectedError,
   resolveChannelShimIntent,
@@ -18,11 +19,19 @@ import {
   validateChannelShimPrereq,
   warmClaudeCodeBridge,
 } from "../server/integrations/apply.js";
+import { applyOpencodeConfig } from "../server/integrations/opencode-config.js";
+import {
+  forgetOpencodePluginOff,
+  installOpencodePlugin,
+  switchOffOpencodePlugin,
+} from "../server/integrations/opencode-plugin-file.js";
+import { loopbackPort } from "../server/integrations/opencode-plugin-read.js";
 import { readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate } from "../shared/cli-runtime.js";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../shared/constants.js";
 import {
   ERROR_CODE_CONFIG_MALFORMED,
+  ERROR_CODE_CONFIG_MANUAL_EDIT,
   ERROR_CODE_CONFIG_TOO_LARGE,
   targetPushSupport,
 } from "../shared/integrations/contract.js";
@@ -39,8 +48,10 @@ export function parseTargetArgs(args: string[]): {
   unknown: string[];
 } {
   const raw = args.filter((a) => a.startsWith("--target=")).map((a) => a.slice("--target=".length));
-  const targets = raw.filter((t): t is TargetKind => t === "claude-code" || t === "claude-desktop");
-  const unknown = raw.filter((t) => t !== "claude-code" && t !== "claude-desktop");
+  const isTarget = (t: string): t is TargetKind =>
+    t === "claude-code" || t === "claude-desktop" || t === "opencode";
+  const targets = raw.filter(isTarget);
+  const unknown = raw.filter((t) => !isTarget(t));
   return { targets, unknown };
 }
 
@@ -54,8 +65,18 @@ export function parseTargetArgs(args: string[]): {
  * deletes a deliberate opt-in. Pure + side-effect-free for unit testing.
  */
 export function parseChannelShimArgs(args: string[]): { intent?: boolean; conflict: boolean } {
-  const on = args.includes("--with-channel-shim");
-  const off = args.includes("--without-channel-shim");
+  return parseOnOffArgs(args, "channel-shim");
+}
+
+/** The same for `--with-opencode-wake` and `--without-opencode-wake`; neither
+ * leaves the plugin as the user last had it. */
+export function parseOpencodeWakeArgs(args: string[]): { intent?: boolean; conflict: boolean } {
+  return parseOnOffArgs(args, "opencode-wake");
+}
+
+function parseOnOffArgs(args: string[], name: string): { intent?: boolean; conflict: boolean } {
+  const on = args.includes(`--with-${name}`);
+  const off = args.includes(`--without-${name}`);
   if (on && off) return { conflict: true };
   if (on) return { intent: true, conflict: false };
   if (off) return { intent: false, conflict: false };
@@ -72,6 +93,9 @@ export interface SetupOptions {
   apply?: boolean;
   force?: boolean;
   withChannelShim?: boolean;
+  /** `--without-opencode-wake` (false): remove OpenCode's wake plugin and leave it
+   *  out from now on. `--with-opencode-wake` (true): add it again after that. */
+  opencodeWake?: boolean;
   /**
    * Restrict to specific target kinds (`--target=claude-code|claude-desktop`).
    * Empty/undefined = all detected targets.
@@ -104,6 +128,36 @@ function printGuidance(): void {
       "    non-interactively. Honors --force, --target=<kind>,\n" +
       "    --with-channel-shim, --without-channel-shim.\n",
   );
+}
+
+/** `--target=opencode` alone: nothing of Claude's is set up, its skill included. */
+function isOpencodeOnly(targets: TargetKind[] = []): boolean {
+  return targets.length > 0 && targets.every((t) => t === "opencode");
+}
+
+async function installClaudeSkill(): Promise<void> {
+  // Skill install is per-user, not per-integration — run it on any --apply
+  // invocation (contrarian review S5), even when no targets were written.
+  console.error("\nInstalling Claude Code skill...");
+  try {
+    const result = await installSkill();
+    if (!result.written) {
+      // The remedy names DELETING the file, never "upgrade Tandem to move it":
+      // no Tandem version moves a `version: 999` file, so that would be a
+      // dead-end fix line.
+      console.error(
+        `  \x1b[33m⚠\x1b[0m kept the installed skill (v${result.onDiskVersion} on disk is newer ` +
+          `than this install's v${result.bundledVersion}) — delete ` +
+          "~/.claude/skills/tandem/SKILL.md and re-run to replace it",
+      );
+    } else {
+      console.error("  \x1b[32m✓\x1b[0m ~/.claude/skills/tandem/SKILL.md");
+    }
+  } catch (err) {
+    console.error(
+      `  \x1b[33m⚠\x1b[0m Could not install skill: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 async function applySetup(opts: SetupOptions): Promise<void> {
@@ -219,28 +273,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
     }
   }
 
-  // Skill install is per-user, not per-integration — run it on any --apply
-  // invocation (contrarian review S5), even when no targets were written.
-  console.error("\nInstalling Claude Code skill...");
-  try {
-    const result = await installSkill();
-    if (!result.written) {
-      // The remedy names DELETING the file, never "upgrade Tandem to move it":
-      // no Tandem version moves a `version: 999` file, so that would be a
-      // dead-end fix line.
-      console.error(
-        `  \x1b[33m⚠\x1b[0m kept the installed skill (v${result.onDiskVersion} on disk is newer ` +
-          `than this install's v${result.bundledVersion}) — delete ` +
-          "~/.claude/skills/tandem/SKILL.md and re-run to replace it",
-      );
-    } else {
-      console.error("  \x1b[32m✓\x1b[0m ~/.claude/skills/tandem/SKILL.md");
-    }
-  } catch (err) {
-    console.error(
-      `  \x1b[33m⚠\x1b[0m Could not install skill: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
+  if (!isOpencodeOnly(opts.targets)) await installClaudeSkill();
 
   if (targets.length > 0 && outcome.failures < targets.length) {
     printPushStatus(outcome.shimRegisteredFor);
@@ -263,7 +296,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
  * population #1801 exists for — was told to fix JSON that parses perfectly and
  * to restore a backup they have no reason to have, then to re-run the identical
  * command. The wizard already branches on `err.reason`
- * (`IntegrationWizardModal#resultErrorText`); this is the CLI half of the same
+ * (`resultErrorText`); this is the CLI half of the same
  * fact.
  */
 function refusalSummary(reasons: readonly ConfigRefusalError["reason"][]): string {
@@ -293,6 +326,9 @@ function refusalSummary(reasons: readonly ConfigRefusalError["reason"][]): strin
       "backup, then re-run:\n" +
       "  tandem setup --apply"
     );
+  }
+  if (kinds.size === 1 && kinds.has(ERROR_CODE_CONFIG_MANUAL_EDIT)) {
+    return `${lead} Nothing is broken: make the change named above by hand.`;
   }
   // Mixed reasons across several targets: no single remedy is true of all of
   // them, so point at the per-target lines rather than guessing.
@@ -412,6 +448,85 @@ async function readTokenOrWarn(): Promise<string | undefined> {
   }
 }
 
+async function setUpOpencode(
+  target: DetectedTarget,
+  authToken: string | undefined,
+  withoutWake: boolean,
+): Promise<void> {
+  const { configPath, label } = target;
+  try {
+    const res = await applyOpencodeConfig(configPath, { url: `${MCP_URL}/mcp`, authToken });
+    console.error(`  \x1b[32m✓\x1b[0m ${label}`);
+    if (res.switchedOff) {
+      console.error(
+        "    Its tandem entry says `enabled: false`, which was kept: OpenCode won't connect until you remove it.",
+      );
+    } else if (!withoutWake) {
+      await addWakePlugin(configPath);
+    }
+  } catch (err) {
+    // The user is about to add the entry by hand, so the plugin is still wanted.
+    const byHand =
+      err instanceof ConfigRefusalError && err.reason === ERROR_CODE_CONFIG_MANUAL_EDIT;
+    if (byHand && !withoutWake) await addWakePlugin(configPath);
+    throw err;
+  }
+}
+
+/** The plugin is an extra: a problem adding it is a warning, never a failed setup. */
+function warnAboutPlugin(what: string, reason: string): void {
+  console.error(`    \x1b[33m⚠\x1b[0m Could not ${what} the OpenCode wake plugin: ${reason}`);
+}
+
+async function addWakePlugin(configPath: string): Promise<void> {
+  const port = loopbackPort(MCP_URL);
+  if (port === null) return;
+  try {
+    const outcome = await installOpencodePlugin(configPath, port);
+    if (outcome.result === "left") return warnAboutPlugin("add", outcome.reason);
+    if (outcome.result === "off") {
+      console.error(
+        "    Left out the OpenCode wake plugin, which you switched off. To add it again:\n" +
+          "    tandem setup --apply --target=opencode --with-opencode-wake",
+      );
+      return;
+    }
+    if (outcome.result !== "installed") return;
+    console.error(
+      "    Added a plugin, plugins/tandem-wake.js in OpenCode's settings folder. Restart OpenCode\n" +
+        "    (1.4 or newer), and new comments, replies and messages in Tandem wake a session that has used it.\n" +
+        "    OpenCode 1 downloads a helper package at its next start, which can take a minute or two;\n" +
+        "    while it can't reach the internet, each start waits about 70 seconds.\n" +
+        "    To remove it: tandem setup --apply --target=opencode --without-opencode-wake",
+    );
+  } catch (err) {
+    warnAboutPlugin("add", err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function forgetWakePluginOff(configPath: string): Promise<void> {
+  try {
+    await forgetOpencodePluginOff(configPath);
+  } catch (err) {
+    warnAboutPlugin("add", err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** The user asked for this, so a plugin that stays makes the run exit 1. */
+async function removeWakePlugin(configPath: string): Promise<void> {
+  let kept: string | undefined;
+  try {
+    const outcome = await switchOffOpencodePlugin(configPath);
+    if (outcome.result === "removed") console.error("    Removed the OpenCode wake plugin.");
+    if (outcome.result === "left") kept = outcome.reason;
+  } catch (err) {
+    kept = err instanceof Error ? err.message : String(err);
+  }
+  if (kept === undefined) return;
+  warnAboutPlugin("remove", kept);
+  process.exitCode = 1;
+}
+
 async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Promise<WriteOutcome> {
   let failures = 0;
   const refusals: ConfigRefusalError["reason"][] = [];
@@ -439,6 +554,12 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
 
   for (const t of targets) {
     try {
+      if (t.kind === "opencode") {
+        if (opts.opencodeWake === false) await removeWakePlugin(t.configPath);
+        if (opts.opencodeWake === true) await forgetWakePluginOff(t.configPath);
+        await setUpOpencode(t, token, opts.opencodeWake === false);
+        continue;
+      }
       // Opt-in since Track E: absent the flag this writes the tandem HTTP entry
       // and nothing else. It was default-on for Claude Code from #985 until an
       // inert shim was found suppressing the very signal built to warn about it.

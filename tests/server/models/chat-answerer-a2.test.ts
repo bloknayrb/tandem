@@ -263,7 +263,7 @@ describe("R7.1: a failed record write fails the user's own switch to the local m
     // No window of Tandem's was connected: the notice must still be owed.
     restart();
     prime();
-    expect(JSON.stringify(getStartupNotices())).toContain("now answered by Claude");
+    expect(JSON.stringify(getStartupNotices())).toContain("no longer set to your local model");
   });
 
   for (const source of ["allowance", "own-window"] as const) {
@@ -840,7 +840,7 @@ async function runSequence(
   };
 }
 
-const CLAUDE_AGAIN = "Chat in Tandem is now answered by Claude, not by a local model.";
+const CLAUDE_AGAIN = "Chat is no longer set to your local model. It is set to Connected assistant.";
 
 function recordJson(): Record<string, unknown> | null {
   try {
@@ -954,7 +954,7 @@ async function checkOutcome(r: Outcome, label: string): Promise<void> {
       expect(disk.setBy, `${ctx()}: no invented mark`).toBeUndefined();
     }
   }
-  // "Chat in Tandem is now answered by Claude, not by a local model" at the
+  // "Chat is no longer set to your local model. It is set to Connected assistant" at the
   // restart, after a run whose last response was saved, only when such an
   // announcement was owed before the restart (an allowance switch to Claude
   // over the user's recorded choice, or a failed start-up read of it), or the

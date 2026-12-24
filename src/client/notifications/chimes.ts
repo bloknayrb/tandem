@@ -51,6 +51,9 @@ import type { ChatSound } from "../hooks/useTandemSettings";
  * future one from failing on a detached buffer. Fetch and decode deadlines run one after the other, so a
  * very slow first load can outlast a preview's wait; it still fills the cache
  * and the next preview plays at once.
+ *
+ * The Console theme's sounds (`shell/console-sounds.ts`) use this module's
+ * context and clip loading, with their own playback and pending slot.
  */
 
 type Instrument = "glock" | "vibes" | "marimba" | "chimes" | "harp" | "xylo" | "piano" | "balafon";
@@ -211,7 +214,7 @@ export function clipsFor(sound: ReplySound): string[] {
   return [...clips];
 }
 
-function getContext(): AudioContext | null {
+export function getContext(): AudioContext | null {
   if (context) return context;
   try {
     const Ctor =
@@ -250,7 +253,7 @@ function withDeadline<T>(promise: Promise<T>, ms: number, what: string): Promise
   });
 }
 
-function fetchBytes(clip: string): Promise<ArrayBuffer> {
+export function fetchBytes(clip: string): Promise<ArrayBuffer> {
   const cached = bytes.get(clip);
   if (cached) return cached;
   // AbortController + timer rather than AbortSignal.timeout(): the latter is
@@ -270,7 +273,7 @@ function fetchBytes(clip: string): Promise<ArrayBuffer> {
   return promise;
 }
 
-function loadClip(ctx: AudioContext, clip: string): Promise<AudioBuffer> {
+export function loadClip(ctx: AudioContext, clip: string): Promise<AudioBuffer> {
   const done = ready.get(clip);
   if (done) return Promise.resolve(done);
   if (undecodable.has(clip)) return Promise.reject(new Error(`${clip} could not be decoded`));
@@ -302,7 +305,7 @@ function loadClip(ctx: AudioContext, clip: string): Promise<AudioBuffer> {
       if (bytes.get(clip) === source) bytes.delete(clip);
       if (!warned.has(clip)) {
         warned.add(clip);
-        console.warn(`[notifications] reply sound clip ${clip} failed to load:`, err);
+        console.warn(`[notifications] sound clip ${clip} failed to load:`, err);
       }
     },
   );

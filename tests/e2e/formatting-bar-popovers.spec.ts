@@ -457,3 +457,32 @@ test("formatting bar clears the top-of-shell banner stack", async ({ page }) => 
     .toBe(restingToken);
   expect(Math.round((await bar.boundingBox())!.y)).toBe(Math.round(restingTop));
 });
+
+test("a real press opens the link editor and the color picker, and they stay open", async ({
+  page,
+}) => {
+  await openFixture(page);
+  // Everything above dispatches its mousedown. A dispatched event runs no
+  // microtasks between listeners, so it can't show a popup being closed by the
+  // very press that opened it; only the browser's own input does.
+  const bar = page.locator("[data-testid='formatting-bar']");
+  const paragraph = page.locator(".tandem-editor p").first();
+  for (const [trigger, popup] of [
+    ["[aria-label='Link']", "[data-testid='toolbar-link-input']"],
+    ["[data-testid='toolbar-highlight-color-toggle']", ".highlight-picker-popover"],
+  ]) {
+    await page.locator(".tandem-editor").click();
+    await selectTextStable(paragraph);
+    const box = (await bar.locator(trigger).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // Disabled without a selection, and a disabled button fires no mousedown.
+    await expect(bar.locator(trigger)).toBeEnabled();
+    await page.mouse.down();
+    await expect(bar.locator(popup), `${trigger} pressed`).toBeVisible();
+    await page.mouse.up();
+    await expect(bar.locator(popup), `${trigger} released`).toBeVisible();
+    // Pressing elsewhere still dismisses it.
+    await paragraph.click();
+    await expect(bar.locator(popup), `${trigger} dismissed`).toHaveCount(0);
+  }
+});

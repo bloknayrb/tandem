@@ -6,7 +6,7 @@ import {
   sessionCountLabel,
   visibleLauncherFailure,
 } from "../../src/client/status/status-ai-view.js";
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { TANDEM_SITE_URL } from "../../src/shared/constants.js";
 
 type ViewInput = Parameters<typeof aiIndicatorView>[0];
 
@@ -267,7 +267,7 @@ describe("aiIndicatorView — AI off by licence", () => {
     for (const text of [v?.title ?? "", v?.ariaLabel ?? ""]) {
       expect(text).not.toMatch(/unlicensed/i);
       expect(text).not.toContain("Activate a license");
-      expect(text).not.toContain(TANDEM_PURCHASE_URL);
+      expect(text).not.toContain(TANDEM_SITE_URL);
     }
     expect(view({ aiNotice: "unlicensed" })?.title).toContain("unlicensed");
   });

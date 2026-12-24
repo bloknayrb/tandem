@@ -38,7 +38,7 @@ interface Props {
 let { textSize, editorMeasure, onUpdate }: Props = $props();
 
 const triggerLabel = $derived(
-  `Display options: text ${TEXT_SIZE_LABEL[textSize]}, measure ${EDITOR_MEASURE_LABEL[editorMeasure]}`,
+  `Display options: text ${TEXT_SIZE_LABEL[textSize]}, line width ${EDITOR_MEASURE_LABEL[editorMeasure]}`,
 );
 
 let menuOpen = $state(false);
@@ -132,8 +132,8 @@ function pick(partial: DisplayPrefsUpdate) {
         <div class="dm-div" role="separator"></div>
         <!-- Iterated from EDITOR_MEASURES, the union's source of truth, so a
              new preset cannot be settable in Settings and missing here. -->
-        <div role="group" aria-label="Reading measure">
-          <div class="dm-head" aria-hidden="true">Reading measure</div>
+        <div role="group" aria-label="Line width">
+          <div class="dm-head" aria-hidden="true">Line width</div>
           {#each EDITOR_MEASURES as measure (measure)}
             <button
               type="button"
