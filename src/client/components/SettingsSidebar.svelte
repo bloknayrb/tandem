@@ -30,10 +30,24 @@ interface Props {
   version?: string;
 }
 
-let { pages, currentId, onPick, drawer, drawerOpen, syncState, version }: Props = $props();
+let {
+  pages,
+  currentId,
+  onPick,
+  drawer,
+  drawerOpen = $bindable(),
+  syncState,
+  version,
+}: Props = $props();
 
 const uid = $props.id();
 let navEl: HTMLElement | undefined = $state();
+let asideEl: HTMLElement | undefined = $state();
+
+/** The page beside an open drawer is inert, so a press on it lands on their shared parent. */
+function closeOnPressBeside(e: PointerEvent): void {
+  if (drawer && drawerOpen && e.target === asideEl?.parentElement) drawerOpen = false;
+}
 
 /** The pages in order, split where the group heading changes. */
 const navGroups = $derived.by(() => {
@@ -60,7 +74,10 @@ export function focusCurrent(): void {
 }
 </script>
 
+<svelte:window onpointerdown={closeOnPressBeside} />
+
 <aside
+  bind:this={asideEl}
   class="settings-modal-sidebar"
   data-drawer-open={drawerOpen}
   inert={drawer && !drawerOpen}

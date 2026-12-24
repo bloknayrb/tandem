@@ -284,7 +284,7 @@ function sendTest(): void {
   <button
     type="button"
     data-testid="notifications-test-button"
-    aria-describedby="notifications-test-hint"
+    aria-describedby={testBlocked ? "notifications-test-hint" : undefined}
     disabled={testBlocked}
     onclick={sendTest}
     style="{buttonStyle} {disabledControlStyle(testBlocked)}"

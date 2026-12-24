@@ -391,12 +391,15 @@ describe("createAcpStatusStore", () => {
     dispose();
   });
 
-  it("keeps the reason an action failed when the next read fails too", async () => {
-    fetchSpy.mockImplementation(async (_url, init) =>
-      init?.method === "POST"
+  it("keeps the reason an action failed over a failed read, until an action works", async () => {
+    let refused = true;
+    let readStatus = 503;
+    fetchSpy.mockImplementation(async (_url, init) => {
+      if (init?.method !== "POST") return new Response("{}", { status: readStatus });
+      return refused
         ? new Response(JSON.stringify({ message: "OpenCode isn't installed." }), { status: 500 })
-        : new Response("{}", { status: 503 }),
-    );
+        : new Response("{}", { status: 200 });
+    });
     let store!: ReturnType<typeof createAcpStatusStore>;
     const dispose = $effect.root(() => {
       store = createAcpStatusStore({ enabled: true, pollMs: 0 });
@@ -404,6 +407,14 @@ describe("createAcpStatusStore", () => {
     await store.start();
     await store.refresh();
     expect(store.error).toBe("OpenCode isn't installed.");
+
+    refused = false;
+    await store.stop();
+    expect(store.error).toContain("HTTP 503");
+    // The newest read's reason, not the first one's.
+    readStatus = 500;
+    await store.refresh();
+    expect(store.error).toContain("HTTP 500");
     store.destroy();
     dispose();
   });

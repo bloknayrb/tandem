@@ -60,7 +60,9 @@ export function createAcpStatusStore(opts?: {
 
   let status = $state<AcpStatusResponse | null>(null);
   let loading = $state(false);
-  let error = $state<string | null>(null);
+  // An action that failed says more than a read that failed after it.
+  let actionError = $state<string | null>(null);
+  let readError = $state<string | null>(null);
   let unavailable = $state(false);
   let destroyed = false;
   let seq = 0;
@@ -113,10 +115,10 @@ export function createAcpStatusStore(opts?: {
         unavailable = res.status === 404;
         if (unavailable) {
           status = null;
-          error = null;
+          actionError = null;
+          readError = null;
         } else {
-          // An action that failed says more than the poll after it.
-          error ??= `Tandem couldn't read which assistant it runs (HTTP ${res.status}).`;
+          readError = `Tandem couldn't read which assistant it runs (HTTP ${res.status}).`;
         }
         return null;
       }
@@ -125,11 +127,12 @@ export function createAcpStatusStore(opts?: {
       // A new object would re-run everything that reads it, on every poll.
       if (JSON.stringify(next) !== JSON.stringify(status)) status = next;
       unavailable = false;
-      error = null;
+      actionError = null;
+      readError = null;
       return next;
     } catch (err) {
       if (!superseded()) {
-        error ??= err instanceof Error ? err.message : "Unable to reach ACP status";
+        readError = err instanceof Error ? err.message : "Unable to reach ACP status";
       }
       return null;
     } finally {
@@ -142,10 +145,11 @@ export function createAcpStatusStore(opts?: {
     if (destroyed) return null;
     if (res.ok) {
       status = res.data;
-      error = null;
+      actionError = null;
+      readError = null;
       return res.data;
     }
-    error = res.message;
+    actionError = res.message;
     return null;
   }
 
@@ -154,10 +158,11 @@ export function createAcpStatusStore(opts?: {
     const res = await postJson(path, body);
     if (destroyed) return false;
     if (res.ok) {
+      actionError = null;
       await Promise.all([...stores].map((read) => read()));
       return true;
     }
-    error = res.message;
+    actionError = res.message;
     return false;
   }
 
@@ -198,7 +203,7 @@ export function createAcpStatusStore(opts?: {
       return loading;
     },
     get error() {
-      return error;
+      return actionError ?? readError;
     },
     get unavailable() {
       return unavailable;

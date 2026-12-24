@@ -1042,6 +1042,18 @@ test("settings dialog resize from 1280 to 600 with focus inside — focus surviv
   expect(focusInDialogAfter).toBe(true);
 });
 
+test("a press on the page beside the open Settings drawer closes the drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  const dialog = await openSettingsDialog(page);
+  const hamburger = page.getByTestId("settings-modal-narrow-hamburger");
+  await hamburger.click();
+  await expect(hamburger).toHaveAttribute("aria-expanded", "true");
+  const box = (await dialog.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height / 2);
+  await expect(hamburger).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog).toBeVisible();
+});
+
 test("settings dialog resize from 600 to 1280 with focus on the hamburger — focus survives reflow", async ({
   page,
 }) => {

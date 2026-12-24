@@ -590,7 +590,7 @@ $effect(() => {
       currentId={activeTabId}
       onPick={goToPage}
       drawer={isNarrow}
-      drawerOpen={narrowSidebarOpen}
+      bind:drawerOpen={narrowSidebarOpen}
       {syncState}
       version={appInfo.info?.version}
     />

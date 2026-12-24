@@ -249,6 +249,12 @@ describe("moving inside Settings", () => {
     expect(find("settings-modal-content")?.inert).toBe(true);
     // Close stays outside both, and so in reach.
     expect(find("settings-modal-close-btn")?.closest("[inert]")).toBeNull();
+
+    await fireEvent.pointerDown(find("settings-modal-tab-network") as HTMLElement);
+    expect(drawer().inert).toBe(false);
+    // What a browser targets when the press is on the inert page.
+    await fireEvent.pointerDown(container.querySelector(".settings-modal-panes") as HTMLElement);
+    expect(drawer().inert).toBe(true);
   });
 
   it("puts focus on the page's name when the drawer it was picked from closes", async () => {
