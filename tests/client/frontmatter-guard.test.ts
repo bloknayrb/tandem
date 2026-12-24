@@ -1,5 +1,6 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import { AllSelection, TextSelection } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
@@ -376,6 +377,49 @@ it("never takes a block further down that shows the same text", () => {
   expect(after).toEqual([null, "paragraph:Example:", `codeBlock:${FM}`, "paragraph:End"]);
   expect(read(editor)[0]).toBe(null);
   expect(read(editor)).toHaveLength(4);
+});
+
+describe("composing with an input method", () => {
+  const compose = (editor: Editor, on: boolean) =>
+    Object.assign((editor.view as unknown as { input: object }).input, { composing: on });
+
+  it("a remote edit before it ends does not stop the repair, and nor does leaving", async () => {
+    for (const end of ["compositionend", "blur"]) {
+      const editor = makeEditor();
+      select(editor, 1);
+      compose(editor, true);
+      type(editor, "你好");
+      const { tr, doc } = editor.state;
+      editor.view.dispatch(
+        tr.insertText("!", doc.content.size - 1).setMeta(ySyncPluginKey, { isChangeOrigin: true }),
+      );
+      expect(frontmatterBlock(editor.state.doc)).toBe(null);
+      if (end !== "blur") compose(editor, false);
+      editor.view.dom.dispatchEvent(new Event(end));
+      await expect.poll(() => read(editor)).toEqual([FM, "paragraph:你好", "paragraph:Body!"]);
+    }
+  });
+});
+
+it("a paste further down leaves a first paragraph that looks like front matter alone", () => {
+  const editor = makeEditor([para("---\ndraft\n---"), para("Body")]);
+  select(editor, editor.state.doc.content.size - 1);
+  const { tr } = editor.state;
+  editor.view.dispatch(tr.insertText("!").setMeta("uiEvent", "paste"));
+  expect(read(editor)[0]).toBe(null);
+  expect(editor.state.doc.lastChild?.textContent).toBe("Body!");
+});
+
+it("Replace all counts nothing it would have to undo", async () => {
+  const editor = makeEditor([front("---\ntitle: x\n---"), para("title: x")]);
+  editor.commands.find({
+    query: "title: x",
+    caseSensitive: false,
+    wholeWord: false,
+    regexMode: false,
+  });
+  expect(await replaceAll(editor.view, "---")).toEqual({ replaced: 1, partial: false });
+  expect(read(editor)).toEqual(["---\ntitle: x\n---", "paragraph:---"]);
 });
 
 describe("any edit", () => {

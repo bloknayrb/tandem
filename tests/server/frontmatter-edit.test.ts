@@ -206,6 +206,27 @@ describe("added content", () => {
     expect(stamped.sort((a, b) => a - b)[0]).toBe(0);
   });
 
+  it("a section between two rules is appended as that", async () => {
+    const text = "---\n\n## Summary\n\nNote: points\n\n---\n\nMore\n";
+    const doc = open();
+    await call("tandem_appendContent", { content: text });
+    expect(saveMarkdown(doc)).toBe(`${FM}\n\nBody text\n\n${text}`);
+  });
+
+  it("removing it is one update for everyone else", async () => {
+    const doc = open();
+    let between = 0;
+    doc.on("update", () => {
+      const first = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+      if (!first.toString().includes("title") && first.getAttribute("markdownFrontmatter")) {
+        between++;
+      }
+    });
+    await call("tandem_edit", { from: 0, to: L + 1, newText: "" });
+    expect(between).toBe(0);
+    expect(saveMarkdown(doc)).toBe("Body text\n");
+  });
+
   it("tandem_editList never puts it in a list", async () => {
     const doc = open("- one\n- two\n");
     await call("tandem_editList", { at: 0, op: "insertAfter", markdown: "---\nb: 2\n---" });

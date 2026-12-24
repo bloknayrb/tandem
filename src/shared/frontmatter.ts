@@ -43,6 +43,26 @@ export function frontmatterEnd(text: string): number | null {
   return null;
 }
 
+/**
+ * Whether the front matter `text` starts with holds properties. `---`, a blank line,
+ * a section and `---` again has the same shape and is two rules with prose between:
+ * the first line that isn't a comment has to be a `key: value` (`key = value` or a
+ * `[table]` in TOML).
+ */
+export function startsWithProperties(text: string): boolean {
+  const end = frontmatterEnd(text);
+  if (end === null) return false;
+  const first = text
+    .slice(0, end)
+    .split(LINE_END)
+    .slice(1)
+    .find((line) => !line.startsWith("#"));
+  if (first === undefined) return false;
+  return text[0] === "-"
+    ? /^[^\s:-].*?:(?:\s|$)/.test(first)
+    : /^(?:[^\s=]+[ \t]*=|\[)/.test(first);
+}
+
 /** An edited block split into the front matter and the text that landed outside it. */
 export interface FrontmatterRepair {
   /** Valid front matter. */

@@ -253,13 +253,26 @@ export function stepBelowFrontmatter(state: EditorState): Transaction | null {
   return tr;
 }
 
-/** Whether `from`..`to` touches one of the front matter's fence lines. */
-export function touchesFence(doc: PmNode, from: number, to: number): boolean {
+/**
+ * The matches that `text` can replace: not one that touches a front matter fence, and
+ * none inside the front matter when replacing them there would break it.
+ */
+export function replaceable<M extends { from: number; to: number }>(
+  doc: PmNode,
+  matches: M[],
+  text: string,
+): M[] {
   const front = frontmatterBlock(doc);
-  if (!front) return false;
+  if (!front) return matches;
   const open = 1 + front.text.indexOf("\n");
   const close = 1 + front.text.lastIndexOf("\n") + 1;
-  return from < open || (to > close && from < front.node.nodeSize);
+  const below = matches.filter((m) => m.from >= front.node.nodeSize);
+  const inside = matches.filter((m) => m.from >= open && m.to <= close);
+  const source = inside.reduceRight(
+    (now, m) => now.slice(0, m.from - 1) + text + now.slice(m.to - 1),
+    front.text,
+  );
+  return isFrontmatterSource(source) ? [...inside, ...below] : below;
 }
 
 export interface FrontmatterGuardOptions {
@@ -288,7 +301,10 @@ export const FrontmatterGuardExtension = Extension.create<FrontmatterGuardOption
             if (!tr.docChanged) return value;
             const source = frontmatterBlock(state.doc)?.text;
             if (source !== undefined) return { source, at: IN_FENCE };
-            if (value.source === null || tr.getMeta(ySyncPluginKey)) return NONE;
+            // While an IME composes, the repair is still to come: another client's edit
+            // must not make it forget what to repair.
+            const remote = tr.getMeta(ySyncPluginKey) && !view?.composing;
+            if (value.source === null || remote) return NONE;
             return follow(tr, value, state.doc);
           },
         },
@@ -304,14 +320,15 @@ export const FrontmatterGuardExtension = Extension.create<FrontmatterGuardOption
         },
         appendTransaction(trs, _old, state) {
           if (trs.some((tr) => tr.getMeta(ySyncPluginKey))) return null;
-          const pasted = trs.some((tr) => tr.getMeta("uiEvent") === "paste");
-          if (pasted && getFormat() === "md") {
+          const pasted = trs.filter((tr) => tr.getMeta("uiEvent") === "paste");
+          if (pasted.some(changesTop) && getFormat() === "md") {
             const marked = markPasted(state);
             if (marked) return marked;
           }
           const value = guardKey.getState(state);
           // The browser owns the text while an IME composes: `compositionend` repairs.
-          if (!value || view?.composing) return null;
+          const over = !view?.composing || trs.some((tr) => tr.getMeta(guardKey)?.compositionOver);
+          if (!value || !over) return null;
           return repairStep(state.doc, state.tr, value);
         },
         props: {
@@ -340,9 +357,12 @@ export const FrontmatterGuardExtension = Extension.create<FrontmatterGuardOption
             compositionend(v) {
               // After ProseMirror has read the composed text: an empty step lets
               // `appendTransaction` see it.
-              setTimeout(() => {
-                if (!v.isDestroyed && !v.composing) v.dispatch(v.state.tr);
-              }, 50);
+              repairSoon(v);
+              return false;
+            },
+            // Leaving in the middle of a composition may send no `compositionend`.
+            blur(v) {
+              if (v.composing) repairSoon(v, true);
               return false;
             },
           },
@@ -351,6 +371,27 @@ export const FrontmatterGuardExtension = Extension.create<FrontmatterGuardOption
     ];
   },
 });
+
+/** `cutShort`: focus left, so the composition is over whatever the view says. */
+function repairSoon(view: EditorView, cutShort = false): void {
+  setTimeout(() => {
+    if (view.isDestroyed || (view.composing && !(cutShort && !view.hasFocus()))) return;
+    view.dispatch(view.state.tr.setMeta(guardKey, { compositionOver: true }));
+  }, 50);
+}
+
+/** Whether `tr` wrote into the document's first block. */
+function changesTop(tr: Transaction): boolean {
+  const end = tr.doc.firstChild?.nodeSize ?? 0;
+  let top = false;
+  tr.mapping.maps.forEach((map, i) => {
+    const rest = tr.mapping.slice(i + 1);
+    map.forEach((_from, _to, from) => {
+      if (rest.map(from, -1) < end) top = true;
+    });
+  });
+  return top;
+}
 
 /** Front matter pasted back as an ordinary first paragraph (cut and paste of a whole note). */
 function markPasted(state: EditorState): Transaction | null {

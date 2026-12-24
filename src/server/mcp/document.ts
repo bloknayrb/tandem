@@ -898,6 +898,7 @@ export function registerDocumentTools(server: McpServer): void {
                     endPos.textOffset,
                     newText,
                   );
+                  front.finish();
                 });
               } else if (!isTopLevel(startPos) || !isTopLevel(endPos)) {
                 // Cross-block where either end is nested. The top-level algorithm below
@@ -968,6 +969,7 @@ export function registerDocumentTools(server: McpServer): void {
                     endPos.textOffset,
                     newText,
                   );
+                  front.finish();
                 });
 
                 // #1765, second half. The population is exactly the captured entries whose anchor
@@ -1028,8 +1030,6 @@ export function registerDocumentTools(server: McpServer): void {
                   });
                 }
               }
-
-              front.finish();
 
               // Record authorship for the inserted text (Y.Map overlay strategy), in its own
               // transaction: anchoredRange() must read the Y.Doc state *after* the edit.

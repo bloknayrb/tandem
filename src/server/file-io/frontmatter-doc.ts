@@ -31,7 +31,7 @@ export function frontmatterOf(ydoc: Y.Doc): { el: Y.XmlElement; text: string } |
   return isFrontmatterSource(text) ? { el, text } : null;
 }
 
-/** What replacing a range does to the front matter. Call `finish` after writing. */
+/** What replacing a range does to the front matter. Call `finish` in the edit's own transaction, after writing. */
 export type FrontmatterEdit =
   /** Nothing: there is none, the range is below it, or it stays valid. */
   | { kind: "ok"; finish: () => void }

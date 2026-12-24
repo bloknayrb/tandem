@@ -22,17 +22,15 @@ export function insertChatMarkdown(
   const slice = markdownToSlice(markdown, editor.schema, format);
   // At the edge of a note's front matter, where the caret is when a note opens,
   // the text goes to a paragraph below it.
-  const below = stepBelowFrontmatter(editor.state);
-  if (below) editor.view.dispatch(below);
-  let transaction = editor.state.tr;
+  let transaction = stepBelowFrontmatter(editor.state) ?? editor.state.tr;
   if (slice) {
     transaction = transaction.replaceSelection(slice);
   } else {
     // Plain text bypasses Tiptap's HTML-string content path.
     transaction = transaction.insertText(
       markdown,
-      editor.state.selection.from,
-      editor.state.selection.to,
+      transaction.selection.from,
+      transaction.selection.to,
     );
   }
   // Both branches reassign `transaction` above, so one setMeta covers each.

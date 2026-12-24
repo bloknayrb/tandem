@@ -1,7 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { touchesFence } from "./frontmatter-guard";
+import { replaceable } from "./frontmatter-guard";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -283,8 +283,10 @@ export function replaceActive(
   if (!state || state.activeIndex < 0 || state.matches.length === 0) return false;
   const { from, to } = state.matches[state.activeIndex];
   const { tr } = view.state;
-  // A hit in a front matter fence is stepped over: replacing it would be undone.
-  if (!touchesFence(view.state.doc, from, to)) tr.insertText(replaceText, from, to);
+  // A hit whose replacement would break the front matter is stepped over: it would be undone.
+  if (replaceable(view.state.doc, [{ from, to }], replaceText).length > 0) {
+    tr.insertText(replaceText, from, to);
+  }
   view.dispatch(tr.setMeta(findReplaceKey, { type: "next" }));
   return true;
 }
@@ -302,7 +304,7 @@ export async function replaceAll(
     const state = getFindState(view.state);
     if (!state?.query) break;
     const { doc } = view.state;
-    const matches = state.matches.filter((m) => !touchesFence(doc, m.from, m.to));
+    const matches = replaceable(doc, state.matches, replaceText);
     if (matches.length === 0) break;
 
     const chunk = matches.slice(0, CHUNK);
