@@ -1,3 +1,5 @@
+import type { OpenTab } from "../types.js";
+
 /**
  * Decide the active tab id after a server document-list reconcile.
  *
@@ -41,4 +43,33 @@ export function resolveActiveTabId(params: {
 
   // Stale re-broadcast of an unchanged active id — preserve the local switch.
   return prev;
+}
+
+type ServerMetadata = Pick<OpenTab, "fileName" | "filePath" | "format" | "readOnly" | "source">;
+
+/**
+ * A kept tab with the server's metadata for it, or the same object when nothing
+ * drifted: preserving identity avoids needless rerenders.
+ */
+export function withServerMetadata<T extends ServerMetadata>(
+  tab: T,
+  entry: ServerMetadata | undefined,
+): T {
+  if (!entry) return tab;
+  const { fileName, filePath, format, readOnly } = entry;
+  // `source` must be refreshed too (#1017): a scratchpad Save-As-to-disk (#827)
+  // keeps the same documentId/room but flips source upload→file. Without this,
+  // the promoted tab keeps a stale `source: "upload"` and the rename affordance
+  // (gated on source === "file") stays disabled until a full reload.
+  const { source } = entry;
+  if (
+    fileName === tab.fileName &&
+    filePath === tab.filePath &&
+    format === tab.format &&
+    readOnly === tab.readOnly &&
+    source === tab.source
+  ) {
+    return tab;
+  }
+  return { ...tab, fileName, filePath, format, readOnly, source };
 }
