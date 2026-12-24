@@ -26,12 +26,20 @@ export interface TextPlace {
   endsLine: boolean;
 }
 
+/**
+ * A formula about to be put on one line, without its LaTeX comments: `%` runs to
+ * the end of its line, so once joined it would take the rest of the formula too.
+ */
+export function withoutLineComments(source: string): string {
+  return source.replace(/(\\[\s\S])|%.*(?=\n)/g, (_, escaped) => escaped ?? "");
+}
+
 /** One formula as it is written: verbatim, but never able to end its paragraph or cell. */
 function written(value: string, span: MathSpan, place: TextPlace): string {
   const source = value.slice(span.from, span.to);
   if (place.inCell) {
     // A cell is one line, and only a bare bar can be escaped in it: `\|` (the norm) has another name.
-    return source
+    return withoutLineComments(source)
       .replace(/\n/g, " ")
       .replace(/\\([\s\S])|\|/g, (m, next) => (m === "|" ? "\\|" : next === "|" ? "\\Vert " : m));
   }

@@ -5,7 +5,8 @@
 
 import type { Code } from "mdast";
 import * as Y from "yjs";
-import { asMathShape } from "../../shared/math/scan.js";
+import { asMathShape, scanMath } from "../../shared/math/scan.js";
+import { withoutLineComments } from "./math-save.js";
 
 /** The `codeBlock` element for a fence, with its attributes and no text yet. */
 export function codeToYxml(node: Code): Y.XmlElement {
@@ -65,10 +66,16 @@ export function codeToMdast(el: Y.XmlElement, value: string): Code {
 
 /**
  * The text a table cell keeps of a block it holds: a cell has no blocks in Markdown.
- * A formula takes its `$$` along, or its LaTeX would be escaped as prose.
+ * A formula takes its `$$` along, or its LaTeX would be escaped as prose. One that
+ * cannot stand between two `$$` (it holds a `$$` itself) is left as the prose it reads as.
  */
 export function cellBlockText(el: Y.XmlElement, value: string): string {
   const isMath = el.nodeName === "codeBlock" && el.getAttribute("language") === "math";
-  if (!isMath || value.trim() === "" || value.includes("$")) return value;
-  return `$$${value.trim().replace(/\s*\n\s*/g, " ")}$$`;
+  if (!isMath || value.trim() === "") return value;
+  const line = withoutLineComments(value.trim())
+    .trim()
+    .replace(/\s*\n\s*/g, " ");
+  const formula = `$$${line}$$`;
+  const [span] = scanMath(formula);
+  return span?.from === 0 && span.to === formula.length ? formula : value;
 }

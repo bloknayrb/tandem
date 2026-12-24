@@ -433,18 +433,35 @@ describe("formulas made in the editor", () => {
 | b $\Vert x\Vert  + \|y\| + z$ |`);
   });
 
-  it("writes a math block in a table cell as a formula in its line, not as escaped prose", () => {
+  const cellWithBlock = (latex: string) => {
     const doc = makeMarkdownDoc("| a |\n| - |\n| b |");
     const table = doc.getXmlFragment("default").get(0) as Y.XmlElement;
     const cell = (table.get(1) as Y.XmlElement).get(0) as Y.XmlElement;
     const block = new Y.XmlElement("codeBlock");
     block.setAttribute("language", "math");
     block.setAttribute("mathFence", "fence");
-    block.insert(0, [new Y.XmlText(S`\{x_1\} * y *` + "\n" + S`\frac{a}{b}`)]);
+    block.insert(0, [new Y.XmlText(latex)]);
     cell.insert(1, [block]);
-    const row = S`| b $$\{x_1\} * y * \frac{a}{b}$$ |`;
-    expect(saved(doc)).toBe(`| a |\n| - |\n${row}`);
-    expect(roundtrip(`| a |\n| - |\n${row}`)).toBe(`| a |\n| - |\n${row}`);
+    return doc;
+  };
+
+  it.each([
+    ["on two lines", S`\{x_1\} * y *` + "\n" + S`\frac{a}{b}`, S`\{x_1\} * y * \frac{a}{b}`],
+    ["with comments, which would hide the rest", "a % one\n+ b\n% two\n+ c", "a + b + c"],
+    ["with an escaped percent sign", S`5\% x` + "\n" + S`\\% note` + "\n+ y", S`5\% x \\ + y`],
+    ["with a dollar in it", S`x_1 + \text{costs \$5}`, S`x_1 + \text{costs \$5}`],
+  ])("writes a math block in a table cell as a formula in its line: %s", (_, latex, line) => {
+    const file = `| a |\n| - |\n| b $$${line}$$ |`;
+    expect(saved(cellWithBlock(latex))).toBe(file);
+    expect(roundtrip(file)).toBe(file);
+  });
+
+  it("drops a LaTeX comment from a formula whose lines a table cell joins", () => {
+    const doc = makeMarkdownDoc("| a |\n| - |\n| b |");
+    const table = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+    const cell = (table.get(1) as Y.XmlElement).get(0) as Y.XmlElement;
+    ((cell.get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(1, " $a % one\n+ c$");
+    expect(saved(doc)).toBe("| a |\n| - |\n| b $a  + c$ |");
   });
 });
 

@@ -34,6 +34,9 @@ export const mathViewKey = new PluginKey("mathView");
 /** Time one build may spend on formulas not drawn before; the rest follow in the next. */
 const BUILD_MS = 40;
 
+/** How long after KaTeX failed to load a change to the document may ask for it again. */
+const RETRY_MS = 10_000;
+
 type Attrs = Record<string, string>;
 
 /** The attributes other plugins put on the text under a drawing: comments and authorship. */
@@ -77,10 +80,12 @@ function drawnWidget(item: MathItem, el: HTMLElement, covers: Attrs[]): Decorati
       if (e.button !== 0 || e.shiftKey || root.closest("a[href]")) return;
       // A drag that started or ended here made a selection: leave it.
       if (!view.state.selection.empty) return;
+      const { doc } = view.state;
       const pos = getPos();
       // After the click has reached the editor: this removes the drawing, and
       // the comment under it is found by walking up from the click's target.
-      setTimeout(() => placeCaret(view, pos, item), 0);
+      // An edit that lands in between moves the drawing, or removes it with its place.
+      setTimeout(() => placeCaret(view, view.state.doc === doc ? pos : getPos(), item), 0);
     });
     return root;
   };
@@ -225,14 +230,14 @@ export const MathViewExtension = Extension.create<MathViewOptions>({
     const active = () => formatHasMath(this.options.getFormat());
     const cache = new DrawingCache();
     let katex: Katex | null = null;
-    let asked = false;
+    let askFrom = 0;
     let pass = 0;
     let last: { inputs: ReturnType<typeof inputsOf>; set: DecorationSet } | null = null;
     const buildAgain = laterBuild(mathViewKey, () => pass++);
 
     const load = (view: EditorView) => {
-      if (asked || !active() || mathItems(view.state.doc).length === 0) return;
-      asked = true;
+      if (Date.now() < askFrom || !active() || mathItems(view.state.doc).length === 0) return;
+      askFrom = Number.POSITIVE_INFINITY;
       loadKatex()
         .then((k) => {
           katex = k;
@@ -240,7 +245,10 @@ export const MathViewExtension = Extension.create<MathViewOptions>({
           if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(mathViewKey, {}));
         })
         // The source stays on screen, which is what the file holds.
-        .catch((err: unknown) => console.warn("[math] could not load KaTeX", err));
+        .catch((err: unknown) => {
+          askFrom = Date.now() + RETRY_MS;
+          console.warn("[math] could not load KaTeX", err);
+        });
     };
 
     return [

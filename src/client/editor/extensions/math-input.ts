@@ -108,7 +108,9 @@ export const MathInputExtension = Extension.create<MathInputOptions>({
           handleTextInput: (view, from, to, text) => {
             if (text !== "\u00a0" || !active()) return false;
             const typed = textBefore(view.state.doc.resolve(from));
-            if (scanMath(typed).at(-1)?.to !== typed.length) return false;
+            const last = scanMath(typed).at(-1);
+            if (last?.to !== typed.length) return false;
+            if (!typed.slice(last.from).includes("\n")) return false;
             const tr = view.state.tr.insertText(" ", from, to);
             const caret = TextSelection.create(tr.doc, from + 1); // selection-ok: collapsed caret after typed text
             view.dispatch(tr.setSelection(caret).scrollIntoView()); // selection-ok: a collapsed caret, after typed text

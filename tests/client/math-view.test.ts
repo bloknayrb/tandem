@@ -222,6 +222,37 @@ describe("typing", () => {
     expect(editor.getText()).toBe("$a\n+b$ ");
   });
 
+  it("follows a clicked formula that an edit moves before the caret gets there", async () => {
+    const { editor, $ } = await drawnEditor([para("a long first line"), para("$x$ b"), para("c")]);
+    vi.useFakeTimers();
+    try {
+      $(".math-drawn")[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      editor.commands.deleteRange({ from: 0, to: 19 });
+      vi.runAllTimers();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(editor.getText()).toMatch(/^\$x\$ b/);
+    expect(editor.state.selection.from).toBe(4);
+  });
+
+  it("keeps a no-break space typed after a formula on one line", () => {
+    const editor = makeEditor([para("$a$")]);
+    editor.commands.setTextSelection(4);
+    type(editor, "\u00a0");
+    expect(editor.getText()).toBe("$a$\u00a0");
+  });
+
+  it("goes by the block a chain has reached when it toggles a code block", () => {
+    const editor = makeEditor([para("p"), block("x")]);
+    editor.commands.setTextSelection(1);
+    editor.chain().setTextSelection(4).toggleCodeBlock().run();
+    expect(editor.getJSON().content?.[1]).toMatchObject({
+      type: "codeBlock",
+      attrs: { language: null, mathFence: null },
+    });
+  });
+
   it("opens a block on $$ and Enter, and leaves it the same way", () => {
     const editor = makeEditor([{ type: "paragraph" }]);
     type(editor, "$$");
@@ -273,6 +304,9 @@ describe("copying", () => {
 
   it("copies only what was selected inside one block", () => {
     expect(copied([block("abc")], 2, 4)).toBe("bc");
+    const quote = { type: "blockquote", content: [block("abc")] };
+    expect(copied([quote], 3, 5)).toBe("bc");
+    expect(copied([{ type: "blockquote", content: [quote] }], 4, 6)).toBe("bc");
   });
 });
 

@@ -1,4 +1,4 @@
-import { Extension } from "@tiptap/core";
+import { Extension, isNodeActive } from "@tiptap/core";
 import { asMathShape } from "../../../shared/math/scan";
 
 /**
@@ -46,8 +46,8 @@ export const CodeBlockFenceMeta = Extension.create({
     return {
       toggleCodeBlock:
         (attributes) =>
-        ({ commands, editor }) =>
-          editor.isActive("codeBlock", { language: "math" })
+        ({ commands, state }) =>
+          isNodeActive(state, "codeBlock", { language: "math" })
             ? commands.updateAttributes("codeBlock", { language: null, mathFence: null })
             : commands.toggleNode("codeBlock", "paragraph", attributes),
     };

@@ -20,7 +20,12 @@ function withDollars(content: Fragment): Fragment {
  * part way in, because the slice cannot tell that from the whole of it.
  */
 export function copiedContent({ content, openStart }: Slice): Fragment {
-  const inOneBlock =
-    content.childCount === 1 && openStart > 0 && content.firstChild?.type.name === "codeBlock";
-  return inOneBlock ? content : withDollars(content);
+  // A block in a list, quote or cell comes wrapped in it, one open level each.
+  let inner = content;
+  for (let open = openStart; open > 0 && inner.childCount === 1; open--) {
+    const only = inner.child(0);
+    if (only.type.name === "codeBlock") return content;
+    inner = only.content;
+  }
+  return withDollars(content);
 }

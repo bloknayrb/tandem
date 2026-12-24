@@ -356,7 +356,7 @@ function collectClientModules(dir) {
   }
   const { chunks } = JSON.parse(readFileSync(tracePath, "utf8"));
   const onDisk = walkFiles(dir).map((f) => relative(dir, f).split("\\").join("/"));
-  // The header says each bundled font's OFL text ships beside it; hold it to that.
+  // The header says each font's OFL text ships in the client's fonts/ folder; hold it to that.
   // Pairs by family: inter-tight-latin.woff2 needs OFL-InterTight.txt.
   const family = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const ofl = new Map(
