@@ -3862,13 +3862,12 @@ function dismissModelPicker() {
           layoutModel.selectRailTab("annotations");
           railContent.setActiveAnnotationId(id);
         }}
-        onClearAnnotation={() => {
-          railContent.setActiveAnnotationId(null);
-        }}
+        onClearAnnotation={() => railContent.setActiveAnnotationId(null)}
         onSlashCommandMenuChange={(open) => (slashCommandMenuOpen = open)}
         onFocusChat={focusChat}
         onComposeAnnotation={requestAnnotationComposer}
         onNotify={(n) => notifications.push(n)}
+        removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
       />
     {/snippet}
     <!-- One snippet, two call sites: left wires `marginNotes`, right wires

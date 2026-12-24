@@ -10,6 +10,7 @@
 // the right place. `editor.chain().focus()` restores focus after the popup.
 
 import type { Editor } from "@tiptap/core";
+import type { HighlightColor } from "../../../shared/types";
 import { buildPlainTextSlice } from "../utils/plain-paste";
 import { sanitizeHrefForPaste } from "../utils/url-safety";
 import type { ContextMenuActionId } from "./types";
@@ -50,6 +51,8 @@ export interface DispatchDeps {
   focusChat?: () => void;
   composeAnnotation?: (kind: "comment" | "note") => void;
   editLink?: () => void;
+  /** Toggle a highlight color on the selection; `null` removes the highlight. */
+  applyHighlight?: (color: HighlightColor | null) => void;
   /**
    * The licence refuses the AI (#1521). Re-read when the action fires, so a
    * menu event in flight across the flip cannot ask the AI or write a comment.
@@ -59,8 +62,8 @@ export interface DispatchDeps {
 
 /**
  * A selection that is still live and still worth acting on. Deliberately does
- * NOT require `editor.isEditable`: its only callers are the three annotation /
- * Ask-AI arms, and annotating a read-only document is the point of opening one
+ * NOT require `editor.isEditable`: it guards only the annotation, highlight and
+ * Ask-AI items, and annotating a read-only document is the point of opening one
  * (decision 2, #1798 — `.html` now opens read-only precisely so it can be read
  * and annotated rather than silently edited). `isEditable` stays on the arms
  * that actually mutate the document: `ctx:pastePlain`, `ctx:link:edit` and
@@ -69,6 +72,44 @@ export interface DispatchDeps {
 function hasLiveSelection(editor: Editor): boolean {
   return !editor.isDestroyed && !editor.state.selection.empty;
 }
+
+/** The items that act on the selected text without changing the document. */
+type SelectionActionId = Extract<
+  ContextMenuActionId,
+  `ctx:selection:${string}` | `ctx:highlight:${string}`
+>;
+
+function isSelectionAction(id: ContextMenuActionId): id is SelectionActionId {
+  return id.startsWith("ctx:selection:") || id.startsWith("ctx:highlight:");
+}
+
+/** The caller has checked that the selection is live. */
+function dispatchSelectionAction(id: SelectionActionId, deps: DispatchDeps): void {
+  switch (id) {
+    case "ctx:selection:askAi":
+      if (!deps.isAiDisabled()) deps.focusChat?.();
+      return;
+    case "ctx:selection:comment":
+      if (!deps.isAiDisabled()) deps.composeAnnotation?.("comment");
+      return;
+    case "ctx:selection:privateNote":
+      deps.composeAnnotation?.("note");
+      return;
+    case "ctx:highlight:none":
+      deps.applyHighlight?.(null);
+      return;
+    default:
+      // The rest are the colors: a new `ctx:selection:*` id fails to compile here.
+      deps.applyHighlight?.(HIGHLIGHT_ITEM_COLORS[id]);
+  }
+}
+
+const HIGHLIGHT_ITEM_COLORS = {
+  "ctx:highlight:yellow": "yellow",
+  "ctx:highlight:green": "green",
+  "ctx:highlight:blue": "blue",
+  "ctx:highlight:pink": "pink",
+} as const satisfies Partial<Record<SelectionActionId, HighlightColor>>;
 
 /** Resolve link state only when the native action fires. No href is retained. */
 function resolveLiveLinkHref(editor: Editor, deps: DispatchDeps): string | null {
@@ -87,6 +128,10 @@ export async function dispatchContextAction(
   deps: DispatchDeps,
 ): Promise<void> {
   const { editor } = deps;
+  if (isSelectionAction(id)) {
+    if (hasLiveSelection(editor)) dispatchSelectionAction(id, deps);
+    return;
+  }
 
   switch (id) {
     case "ctx:pastePlain": {
@@ -102,18 +147,6 @@ export async function dispatchContextAction(
       view.focus();
       return;
     }
-
-    case "ctx:selection:askAi":
-      if (deps.isAiDisabled()) return;
-      if (hasLiveSelection(editor)) deps.focusChat?.();
-      return;
-    case "ctx:selection:comment":
-      if (deps.isAiDisabled()) return;
-      if (hasLiveSelection(editor)) deps.composeAnnotation?.("comment");
-      return;
-    case "ctx:selection:privateNote":
-      if (hasLiveSelection(editor)) deps.composeAnnotation?.("note");
-      return;
 
     case "ctx:table:insertRowAbove":
       ctxChain(editor).addRowBefore().run();

@@ -78,6 +78,29 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
+describe("installContextMenu — highlights (#1361)", () => {
+  it("reads canRemoveHighlight at each right-click and passes the color through", async () => {
+    let removable = false;
+    const applyHighlight = vi.fn();
+    const { editor, target } = stubEditor();
+    teardown = installContextMenu(editor, {
+      openHref: vi.fn(),
+      applyHighlight,
+      canRemoveHighlight: () => removable,
+      isAiDisabled: () => true,
+      platform: "windows",
+    });
+    expect((await rightClick(target)).canRemoveHighlight).toBe(false);
+    removable = true;
+    expect((await rightClick(target)).canRemoveHighlight).toBe(true);
+
+    // The user's own mark, so it works with the AI off.
+    await fireAction("ctx:highlight:green");
+    await fireAction("ctx:highlight:none");
+    expect(applyHighlight.mock.calls).toEqual([["green"], [null]]);
+  });
+});
+
 describe("installContextMenu — the licence getter", () => {
   it("is read at each right-click: the request's aiDisabled follows a flip", async () => {
     let aiDisabled = true;
