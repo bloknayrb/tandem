@@ -657,7 +657,7 @@ function withRange(
   return (relRange ? { ...rest, range, relRange } : { ...rest, range }) as Annotation;
 }
 
-function remapOne(
+export function remapOne(
   ydoc: Y.Doc,
   entry: RemapEntry,
   remap: Pick<ReloadRemap, "oldText" | "oldBreaks">,

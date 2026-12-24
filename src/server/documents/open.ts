@@ -774,17 +774,8 @@ export async function openFromUpload(rawFileName: string, content: string): Prom
   );
   ensureAutoSave();
 
-  return {
-    ...buildResult(doc, {
-      documentId: id,
-      filePath: syntheticPath,
-      fileName,
-      format,
-      readOnly,
-      source: "upload",
-    }),
-    kind: "fresh",
-  };
+  const base = { documentId: id, filePath: syntheticPath, fileName, format, readOnly };
+  return { ...buildResult(doc, { ...base, source: "upload" }), kind: "fresh" };
 }
 
 /**
@@ -796,25 +787,30 @@ export async function openFromUpload(rawFileName: string, content: string): Prom
  * (`scratchpad-session.ts`, #2361); closing the tab deletes that file, and the
  * content with it.
  */
-export function openScratchpad(content?: string): Promise<FreshOpen> {
+export function openScratchpad(
+  content?: string,
+  { uuid = randomUUID(), activate }: { uuid?: string; activate?: boolean } = {},
+): Promise<FreshOpen> {
   // Optional initial markdown content (#979). Empty (the default) clears the
   // fragment; Tiptap creates a default paragraph on first mount. Structured
   // content is parsed into real blocks via the same markdown adapter. Sync
   // apply inside a single transact preserves the populate path's atomicity
   // invariant (#609). Seeded content is not authorship-stamped: a scratchpad has
   // no durable store, so the decorative overlay carries no value.
-  return openScratchpadAs(randomUUID(), async (doc) => {
+  const seed = async (doc: Y.Doc) => {
     const adapter = getAdapter("md");
     const prepared = await adapter.parse(content ?? "");
     assertPreparedFits(prepared, SCRATCHPAD_FILE_NAME, "open");
     withInternal(doc, () => adapter.apply(doc, prepared));
-  });
+  };
+  return openScratchpadAs(uuid, seed, { activate });
 }
 
 /** Open the scratchpad `uuid`, filled by `populate`: a new one, or one from the last run. */
 export async function openScratchpadAs(
   uuid: string,
   populate: (doc: Y.Doc) => Promise<void>,
+  options?: { activate?: boolean },
 ): Promise<FreshOpen> {
   const filePath = scratchpadPath(uuid);
   const fileName = SCRATCHPAD_FILE_NAME;
@@ -826,11 +822,13 @@ export async function openScratchpadAs(
   await admitPopulated(doc, id, fileName, () => populate(doc));
   trustScratchpadThreadFields(doc);
 
-  await openDocumentWhenReady({ id, filePath, format, readOnly, source: "upload" }, async () => {
+  const prepare = async () => {
     writeDocMeta(doc, id, fileName, format, readOnly);
     await initSavedBaseline(doc);
     // Skip wireAnnotationStore: every scratchpad would share one envelope.
-  });
+  };
+  const entry = { id, filePath, format, readOnly, source: "upload" as const };
+  await openDocumentWhenReady(entry, prepare, options);
   ensureAutoSave();
 
   const base = { documentId: id, filePath, fileName, format, readOnly, source: "upload" as const };

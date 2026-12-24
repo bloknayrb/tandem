@@ -135,7 +135,7 @@
     "src/server/mcp/document-service.ts|Async function 'renameDocument'": 29,
     "src/server/mcp/document-service.ts|Async function 'saveDocumentAsToDisk'": 16,
     "src/server/mcp/document-service.ts|Async function 'saveDocumentToDisk'": 33,
-    "src/server/mcp/document.ts|Async arrow function": 28,
+    "src/server/mcp/document.ts|Async arrow function": 27,
     "src/server/mcp/document.ts|Async arrow function#2": 18,
     "src/server/mcp/document.ts|Async arrow function#3": 17,
     "src/server/mcp/restore-backup.ts|Async function 'restoreBackupBody'": 16,

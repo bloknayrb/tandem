@@ -47,6 +47,7 @@ const ROUTE_GATES: RouteGate[] = [
   // ---- the old Surface B: browser document / annotation writes, now open ----
   { constant: "API_SCRATCHPAD", gate: "open", why: BROWSER_WRITE },
   { constant: "API_DOCUMENT_RELOAD", gate: "open", why: BROWSER_WRITE },
+  { constant: "API_WINDOW_COPY", gate: "open", why: BROWSER_WRITE },
   { constant: "API_BACKUPS_RESTORE", gate: "open", why: BROWSER_WRITE },
   { constant: "API_BACKUPS_ACKNOWLEDGE", gate: "open", why: BROWSER_WRITE },
   { constant: "API_REPLAY_TUTORIAL", gate: "open", why: BROWSER_WRITE },

@@ -27,6 +27,8 @@ import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
 import { FindReplaceExtension } from "./extensions/find-replace";
+import { FrontmatterGuardExtension } from "./extensions/frontmatter-guard";
+import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
@@ -42,6 +44,7 @@ import {
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
+import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import { canClearRange, highlightRange } from "./toolbar/highlight-range";
@@ -237,6 +240,10 @@ $effect(() => {
       // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
+      // An edit at a note's front matter leaves it front matter, or removes it whole.
+      FrontmatterGuardExtension.configure({ getFormat: () => format ?? undefined }),
+      // Hides its source while the properties panel above the editor shows it as a list.
+      FrontmatterViewExtension.configure({ getFormat: () => format ?? undefined }),
       // Draws a .pmd body's directives, ids and inline directives over their
       // source; decorations only, so nothing it does reaches the document.
       PmdViewExtension.configure({ getFormat: () => format ?? undefined }),
@@ -612,6 +619,9 @@ function handleEditorClick(e: MouseEvent) {
 }
 </script>
 
+{#if editor && format === "md"}
+  <PropertiesPanel {editor} {readOnly} />
+{/if}
 <div
   bind:this={editorRoot}
   onclick={handleEditorClick}

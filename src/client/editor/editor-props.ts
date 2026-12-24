@@ -133,9 +133,18 @@ export function makeEditorProps(
 
       const { selection } = view.state;
       if (selection.empty || !(selection instanceof TextSelection)) return false;
-      // A .pmd raw block saves as its text, so a link there would be lost:
-      // its own paste handler (pmd-marks.ts) puts the URL in as text.
-      if (getFormat() === "pmd" && isRaw(selection.$from.parent)) return false;
+      // A raw block saves as its text, so a link there would be lost, and the
+      // URL with it: it goes in as text. Returning false would only hand the
+      // paste to Link's own handler, which adds the same link. A .pmd has its
+      // own paste handler (pmd-marks.ts).
+      if (isRaw(selection.$from.parent)) {
+        if (getFormat() === "pmd") return false;
+        if (selection.$from.sameParent(selection.$to)) {
+          // Without the `uiEvent: "paste"` mark, which Link's paste rule acts on.
+          view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+          return true;
+        }
+      }
 
       const linkType = view.state.schema.marks.link;
       if (!linkType) return false;

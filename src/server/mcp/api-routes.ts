@@ -42,6 +42,7 @@ import {
   API_SHUTDOWN,
   API_STORE_RECLAIM_LOCK,
   API_UPLOAD,
+  API_WINDOW_COPY,
 } from "../../shared/api-paths.js";
 import { TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
 import { ERROR_CODE_BAD_ORIGIN } from "../../shared/integrations/contract.js";
@@ -86,6 +87,7 @@ import { handleClearSessions, handleDeleteSession, handleListSessions } from "./
 import { makeShutdownHandler, type ShutdownRouteDeps } from "./routes/shutdown.js";
 import { handleStoreReclaimLock } from "./routes/store-reclaim.js";
 import { handleUpload } from "./routes/upload.js";
+import { handleWindowCopy, windowCopyBody } from "./routes/window-copy.js";
 
 export { isValidNodeBinary } from "../../shared/integrations/node-binary-name.js";
 export type { Handler } from "./routes/_shared.js";
@@ -529,6 +531,9 @@ export function registerApiRoutes(
   app.get(API_PMD_ASSET, mw, handleGetPmdAsset);
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, largeBody, handleReloadFromMarkdown);
+  // What a window still held when the server restarted (#2837). Same gates, in the handler.
+  app.options(API_WINDOW_COPY, mw);
+  app.post(API_WINDOW_COPY, mw, windowCopyBody, handleWindowCopy);
 
   // Pre-overwrite document backups (#1086). GET strips absolute filePath to
   // basename for non-loopback callers (#1121 F5); POST is gated on origin

@@ -395,6 +395,10 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
       // …and, on Bedrock/Vertex/Foundry or with telemetry off, a version floor
       // (#2302): there, upgrading is what adds it.
       expect(text).toMatch(/2\.1\.310/);
+      // Permission rules covering every Bash command, both halves (#2388).
+      const flat = text.replace(/\s+/g, " ");
+      expect(flat).toMatch(/permission rule that denies every Bash command removes the tool/i);
+      expect(flat).toMatch(/asks about every Bash command prompts you/i);
       expect(text).not.toMatch(/upgrading (?:will not|won't|may not) add it/i);
     });
 
@@ -466,9 +470,9 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
     await tick();
     const text = q(container, "integration-wizard-push-mode")?.textContent ?? "";
     expect(text).toMatch(/channel shim/i);
-    // Not merely mentioned — offered as the answer to both Monitor gates being
-    // shut, which is the only thing that makes it worth a flag on every session.
-    expect(text).toMatch(/neither gate|no Monitor tool/i);
+    // Not merely mentioned — offered as the route that needs none of the
+    // Monitor preconditions, which is the only thing that makes it worth a flag on every session.
+    expect(text).toMatch(/depends on none of these/i);
   });
 
   /** Click Copy and wait for the live region to settle on `expected`. */

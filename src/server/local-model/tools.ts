@@ -47,6 +47,7 @@ import {
 import { relaySanitizationEvent } from "../annotations/migration-log.js";
 import { REPLY_TEXT_MAX } from "../annotations/schema.js";
 import { clientWritesUndoneGrant } from "../chat-client-writes.js";
+import { judgeFrontmatterEdit } from "../file-io/frontmatter-doc.js";
 import { captureSnapshot } from "../mcp/annotations.js";
 import { getOutline, getSection } from "../mcp/document.js";
 import { extractText } from "../mcp/document-model.js";
@@ -284,20 +285,16 @@ function unescapeMarkdown(quote: string): string {
  * Resolve a quote anchor to a validated, CRDT-anchored range, or a structured
  * error. Unescape + count + clamp all run against the SAME `fullText` snapshot.
  *
- * **`kind` decides the heading-INTERIOR term (#1766 follow-up), and it is a
- * required parameter so forgetting it is a compile error.** A `"replacement"`
+ * **`replacement` decides the heading-INTERIOR term (#1766 follow-up) and is
+ * judged against the front matter; it is a required parameter so forgetting it
+ * is a compile error.** A replacement (null for a comment)
  * stores `suggestedText`, which the editor's accept
  * turns into a verbatim replacement of the stored flat span — so a replacement
  * whose interior steps over a `"## "` deletes the heading, exactly as
  * `tandem_edit` did before #1766. A `"comment"` writes nothing and keeps the
  * endpoint-only rule, because a comment spanning a section is legal.
  */
-function resolveAnchor(
-  ydoc: Y.Doc,
-  rawQuote: string,
-  rawOcc: number,
-  kind: "comment" | "replacement",
-) {
+function resolveAnchor(ydoc: Y.Doc, rawQuote: string, rawOcc: number, replacement: string | null) {
   const fullText = extractText(ydoc);
   const quoted = unescapeMarkdown(rawQuote);
   // M0 fix #2: a redundant occurrence_index on a unique quote is clamped to 1.
@@ -317,7 +314,7 @@ function resolveAnchor(
   }
   const anchored = anchoredRange(ydoc, hit.from, hit.to, undefined, {
     rejectHeadingOverlap: true,
-    rejectHeadingInterior: kind === "replacement",
+    rejectHeadingInterior: replacement !== null,
   });
   if (!anchored.ok) {
     return {
@@ -327,6 +324,18 @@ function resolveAnchor(
       span: { from: hit.from, to: hit.to },
       occ,
     };
+  }
+  if (replacement !== null) {
+    const front = judgeFrontmatterEdit(ydoc, hit.from, hit.to, replacement, { deferred: true });
+    if (front.kind === "refused") {
+      return {
+        ok: false as const,
+        errorCode: "INVALID_RANGE",
+        message: front.message,
+        span: { from: hit.from, to: hit.to },
+        occ,
+      };
+    }
   }
   return { ok: true as const, anchored, span: { from: hit.from, to: hit.to }, occ };
 }
@@ -349,7 +358,12 @@ function annotateFromQuote(
 ): ToolOutcome {
   const quoted = asString(args.quoted_text);
   const occ = asOccurrence(args.occurrence_index);
-  const r = resolveAnchor(ydoc, quoted, occ, kind);
+  const r = resolveAnchor(
+    ydoc,
+    quoted,
+    occ,
+    kind === "replacement" ? (extra?.suggestedText ?? "") : null,
+  );
   if (!r.ok) {
     return {
       result: { error: r.errorCode, message: r.message },

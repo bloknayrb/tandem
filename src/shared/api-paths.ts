@@ -56,6 +56,8 @@ export const API_PMD_VIEW = "/api/pmd/view";
 // One checked image asset of an open .pmd, for the editor to draw.
 export const API_PMD_ASSET = "/api/pmd/asset";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
+// What a window still held when the server restarted (#2837): its Y.Doc state, as bytes.
+export const API_WINDOW_COPY = "/api/document/window-copy";
 // Pre-overwrite document backups (#1086). GET lists a document's restorable
 // snapshots; POST restores one through the reload lifecycle.
 export const API_BACKUPS = "/api/backups";

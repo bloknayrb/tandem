@@ -113,6 +113,8 @@ const EXCLUDED: Record<string, string> = {
   "post API_OPEN": "driven as the setup step: it opens the document every other route acts on",
   "post API_UPLOAD":
     "opens a second document from a multipart body; the open path is covered by API_OPEN",
+  "post API_WINDOW_COPY":
+    "what a window held when the server restarted (#2837), sent as a Y.Doc state rather than JSON; driven in window-copy.test.ts",
   "post API_SCRATCHPAD": "opens a new document; the open path is covered by API_OPEN",
   "post API_OWNERSHIP":
     "the ownership control itself (#2358 PR 5a): it changes ownership on purpose, at the document's turn in its queue, and is driven in ownership-control-route.test.ts",

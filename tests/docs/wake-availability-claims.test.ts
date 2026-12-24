@@ -11,7 +11,9 @@ import { WAKE_URL_PRODUCERS } from "../../src/server/mcp/wake-url.js";
  * host must expose a `Monitor` tool — gated remotely, per account, and on
  * Bedrock, Vertex or Foundry or with telemetry or nonessential traffic off also
  * needing Claude Code 2.1.310 or later (#2302) — and on Windows that tool
- * additionally requires Git Bash. Track F
+ * additionally requires Git Bash. The user's own permission rules count too: one that
+ * denies every Bash command removes the tool, and one that asks about every Bash
+ * command prompts at each arm (#2388). Track F
  * shipped the path as "nothing to install, no flag" on five surfaces and led
  * with it on four, because every measurement anyone had taken was taken on the
  * one account where it works.
@@ -25,8 +27,9 @@ import { WAKE_URL_PRODUCERS } from "../../src/server/mcp/wake-url.js";
  *  2. The obvious fallback is only conditionally useful. The plugin monitor
  *     reads the same remote account gate, so it cannot help when that gate is
  *     off. It does not share the built-in Monitor's Windows Git Bash requirement,
- *     however, so it can help when that is the missing precondition. Only the
- *     channel shim is independent of both, and the copy must preserve that split.
+ *     and it does not follow Bash permission rules, so it can help when one of those
+ *     is the cause. Only the channel shim is independent of all of them, and the copy
+ *     must preserve that split.
  *
  * Scoped to the PARAGRAPH, not the file, so a caveat buried in an unrelated
  * section three screens away does not count as qualifying the claim. Note the
@@ -100,6 +103,19 @@ const TRIGGER_CARRIERS = [
   "docs/workflows.md",
 ];
 
+/**
+ * Surfaces that list the watch's preconditions in full, so each must name the Bash
+ * permission rules beside Git Bash, in the SAME paragraph (#2388). Not `CARRIERS`:
+ * the hubs only link to the list, and CHANGELOG entries are dated history.
+ */
+const PRECONDITION_LISTS = [
+  "README.md",
+  "docs/troubleshooting.md",
+  "docs/user-guide.md",
+  "docs/glossary.md",
+  "skills/tandem/SKILL.md",
+];
+
 /** Phrasings that promise the watch costs nothing. Deliberately loose. */
 const PROMISE =
   /(nothing to install|needs? nothing installed|no install(ation)?( at all)?|needs no install)/i;
@@ -138,6 +154,24 @@ describe("wake-availability claims stay qualified", () => {
       ).toEqual([]);
     });
   }
+
+  it.each(PRECONDITION_LISTS)(
+    "%s names the Bash permission rules beside the other preconditions",
+    (rel) => {
+      const lists = paragraphs(readFileSync(join(ROOT, rel), "utf-8"))
+        .map((p) => p.replace(/\s+/g, " "))
+        .filter((p) => /per account|account where Monitor/i.test(p) && /Git Bash/.test(p));
+      expect(lists.length, `${rel}: no paragraph lists the preconditions`).toBeGreaterThan(0);
+      expect(
+        lists.some(
+          (p) =>
+            /rule that denies every Bash command[^.]*removes the (?:Monitor )?tool/i.test(p) &&
+            /asks about every Bash command[^.]*prompts?/i.test(p),
+        ),
+        `${rel}: lists the watch's preconditions without the Bash permission rules (#2388)`,
+      ).toBe(true);
+    },
+  );
 
   it("names the channel shim as the fallback independent of every Monitor precondition", () => {
     // A plugin can cover the Windows Git Bash-only gap, but not the shared
