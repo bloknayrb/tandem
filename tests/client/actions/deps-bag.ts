@@ -39,6 +39,7 @@ export function makeActionDeps(overrides: Partial<ActionDeps> = {}): ActionDeps 
     aiNotice: () => null,
     openSettings: vi.fn(),
     openVersionHistory: vi.fn(),
+    openCommentsExport: vi.fn(),
     toggleSoloMode: vi.fn(),
     openFindBar: vi.fn(),
     openFindBarTabs: vi.fn(),

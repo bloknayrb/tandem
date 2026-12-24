@@ -13,6 +13,7 @@ import {
   API_INTEGRATIONS_EXISTING,
   API_INTEGRATIONS_FIRST_RUN,
   API_INTEGRATIONS_INSTALL_CLAUDE_CODE,
+  API_INTEGRATIONS_OPENCODE_CLI_STATUS,
   API_INTEGRATIONS_SECRET,
   API_INTEGRATIONS_WALKTHROUGH_CONFIRM,
   type IntegrationsRoutesDeps,
@@ -2493,6 +2494,36 @@ describe("integrations API routes", () => {
       });
       const res = await request(app, "GET", API_INTEGRATIONS_CLAUDE_CLI_STATUS);
       expect(Object.keys(res.body as object).sort()).toEqual(["bareNameLaunchable", "presence"]);
+    });
+  });
+
+  describe(`GET ${API_INTEGRATIONS_OPENCODE_CLI_STATUS}`, () => {
+    it("names the npm package whose install did not finish, and no path", async () => {
+      const app = makeApp({
+        ...deps,
+        detectOpencodeCli: () => "INSTALLED_ON_PATH",
+        resolveOpencodeLaunch: () => ({
+          command: null,
+          knownUnstartable: true,
+          unfinishedInstall: "@opencode/cli",
+        }),
+      });
+      const res = await request(app, "GET", API_INTEGRATIONS_OPENCODE_CLI_STATUS);
+      expect(res.body).toEqual({
+        presence: "INSTALLED_ON_PATH",
+        bareNameLaunchable: false,
+        unfinishedInstall: "@opencode/cli",
+      });
+    });
+
+    it("says only that a working one can start, never where it is", async () => {
+      const app = makeApp({
+        ...deps,
+        detectOpencodeCli: () => "INSTALLED_ON_PATH",
+        resolveOpencodeLaunch: () => ({ command: "/home/me/opencode", knownUnstartable: false }),
+      });
+      const res = await request(app, "GET", API_INTEGRATIONS_OPENCODE_CLI_STATUS);
+      expect(res.body).toEqual({ presence: "INSTALLED_ON_PATH", bareNameLaunchable: true });
     });
   });
 

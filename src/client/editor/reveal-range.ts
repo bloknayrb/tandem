@@ -20,16 +20,20 @@ import { REVEAL_FLASH_CLASS, setRevealFlash } from "./extensions/reveal-flash";
  * short), park a collapsed caret at the start — which clears any earlier
  * selection and its popup, as a click would — tint the range briefly in the
  * same transaction, and centre it.
+ *
+ * `focusEditor: false` leaves the keyboard where it is, for a caller that is
+ * about to focus something else (a comment's card).
  */
 export function revealRange(
   editor: Editor,
   range: { from: number; to: number },
   behavior: ScrollBehavior,
+  { focusEditor = true }: { focusEditor?: boolean } = {},
 ): void {
   const { from, to } = range;
-  editor
-    .chain()
-    .focus(undefined, { scrollIntoView: false })
+  const chain = editor.chain();
+  if (focusEditor) chain.focus(undefined, { scrollIntoView: false });
+  chain
     .command(({ tr }) => {
       // `from` can sit at a block boundary or beside an atom, where a raw
       // TextSelection is invalid. Not `Selection.near` either: with no text

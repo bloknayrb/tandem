@@ -408,9 +408,12 @@ function findXmlTextInParallel(
       `[positions] Y.js/PM child count mismatch: yEl(${yEl.nodeName}).length=${yEl.length} vs pmNode(${pmNode.type.name}).childCount=${pmNode.childCount}`,
     );
   }
-  const count = Math.min(yEl.length, pmNode.childCount);
+  // `toArray` once, not `get(j)` per step: `get` walks the list from its start,
+  // which made every lookup quadratic in the number of blocks.
+  const yChildren = yEl.toArray();
+  const count = Math.min(yChildren.length, pmNode.childCount);
   for (let j = 0; j < count; j++) {
-    const yChild = yEl.get(j);
+    const yChild = yChildren[j];
     const pmChild = pmNode.child(j);
     const childStart = pmOffset + 1;
     if (yChild instanceof Y.XmlElement) {
@@ -434,9 +437,10 @@ function xmlTextIndexToPmPos(
 ): PmPos | null {
   let pmOffset = 0;
 
-  const nodeCount = Math.min(pmDoc.childCount, fragment.length);
+  const yNodes = fragment.toArray();
+  const nodeCount = Math.min(pmDoc.childCount, yNodes.length);
   for (let i = 0; i < nodeCount; i++) {
-    const yNode = fragment.get(i);
+    const yNode = yNodes[i];
     const pmChild = pmDoc.child(i);
     const childStart = pmOffset + 1;
     if (yNode instanceof Y.XmlElement) {

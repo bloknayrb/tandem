@@ -308,6 +308,96 @@ describe("open SSE streams pin a session against the reaper", () => {
   });
 });
 
+describe("the cap and a program that opens many connections", () => {
+  /** `others` quiet clients with a stream; `storm` newcomers named "hermes".
+   *  A closed client comes straight back, as real ones do. */
+  async function weather(others: string[], storm: number, maxSessions: number) {
+    const c = clock();
+    const closed: string[] = [];
+    let returning: string[] = [];
+    const reg = createMcpSessionRegistry({
+      maxSessions,
+      now: c.now,
+      onEvicted: (e, reason) => {
+        if (reason !== "lru" || e.clientName === "hermes") return;
+        closed.push(e.clientName ?? "?");
+        returning.push(e.clientName ?? "?");
+      },
+    });
+    let n = 0;
+    const connect = async (clientName: string) => {
+      c.advance(1);
+      const sessionId = `${clientName}-${n++}`;
+      await reg.add({ sessionId, server: fakeServer(), transport: {}, clientName });
+      reg.noteStreamOpened(sessionId);
+    };
+    for (const name of others) await connect(name);
+    for (let i = 0; i < storm; i++) {
+      await connect("hermes");
+      const back = returning;
+      returning = [];
+      for (const name of back) await connect(name);
+    }
+    expect(reg.size).toBeLessThanOrEqual(maxSessions);
+    return closed;
+  }
+
+  it("closes that program's own connections, not the quiet clients'", async () => {
+    const claude = (count: number) => Array.from({ length: count }, () => "claude-code");
+    expect(await weather(["claude-ai", ...claude(2)], 200, 16)).toEqual([]);
+    // The others hold half the slots, so the program never holds more than half.
+    expect(await weather(["claude-ai", "cursor", ...claude(6)], 200, 16)).toEqual([]);
+  });
+
+  it("closes nobody at the default cap while a program holds dozens", async () => {
+    const reg = createMcpSessionRegistry();
+    await reg.add({ sessionId: "desktop", server: fakeServer(), transport: {}, clientName: "a" });
+    for (let i = 0; i < 60; i++) {
+      const sessionId = `h-${i}`;
+      await reg.add({ sessionId, server: fakeServer(), transport: {}, clientName: "hermes" });
+    }
+    expect(reg.size).toBe(61);
+  });
+
+  it("takes a connection whose client has gone before any live one", async () => {
+    const c = clock();
+    const reg = createMcpSessionRegistry({ maxSessions: 3, now: c.now });
+    const add = (sessionId: string, clientName: string) =>
+      reg.add({ sessionId, server: fakeServer(), transport: {}, clientName });
+    await add("gone", "cursor");
+    c.advance(LIVE_RECENT_MS);
+    await add("a", "claude-code");
+    await add("b", "claude-code");
+    await add("c", "claude-code");
+    expect(reg.list().map((e) => e.sessionId)).toEqual(["a", "b", "c"]);
+  });
+
+  it("takes a connection whose client has gone even when an older one is still open", async () => {
+    const c = clock();
+    const reg = createMcpSessionRegistry({ maxSessions: 3, now: c.now });
+    const add = (sessionId: string, clientName: string) =>
+      reg.add({ sessionId, server: fakeServer(), transport: {}, clientName });
+    await add("open", "claude-code");
+    reg.noteStreamOpened("open");
+    c.advance(1);
+    await add("gone", "cursor");
+    c.advance(LIVE_RECENT_MS);
+    await add("a", "hermes");
+    await add("b", "hermes");
+    expect(reg.list().map((e) => e.sessionId)).toEqual(["open", "a", "b"]);
+  });
+
+  it("falls back to the least recently used when no client holds more than another", async () => {
+    const c = clock();
+    const reg = createMcpSessionRegistry({ maxSessions: 3, now: c.now });
+    for (const name of ["x", "y", "z", "new"]) {
+      c.advance(1);
+      await reg.add({ sessionId: name, server: fakeServer(), transport: {}, clientName: name });
+    }
+    expect(reg.list().map((e) => e.sessionId)).toEqual(["y", "z", "new"]);
+  });
+});
+
 describe("the cap and the agent Tandem runs", () => {
   const isOwnAgent = (e: { acpSpawn?: number }) => e.acpSpawn !== undefined;
 

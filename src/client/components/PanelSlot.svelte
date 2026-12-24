@@ -30,6 +30,7 @@ type OutlineSlotProps = {
   editor: Editor | null;
   headings: HeadingEntry[];
   onSectionChange?: (index: number) => void;
+  showPositions?: boolean;
   annotations?: Annotation[];
   ydoc?: Y.Doc | null;
   focusTrigger?: number;
@@ -68,6 +69,7 @@ const wrapStyle = $derived(
         editor={(rest as OutlineSlotProps).editor}
         headings={(rest as OutlineSlotProps).headings}
         onSectionChange={(rest as OutlineSlotProps).onSectionChange}
+        showPositions={(rest as OutlineSlotProps).showPositions}
         annotations={(rest as OutlineSlotProps).annotations}
         ydoc={(rest as OutlineSlotProps).ydoc}
         focusTrigger={(rest as OutlineSlotProps).focusTrigger}
@@ -87,6 +89,7 @@ const wrapStyle = $derived(
     editor={(rest as OutlineSlotProps).editor}
     headings={(rest as OutlineSlotProps).headings}
     onSectionChange={(rest as OutlineSlotProps).onSectionChange}
+    showPositions={(rest as OutlineSlotProps).showPositions}
     annotations={(rest as OutlineSlotProps).annotations}
     ydoc={(rest as OutlineSlotProps).ydoc}
     focusTrigger={(rest as OutlineSlotProps).focusTrigger}

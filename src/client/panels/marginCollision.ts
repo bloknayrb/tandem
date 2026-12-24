@@ -37,11 +37,7 @@ export const DEFAULT_GAP = 6;
  * still emitted at their natural `top` (they just don't participate as
  * push-sources, since we don't know their bottom edge).
  *
- * STUB-NON-PUSH CONTRACT (Stage C): a `stub`-density bubble must not advance the
- * collision cursor — stubs are anchor pips that overlap freely, not space-
- * claiming cards. C-2 honors this by passing `height: undefined` for stubs,
- * which lands in the unknown-height branch below (the cursor is not advanced).
- * No logic change is needed here; this comment is the contract C-2 relies on.
+ * Dots (the `stub` band) do not come through here; see `spreadPips`.
  *
  * Stable ordering for equal tops: input order is preserved by tagging the
  * original index pre-sort.
@@ -73,6 +69,49 @@ export function resolveCollisions(
   }
 
   return adjusted;
+}
+
+/** Height of a dot, and the space kept between two (#928: each is a button). */
+export const PIP_HEIGHT_PX = 22;
+export const PIP_GAP_PX = 2;
+
+/**
+ * Tops for the narrow-window dots, so that none covers another. Dots whose
+ * lines are too close share the shift: the run is centred on the lines it
+ * belongs to rather than pushed down from the first, which keeps each dot as
+ * near its own line as it can be. Never above the top of the column.
+ *
+ * This is pool-adjacent-violators: runs merge until no two overlap. Ties keep
+ * input order, as in `resolveCollisions`.
+ */
+export function spreadPips(
+  pips: readonly { id: string; top: number }[],
+  { height = PIP_HEIGHT_PX, gap = PIP_GAP_PX }: { height?: number; gap?: number } = {},
+): Map<string, number> {
+  const step = height + gap;
+  interface Run {
+    ids: string[];
+    /** Sum over the run of where its first dot would have to be for each to sit on its line. */
+    sum: number;
+  }
+  const start = (run: Run) => Math.max(0, run.sum / run.ids.length);
+  const runs: Run[] = [];
+  const ordered = pips.filter((p) => Number.isFinite(p.top)).sort((a, b) => a.top - b.top);
+  for (const pip of ordered) {
+    let run: Run = { ids: [pip.id], sum: pip.top };
+    let before = runs.at(-1);
+    while (before && start(before) + before.ids.length * step > start(run)) {
+      runs.pop();
+      const count = before.ids.length;
+      run = {
+        ids: [...before.ids, ...run.ids],
+        sum: before.sum + run.sum - run.ids.length * count * step,
+      };
+      before = runs.at(-1);
+    }
+    runs.push(run);
+  }
+  return new Map(runs.flatMap((run) => run.ids.map((id, i) => [id, start(run) + i * step])));
 }
 
 /**

@@ -82,6 +82,15 @@ pub fn is_enabled() -> bool {
     SENTRY_ENABLED.load(Ordering::Acquire)
 }
 
+/// Whether opt-in crash reporting (#921) is active. The WebView calls this to
+/// decide whether to initialise `@sentry/browser`; it can't read the
+/// `TANDEM_SENTRY_DSN` env var itself. Returns `false` (default posture) unless
+/// the operator configured a DSN at launch.
+#[tauri::command]
+pub(crate) fn sentry_enabled() -> bool {
+    is_enabled()
+}
+
 /// Opaque guard that must outlive the Tauri event loop. Holding the
 /// `ClientInitGuard` keeps the Sentry client alive (it flushes on drop), and
 /// with it the minidump integration, which owns the out-of-process crash

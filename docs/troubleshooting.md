@@ -67,17 +67,17 @@ The server must be running before Claude Code probes the MCP URL. Start it first
 - npm global install: run `tandem`.
 - From source: run `npm run dev:standalone`.
 
-If you restart the server while Claude Code is open, run `/mcp` inside Claude Code to reconnect.
+If you restart Tandem while Claude Code is open, there is normally nothing to do: Claude Code reconnects the next time it uses a Tandem tool. That first call can take up to half a minute, or fail once, so ask again before running `/mcp`. One exception: after a Windows desktop update, run `/mcp` or restart Claude Code in terminals that were open, because the update can end the program that connects them ([details](#claude-codes-tandem-entry-and-node-since-2358)). If Claude was watching for your comments and chat, ask it to watch again, because a restart ends the watch.
 
 ## MCP shows connected but Tandem tools fail
 
-`/mcp` showing `tandem ✔ connected` proves the config entry resolved at session start — a tool call is the first *real* round-trip, so it's the call that surfaces a dead or stale server. In likelihood order:
+`/mcp` showing `tandem ✔ connected` proves the config entry resolved when Claude Code last connected — a tool call is the first *real* round-trip, so it's the call that surfaces a dead or stale server. In likelihood order:
 
-1. **The server isn't running anymore.** The connection state is cached from session start. Launch Tandem (or `tandem` in a terminal), then `/mcp` to reconnect.
+1. **The server isn't running anymore.** Launch Tandem (or `tandem` in a terminal), then ask again: the next call normally reconnects. If it still fails, run `/mcp`. An older Claude Code with a direct HTTP entry can need that after a longer outage (seen on 2.1.310), and so can a terminal that was open during a Windows desktop update.
 2. **Stale URL or port.** If you've set `TANDEM_MCP_PORT` (or an old install used a different port), `~/.claude.json`'s `tandem` entry points at the wrong place: `mcpServers.tandem.url` in a direct HTTP entry, or `mcpServers.tandem.env.TANDEM_URL` in the bridge entry Tandem has written since v0.31.0. Re-run the in-app integration wizard or `tandem setup --apply`.
 3. **Stale [auth token](glossary.md#auth-token).** A rotated token with an old `Authorization` header in a non-Claude client config rejects every call (Claude configs are updated automatically by `tandem rotate-token`).
 4. **Orphaned entry from an old install.** You uninstalled (or reinstalled differently) and the old `mcpServers.tandem` entry survived. Re-run the wizard, or remove the entry — see [data-locations.md](data-locations.md) for every place Tandem writes config and the `tandem --uninstall-scrub` command that cleans them (with only the desktop app installed, run it as `npx tandem-editor --uninstall-scrub`).
-5. **The session was open across a Tandem update, and only `tandem_checkInbox` or `tandem_status` fails**, with an error that the result does not match the tool's output schema. Your client checks results against the tool list it read when it connected, and the update added a field (the multi-session ownership release added `ownership` and `owner`). Restart the session, or reconnect: `/mcp` in Claude Code, or restart Claude Desktop. Nothing on Tandem's side needs fixing.
+5. **The session was open across a Tandem update, and only `tandem_checkInbox` or `tandem_status` fails**, with an error that the result does not match the tool's output schema. This can happen in a client that checks results against the tool list it read when it connected, when the update added a field (the multi-session ownership release added `ownership` and `owner`). The Claude Code versions tested (2.1.250 to 2.1.358) accept such results. Restart the session, or reconnect: `/mcp` in Claude Code, or restart Claude Desktop. Nothing on Tandem's side needs fixing.
 
 `tandem doctor` (or **Settings → Help & about → Copy diagnostics**) distinguishes 1 from 2–4: if the health checks pass but tool calls still fail, the problem is on the config side.
 
@@ -100,9 +100,11 @@ somewhere you would think to look — the symptom reads as Claude not knowing wh
 1. Start Tandem — launch the desktop app, or run `tandem start`.
 2. Run `/mcp` inside Claude Code.
 
-**Launching Tandem does not repair a session that is already running.** Connection state is fixed
-at session start, so the natural recovery — open Tandem, ask again — still fails without step 2.
-That second failure is the part most likely to read as "Tandem is broken".
+**Launching Tandem does not repair a session that started without it.** The natural recovery — open
+Tandem, ask again — usually still fails without step 2. (Some setups, such as a recent Claude Code
+with a direct HTTP entry, do recover.) That second failure is the part most likely to read as
+"Tandem is broken". A session that had its Tandem tools and lost Tandem partway is different: it
+normally reconnects on its next Tandem call, as described above.
 
 To stop hitting this, turn on **Start Tandem at login** (Settings → General, or the
 checkbox on the setup wizard's final screen). The wizard turns it on for you the first time, but
@@ -204,12 +206,26 @@ All three need to match — `TANDEM_URL` is what the channel shim and MCP client
 
 If the port is still held after the wait (15s), the server logs `Port {port} still not available after {timeoutMs}ms`, tries once more, and then stops with a message that starts `Tandem could not start: port {port} is still in use`. (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that. Identify the holding process with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows).
 
-**In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and on Windows it first tells you what is going on:
+**In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and first tells you what is going on when a port is the reason:
 
-- *"Port 3479 appears to be held by …"* — another program owns the port. Retrying ends that process and starts the server again.
-- *"Port 3479 is still tied up by a connection from a previous run"* — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
+- *"Port 3479 is in use by another program"* — close that program, then retry. On macOS and Linux Tandem does not say which program it is.
+- *"Port 3479 appears to be held by …"* (Windows) — another program owns the port. Retrying ends that process and starts the server again.
+- *"Port 3479 is still tied up by a connection from a previous run"* (Windows) — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
 
 If you close that dialog, Settings → Server → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.
+
+## OpenCode says a usage limit is reached, but the model works in OpenCode
+
+OpenCode's own free models can refuse to answer when Tandem runs OpenCode. The refusal says "Free usage limit reached" even when you have not used them up. OpenCode says that its free models only work inside OpenCode, and it decides which requests count. Tandem can't change that. Choose a model from a provider you have set up in OpenCode, or a local model, then press Start in Settings.
+
+## OpenCode's npm install did not finish
+
+npm 12 does not run a package's install script unless you allow it, and OpenCode's npm packages need theirs to put the program in place. Until it has run, `opencode` fails in a terminal too: Windows says it is not a valid application, and macOS and Linux print that the postinstall script was not run. Tandem says so in Settings → AI Assistant, in the setup wizard and in `tandem doctor`. Run the command for the package you installed, then try again:
+
+```bash
+npm install -g @opencode/cli@latest --ignore-scripts=false --allow-scripts=@opencode/cli   # OpenCode 2
+npm install -g opencode-ai@latest --ignore-scripts=false --allow-scripts=opencode-ai       # OpenCode 1
+```
 
 ## I sent a chat message (or left a comment) and nothing happened
 
@@ -244,7 +260,7 @@ Either way, look for the push line. `No real-time push consumer attached` means 
 
 **Fix it** — three setup routes; choose one setup route where possible.
 
-*The quickest, where it is available:* **ask Claude to watch for updates.** It needs nothing installed, but it does need a Claude Code that offers a `Monitor` tool — enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; on Windows it also wants Git Bash. The plugin monitor shares the same per-account feature gate (and the same version floor on those setups), so it cannot help when that gate is off. But the plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, so it may help when Git Bash is the missing precondition. The [channel shim](glossary.md#channel-shim) further down avoids both requirements. Tandem's bundled skill tells Claude how to open a watch on Tandem's [wake stream](glossary.md#wake-watch), which wakes it whenever you comment or send a message. No install, no flag, and it lasts only for that session. If Claude says it cannot, check that the session actually has Tandem's MCP tools (`/mcp` lists them), that your Claude Code offers a `Monitor` tool, and that Tandem reports a `wakeUrl` — `tandem_status`, `tandem_open` and `tandem_scratchpad` all return one, the watch has nothing to attach to without it, and stdio-mode Tandem reports none. The current bundled skill tells a hand-started session to try once on the first response carrying one, and to re-arm that same watch when Claude Code ends it at its 30-minute deadline. Asking directly is recovery if that attempt was skipped or the watch ended, for example after Tandem restarted. It is not a subscriber-count override.
+*The quickest, where it is available:* **ask Claude to watch for updates.** It needs nothing installed, but it does need a Claude Code that offers a `Monitor` tool — enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; on Windows it also wants Git Bash. Your own permission rules count too: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (until you answer, Claude isn't woken); `/permissions` in Claude Code lists them. The plugin monitor shares the same per-account feature gate (and the same version floor on those setups), so it cannot help when that gate is off. But the plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, and those Bash rules don't affect it, so it may help when either of those is what's in the way. The [channel shim](glossary.md#channel-shim) further down needs none of this. Tandem's bundled skill tells Claude how to open a watch on Tandem's [wake stream](glossary.md#wake-watch), which wakes it whenever you comment or send a message. No install, no flag, and it lasts only for that session. If Claude says it cannot, check that the session actually has Tandem's MCP tools (`/mcp` lists them), that your Claude Code offers a `Monitor` tool, and that Tandem reports a `wakeUrl` — `tandem_status`, `tandem_open` and `tandem_scratchpad` all return one, the watch has nothing to attach to without it, and stdio-mode Tandem reports none. The current bundled skill tells a hand-started session to try once on the first response carrying one, and to re-arm that same watch when Claude Code ends it at its 30-minute deadline. Asking directly is recovery if that attempt was skipped or the watch ended, for example after Tandem restarted. It is not a subscriber-count override.
 
 *Or* install the Tandem plugin, which registers a [plugin monitor](glossary.md#plugin-monitor) that needs no flag — every `claude` you start afterwards picks it up (`claude plugin list` to check whether you already have it). It starts watching when Claude first uses Tandem's skill in a session, so ask for Tandem by name; if you have been chatting about something else, it is not listening yet. Start `claude` from a terminal window: the monitor runs with whatever program path that session was given, and a Claude Code launched from a desktop icon may have no usable Node on it. That failure shows up as [`exit 127`](#plugin-monitor-reports-script-failed-exit-127).
 

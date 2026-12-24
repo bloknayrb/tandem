@@ -560,7 +560,7 @@ export interface UseAnnotationReviewReturn {
   undoResolveAnnotation: (id: string) => boolean;
   handleAccept: (id: string) => void;
   handleDismiss: (id: string) => void;
-  scrollToAnnotation: (ann: Annotation) => void;
+  scrollToAnnotation: (ann: Annotation, options?: { focusEditor?: boolean }) => void;
   getRecentlyResolved: () => Set<string>;
   /**
    * Drop a removed record's id from `recentlyResolved`. Remove deletes the record,
@@ -962,12 +962,12 @@ export function useAnnotationReview({
     resolveAnnotation(id, "dismissed");
   }
 
-  function scrollToAnnotation(ann: Annotation) {
+  function scrollToAnnotation(ann: Annotation, options?: { focusEditor?: boolean }) {
     const ed = getEditor();
     if (!ed) return;
     const resolved = annotationToPmRange(ann, ed.state.doc, getYdoc());
     if (!resolved) return;
-    revealRange(ed, resolved, getScrollBehavior());
+    revealRange(ed, resolved, getScrollBehavior(), options);
   }
 
   // Empty selection is a valid resting state — there's no dedicated review mode

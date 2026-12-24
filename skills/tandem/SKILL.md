@@ -1,6 +1,6 @@
 ---
 name: tandem
-version: 49
+version: 50
 description: >
   Use before the first tandem_* call in a session — including a lone status
   check — or when the user asks about Tandem document editing or iterating on
@@ -103,7 +103,7 @@ In a **hand-started session**, arm one watch on the **first** `tandem_*` respons
 
 **How to tell which you are.** A session Tandem launched is told so in the turn that started it, and told again on every wake: that turn says Tandem is already waking you directly and that you must not arm a watch. If any turn in this conversation says that, you are not hand-started — do not arm. If you can see the start of this conversation and nothing says it, you are hand-started. **If you cannot see the start — it was compacted or summarised away — do not arm.** Absence proves nothing there: the turn that would have told you is exactly what a compaction drops, and it is also where your own record of having already armed went. A session that has run long enough to compact passed this trigger's moment long ago, so declining costs it almost nothing: keep polling, and if the user asks you to watch, arm then — that request is the recovery.
 
-If the Monitor tool is absent or the attempt fails, say so once and stop trying. The tool is enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; Tandem's server cannot see whether you have it. On Windows, the built-in Monitor tool additionally requires Git Bash. The plugin monitor shares the same per-account feature gate (and the same version floor on those setups), so it cannot help when that gate is off. But the plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, so it can help when Git Bash is the missing precondition. Tell the user that the channel shim is the setup that does not need Monitor (`tandem setup --apply --with-channel-shim`), then keep polling. Asking Claude to watch is recovery. Whenever the user asks, whether the first-use attempt was skipped or a watch has since ended, make the same attempt as "Re-arming" below describes; "stop trying" never outlasts a fresh request.
+If the Monitor tool is absent or the attempt fails, say so once and stop trying. The tool is enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; Tandem's server cannot see whether you have it. On Windows, the built-in Monitor tool additionally requires Git Bash. The plugin monitor shares the same per-account feature gate (and the same version floor on those setups), so it cannot help when that gate is off. But the plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, so it can help when Git Bash is the missing precondition. The user's own Claude Code permission rules can block the watch too: a rule that denies every Bash command (`Bash` or `Bash(*)`) removes the Monitor tool, and a rule that asks about every Bash command prompts the user each time a watch is armed, even where `Monitor` is allowed, or refuses the call where nobody can be prompted (`claude -p`). The plugin monitor does not follow those rules, so it can help there as well. When the tool is absent or the attempt fails without saying why, you cannot tell which cause applies, so offer them as possibilities, never as the reason. A prompt the user declines and a refused call both count as a failed attempt. If the user declined the prompt, skip the causes and the setup advice: say only that the watch is not running and that they can ask for it later. Declining can end your turn on the spot: then say it once at the start of your next turn, and get on with whatever the user asked. Otherwise, tell the user that the channel shim is the setup that does not need Monitor (`tandem setup --apply --with-channel-shim`), then keep polling. Asking Claude to watch is recovery. Whenever the user asks, whether the first-use attempt was skipped or a watch has since ended, make the same attempt as "Re-arming" below describes; "stop trying" never outlasts a fresh request.
 
 **Read the URL from Tandem's own response, don't assume it.** `wakeUrl` is the live address of the wake stream, reported by the server that is running it, and comes back on read-mode `tandem_status`, `tandem_open` and `tandem_scratchpad`. It is usually `ws://127.0.0.1:3479/api/wake`, but the port is configurable and guessing it is a *silent* failure: you would open a socket to whatever unrelated service holds 3479 and sit there believing you were armed. If `wakeUrl` is absent, this Tandem has no wake transport and there is nothing to arm — keep polling.
 
@@ -132,7 +132,7 @@ After a socket close, say once that the watch ended and keep polling.
 
 Two more limits:
 - **A turn saying Tandem launched you or wakes you directly wins.** If one is in view, do not re-arm. Stand down as below.
-- **If the re-arm itself fails, say so once and stop trying.** Keep polling.
+- **If the re-arm itself fails, say so once and stop trying.** Keep polling. A re-arm prompt the user declines is a failed re-arm: do not put the same prompt in front of them again unless they ask you to watch.
 
 Before you arm, know these:
 
@@ -160,10 +160,12 @@ Tandem snapshots the file's bytes before its first write each run, so a save is 
 
 ## When the tandem_* Tools Are Absent
 
-**If this session has no `tandem_*` tools at all, do not work around it — read this.** Claude Code
-connects to Tandem's MCP server once, at session start, so the whole toolset is missing whenever
-that connection was not made. There is no failing tool call to read, because there is no tool.
-There may still be a failure reported for the Tandem server itself, and that is worth one look.
+**If this session has no `tandem_*` tools at all, do not work around it — read this.** It is about
+what you have now, even if earlier turns or a resumed conversation used the tools. If you have
+them and a call failed, go to Error Recovery instead. Claude Code connects to Tandem's MCP server
+when the session starts, so the whole toolset is missing whenever that connection was not made.
+There is no failing tool call to read, because there is no tool. There may still be a failure
+reported for the Tandem server itself, and that is worth one look.
 
 **Four causes, and they take different fixes.** Read the server's failure first (below the hard
 rule). Without a licence refusal or a missing Node.js, step 2 is almost always the right one, and
@@ -192,8 +194,8 @@ and 3 and say:
 > `claude plugin uninstall tandem@tandem-editor`, connect through Tandem's **Settings → AI
 > Assistant** (it needs no separate Node.js), and restart Claude Code.
 
-A `-32000` saying Tandem's upstream is unreachable is the opposite case: the plugin started and
-Tandem did not answer. That is step 2.
+A `-32000` saying Tandem's upstream is unreachable, reported for the server while you have no
+`tandem_*` tools, is the opposite case: the plugin started and Tandem did not answer. That is step 2.
 
 Anything else, or no message at all: step 2. Claude Code often shows only a line saying it skipped
 the connection because of a recent cached failure, which could be either cause. **If this skill was
@@ -208,8 +210,8 @@ started: it needs Node.js 22.12.0 or newer on the PATH Claude Code was started w
 > reconnect this session.
 
 Say all three parts. Naming Tandem without naming the remedy leaves the user guessing, and the
-remedy has a second half people miss: **launching Tandem does not repair a session already
-running.** Connection state is fixed at session start, so `/mcp` is required.
+remedy has a second half people miss: **launching Tandem does not repair a session that
+started without it.** So ask for `/mcp` too.
 
 **3. If the tools are still absent after that, Tandem was never configured for this client.** One
 exception first: if this skill was loaded from the Tandem plugin (its name is `tandem:tandem`) and
@@ -241,15 +243,11 @@ enable and no MCP setting to hand-edit.
 listing will surface a server that never connected; it only adds latency before the user hears
 anything. One check is enough, and the answer is conclusive.
 
-When Tandem is reached through its stdio bridge (the Tandem plugin connects this way), a `-32000`
-error means the bridge lost Tandem or a request through it failed: treat it as step 2. A licence
-refusal stays `-32003`.
-
 ## Error Recovery
 
 - **`RANGE_MOVED`** — Text shifted since you read it. The response includes `resolvedFrom`/`resolvedTo` — use those coordinates for your next call.
 - **`RANGE_GONE`** — The text was deleted. Re-read the section with `tandem_getTextContent` and re-assess.
-- **`INVALID_RANGE`** — The range was refused. Read `details.reason` when it is present: `out-of-bounds` (negative, or past the end — `to === length` is fine), `inverted` (`from > to`), `empty`, `surrogate` (the offset falls inside an emoji — move it to either side of the character), `non-integer`, or `unresolvable`. **`empty` does NOT mean "point ranges are refused"**: `tandem_edit({ from: n, to: n, newText: "X" })` inserts at `n` and is the only way to insert mid-document — `empty` there means you also passed an empty `newText`, which is a no-op. Two rules go with a point insertion: **omit `textSnapshot`** — the standing "always pass it" advice does not apply, because a zero-length range matches no text, so the snapshot always looks stale and the `RANGE_MOVED` retry would replace text you meant to keep; the call is refused with `INVALID_ARGUMENT`. And `from: 0` answers `INVALID_RANGE` with no `reason` on a document that starts with a heading, since offset 0 sits inside the `# ` prefix. For `tandem_comment`, `from === to` is `empty` on its own, since an annotation needs a span to anchor to. With **no** `reason` the cause is heading markup (e.g. `## `) or a pattern that was not found — target text content only, not the heading prefix. `tandem_resolveRange` gives you offsets that are correct by construction.
+- **`INVALID_RANGE`** — The range was refused. Read `details.reason` when it is present: `out-of-bounds` (negative, or past the end — `to === length` is fine), `inverted` (`from > to`), `empty`, `surrogate` (the offset falls inside an emoji — move it to either side of the character), `non-integer`, `unresolvable`, or `frontmatter` (the write would break the YAML or TOML properties at the top of the file: change only the lines between the two fences, insert body text where the message says, and remove the block only whole). **`empty` does NOT mean "point ranges are refused"**: `tandem_edit({ from: n, to: n, newText: "X" })` inserts at `n` and is the only way to insert mid-document — `empty` there means you also passed an empty `newText`, which is a no-op. Two rules go with a point insertion: **omit `textSnapshot`** — the standing "always pass it" advice does not apply, because a zero-length range matches no text, so the snapshot always looks stale and the `RANGE_MOVED` retry would replace text you meant to keep; the call is refused with `INVALID_ARGUMENT`. And `from: 0` answers `INVALID_RANGE` with no `reason` on a document that starts with a heading, since offset 0 sits inside the `# ` prefix. For `tandem_comment`, `from === to` is `empty` on its own, since an annotation needs a span to anchor to. With **no** `reason` the cause is heading markup (e.g. `## `) or a pattern that was not found — target text content only, not the heading prefix. `tandem_resolveRange` gives you offsets that are correct by construction.
 - **`INVALID_ARGUMENT` with `details.reason: "ambiguous-document"`** — You called `tandem_resolveAnnotation`, `tandem_removeAnnotation`, `tandem_editAnnotation` or `tandem_annotationReply` without `documentId`, and that annotation id is in more than one open document (the same imported comment open in two files). Nothing was changed. Retry with the `documentId` of the item you meant — `details.documentIds` lists the candidates, and the inbox item you are acting on carries its own.
 - **`READ_ONLY`** — The document is read-only (an upload, an explicit `readOnly` flag, or an `.html`, which opens read-only because no save path exists for it), so `tandem_edit`, `tandem_editList`, `tandem_appendContent` and the other content mutators refuse it. Use annotations instead.
 - **`FORMAT_ERROR`** — Usually the operation doesn't apply to this document's format: `tandem_appendContent` on a non-Markdown document, or a `tandem_editList` op the format cannot carry. It is also the fallback for a failed `tandem_save` or `tandem_open` that no more specific code covers, so read `details.errorCode` when it is present: `VERIFY_BLOCKED` means the save was refused before touching the file, and its message says why.
@@ -260,7 +258,8 @@ refusal stays `-32003`.
 - **A tool error that begins with one of the two sentences quoted under "Licence refusal", or that carries `-32003` or names `LICENSE_REQUIRED`** — Tandem stopped admitting its AI features mid-session, for a licence reason. Mid-session the error usually arrives as the bare message, with no code, so match on how it begins. Tell the user once, with the same three branches as "Licence refusal" above; when the error is JSON (a `tandem_reply` failing with `Reply failed (403): {…}`), branch on which of the two quoted sentences it contains. Do not edit the file another way, or offer to. While it lasts, suspend the every-2-3-calls inbox poll: make at most one read-mode `tandem_status` per user turn to see whether it has healed, and resume normal polling on the first success. Repeat the explanation only if the message changes. Once the user activates, the next call works again by itself within about a minute; no `/mcp` is needed unless the message asks you to reconnect. A line from Tandem's monitor (`Tandem: …`) or a `license_refused` channel event saying the same thing is this refusal too: tell the user once if you have not already. It is not a wake, and not a reason to poll or arm. If it carries neither quoted sentence (for example `Tandem: LICENSE_REQUIRED`), use the "any other message" branch.
 - **`NOT_DOC_OWNER`** — Another session (another terminal, Claude Desktop, or Tandem's own Claude) answers that document or chat message, so the call was refused before anything was written. Do what the message says: it names who answers and carries its own remedy. Never `tandem_open` a document only to get past this refusal; take one another session holds only when the user asked you, in your own conversation, to work on it. A chat refusal (`details.reason` `chat`, `answered` or `post`) means do not send that reply.
 - **`DOCUMENT_BUSY`** — Another operation on that document was still running after 20 seconds, so your call was not run and changed nothing. Read the document again, retry once, and if it is refused again tell the user.
-- **`tandem_checkInbox` or `tandem_status` fails because its result does not match the tool's output schema** — Tandem was updated while this session stayed open, and your client is still checking results against the tool list it read from the older version (it re-reads the list only when it connects). Nothing on Tandem's side is wrong. Tell the user to restart this session, or reconnect Tandem's server (`/mcp` in Claude Code); after that the tools work again.
+- **A `tandem_*` call fails with `-32000`, or says the Tandem MCP server is not connected** — The connection to Tandem dropped, or Tandem did not answer in time. Make one read-mode `tandem_status`; it can take up to half a minute. If it works, the connection is back and no `/mcp` is needed. If the call that failed was a write, it may have landed anyway: re-read the document, annotations or chat before you repeat it, and never resend it blind. If the status call fails too, stop calling Tandem and say: "Tandem isn't answering. Start the desktop app or run `tandem start` if it is closed, then tell me." When they answer, try `tandem_status` once more; only if that fails, ask them to run `/mcp`. If any of these calls returns a licence refusal, follow that entry instead. Do not edit the file another way, or offer to.
+- **`tandem_checkInbox` or `tandem_status` fails because its result does not match the tool's output schema** — Rare: Claude Code normally accepts such a result. Tandem was updated while this session stayed open, and your client is still checking results against the tool list it read from the older version. Nothing on Tandem's side is wrong. Tell the user to restart this session, or reconnect Tandem's server (`/mcp` in Claude Code); after that the tools work again.
 - **`NO_DOCUMENT`** — No document is open, or the `documentId` you passed doesn't match one. Check `tandem_listDocuments` for what's actually open, and open a file with `tandem_open` when the user's request needs one. The error is not a reason to open something the user didn't ask for. `tandem_checkInbox`, `tandem_reply` and `tandem_open` work with no document open, and the inbox still delivers chat then: when it reads no document (none open, a `documentId` naming one that isn't open, or every open document is another session's to answer), its `summary` opens with a sentence saying which and the comment, reply and activity fields are empty. Another session's document is not one to open or take: leave it unless the user asks you, in your own conversation, to work on it. Tabs open with none active still returns their comments and replies; only `activity` is empty then. So a user can ask you to open a file before any tab exists.
 
 ## Session Handoff

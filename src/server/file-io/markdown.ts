@@ -6,6 +6,7 @@ import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import * as Y from "yjs";
+import { startsWithFrontmatter } from "../../shared/frontmatter.js";
 import { mathBlockSource } from "../../shared/math/scan.js";
 import {
   normalizeAndRecordLineEnding,
@@ -17,7 +18,7 @@ import {
 } from "./line-endings.js";
 import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
-import { mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
+import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
 
 /**
  * Normalize a reference label to mdast's canonical form (whitespace collapsed,
@@ -94,7 +95,28 @@ export function loadMarkdownTree(doc: Y.Doc, markdown: string, tree: Root): void
  * escaped there like any other text.
  */
 export function saveMarkdown(doc: Y.Doc, options?: { math?: boolean }): string {
-  return restoreBom(doc, restoreLineEndings(doc, serializeMdast(yDocToMdast(doc), options)));
+  const tree = yDocToMdast(doc);
+  const markdown = guardFirstLine(doc, tree, serializeMdast(tree, options));
+  return restoreBom(doc, restoreLineEndings(doc, markdown));
+}
+
+/**
+ * Saved Markdown whose first block only looks like the start of front matter: a
+ * rule spelled `---` with another one further down, a paragraph `+++`, or a raw
+ * block that is not marked as front matter. The next open would read everything
+ * between as properties, so the first line is spelled another way, or, in a raw
+ * block, moved down one. Any other file keeps its bytes.
+ */
+function guardFirstLine(doc: Y.Doc, tree: Root, markdown: string): string {
+  if (!startsWithFrontmatter(markdown)) return markdown;
+  const first = tree.children[0]?.type;
+  if (first === "thematicBreak") return `***${markdown.slice(3)}`;
+  if (first === "paragraph") return `\\${markdown}`;
+  const top = doc.getXmlFragment("default").get(0);
+  if (first === "html" && top instanceof Y.XmlElement && !top.getAttribute(FRONTMATTER_ATTR)) {
+    return `\n${markdown}`;
+  }
+  return markdown;
 }
 
 /**

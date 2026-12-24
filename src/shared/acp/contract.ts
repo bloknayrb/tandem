@@ -76,6 +76,8 @@ export type AcpSupervisorState =
 export type AcpErrorCode =
   | "cli-missing"
   | "cli-unusable"
+  /** npm put OpenCode's package in place, but not the program inside it. */
+  | "install-unfinished"
   | "reaper-missing"
   /** Only the desktop app ships what runs the agent. */
   | "needs-desktop-app"
