@@ -440,6 +440,7 @@ const FAN_OUT = [
   "server/documents/conflict.ts -> shared/origins.ts (value) x1",
   "server/documents/conflict.ts -> shared/types.ts (type) x1",
   "server/documents/conflict.ts -> shared/utils.ts (value) x1",
+  "server/documents/read-only-file.ts -> server/file-watcher.ts (value) x1",
   "server/documents/read-only-file.ts -> server/notifications.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/constants.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/origins.ts (value) x1",
