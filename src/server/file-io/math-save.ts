@@ -29,9 +29,13 @@ export interface TextPlace {
 /**
  * A formula about to be put on one line, without its LaTeX comments: `%` runs to
  * the end of its line, so once joined it would take the rest of the formula too.
+ * A `%` in a web address or a `\verb` is no comment.
  */
 export function withoutLineComments(source: string): string {
-  return source.replace(/(\\[\s\S])|%.*(?=\n)/g, (_, escaped) => escaped ?? "");
+  return source.replace(
+    /(\\(?:url|href|includegraphics)\s*\{(?:\\[\s\S]|[^\\{}])*\}|\\verb(\*[^\n]|[^*a-zA-Z\n]).*?\2|\\[\s\S])|%.*(?=\n)/g,
+    (_, kept) => kept ?? "",
+  );
 }
 
 /** One formula as it is written: verbatim, but never able to end its paragraph or cell. */

@@ -141,9 +141,19 @@ test("a comment on a formula marks the drawing, and a click on it opens the comm
   };
   const { from, to } = found.data.matches[0];
   await mcp.callTool("tandem_comment", { from, to, text: "Which reals?" });
+  // The desktop app's content policy refuses `style` attributes set by a script.
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const policy = document.createElement("meta");
+      policy.httpEquiv = "Content-Security-Policy";
+      policy.content = "style-src-attr 'none'";
+      document.head.append(policy);
+    });
+  });
   await openEditor(page);
   const mark = page.locator("[data-testid=math-drawn] [data-annotation-id]");
   await expect(mark).toHaveCount(1);
+  await expect(mark).not.toHaveCSS("border-bottom-style", "none");
   const id = await mark.getAttribute("data-annotation-id");
   await mark.click();
   await expect(

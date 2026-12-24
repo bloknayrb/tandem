@@ -449,6 +449,12 @@ describe("formulas made in the editor", () => {
     ["on two lines", S`\{x_1\} * y *` + "\n" + S`\frac{a}{b}`, S`\{x_1\} * y * \frac{a}{b}`],
     ["with comments, which would hide the rest", "a % one\n+ b\n% two\n+ c", "a + b + c"],
     ["with an escaped percent sign", S`5\% x` + "\n" + S`\\% note` + "\n+ y", S`5\% x \\ + y`],
+    [
+      "with a percent sign in an address",
+      S`\href{http://a.b/x%20y}{z}` + "\n+ 1",
+      S`\href{http://a.b/x%20y}{z} + 1`,
+    ],
+    ["with a percent sign in a verb", S`\verb!%!` + "\n+ 1", S`\verb!%! + 1`],
     ["with a dollar in it", S`x_1 + \text{costs \$5}`, S`x_1 + \text{costs \$5}`],
   ])("writes a math block in a table cell as a formula in its line: %s", (_, latex, line) => {
     const file = `| a |\n| - |\n| b $$${line}$$ |`;

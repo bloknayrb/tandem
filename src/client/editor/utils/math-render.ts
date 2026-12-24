@@ -58,16 +58,26 @@ export function loadKatex(): Promise<Katex> {
 // window for a second, 830 for ten. They nest with no brace for `refuseMath` to count.
 const MAX_DRAWN_DEPTH = 100;
 const MAX_DRAWN_ELEMENTS = 30_000;
+// All of the drawing, for the braces `refuseMath` miscounts (in a comment or a `\\verb`).
+// 99 nested fractions, the most it lets through, make 698.
+const MAX_DRAWN_HTML_DEPTH = 800;
+
+function deeperThan(limit: number, from: Element[]): boolean {
+  let level = from;
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > limit) return true;
+    level = level.flatMap((e) => [...e.children]);
+  }
+  return false;
+}
 
 function tooBig(el: HTMLElement): { error: string } | null {
   if (el.getElementsByTagName("*").length > MAX_DRAWN_ELEMENTS)
     return { error: "This formula is too long to draw." };
-  let level: Element[] = [...el.querySelectorAll("math")];
-  for (let depth = 0; level.length > 0; depth++) {
-    if (depth > MAX_DRAWN_DEPTH) return { error: "This formula is nested too deeply to draw." };
-    level = level.flatMap((e) => [...e.children]);
-  }
-  return null;
+  return deeperThan(MAX_DRAWN_HTML_DEPTH, [el]) ||
+    deeperThan(MAX_DRAWN_DEPTH, [...el.querySelectorAll("math")])
+    ? { error: "This formula is nested too deeply to draw." }
+    : null;
 }
 
 export function drawMath(katex: Katex, source: string, display: boolean): MathDrawing {

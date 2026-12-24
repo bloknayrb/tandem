@@ -1,4 +1,4 @@
-import { Extension, textblockTypeInputRule } from "@tiptap/core";
+import { Extension, isNodeActive, textblockTypeInputRule } from "@tiptap/core";
 import type { ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { AddMarkStep } from "@tiptap/pm/transform";
@@ -69,6 +69,23 @@ export const MathInputExtension = Extension.create<MathInputOptions>({
 
   addOptions() {
     return { getFormat: () => undefined };
+  },
+
+  /**
+   * A math block is stored as a code block, so the plain toggle would turn a formula
+   * into a paragraph of LaTeX, which reads as prose. It becomes an ordinary code block.
+   * Replaces CodeBlock's command, being registered after it.
+   */
+  addCommands() {
+    return {
+      toggleCodeBlock:
+        (attributes) =>
+        ({ commands, state }) =>
+          formatHasMath(this.options.getFormat()) &&
+          isNodeActive(state, "codeBlock", { language: "math" })
+            ? commands.updateAttributes("codeBlock", { language: null, mathFence: null })
+            : commands.toggleNode("codeBlock", "paragraph", attributes),
+    };
   },
 
   addInputRules() {

@@ -310,6 +310,15 @@ describe("typing", () => {
   });
 });
 
+describe("a file without math", () => {
+  it("toggles a ```math block back to a paragraph, as any code block", () => {
+    const editor = makeEditor([block("x")], "pmd");
+    editor.commands.setTextSelection(1);
+    editor.commands.toggleCodeBlock();
+    expect(editor.getJSON().content?.[0].type).toBe("paragraph");
+  });
+});
+
 describe("copying", () => {
   const copied = (content: JSONContent[], from = 0, to?: number) => {
     const { doc } = makeEditor(content).state;
@@ -371,6 +380,13 @@ describe("what KaTeX is given", () => {
     expect(nested(20)).toHaveProperty("el");
     const fractions = `${String.raw`\frac{1}{`.repeat(30)}x${"}".repeat(30)}`;
     expect(drawMath(katex, fractions, true)).toHaveProperty("el");
+  });
+
+  it("measures the drawing, whatever the brace count was told by a comment", async () => {
+    const hidden = `%${"}".repeat(1500)}\n${"{".repeat(850)}x${"}".repeat(850)}`;
+    expect(refuseMath(hidden)).toBeNull();
+    const drawn = drawMath(await loadKatex(), hidden, true);
+    expect(drawn).toEqual({ error: expect.stringMatching(/too deeply/) });
   });
 
   it("draws a link command as an error, never as a link", async () => {

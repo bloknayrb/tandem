@@ -68,7 +68,11 @@ function drawnWidget(item: MathItem, el: HTMLElement, covers: Attrs[]): Decorati
     // Each comment keeps its own wrapper: a click looks at all of them (Editor.svelte).
     for (const attrs of covers) {
       const wrap = document.createElement("span");
-      for (const [k, v] of Object.entries(attrs)) wrap.setAttribute(k, v);
+      for (const [k, v] of Object.entries(attrs)) {
+        // The desktop app's content policy refuses a style set as an attribute.
+        if (k === "style") wrap.style.cssText = v;
+        else wrap.setAttribute(k, v);
+      }
       wrap.append(node);
       node = wrap;
     }
