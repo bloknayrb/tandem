@@ -29,7 +29,10 @@ describe("finding tandem-reaper from the working folder", () => {
 
   it("uses the crate's own build when Tandem runs from source", () => {
     const file = plant();
+    vi.stubEnv("NODE_ENV", "");
     expect(resolveLauncherReaperPath([], "source")).toBe(file);
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => resolveLauncherReaperPath([], "source")).toThrow(REAPER_NOT_FOUND_MARKER);
   });
 
   it("never runs a program from there in a release, and says only the desktop app has one", () => {

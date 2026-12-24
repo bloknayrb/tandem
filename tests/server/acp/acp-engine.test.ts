@@ -591,6 +591,17 @@ describe.skipIf(!realReaperBuilt())("the managed agent under the real reaper", (
       expect(sup.status().lastError).not.toBe("usage-limit");
     });
 
+    it("gives a try its full time after a long wait", async () => {
+      create(
+        { turns: [[limit, { sleep: 500 }, retry(null), { sleep: 500 }]] },
+        { turnTimings: { quietMs: 800, toolMs: 5_000, cancelMs: 5_000 } },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      await eventually(() => expect(state()).toBe("ready"));
+      expect(log().some((e) => e.cancel)).toBe(false);
+    });
+
     it("counts a finished edit whose update also carries a retry", async () => {
       const refused = { error: "Internal error: no", data: { errorName: "provider.quota" } };
       create({ turns: [[{ tool: "tandem_comment", _meta: limit.raw._meta }, refused]] });

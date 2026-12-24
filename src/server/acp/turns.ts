@@ -102,6 +102,8 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
   let paused = false;
   /** The agent is waiting to retry against a limit. */
   let limited = false;
+  /** When the agent last did something other than retry. */
+  let lastSign = Date.now();
   let over = false;
   /** Decided by us before the agent answered: it wins over what it answers. */
   let ended: AcpTurnOutcome | undefined;
@@ -172,16 +174,20 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
         update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update";
       const retry = toolCall ? null : deps.modelRetry(update);
       if (retry) {
-        // No sign of life: an agent can retry a limit for hours.
         limited = retry.limit;
+        // A try that begins gets its full time. Retrying itself is no sign of
+        // life, or an agent could go on for hours: two quiet stretches at most.
+        if (!limited && Date.now() - lastSign < timings.quietMs) arm();
         return;
       }
       limited = false;
+      lastSign = Date.now();
       if (toolCall) noteToolCall(update);
       arm();
     },
     setPaused: (next) => {
       paused = next;
+      lastSign = Date.now();
       arm();
     },
     cancel: (by) => end({ kind: "cancelled", by }),

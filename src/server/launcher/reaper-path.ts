@@ -26,7 +26,7 @@ export function reaperMissingText(err: unknown): string {
  * checkout can't be told from an npm install, and needs TANDEM_REAPER_PATH.
  */
 function mayUseWorkingFolder(build: DevAllowanceBuild, sidecar: boolean): boolean {
-  return build !== "release" || (sidecar && process.env.NODE_ENV !== "production");
+  return process.env.NODE_ENV !== "production" && (build !== "release" || sidecar);
 }
 
 /**
