@@ -617,6 +617,8 @@ const FAN_OUT = [
   // recovery's own merge of two files' tombstones) carries its records over.
   "server/documents/short-name-records.ts -> server/annotations/orphan-sweep.ts (value) x1",
   "server/documents/short-name-records.ts -> server/annotations/rename-recovery.ts (value) x1",
+  // #2362: the shape of the callback `wireAnnotationStore` hands to that module.
+  "server/documents/stale-session-anchors.ts -> server/annotations/rename-recovery.ts (type) x1",
   // The four below serve one check: was the moved annotation file fully loaded
   // into the document, so that rewriting it cannot drop anything.
   "server/documents/short-name-records.ts -> server/annotations/schema.ts (value) x1",
