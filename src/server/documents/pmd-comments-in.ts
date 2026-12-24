@@ -35,6 +35,7 @@ import type { Annotation, AnnotationReply } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { ANCHOR } from "../annotations/arbiter-merge.js";
 import { docHash } from "../annotations/doc-hash.js";
+import { commentChoice, forgetCommentIds } from "../annotations/pmd-comment-store.js";
 import { IMPORT_REPLY_BODY_CAP, nextRev } from "../annotations/schema.js";
 import { forgetTombstones, getTombstones } from "../annotations/sync.js";
 import { listPmdCommentsInWorker } from "../file-io/md-parse.js";
@@ -91,12 +92,38 @@ function errorName(err: unknown): string {
   return err instanceof Error ? ((err as NodeJS.ErrnoException).code ?? err.name) : "unknown";
 }
 
+/** The documents whose noted ids have been held against their records, once each. */
+const checked = new WeakSet<Y.Doc>();
+
+/**
+ * The ids Tandem noted for this file mean something only beside the records
+ * they are of. Those are lost when nothing at all is known here, not even a
+ * deletion: then the comments are the file's own, and none is taken out.
+ */
+async function checkWritten(doc: Y.Doc, filePath: string): Promise<void> {
+  if (checked.has(doc)) return;
+  checked.add(doc);
+  const ids = commentChoice(filePath)?.ids ?? [];
+  if (ids.length === 0 || getTombstones(docHash(filePath)).length > 0) return;
+  const here = ownCommentKeys(doc);
+  if (!ids.some((id) => here.has(id))) await forgetCommentIds(filePath);
+}
+
+async function readStored(id: string, filePath: string): Promise<void> {
+  const doc = getDocument(id);
+  if (!doc) return;
+  await checkWritten(doc, filePath).catch(() => {
+    console.error("[pmd-comments] could not update the ids noted for a file.");
+  });
+  mirrorCommentChoice(doc, filePath);
+}
+
 async function syncOnce(id: string, filePath: string): Promise<void> {
+  await readStored(id, filePath);
   for (let tries = 1; ; tries++) {
     const bytes = await readRegularFile(filePath);
     const doc = getDocument(id);
     if (!bytes || !doc) return;
-    mirrorCommentChoice(doc, filePath);
     const text = decodePmd(bytes);
     const has = /^%PMD:comments/m.test(text);
     // No body either: caught half written. Its notes stay for the next look.
@@ -213,7 +240,9 @@ export function importComments(
     note.status === "pending" && !threads.get(note.id)?.some(([, r]) => r.author !== "import");
 
   /** What was written into the file from here, by its id there. */
-  const ours = ownCommentKeys(doc, filePath);
+  const ours = ownCommentKeys(doc);
+  const written = new Set(commentChoice(filePath)?.ids);
+  const isOurs = (c: FileComment) => ours.has(c.key) || written.has(c.key);
   /** The map key each comment's thread hangs on. */
   const roots = new Map<string, string>();
   for (const [id, key] of ours) if (notes.has(key)) roots.set(id, key);
@@ -328,11 +357,11 @@ export function importComments(
   // `withReload`: the durable store keeps these writes, and no event of them
   // reaches Claude.
   withReload(doc, () => {
-    for (const c of comments) if (c.root === undefined && !ours.has(c.key)) putNote(c);
+    for (const c of comments) if (c.root === undefined && !isOurs(c)) putNote(c);
     const wanted = new Set<string>();
     for (const c of comments) {
       const root = c.root === undefined ? undefined : roots.get(c.root);
-      if (root === undefined || ours.has(c.key)) continue;
+      if (root === undefined || isOurs(c)) continue;
       wanted.add(replyKey(c));
       putReply(c, root);
     }

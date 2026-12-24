@@ -512,7 +512,7 @@ export const Y_MAP_EXTERNAL_CONFLICT = "externalConflict";
  * peer can write this map, so the server never decides anything from it.
  */
 export const Y_MAP_READ_ONLY_FILE = "readOnlyFile";
-/** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never read back. */
+/** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never an answer. */
 export const Y_MAP_PMD_COMMENTS = "pmdComments";
 /**
  * Per-document docx fidelity report (#1145, `.docx` only). Holds a

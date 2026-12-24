@@ -1,5 +1,12 @@
+<script lang="ts" module>
+import { SvelteSet } from "svelte/reactivity";
+
+/** The documents this window has its reply for: "Not now", or an answer. */
+const asked = new SvelteSet<string>();
+</script>
+
 <script lang="ts">
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import type * as Y from "yjs";
 import { API_PMD_COMMENTS } from "../../shared/api-paths";
 import { USER_NAME_DEFAULT, Y_MAP_DOCUMENT_META, Y_MAP_PMD_COMMENTS } from "../../shared/constants";
@@ -11,15 +18,17 @@ import {
   registerAction,
   unregisterAction,
 } from "../actions/registry.svelte.js";
-import { readStoredName } from "../hooks/useUserName";
+import { notifyPmdSave } from "../actions/pmd-actions.js";
+import { readStoredName, subscribeToUserName } from "../hooks/useUserName";
 import { API_BASE } from "../utils/fileUpload";
 import LiveRegion from "./LiveRegion.svelte";
 import "./tandem-banner.css";
 
 /**
  * Asks, once for each `.pmd`, whether the comments you and Claude write go into
- * the file itself. It comes up after the first save that left some out, and
- * again only from the command palette, where the answer can be changed.
+ * the file itself. It comes up after the first save that left some out. After
+ * "Not now" this window asks about that file no more, and the next one does;
+ * the command palette opens it any time, also to change the answer.
  *
  * The server holds the answer (`PmdCommentsState` is its mirror), and takes one
  * from Tandem's own window only.
@@ -35,9 +44,11 @@ const { ydoc, documentId, fileName }: Props = $props();
 
 const ACTION_ID = "pmd-comments";
 let shown = $state<PmdCommentsState | null>(null);
-/** Opened from the palette, or put off with "Not now" until a save asks again. */
-let override = $state<"open" | "closed" | null>(null);
-let name = $state(storedName());
+let open = $state(false);
+/** What the user typed here; until then it is `knownName`. */
+let typed = $state<string | null>(null);
+let settingsName = $state(storedName());
+let nameInput = $state<HTMLInputElement>();
 let pending = $state<"in" | "out" | null>(null);
 let error = $state<string | null>(null);
 
@@ -53,13 +64,16 @@ $effect(() => {
   };
   const observer = (event: Y.YMapEvent<unknown>) => {
     if (!event.keysChanged.has(Y_MAP_PMD_COMMENTS)) return;
-    override = null;
     read();
   };
   read();
   meta.observe(observer);
   return () => meta.unobserve(observer);
 });
+
+$effect(() => subscribeToUserName(() => (settingsName = storedName())));
+/** What this file's were signed with last, or the name in Settings. */
+const knownName = $derived(shown?.name ?? settingsName);
 
 /** Only a `.pmd` has the state, so only there does the palette list this. */
 const isPmd = $derived(shown !== null);
@@ -71,8 +85,9 @@ $effect(() => {
     group: "document",
     run: () => {
       error = null;
-      name = storedName();
-      override = "open";
+      typed = null;
+      open = true;
+      void tick().then(() => nameInput?.focus());
     },
   };
   // The registry is reactive too: only `isPmd` may run this again.
@@ -85,7 +100,7 @@ $effect(() => {
 
 const visible = $derived(
   shown !== null &&
-    (pending !== null || override === "open" || (override === null && shown.waiting > 0)),
+    (open || pending !== null || error !== null || (shown.waiting > 0 && !asked.has(documentId))),
 );
 
 const message = $derived.by(() => {
@@ -95,8 +110,8 @@ const message = $derived.by(() => {
       ? `Your comments and Claude's go into ${fileName} when you save it.`
       : shown.answer === "out"
         ? `Your comments and Claude's stay out of ${fileName}.`
-        : `Your comments and Claude's aren't in ${fileName}. Put them in when you save it?`;
-  return `${now} Anyone who has the file can read what is in it, and so can Claude. Notes never go in.`;
+        : `Your comments and Claude's aren't in ${fileName}. Put them in, now and when you save it?`;
+  return `${now} That includes your answers to comments that came with the file. Anyone who has the file can read what is in it, and so can Claude. Notes never go in.`;
 });
 
 const announcement = $derived(visible ? [message, error].filter(Boolean).join(" ") : "");
@@ -109,7 +124,7 @@ async function answer(choice: "in" | "out") {
     const res = await fetch(`${API_BASE}${API_PMD_COMMENTS}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId, answer: choice, name: name.trim() }),
+      body: JSON.stringify({ documentId, answer: choice, name: (typed ?? knownName).trim() }),
     });
     const body = await res.json().catch(() => null);
     if (!res.ok) {
@@ -117,18 +132,30 @@ async function answer(choice: "in" | "out") {
       return;
     }
     const save = body?.data?.save as
-      | { status?: string; skipCode?: string; reason?: string }
+      | { status?: string; skipCode?: string; reason?: string; pmdNotices?: string[] }
       | undefined;
     // The answer is kept either way; what may not have worked is this save.
-    if (save?.status === "skipped") error = saveSkippedMessage(save.skipCode, save.reason);
+    if (save?.status === "skipped")
+      error =
+        save.skipCode === "NO_CHANGES"
+          ? `Your answer is kept, but ${fileName} was not changed: it is read-only on disk.`
+          : saveSkippedMessage(save.skipCode, save.reason);
     else if (save?.status === "error")
       error = `Save failed: ${save.reason ?? "The document could not be saved."}`;
-    override = error ? "open" : "closed";
+    else notifyPmdSave({ data: save });
+    asked.add(documentId);
+    open = false;
   } catch {
     error = "Could not reach the server.";
   } finally {
     pending = null;
   }
+}
+
+function later() {
+  asked.add(documentId);
+  open = false;
+  error = null;
 }
 </script>
 
@@ -136,7 +163,7 @@ async function answer(choice: "in" | "out") {
 
 {#if visible}
   <div
-    class="tandem-banner tandem-banner--info tandem-banner--sticky pmd-comments"
+    class="tandem-banner tandem-banner--info pmd-comments"
     data-testid="pmd-comments-banner"
   >
     <span class="tandem-banner__message" aria-hidden="true">{message}</span>
@@ -150,7 +177,9 @@ async function answer(choice: "in" | "out") {
         data-testid="pmd-comments-name"
         maxlength={MAX_COMMENT_NAME}
         placeholder="Reviewer"
-        bind:value={name}
+        value={typed ?? knownName}
+        oninput={(e) => (typed = e.currentTarget.value)}
+        bind:this={nameInput}
       />
     </label>
     <button
@@ -160,7 +189,7 @@ async function answer(choice: "in" | "out") {
       onclick={() => answer("in")}
       disabled={pending !== null}
     >
-      {pending === "in" ? "Saving…" : "Put them in the file"}
+      {pending === "in" ? "Saving…" : "Put them in and save"}
     </button>
     <button
       type="button"
@@ -175,7 +204,7 @@ async function answer(choice: "in" | "out") {
       type="button"
       class="tandem-banner__cta"
       data-testid="pmd-comments-later-btn"
-      onclick={() => (override = "closed")}
+      onclick={later}
       disabled={pending !== null}
     >
       Not now

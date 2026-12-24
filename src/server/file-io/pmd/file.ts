@@ -15,6 +15,7 @@
  */
 import type { Root, RootContent } from "mdast";
 import { htmlCloser } from "../../../shared/pmd/html.js";
+import { declaredIds } from "./anchor.js";
 import {
   isCloserLine,
   isDirectiveOpen,
@@ -33,7 +34,9 @@ import {
   type PmdContainer,
   type PmdContainerError,
   parseContainer,
+  type StaleNotice,
   serializeContainer,
+  withoutStale,
   withSection,
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
@@ -41,8 +44,7 @@ import { textSignature } from "./normalize.js";
 import { mergeBody, PmdSaveError, type SaveBodyResult } from "./save.js";
 
 export type PmdNotice =
-  | { kind: "layout-dropped" }
-  | { kind: "signature-kept" }
+  | StaleNotice
   | { kind: "marks-dropped" }
   /** The file reads back with the same text in a different block structure. */
   | { kind: "reshaped" }
@@ -505,25 +507,11 @@ function openForSave(diskText: string): PmdContainer {
   return parsed.container;
 }
 
-/** Every id the body's blocks declare, nested ones included. */
-function declaredIds(body: string): string[] {
-  const out: string[] = [];
-  const visit = (blocks: PmdBlock[]) => {
-    for (const b of blocks) {
-      out.push(...(b.ids ?? []));
-      if (b.kind === "quote") visit(b.children);
-      if (b.kind === "list") for (const it of b.items) visit(it.children);
-    }
-  };
-  visit(parseBody(body).blocks);
-  return out;
-}
-
 /** The ids a body declares more than once. */
 function duplicateIds(body: string): Set<string> {
   const seen = new Set<string>();
   const dup = new Set<string>();
-  for (const id of declaredIds(body)) (seen.has(id) ? dup : seen).add(id);
+  for (const id of declaredIds(parseBody(body).blocks)) (seen.has(id) ? dup : seen).add(id);
   return dup;
 }
 
@@ -610,12 +598,9 @@ export function savePmd(
     notices,
   );
 
-  // LAYOUT 10.3: the body changed, so a recorded layout is stale.
-  if (getSection(container, "layout")) {
-    container = withSection(container, "layout", null);
-    notices.push({ kind: "layout-dropped" });
-  }
-  if (getSection(container, "signature")) notices.push({ kind: "signature-kept" });
+  const current = withoutStale(container);
+  container = current.container;
+  notices.push(...current.notices);
 
   const text = serializeContainer(container);
   // The closer passes, the comment remap and the serializer all ran after

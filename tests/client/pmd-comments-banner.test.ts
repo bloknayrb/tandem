@@ -10,8 +10,10 @@ import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import * as pmdActions from "../../src/client/actions/pmd-actions.js";
 import { getActionsMap } from "../../src/client/actions/registry.svelte.js";
 import PmdCommentsBanner from "../../src/client/components/PmdCommentsBanner.svelte";
+import { persistUserName } from "../../src/client/hooks/useUserName.js";
 import { API_PMD_COMMENTS } from "../../src/shared/api-paths.js";
 import {
   USER_NAME_KEY,
@@ -27,14 +29,16 @@ const button = (c: Element, which: string) =>
 const set = (ydoc: Y.Doc, state: PmdCommentsState) =>
   void ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_PMD_COMMENTS, state);
 
-async function show(state?: PmdCommentsState) {
+let docs = 0;
+/** Each its own document, unless named: the window remembers which it asked about. */
+async function show(state?: PmdCommentsState, documentId = `d${++docs}`) {
   const ydoc = new Y.Doc();
   if (state) set(ydoc, state);
   const { container, unmount } = render(PmdCommentsBanner, {
-    props: { ydoc, documentId: "d1", fileName: "report.pmd" },
+    props: { ydoc, documentId, fileName: "report.pmd" },
   });
   await tick();
-  return { ydoc, container, unmount, banner: () => container.querySelector(BANNER) };
+  return { ydoc, documentId, container, unmount, banner: () => container.querySelector(BANNER) };
 }
 function serve(data: unknown, status = 200) {
   const fetch = vi.fn(async () => new Response(JSON.stringify(data), { status }));
@@ -49,6 +53,7 @@ const settle = async () => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
@@ -69,7 +74,7 @@ describe("PmdCommentsBanner", () => {
   it("sends the answer with the name in Settings, unless that is the default", async () => {
     localStorage.setItem(USER_NAME_KEY, "Bryan");
     const fetch = serve({ data: { answer: "in", save: { status: "saved" } } });
-    const { container, banner } = await show({ answer: null, waiting: 1 });
+    const { documentId, container, banner } = await show({ answer: null, waiting: 1 });
     const input = container.querySelector("[data-testid='pmd-comments-name']") as HTMLInputElement;
     expect(input.value).toBe("Bryan");
     await fireEvent.click(button(container, "in"));
@@ -77,7 +82,7 @@ describe("PmdCommentsBanner", () => {
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain(API_PMD_COMMENTS);
     expect(JSON.parse(init.body as string)).toEqual({
-      documentId: "d1",
+      documentId,
       answer: "in",
       name: "Bryan",
     });
@@ -100,30 +105,69 @@ describe("PmdCommentsBanner", () => {
     expect(banner()?.textContent).toContain("Only from Tandem's own window.");
   });
 
-  it("Not now hides it until a save asks again; the palette opens it for a .pmd only", async () => {
+  it("says so for a file that can't be written, and Not now clears it", async () => {
+    serve({ data: { answer: "in", save: { status: "skipped", skipCode: "NO_CHANGES" } } });
+    const { ydoc, container, banner } = await show({ answer: null, waiting: 1 });
+    await fireEvent.click(button(container, "in"));
+    set(ydoc, { answer: "in", waiting: 0, name: "Bryan" });
+    await settle();
+    expect(banner()?.textContent).toContain("Your answer is kept, but report.pmd was not changed");
+    await fireEvent.click(button(container, "later"));
+    await tick();
+    expect(banner()).toBeNull();
+  });
+
+  it("passes on what the save had to say", async () => {
+    const notify = vi.spyOn(pmdActions, "notifyPmdSave");
+    const save = { status: "saved", pmdNotices: ["1 comment couldn't be written."] };
+    serve({ data: { answer: "in", save } });
+    const { container } = await show({ answer: null, waiting: 1 });
+    await fireEvent.click(button(container, "in"));
+    await settle();
+    expect(notify).toHaveBeenCalledWith({ data: save });
+  });
+
+  it("after Not now this window asks no more, on another tab and back too", async () => {
+    const first = await show({ answer: null, waiting: 1 });
+    await fireEvent.click(button(first.container, "later"));
+    set(first.ydoc, { answer: null, waiting: 2 });
+    await tick();
+    expect(first.banner()).toBeNull();
+    first.unmount();
+    expect((await show({ answer: null, waiting: 2 }, first.documentId)).banner()).toBeNull();
+    expect((await show({ answer: null, waiting: 2 })).banner()).toBeTruthy();
+  });
+
+  it("the palette opens it for a .pmd only, with the name used last", async () => {
     const plain = await show();
     expect(getActionsMap().has("pmd-comments")).toBe(false);
     plain.unmount();
 
-    const { ydoc, container, banner, unmount } = await show({ answer: null, waiting: 1 });
-    await fireEvent.click(button(container, "later"));
-    await tick();
-    expect(banner()).toBeNull();
-    set(ydoc, { answer: null, waiting: 2 });
-    await tick();
-    expect(banner()).toBeTruthy();
-
-    set(ydoc, { answer: "in", waiting: 0 });
-    await tick();
+    localStorage.setItem(USER_NAME_KEY, "Bryan");
+    const { container, banner, unmount } = await show({ answer: "in", waiting: 0, name: "B. B." });
     expect(banner()).toBeNull();
     void getActionsMap().get("pmd-comments")?.run();
-    await tick();
+    await settle();
     expect(banner()?.textContent).toContain("go into report.pmd when you save it");
+    const input = container.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("B. B.");
     // Switching tabs: the next one's entry outlives this banner.
     const next = await show({ answer: null, waiting: 0 });
     unmount();
     expect(getActionsMap().has("pmd-comments")).toBe(true);
     next.unmount();
     expect(getActionsMap().has("pmd-comments")).toBe(false);
+  });
+
+  it("follows the name in Settings until one is typed", async () => {
+    const { container } = await show({ answer: null, waiting: 1 });
+    const input = container.querySelector("input") as HTMLInputElement;
+    persistUserName("Bryan");
+    await tick();
+    expect(input.value).toBe("Bryan");
+    await fireEvent.input(input, { target: { value: "BB" } });
+    persistUserName("Someone");
+    await tick();
+    expect(input.value).toBe("BB");
   });
 });

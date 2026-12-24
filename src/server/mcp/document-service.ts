@@ -26,6 +26,7 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { dropAliasLedger, forgetKeyMismatchReports } from "../annotations/key-identity.js";
+import { moveCommentChoice } from "../annotations/pmd-comment-store.js";
 import { closeStore, createStore } from "../annotations/store.js";
 import {
   mergeEnvelopeForward,
@@ -1571,17 +1572,16 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     } catch (err) {
       console.error("[Rename] old-envelope fold-forward failed for %s:", docId, err);
     }
-    // #2360 (#2574 review): carry the thread fields' trust to newHash BEFORE
-    // the RMW snapshot, so that write carries the marker and the re-wire's
-    // load keeps the rows. Moves only from a marked, trusted old envelope.
+    // #2360: the thread fields' trust moves BEFORE the RMW snapshot, which carries
+    // its marker, and only from a marked, trusted old envelope.
     carryThreadFieldsTrustOnRename(oldHash, newHash, oldFileMarked);
+    await moveCommentChoice(oldHash, newHash);
 
     // RMW step 1: write the NEW envelope from the live Y.Maps + migrated ledger,
     // with meta.filePath already = newPath. This is the move (annotations +
     // tombstones land under newHash) AND the heal-write (correct path), in one
-    // atomic write — before the old envelope is removed. Best-effort: the disk
-    // rename already committed, so a failure here must not flip the result to
-    // "error"; a crash is healed on next open by the passive recoverRenamedEnvelope.
+    // atomic write — before the old envelope is removed. Best-effort, as above; a
+    // crash is healed on next open by the passive recoverRenamedEnvelope.
     try {
       const newStore = createStore(newHash, { filePath: newPath });
       await persistSnapshot(newStore, doc, newHash, newPath);

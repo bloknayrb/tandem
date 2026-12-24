@@ -7,9 +7,14 @@
 import type * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants.js";
 import { withMcp } from "../../shared/origins.js";
+import {
+  type CommentChoice,
+  commentChoice,
+  recordCommentIds,
+} from "../annotations/pmd-comment-store.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
-import { commentChoice, mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
+import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
 import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
 import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
@@ -45,6 +50,34 @@ export function failedSave(err: unknown, noticeId: string): SaveResult {
   };
 }
 
+/** What goes into the file, noted as ours first. A comment never costs an edit. */
+async function prepared(doc: Y.Doc, filePath: string, choice: CommentChoice) {
+  try {
+    const out = outgoingComments(doc, choice);
+    await recordCommentIds(
+      filePath,
+      out.want.put.map((c) => c.id),
+    );
+    return out;
+  } catch (err) {
+    console.error("[Save] could not prepare a .pmd's comments:", errorKind(err));
+    return undefined;
+  }
+}
+
+/** How many comments wait for an answer; none when a damaged record keeps that from being told. */
+function waiting(doc: Y.Doc): number {
+  try {
+    return countOutgoing(doc);
+  } catch (err) {
+    console.error("[Save] could not count a .pmd's comments:", errorKind(err));
+    return 0;
+  }
+}
+
+/** What kind of error: a message could quote a comment. */
+const errorKind = (err: unknown) => (err instanceof Error ? err.name : "unknown");
+
 function heldNotice(held: number): string[] {
   if (held === 0) return [];
   const some = held === 1 ? "1 comment isn't" : `${held} comments aren't`;
@@ -72,10 +105,9 @@ export async function savePmdBranch(
   },
 ): Promise<{ done: SaveResult } | { notices?: string[] }> {
   // Only the user's own save touches the file's comments, once they have said
-  // whether theirs go in (`pmd-comment-choice.ts`). Claude's never does.
+  // whether theirs go in (`pmd-comment-store.ts`). Claude's never does.
   const choice = source === "manual" ? commentChoice(docState.filePath) : undefined;
-  const out =
-    choice && outgoingComments(doc, docState.filePath, choice.answer === "in" ? choice.name : null);
+  const out = choice && (await prepared(doc, docState.filePath, choice));
   const r = await savePmdToDisk({ id, doc, docState, rawConflict, comments: out?.want });
   if (r.kind === "skipped") {
     const conflict = r.skipCode === "EXTERNAL_CONFLICT";
@@ -88,9 +120,10 @@ export async function savePmdBranch(
   // has one again, and the save may have moved others.
   syncFileComments(id, docState.filePath);
   if (source === "manual") {
-    mirrorCommentChoice(doc, docState.filePath, countOutgoing(doc));
+    mirrorCommentChoice(doc, docState.filePath, choice ? undefined : waiting(doc));
   }
-  r.notices.push(...heldNotice(out?.held ?? 0));
+  if (out) r.notices.push(...heldNotice(out.held));
+  else if (choice) r.notices.push("The comments in the file were left as they are.");
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

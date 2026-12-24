@@ -59,6 +59,20 @@ export function passageText(b: PmdBlock): string | undefined {
   return b.text;
 }
 
+/** Every id the blocks declare, nested ones included. */
+export function declaredIds(blocks: PmdBlock[]): string[] {
+  const out: string[] = [];
+  const visit = (own: PmdBlock[]) => {
+    for (const b of own) {
+      out.push(...(b.ids ?? []));
+      if (b.kind === "quote") visit(b.children);
+      if (b.kind === "list") for (const it of b.items) visit(it.children);
+    }
+  };
+  visit(blocks);
+  return out;
+}
+
 function kindOf(b: PmdBlock): string {
   if (b.kind !== "leaf") return b.kind;
   return b.marker ? `marker-${b.marker}` : b.node.type;

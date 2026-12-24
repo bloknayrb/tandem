@@ -13,7 +13,7 @@
 import type { PhrasingContent, Root, RootContent, TableCell, TableRow } from "mdast";
 import { attrId, attrValue, formatAttrValue } from "../../../shared/pmd/attrs.js";
 import { mdParser } from "../md-parser.js";
-import { type BodyIndex, type IndexedBlock, indexBody } from "./anchor.js";
+import { type BodyIndex, declaredIds, type IndexedBlock, indexBody } from "./anchor.js";
 import { canonicalize, keyOf } from "./canon.js";
 import {
   idForKey,
@@ -23,13 +23,15 @@ import {
   passageOf,
   readSection,
 } from "./comment-list.js";
-import { attrsOf, topLevelCommentLines, validIn } from "./comments.js";
+import { attrsOf, topLevelCommentLines } from "./comments.js";
 import {
   bodyText,
   getSection,
   type PmdContainer,
   parseContainer,
+  type StaleNotice,
   serializeContainer,
+  withoutStale,
   withSection,
 } from "./container.js";
 import { trimEnds } from "./pair.js";
@@ -40,7 +42,8 @@ import { PmdSaveError, type TreePlace } from "./save-error.js";
 export interface OutComment {
   id: string;
   writer: string;
-  date: string;
+  /** Not there when the comment has no readable time. */
+  date?: string;
   /** Markdown, as the margin shows it. */
   text: string;
   /** Text to put in the passage's place, shown as it is. Empty: delete the passage. */
@@ -62,16 +65,21 @@ export interface CommentsWritten {
   /** Comments that could not be written and are not in the file. */
   left: number;
   /** What the change did to the sections that vouch for the whole file. */
-  notices: { kind: "layout-dropped" | "signature-kept" }[];
+  notices: StaleNotice[];
 }
 
 /** Longer than this, a passage is no use as a highlight: the comment names its block. */
 const MAX_QUOTE_CHARS = 1_000;
 
+/** Past this the comments not yet written are left: the save is waiting. */
+const MAX_WRITE_MS = 8_000;
+
 /** Lines of the section that are one comment, or that stand between two. */
 interface Chunk {
   lines: string[];
   comment: boolean;
+  /** The line it was read from, from 1. */
+  line?: number;
   id?: string;
   re?: string;
 }
@@ -94,6 +102,7 @@ function chunksOf(lines: string[]): Chunk[] {
     out.push({
       lines: lines.slice(first, next),
       comment: true,
+      line,
       id: attrs ? attrId(attrs) : undefined,
       re: attrs ? attrValue(attrs, "re") : undefined,
     });
@@ -145,20 +154,28 @@ function write(
   edited: Root,
   want: CommentsOut,
 ): CommentsWritten {
+  const until = performance.now() + MAX_WRITE_MS;
   const lines = getSection(container, "comments")?.lines ?? [];
   let chunks = takeOut(chunksOf(lines), new Set(want.remove));
   const idOf = idGiver(lines);
-  const body = bodyText(container);
-  const placer = want.put.some((c) => c.place) ? placerOf(body, edited) : undefined;
-  const bodyIds = anchorsOf(body);
+  const index = lazy(() => indexBody(bodyText(container)));
+  const placer = lazy(() => placerOf(index(), edited));
+  const linkable = lazy(() => new Set(declaredIds(index().blocks)));
   let room = MAX_LISTED_COMMENTS - chunks.filter((c) => c.comment).length;
   let left = 0;
   for (const given of want.put) {
     const c = wellFormed(given);
     const old = chunks.find((x) => x.id === c.id);
-    const content = old || room > 0 ? contentLines(c, bodyIds) : undefined;
-    const where = c.root === undefined ? anchorFor(c, old, placer) : { re: idOf(chunks, c.root) };
-    const next = content && commentChunk(c, where, content);
+    const next =
+      (old || room > 0) && performance.now() < until
+        ? attempt(() => {
+            const content = contentLines(c, linkable);
+            if (!content) return undefined;
+            const where =
+              c.root === undefined ? anchorFor(c, old, placer) : { re: idOf(chunks, c.root) };
+            return commentChunk(c, where, content);
+          })
+        : undefined;
     if (!next) left++;
     else if (old) old.lines = next.lines;
     else {
@@ -173,6 +190,23 @@ function write(
   return { ...withComments(container, now, empty), changed: true, left };
 }
 
+function lazy<T>(make: () => T): () => T {
+  let made: { value: T } | undefined;
+  return () => {
+    made ??= { value: make() };
+    return made.value;
+  };
+}
+
+/** One comment that can't be written, for whatever reason, costs only itself. */
+function attempt<T>(make: () => T): T | undefined {
+  try {
+    return make();
+  } catch {
+    return undefined;
+  }
+}
+
 /** One comment's lines, or undefined when they wouldn't read back as one comment. */
 function commentChunk(c: OutComment, where: Where, content: string[]): Chunk | undefined {
   // What it answers isn't in the file.
@@ -184,14 +218,14 @@ function commentChunk(c: OutComment, where: Where, content: string[]): Chunk | u
 
 /** Finds the id an answer names, and gives it to the comment in `chunks` if that has none. */
 function idGiver(lines: string[]) {
-  const lineOf = new Map(readSection(lines).read.map((c) => [c.key, c.line]));
+  const lineOf = lazy(() => new Map(readSection(lines).read.map((c) => [c.key, c.line])));
   return (chunks: Chunk[], root: string): string | undefined => {
     if (chunks.some((c) => c.id === root)) return root;
+    const line = lineOf().get(root);
+    const now = line === undefined ? undefined : chunks.find((c) => c.line === line);
+    if (!now || now.id !== undefined) return now?.id;
     const id = idForKey(root);
-    const line = lineOf.get(root);
-    if (id === undefined || line === undefined) return undefined;
-    const now = chunks.find((c) => c.comment && c.lines[0] === lines[line - 1] && !c.id);
-    if (!now) return undefined;
+    if (id === undefined) return undefined;
     const brace = now.lines[0].indexOf("{") + 1;
     const first = `${now.lines[0].slice(0, brace)}#${id} ${now.lines[0].slice(brace).trimStart()}`;
     now.lines = [first, ...now.lines.slice(1)];
@@ -203,16 +237,10 @@ function idGiver(lines: string[]) {
 /** The file with this comments section, checked, and what that did to the rest of it. */
 function withComments(container: PmdContainer, now: string[], empty: boolean) {
   if (now.some((l) => l.startsWith("%PMD:"))) throw new Unwritable();
-  let next = withSection(container, "comments", empty ? null : now);
-  const notices: CommentsWritten["notices"] = [];
-  if (getSection(next, "layout")) {
-    next = withSection(next, "layout", null);
-    notices.push({ kind: "layout-dropped" });
-  }
-  if (getSection(next, "signature")) notices.push({ kind: "signature-kept" });
-  const text = serializeContainer(next);
+  const next = withoutStale(withSection(container, "comments", empty ? null : now));
+  const text = serializeContainer(next.container);
   if (!onlyComments(container, text, now)) throw new Unwritable();
-  return { text, notices };
+  return { text, notices: next.notices };
 }
 
 /** Does the written file hold every other section as it was, and these comments? */
@@ -308,7 +336,13 @@ function attrLine(c: OutComment, { at, quote, re }: Where): string {
     ["re", re],
     ["at", at],
     ["quote", quote],
-    ["by", clean(c.writer).slice(0, MAX_NAME_CHARS)],
+    // The cut may not leave half of a two-unit character.
+    [
+      "by",
+      clean(c.writer)
+        .slice(0, MAX_NAME_CHARS)
+        .replace(/[\ud800-\udbff]$/, ""),
+    ],
     ["date", c.date],
   ];
   const set = pairs.flatMap(([k, v]) => (v ? [`${k}=${formatAttrValue(v)}`] : []));
@@ -316,8 +350,9 @@ function attrLine(c: OutComment, { at, quote, re }: Where): string {
 }
 
 /** Where a comment points. One whose text is gone here keeps the place it has in the file. */
-function anchorFor(c: OutComment, old: Chunk | undefined, placer?: Placer): Where {
-  const found = c.place && placer?.(c.place);
+function anchorFor(c: OutComment, old: Chunk | undefined, placer: () => Placer): Where {
+  const { place } = c;
+  const found = place && attempt(() => placer()(place));
   if (found) return found;
   const attrs = old && attrsOf(old.lines[0]);
   return attrs ? { at: attrValue(attrs, "at"), quote: attrValue(attrs, "quote") } : {};
@@ -327,30 +362,25 @@ function anchorFor(c: OutComment, old: Chunk | undefined, placer?: Placer): Wher
 // The text
 // ---------------------------------------------------------------------------
 
-function contentLines(c: OutComment, bodyIds: Set<string>): string[] | undefined {
+/** The ids a link in a comment can name. */
+type Linkable = () => ReadonlySet<string>;
+
+function contentLines(c: OutComment, linkable: Linkable): string[] | undefined {
+  // Before it is parsed: nothing this long can be written.
+  if (c.text.length + (c.suggestion?.length ?? 0) > MAX_COMMENT_CHARS) return undefined;
   const extra: RootContent[] =
     c.suggestion === undefined
       ? []
       : plain(`Suggested change: ${c.suggestion.trim() || "delete this text."}`);
-  const rich = blocksOf(mdParser.parse(c.text, { math: false }).children, bodyIds);
-  for (const blocks of [rich, plain(c.text)]) {
-    const all = [...blocks, ...extra];
-    if (all.length === 0) return undefined;
-    const lines = linesOf(all);
-    if (lines) return lines;
-  }
-  return undefined;
+  const written = (blocks: RootContent[]) => linesOf([...blocks, ...extra]);
+  const rich = () => blocksOf(mdParser.parse(c.text, { math: false }).children, linkable);
+  return attempt(() => written(rich())) ?? written(plain(c.text));
 }
 
 function linesOf(blocks: RootContent[]): string[] | undefined {
-  try {
-    const { body } = mergeBody("", { type: "root", children: blocks });
-    const text = body.trimEnd();
-    return text === "" || text.length > MAX_COMMENT_CHARS ? undefined : text.split("\n");
-  } catch (err) {
-    if (err instanceof PmdSaveError) return undefined;
-    throw err;
-  }
+  if (blocks.length === 0) return undefined;
+  const text = mergeBody("", { type: "root", children: blocks }).body.trimEnd();
+  return text === "" || text.length > MAX_COMMENT_CHARS ? undefined : text.split("\n");
 }
 
 /** Text as paragraphs that say it and nothing more. */
@@ -367,27 +397,27 @@ function plain(text: string): RootContent[] {
  * is PMD source, so one typed in a comment has to become text here, or it would
  * be written as markup. A target the file doesn't have is no link.
  */
-function blocksOf(nodes: RootContent[], bodyIds: Set<string>): RootContent[] {
+function blocksOf(nodes: RootContent[], linkable: Linkable): RootContent[] {
   return nodes.flatMap((n): RootContent[] => {
     switch (n.type) {
       case "paragraph":
       case "heading": {
-        const children = inlinesOf(n.children, bodyIds);
+        const children = inlinesOf(n.children, linkable);
         return children.length > 0 ? [{ type: "paragraph", children }] : [];
       }
       case "blockquote":
       case "list":
       case "listItem": {
-        const children = blocksOf(n.children as RootContent[], bodyIds);
+        const children = blocksOf(n.children as RootContent[], linkable);
         return children.length > 0 ? [{ ...n, children } as RootContent] : [];
       }
       case "table":
-        return n.children.map((row) => rowAsText(row, bodyIds));
+        return n.children.map((row) => rowAsText(row, linkable));
       case "code":
       case "thematicBreak":
         return [n];
       case "footnoteDefinition":
-        return blocksOf(n.children, bodyIds);
+        return blocksOf(n.children, linkable);
       default:
         return "value" in n && typeof n.value === "string" ? plain(n.value) : [];
     }
@@ -395,30 +425,30 @@ function blocksOf(nodes: RootContent[], bodyIds: Set<string>): RootContent[] {
 }
 
 /** A table has no place in a comment: each row becomes a line of it. */
-function rowAsText(row: TableRow, bodyIds: Set<string>): RootContent {
+function rowAsText(row: TableRow, linkable: Linkable): RootContent {
   const children = row.children.flatMap((cell, k): PhrasingContent[] => [
     ...(k > 0 ? [{ type: "text", value: " | " } as const] : []),
-    ...inlinesOf(cell.children, bodyIds),
+    ...inlinesOf(cell.children, linkable),
   ]);
   return { type: "paragraph", children };
 }
 
 /** Can a comment link there? */
-function canLink(url: string, bodyIds: Set<string>): boolean {
-  return url.startsWith("#") ? bodyIds.has(url.slice(1)) : /^(?:https?|mailto):/i.test(url);
+function canLink(url: string, linkable: Linkable): boolean {
+  return url.startsWith("#") ? linkable().has(url.slice(1)) : /^(?:https?|mailto):/i.test(url);
 }
 
-function inlinesOf(nodes: PhrasingContent[], bodyIds: Set<string>): PhrasingContent[] {
+function inlinesOf(nodes: PhrasingContent[], linkable: Linkable): PhrasingContent[] {
   return nodes.flatMap((n): PhrasingContent[] => {
     if (!("children" in n)) return leafOf(n);
-    const children = inlinesOf(n.children as PhrasingContent[], bodyIds);
+    const children = inlinesOf(n.children as PhrasingContent[], linkable);
     switch (n.type) {
       case "emphasis":
       case "strong":
       case "delete":
         return [{ ...n, children }];
       case "link":
-        return canLink(n.url, bodyIds) ? [{ ...n, children } as PhrasingContent] : children;
+        return canLink(n.url, linkable) ? [{ ...n, children } as PhrasingContent] : children;
       default:
         return children;
     }
@@ -441,20 +471,6 @@ function leafOf(n: Exclude<PhrasingContent, { children: unknown }>): PhrasingCon
     default:
       return "value" in n ? text(String(n.value)) : [];
   }
-}
-
-/** The ids a link in a comment can name. */
-function anchorsOf(body: string): Set<string> {
-  const out = new Set<string>();
-  const visit = (blocks: BodyIndex["blocks"]) => {
-    for (const b of blocks) {
-      for (const id of b.ids ?? []) out.add(id);
-      if (b.kind === "quote") visit(b.children);
-      if (b.kind === "list") for (const it of b.items) visit(it.children);
-    }
-  };
-  visit(indexBody(body).blocks);
-  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -500,18 +516,12 @@ const inlineText = (nodes: PhrasingContent[]) =>
     .chars.map((c) => c.ch)
     .join("");
 
-function placerOf(body: string, edited: Root): Placer {
-  const ix = indexBody(body);
+function placerOf(ix: BodyIndex, edited: Root): Placer {
   const blocks = writtenBlocks(edited.children, ix.blocks.map((b) => b.node) as RootContent[]);
   const byPath = new Map<string, IndexedBlock>();
   for (const e of ix.starts.values()) if (!e.raw) byPath.set(e.path.join("."), e);
 
-  const checked = (where: Where): Where | undefined => {
-    const attrs = attrsOf(`:: comment {${where.at ? `at=${where.at}` : ""}}`);
-    if (!attrs || !validIn(ix, attrs)) return undefined;
-    return where;
-  };
-
+  const quoteOf = quoter();
   /** The block, when the save wrote its part of the document another way: by its text, if once. */
   const byText = (text: string) => {
     const same = text === "" ? [] : ix.passages.filter((e) => e.text === text);
@@ -531,28 +541,54 @@ function placerOf(body: string, edited: Root): Placer {
     if (!e) return undefined;
     // The line that closes a directive starts no block: the last one before it.
     if (isClosing(e)) {
-      const before = Math.max(...[...ix.starts.keys()].filter((l) => l < e.start));
-      return checked({ at: String(before) });
+      let before = 0;
+      for (const l of ix.starts.keys()) if (l < e.start && l > before) before = l;
+      return before > 0 ? { at: String(before) } : undefined;
     }
     const at = String(e.start);
-    if (node.type === "html") return checked(inSource(node.value, e, ix, range));
-    return checked({
-      at,
-      quote: e.text === blockText(node) ? quoteOf(node, cell, range) : undefined,
-    });
+    if (node.type === "html") return inSource(node.value, e, ix, range);
+    return { at, quote: quoteOf(node, cell, range, e.text) };
   };
 }
 
-/** The quote that names this passage of a block, or undefined when only the block can be named. */
-function quoteOf(node: RootContent, cell: TableCell | undefined, range: TreePlace["range"]) {
-  const holder = cell ?? node;
-  if (!("children" in holder)) return undefined;
-  const children = holder.children as PhrasingContent[];
-  const quote = quoteIn(children, range);
-  if (quote === undefined || !isFirst(children, range, quote)) return undefined;
-  // In a table it is the first cell with those characters.
-  const first = cell && cellsOf(node).find((c) => inlineText(c.children).includes(quote));
-  return first === cell ? quote : undefined;
+type Passage = ReturnType<typeof passageOf> & { text: string };
+
+/**
+ * Finds the quote that names a passage of a block whose text in the file is
+ * `written`, or undefined when only the block can be named. It reads a block's
+ * text once, however many comments are on it.
+ */
+function quoter() {
+  const passages = new Map<PhrasingContent[], Passage>();
+  const texts = new Map<RootContent, string>();
+  const passage = (children: PhrasingContent[]) =>
+    getOrMake(passages, children, () => {
+      const p = passageOf(children);
+      return { ...p, text: p.chars.map((c) => c.ch).join("") };
+    });
+  return (
+    node: RootContent,
+    cell: TableCell | undefined,
+    range: TreePlace["range"],
+    written?: string,
+  ): string | undefined => {
+    const holder = cell ?? node;
+    if (!range || !("children" in holder)) return undefined;
+    if (getOrMake(texts, node, () => blockText(node)) !== written) return undefined;
+    const quote = quoteIn(passage(holder.children as PhrasingContent[]), range);
+    if (quote === undefined || !cell) return quote;
+    // In a table it is the first cell with those characters.
+    const first = cellsOf(node).find((c) => passage(c.children).text.includes(quote));
+    return first === cell ? quote : undefined;
+  };
+}
+
+function getOrMake<K, V>(map: Map<K, V>, key: K, make: () => V): V {
+  const old = map.get(key);
+  if (old !== undefined) return old;
+  const made = make();
+  map.set(key, made);
+  return made;
 }
 
 const cellsOf = (n: RootContent) =>
@@ -580,11 +616,14 @@ function walk(edited: Root, path: number[]) {
   return undefined;
 }
 
-/** The passage's own characters in `children`, between its first and last that show. */
-function spanIn(children: PhrasingContent[], range: TreePlace["range"]) {
-  const { chars, length } = passageOf(children);
-  if (!range || length !== range.length) return undefined;
-  const inside = (c: (typeof chars)[number]) =>
+/**
+ * SPEC 2.4's quote for a passage: its own characters, from the first to the
+ * last that show. None when it can have none, or when they are in the block
+ * before it too, since a quote names the first place its characters are.
+ */
+function quoteIn({ chars, length, text }: Passage, range: NonNullable<TreePlace["range"]>) {
+  if (length !== range.length) return undefined;
+  const inside = (c: Passage["chars"][number]) =>
     c.to > range.from && c.from < range.to && !/[ \n]/.test(c.ch);
   let first = chars.findIndex(inside);
   if (first === -1) return undefined;
@@ -593,24 +632,9 @@ function spanIn(children: PhrasingContent[], range: TreePlace["range"]) {
   // Never half of a character of two units.
   if (/[\udc00-\udfff]/.test(chars[first].ch) && first > 0) first--;
   if (/[\ud800-\udbff]/.test(chars[last].ch) && last + 1 < chars.length) last++;
-  return { chars, first, last };
-}
-
-/** SPEC 2.4's quote for a passage, or undefined when it can have none. */
-function quoteIn(children: PhrasingContent[], range: TreePlace["range"]): string | undefined {
-  const span = spanIn(children, range);
-  if (!span) return undefined;
-  const quote = span.chars
-    .slice(span.first, span.last + 1)
-    .map((c) => c.ch)
-    .join("");
-  return quote.length > MAX_QUOTE_CHARS || /[\n\ufffc]/.test(quote) ? undefined : quote;
-}
-
-/** A quote names the first place its characters are, so only that one can have it. */
-function isFirst(children: PhrasingContent[], range: TreePlace["range"], quote?: string): boolean {
-  const span = quote === undefined ? undefined : spanIn(children, range);
-  return span !== undefined && inlineText(children).indexOf(quote as string) === span.first;
+  const quote = text.slice(first, last + 1);
+  if (quote.length > MAX_QUOTE_CHARS || /[\n\ufffc]/.test(quote)) return undefined;
+  return text.indexOf(quote) === first ? quote : undefined;
 }
 
 /** A place in a block the editor shows as source: the block of it on that line. */

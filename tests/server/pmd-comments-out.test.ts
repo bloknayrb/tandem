@@ -207,6 +207,56 @@ describe("beside comments written elsewhere", () => {
     expect(problems(out.text)).toEqual([]);
   });
 
+  it("answers the right one of two that open alike, as often as the user likes", () => {
+    const twins = pmd(
+      "One.",
+      "::: comment {by=Jo}\nFirst\n:::\n\n::: comment {by=Jo}\nSecond\n:::",
+    );
+    const [, second] = list(twins);
+    const put = [
+      one({ root: second.key, text: "Yes" }),
+      one({ root: second.key, text: "And yes" }),
+    ];
+    const out = write(twins, { put });
+    expect(out.left).toBe(0);
+    expect(section(out.text)).toMatch(
+      /\{by=Jo\}\nFirst\n:::\n\n::: comment \{#\S+ by=Jo\}\nSecond/,
+    );
+    expect(list(out.text).map((c) => c.root)).toEqual([
+      undefined,
+      undefined,
+      second.key,
+      second.key,
+    ]);
+    // Written, then reworded, and one more.
+    put[0] = { ...put[0], text: "No" };
+    put.push(one({ root: second.key, text: "Last" }));
+    const again = write(out.text, { put });
+    expect(again.left).toBe(0);
+    expect(list(again.text).map((c) => c.text)).toEqual([
+      "First",
+      "Second",
+      "No",
+      "And yes",
+      "Last",
+    ]);
+  });
+
+  it("one that can't be written costs only itself", () => {
+    const put = [
+      one({ text: "x".repeat(10_001) }),
+      one({ text: ">".repeat(9_000) }),
+      one({ text: "Fine", date: undefined }),
+      one({ writer: `${"a".repeat(127)}😀` }),
+    ];
+    const out = write(pmd("One."), { put });
+    expect(out.changed).toBe(true);
+    expect(out.left).toBeLessThanOrEqual(2);
+    expect(section(out.text)).toContain("by=Bryan}\nFine");
+    expect(section(out.text)).toContain(`by=${"a".repeat(127)} `);
+    expect(problems(out.text)).toEqual([]);
+  });
+
   it("leaves out an answer to a comment that isn't there", () => {
     expect(write(file, { put: [one({ root: "gone" })] })).toMatchObject({
       changed: false,

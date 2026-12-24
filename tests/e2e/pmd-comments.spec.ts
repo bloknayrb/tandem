@@ -130,4 +130,11 @@ test("asked once, Claude's comment and an answer to a colleague go into the file
     .poll(() => fs.readFileSync(filePath, "utf-8"), { timeout: 10_000 })
     .not.toContain("For how long?");
   await expect(banner).toHaveCount(0);
+
+  // The palette opens it again, ready to change the name.
+  await page.keyboard.press("ControlOrMeta+Shift+p");
+  await page.getByTestId("palette-input").fill("comments in this file");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("pmd-comments-name")).toBeFocused();
+  await expect(page.getByTestId("pmd-comments-name")).toHaveValue("Bryan");
 });

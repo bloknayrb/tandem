@@ -1,14 +1,11 @@
 import type { Request, Response } from "express";
 import { MAX_COMMENT_NAME } from "../../../shared/pmd/comments-state.js";
-import {
-  commentChoice,
-  mirrorCommentChoice,
-  setCommentChoice,
-} from "../../documents/pmd-comment-choice.js";
+import { commentChoice, setCommentChoice } from "../../annotations/pmd-comment-store.js";
+import { mirrorCommentChoice } from "../../documents/pmd-comment-choice.js";
 import { getOpenDocs } from "../../documents/registry.js";
 import { assertLoopbackForMutation } from "../../integrations/api-routes.js";
 import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-window.js";
-import { getOrCreateDocument } from "../../yjs/provider.js";
+import { getDocument } from "../../yjs/provider.js";
 import {
   persistSkippedSaveSession,
   type SaveResult,
@@ -23,7 +20,7 @@ function readBody(body: unknown) {
   if (typeof name !== "string" || name.length > MAX_COMMENT_NAME) {
     return `name must be a string of at most ${MAX_COMMENT_NAME} characters.`;
   }
-  const open = [...getOpenDocs().values()].find((d) => d.id === documentId);
+  const open = typeof documentId === "string" ? getOpenDocs().get(documentId) : undefined;
   if (open?.format !== "pmd" || open.source !== "file") {
     return "documentId must name an open Portable Markdown file.";
   }
@@ -56,7 +53,9 @@ export function makePmdCommentsHandler(ownWindow?: OwnWindowPolicy) {
     try {
       const had = commentChoice(filePath)?.answer;
       await setCommentChoice(filePath, { answer, name });
-      mirrorCommentChoice(getOrCreateDocument(id), filePath);
+      // Not `getOrCreate`: the tab may have closed meanwhile.
+      const doc = getDocument(id);
+      if (doc) mirrorCommentChoice(doc, filePath);
       let save: SaveResult | undefined;
       if (answer === "in" || had === "in") {
         save = await saveDocumentToDiskRetryingLock(id, "manual");

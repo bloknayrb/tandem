@@ -112,9 +112,15 @@ export function placeFinder(doc: Y.Doc, text = extractText(doc)) {
    * has of the first.
    */
   const placeOf = (from: number, to: number): TreePlace | undefined => {
-    const b = all.find(
-      (x) => x.to > from && text.slice(Math.max(x.from, from), x.to).trim() !== "",
-    );
+    // The first block that ends after `from`: they are in document order.
+    let [k, end] = [0, all.length];
+    while (k < end) {
+      const mid = (k + end) >> 1;
+      if (all[mid].to > from) end = mid;
+      else k = mid + 1;
+    }
+    while (k < all.length && text.slice(Math.max(all[k].from, from), all[k].to).trim() === "") k++;
+    const b = all[k];
     if (!b || b.from >= to) return undefined;
     const path: number[] = [];
     let parent: Y.XmlFragment = doc.getXmlFragment("default");
@@ -128,7 +134,9 @@ export function placeFinder(doc: Y.Doc, text = extractText(doc)) {
     }
     const alone =
       !isCell(parent) ||
-      all.filter((x) => b.path.slice(0, -1).every((v, k) => v === x.path[k])).length === 1;
+      (byTop.get(b.path[0]) ?? []).filter((x) =>
+        b.path.slice(0, -1).every((v, k) => v === x.path[k]),
+      ).length === 1;
     if (!alone) return { path };
     return {
       path,

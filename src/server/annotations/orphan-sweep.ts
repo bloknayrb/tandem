@@ -16,6 +16,7 @@ import { isPmdPath } from "../../shared/pmd/path.js";
 import { isDeterministicAnnotationId } from "../session/manager.js";
 import { ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { tombstoneDeletesRow } from "./pick-winner.js";
+import { filesWithComments } from "./pmd-comment-store.js";
 import {
   type AnnotationDocV1,
   KEY_IDENTITY_FORMAT,
@@ -92,10 +93,13 @@ export async function cleanupOrphanedAnnotationFiles(): Promise<SweepCounts> {
   // every stale file read at once either (EMFILE, a memory spike). Distinct
   // files have distinct hashes, so the rewrites never share a write queue.
   const now = Date.now();
+  const inFile = filesWithComments();
   const envelopes = files.filter((file) => ENVELOPE_FILENAME_RE.test(file));
   for (let i = 0; i < envelopes.length; i += SWEEP_BATCH) {
     const batch = envelopes.slice(i, i + SWEEP_BATCH);
-    const results = await Promise.all(batch.map((file) => sweepOneEnvelope(dir, file, now)));
+    const results = await Promise.all(
+      batch.map((file) => sweepOneEnvelope(dir, file, now, inFile)),
+    );
     for (const result of results) if (result !== "skipped") counts[result]++;
   }
   return counts;
@@ -248,11 +252,18 @@ export function deterministicTombstonesToKeep(doc: AnnotationDocV1): TombstoneRe
   });
 }
 
-async function sweepOneEnvelope(dir: string, file: string, now: number): Promise<SweepResult> {
+async function sweepOneEnvelope(
+  dir: string,
+  file: string,
+  now: number,
+  inFile: ReadonlySet<string>,
+): Promise<SweepResult> {
   const filePath = path.join(dir, file);
   try {
     const stat = await fs.stat(filePath);
     if (now - stat.mtimeMs <= SESSION_MAX_AGE) return "skipped";
+    // Its comments are in the `.pmd` too, where only these records say whose they are.
+    if (inFile.has(file.slice(0, -".json".length))) return "kept";
     const action = classifyStaleEnvelope(file, await fs.readFile(filePath, "utf-8"));
     if (action === "unlink") {
       await fs.unlink(filePath);

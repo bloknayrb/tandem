@@ -30,23 +30,27 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   suppressNextChange: vi.fn(),
 }));
 
+import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { removeAnnotationRecord } from "../../src/server/annotations/lifecycle.js";
-import { openFromDisk } from "../../src/server/documents/open.js";
+import { cleanupOrphanedAnnotationFiles } from "../../src/server/annotations/orphan-sweep.js";
 import {
   commentChoice,
   PMD_COMMENTS_FILE_NAME,
-} from "../../src/server/documents/pmd-comment-choice.js";
+} from "../../src/server/annotations/pmd-comment-store.js";
+import { forgetTombstones, getTombstones } from "../../src/server/annotations/sync.js";
+import { openFromDisk } from "../../src/server/documents/open.js";
 import { fileCommentsSettled } from "../../src/server/documents/pmd-comments-in.js";
 import { mayStillGo, ownCommentId } from "../../src/server/documents/pmd-comments-out.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
-import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
+import { renameDocument, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { makePmdCommentsHandler } from "../../src/server/mcp/routes/pmd-comments.js";
 import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { anchoredRange } from "../../src/server/positions.js";
-import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { cleanupStaleTombstones } from "../../src/server/session/manager.js";
+import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
   Y_MAP_ANNOTATION_REPLIES,
@@ -56,7 +60,7 @@ import {
   Y_MAP_PMD_COMMENTS,
   Y_MAP_USER_AWARENESS,
 } from "../../src/shared/constants.js";
-import { withBrowser } from "../../src/shared/origins.js";
+import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import { toFlatOffset } from "../../src/shared/positions/types.js";
 import type { Annotation, AnnotationReply } from "../../src/shared/types.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
@@ -187,7 +191,7 @@ describe("asking", () => {
     expect(said).toMatchObject({ status: 200, body: { data: { save: { status: "saved" } } } });
     expect(await read()).toContain('quote="first part" by=Bryan date=2026-12-24T10:');
     expect(await read()).toContain("\nAbout first part\n:::\n%PMD:end");
-    expect(stateOf(doc)).toEqual({ answer: "in", waiting: 0 });
+    expect(stateOf(doc)).toEqual({ answer: "in", waiting: 0, name: "Bryan" });
 
     // The next one goes in with no question, and the answer outlives the tab.
     put(doc, "second");
@@ -196,7 +200,11 @@ describe("asking", () => {
     clearOpenDocs();
     const { documentId } = await openFromDisk(p);
     await fileCommentsSettled(documentId);
-    expect(stateOf(getOrCreateDocument(documentId))).toEqual({ answer: "in", waiting: 0 });
+    expect(stateOf(getOrCreateDocument(documentId))).toEqual({
+      answer: "in",
+      waiting: 0,
+      name: "Bryan",
+    });
   });
 
   it("a no is kept too, and after a yes it takes them out again", async () => {
@@ -206,7 +214,7 @@ describe("asking", () => {
     await say({ answer: "out", name: "" });
     await save();
     expect(await read()).toBe(before);
-    expect(stateOf(doc)).toEqual({ answer: "out", waiting: 0 });
+    expect(stateOf(doc)).toEqual({ answer: "out", waiting: 0, name: "Reviewer" });
     await say({ answer: "in", name: "" });
     expect(await read()).toContain("by=Reviewer");
     await say({ answer: "out", name: "" });
@@ -347,6 +355,150 @@ describe("what goes in", () => {
     setMode("tandem");
     removeAnnotationRecord(doc, a);
     expect(mayStillGo(doc, out)).toBe(false);
+  });
+});
+
+describe("whose a comment in the file is", () => {
+  const THREAD = /About first part|Answer/;
+  const reopen = async (id: string, p: string) => {
+    await reloadFromDisk(id, p, "pmd");
+    await fileCommentsSettled(id);
+    return getOrCreateDocument(id);
+  };
+
+  it("one deleted here with its answers leaves the file, answers and all", async () => {
+    const { doc, read, save, say } = await open();
+    const before = await read();
+    const a = put(doc, "first part");
+    answer(doc, a);
+    await say({ answer: "in", name: "Bryan" });
+    expect(await read()).toMatch(THREAD);
+    removeAnnotationRecord(doc, a);
+    await save();
+    expect(await read()).toBe(before);
+  });
+
+  it("an answer under a file's comment leaves with the note the user removed", async () => {
+    const { doc, read, save, say } = await open(undefined, SAM);
+    const before = await read();
+    const [note] = [...annotations(doc).keys()];
+    answer(doc, note, { private: true });
+    await say({ answer: "in", name: "Bryan" });
+    expect(await read()).toContain("Answer");
+    removeAnnotationRecord(doc, note);
+    await save();
+    expect(await read()).toBe(before);
+  });
+
+  it("one deleted here is never a stranger's, however long ago its deletion was", async () => {
+    const { p, id, doc, read, say } = await open();
+    const [a] = [put(doc, "first part"), put(doc, "second")];
+    await say({ answer: "in", name: "Bryan" });
+    removeAnnotationRecord(doc, a);
+    forgetTombstones(docHash(p), [a]);
+    const now = await reopen(id, p);
+    expect(await read()).toContain("About first part");
+    expect([...annotations(now).values()].map((x) => x.author)).toEqual(["user"]);
+  });
+
+  it("the records of a file with comments in it don't age out at startup", async () => {
+    const { p, doc, say } = await open();
+    const a = put(doc, "first part");
+    await say({ answer: "in", name: "Bryan" });
+    removeAnnotationRecord(doc, a);
+    clearOpenDocs();
+    const dir = path.join(resolveAppDataDir(), "annotations");
+    const file = path.join(dir, `${docHash(p)}.json`);
+    const long = Date.now() - 400 * 24 * 60 * 60 * 1000;
+    const env = {
+      schemaVersion: 1,
+      docHash: docHash(p),
+      meta: { filePath: p, lastUpdated: long },
+      annotations: [],
+      tombstones: [{ id: a, rev: 1, deletedAt: long }],
+      replies: [],
+    };
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(file, JSON.stringify(env));
+    await fs.utimes(file, long / 1000, long / 1000);
+    const bytes = await fs.readFile(file, "utf-8");
+    await cleanupOrphanedAnnotationFiles();
+    await cleanupStaleTombstones();
+    expect(await fs.readFile(file, "utf-8")).toBe(bytes);
+  });
+
+  it("with every record lost, the file keeps them and shows them as notes", async () => {
+    const { p, id, doc, read, save, say } = await open();
+    put(doc, "first part");
+    await say({ answer: "in", name: "Bryan" });
+    clearOpenDocs();
+    const store = path.join(resolveAppDataDir(), PMD_COMMENTS_FILE_NAME);
+    const answers = await fs.readFile(store);
+    await fs.rm(resolveAppDataDir(), { recursive: true, force: true });
+    await fs.mkdir(SESSION_DIR, { recursive: true });
+    await fs.writeFile(store, answers);
+    withInternal(doc, () => annotations(doc).clear());
+    forgetTombstones(
+      docHash(p),
+      getTombstones(docHash(p)).map((t) => t.id),
+    );
+    // A new document, as after a restart.
+    removeDocument(id);
+    await openFromDisk(p);
+    await fileCommentsSettled(id);
+    const now = getOrCreateDocument(id);
+    expect([...annotations(now).values()].map((x) => x.type)).toEqual(["note"]);
+    expect(commentChoice(p)?.ids).toEqual([]);
+    await save();
+    expect(await read()).toContain("About first part");
+  });
+
+  it("the answer and the ids go with a rename, and the old path keeps none", async () => {
+    const { p, id, doc, say } = await open();
+    const a = put(doc, "first part");
+    await say({ answer: "in", name: "Bryan" });
+    const r = await renameDocument(id, "moved.pmd");
+    expect(r).toMatchObject({ status: "renamed" });
+    expect(commentChoice(p)).toBeUndefined();
+    expect(commentChoice(path.join(tmpDir, "moved.pmd"))).toEqual({
+      answer: "in",
+      name: "Bryan",
+      ids: [ownCommentId(a)],
+    });
+  });
+
+  it("a damaged record costs neither the save nor the other comments", async () => {
+    const { doc, read, save, say } = await open();
+    put(doc, "first part");
+    await say({ answer: "in", name: "Bryan" });
+    withInternal(doc, () => {
+      annotations(doc).set("bad1", { id: "bad1" } as Annotation);
+      annotations(doc).set("bad2", {
+        id: "bad2",
+        type: "comment",
+        author: "user",
+        audience: "outbound",
+        status: "pending",
+        content: "No place",
+      } as unknown as Annotation);
+      ((doc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(
+        0,
+        "Now ",
+      );
+    });
+    expect((await save()).status).toBe("saved");
+    expect(await read()).toContain("# Now The plan");
+    expect(await read()).toContain("About first part");
+  });
+
+  it("never overwrites the answers a newer Tandem stored", async () => {
+    const { p, say } = await open();
+    const file = path.join(resolveAppDataDir(), PMD_COMMENTS_FILE_NAME);
+    const newer = JSON.stringify({ version: 2, files: [] });
+    await fs.writeFile(file, newer);
+    expect((await say({ answer: "in", name: "Bryan" })).status).toBe(500);
+    expect(await fs.readFile(file, "utf-8")).toBe(newer);
+    expect(commentChoice(p)).toBeUndefined();
   });
 });
 

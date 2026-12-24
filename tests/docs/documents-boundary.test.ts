@@ -415,14 +415,13 @@ const FAN_OUT = [
   "server/documents/dirty.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/dirty.ts -> shared/constants.ts (value) x1",
   "server/documents/dirty.ts -> shared/origins.ts (value) x1",
-  "server/documents/pmd-comment-choice.ts -> server/annotations/doc-hash.ts (value) x1",
-  "server/documents/pmd-comment-choice.ts -> server/integrations/storage.ts (value) x1",
-  "server/documents/pmd-comment-choice.ts -> server/platform.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> shared/constants.ts (value) x1",
   "server/documents/pmd-comment-choice.ts -> shared/origins.ts (value) x1",
-  "server/documents/pmd-comment-choice.ts -> shared/pmd/comments-state.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> shared/pmd/comments-state.ts (type) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/arbiter-merge.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/schema.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/annotations/sync.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> server/file-io/md-parse.ts (value) x1",
@@ -442,9 +441,8 @@ const FAN_OUT = [
   "server/documents/pmd-comments-in.ts -> shared/sanitize.ts (value) x1",
   "server/documents/pmd-comments-in.ts -> shared/types.ts (type) x1",
   "server/documents/pmd-comments-in.ts -> shared/utils.ts (value) x1",
-  "server/documents/pmd-comments-out.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/annotations/pmd-comment-store.ts (type) x1",
   "server/documents/pmd-comments-out.ts -> server/annotations/projection.ts (value) x1",
-  "server/documents/pmd-comments-out.ts -> server/annotations/sync.ts (value) x1",
   "server/documents/pmd-comments-out.ts -> server/file-io/pmd/comments-out.ts (type) x1",
   "server/documents/pmd-comments-out.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/pmd-comments-out.ts -> server/mode.ts (value) x1",
@@ -671,6 +669,7 @@ const FAN_OUT = [
   // the move. `isSweepTrimmed` recognises it, and `unionTombstones` (rename
   // recovery's own merge of two files' tombstones) carries its records over.
   "server/documents/short-name-records.ts -> server/annotations/orphan-sweep.ts (value) x1",
+  "server/documents/short-name-records.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/short-name-records.ts -> server/annotations/rename-recovery.ts (value) x1",
   // The four below serve one check: was the moved annotation file fully loaded
   // into the document, so that rewriting it cannot drop anything.
