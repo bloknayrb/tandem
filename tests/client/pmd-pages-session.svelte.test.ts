@@ -1,0 +1,130 @@
+// @vitest-environment happy-dom
+
+/**
+ * The layout and drawn pages one open `.pmd` shares between the Pages view and
+ * the left rail's Pages tab (pmd-render pages-tab plan, item 3): one session
+ * per Y.Doc, layout only while a viewer needs it, one request at a time, and
+ * every blob URL revoked when the last viewer goes.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { attachPmdPages } from "../../src/client/utils/pmd-pages-session.svelte.js";
+import { API_PMD_PAGE, API_PMD_PAGES } from "../../src/shared/api-paths.js";
+
+const key = `${"a".repeat(64)}:${"b".repeat(16)}`;
+const answer = {
+  key,
+  pages: 2,
+  width: 595,
+  height: 842,
+  labels: ["1", "2"],
+  problems: [],
+  replacedImages: 0,
+  live: true,
+  hits: false,
+  kinds: [],
+};
+
+let pagesCalls = 0;
+let revoked: string[] = [];
+let made = 0;
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+beforeEach(() => {
+  pagesCalls = 0;
+  revoked = [];
+  made = 0;
+  vi.stubGlobal("URL", {
+    ...URL,
+    createObjectURL: () => `blob:${++made}`,
+    revokeObjectURL: (u: string) => revoked.push(u),
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      await wait(5);
+      if (url.includes(`${API_PMD_PAGES}?`)) {
+        pagesCalls++;
+        return new Response(JSON.stringify(answer), { status: 200 });
+      }
+      if (url.includes(`${API_PMD_PAGE}?`)) {
+        return new Response(JSON.stringify({ svg: "<svg xmlns='http://www.w3.org/2000/svg'/>" }), {
+          status: 200,
+        });
+      }
+      return new Response("{}", { status: 404 });
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("PmdPagesSession", () => {
+  it("is one session per Y.Doc, and a new doc for the same file starts another", () => {
+    const ydoc = new Y.Doc();
+    const a = attachPmdPages("s1", ydoc);
+    const b = attachPmdPages("s1", ydoc);
+    expect(b.session).toBe(a.session);
+    const c = attachPmdPages("s1", new Y.Doc());
+    expect(c.session).not.toBe(a.session);
+    for (const v of [a, b, c]) v.session.detach(v.viewer);
+  });
+
+  it("lays out only while a viewer needs it, once while nothing changes", async () => {
+    const { session, viewer } = attachPmdPages("s2", new Y.Doc());
+    await wait(30);
+    expect(pagesCalls).toBe(0);
+    session.need(viewer, "slow");
+    await wait(30);
+    expect(pagesCalls).toBe(1);
+    expect(session.pages?.pages).toBe(2);
+    // A second viewer joining does not ask again.
+    const other = session.attach();
+    session.need(other, "fast");
+    await wait(30);
+    expect(pagesCalls).toBe(1);
+    session.detach(other);
+    session.detach(viewer);
+  });
+
+  it("asks one more time, not once per call, when asked while a request is out", async () => {
+    const { session, viewer } = attachPmdPages("s3", new Y.Doc());
+    session.need(viewer, "fast");
+    void session.load();
+    void session.load();
+    void session.load();
+    await wait(60);
+    expect(pagesCalls).toBe(2);
+    session.detach(viewer);
+  });
+
+  it("draws a shown page once, and revokes every page when the last viewer goes", async () => {
+    const { session, viewer } = attachPmdPages("s4", new Y.Doc());
+    session.need(viewer, "fast");
+    await wait(30);
+    session.setVisible(viewer, 0, true);
+    session.setVisible(viewer, 1, true);
+    session.setVisible(viewer, 0, true);
+    await wait(30);
+    expect(Object.keys(session.drawn)).toEqual(["0", "1"]);
+    expect(made).toBe(2);
+    session.detach(viewer);
+    expect(revoked.sort()).toEqual(["blob:1", "blob:2"]);
+    expect(session.pages).toBeNull();
+  });
+
+  it("revokes a page that arrives after the session is gone", async () => {
+    const { session, viewer } = attachPmdPages("s5", new Y.Doc());
+    session.need(viewer, "fast");
+    await wait(30);
+    session.setVisible(viewer, 0, true);
+    session.detach(viewer);
+    await wait(30);
+    expect(made).toBe(1);
+    expect(revoked).toEqual(["blob:1"]);
+  });
+});

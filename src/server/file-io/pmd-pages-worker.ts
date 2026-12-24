@@ -30,7 +30,14 @@ import {
   prepareForLayout,
   type WasmModule,
 } from "./pmd/layout-engine.js";
-import { type BodyPaths, bodyPaths, type HitRow, pageHits } from "./pmd/layout-hits.js";
+import {
+  type BodyPaths,
+  bodyPaths,
+  type HitRow,
+  type PageRanges,
+  pageHits,
+  pageRanges,
+} from "./pmd/layout-hits.js";
 import { PmdSaveError } from "./pmd/save-error.js";
 
 /** Laid-out files kept for drawing: each holds up to the module's memory cap. */
@@ -63,6 +70,8 @@ export interface LaidOut {
   kinds: string[];
   /** Clicks on these pages can find their block (`PageHits`). */
   hits: boolean;
+  /** Each page's first and last block, when `hits` is on and the record reads cleanly. */
+  ranges?: PageRanges;
 }
 
 /** Where the runs of words on one page stand, and the editor block each belongs to. */
@@ -163,9 +172,12 @@ function layOutText(
   const parsed = parseContainer(prepared.text);
   const paths = bodyPaths(parsed.ok ? bodyText(parsed.container) : "");
   let hits: HitRow[][] | null = null;
+  let ranges: PageRanges | null = null;
   if (wantHits) {
     try {
-      hits = pageHits(layout.record(), paths);
+      const record = layout.record();
+      hits = pageHits(record, paths);
+      ranges = pageRanges(record, paths, layout.info.pages);
     } catch (err) {
       // The pages still draw: clicks on them just find nothing.
       if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;
@@ -179,6 +191,7 @@ function layOutText(
     replacedImages,
     kinds: paths.kinds,
     hits: !!hits,
+    ...(hits && ranges ? { ranges } : {}),
   };
   return { id, ok: true, laidOut };
 }

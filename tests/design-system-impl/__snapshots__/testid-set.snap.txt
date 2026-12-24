@@ -487,6 +487,8 @@ open-file-btn
 outline-heading-{*}-{*}
 outline-panel
 outline-search-input
+outline-tab
+pages-tab
 palette-empty
 palette-input
 palette-item-detail-{*}
@@ -501,6 +503,8 @@ pending-update-banner-dismiss
 pending-update-banner-live
 pmd-page
 pmd-pages-view
+pmd-thumb
+pmd-thumbs
 pmd-view-switch-pages
 pmd-view-switch-text
 popup-annotate-btn

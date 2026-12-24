@@ -32,6 +32,8 @@ export interface PmdPages {
   /** Clicks can find their block, while the editor's top-level blocks match `kinds`. */
   hits: boolean;
   kinds: string[];
+  /** Each page's first and last block path (null: none), when `hits` is on. */
+  ranges?: { starts: (number[] | null)[]; ends: (number[] | null)[] };
 }
 
 /** One page's click targets: `[baseline, firstX, lastX, path index]` in 1/1000 pt. */
@@ -79,13 +81,33 @@ export function readPages(data: unknown): PmdPages | null {
   };
 }
 
-function readLive(d: Partial<PmdPages>): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds"> {
+function readLive(
+  d: Partial<PmdPages> & { starts?: unknown; ends?: unknown },
+): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds" | "ranges"> {
+  const hits = d.hits === true;
+  const pages = d.pages as number;
+  const starts = hits ? readPaths(d.starts, pages) : null;
+  const ends = hits ? readPaths(d.ends, pages) : null;
   return {
     live: d.live === true,
     unmerged: d.unmerged === true,
-    hits: d.hits === true,
+    hits,
     kinds: Array.isArray(d.kinds) ? d.kinds.map((k) => String(k)) : [],
+    ...(starts && ends ? { ranges: { starts, ends } } : {}),
   };
+}
+
+/** Deepest path the server sends (`MAX_DEPTH` in the block parser). */
+const MAX_PATH = 32;
+
+/** One path or null per page, or null when the list has another shape. */
+function readPaths(v: unknown, pages: number): (number[] | null)[] | null {
+  if (!Array.isArray(v) || v.length !== pages) return null;
+  const ok = v.every(
+    (p) =>
+      p === null || (Array.isArray(p) && p.length > 0 && p.length <= MAX_PATH && p.every(isIndex)),
+  );
+  return ok ? (v as (number[] | null)[]) : null;
 }
 
 const isIndex = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;

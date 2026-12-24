@@ -27,3 +27,17 @@ export function setPmdPagesBeside(documentId: string, isBeside: boolean): void {
 export function pmdPagesCover(documentId: string | undefined): boolean {
   return pmdPagesMode(documentId) === "pages" && !(documentId && beside.has(documentId));
 }
+
+/**
+ * Each open `.pmd`'s left-rail tab: its outline, or its pages as thumbnails
+ * (pmd-render pages-tab plan, item 2). Other files have only the outline.
+ */
+const railTabs = new SvelteMap<string, "outline" | "pages">();
+
+export function leftRailTab(documentId: string | undefined): "outline" | "pages" {
+  return (documentId && railTabs.get(documentId)) || "outline";
+}
+
+export function setLeftRailTab(documentId: string, tab: "outline" | "pages"): void {
+  railTabs.set(documentId, tab);
+}

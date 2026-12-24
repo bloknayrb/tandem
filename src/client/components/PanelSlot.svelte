@@ -36,6 +36,7 @@ type OutlineSlotProps = {
   activeFilterType?: FilterType;
   activeFilterAuthor?: FilterAuthor;
   activeFilterStatus?: FilterStatus;
+  showLabel?: boolean;
 };
 
 // biome-ignore lint/suspicious/noExplicitAny: discriminated union prop spread
@@ -73,6 +74,7 @@ const wrapStyle = $derived(
         activeFilterType={(rest as OutlineSlotProps).activeFilterType}
         activeFilterAuthor={(rest as OutlineSlotProps).activeFilterAuthor}
         activeFilterStatus={(rest as OutlineSlotProps).activeFilterStatus}
+        showLabel={(rest as OutlineSlotProps).showLabel}
       />
     {:else}
       <SidePanel {...(rest as ComponentProps<typeof SidePanel>)} />
@@ -89,6 +91,7 @@ const wrapStyle = $derived(
     ydoc={(rest as OutlineSlotProps).ydoc}
     focusTrigger={(rest as OutlineSlotProps).focusTrigger}
     activeFilterType={(rest as OutlineSlotProps).activeFilterType}
+    showLabel={(rest as OutlineSlotProps).showLabel}
   />
 {:else}
   <SidePanel {...(rest as ComponentProps<typeof SidePanel>)} />

@@ -220,6 +220,8 @@ type PagesBody = {
   kinds: string[];
   behind?: boolean;
   unmerged?: boolean;
+  starts?: (number[] | null)[];
+  ends?: (number[] | null)[];
 };
 
 async function pages(query: Record<string, string>): Promise<PagesBody> {
@@ -238,6 +240,10 @@ describe("live pages (unsaved edits)", () => {
     // Nothing edited: the merge writes the file's own bytes, so the same key.
     expect(first).toMatchObject({ live: true, hits: true, key: disk.key });
     expect(first.kinds[0]).toBe("heading");
+    // Each page's first and last block, for the rail's Pages tab.
+    expect(first.starts).toHaveLength(first.pages);
+    expect(first.starts?.[0]).toEqual([0]);
+    expect(first.ends).toHaveLength(first.pages);
 
     const heading = doc.getXmlFragment("default").get(0) as Y.XmlElement;
     (heading.get(0) as Y.XmlText).insert(0, "Draft: ");
@@ -285,10 +291,11 @@ describe("live pages (unsaved edits)", () => {
     const filePath = open("l4", "report.pmd");
     const doc = loadDoc("l4", filePath);
     doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, { at: 1 });
-    expect(await pages({ documentId: "l4", live: "1", sv: sv(doc) })).toMatchObject({
-      live: true,
-      hits: false,
-    });
+    const conflicted = await pages({ documentId: "l4", live: "1", sv: sv(doc) });
+    expect(conflicted).toMatchObject({ live: true, hits: false });
+    // Page ranges go with click targets: off too.
+    expect(conflicted.starts).toBeUndefined();
+    expect(conflicted.ends).toBeUndefined();
   });
 
   it("answers 409 for a live key once the file changes on disk", async () => {

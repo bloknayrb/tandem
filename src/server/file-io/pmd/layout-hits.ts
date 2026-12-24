@@ -16,7 +16,7 @@ import type { RootContent } from "mdast";
 import { MAX_DEPTH } from "./block-parse.js";
 import { type PmdBlock, parseBody } from "./blocks.js";
 
-/** Most rows kept for one page; a page past it gets none, and clicks there do nothing. */
+/** Most rows kept for one page; rows past it are dropped, and clicks there do nothing. */
 export const MAX_ROWS_PER_PAGE = 20_000;
 
 /**
@@ -157,4 +157,90 @@ export function pageHits(record: string, paths: BodyPaths): HitRow[][] {
   return readRows(record).map((rows) =>
     rows.map(([b, x0, x1, line]) => [b, x0, x1, pathAt(paths, line)] as HitRow),
   );
+}
+
+/** Each page's first and last body block, as paths into the editor (null: none on that page). */
+export interface PageRanges {
+  starts: (number[] | null)[];
+  ends: (number[] | null)[];
+}
+
+/** Document order of two block paths: negative when `a` comes first. */
+export function comparePaths(a: readonly number[], b: readonly number[]): number {
+  for (let k = 0; k < Math.min(a.length, b.length); k++) {
+    if (a[k] !== b[k]) return a[k] - b[k];
+  }
+  return a.length - b.length;
+}
+
+function isPrefix(a: readonly number[], b: readonly number[]): boolean {
+  return a.length <= b.length && a.every((v, k) => v === b[k]);
+}
+
+/** Document order, where a container and a block inside it count as the same place. */
+function ordered(a: readonly number[], b: readonly number[]): number {
+  return isPrefix(a, b) || isPrefix(b, a) ? 0 : comparePaths(a, b);
+}
+
+/**
+ * The first and last block each page names (Pages tab, pmd-render pages-tab
+ * plan item 5). Read from the `block`/`marker` lines rather than the text
+ * rows: a block running onto a page repeats its `block` line there, an image
+ * page has a block line and no text, and running heads, repeated table
+ * headers and bullets written before their block carry line 0, which is
+ * skipped. Padded to `pages`. Null when the record is malformed or the
+ * blocks do not rise in document order from page to page, so the client
+ * gets no map rather than a wrong one.
+ */
+export function pageRanges(record: string, paths: BodyPaths, pages: number): PageRanges | null {
+  const read = readPageBlocks(record, paths);
+  if (!read || read.starts.length > pages) return null;
+  const { starts, ends } = read;
+  while (starts.length < pages) {
+    starts.push(null);
+    ends.push(null);
+  }
+  return inOrder(read) ? read : null;
+}
+
+/** Each page's first and last named block, as the record lists them. */
+function readPageBlocks(record: string, paths: BodyPaths): PageRanges | null {
+  const starts: (number[] | null)[] = [];
+  const ends: (number[] | null)[] = [];
+  let at = -1;
+  for (const rec of record.split("\n")) {
+    const sp = rec.indexOf(" ");
+    const name = sp === -1 ? rec : rec.slice(0, sp);
+    if (name === "page") {
+      at++;
+      starts.push(null);
+      ends.push(null);
+      continue;
+    }
+    if (at < 0 || (name !== "block" && name !== "marker")) continue;
+    const v = rec.split(" ")[1] ?? "";
+    if (!INT.test(v)) return null;
+    const k = Number(v) === 0 ? -1 : pathAt(paths, Number(v));
+    if (k < 0) continue;
+    const path = paths.paths[k];
+    // A continuation names its container again before the child it resumes:
+    // the page starts at the deepest block of that opening run.
+    const first = starts[at];
+    if (!first || (first === ends[at] && isPrefix(first, path))) starts[at] = path;
+    ends[at] = path;
+  }
+  return { starts, ends };
+}
+
+/** Each page's blocks run forward, and no page starts before the last one ended. */
+function inOrder({ starts, ends }: PageRanges): boolean {
+  let prev: number[] | null = null;
+  for (let p = 0; p < starts.length; p++) {
+    const s = starts[p];
+    const e = ends[p];
+    if (!s || !e) continue;
+    if ((prev && ordered(prev, s) > 0) || ordered(e, s) < 0) return false;
+    prev = e;
+  }
+  return true;
 }

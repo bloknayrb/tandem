@@ -39,6 +39,20 @@ describe("readPages", () => {
     expect(readPages(null)).toBeNull();
   });
 
+  it("keeps page ranges only with click targets, and only well formed", () => {
+    const ranges = { starts: [[0], null], ends: [[1, 2], null] };
+    const hits = { ...base, hits: true, kinds: ["heading"] };
+    expect(readPages({ ...hits, ...ranges })?.ranges).toEqual(ranges);
+    expect(readPages({ ...base, ...ranges })?.ranges).toBeUndefined();
+    // One per page, each null or a non-empty path of indexes.
+    expect(readPages({ ...hits, ...ranges, starts: [[0]] })?.ranges).toBeUndefined();
+    expect(readPages({ ...hits, ...ranges, ends: [[], null] })?.ranges).toBeUndefined();
+    expect(readPages({ ...hits, ...ranges, ends: [[-1], null] })?.ranges).toBeUndefined();
+    expect(
+      readPages({ ...hits, ...ranges, ends: [Array(33).fill(0), null] })?.ranges,
+    ).toBeUndefined();
+  });
+
   it("drops problems of the wrong shape", () => {
     const p = readPages({
       ...base,

@@ -282,7 +282,8 @@ describe("App.svelte reduce-motion guard coverage (#1425)", () => {
       "AFTER it) or add it to EXCEPTIONS above with a markup proof, then update " +
       "this count",
     () => {
-      expect(MOTION_TARGETS.length).toBe(14);
+      // 13 since `.rail-tab` moved to RailTab.svelte, which the client-wide scan covers.
+      expect(MOTION_TARGETS.length).toBe(13);
     },
   );
 

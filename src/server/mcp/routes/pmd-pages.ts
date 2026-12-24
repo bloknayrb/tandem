@@ -288,7 +288,10 @@ function tooLarge(res: Response): void {
 }
 
 function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, unmerged = false) {
-  const { info, hadLayout, replacedImages, kinds, hits } = laidOut;
+  const { info, hadLayout, replacedImages, kinds, ranges } = laidOut;
+  // An unmerged answer is the saved file's layout while the editor holds other
+  // blocks, so neither clicks nor the Pages tab's page map may trust it.
+  const hits = laidOut.hits && !unmerged;
   res.json({
     key,
     ...info,
@@ -296,6 +299,7 @@ function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, u
     replacedImages,
     kinds,
     hits,
+    ...(hits && ranges ? { starts: ranges.starts, ends: ranges.ends } : {}),
     live: isLive,
     ...(unmerged ? { unmerged: true } : {}),
   });
