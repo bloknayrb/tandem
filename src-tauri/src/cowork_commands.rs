@@ -515,7 +515,7 @@ pub(crate) fn cowork_toggle_integration(enabled: bool) -> Result<CoworkToggleRep
         refuse_if_dark()?;
 
         // Fetch token.
-        let token = token_store::get_or_create_token()?;
+        let token = token_store::durable_token()?;
 
         // Detect vEthernet subnet.
         // The generous budget, not the advisory one: a false timeout HERE aborts
@@ -826,7 +826,7 @@ pub(crate) fn cowork_rescan() -> Result<String, String> {
         return Ok("Cowork not enabled — rescan skipped".to_string());
     }
 
-    let token = token_store::get_or_create_token()?;
+    let token = token_store::durable_token()?;
     let tandem_url = resolve_tandem_url(&meta);
 
     let workspaces = find_cowork_workspaces();
@@ -948,7 +948,7 @@ pub(crate) fn cowork_heal_pass() -> Result<usize, String> {
     // precheck into `heal_pass_inner` removes that positional guarantee, and
     // the `OnceCell` is what puts it back; this is not repairing a live bug.
     //
-    // It matters because `get_or_create_token` is NOT a pure keychain read:
+    // It matters because `durable_token` is NOT a pure keychain read:
     // with no token stored it mints one and persists it (keyring
     // `set_password`, or the env-paths file), and it can fail outright on a
     // broken keyring. Forcing it up here would make the idle steady state both
@@ -961,7 +961,7 @@ pub(crate) fn cowork_heal_pass() -> Result<usize, String> {
     let (installed, terminal) =
         heal_pass_inner(find_cowork_workspaces(), &attempted, |ws: &Path| {
             let creds = match credentials.get_or_init(|| {
-                token_store::get_or_create_token().map(|t| (t, resolve_tandem_url(&meta)))
+                token_store::durable_token().map(|t| (t, resolve_tandem_url(&meta)))
             }) {
                 Ok(creds) => creds,
                 Err(e) => {
@@ -1004,7 +1004,7 @@ pub(crate) fn cowork_heal_pass() -> Result<usize, String> {
 ///
 /// Split out of `cowork_heal_pass` so the orchestration is unit-testable (#1112):
 /// the shell's `cowork_meta::load()` reads env-paths disk and its `install`
-/// closure resolves `token_store::get_or_create_token()` against the OS keychain,
+/// closure resolves `token_store::durable_token()` against the OS keychain,
 /// neither of which is overridable. Because the credential lives behind `install`
 /// (lazily, via a `OnceCell` the shell only forces from inside it), a pass that
 /// installs nothing never reaches the keychain: the two early returns below are
@@ -1439,7 +1439,7 @@ pub(crate) fn cowork_set_lan_ip_override(enabled: bool) -> Result<String, String
     // If Cowork is enabled, re-walk to apply the new URL.
     let meta = cowork_meta::load().map_err(|e| e.to_string())?;
     if meta.enabled {
-        let token = token_store::get_or_create_token()?;
+        let token = token_store::durable_token()?;
         let tandem_url = resolve_tandem_url(&meta);
         let workspaces = find_cowork_workspaces();
 
