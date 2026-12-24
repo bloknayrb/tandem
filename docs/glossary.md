@@ -139,6 +139,7 @@ is switched back. See [Awareness tools](mcp-tools.md#awareness-tools).
 ## Scratchpad
 
 A Markdown document not tied to any file, for drafting before you decide where the text belongs.
+It comes back when Tandem restarts, and is gone once you close its tab.
 **Save As** turns it into an ordinary file. The AI can create one with `tandem_scratchpad`. See
 [Scratchpads](user-guide.md#scratchpads) and
 [Using scratchpads for drafting](workflows.md#using-scratchpads-for-drafting).
@@ -208,17 +209,20 @@ Code ends a watch after at most 30 minutes, and the skill re-arms it.
 
 It works only where Claude Code offers a Monitor tool. That tool is enabled per account, and on
 Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs
-Claude Code 2.1.310 or later; on Windows it also needs Git Bash; the stream answers only on this computer. Where
+Claude Code 2.1.310 or later; on Windows it also needs Git Bash. A Claude Code permission
+rule that denies every Bash command removes the tool, and one that asks about every Bash command
+prompts you each time the watch starts. The stream answers only on this computer. Where
 Claude Code offers no Monitor tool, the [channel shim](#channel-shim) is the fallback.
 
 ## Plugin monitor
 
 A watcher shipped in Tandem's Claude Code plugin. It starts the first time Claude uses Tandem's
 skill in a session, not before, so ask for Tandem by name. It shares the wake watch's per-account
-Monitor gate (and its 2.1.310 floor on those setups) but does not need Git Bash on Windows. It needs Claude Code 2.1.212 or newer; on an
+Monitor gate (and its 2.1.310 floor on those setups) but does not need Git Bash on Windows, and
+permission rules about Bash don't affect it. It needs Claude Code 2.1.212 or newer; on an
 older version the plugin installs but the monitor never runs. Like the rest of the plugin it starts
 through `npx`, so it needs Node.js 22.12.0 or newer installed (the desktop app's own Node does not
-count); start `claude` from a terminal so it can find it. Where Claude Code offers no Monitor tool, the [channel shim](#channel-shim) is the
+count); start `claude` from a terminal so it can find it. Where the account gate is off, the [channel shim](#channel-shim) is the
 fallback. See [Plugin install](../README.md#plugin-install) and
 [Plugin monitor](architecture.md#plugin-monitor).
 

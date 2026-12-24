@@ -1,4 +1,6 @@
 import type { Client } from "@modelcontextprotocol/client";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { acceptPending, dismissPending } from "../../src/server/annotations/lifecycle.js";
@@ -319,6 +321,34 @@ describe("tandem_exportAnnotations tool logic", () => {
     expect(md).toContain("Nice intro");
     expect(md).toContain("Highlights");
     expect(md).toContain("Suggestions");
+  });
+
+  // #2053: the export is Markdown, so a body's own markers are left as written
+  // and must still MEAN what they meant in the comment. Parsed rather than
+  // string-matched, because a list that escapes its item keeps every character.
+  it("keeps a comment's Markdown working inside the exported list", () => {
+    const ydoc = setupDoc("ex-md", "Hello world test content");
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    createAnnotation(
+      map,
+      ydoc,
+      "comment",
+      rangeOf(0, 5, ydoc),
+      "**Too long.** Cut:\n\n- the greeting\n- the sign-off",
+    );
+
+    const md = exportAnnotations(ydoc, collectAnnotations(map, DOC_HASH));
+    const tree = unified().use(remarkParse).parse(md);
+
+    const topLists = tree.children.filter((n) => n.type === "list");
+    expect(topLists).toHaveLength(1);
+    expect(topLists[0].children).toHaveLength(1);
+    const details = topLists[0].children[0].children.find((n) => n.type === "list");
+    const body = details?.children.at(-1);
+    expect(body?.children.map((n) => n.type)).toEqual(["paragraph", "list"]);
+    const [paragraph, list] = body?.children ?? [];
+    expect(paragraph.type === "paragraph" && paragraph.children[0].type).toBe("strong");
+    expect(list.type === "list" && list.children).toHaveLength(2);
   });
 
   it("returns no annotations message for empty list", () => {

@@ -46,6 +46,7 @@ import {
   smallBodyParser,
 } from "../../src/server/mcp/api-body-preparse.js";
 import { rejectOversizeLicenseBody, scratchpadJsonBody } from "../../src/server/mcp/api-routes.js";
+import { windowCopyBody } from "../../src/server/mcp/routes/window-copy.js";
 import { startMcpServerHttp } from "../../src/server/mcp/server.js";
 import * as modelsRoutes from "../../src/server/models/api-routes.js";
 import * as acpContract from "../../src/shared/acp/contract.js";
@@ -537,6 +538,7 @@ describe("#1981 F — ROUTE_OWNED_BODY_PARSERS lists every route-level body pars
       let kinds: string[] | undefined;
       if (/\brejectOversizeLicenseBody\b/.test(reg.call)) kinds = ["license"];
       else if (/\bscratchpadJsonBody\b/.test(reg.call)) kinds = ["scratchpad"];
+      else if (/\bwindowCopyBody\b/.test(reg.call)) kinds = ["window-copy"];
       else if (/\blargeBody\b/.test(reg.call)) {
         // "models-own-window" (#2404): the two local-model settings POSTs, whose
         // pre-parse layer tests for Tandem's own window before the 100 kB parser.
@@ -625,6 +627,7 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
       smallBodyParser,
       licenseBodyParser,
       scratchpadJsonBody,
+      windowCopyBody,
     ]);
     const paths: string[] = [];
     for (const layer of router.stack.slice(2)) {

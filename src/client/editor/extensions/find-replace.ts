@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { replaceable } from "./frontmatter-guard";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -281,10 +282,12 @@ export function replaceActive(
   const state = getFindState(view.state);
   if (!state || state.activeIndex < 0 || state.matches.length === 0) return false;
   const { from, to } = state.matches[state.activeIndex];
-  const tr = view.state.tr
-    .insertText(replaceText, from, to)
-    .setMeta(findReplaceKey, { type: "next" });
-  view.dispatch(tr);
+  const { tr } = view.state;
+  // A hit whose replacement would break the front matter is stepped over: it would be undone.
+  if (replaceable(view.state.doc, [{ from, to }], replaceText).length > 0) {
+    tr.insertText(replaceText, from, to);
+  }
+  view.dispatch(tr.setMeta(findReplaceKey, { type: "next" }));
   return true;
 }
 
@@ -299,9 +302,12 @@ export async function replaceAll(
 
   for (let pass = 0; pass < 50; pass++) {
     const state = getFindState(view.state);
-    if (!state?.query || state.matches.length === 0) break;
+    if (!state?.query) break;
+    const { doc } = view.state;
+    const matches = replaceable(doc, state.matches, replaceText);
+    if (matches.length === 0) break;
 
-    const chunk = state.matches.slice(0, CHUNK);
+    const chunk = matches.slice(0, CHUNK);
 
     try {
       // Replace in reverse order so earlier positions aren't shifted by later ones
@@ -312,7 +318,7 @@ export async function replaceAll(
       }
       view.dispatch(tr);
       replaced += chunk.length;
-      onProgress?.(replaced, replaced + (state.matches.length - chunk.length));
+      onProgress?.(replaced, replaced + (matches.length - chunk.length));
     } catch (err) {
       partial = true;
       console.warn("[find-replace] replaceAll chunk failed at pass", pass, err);

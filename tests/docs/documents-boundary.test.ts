@@ -359,6 +359,8 @@ const FAN_IN = [
   // import whose only purpose was breaking the cycle; a static edge here is
   // the cycle being gone rather than deferred.
   "server/mcp/document-service.ts -> server/documents/open.ts (value) x1",
+  // #2361: scratchpads left open come back beside the restored documents.
+  "server/mcp/document-service.ts -> server/documents/scratchpad-session.ts (value) x1",
   // A .pmd's explicit save merges the body into the file on disk: the branch
   // of `saveDocumentToDisk` that lives beside it to keep that file in size.
   "server/mcp/pmd-save-branch.ts -> server/documents/conflict.ts (value) x1",
@@ -394,6 +396,7 @@ const FAN_IN = [
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/scratchpad.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/upload.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/routes/window-copy.ts -> server/documents/window-copy.ts (value) x1",
   // #2358 PR 5a-3: the published ownership state's republish, restore and guard.
   "server/ownership-publish.ts -> server/documents/registry.ts (value) x1",
   "server/startup-file.ts -> server/documents/open.ts (value) x1",
@@ -625,6 +628,35 @@ const FAN_OUT = [
   "server/documents/short-name-records.ts -> server/events/queue.ts (value) x1",
   "server/documents/short-name-records.ts -> server/session/manager.ts (value) x1",
   "server/documents/short-name-records.ts -> shared/constants.ts (value) x1",
+  // #2837: what a window held when the server restarted: its text kept like any
+  // discarded edit, its unsent comments written onto the live document.
+  "server/documents/window-copy.ts -> server/annotations/key-identity.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/pick-winner.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/schema.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/window-copy.ts -> server/events/file-sync-registry.ts (value) x1",
+  "server/documents/window-copy.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/window-copy.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/window-copy.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/constants.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/origins.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/paths.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/window-copy.ts (type) x1",
+  // #2361: a scratchpad's session is its only copy, so it is saved within
+  // seconds of a change and reopened at startup, with its replies' trust.
+  "server/documents/open.ts -> server/annotations/thread-answers-trust.ts (value) x1",
+  "server/documents/scratchpad-saves.ts -> server/session/manager.ts (value) x1",
+  "server/documents/scratchpad-saves.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/scratchpad-saves.ts -> shared/constants.ts (value) x1",
+  "server/documents/scratchpad-saves.ts -> shared/paths.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> server/annotations/key-identity.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> server/platform.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> server/session/manager.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> server/startup-notices.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> shared/paths.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> shared/utils.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> server/yjs/provider.ts (value) x1",
   // #2358 PR 5a-3: each published entry's owner fields (`publishedOwnerFields`,
   // undefined while ownership is off). The ownership module never imports back.
   "server/documents/registry.ts -> server/sessions/ownership.ts (value) x1",
@@ -919,12 +951,17 @@ describe("runtime export surfaces", () => {
         // of the unsafe-prefix screen would open the SMB connection the screen
         // exists to prevent. Both are pure of ownership; `openFromDisk` uses
         // them itself.
+        // #2361: a scratchpad whose saved state is over the sync limit reopens
+        // by the same clone a corrupt session's fallback uses.
+        "cloneFallbackIntoDoc",
         "findOpenTarget",
         "kindOfOpenResult",
         "openFromDisk",
         "openFromRestore",
         "openFromUpload",
         "openScratchpad",
+        // #2361: the same open under a known uuid, for the startup restore.
+        "openScratchpadAs",
         "resolveOpenPath",
         "toWireResult",
       ].sort(),

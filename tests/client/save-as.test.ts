@@ -5,7 +5,8 @@
  * shim — both used by the Save As command (Ctrl+Shift+S / palette).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadBlob, normalizeSaveAsExtension } from "../../src/client/actions/builtin.svelte.js";
+import { normalizeSaveAsExtension } from "../../src/client/actions/builtin.svelte.js";
+import { downloadBlob } from "../../src/client/utils/download-blob.js";
 
 describe("normalizeSaveAsExtension", () => {
   it("keeps a matching extension untouched", () => {

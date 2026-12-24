@@ -20,6 +20,7 @@
 import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { Annotation } from "../../../src/shared/types";
+import type { CardFocusRequest } from "../../../src/client/layout/comment-reveal.svelte";
 import SidePanel from "../../../src/client/panels/SidePanel.svelte";
 import type { UseAnnotationReviewReturn } from "../../../src/client/panels/useAnnotationReview.svelte";
 
@@ -27,10 +28,16 @@ let {
   ydoc,
   review,
   initialDocumentId,
+  initialAnnotations = [],
+  activeAnnotationId = null,
+  onActiveAnnotationChange = () => {},
 }: {
   ydoc: Y.Doc;
   review: UseAnnotationReviewReturn;
   initialDocumentId: string;
+  initialAnnotations?: Annotation[];
+  activeAnnotationId?: string | null;
+  onActiveAnnotationChange?: (id: string | null) => void;
 } = $props();
 
 // Hydrated ONCE from the prop — deliberately decoupled from it afterward,
@@ -43,6 +50,16 @@ let documentId = $state(untrack(() => initialDocumentId));
 // touching documentId.
 let bumpCount = $state(0);
 
+let records = $state.raw(untrack(() => initialAnnotations));
+
+let cardFocusRequest = $state.raw<CardFocusRequest | null>(null);
+
+export function requestCardFocus(request: CardFocusRequest) {
+  cardFocusRequest = request;
+}
+export function setAnnotations(next: Annotation[]) {
+  records = next;
+}
 export function setDocumentId(id: string) {
   documentId = id;
 }
@@ -52,7 +69,7 @@ export function bumpUnrelated() {
 
 const annotations = $derived.by((): Annotation[] => {
   void bumpCount; // dependency only — forces a fresh array on each bump
-  return [];
+  return [...records];
 });
 </script>
 
@@ -61,7 +78,9 @@ const annotations = $derived.by((): Annotation[] => {
   editor={null}
   {ydoc}
   {documentId}
-  activeAnnotationId={null}
-  onActiveAnnotationChange={() => {}}
+  {activeAnnotationId}
+  {onActiveAnnotationChange}
+  {cardFocusRequest}
+  reduceMotion
   {review}
 />

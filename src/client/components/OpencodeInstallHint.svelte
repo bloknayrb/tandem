@@ -8,18 +8,27 @@
  * and executing a third-party install script.
  */
 import { onDestroy } from "svelte";
+import { opencodeFinishInstallCommand } from "../../shared/integrations/contract.js";
 import { createOpencodeCliStatus } from "../hooks/useOpencodeCliStatus.svelte.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 
 interface Props {
   active: boolean;
-  onRecheck: () => Promise<void>;
+  /** Show only what stops an OpenCode that was found from starting. */
+  problemsOnly?: boolean;
+  onRecheck: () => Promise<unknown>;
 }
 
-let { active, onRecheck }: Props = $props();
+let { active, problemsOnly = false, onRecheck }: Props = $props();
 
 const INSTALL_CMD = "curl -fsSL https://opencode.ai/install | bash";
 const opencodeCli = createOpencodeCliStatus(() => active, MCP_BASE_URL);
+const cannotStart = $derived(opencodeCli.bareNameLaunchable === false);
+const command = $derived(
+  opencodeCli.unfinishedInstall
+    ? opencodeFinishInstallCommand(opencodeCli.unfinishedInstall)
+    : INSTALL_CMD,
+);
 
 let copied = $state(false);
 let rechecking = $state(false);
@@ -31,7 +40,7 @@ onDestroy(() => {
 
 async function copyInstallCmd() {
   try {
-    await navigator.clipboard?.writeText(INSTALL_CMD);
+    await navigator.clipboard?.writeText(command);
     copied = true;
     if (copyTimer !== null) clearTimeout(copyTimer);
     copyTimer = setTimeout(() => {
@@ -54,14 +63,34 @@ async function handleRecheck() {
 }
 </script>
 
-{#if active}
+{#snippet commandRow()}
+  <div class="oih-cmd-row">
+    <code class="oih-code">{command}</code>
+    <button
+      type="button"
+      class="oih-btn"
+      onclick={copyInstallCmd}
+      data-testid="integration-wizard-opencode-copy"
+    >
+      {copied ? "Copied" : "Copy"}
+    </button>
+  </div>
+{/snippet}
+
+{#if active && (cannotStart || !problemsOnly)}
   <div class="oih-box" data-testid="integration-wizard-opencode-hint">
-    {#if opencodeCli.presence === "INSTALLED_NOT_ON_PATH"}
+    {#if opencodeCli.unfinishedInstall}
+      <p class="oih-text">
+        OpenCode's npm install did not finish: its install script did not run, so OpenCode can't
+        start. Run this in a terminal, then choose Check again:
+      </p>
+      {@render commandRow()}
+    {:else if opencodeCli.presence === "INSTALLED_NOT_ON_PATH"}
       <p class="oih-text">
         OpenCode is installed in <code>~/.opencode/bin</code>, but not on your PATH. Add it to PATH,
         open a new terminal, then choose Check again.
       </p>
-    {:else if opencodeCli.bareNameLaunchable === false}
+    {:else if cannotStart}
       <p class="oih-text">
         OpenCode was found only as a Windows script shim. Install the native binary from
         <a href="https://opencode.ai/install" target="_blank" rel="noreferrer">opencode.ai/install</a>,
@@ -73,19 +102,9 @@ async function handleRecheck() {
         <a href="https://opencode.ai/install" target="_blank" rel="noreferrer">opencode.ai/install</a>
         or run:
       </p>
-      <div class="oih-cmd-row">
-        <code class="oih-code">{INSTALL_CMD}</code>
-        <button
-          type="button"
-          class="oih-btn"
-          onclick={copyInstallCmd}
-          data-testid="integration-wizard-opencode-copy"
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
+      {@render commandRow()}
     {/if}
-    {#if opencodeCli.presence !== "INSTALLED_ON_PATH" || opencodeCli.bareNameLaunchable === false}
+    {#if opencodeCli.presence !== "INSTALLED_ON_PATH" || cannotStart}
       <button
         type="button"
         class="oih-btn"

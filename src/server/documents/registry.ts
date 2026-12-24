@@ -102,6 +102,14 @@ export function getOpenDocs(): ReadonlyMap<string, OpenDoc> {
   return openDocs;
 }
 
+/**
+ * Whether `id` is open and still at `filePath`: false once it is closed, and
+ * once Save As has moved it to another path. For `saveSession`'s `stillOpen`.
+ */
+export function isStillOpenAs(id: string, filePath: string): boolean {
+  return openDocs.get(id)?.filePath === filePath;
+}
+
 export function hasDoc(id: string): boolean {
   return openDocs.has(id);
 }
@@ -341,13 +349,18 @@ export function openDocument(entry: OpenDoc): void {
  *
  * A throw from `prepare` propagates and skips the broadcast, matching the
  * hand-rolled sequences this replaces: a failed open must not publish a tab.
+ *
+ * `activate: false` adds the tab without switching to it, for a document the
+ * user did not ask for: activating moves every window, and Claude's calls that
+ * name no document (#2837).
  */
 export async function openDocumentWhenReady(
   entry: OpenDoc,
   prepare: () => void | Promise<void>,
+  { activate = true }: { activate?: boolean } = {},
 ): Promise<void> {
   openDocs.set(entry.id, entry);
-  setActive(entry.id);
+  if (activate) setActive(entry.id);
   await prepare();
   broadcastOpenDocs();
 }

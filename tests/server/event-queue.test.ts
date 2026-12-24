@@ -1455,6 +1455,8 @@ vi.mock(import("../../src/server/yjs/provider.js"), () => ({
   // pass Y.Docs directly and never register them as rooms, so "no live doc" is
   // the truthful answer and the publish no-ops.
   getDocument: () => undefined,
+  // Read at module load by the window-copy route's body parser (#2837).
+  MAX_SYNC_PAYLOAD_BYTES: 64 * 1024 * 1024,
 }));
 
 vi.mock(import("../../src/server/documents/registry.js"), async (importOriginal) => ({

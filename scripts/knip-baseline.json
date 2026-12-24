@@ -62,7 +62,6 @@
     "types|src/client/hooks/useTandemSettings.svelte.ts|EditorFont",
     "types|src/client/hooks/useTandemSettings.svelte.ts|PanelOrder",
     "types|src/server/annotations/migrations/index.ts|MigrationFn",
-    "types|src/server/annotations/store.ts|LockfileContents",
     "types|src/server/local-model/config.ts|EndpointValidation",
     "types|src/server/local-model/index.ts|DispatchCtx",
     "types|src/server/local-model/index.ts|EndpointValidation",

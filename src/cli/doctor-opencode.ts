@@ -4,10 +4,14 @@ import {
   screenedOpencodeConfigPath,
 } from "../server/integrations/opencode-plugin-read.js";
 import { opencodeConfigTarget } from "../shared/integrations/client-config-paths.js";
-import type { OpencodeCliPresence } from "../shared/integrations/contract.js";
+import {
+  type OpencodeCliPresence,
+  opencodeFinishInstallCommand,
+} from "../shared/integrations/contract.js";
 import {
   detectOpencodeCli,
-  isOpencodeBareNameLaunchable,
+  type OpencodeLaunch,
+  resolveOpencodeLaunch,
 } from "../shared/integrations/detect-opencode-cli.js";
 import { readOpencodeTandemEntry } from "../shared/integrations/opencode-entry.js";
 
@@ -27,9 +31,20 @@ export interface OpencodeDoctorOutcome {
 /** Evaluate OpenCode CLI presence (silent when not installed and no config present). */
 export function evaluateOpencodeCli(
   presence: OpencodeCliPresence,
-  bareNameLaunchable = true,
+  launch: Pick<OpencodeLaunch, "knownUnstartable" | "unfinishedInstall"> = {
+    knownUnstartable: false,
+  },
   configPresent = false,
 ): OpencodeDoctorOutcome | null {
+  const bareNameLaunchable = !launch.knownUnstartable;
+  if (launch.unfinishedInstall) {
+    return {
+      status: "warn",
+      message: "OpenCode CLI: the npm install did not finish (its install script did not run)",
+      fix: `Run \`${opencodeFinishInstallCommand(launch.unfinishedInstall)}\``,
+      data: { presence, bareNameLaunchable, unfinishedInstall: launch.unfinishedInstall },
+    };
+  }
   if (presence === "NOT_INSTALLED") {
     if (!configPresent) return null;
     return {
@@ -70,10 +85,10 @@ export function checkOpencodeCliOutcome(homeOverride?: string): OpencodeDoctorOu
   const presence = detectOpencodeCli(
     homeOverride !== undefined ? { homeOverride, pathOverride: "" } : undefined,
   );
-  const launchable = isOpencodeBareNameLaunchable(
+  const launch = resolveOpencodeLaunch(
     homeOverride !== undefined ? { homeOverride, pathOverride: "" } : undefined,
   );
-  return evaluateOpencodeCli(presence, launchable, configPresent);
+  return evaluateOpencodeCli(presence, launch, configPresent);
 }
 
 /** Run the pure-fs OpenCode MCP config check (`opencode.json`). */

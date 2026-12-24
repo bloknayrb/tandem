@@ -14,10 +14,14 @@ import AcpPermissionCard from "./AcpPermissionCard.svelte";
 interface Props {
   controls: AcpChatControlsData | null;
   aiDisabled: boolean;
+  /** Chat is set to the local model: the server refuses to run OpenCode. */
+  localPeriod: boolean;
   enabled?: boolean;
 }
 
-let { controls, aiDisabled, enabled = ACP_ENABLED }: Props = $props();
+let { controls, aiDisabled, localPeriod, enabled = ACP_ENABLED }: Props = $props();
+
+const LOCAL_PERIOD_DETAIL = "Chat is set to your local model, so OpenCode does not get it.";
 
 const statusView = $derived(
   controls
@@ -28,6 +32,13 @@ const statusView = $derived(
       )
     : null,
 );
+
+// The stopped text says OpenCode starts when you write to it: not true here.
+const title = $derived.by(() => {
+  if (!localPeriod) return statusView?.detail;
+  if (statusView?.tone === "muted") return LOCAL_PERIOD_DETAIL;
+  return `${statusView?.detail} ${LOCAL_PERIOD_DETAIL}`;
+});
 </script>
 
 {#if statusView && controls}
@@ -37,7 +48,7 @@ const statusView = $derived(
     data-state={controls.status?.state}
     data-tone={statusView.tone}
   >
-    <span class="acp-chat-status" data-testid="acp-chat-status" title={statusView.detail}>
+    <span class="acp-chat-status" data-testid="acp-chat-status" {title}>
       {statusView.label}
     </span>
     <div class="acp-chat-actions">
@@ -59,7 +70,7 @@ const statusView = $derived(
         >
           Stop OpenCode
         </button>
-      {:else if !aiDisabled}
+      {:else if !aiDisabled && !localPeriod}
         <button
           type="button"
           class="acp-chat-btn"
