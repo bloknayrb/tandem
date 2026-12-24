@@ -43,13 +43,23 @@ on:
 # tagless. `permissions: {}` would 403 there, and the failure would look like a
 # harness bug rather than a permissions one.
 #
-# Declared at workflow level rather than per job, deliberately: all nine jobs need
+# Declared at workflow level rather than per job, deliberately: all the jobs need
 # the identical minimum, and inheritance means a job added later is least-privileged
 # by default instead of silently reacquiring the repo default. A future job needing
 # more takes a job-level block — which REPLACES rather than merges, so such an
 # override must restate `contents: read` if it still checks out code.
 permissions:
   contents: read
+
+# A newer push to a pull request cancels that PR's older run, so outdated runs
+# stop holding machines. Every other event gets a group of its own: a run on
+# master, in a merge queue or started by hand is never cancelled by a later one.
+# A re-run joins the group too, so re-running a PR's OLD run cancels its current
+# one: re-run only the latest.
+# Pinned by tests/scripts/mac-runners-wiring.test.ts.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rust-test:
@@ -61,7 +71,14 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # The macOS leg runs on an Intel Mac. `macos-latest` is Apple silicon, and
+    # GitHub often had none free: in 108 PR runs (2026-12-20 to 23) this required
+    # leg alone blocked 52, cancelled after 15 minutes without a machine. Only
+    # `runs-on` is mapped, so the leg keeps the check name branch protection
+    # requires, `rust-test (macos-latest)`. The crate has no arch-specific code;
+    # `macos-arm64` below tests Apple silicon on master. The Intel image goes away
+    # with macOS 15's, in fall 2027.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -140,7 +157,8 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # An Intel Mac for the macOS leg; see rust-test.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -173,6 +191,49 @@ jobs:
       # built above is not the one tested. This job is advisory;
       # `tests/scripts/reaper-test-wiring.test.ts` inside `check` pins this
       # step, its three legs and these tests (ADR-051).
+      - name: Test reaper
+        run: cargo test --manifest-path reaper/Cargo.toml
+
+  # The Rust and reaper tests on Apple silicon, which most Mac users have and the
+  # release builds ship. PRs run them on Intel Macs only (see rust-test), so this
+  # runs once per push to master, or on a run started by hand. Advisory: GitHub may
+  # have no such machine free, and then this shows as cancelled. The release skill
+  # wants it green on the commit that gets tagged.
+  # It must stay below `reaper-build`, the job `reaper-test-wiring.test.ts` pins.
+  macos-arm64:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    # A hung test would otherwise hold the machine for GitHub's six-hour default.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            reaper
+
+      - name: Create stubs for tauri_build resource checks
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/desktop
+          # A bundle resource since the third-party notices work; generated for
+          # real by tauri.conf.json's beforeBuildCommand.
+          touch dist/desktop/THIRD_PARTY_NOTICES.txt
+          TRIPLE="$(rustc -Vv | grep '^host' | cut -d' ' -f2)"
+          touch "src-tauri/binaries/node-sidecar-${TRIPLE}"
+          touch "src-tauri/binaries/node-sidecar-${TRIPLE}.exe"
+          touch "src-tauri/binaries/tandem-reaper-${TRIPLE}"
+          touch "src-tauri/binaries/tandem-reaper-${TRIPLE}.exe"
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
       - name: Test reaper
         run: cargo test --manifest-path reaper/Cargo.toml
 
