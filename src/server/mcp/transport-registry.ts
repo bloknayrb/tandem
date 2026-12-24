@@ -354,7 +354,7 @@ export function hasLiveEntryOtherThan(
 }
 
 /** About 0.3 MB each. One program can hold dozens (see `victimFor`). */
-const DEFAULT_MAX_SESSIONS = 64;
+export const DEFAULT_MAX_SESSIONS = 64;
 const DEFAULT_IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export function createMcpSessionRegistry<S extends ClosableServer, T>(
