@@ -1214,7 +1214,7 @@ tandem_reply({ text: "I've finished reviewing the cost section. Two figures need
 
 ### tandem_diagnostics
 
-Read connection and boot health as a structured report: Node version, `.mcp.json` / `~/.claude.json` registration, port probes (3478 WebSocket + 3479 MCP HTTP), the `/health` endpoint, and the SSE event stream. Wraps the same `runDoctor()` collector that backs `GET /api/diagnostics`, but rides the MCP transport — so an MCP-connected agent (including a Cowork VM that **cannot** reach `localhost:3479`, see [ADR-023](decisions.md)) can self-diagnose a broken connection without a loopback HTTP round-trip it may not be able to make.
+Read connection and boot health as a structured report: Node version, `.mcp.json` / `~/.claude.json` registration, port probes (3478 WebSocket + 3479 MCP HTTP), the `/health` endpoint, and the SSE event stream. Wraps the same `runDoctor()` collector that backs `GET /api/diagnostics`, but rides the MCP transport — so an MCP-connected agent (including one in an isolated environment that **cannot** reach `localhost:3479`) can self-diagnose a broken connection without a loopback HTTP round-trip it may not be able to make.
 
 Read-only and takes **no parameters**. Like every MCP tool it is unreachable while Tandem is unlicensed, because the `/mcp` handshake is refused (#1521); `tandem doctor` and `GET /api/diagnostics` stay available regardless, and doctor reports the licence state as its own row.
 

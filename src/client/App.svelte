@@ -1,12 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
-import {
-  BYO_MODELS_ENABLED,
-  COWORK_ENABLED,
-  canCompareWithDisk,
-  Y_MAP_ANNOTATIONS,
-} from "../shared/constants";
+import { BYO_MODELS_ENABLED, canCompareWithDisk, Y_MAP_ANNOTATIONS } from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
 import { isHeldInSoloMarker } from "../shared/sanitize";
 import {
@@ -41,7 +36,6 @@ import { resolveActivityAction } from "./components/activityActions.js";
 import CommandPalette from "./components/CommandPalette.svelte";
 import CompareModal from "./components/CompareModal.svelte";
 import ConnectionBanner from "./components/ConnectionBanner.svelte";
-import CoworkAdminDeclinedModal from "./components/CoworkAdminDeclinedModal.svelte";
 import EmptyState from "./components/EmptyState.svelte";
 import ExternalConflictBanner from "./components/ExternalConflictBanner.svelte";
 import FileOpenDialog from "./components/FileOpenDialog.svelte";
@@ -59,7 +53,6 @@ import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
-import { isTauriRuntime } from "./cowork/cowork-helpers";
 import Editor from "./editor/Editor.svelte";
 import { annotationPluginKey } from "./editor/extensions/annotation";
 import { authorshipPluginKey } from "./editor/extensions/authorship";
@@ -212,6 +205,7 @@ import {
 } from "./status/status-ai-view";
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
+import { isTauriRuntime } from "./tauri/runtime";
 import { isRenamable } from "./types.js";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
@@ -432,7 +426,7 @@ setSettingsWriteRefusedHandler(() => {
   notifications.push({
     // `generateNotificationId()`, never `crypto.randomUUID()`: the latter is
     // secure-context-only and `undefined` over plain http to a LAN IP, which
-    // is exactly the Cowork surface this refusal has to stay legible on.
+    // is exactly where this refusal has to stay legible.
     id: generateNotificationId(),
     timestamp: Date.now(),
     type: "general-error",
@@ -1158,9 +1152,8 @@ function dismissForVersion(version: string): void {
 // value still triggers when the server says it's needed.
 // `firstRun.needed` is intentionally MCP-anchored: the Node server can only
 // see MCP-client config (it has no visibility into model state, which lives
-// in client localStorage, or Cowork state, which lives behind Tauri). The
-// unified wizard surfaces models + Cowork client-side under "More
-// integrations" — do NOT try to make `needed` "smart" about them.
+// in client localStorage). The unified wizard surfaces models client-side
+// under "More integrations" — do NOT try to make `needed` "smart" about them.
 //
 // The v1.0 walkthrough (#2198) ignores the per-version dismissal — closing it
 // brings it back next launch — see `resolveWizardAutoOpen`.
@@ -3135,10 +3128,7 @@ function dismissModelPicker() {
           asked={tutorial.asked}
           edited={tutorial.edited}
           allDone={tutorial.allDone}
-          showCowork={tutorial.showCowork}
-          coworkStatus={tutorial.coworkStatus}
           onDismiss={tutorial.dismissTutorial}
-          onCoworkAdvance={tutorial.completeCowork}
         />
       {/if}
     </div>
@@ -3628,17 +3618,6 @@ function dismissModelPicker() {
         }
       }}
     />
-
-    {#if COWORK_ENABLED && isTauriRuntime() && !shouldShowWizard}
-      <!-- Gated off while the wizard is open so only ONE createCoworkStatus
-           poller is live at a time and the wizard's Cowork sub-view owns the
-           declined state inline. On wizard close this re-mounts and re-derives
-           uacDeclined from its own poller (no App-level armed state).
-           COWORK_ENABLED (ADR-055): this modal's poller runs unconditionally
-           once mounted, so the mount is what keeps a dark desktop build from
-           invoking cowork_get_status every 30 s. -->
-      <CoworkAdminDeclinedModal />
-    {/if}
 
   {/if}
 </div>

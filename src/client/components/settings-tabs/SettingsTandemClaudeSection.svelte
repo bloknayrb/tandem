@@ -41,7 +41,7 @@ import {
   OFF_NOT_SAVED_MESSAGE,
   saveLauncherSettings,
 } from "../../actions/builtin.svelte.js";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { API_BASE } from "../../utils/fileUpload";
 import "../warning-box.css";
 import SettingsLink from "./SettingsLink.svelte";

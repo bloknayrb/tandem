@@ -182,7 +182,7 @@ export async function createScratchpad({
 
 /**
  * Detect whether the page is running inside the Tauri WebView. Re-implemented
- * here (rather than imported from `cowork/cowork-helpers`) so this module
+ * here (rather than imported from `tauri/runtime`) so this module
  * stays free of UI-tree dependencies — registering builtins at import time
  * must not pull in Svelte component code.
  */

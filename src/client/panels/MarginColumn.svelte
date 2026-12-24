@@ -2,9 +2,9 @@
 import { untrack } from "svelte";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import type { MarginMode } from "../layout/editor-stage.svelte";
+import { isTauriRuntime } from "../tauri/runtime";
 import { setsEqual } from "../utils/sets";
 import AnnotationCard from "./AnnotationCard.svelte";
 import { getDisplayAuthor } from "./annotation-card-helpers";

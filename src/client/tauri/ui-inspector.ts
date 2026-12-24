@@ -29,7 +29,7 @@
  * the flag rather than staying silent — the CLI's only symptom is a timeout,
  * which reads identically to "the app isn't running".
  */
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "./runtime";
 
 /**
  * Install the inspector bridge. Returns a disposer, or `undefined` when a gate

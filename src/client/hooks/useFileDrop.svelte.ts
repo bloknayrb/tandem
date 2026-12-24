@@ -1,6 +1,6 @@
 import { DOCX_UNSUPPORTED_MESSAGE } from "../../shared/constants.js";
 import type { TandemNotification } from "../../shared/types.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { postUpload } from "../utils/post-upload.js";
 import { isWordFile } from "../utils/server-paths.js";
 

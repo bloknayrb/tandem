@@ -1,7 +1,6 @@
 /**
  * `src/client/App.svelte` with its comments stripped, for the source pins that
- * stand in for mounting App (nothing mounts it in tests; see
- * `cowork-ship-dark.test.ts`). #2433 M2.
+ * stand in for mounting App (nothing mounts it in tests). #2433 M2.
  *
  * Markup comments are cut by an `indexOf` loop, never a regex or a `.replace`
  * over `"<!--"` (CodeQL's incomplete multi-character sanitization rule): find

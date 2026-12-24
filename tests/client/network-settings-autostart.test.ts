@@ -12,7 +12,7 @@
  * user's click gave it, over a setting that never moved, with only an error
  * line beneath it to disagree.
  *
- * This is the same defect measured on Cowork's two toggles (#1375); the third
+ * This is the same defect measured on two other toggles (#1375); the third
  * instance lived here and was found by reviewing that fix. See
  * `src/client/utils/checkbox-sync.ts`.
  *
@@ -54,8 +54,8 @@ vi.mock(import("../../src/client/hooks/useAutostart.svelte.js"), () => ({
   }),
 }));
 
-vi.mock(import("../../src/client/cowork/cowork-helpers.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>()),
+vi.mock(import("../../src/client/tauri/runtime.js"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/tauri/runtime")>()),
   isTauriRuntime: () => true,
 }));
 
@@ -150,8 +150,7 @@ describe("Settings → General — start-at-login toggle", () => {
   });
 
   it("puts the box back when un-checking fails too", async () => {
-    // The disable half, which on Cowork was the one that produced an
-    // unrecoverable control.
+    // The disable half, the one that can produce an unrecoverable control.
     autostartStatusCell.patch({ enabled: true });
     const { box } = mount();
     await tick();

@@ -2,7 +2,7 @@
   "$comment": "Size ceilings for source files over their limit (.ts/.svelte 800 lines; .rs 1000 code lines: non-blank, excluding comments and #[cfg(test)] items). Enforced by tests/scripts/file-size-ratchet.test.ts. Ceilings only go down: a file may not grow past its entry, and a file that shrinks must have its entry lowered to match. A new entry needs a real reason.",
   "files": {
     "src-tauri/src/lib.rs": {
-      "lines": 1547,
+      "lines": 1514,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src-tauri/src/sidecar.rs": {
@@ -22,7 +22,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/App.svelte": {
-      "lines": 4634,
+      "lines": 4613,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/actions/builtin.svelte.ts": {
@@ -33,16 +33,12 @@
       "lines": 956,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
-    "src/client/components/CoworkSettings.svelte": {
-      "lines": 822,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
     "src/client/components/FileOpenDialog.svelte": {
       "lines": 822,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/IntegrationWizardModal.svelte": {
-      "lines": 2456,
+      "lines": 2121,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/settings-tabs/SettingsModelsTab.svelte": {

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as coworkHelpers from "../../src/client/cowork/cowork-helpers.js";
 import { createFileDrop } from "../../src/client/hooks/useFileDrop.svelte.js";
+import * as tauriRuntime from "../../src/client/tauri/runtime.js";
 import { DOCX_UNSUPPORTED_MESSAGE } from "../../src/shared/constants.js";
 
-vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("../../src/client/tauri/runtime.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 
@@ -27,7 +27,7 @@ describe("useFileDrop (browser-only handler)", () => {
   beforeEach(() => {
     fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
     vi.stubGlobal("fetch", fetchMock);
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   afterEach(() => {
@@ -35,7 +35,7 @@ describe("useFileDrop (browser-only handler)", () => {
   });
 
   it("uploads dropped file in browser runtime", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
     const drop = createFileDrop(vi.fn());
     const file = new File(["hello"], "x.md", { type: "text/markdown" });
     await drop.handleEditorDrop(makeDropEvent([file]));
@@ -85,7 +85,7 @@ describe("useFileDrop (browser-only handler)", () => {
   });
 
   it("early-returns in Tauri runtime — no upload, native handler owns the drop", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const drop = createFileDrop(vi.fn());
     const file = new File(["hello"], "x.md", { type: "text/markdown" });
     await drop.handleEditorDrop(makeDropEvent([file]));
@@ -93,12 +93,12 @@ describe("useFileDrop (browser-only handler)", () => {
   });
 
   it("dragover sets fileDragOver in browser only", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
     const drop = createFileDrop(vi.fn());
     drop.handleEditorDragOver(makeDropEvent([]));
     expect(drop.fileDragOver).toBe(true);
 
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const drop2 = createFileDrop(vi.fn());
     drop2.handleEditorDragOver(makeDropEvent([]));
     expect(drop2.fileDragOver).toBe(false);

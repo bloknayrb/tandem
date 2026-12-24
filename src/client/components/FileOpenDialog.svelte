@@ -2,7 +2,7 @@
 import { onMount } from "svelte";
 import { DOCX_UNSUPPORTED_MESSAGE, SUPPORTED_EXTENSIONS } from "../../shared/constants.js";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { pickNativeFilePath } from "../utils/browse-file.js";
 import { trapTab } from "../utils/focus-trap.js";
 import { postUpload } from "../utils/post-upload.js";

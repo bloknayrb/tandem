@@ -47,8 +47,7 @@ export const TANDEM_ISSUES_NEW_URL = `${TANDEM_REPO_URL}/issues/new`;
  *
  * It is a choice, not a limitation — `POST /api/integrations/install-claude-code`
  * already shells out to install the Claude CLI, `apply.ts` already writes
- * `~/.claude.json` and the skill, and `cowork_installer.rs` already writes a
- * plugin registry. The capability plainly exists. Two things make this the one
+ * `~/.claude.json` and the skill. The capability plainly exists. Two things make this the one
  * we decline to automate: the personal-Claude-Code registry schema is
  * reverse-engineered rather than supported, so a write we get wrong breaks a
  * tool that is not ours; and enabling a plugin installs hooks that run in the
@@ -102,8 +101,8 @@ export const TANDEM_PURCHASE_URL = `${TANDEM_SITE_URL}/buy`;
  * *security reports* here — an address that bounces is worse than the GitHub
  * tracker it replaces.
  *
- * Three consumers now, not just licensing: the license surfaces, `docs/security.md`,
- * and `CoworkSettings.svelte`'s schema-drift **Report** link. The name says
+ * Two consumers, not just licensing: the license surfaces and `docs/security.md`.
+ * The name says
  * SUPPORT, not LICENSING, and this is a general support address — but keep this
  * list complete, because "who writes to this mailbox" is what decides whether it
  * can ever be repointed at a licensing-only inbox.
@@ -122,21 +121,6 @@ export const TANDEM_SUPPORT_EMAIL = "support@tandem.ink";
  * ADR-039's flip amendment (R-a) must be read first.
  */
 export const BYO_MODELS_ENABLED = true;
-
-/**
- * Tandem's Cowork setup ships DARK (ADR-055): the route it builds
- * (per-workspace plugin entries plus a firewall rule) is unverified under the
- * desktop sidecar's loopback pin. The code and its tests stay.
- *
- * Client-only on the TypeScript side: every site that mounts a Cowork
- * component or starts a status poller reads this literal, so a dark desktop
- * build sends no `cowork_*` invoke at all. It is coupled to the Rust
- * `COWORK_ENABLED` in `src-tauri/src/cowork_commands.rs`, which refuses the
- * enable-side commands and never spawns the heal task;
- * `tests/build/cowork-dark-gate.test.ts` fails on a half-flip. ADR-055 carries
- * the re-enable checklist.
- */
-export const COWORK_ENABLED = false;
 
 /**
  * Listening beyond this computer ships DARK (ADR-056): a non-loopback
@@ -581,12 +565,6 @@ export const TUTORIAL_ANNOTATION_PREFIX = "tutorial-";
  * tombstone is the only memory that the user deliberately deleted it.
  */
 export const IMPORT_ANNOTATION_ID_PREFIX = "import-";
-/** Persists "user skipped the Cowork onboarding step" across sessions. */
-export const COWORK_ONBOARDING_SKIPPED_KEY = "tandem:coworkOnboardingSkipped";
-/** Polling interval for `cowork_get_status` while the consumer is active. */
-export const COWORK_STATUS_POLL_MS = 30_000;
-/** Debounce interval for the "Re-scan workspaces" button. */
-export const COWORK_RESCAN_DEBOUNCE_MS = 2_000;
 
 // Channel / event queue
 /**

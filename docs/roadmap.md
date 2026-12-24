@@ -82,8 +82,6 @@ Not scheduled, in no order.
 - **Dependency majors:** hocuspocus 4 (#2099) and TypeScript 7 (#1857).
 - **Serving the new MCP protocol** alongside the old one (#1505), and what depends on it: event
   subscriptions (#2781) and a skill served over MCP (#2582, #2628).
-- **Tandem's [Cowork setup](glossary.md#cowork-setup)** (#2134, [ADR-055](decisions.md#adr-055-cowork-setup-ships-dark)),
-  with macOS and Linux (#316, #317) and #1373 behind it. Built, and switched off.
 - **The non-loopback bind** (#2141, ADR-056), with the #1906 decision behind it. Built, and switched off.
 - **Remote access for cloud-only Claude surfaces (Claude Duet, mobile without Desktop) through a sign-in relay.** Tracked in #2739. Not supported; [integrations.md](integrations.md) still lists claude.ai web chat as not supported, deliberately left as is for now (Bryan, 2026-12-11). One observation, not a support claim: on 2026-12-11 a claude.ai cloud session with Claude Desktop running on the same computer reached Tandem through Desktop's local MCP entry. Claude Duet runs on its own cloud computer and could not reach Tandem, even when opened inside Claude Desktop (Bryan's test, 2026-12-11). The shape on the table: Tandem opens an outbound connection to a Cloudflare Worker on `tandem.ink`, which serves as a remote MCP connector with its own OAuth sign-in (the per-user sign-in claude.ai offers; a connector with no sign-in is open to anyone holding its URL, so the relay must never run without one) and delivers calls to a dedicated listener or gateway on the user's computer. Sign-in need not mean user accounts: the open option is a one-time pairing code that Tandem shows. Using the licence key itself is weaker, since it is a signed document rather than a secret and carries the buyer's email ([licensing-explained.md](licensing-explained.md)). Never deliver into, tunnel to or forward to the existing `127.0.0.1` listener: a loopback caller needs no token and gets write access (the ADR-056 warning). The remote listener treats every caller as remote and offers a narrowed tool set, because `tandem_open` has no root containment (#1666) and callers can name write destinations (#1654). Shipping it is a new AI surface that joins `aiRefusal()` (Critical Rule 9 in CLAUDE.md), reopens #1952 under its stated condition and needs its own entries in [security.md](security.md#open-findings). Not scheduled.
 - **Merge and conflicts:** three-way merge and a side-by-side view. Today it is keep or reload.
@@ -192,7 +190,7 @@ a fresh decision, the install matrix, and an announcement (#1467). Full policy:
 These are intentional scope boundaries, not bugs:
 
 - **No `.docx`.** Release builds open `.md`, `.txt`, `.html` and Portable Markdown `.pmd` (`.html` opens read-only; a `.pmd` is never autosaved). Word files are not planned.
-- **No Cowork setup.** Tandem does not set itself up inside Claude Desktop's Cowork, and Cowork is not a supported surface (ADR-055).
+- **No Cowork setup.** Tandem does not set itself up inside Cowork, Claude Desktop's separate agent mode, and Cowork is not a supported surface (ADR-062).
 - **No LAN exposure.** Tandem listens on this computer only; a non-loopback `TANDEM_BIND_HOST` is refused at start (ADR-056).
 - No spreadsheet-style formulas in tables
 - No `.xlsx`/`.csv` support
@@ -207,6 +205,6 @@ These are intentional scope boundaries, not bugs:
 - [Releases and operations map](maps/releases-and-ops.md): the release checklist, gate results and runbooks.
 - [CHANGELOG](../CHANGELOG.md): what has already shipped.
 - [Roadmap history](roadmap-history.md): the full roadmap as it stood on 2026-09-28, frozen.
-- [Decisions](decisions.md): ADR-055 and ADR-056 hold the re-enable checklists for what is switched off.
+- [Decisions](decisions.md): ADR-056 holds the re-enable checklist for what is switched off.
 - [Release smoke checklist](release-smoke-checklist.md): how each tagged build is checked on real machines.
 - [Glossary → Ships dark](glossary.md#ships-dark): which features are built but switched off.

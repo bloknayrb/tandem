@@ -6,7 +6,7 @@ export type { SettingsTabContext } from "../settings/ids";
 import { onMount, tick, untrack } from "svelte";
 import { ACP_ENABLED } from "../../shared/acp/contract";
 import { scrollFade } from "../actions/scrollFade.svelte";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { createAppInfo } from "../hooks/useAppInfo.svelte";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte";
 import {

@@ -186,9 +186,8 @@ describe("#1416 open-failure wiring that only source-scanning can pin", () => {
     ).toContain("CODE_AFTER_THE_TEST_MODULE");
     expect(survivor, "the test module itself must still be stripped").not.toContain("not json");
 
-    // `#[cfg(test)]` is not the only spelling. The crate carries two
-    // `#[cfg(all(test, target_os = "windows"))]` modules — in `lib.rs` until
-    // Unit 11d moved them to `cowork_commands.rs` — and the substring scan this
+    // `#[cfg(test)]` is not the only spelling. The crate once carried two
+    // `#[cfg(all(test, target_os = "windows"))]` modules, and the substring scan this
     // stripper used until then matched NEITHER, so a scan reading that file saw
     // their bodies as production code. Both directions are asserted,
     // because a stripper that fixed the `all(...)` form by matching any cfg

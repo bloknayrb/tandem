@@ -837,7 +837,7 @@ export const MSIX_PACKAGE_PATTERN = /^Claude_[A-Za-z0-9]+$/;
  *
  * Deliberately wider than {@link MSIX_PACKAGE_PATTERN}. A removal pass must
  * be as wide as everywhere a Tandem entry could have ended up: the desktop's
- * Cowork installer writes under `AnthropicPBC.Claude*`, and a Claude Desktop
+ * Cowork setup, removed since, wrote under `AnthropicPBC.Claude*`, and a Claude Desktop
  * re-published under that name could carry its config, Tandem's entry
  * included, with it. Setup never writes there (#2144, decided by Bryan
  * 2026-10-06: widen removal only).

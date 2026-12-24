@@ -111,15 +111,6 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (imp
   }),
 }));
 
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: null,
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
 import IntegrationWizardModal from "../../src/client/components/IntegrationWizardModal.svelte";
 import { reactiveCell } from "../helpers/reactive-cell.svelte";
 

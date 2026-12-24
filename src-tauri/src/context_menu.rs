@@ -23,7 +23,7 @@
 //!
 //! This cluster is the one in the Unit 11 epic with **no external guard test**
 //! -- nothing in the repo reads `lib.rs` as text for a context-menu construct,
-//! unlike the pending-update, native-theme, Cowork and startup clusters. That
+//! unlike the pending-update, native-theme and startup clusters. That
 //! is why `context_menu_id_space_tests` below exists: the `ctx:` prefix is what
 //! separates these ids from the tray's `MENU_*` ids, and until now that
 //! separation was convention with nothing asserting it -- convention that was

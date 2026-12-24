@@ -97,9 +97,10 @@ Every ADR lives in [decisions.md](../decisions.md). Grouped by what they govern:
   loopback-only mutations, [ADR-030](../decisions.md#adr-030-windows-code-signing-via-azure-trusted-signing--oidc) Windows signing.
 - **Dark gates:** [ADR-040](../decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license) licensing,
   [ADR-054](../decisions.md#adr-054-multi-session-document-ownership--identity-and-shipping-dark) document ownership,
-  [ADR-055](../decisions.md#adr-055-cowork-setup-ships-dark) Cowork setup,
-  [ADR-056](../decisions.md#adr-056-the-non-loopback-bind-ships-dark) the LAN bind. Earlier
-  Cowork records: [ADR-023](../decisions.md#adr-023-cowork-plugin-bridge--stdio-via-npx-not-http-prs-301-304--claude-default-integration),
+  [ADR-056](../decisions.md#adr-056-the-non-loopback-bind-ships-dark) the LAN bind.
+- **Cowork setup, removed:** [ADR-062](../decisions.md#adr-062-tandems-cowork-setup-is-removed), and the records it closes:
+  [ADR-055](../decisions.md#adr-055-cowork-setup-ships-dark),
+  [ADR-023](../decisions.md#adr-023-cowork-plugin-bridge--stdio-via-npx-not-http-prs-301-304--claude-default-integration),
   [ADR-044](../decisions.md#adr-044-cowork-detection--dual-scan-roots-shape-guard-write-time-revalidation-background-heal).
 - **Word support, dropped:** [ADR-061](../decisions.md#adr-061-word-support-is-dropped), and the records it closes:
   [ADR-004](../decisions.md#adr-004-docx-review-only-by-default),

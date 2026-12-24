@@ -1,4 +1,3 @@
-import { COWORK_ENABLED } from "../../shared/constants";
 import { REMAPPABLE_LABELS, REMAPPABLE_SHORTCUT_IDS } from "../actions/keybindings";
 import {
   SETTINGS_PAGES,
@@ -233,7 +232,6 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   "connect-app": {
     words:
       "integration wizard, setup, set up, connect AI, plugin, MCP, Claude Code, Claude Desktop, OpenCode",
-    controls: COWORK_ENABLED ? [{ label: "Cowork", needs: "desktop" }] : [],
   },
   "selection-delay": {
     preference: true,

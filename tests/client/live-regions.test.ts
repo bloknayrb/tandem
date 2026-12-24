@@ -24,8 +24,6 @@
  * node is no longer a live region — is only meaningful stated together with
  * (1), since on its own it would pass against deleting the region outright.
  *
- * Model: `tests/client/cowork-onboarding-step-mounted.test.ts`.
- *
  * **What these tests do NOT prove.** No screen reader exists in this
  * environment, and neither happy-dom nor axe can observe speech — there is no
  * axe rule at any tag set that detects a live region inserted with its content.

@@ -236,7 +236,7 @@ describe("Tauri command registration, which only source-scanning can pin", () =>
     //
     // Honest limit: "invoked" means an `invoke()` call exists in client source,
     // not that the UI reaches it. A command whose only call sits in an exported
-    // wrapper nothing imports (the shape of `src/client/cowork/cowork-invoke.ts`)
+    // wrapper nothing imports (the shape of `src/client/tauri/invoke.ts`)
     // passes. Closing that needs an import-graph walk; `knip` is the tool aimed
     // at dead exports.
     const { names } = invokedCommands();

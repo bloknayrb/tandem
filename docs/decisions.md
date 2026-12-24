@@ -69,13 +69,14 @@ The Status column repeats the first status line a record states; a dash means th
 | ADR-052 | SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor | Closed by ADR-061 | [Read](#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) |
 | ADR-053 | .docx Ships Dark | Superseded by ADR-061 | [Read](#adr-053-docx-ships-dark) |
 | ADR-054 | Multi-Session Document Ownership — Identity, and Shipping Dark | Accepted (ships dark) | [Read](#adr-054-multi-session-document-ownership--identity-and-shipping-dark) |
-| ADR-055 | Cowork Setup Ships Dark | Accepted | [Read](#adr-055-cowork-setup-ships-dark) |
+| ADR-055 | Cowork Setup Ships Dark | Superseded by ADR-062 | [Read](#adr-055-cowork-setup-ships-dark) |
 | ADR-056 | The Non-Loopback Bind Ships Dark | Accepted | [Read](#adr-056-the-non-loopback-bind-ships-dark) |
 | ADR-057 | Undo, Not Ask: Keep Unsaved Edits a Claude Action Discards | Accepted | [Read](#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards) |
 | ADR-058 | Checks Over Prose; Review Tiered by Risk | Accepted | [Read](#adr-058-checks-over-prose-review-tiered-by-risk) |
 | ADR-059 | End-of-Life Node Lines: Warn, Rotate Yearly, Red Only as a Backstop | Accepted | [Read](#adr-059-end-of-life-node-lines-warn-rotate-yearly-red-only-as-a-backstop) |
 | ADR-060 | OpenCode Agent Integration via ACP (Agent Client Protocol) | Accepted | [Read](#adr-060-opencode-agent-integration-via-acp-agent-client-protocol) |
 | ADR-061 | Word Support Is Dropped | Accepted | [Read](#adr-061-word-support-is-dropped) |
+| ADR-062 | Tandem's Cowork Setup Is Removed | Accepted | [Read](#adr-062-tandems-cowork-setup-is-removed) |
 
 ## ADR-001: Tiptap over ProseMirror Direct
 **Decision:** Use Tiptap instead of raw ProseMirror.
@@ -252,7 +253,7 @@ The Status column repeats the first status line a record states; a dash means th
 **Status:** Accepted
 **See ADR-038:** documents the Cowork plugin bridge for the Claude default integration. Cowork is a Claude Desktop feature; the stdio-via-npx bridge described here is one of the six Claude-specific extras.
 
-> **Read with [ADR-055](#adr-055-cowork-setup-ships-dark) (2026-10-02).** Tandem's Cowork setup ships dark and Cowork is out of v1.0. The bridge decision below stands, and the same stdio bridge is still how Claude Desktop reaches Tandem; what went dark is the setup that writes this plugin entry into Cowork workspaces.
+> **Read with [ADR-062](#adr-062-tandems-cowork-setup-is-removed) (2026-12-24).** The setup that wrote this plugin entry into Cowork workspaces has been removed. The bridge decision below stands: the same stdio bridge is still how Claude Desktop reaches Tandem.
 
 **Context:** Claude Desktop's Cowork tab runs in an isolated VM and does NOT forward `localhost` HTTP MCP servers (either plugin-registered or globally registered in `claude_desktop_config.json`) into the VM. The Cowork support article confirms: *"Local MCP servers configured via claude_desktop_config.json... aren't available in Cowork."* Tandem originally registered a single plugin MCP entry: `{"type": "http", "url": "http://localhost:3479/mcp"}`. Cowork users saw zero `tandem_*` tools. We needed an empirical test and a distribution path that actually works.
 **Decision:** Ship a `tandem mcp-stdio` CLI subcommand (thin stdio↔HTTP proxy that speaks the MCP stdio transport, preflights `/health`, and relays JSON-RPC to `http://localhost:3479/mcp`). Plugin MCP entries use `{"command": "npx", "args": ["-y", "tandem-editor", "mcp-stdio"]}`. Same pattern for the channel shim. Global `claude_desktop_config.json` entries remain HTTP for host Desktop sessions.
@@ -1310,7 +1311,7 @@ This ADR records the policy that resolves the gap: Tandem is an MCP-first produc
 >
 > **Integration setup** runs through the integration setup wizard (#477 PR 3). The earlier transitional behavior — Tandem auto-writing its MCP entry to Claude's config files on Tauri startup — was **removed in #477 PR 3c-ii-c**. Every integration (Claude included) is now configured via the wizard, never silently; `tandem setup --apply` is the scriptable non-interactive equivalent.
 
-**Amended 2026-10-02 ([ADR-055](#adr-055-cowork-setup-ships-dark)).** The first paragraph listed "cowork" among what the Claude integration ships with. Cowork setup now ships dark, so the word is gone from the paragraph and from every live surface that quotes it. `roadmap-history.md` is frozen and keeps the old wording. The extras table below still counts six, because the Cowork plugin bridge is still in the tree; it is marked dark there.
+**Amended 2026-10-02 ([ADR-055](#adr-055-cowork-setup-ships-dark)).** The first paragraph listed "cowork" among what the Claude integration ships with. Cowork setup now ships dark, so the word is gone from the paragraph and from every live surface that quotes it. `roadmap-history.md` is frozen and keeps the old wording. The extras table below still counts six, because the stdio plugin bridge is still in the tree. *(2026-12-24: the Cowork setup itself is removed, [ADR-062](#adr-062-tandems-cowork-setup-is-removed).)*
 
 The canonical paragraph deliberately states **no tool count**. The exact figures live in one
 place — [mcp-tools.md](mcp-tools.md) — with `CLAUDE.md` as the contributor-facing mirror. A
@@ -1324,7 +1325,7 @@ Four terms have precise meanings; every doc surface uses them consistently:
 |---|---|
 | **MCP contract** | The active MCP tools at `http://127.0.0.1:3479` and the SSE event stream at `/api/events`. Available to every MCP client. |
 | **Default integration** | Claude. Recommended in all install flows. Documented, tested, and the target of the first-run wizard's one-click setup. |
-| **Claude-specific extras** | Six features built on top of the MCP contract that only work with Claude today: (1) channel push (channel shim + plugin monitor), (2) `--dangerously-load-development-channels` documentation for hand-launched sessions — the *launcher* wiring was deleted 2026-08-07 as inert under `-p` ([ADR-047](#adr-047-claude-code-push-transport-activation)), (3) auto-launcher (#477 PR 4), (4) Cowork plugin bridge (`tandem mcp-stdio`) — the workspace setup that uses it ships dark since [ADR-055](#adr-055-cowork-setup-ships-dark), (5) Claude Code skill (`skills/tandem/SKILL.md`), (6) plugin marketplace artifacts (`.claude-plugin/`). |
+| **Claude-specific extras** | Six features built on top of the MCP contract that only work with Claude today: (1) channel push (channel shim + plugin monitor), (2) `--dangerously-load-development-channels` documentation for hand-launched sessions — the *launcher* wiring was deleted 2026-08-07 as inert under `-p` ([ADR-047](#adr-047-claude-code-push-transport-activation)), (3) auto-launcher (#477 PR 4), (4) Cowork plugin bridge (`tandem mcp-stdio`) — the workspace setup that used it is removed ([ADR-062](#adr-062-tandems-cowork-setup-is-removed)), (5) Claude Code skill (`skills/tandem/SKILL.md`), (6) plugin marketplace artifacts (`.claude-plugin/`). |
 | **Best-effort, not validated** | What we say about other MCP clients today. We don't intentionally break them; we don't test them. The MCP HTTP endpoint is the same surface they all use. |
 
 **Claude-side dev tooling** (`CLAUDE.md`, `.claude/hooks/`, `.claude/agents/`, `.claude/skills/`) is contributor-facing automation for working ON Tandem — not user-facing integration. It is listed separately from "Claude-specific extras" to avoid conflation.
@@ -2298,7 +2299,7 @@ Three placement details diverge from this ADR's own sketch above and from #1118'
 
 ## ADR-044: Cowork Detection — Dual Scan Roots, Shape Guard, Write-Time Revalidation, Background Heal
 
-> **Read with [ADR-055](#adr-055-cowork-setup-ships-dark) (2026-10-02).** Cowork setup ships dark. The detection, guard and revalidation decisions below still describe the code, and the uninstall scrub still relies on them. The background heal of decision 6 does not run while dark.
+> **Read with [ADR-062](#adr-062-tandems-cowork-setup-is-removed) (2026-12-24).** The Cowork setup is removed. Decisions 1 to 3 and the revalidation of decision 5 still describe how the uninstall scrub finds and guards a workspace; the access-list check of decision 4 and the background heal of decision 6 are gone.
 
 **Context:** Cowork workspace detection scanned only the MSIX layout (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\local-agent-mode-sessions`). The direct-download Claude Desktop installer — the common case — keeps sessions at `%APPDATA%\Claude\local-agent-mode-sessions`, so most real installs showed "Not detected on this computer" in the integration wizard. Closing that gap surfaced four interlocking decisions (plan: `docs/plans/cowork-detection-airtight.md`; adversarially reviewed by security/design/windows-platform agents before implementation).
 
@@ -4230,7 +4231,7 @@ Two follow-ups from #2572's review:
 
 ## ADR-055: Cowork Setup Ships Dark
 
-**Status:** Accepted (2026-10-02)
+**Status:** Superseded by ADR-062 (2026-12-24), which removed the code. Accepted 2026-10-02.
 
 **Context.** Bryan decided on 2026-10-02 to cut Cowork out of v1.0: "im not sure we can make cowork actually function for most of the scenarios in the stories". Asked how deep the cut should go, he chose to ship it dark over a docs-only descope or deleting the code.
 
@@ -4271,7 +4272,7 @@ So v1.0 would have shipped a Windows toggle, a wizard row and an onboarding step
 - User-facing docs no longer describe a Cowork setup. Internal docs (`architecture.md`, `gotchas.md`) keep describing the code under a ships-dark banner.
 - ADR-038's canonical paragraph listed "cowork" among what the Claude integration ships with. It no longer does; see the amendment there.
 
-**Re-enable checklist** (tracked in #2134).
+**Re-enable checklist** (was tracked in #2134; no longer applies, because ADR-062 deleted what it would re-enable).
 1. Settle whether the installer route works at all: run Test A in `docs/plans/archived/cowork-transport-test-matrix.md` and answer decision E. A pass on Test A may delete the firewall and per-workspace installer surface rather than re-enable it.
 2. Make a lit build ask again before acting on a `cowork-meta.json` that predates it. `enabled: true` written before the dark release is not consent to a heal pass now.
 3. Decide the `firewall.rs` failure enum on its merits (#1373).
@@ -4500,6 +4501,29 @@ What the flip was waiting for:
 **Alternatives considered.** Keep shipping it dark: every change to shared code carried the cost of a feature nobody could reach. Review-only Word support (Claude's comments spliced into the original file) was the best remaining design, and it still competes with assistants built into Word.
 
 **Cross-references:** ADR-004, ADR-052, ADR-053, #576, #1142, #2110.
+
+## ADR-062: Tandem's Cowork Setup Is Removed
+
+**Status:** Accepted (2026-12-24). Supersedes ADR-055.
+
+**Context.** Tandem's Cowork setup wrote a plugin entry into every Cowork workspace on Windows and added a firewall rule for the Cowork VM. It had shipped dark since 2026-10-02 (ADR-055), waiting for someone to show that the route it built works. In September 2026 Anthropic said it [is merging Cowork with chat](https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude), and tasks started there now [run in the cloud](https://claude.com/docs/cowork/surfaces) rather than in a VM on the user's computer. Per-workspace files and a local firewall rule would serve nothing there. The rollout is staged, so some accounts may still show Cowork apart. Asked on 2026-12-24 whether to remove the setup for good, Bryan picked "Remove it".
+
+**Decision.** The setup is deleted rather than kept dark. What cleans up after it stays.
+
+- **Removed.** The Settings block, the wizard's row and its sub-view, the tutorial step and the admin-declined window; the six `cowork_*` commands, the background heal task, the subnet probe, and the code that wrote workspace entries, `cowork-meta.json` and firewall rules; both `COWORK_ENABLED` literals. The last tree that holds them is the parent on `master` of the merge that added this ADR. The `data-testid` selectors on the removed controls went too, a deliberate change to the Critical Rule 7 contract.
+- **The cleanup stays.** v0.28.0 and earlier could leave Tandem entries (the first holding the auth token) in each workspace's three registry files, a `cowork-meta.json`, and a firewall rule. The desktop uninstaller's scrub removes all of it as far as an unelevated process can, and `tandem --uninstall-scrub` removes the workspace entries and, when elevated, the rules. The scan's guards against planted links (#2144), the shared lock (#1600) and the check right before each write (#433) stay with them.
+- **An update removes nothing by itself.** Past enablers keep what was written until they uninstall, as under ADR-055. [data-locations.md](data-locations.md#if-you-enabled-cowork-in-an-earlier-version) gives the steps.
+- **Claude Desktop is unaffected.** The wizard and `tandem setup --apply` still write Tandem's entry into `claude_desktop_config.json`, over the stdio bridge of ADR-023.
+- **No claim in either direction.** Docs say Tandem has no Cowork setup and that Cowork is not a supported surface, never that it cannot reach Tandem.
+
+**Consequences.**
+- `tests/build/no-cowork-setup.test.ts` fails if a Cowork command, a Cowork name in the client, a second caller of the registry writer, or a `netsh` call that does anything but delete comes back. It matches by name, so it is a tripwire rather than a proof. It also holds the scrub's steps in place.
+- ADR-055's re-enable checklist no longer applies, and #2134 closes with this. The issues it carried (#316, #317, #1373, #1455, #1727) were already closed and stay closed. A return would be a new project that starts from a new ADR, not a flag flip.
+- The re-enable half of [the wake finding](security.md#open-findings)'s reopen condition now reads "any Cowork setup returns".
+
+**Alternatives considered.** Keep shipping it dark: about 14,000 lines of code and tests carried through every change to Settings, the wizard and the desktop app, for a surface its vendor is folding away. Delete the cleanup too: an install that once had the setup on would keep a token in Claude Desktop's files with nothing left to remove it.
+
+**Cross-references:** ADR-023, ADR-044, ADR-055, #433, #1600, #2134, #2144.
 
 ## Related
 

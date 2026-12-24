@@ -152,10 +152,7 @@ describe("where a comment goes, by name (ADR-060 D1)", () => {
         asked: false,
         edited: false,
         allDone: false,
-        showCowork: false,
-        coworkStatus: null,
         onDismiss: vi.fn(),
-        onCoworkAdvance: vi.fn(),
       },
     });
     const ask = container.querySelector("[data-testid='tutorial-item-ask']")?.textContent;

@@ -86,16 +86,6 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (imp
   detectedToPicked: vi.fn(() => null),
 }));
 
-// Browser (non-Tauri) cowork stub so the Cowork row stays out of the way.
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: null,
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
 import IntegrationWizardModal from "../../src/client/components/IntegrationWizardModal.svelte";
 
 function resetStub() {

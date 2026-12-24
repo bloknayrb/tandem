@@ -22,7 +22,7 @@
  */
 import { DOCX_UNSUPPORTED_MESSAGE, SUPPORTED_EXTENSIONS } from "../../shared/constants.js";
 import type { TandemNotification } from "../../shared/types.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { isWordFile, openServerPath } from "../utils/server-paths.js";
 
 let fileDragOver = $state(false);

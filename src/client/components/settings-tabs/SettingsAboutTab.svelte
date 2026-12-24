@@ -1,9 +1,9 @@
 <script lang="ts">
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
-import { loadInvoke } from "../../cowork/cowork-invoke";
 import { createAppInfo } from "../../hooks/useAppInfo.svelte";
 import { createBugReportUrl } from "../../hooks/useBugReportUrl.svelte";
 import { isCrashReportingEnabled } from "../../sentry";
+import { loadInvoke } from "../../tauri/invoke";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { readClientLog } from "../../utils/client-log";
 import { formatDiagnostics, summarizeUserAgent } from "../../utils/diagnostics";
 import { fetchDiagnostics } from "../../utils/diagnostics-fetch";

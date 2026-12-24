@@ -247,10 +247,10 @@ pushed. See [Real-time push](user-guide.md#real-time-push-recommended).
 
 Built, merged and tested, but switched off in release builds by a constant in the source, so users
 cannot reach it. Docs that describe a dark feature describe the code, not something you can use
-today, and turning one on follows its ADR's checklist. These features ship dark:
-[Cowork setup](#cowork-setup) and the [LAN bind](#lan-bind). The
+today, and turning one on follows its ADR's checklist. The
+[LAN bind](#lan-bind) ships dark. The
 [licensing gate](#licensing-gate) and [multi-session document ownership](#multi-session-document-ownership)
-shipped dark and are now on. The Cowork switch still cleans up after earlier versions. Each one's ADR is listed under
+shipped dark and are now on. [Cowork setup](#cowork-setup) shipped dark and was then removed. Each one's ADR is listed under
 [Internals → Decisions by topic](maps/internals.md#decisions-by-topic).
 
 ## .docx support
@@ -262,10 +262,10 @@ review it; an HTML file opens read-only. See [Supported formats](user-guide.md#s
 
 ## Cowork setup
 
-Tandem's setup for Cowork, Claude Desktop's agent mode. It ships dark and Cowork is not part
-of v1.0. What an earlier version wrote stays until you uninstall. See [Cowork](../README.md#cowork),
-[data-locations](data-locations.md#if-you-enabled-cowork-in-an-earlier-version) and
-[ADR-055](decisions.md#adr-055-cowork-setup-ships-dark).
+Versions up to v0.28.0 could set Tandem up inside Cowork, Claude Desktop's separate agent mode, on
+Windows. That setup has been removed ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)).
+What an earlier version wrote stays until you uninstall. See [Cowork](../README.md#cowork) and
+[data-locations](data-locations.md#if-you-enabled-cowork-in-an-earlier-version).
 
 ## Licensing gate
 

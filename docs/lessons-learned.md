@@ -7,7 +7,7 @@ aliases: [Lessons learned, Lessons]
 
 [Home](README.md) › [Contributing](maps/contributing.md)
 
-> **Scope note:** Many lessons below reference Claude-specific behavior (channel push, plugin monitor, cowork, Claude Code skill, etc.). Cowork setup has shipped dark since 2026-10-02 ([ADR-055](decisions.md#adr-055-cowork-setup-ships-dark)), so the Cowork lessons describe code that is merged but not offered. Tandem's default integration is Claude per [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration), so lessons learned working ON that path are the deepest documented; lessons that generalize to any MCP client are noted as such inline. Other MCP clients are best-effort and not validated today.
+> **Scope note:** Many lessons below reference Claude-specific behavior (channel push, plugin monitor, cowork, Claude Code skill, etc.). Tandem's Cowork setup was removed on 2026-12-24 ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)), so the Cowork lessons describe code that is mostly gone; the files they name may be too. Tandem's default integration is Claude per [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration), so lessons learned working ON that path are the deepest documented; lessons that generalize to any MCP client are noted as such inline. Other MCP clients are best-effort and not validated today.
 
 > **A new lesson ends with `Enforced by: <check>`** (the test, script, lint or hook that fails
 > on a recurrence) **or `Prose-only: <reason>`** (why no check can be written), on a line of its

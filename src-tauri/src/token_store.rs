@@ -93,8 +93,7 @@ pub fn get_or_create_token() -> Result<String, String> {
         Ok(entry) => token_with_keyring(&entry),
         Err(e) => {
             // The store is initialised once per process, so this failure
-            // repeats on every call (sidecar spawn, `best_effort_token`, the
-            // Cowork commands); one line per launch is what the smoke row needs.
+            // repeats on every call (sidecar spawn, `best_effort_token`); one line per launch is what the smoke row needs.
             static WARNED: std::sync::Once = std::sync::Once::new();
             WARNED.call_once(|| {
                 let status = match Entry::store_status() {

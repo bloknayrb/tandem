@@ -78,7 +78,6 @@
     "unlisted|src/client/components/CommandPalette.svelte|prosemirror-state",
     "unlisted|src/client/components/OutlinePanel.svelte|prosemirror-state",
     "unlisted|tests/client/command-palette-shortcut-opener.test.ts|@testing-library/dom",
-    "unlisted|tests/client/cowork-admin-declined-modal-keyboard.test.ts|@testing-library/dom",
     "unlisted|tests/client/editor-roundtrip-harness.ts|prosemirror-model",
     "unlisted|tests/client/highlight-color-picker-keyboard.test.ts|@testing-library/dom",
     "unlisted|tests/client/paste-sanitize.test.ts|prosemirror-model",

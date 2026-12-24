@@ -4,6 +4,7 @@ import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTHORSHIP_ORIGIN_META } from "../../src/client/editor/extensions/authorship.js";
+import { createTutorial, type TutorialState } from "../../src/client/hooks/useTutorial.svelte.js";
 import {
   TUTORIAL_ANNOTATION_PREFIX,
   TUTORIAL_COMPLETED_KEY,
@@ -11,24 +12,6 @@ import {
 } from "../../src/shared/constants.js";
 import type { Annotation, ChatMessage } from "../../src/shared/types.js";
 import { makeAnnotation } from "../helpers/ydoc-factory.js";
-
-// createTutorial spins up a createCoworkStatus poller that registers onDestroy —
-// illegal under $effect.root (no component instance). Stub it inert; the Cowork
-// row is covered by use-tutorial-cowork-dark.svelte.test.ts.
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte.js"), () => ({
-  createCoworkStatus: () => ({
-    get status() {
-      return null;
-    },
-    get error() {
-      return null;
-    },
-    loading: false,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
-import { createTutorial, type TutorialState } from "../../src/client/hooks/useTutorial.svelte.js";
 
 /**
  * #1711 — the getting-started checklist. Three independent items, each ticked

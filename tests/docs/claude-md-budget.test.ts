@@ -34,8 +34,8 @@ interface Budget {
 
 const BUDGETS: Record<string, Budget> = {
   "CLAUDE.md": {
-    ceiling: 11029,
-    measured: 11029,
+    ceiling: 10839,
+    measured: 10839,
   },
   "src/client/CLAUDE.md": { ceiling: 240, measured: 240 },
   "src/server/CLAUDE.md": { ceiling: 1479, measured: 1479 },

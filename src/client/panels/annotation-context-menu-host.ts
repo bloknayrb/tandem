@@ -18,8 +18,8 @@
 // The annotation id never crosses the Tauri IPC boundary — it stays captured in `run`.
 
 import type { Annotation } from "../../shared/types";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
-import { loadInvoke } from "../cowork/cowork-invoke";
+import { loadInvoke } from "../tauri/invoke";
+import { isTauriRuntime } from "../tauri/runtime";
 import {
   type AnnotationContextMenuActionId,
   buildAnnotationMenuContext,

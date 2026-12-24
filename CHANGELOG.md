@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - **Word (`.docx`) support is gone for good (ADR-061).** Tandem stopped opening Word files in 0.28, and the switched-off code has now been taken out instead of being kept for later. Nothing changes in what you can open: a Word file is still refused, with a message saying how to save a copy from Word as Plain Text (`.txt`) or Web Page (`.html`). Your Word files, and any comments an earlier version imported from them, are untouched. Save As on a `.pmd` works as before. The bundled Tandem skill moves to version 50 to match.
+- **Tandem's Cowork setup is gone for good (ADR-062).** It has been switched off since 0.28, and Anthropic is merging Cowork into Claude's chat. Nothing changes in how Claude Desktop connects. If you turned the setup on in 0.28 or earlier, uninstalling Tandem still removes what it wrote; [data-locations](https://github.com/bloknayrb/tandem/blob/master/docs/data-locations.md#if-you-enabled-cowork-in-an-earlier-version) says what that is.
 
 ### Fixed
 

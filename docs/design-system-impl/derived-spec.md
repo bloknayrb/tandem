@@ -323,12 +323,12 @@ Each row:
 
 ### 3.7 Integration wizard — F1 FirstRunModelPicker, F2 ModelEditModal, F3 IntegrationWizardModal, F4–F6 Cowork trio
 
-> **Superseded.** The wizard shipped as a detection-led single screen plus a
-> Cowork opt-in sub-view, not the stepped flow reciped below: there is no
+> **Superseded.** The wizard shipped as a detection-led single screen,
+> not the stepped flow reciped below: there is no
 > step-dot indicator, no Continue/Back pair and no secrets step (see the
 > Integration wizard section of `testid-manifest.md`). Two anti-patterns
 > below still hold and are kept: never log secret values, and never remove
-> the keychain-fallback banner. Cowork setup ships dark; the local-model
+> the keychain-fallback banner. Cowork setup is removed (ADR-062); the local-model
 > surfaces (F1, F2) are on from v0.32.0.
 
 - **Bundle ref.** Wizard shell follows the cluster-3.2 modal recipe

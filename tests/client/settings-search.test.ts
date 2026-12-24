@@ -27,12 +27,12 @@ import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
 const env = vi.hoisted(() => ({ desktop: false }));
 
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => ({
   ...(await importOriginal()),
   isTauriRuntime: () => env.desktop,
 }));
 const invoked = vi.hoisted(() => vi.fn());
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/invoke"), async (importOriginal) => ({
   ...(await importOriginal()),
   loadInvoke: (async () => async (cmd: string) => {
     invoked(cmd);

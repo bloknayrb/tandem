@@ -7,10 +7,10 @@ import { BYO_MODELS_ENABLED, Y_MAP_ANNOTATION_REPLIES } from "../../shared/const
 import type { Annotation, AnnotationReply, TandemMode } from "../../shared/types";
 import { isPendingReviewTarget } from "../../shared/types";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { type AnnotationSortMode, sortAnnotations } from "../hooks/useAnnotationOrder.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
+import { isTauriRuntime } from "../tauri/runtime";
 import { AI_FILTER_LABEL } from "../utils/agentLabel";
 import { warningStateColors } from "../utils/colors";
 import { API_BASE } from "../utils/fileUpload";

@@ -27,7 +27,7 @@ import { focusablesWithin } from "../../src/client/utils/focus-trap";
 import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
 
-vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("../../src/client/tauri/runtime.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 vi.mock(import("../../src/client/utils/server-paths.js"), () => ({ openServerPath: vi.fn() }));

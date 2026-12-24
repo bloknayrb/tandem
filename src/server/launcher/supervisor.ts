@@ -1602,7 +1602,7 @@ export const DESKTOP_ONLY_ENV_KEYS = ["TANDEM_APP_DATA_DIR", "TANDEM_DATA_DIR"] 
  * Nothing the launched session starts needs the env copy on the desktop's
  * loopback bind: loopback requests skip bearer auth (`auth/middleware.ts`),
  * and every config-spawned bridge or shim carries the token in its OWN config
- * `env` (`integrations/apply.ts`, `cowork_installer.rs`), which is not this
+ * `env` (`integrations/apply.ts`), which is not this
  * inheritance.
  */
 export const TANDEM_SECRET_ENV_KEYS = [
