@@ -4,6 +4,7 @@ import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/s
 import { ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { COLLAPSED_CLASS, SOURCE_CLASS } from "./frontmatter-view";
 import { RAW_ATTRS } from "./markdown-html";
 
 /**
@@ -329,8 +330,13 @@ function redraw(view: EditorView): void {
   if (!view.isDestroyed) view.updateState(view.state);
 }
 
-/** A raw-markdown block the "Show raw markdown" switch is hiding (editor.css). */
+/** A raw-markdown block that "Show raw markdown" or the properties list hides (editor.css). */
 function hiddenRaw(node: PmNode, view: EditorView): boolean {
+  if (node.attrs.markdownFrontmatter) {
+    if (view.dom.querySelector(`.${COLLAPSED_CLASS}`)) return true;
+    // "Edit as text" shows it whatever "Show raw markdown" says.
+    if (view.dom.querySelector(`.${SOURCE_CLASS}`)) return false;
+  }
   const rawMd = !!node.attrs.markdownRaw || !!node.attrs.markdownFrontmatter;
   return rawMd && view.dom.closest(".hide-raw-md") !== null;
 }

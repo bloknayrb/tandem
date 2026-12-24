@@ -533,6 +533,25 @@ popup-highlight-none
 popup-highlight-{*}
 popup-note-submit
 popup-show-formatbar-btn
+properties-as-text
+properties-panel
+properties-toggle
+properties-why-text
+property-add
+property-add-cancel
+property-add-form
+property-add-kind
+property-add-name
+property-add-problem
+property-add-submit
+property-item
+property-item-add
+property-item-remove
+property-name
+property-problem
+property-remove
+property-row
+property-value
 railFloat.left ? "rail-float-left" : undefined
 railFloat.right || railContent.revealOpen ? "rail-float-right" : undefined
 reachability-harness

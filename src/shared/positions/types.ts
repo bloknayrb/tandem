@@ -82,7 +82,9 @@ export type RangeInvalidReason =
   | "out-of-bounds"
   | "empty"
   | "surrogate"
-  | "unresolvable";
+  | "unresolvable"
+  /** Not `validateRange`'s: the write would break the file's front matter (`judgeFrontmatterEdit`). */
+  | "frontmatter";
 
 /** Result of validating a flat-offset range against a document. */
 export type RangeValidation =

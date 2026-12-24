@@ -8,7 +8,7 @@ import {
   keyIdForPublicKey,
   TRUSTED_PUBLIC_KEYS,
 } from "../../src/server/license/public-key.js";
-import { canonicalize, verifyLicense } from "../../src/server/license/verifier.js";
+import { canonicalize, verifyLicenseSignature } from "../../src/server/license/verifier.js";
 
 describe("Licensing Core", () => {
   describe("canonicalize", () => {
@@ -114,56 +114,6 @@ describe("Licensing Core", () => {
         "Signature verification failed",
       );
     });
-
-    it("should reject expired licenses", () => {
-      const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519", {
-        publicKeyEncoding: { type: "spki", format: "pem" },
-        privateKeyEncoding: { type: "pkcs8", format: "pem" },
-      });
-
-      const expiredDate = new Date();
-      expiredDate.setDate(expiredDate.getDate() - 1); // 1 day ago
-
-      const metadata: LicenseMetadata = {
-        id: crypto.randomUUID(),
-        email: "expired@example.com",
-        type: "personal",
-        createdAt: new Date().toISOString(),
-        expiresAt: expiredDate.toISOString(),
-        version: "1.0",
-        keyId: keyIdForPublicKey(publicKey),
-      };
-
-      const dataStr = canonicalize(metadata);
-      const signature = crypto.sign(null, Buffer.from(dataStr), privateKey);
-
-      const signedLicense: SignedLicense = {
-        metadata,
-        signature: signature.toString("hex"),
-      };
-
-      const base64License = Buffer.from(JSON.stringify(signedLicense)).toString("base64");
-
-      const verifyWithTempKey = (licenseStr: string, pubKey: string): LicenseMetadata => {
-        const decoded = Buffer.from(licenseStr, "base64").toString("utf-8");
-        const parsed = JSON.parse(decoded) as SignedLicense;
-        const dataBytes = Buffer.from(canonicalize(parsed.metadata));
-        const sigBytes = Buffer.from(parsed.signature, "hex");
-
-        const verified = crypto.verify(null, dataBytes, pubKey, sigBytes);
-        if (!verified) throw new Error("Signature verification failed");
-
-        if (parsed.metadata.expiresAt) {
-          const expires = new Date(parsed.metadata.expiresAt);
-          if (expires.getTime() < Date.now()) {
-            throw new Error(`License expired on ${parsed.metadata.expiresAt}`);
-          }
-        }
-        return parsed.metadata;
-      };
-
-      expect(() => verifyWithTempKey(base64License, publicKey)).toThrow(/License expired on/);
-    });
   });
 
   describe("Production Key Verification", () => {
@@ -210,60 +160,57 @@ describe("Licensing Core", () => {
 
     // `keys/tandem-<id>.pem` is the name `generate-keys.ts` writes, so the file
     // for each trusted id is the one private key that should pair with it.
-    it.each(Object.keys(KEYS_BY_ID))(
-      "verifies a license signed by the local private key for %s using verifyLicense",
-      (trustedId) => {
-        let privateKey: string;
-        try {
-          const privKeyPath = path.join(process.cwd(), "keys", `tandem-${trustedId}.pem`);
-          privateKey = fs.readFileSync(privKeyPath, "utf8");
-        } catch {
-          // Skip if the private key is absent — always the case in CI, and the
-          // reason the fingerprint test above exists. This one only adds value on
-          // an operator's machine, where it proves the checked-in public key and
-          // the local private key are actually a pair.
-          return;
-        }
+    // Skipped where the private key is absent — always the case in CI, and the
+    // reason the fingerprint test above exists. It only adds value on an
+    // operator's machine, where it proves the checked-in public key and the
+    // local private key are actually a pair.
+    const localKeyPath = (id: string) => path.join(process.cwd(), "keys", `tandem-${id}.pem`);
+    describe.each(Object.keys(KEYS_BY_ID))("trusted id %s", (trustedId) => {
+      it.skipIf(!fs.existsSync(localKeyPath(trustedId)))(
+        "verifies a license signed by the local private key",
+        () => {
+          const privateKey = fs.readFileSync(localKeyPath(trustedId), "utf8");
 
-        const metadata: LicenseMetadata = {
-          id: crypto.randomUUID(),
-          email: "prod@example.com",
-          type: "personal",
-          createdAt: new Date().toISOString(),
-          expiresAt: null,
-          version: "1.0",
-          keyId: keyIdForPublicKey(crypto.createPublicKey(privateKey)),
-        };
+          const metadata: LicenseMetadata = {
+            id: crypto.randomUUID(),
+            email: "prod@example.com",
+            type: "personal",
+            createdAt: new Date().toISOString(),
+            expiresAt: null,
+            version: "1.0",
+            keyId: keyIdForPublicKey(crypto.createPublicKey(privateKey)),
+          };
 
-        const dataStr = canonicalize(metadata);
-        const signature = crypto.sign(null, Buffer.from(dataStr), privateKey);
+          const dataStr = canonicalize(metadata);
+          const signature = crypto.sign(null, Buffer.from(dataStr), privateKey);
 
-        const signedLicense: SignedLicense = {
-          metadata,
-          signature: signature.toString("hex"),
-        };
+          const signedLicense: SignedLicense = {
+            metadata,
+            signature: signature.toString("hex"),
+          };
 
-        const base64License = Buffer.from(JSON.stringify(signedLicense)).toString("base64");
+          const base64License = Buffer.from(JSON.stringify(signedLicense)).toString("base64");
 
-        // Explain the failure rather than surfacing a bare "bad signature". The
-        // file is named after a trusted id, so reaching here with a mismatch
-        // means it was renamed or overwritten by hand, not a fresh
-        // `generate-keys.ts` run (that writes a new id's file, which this skips).
-        let verified: LicenseMetadata;
-        try {
-          verified = verifyLicense(base64License);
-        } catch (err) {
-          throw new Error(
-            `keys/tandem-${trustedId}.pem does not pair with the public key of that id ` +
-              "shipped in src/server/license/public-key.ts. Its id is derived from the " +
-              "public key, so this file was renamed or replaced by hand; restore it from " +
-              "an offline copy (docs/licensing-operations.md §0).\n" +
-              `Underlying: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-        expect(verified.keyId).toBe(trustedId);
-        expect(verified.email).toBe("prod@example.com");
-      },
-    );
+          // Explain the failure rather than surfacing a bare "bad signature". The
+          // file is named after a trusted id, so reaching here with a mismatch
+          // means it was renamed or overwritten by hand, not a fresh
+          // `generate-keys.ts` run (that writes a new id's file, which this skips).
+          let verified: LicenseMetadata;
+          try {
+            verified = verifyLicenseSignature(base64License);
+          } catch (err) {
+            throw new Error(
+              `keys/tandem-${trustedId}.pem does not pair with the public key of that id ` +
+                "shipped in src/server/license/public-key.ts. Its id is derived from the " +
+                "public key, so this file was renamed or replaced by hand; restore it from " +
+                "an offline copy (docs/licensing-operations.md §0).\n" +
+                `Underlying: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+          expect(verified.keyId).toBe(trustedId);
+          expect(verified.email).toBe("prod@example.com");
+        },
+      );
+    });
   });
 });
