@@ -42,7 +42,7 @@ Stated as the code behaves, not as marketing:
 
 | | Behaviour |
 |---|---|
-| **Right to run** | Perpetual. The run gate checks the Ed25519 signature only (`verifyLicenseSignature`, never `verifyLicense`), so a paid licence runs **forever** — including after any update window ends (only a hand-signed key has one), and including after a refund. |
+| **Right to run** | Perpetual. The run gate checks the Ed25519 signature only (`verifyLicenseSignature`, never the expiry date), so a paid licence runs **forever** — including after any update window ends (only a hand-signed key has one), and including after a refund. |
 | **Updates** | All future updates included, with no guarantee that any will be released (decided 2026-10-09, A5). Paid and grandfathered keys alike are issued with `expiresAt` / `updateWindowEnd` null. There is no renewal product (B6). |
 | **Activation** | Fully offline. No server contact, no activation call, no device count, no seat check. |
 | **Devices and people per key** | Not limited by `LICENSE` and not enforced in the code. `LICENSE` sets no device count and does not tie a key to one person, and customer copy states no device or person count (decided 2026-10-15); checkout copy is still to state its one exclusion, until a commercial SKU exists: a shared or hosted deployment (tracked in [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay); Terms §4 states it). See §2. |
@@ -162,8 +162,8 @@ software's own licence doesn't grant is the worst version of this problem.
 - After the 14 days, `LICENSE` grants keyless use that leaves out the AI
   features (decision A4). That matches ADR-040's 2026-08-18 amendment
   (unlicensed = an editor with no AI), which Bryan confirmed on 2026-10-11 as
-  #1521's policy, superseding Decision F's read-only mode. The gate now built
-  (#1521: #2194, #2202), still dark, follows it: past the trial with no key the
+  #1521's policy, superseding Decision F's read-only mode. The gate
+  (#1521: #2194, #2202), on since v1.0, follows it: past the trial with no key the
   editor stays fully editable and Tandem refuses its AI surfaces at their
   admission points (ADR-040's third amendment; its accepted residuals are in
   `licensing-explained.md`). One difference runs the other way: once the

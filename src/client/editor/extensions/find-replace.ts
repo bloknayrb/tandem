@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { replaceable } from "./frontmatter-guard";
 import { hasRoomFor } from "./size-guard";
 
 declare module "@tiptap/core" {
@@ -282,13 +283,14 @@ export function replaceActive(
   const state = getFindState(view.state);
   if (!state || state.activeIndex < 0 || state.matches.length === 0) return false;
   const { from, to } = state.matches[state.activeIndex];
-  const tr = view.state.tr
-    .insertText(replaceText, from, to)
-    .setMeta(findReplaceKey, { type: "next" });
+  const { tr } = view.state;
+  // A hit whose replacement would break the front matter is stepped over: it would be undone.
+  const replaces = replaceable(view.state.doc, [{ from, to }], replaceText).length > 0;
+  if (replaces) tr.insertText(replaceText, from, to);
   const before = view.state.doc;
-  view.dispatch(tr);
+  view.dispatch(tr.setMeta(findReplaceKey, { type: "next" }));
   // A plugin can refuse the change (size-guard.ts, raw-join-guard.ts).
-  return view.state.doc !== before;
+  return !replaces || view.state.doc !== before;
 }
 
 const REPLACEMENT_OVERHEAD_BYTES = 64;
@@ -325,16 +327,20 @@ export async function replaceAll(
   let replaced = 0;
   let partial = false;
 
-  const matches = getFindState(view.state)?.matches.slice(0, CHUNK * MAX_PASSES) ?? [];
+  const found = getFindState(view.state)?.matches ?? [];
+  const matches = replaceable(view.state.doc, found, replaceText).slice(0, CHUNK * MAX_PASSES);
   if (!hasRoomFor(view.state, replacementBytes(view.state, matches, replaceText))) {
     return { replaced, partial: true, tooLarge: true };
   }
 
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const state = getFindState(view.state);
-    if (!state?.query || state.matches.length === 0) break;
+    if (!state?.query) break;
+    const { doc } = view.state;
+    const matches = replaceable(doc, state.matches, replaceText);
+    if (matches.length === 0) break;
 
-    const chunk = state.matches.slice(0, CHUNK);
+    const chunk = matches.slice(0, CHUNK);
 
     try {
       // Replace in reverse order so earlier positions aren't shifted by later ones
@@ -350,7 +356,7 @@ export async function replaceAll(
         return { replaced, partial: true, tooLarge: true };
       }
       replaced += chunk.length;
-      onProgress?.(replaced, replaced + (state.matches.length - chunk.length));
+      onProgress?.(replaced, replaced + (matches.length - chunk.length));
     } catch (err) {
       partial = true;
       console.warn("[find-replace] replaceAll chunk failed at pass", pass, err);

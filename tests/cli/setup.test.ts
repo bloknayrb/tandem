@@ -1109,6 +1109,10 @@ describe("printPushStatus — the Monitor preconditions (#2302)", () => {
       expect(flat).toMatch(/Bedrock, Vertex or Foundry[^.]*2\.1\.310/);
       expect(flat).toMatch(/per-account gate \(and the same version floor on those setups\)/);
       expect(flat).not.toMatch(/upgrading (?:will not|won't|may not) add it/i);
+      // #2388: permission rules covering every Bash command, both halves.
+      expect(flat).toMatch(/permission rule that denies every Bash command removes the tool/i);
+      expect(flat).toMatch(/asks about every Bash command prompts you/i);
+      expect(flat).toMatch(/Bash permission rules do not affect it/i);
     } finally {
       errSpy.mockRestore();
     }

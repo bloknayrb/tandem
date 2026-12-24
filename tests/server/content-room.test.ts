@@ -144,7 +144,7 @@ describe("the by-length bound", () => {
 
 describe("every content-writing tool asks for room first", () => {
   const WRITERS =
-    /\b(appendMdast|attachItems|replaceFlatRangeInElement|replaceFlatRangeAcrossBlocks)\(/;
+    /\b(appendMdast|appendMarkdownTree|attachItems|replaceFlatRangeInElement|replaceFlatRangeAcrossBlocks)\(/;
   const strip = (source: string) => source.replace(/^\s*\/\/.*$/gm, "");
 
   it("in document.ts", () => {
