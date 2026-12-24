@@ -1,4 +1,9 @@
-import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META, Y_MAP_READ_ONLY_FILE } from "../../shared/constants";
+import {
+  Y_MAP_DIRTY,
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_READ_ONLY_FILE,
+} from "../../shared/constants";
 import type { OpenTab } from "../types.js";
 
 type Notify = (severity: "info" | "warning" | "error", message: string) => void;
@@ -12,20 +17,31 @@ type Notify = (severity: "info" | "warning" | "error", message: string) => void;
  *   them. Keyed on the server's dirty mirror too, so an undo-to-clean does not
  *   cry wolf.
  * - A `.pmd` saves only when the user presses Save; its edits are kept in
- *   Version history on close (`keepsEditsOnClose` on the server).
+ *   Version history on close (`keepsEditsOnClose` on the server), or, while its
+ *   keep-or-reload question is unanswered, in its session.
+ *
+ * Only the server knows which of the two a close will use (a file can turn
+ * read-only unseen), so no question here names Version history: the message
+ * after the close says where the edits went.
  */
 export async function confirmCloseWithUnsavedEdits(
   tab: Pick<OpenTab, "format" | "fileName" | "ydoc">,
   ask: (message: string) => Promise<boolean>,
 ): Promise<boolean> {
   if (!hasEditsToConfirm(tab)) return true;
-  if (tab.ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY_FILE) !== undefined) {
+  const meta = tab.ydoc.getMap(Y_MAP_DOCUMENT_META);
+  if (meta.get(Y_MAP_READ_ONLY_FILE) !== undefined) {
     return ask(
-      `${tab.fileName} is read-only on disk, so your edits haven't been saved to it. Close it anyway? Tandem keeps the edits and reopens the file the next time it starts.`,
+      `${tab.fileName} is read-only on disk, so your edits haven't been saved to it. Close it anyway? Tandem keeps the edits, and they come back when you open the file again or Tandem next starts.`,
+    );
+  }
+  if (meta.get(Y_MAP_EXTERNAL_CONFLICT) !== undefined) {
+    return ask(
+      `${tab.fileName} has edits you haven't saved into the file. Close it anyway? Tandem keeps the edits, and they come back when you open the file again or Tandem next starts. To write them to the file, press Cancel, open its tab, choose "Keep my edits", then Save.`,
     );
   }
   return ask(
-    `${tab.fileName} has edits you haven't saved into the file. Close it anyway? Tandem keeps a copy of them in Version history. To write them to the file, press Cancel, then Save. If Tandem can't save into this file, Save As writes them to a Markdown copy.`,
+    `${tab.fileName} has edits you haven't saved into the file. Close it anyway? Tandem keeps a copy of them. To write them to the file, press Cancel, then Save. If Tandem can't save into this file, Save As writes them to a Markdown copy.`,
   );
 }
 
@@ -64,13 +80,18 @@ export async function closeQuietFirst(
 }
 
 /**
- * Can the server refuse this close? Where it keeps the unsaved edits first
- * (`keepsEditsOnClose`): a dirty `.pmd`. Judged by format alone, because the
- * server reads its own dirty state and the browser's mirror can lag a
- * keystroke still on its way.
+ * Can the server refuse this close? Where it keeps the unsaved edits first: a
+ * dirty `.pmd` (`keepsEditsOnClose`), and any document whose session holds the
+ * only copy of them (a pending conflict, a read-only file). Not judged by the
+ * dirty mirror, which can lag a keystroke still on its way.
  */
-function closeMayBeRefused(tab: Pick<OpenTab, "format">): boolean {
-  return tab.format === "pmd";
+function closeMayBeRefused(tab: Pick<OpenTab, "format" | "ydoc">): boolean {
+  const meta = tab.ydoc.getMap(Y_MAP_DOCUMENT_META);
+  return (
+    tab.format === "pmd" ||
+    meta.get(Y_MAP_READ_ONLY_FILE) !== undefined ||
+    meta.get(Y_MAP_EXTERNAL_CONFLICT) !== undefined
+  );
 }
 
 interface CloseSteps {
@@ -101,7 +122,7 @@ interface CloseSteps {
  * tab must not stop the rest.
  */
 export async function closeAndDrop(
-  tab: Pick<OpenTab, "format" | "fileName">,
+  tab: Pick<OpenTab, "format" | "fileName" | "ydoc">,
   wasActive: boolean,
   steps: CloseSteps,
 ): Promise<boolean> {
@@ -109,7 +130,10 @@ export async function closeAndDrop(
     reportCloseResult(steps.close(discard), tab.fileName, steps.notify);
   if (!closeMayBeRefused(tab)) {
     steps.drop();
-    void report();
+    void report().then((outcome) => {
+      // The file turned read-only unseen, and the server could not keep the edits.
+      if (outcome === "refused" && steps.alive()) steps.notify("error", notKeptText(tab));
+    });
     return true;
   }
   let outcome = await report();
@@ -123,7 +147,11 @@ export async function closeAndDrop(
 }
 
 function closeAnywayPrompt(tab: Pick<OpenTab, "fileName">): string {
-  return `${tab.fileName} was not closed: Tandem couldn't keep a copy of your unsaved edits. Close it anyway and lose them?`;
+  return `${notKeptText(tab)} Close it anyway and lose them?`;
+}
+
+function notKeptText(tab: Pick<OpenTab, "fileName">): string {
+  return `${tab.fileName} was not closed: Tandem couldn't keep a copy of your unsaved edits.`;
 }
 
 /** What became of a close: it landed, it was refused for want of a backup, or the document may still be open. */
@@ -131,7 +159,7 @@ export type CloseOutcome = "closed" | "refused" | "open";
 
 /**
  * Say what the server did with a close, where the user needs to know: it kept
- * the unsaved edits in Version history. "refused": it could not keep them
+ * the unsaved edits, in Version history or in the saved session. "refused": it could not keep them
  * (`409 BACKUP_FAILED`, `routes/close.ts`) and closed nothing. "open": a
  * failed request or any other refusal, which may leave the document open, so
  * its local state must stay. A close with no request made counts as closed.
@@ -146,12 +174,17 @@ export async function reportCloseResult(
   if (!res) return "open";
   const body = (await res.json().catch(() => null)) as {
     error?: string;
-    data?: { unsavedEditsKept?: boolean };
+    data?: { unsavedEditsKept?: boolean; sessionKept?: boolean };
   } | null;
   if (res.status === 409 && body?.error === "BACKUP_FAILED") return "refused";
   if (!res.ok) return "open";
   if (body?.data?.unsavedEditsKept === true) {
     notify("info", `Closed ${fileName}. Your unsaved edits are kept in Version history.`);
+  } else if (body?.data?.sessionKept === true) {
+    notify(
+      "info",
+      `Closed ${fileName}. Your unsaved edits are kept, and come back when you open the file again or Tandem next starts.`,
+    );
   }
   return "closed";
 }

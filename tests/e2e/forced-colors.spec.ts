@@ -8,6 +8,7 @@ import {
   enableForcedColors,
   McpTestClient,
   openAnnotatePopup,
+  openSettingsViaBrandMenu,
   submitAnnotation,
   switchToAnnotationsTab,
 } from "./helpers";
@@ -245,6 +246,61 @@ test("the revealed close button keeps an opaque background", async ({ page }) =>
   await expect(close).toHaveCSS("opacity", "1");
   const bg = await close.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(cssAlpha(bg), "the close is transparent under forcing").toBeGreaterThan(0);
+});
+
+/**
+ * The accent text token becomes HighlightText in this mode, which is only made
+ * to be read on Highlight. Settings uses it for its links, the current page and
+ * the chosen card, so each needs its own system pair.
+ */
+test("Settings' links, current page and chosen card use matching system colours", async ({
+  page,
+}) => {
+  await boot(page);
+  await openSettingsViaBrandMenu(page);
+  await page.locator("[data-testid='settings-modal-tab-appearance']").click();
+  const card = page.locator("[data-testid^='theme-'][aria-checked='true']");
+  await expect(card).toBeVisible();
+
+  // Polled: the row's colours cross-fade in.
+  const read = () =>
+    page.evaluate(() => {
+      const system = (name: string) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = `forced-color-adjust: none; color: ${name}`;
+        document.body.append(probe);
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return color;
+      };
+      const pair = (selector: string) => {
+        const cs = getComputedStyle(document.querySelector(selector) as Element);
+        return { color: cs.color, background: cs.backgroundColor };
+      };
+      return {
+        highlight: { color: system("HighlightText"), background: system("Highlight") },
+        row: pair("[data-testid='settings-modal-tab-appearance']"),
+        card: pair("[data-testid^='theme-'][aria-checked='true']"),
+      };
+    });
+  await expect(async () => {
+    const seen = await read();
+    expect(seen.row).toEqual(seen.highlight);
+    expect(seen.card).toEqual(seen.highlight);
+  }).toPass({ timeout: 5_000 });
+
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
+  const link = page.locator("[data-testid='settings-link-toolbars']");
+  await expect(link).toBeVisible();
+  const colors = await link.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "forced-color-adjust: none; color: LinkText";
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).color;
+    probe.remove();
+    return { actual: getComputedStyle(el).color, expected };
+  });
+  expect(colors.actual).toBe(colors.expected);
 });
 
 /**

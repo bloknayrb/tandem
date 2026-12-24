@@ -27,6 +27,7 @@ import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
 import { attrValue, parseAttrBlock } from "../../src/shared/pmd/attrs.js";
+import { mulberry32 } from "../helpers/prng.js";
 
 type Kind = "p" | "h" | "q" | "li" | "t";
 
@@ -48,17 +49,6 @@ interface Cmt {
   alt?: number[];
   /** Its passage on disk, for the one accepted limit (see `ontoOldText`). */
   disk: { text: string; index: number };
-}
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const SHARED = [

@@ -85,7 +85,7 @@ describe("supervisor.start — gating", () => {
 
   it("is a no-op when the only claude-code integration is apply=skip", async () => {
     const file: IntegrationsFile = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       integrations: [
         {
           kind: "claude-code",
@@ -152,14 +152,14 @@ describe("supervisor — no launchable integration (#2180)", () => {
     await sup.start();
     expect(sup.status()).toEqual({ running: false, configured: false });
 
-    await writeIntegrations({ schemaVersion: 3, integrations: [claudeCode()] });
+    await writeIntegrations({ schemaVersion: 4, integrations: [claudeCode()] });
     await sup.refreshConfigured();
     expect(sup.status()).toEqual({ running: false });
     await sup.stop();
   });
 
   it("refreshConfigured notices an entry that was removed", async () => {
-    await writeIntegrations({ schemaVersion: 3, integrations: [claudeCode()] });
+    await writeIntegrations({ schemaVersion: 4, integrations: [claudeCode()] });
     const sup = createSupervisor({ integrationsBase: tmpDir });
     await sup.refreshConfigured();
     expect(sup.status()).toEqual({ running: false });
@@ -528,7 +528,7 @@ describe("supervisor — early spawn-failure surfacing (Fix A)", () => {
     // apply !== "skip" so readIntegration() returns it and buildPlan() yields a
     // plan, driving execution into spawnOnce().
     const file: IntegrationsFile = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       integrations: [
         {
           kind: "claude-code",
@@ -1092,7 +1092,7 @@ describe("circuit breaker — trip-time CLI diagnosis (#1268 follow-up)", () => 
     stop: () => Promise<void>;
   }> {
     await writeIntegrations({
-      schemaVersion: 3,
+      schemaVersion: 4,
       integrations: [
         {
           kind: "claude-code",

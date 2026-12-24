@@ -558,7 +558,7 @@ describe("collaborator — a model saved through POST /api/models reaches the lo
   describe("every state that resolves to no local model gets the same chat notice, whose fix holds there (#1123)", () => {
     // Written out: a change of wording is a change of this test.
     const NOTICE =
-      "No local model could answer this message. In Settings → Models, add or turn on a local model and mark it as Default, or set who answers your chat back to Claude and send your message again.";
+      "No local model could answer this message. In Settings → Models & chat, add or turn on a local model and mark it as Default, or set who answers your chat back to Connected assistant and send your message again.";
     const CLOUD = entry({
       id: "c-1",
       provider: "openai",

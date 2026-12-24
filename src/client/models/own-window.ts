@@ -12,7 +12,7 @@
  * Three answers:
  *  - `own`: the origin is exactly one the server accepts;
  *  - `foreign`: it is not, and the server's answer could not change that. The
- *    Models tab says so once, at the top, and shows its controls as unavailable;
+ *    Models & chat page says so once, at the top, and shows its controls as unavailable;
  *  - `unknown`: another `127.0.0.1` port (the Vite dev client, a test harness)
  *    or a desktop window whose origin string is not one of the expected forms.
  *    The server decides: it accepts such a page only when started with
@@ -60,7 +60,7 @@ export function modelsWriteAccess(
 const BASE_NOTICE = OWN_WINDOW_ONLY_MESSAGE.replace("Local-model settings", "These settings");
 
 /**
- * What the Models tab says when the settings cannot be changed from this page.
+ * What the Models & chat page says when the settings cannot be changed from this page.
  *  - A page that is plainly somewhere else is told where to go.
  *  - A page on another `127.0.0.1` port that the server refused is a
  *    development setup, and is told about the variable — but ONLY when its

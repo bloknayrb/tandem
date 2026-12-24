@@ -587,8 +587,8 @@ describe("the switch (R2.4)", () => {
   });
 });
 
-describe("'Set chat to Claude' on a refused page (R2.6)", () => {
-  it("a 200 sets the 'Chat was set to Claude.' latch and keeps the read refused", async () => {
+describe("'Use connected assistant for chat' on a refused page (R2.6)", () => {
+  it("a 200 sets the 'Chat was set to Connected assistant.' latch and keeps the read refused", async () => {
     store._resetChatAnswererForTests();
     await readAs(403, { code: "OWN_WINDOW_ONLY" });
     const done = store.setChatAnswerer("claude");
@@ -727,24 +727,25 @@ describe("'Use it for chat' (the brief's R2, R3, R4)", () => {
         severity: "warning",
         dedupKey: "use-it-for-chat-not-saved",
         message:
-          "Chat was set to your local model, but Tandem could not save that choice, so chat may be set back to Claude when Tandem restarts.",
+          "Chat was set to your local model, but Tandem could not save that choice, so chat may be set back to Connected assistant when Tandem restarts.",
       },
       refused: {
         severity: "warning",
         dedupKey: "use-it-for-chat-refused",
-        message: "Chat could not be set to your local model. It was left set to Claude.",
+        message:
+          "Chat could not be set to your local model. It was left set to Connected assistant.",
       },
       notConfirmed: {
         severity: "warning",
         dedupKey: "use-it-for-chat-not-confirmed",
         message:
-          "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models.",
+          "Tandem could not confirm that chat was set to your local model. Check Who answers your chat in Settings → Models & chat.",
       },
       notRead: {
         severity: "warning",
         dedupKey: "use-it-for-chat-not-read",
         message:
-          "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models.",
+          "Tandem did not change who answers your chat, because it could not read the current setting. Check Who answers your chat in Settings → Models & chat.",
       },
     });
   });
@@ -1163,7 +1164,7 @@ describe("'Use it for chat' (the brief's R2, R3, R4)", () => {
       });
     });
 
-    it("the switch counter: store not known, a press, then 'Set chat to Claude' sent during the press's read, which settles while that POST is on the wire: the press is silent (review round 2)", async () => {
+    it("the switch counter: store not known, a press, then 'Use connected assistant for chat' sent during the press's read, which settles while that POST is on the wire: the press is silent (review round 2)", async () => {
       const id = await pushConfirmation();
       await readAs(403, { code: "OWN_WINDOW_ONLY" }); // the store is not known
       click();
@@ -1229,7 +1230,7 @@ describe("'Use it for chat' (the brief's R2, R3, R4)", () => {
       expectWithdrawn(id);
     });
 
-    it("a refused page's 'Set chat to Claude' answered 409 superseded naming local withdraws once (read not known)", async () => {
+    it("a refused page's 'Use connected assistant for chat' answered 409 superseded naming local withdraws once (read not known)", async () => {
       const id = await pushConfirmation();
       await readAs(403, { code: "OWN_WINDOW_ONLY" });
       const done = store.setChatAnswerer("claude");

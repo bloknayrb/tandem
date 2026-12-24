@@ -29,11 +29,11 @@ the [docs hub](../README.md).
   forward-update check.
 - [Stacked PRs](../stacked-prs.md) covers chaining dependent pull requests before a release.
 
-## Gates toward v1.0
+## Roadmap and gates
 
-- [Roadmap](../roadmap.md) answers "what is left before v1.0?" See
-  [Active — toward v1.0](../roadmap.md#active--toward-v10) and the
-  [v1.0 exit criteria](../roadmap.md#v100-exit-criteria). It holds only what is ahead.
+- [Roadmap](../roadmap.md) answers "what is in the next releases?" It holds only what is ahead.
+- [Roadmap to v1.0](../roadmap-v1.md) keeps the [v1.0 exit criteria](../roadmap-v1.md#v100-exit-criteria)
+  that the gate results below refer to.
 - [Performance gate results](../perf-gate-results.md) records each run of the performance gate,
   with the harness settings.
 - [Accessibility gate results](../a11y-gate-results.md) records the accessibility criteria, which

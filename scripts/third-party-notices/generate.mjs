@@ -117,6 +117,7 @@ const RELEASE_TRIPLES = [
 const FIRST_PARTY_RESOURCES = new Map([
   ["../sample/", "Tandem's own sample documents"],
   ["../skills/", "Tandem's own Claude skill"],
+  ["../opencode-plugin/", "Tandem's own plugin for OpenCode, which imports nothing (#2764)"],
   ["../CHANGELOG.md", "Tandem's own changelog"],
   ["../docs/workflows.md", "Tandem's own documentation"],
   ["resources/dist-package.json", "Tandem's own ESM module-type marker (#2763)"],
@@ -129,7 +130,7 @@ const FIRST_PARTY_RESOURCES = new Map([
 
 /**
  * Non-script files the client build emits, and why none needs a trace:
- * first-party HTML and images, the fonts (their OFL texts ship beside them),
+ * first-party HTML and images, the fonts (their OFL texts ship in fonts/),
  * the reply-sound recordings (CC0; their licence file ships beside them and
  * must name each one, `chimeLicenceProblems`), the Console theme's sounds (ours:
  * `scripts/chimes/console-synth.py` makes them), and the CSS Vite extracts. CSS
@@ -146,6 +147,8 @@ const CLIENT_KNOWN_ASSETS = [
   /^chimes\/LICENSE-VCSL\.txt$/,
   /^chimes\/console\/[^/]+\.wav$/,
   /^assets\/[^/]+\.css$/,
+  // KaTeX's fonts: SIL OFL 1.1, though KaTeX's code is MIT (fonts/OFL-KaTeX.txt).
+  /^assets\/KaTeX_[^/]+\.woff2$/,
 ];
 
 /** The desktop externalBins, each covered by a section of the desktop notices. */
@@ -368,7 +371,7 @@ function collectClientModules(dir) {
   }
   const { chunks } = JSON.parse(readFileSync(tracePath, "utf8"));
   const onDisk = walkFiles(dir).map((f) => relative(dir, f).split("\\").join("/"));
-  // The header says each bundled font's OFL text ships beside it; hold it to that.
+  // The header says each font's OFL text ships in the client's fonts/ folder; hold it to that.
   // Pairs by family: inter-tight-latin.woff2 needs OFL-InterTight.txt.
   const family = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const ofl = new Map(
@@ -384,6 +387,9 @@ function collectClientModules(dir) {
   for (const f of onDisk.filter((x) => /^fonts\/[^/]+\.(woff2?|ttf|otf)$/.test(x))) {
     const name = family(f.slice("fonts/".length).replace(/-latin.*$|\.[^.]+$/, ""));
     if (!ofl.has(name)) fail(`dist/client/${f} has no OFL text for its family beside it`);
+  }
+  if (onDisk.some((f) => /^assets\/KaTeX_[^/]+\.woff2$/.test(f)) && !ofl.has("katex")) {
+    fail("dist/client/assets has KaTeX fonts, but fonts/OFL-KaTeX.txt is missing");
   }
   // Likewise the reply sounds' CC0 licence file, which must name every clip.
   for (const problem of chimeLicenceProblems(onDisk, (f) => readFileSync(join(dir, f), "utf8"))) {
@@ -937,7 +943,7 @@ function header(kind, extra = [], extraNotes = []) {
     "not Tandem's: each component is included under its own licence, whose text follows.",
     "",
     "Not repeated here: the bundled fonts' licences (SIL Open Font License 1.1), which ship",
-    "beside the font files in the client's fonts/ folder; and the reply-sound recordings,",
+    "in the client's fonts/ folder; and the reply-sound recordings,",
     "excerpts of the Versilian Community Sample Library dedicated to the public domain under",
     "CC0 1.0, credited in the client's chimes/LICENSE-VCSL.txt.",
     ...extraNotes,

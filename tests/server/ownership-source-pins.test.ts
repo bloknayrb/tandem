@@ -393,7 +393,10 @@ describe("the handover is wired in a running server, and reachable only through 
         "): readonly string[] {\n  if (!ownershipEnabled()) return [];\n",
       ],
       ["export function onDocumentClosed(", "): void {\n  if (!ownershipEnabled()) return;\n"],
-      ["export function noteTandemRunStart(", "): void {\n  if (!ownershipEnabled()) return;\n"],
+      [
+        "export function reOweTandemWork(",
+        "): string[] {\n  if (!ownershipEnabled()) return [];\n",
+      ],
     ] as const) {
       const body = functionBody(declaration);
       const open = body.indexOf(head.slice(0, head.indexOf("\n") + 1));
@@ -404,6 +407,11 @@ describe("the handover is wired in a running server, and reachable only through 
       // One synchronous step with the ownership change (R1.6).
       expect(body).not.toMatch(/\bawait\b|\basync\b|\.then\(/);
     }
+    // The run start reaches it through the re-owe, in the same synchronous step.
+    const runStart = functionBody("export function noteTandemRunStart(");
+    expect(runStart).toMatch(/^[^\n]*\{\n {2}if \(!ownershipEnabled\(\)\) return;\n/);
+    expect(runStart.match(/\breOweTandemWork\(\)/g)).toHaveLength(1);
+    expect(runStart).not.toMatch(/\bawait\b|\basync\b|\.then\(/);
     const handOver = functionBody("function handOver(documentId: string): void {");
     expect(handOver).toContain("inboxHandover(documentId);");
     expect(handOver).not.toMatch(/\bawait\b|\basync\b|\.then\(/);
@@ -595,7 +603,10 @@ describe("an ownerId is never published (ADR-054; OwnerRecord.ownerId)", () => {
     // `owned-op.ts` (PR 1c) is the one tool-side file that reads
     // `caller.ownerId`; every refusal it builds carries the holder's label and
     // display kind (`ownership-enforcement.test.ts` checks each envelope).
+    // ADR-060: the two managed-agent files compare a document's owner with the `tandem` record.
     expect(files).toEqual([
+      "src/server/acp/server-wiring.ts",
+      "src/server/acp/unanswered.ts",
       "src/server/mcp/owned-op.ts",
       "src/server/mcp/response.ts",
       "src/server/mcp/server.ts",
@@ -1012,32 +1023,36 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
   const SUPERVISOR = "src/server/launcher/supervisor.ts";
   const OWNERSHIP = "src/server/sessions/ownership.ts";
 
-  it("outside the supervisor only index.ts names requestWake, once, in ownership's wake sink; only index.ts names the waiting decision", () => {
+  // ADR-060: Tandem runs one of two agents, so every question ownership asks its
+  // own agent goes through the agent seam, which picks the selected one per call.
+  const SEAM = "src/server/acp/agent-seam.ts";
+  const seam = stripComments(SRC_FILES.get(SEAM) as string);
+
+  it("outside the supervisor only the agent seam names requestWake, in ownership's wake sink; only the two agents' setups name the waiting decision", () => {
     // 3b-2b4b: the run start's wake. The supervisor's writer asks the licence
     // (`requestWakeOnSpawn`, pinned in ai-surface-inventory-claims.test.ts),
     // so a caller outside it needs none of its own (Critical Rule 9).
-    expect(filesMentioning("requestWake", [SUPERVISOR])).toEqual(["src/server/index.ts"]);
-    const index = stripComments(SRC_FILES.get("src/server/index.ts") as string);
-    expect(index.match(/\brequestWake\b/g)).toHaveLength(1);
-    expect(index).toContain("  setRequestWakeSink(() => launcherSupervisor?.requestWake?.());");
-    expect(filesMentioning("setRequestWakeSink", [OWNERSHIP])).toEqual(["src/server/index.ts"]);
+    expect(filesMentioning("requestWake", [SUPERVISOR])).toEqual([SEAM]);
+    expect(seam).toContain("  else claude?.requestWake?.();");
+    expect(seam).toContain("  setRequestWakeSink(requestWake);");
+    expect(filesMentioning("setRequestWakeSink", [OWNERSHIP])).toEqual([SEAM]);
     const own = stripComments(SRC_FILES.get(OWNERSHIP) as string);
     // The declaration, the setter's and the reset's assignments, one call.
     expect(own.match(/\brequestWakeSink\s*=(?!=)/g)).toHaveLength(2);
     expect(own.match(/\brequestWakeSink\(\)/g)).toHaveLength(1);
     // Covers `index.ts`'s `createSupervisor` options however they are built
     // (a literal, an object built first, a spread).
-    expect(filesMentioning("workWaiting", [SUPERVISOR])).toEqual(["src/server/index.ts"]);
+    expect(filesMentioning("workWaiting", [SUPERVISOR])).toEqual([
+      "src/server/acp/server-wiring.ts",
+      "src/server/acp/supervisor.ts",
+      "src/server/acp/wake.ts",
+      "src/server/index.ts",
+    ]);
   });
 
-  it("startOrWake outside the supervisor is index.ts's one sink call and ownership.ts's own function: its definition and three bare calls", () => {
-    expect(filesMentioning("startOrWake", [SUPERVISOR])).toEqual([
-      "src/server/index.ts",
-      OWNERSHIP,
-    ]);
-    expect(
-      stripComments(SRC_FILES.get("src/server/index.ts") as string).match(/\bstartOrWake\b/g),
-    ).toHaveLength(1);
+  it("startOrWake outside the supervisor is the agent seam's sink and ownership.ts's own function: its definition and three bare calls", () => {
+    expect(filesMentioning("startOrWake", [SUPERVISOR])).toEqual([SEAM, OWNERSHIP]);
+    expect(seam).toContain("  else claude?.startOrWake?.(cause);");
     const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
     const sites = [...text.matchAll(/\bstartOrWake\b/g)].map((m) => {
       const before = text.slice(0, m.index).trimEnd();
@@ -1083,13 +1098,15 @@ describe("the document forward (#2358 PR 3b-2b1c-a)", () => {
     expect(wired).toBeLessThan(stdio);
   };
 
-  it("only index.ts sets the sink, once, as a statement of main() before either branch, reading launcherSupervisor at call time", () => {
-    expect(filesMentioning("setStartOrWakeSink", [OWNERSHIP])).toEqual(["src/server/index.ts"]);
-    // The import and the one call.
-    expect(stripComments(index).match(/\bsetStartOrWakeSink\b/g)).toHaveLength(2);
-    beforeBothBranches(
-      "  setStartOrWakeSink((cause) => launcherSupervisor?.startOrWake?.(cause));",
-    );
+  it("only the agent seam sets the sink, and index.ts installs the seam once, as a statement of main() before either branch", () => {
+    const seam = stripComments(SRC_FILES.get("src/server/acp/agent-seam.ts") as string);
+    expect(filesMentioning("setStartOrWakeSink", [OWNERSHIP])).toEqual([
+      "src/server/acp/agent-seam.ts",
+    ]);
+    // The import and the one call, with a function that reads the agent per call.
+    expect(seam.match(/\bsetStartOrWakeSink\b/g)).toHaveLength(2);
+    expect(seam).toContain("  setStartOrWakeSink(startOrWake);");
+    beforeBothBranches("  acpServer.installAgentSeam();");
   });
 
   it("index.ts passes the real decision to createSupervisor", () => {
@@ -1273,10 +1290,11 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
 describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () => {
   const OWNERSHIP = "src/server/sessions/ownership.ts";
 
-  it("tandemWorkWaiting is named by index.ts (the supervisor's workWaiting, 3b-2b1c-a) and ownership.ts only", () => {
-    expect(filesMentioning("tandemWorkWaiting", [OWNERSHIP])).toEqual(["src/server/index.ts"]);
+  it("tandemWorkWaiting is named by the two agents' setups (each one's workWaiting) and ownership.ts only", () => {
+    const setups = ["src/server/acp/server-wiring.ts", "src/server/index.ts"];
+    expect(filesMentioning("tandemWorkWaiting", [OWNERSHIP])).toEqual(setups);
     // The positive anchor: the scan sees the definition.
-    expect(filesMentioning("tandemWorkWaiting")).toEqual(["src/server/index.ts", OWNERSHIP]);
+    expect(filesMentioning("tandemWorkWaiting")).toEqual([...setups, OWNERSHIP]);
   });
 
   it("the pure chat rule is reached from awareness.ts only", () => {
@@ -1448,12 +1466,14 @@ describe("claimable work (#2358 PR 3b-2b1b-claimable)", () => {
   });
 });
 
-describe("the switch-on: index.ts wires the own-spawn seam and presence's consumer once, inside the supervisor setup (#2358 PR 3b-2b4a; Bryan, 2026-11-23: build dark, switch on with 3b-2b4)", () => {
+describe("the switch-on: the agent seam wires the own-spawn seam and presence's consumer, and index.ts connects Claude to it inside the supervisor setup (#2358 PR 3b-2b4a; Bryan, 2026-11-23: build dark, switch on with 3b-2b4; ADR-060)", () => {
   const INDEX = "src/server/index.ts";
+  const SEAM = "src/server/acp/agent-seam.ts";
   const OWNERSHIP = "src/server/sessions/ownership.ts";
   const SUPERVISOR = "src/server/launcher/supervisor.ts";
   const index = stripComments(SRC_FILES.get(INDEX) as string);
-  const uses = (name: string) => index.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;
+  const seam = stripComments(SRC_FILES.get(SEAM) as string);
+  const uses = (name: string) => seam.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;
   // `startLauncherSupervisor`'s body between `createSupervisor({` and the
   // `start()` call: suites that build a supervisor directly never reach it.
   const setup = (() => {
@@ -1465,6 +1485,12 @@ describe("the switch-on: index.ts wires the own-spawn seam and presence's consum
     return fn.slice(from, to);
   })();
 
+  it("index.ts connects the supervisor to the seam once, before its start", () => {
+    expect(setup).toContain("acpServer.connectClaudeLauncher(launcherSupervisor);");
+    expect(index.match(/\bconnectClaudeLauncher\b/g)).toHaveLength(1);
+    expect(filesMentioning("connectClaude")).toEqual([SEAM, "src/server/acp/server-wiring.ts"]);
+  });
+
   it.each([
     ["setOwnSpawnSource", OWNERSHIP, 2],
     ["setTandemPresenceSource", OWNERSHIP, 2],
@@ -1474,18 +1500,22 @@ describe("the switch-on: index.ts wires the own-spawn seam and presence's consum
     // The failed-bind wake (#2358 PR 3b-2b5; ownership design §8.7).
     ["noteFailedBind", OWNERSHIP, 2],
     ["onFailedBind", SUPERVISOR, 1],
-  ] as const)(
-    "%s is named only by its module and index.ts, whose one use sits in the setup",
-    (name, owner, inIndex) => {
-      expect(filesMentioning(name)).toEqual([INDEX, owner].sort());
-      // The import (for the ownership names), then exactly one use.
-      expect(uses(name)).toBe(inIndex);
-      expect(setup).toMatch(new RegExp(`\\b${name}\\b`));
-    },
-  );
+  ] as const)("%s is named only by its module and the agent seam, once", (name, owner, inSeam) => {
+    expect(filesMentioning(name)).toEqual([SEAM, owner].sort());
+    // The import (for the ownership names), then exactly one use.
+    expect(uses(name)).toBe(inSeam);
+  });
+
+  it("what Claude announces reaches ownership only while Claude is the selected agent", () => {
+    for (const note of ["noteTandemRunStart", "noteFailedBind", "requestOwnershipPublish"]) {
+      expect(seam).toContain(`    if (claudeSelected()) ${note}();`);
+    }
+  });
 
   it("the failed-bind subscriber is ownership's own, which defers its work out of the supervisor's emit (#2358 PR 3b-2b5)", () => {
-    expect(setup).toContain("sup.tandemPresence?.().onFailedBind(noteFailedBind);");
+    expect(seam).toMatch(
+      /onFailedBind\(\(\) => \{\s*if \(claudeSelected\(\)\) noteFailedBind\(\);/,
+    );
     const own = stripComments(SRC_FILES.get(OWNERSHIP) as string);
     const from = own.indexOf("export function noteFailedBind(): void {");
     expect(from).toBeGreaterThan(-1);
@@ -1522,11 +1552,17 @@ describe("the switch-on: index.ts wires the own-spawn seam and presence's consum
     ]);
   });
 
-  it("the supervisor's two seam reads are named only by the supervisor and the setup", () => {
+  it("the supervisor's two seam reads are named only by the supervisor, the agent seam and one liveness check", () => {
+    expect(filesMentioning("ownSpawn")).toEqual([SEAM, SUPERVISOR]);
+    // server-wiring.ts reads it to leave Tandem's own Claude out of "another
+    // AI is connected"; it routes nothing by it.
+    const wiring = "src/server/acp/server-wiring.ts";
+    expect(filesMentioning("isOwnChildSession")).toEqual([SEAM, wiring, SUPERVISOR]);
+    expect(stripComments(SRC_FILES.get(wiring) as string).split("isOwnChildSession")).toHaveLength(
+      2,
+    );
     for (const name of ["ownSpawn", "isOwnChildSession"]) {
-      expect(filesMentioning(name), name).toEqual([INDEX, SUPERVISOR]);
       expect(uses(name), name).toBe(1);
-      expect(setup, name).toMatch(new RegExp(`\\b${name}\\b`));
     }
   });
 
@@ -1600,7 +1636,9 @@ describe("the mode observer's ask is replayed after the supervisor starts (#2358
     expect(src).toMatch(
       /await launcherSupervisor\.start\(\);\s*replayModeKnownAfterSupervisorStart\(\);\s*\} catch/,
     );
+    // ADR-060: the managed agent's setup asks the same, once it can hear it.
     expect(filesMentioning("replayModeKnownAfterSupervisorStart").sort()).toEqual([
+      "src/server/acp/agent-seam.ts",
       "src/server/index.ts",
       "src/server/sessions/ownership.ts",
     ]);

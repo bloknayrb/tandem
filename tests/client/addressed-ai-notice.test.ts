@@ -273,7 +273,7 @@ describe("addressedAiNotice — licence refusal", () => {
  * Each kind yields its own descriptor; `ai-off` must not fall into `no-push`.
  */
 describe("noticeAction", () => {
-  const act = (n: AddressedAiNotice) => noticeAction(n, "Message");
+  const act = (n: AddressedAiNotice) => noticeAction(n, "Message", "Claude");
 
   it("offline: a warning with no CTA", () => {
     const t = act({ kind: "offline" });
@@ -372,7 +372,7 @@ describe("the local period (#1123 part B, R8)", () => {
           return;
         }
         expect(v).toEqual({ kind: "local-comment" });
-        expect(noticeAction(v as AddressedAiNotice, "Comment")).toEqual({
+        expect(noticeAction(v as AddressedAiNotice, "Comment", "Claude")).toEqual({
           idPrefix: "ai-local-comment",
           severity: "info",
           message: W,
@@ -384,7 +384,7 @@ describe("the local period (#1123 part B, R8)", () => {
         const v = addressedAiNotice({ ...base, ...over, via: "comment", localPeriod: true });
         // Kind, severity and CTA kept; only the message is W-past.
         expect(v).toEqual({ ...today, localComment: true });
-        expect(noticeAction(v as AddressedAiNotice, "Comment")).toEqual({
+        expect(noticeAction(v as AddressedAiNotice, "Comment", "Claude")).toEqual({
           idPrefix: "ai-not-ready",
           severity: "warning",
           message: W_PAST,

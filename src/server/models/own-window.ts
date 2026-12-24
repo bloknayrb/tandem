@@ -200,11 +200,11 @@ export function mayUseLicenceRoutes(
 }
 
 /** Answer the refusal. Says why in words a person can act on. */
-export function refuseNotOwnWindow(res: Response): void {
+export function refuseNotOwnWindow(res: Response, message = OWN_WINDOW_ONLY_MESSAGE): void {
   res.status(403).json({
     error: "FORBIDDEN",
     code: ERROR_CODE_OWN_WINDOW_ONLY,
-    message: OWN_WINDOW_ONLY_MESSAGE,
+    message,
   });
 }
 

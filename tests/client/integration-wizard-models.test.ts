@@ -8,7 +8,7 @@
  * `integration-wizard-cowork.test.ts`, which runs with the shipped
  * `BYO_MODELS_ENABLED=false`). This file mocks the constant ON to exercise the
  * `{:else}` enabled row: a "Set up" button that closes the wizard and invokes
- * the `onSetupModels` callback (App wires it to `openModelsSettings`). This is
+ * the `onSetupModels` callback (App opens Settings → Models & chat → Local models). This is
  * the thin gate-wiring seam from #1123's plan §3.8 — the constant stays a literal
  * `false` in production; only this test flips it.
  *

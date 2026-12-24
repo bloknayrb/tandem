@@ -220,6 +220,41 @@ test("the window is offered when the wizard closes on Done with Claude set up, n
   expect(providers.filter((v) => !v.startsWith("local-"))).toEqual([]);
 });
 
+// #2778: its buttons were cut off, with no way to scroll, in a short window.
+for (const [width, height] of [
+  [800, 600],
+  [400, 300],
+]) {
+  test(`the window's buttons can be reached at ${width}x${height}`, async ({ page }) => {
+    await routeWizard(page);
+    const loaded = modelsLoaded(page);
+    await page.goto("/");
+    await loaded;
+    await finishWizard(page);
+    await expect(page.locator(WINDOW)).toBeVisible();
+    await page.setViewportSize({ width, height });
+    await page.locator("[data-testid='first-run-endpoint']").fill("http://192.168.1.50:11434");
+    await expect(page.locator("[data-testid='first-run-endpoint-lan-notice']")).toBeVisible();
+    // Above 480px tall the buttons are pinned: in view with the form at its top.
+    await page.locator(".frm-dialog").evaluate((el, pinned) => {
+      el.scrollTop = pinned ? 0 : el.scrollHeight;
+    }, height > 480);
+    for (const button of await page.locator(".frm-actions button").all()) {
+      const seen = await button.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const inside =
+          r.top >= 0 &&
+          r.left >= 0 &&
+          r.bottom <= window.innerHeight &&
+          r.right <= window.innerWidth;
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return inside && el.contains(hit);
+      });
+      expect(seen, (await button.textContent())?.trim()).toBe(true);
+    }
+  });
+}
+
 // The window's × (`first-run-skip`) and Escape both close it through its one
 // skip path (`handleSkip` in FirstRunModelPickerModal.svelte), which records
 // the dismissal; each is driven, so a close path that forgets it is caught.

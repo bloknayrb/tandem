@@ -15,16 +15,17 @@ import type { ConnectionStatus } from "../hooks/yjsSync.svelte";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { debounce } from "../utils/debounce";
 import type { AiNotice } from "../utils/license-ui";
+import { agentIndicatorView } from "./acp-status-view";
 import { statusSuffixText, workingPillText } from "./attributed-activity";
 import CwdDriftPill from "./CwdDriftPill.svelte";
 import {
   type AiIndicatorTone,
   type AiIndicatorView,
-  aiIndicatorView,
   type CwdDriftPill as CwdDriftPillView,
   type LocalChatLabel,
   sessionCountLabel,
 } from "./status-ai-view";
+import { otherAgent } from "./tandem-agent.svelte";
 import { getCount, loadMode, modeLabel, nextMode, saveMode } from "./word-count-cycle";
 
 interface Props {
@@ -323,7 +324,7 @@ const labelColor = $derived(
 // former "Assistant · idle" segment). The view is a pure mapping — MUST be
 // `$derived` so it recomputes as the reactive props flip connected→solo→down.
 const aiView = $derived(
-  aiIndicatorView({
+  agentIndicatorView(otherAgent()?.view ?? null, {
     state: aiState,
     liveIndicator: aiLiveIndicator,
     soloMode,
@@ -377,10 +378,9 @@ const launcherDown = $derived(
  * a silently-inherited fallthrough.
  *
  * Copy and the handler *choice* live in `AI_CTA` (useAiReadiness), shared with
- * App.svelte's "no AI connected" toast — that toast had the same bug against
- * the same union, so the fix belongs in one place. The handler *values* are
- * props, so they're bound inside `aiCta` here: a plain top-level object would
- * freeze stale closures over the props' initial values.
+ * App.svelte's "no AI connected" toast, which had the same bug. The handler
+ * *values* are props, so they're bound inside `aiCta` here: a plain top-level
+ * object would freeze stale closures over the props' initial values.
  */
 //
 // The standby pill (#2195) shows its own label ("Tandem's Claude is off"), so
@@ -508,7 +508,7 @@ function cycleWordMode() {
      bar carried (connection, count, saving, held badge, Review-Only, Claude
      state) plus a word-count chip that cycles through words / chars /
      sentences / paragraphs on click. The display-name editor lives in
-     Settings → Collaboration (`settings-modal-display-name`), not here — the
+     Settings → General (`settings-modal-display-name`), not here — the
      duplicate inline editor was removed in the design-fidelity pass. -->
 <!-- Status pill is faint until hover/focus-within. Pure-CSS opacity
      transition; `:focus-within` reveals on keyboard focus so the word-count

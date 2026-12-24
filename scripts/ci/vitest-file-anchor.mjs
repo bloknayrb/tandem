@@ -26,6 +26,11 @@
  * `passed | failed` only (a fully skipped file reports `passed`), so a status
  * filter could only subtract from a presence test.
  *
+ * CI splits the suite into shards. Each shard's job checks its own report with
+ * `--shard=N/M`, so re-running that job repeats the tests; the `check` job then
+ * checks all the reports together against the whole list, so a shard that was
+ * never started, or started twice, is still caught.
+ *
  * Pure by construction: {@link compareFileSets} touches no filesystem and exits
  * no process, so `tests/scripts/vitest-file-anchor.test.ts` drives every verdict
  * with synthetic input. Modelled on `scripts/ci/coverage-gate.mjs`.
@@ -119,7 +124,7 @@ function readJsonOrDie(file, label) {
  * deliberately not `npx`, so a step in the required `check` job never depends on
  * npx resolution. Measured: 2.46 s, 655 files.
  */
-function collectExpected(repoRoot) {
+function collectExpected(repoRoot, shard) {
   const dir = mkdtempSync(path.join(tmpdir(), "vitest-file-anchor-"));
   const out = path.join(dir, "collected.json");
   try {
@@ -130,6 +135,7 @@ function collectExpected(repoRoot) {
         "list",
         "--filesOnly",
         `--json=${out}`,
+        ...(shard ? [`--shard=${shard}`] : []),
       ],
       // stdout is never read — the file list lands in `out`; stderr stays visible.
       { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "ignore", "inherit"] },
@@ -146,28 +152,60 @@ function collectExpected(repoRoot) {
 
 /** Escape hatch for the specs: feed a synthetic collected-file list instead of spawning vitest. */
 const EXPECTED_FLAG = "--expected=";
+const SHARD_FLAG = "--shard=";
+
+/**
+ * Report paths and flags. Throws on an unknown flag: a mistyped `--shard` must
+ * not fall through to a comparison nobody asked for.
+ *
+ * @param {string[]} argv
+ * @returns {{ files: string[], shard?: string, expected?: string }}
+ */
+export function splitArgs(argv) {
+  const files = [];
+  let shard;
+  let expected;
+  for (const arg of argv) {
+    if (arg.startsWith(EXPECTED_FLAG)) expected = arg.slice(EXPECTED_FLAG.length);
+    else if (arg.startsWith(SHARD_FLAG)) shard = arg.slice(SHARD_FLAG.length);
+    else if (arg.startsWith("--")) throw new Error(`unknown flag ${arg}`);
+    else files.push(arg);
+  }
+  return { files, shard, expected };
+}
 
 function main() {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const repoRoot = path.resolve(here, "..", "..");
 
-  const reportPath = process.argv[2];
-  if (!reportPath) {
+  let args;
+  try {
+    args = splitArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[vitest-file-anchor] ${error.message}`);
+    process.exit(EXIT_CANNOT_EVALUATE);
+  }
+  if (args.files.length === 0) {
     console.error("[vitest-file-anchor] cannot read the run report: no path given");
     console.error(
-      `[vitest-file-anchor] usage: vitest-file-anchor.mjs <report.json> [${EXPECTED_FLAG}<list.json>]`,
+      `[vitest-file-anchor] usage: vitest-file-anchor.mjs <report.json>... [${SHARD_FLAG}N/M] [${EXPECTED_FLAG}<list.json>]`,
     );
     process.exit(EXIT_CANNOT_EVALUATE);
   }
 
-  const report = readJsonOrDie(path.resolve(repoRoot, reportPath), "the run report at");
+  const reported = args.files.map(
+    (file) => readJsonOrDie(path.resolve(repoRoot, file), "the run report at")?.testResults,
+  );
+  const expected = args.expected
+    ? readJsonOrDie(path.resolve(repoRoot, args.expected), "--expected at")
+    : collectExpected(repoRoot, args.shard);
 
-  const flag = process.argv.slice(3).find((a) => a.startsWith(EXPECTED_FLAG));
-  const expected = flag
-    ? readJsonOrDie(path.resolve(repoRoot, flag.slice(EXPECTED_FLAG.length)), "--expected at")
-    : collectExpected(repoRoot);
-
-  const verdict = compareFileSets({ expected, reported: report?.testResults, repoRoot });
+  const verdict = compareFileSets({
+    expected,
+    // One report without results makes the whole comparison unevaluable.
+    reported: reported.every(Array.isArray) ? reported.flat() : null,
+    repoRoot,
+  });
 
   if (verdict.cannotEvaluate) {
     for (const f of verdict.failures) {

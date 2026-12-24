@@ -9,6 +9,7 @@ import type { EditorProps } from "@tiptap/pm/view";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
 import { isRaw } from "./extensions/markdown-html";
 import { markdownToSlice } from "./utils/markdown-paste";
+import { copiedContent } from "./utils/math-copy";
 import { splitPastedHardBreaks, splitSliceHardBreaks } from "./utils/paste-breaks";
 import { normalizePastedHtmlWhitespace } from "./utils/paste-whitespace";
 import { buildPlainTextSlice } from "./utils/plain-paste";
@@ -72,8 +73,8 @@ export function makeEditorProps(
     // text isn't markdown-ish, we fall through to plain-text parsing.
     clipboardTextParser: (text, $context, plain, view) => {
       if (!plain) {
-        const slice = markdownToSlice(text, view.state.schema);
-        // A markdown soft/hard break becomes a `hardBreak` node
+        const slice = markdownToSlice(text, view.state.schema, getFormat());
+        // A markdown hard break becomes a `hardBreak` node
         // (`markdown-paste.ts`'s token spec), which a plaintext document cannot
         // store (#1460) — so this is a SIXTH producer, and the one reached by an
         // ordinary Ctrl+V of `text/plain` alone. `transformPastedHTML` never runs
@@ -110,10 +111,12 @@ export function makeEditorProps(
     // an inline leaf carrying no text and no `leafText` spec, so `textBetween`
     // contributes nothing for it and "a<br>b" copied as "ab" — a silently
     // lost line break, unrelated to the separator above.
-    clipboardTextSerializer: (slice) =>
-      slice.content.textBetween(0, slice.content.size, "\n", (leaf) =>
+    clipboardTextSerializer: (slice) => {
+      const content = copiedContent(slice);
+      return content.textBetween(0, content.size, "\n", (leaf) =>
         leaf.type.name === "hardBreak" ? "\n" : "",
-      ),
+      );
+    },
     // Paste URL over a non-empty selection → link the selected text instead
     // of replacing it. Direct `editorProps` handlers run BEFORE both
     // `clipboardTextParser` above and Link's own `pasteHandler` plugin, so

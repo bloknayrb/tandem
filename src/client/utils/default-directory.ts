@@ -6,7 +6,7 @@ import { API_BASE } from "./fileUpload.js";
  *
  * Both the Save-As dialog (`actions/builtin.svelte.ts`) and the native
  * Open-file picker (`utils/browse-file.ts`) start in the same folder: the
- * user's configured default save directory, else the Claude working directory,
+ * user's configured default save directory, else the Claude working folder,
  * else the OS home directory. Centralizing the precedence here keeps the two
  * dialogs in sync — a single "where do my files live" notion for the desktop
  * app.
@@ -25,7 +25,7 @@ export function readDefaultSaveDirectory(): string | null {
 }
 
 /**
- * Best-effort, time-boxed lookup of the configured Claude working directory.
+ * Best-effort, time-boxed lookup of the configured Claude working folder.
  * Never throws and never blocks the dialog for more than ~250ms — any
  * failure/timeout yields null so the next fallback tier (home) applies. Reads
  * the same read-only `GET /api/integrations` the Settings tab uses.

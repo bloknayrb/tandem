@@ -20,6 +20,7 @@ import type { ImageLookup } from "../../utils/pmd-assets";
 import { annotationPluginKey } from "./annotation";
 import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
+import { showsMath } from "./math-items";
 import { type Breaks, findBreaks, markerOf, tableOuters } from "./pmd-breaks";
 import { decorateTable, type FormatBudget, laterBuild, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
@@ -511,7 +512,7 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
 }
 
 /** A soft line end draws as a space, as LAYOUT 6.1 joins the lines; the text keeps its `\n`. */
-function softBreakOffsets(block: PmNode): number[] {
+export function softBreakOffsets(block: PmNode): number[] {
   const out: number[] = [];
   block.forEach((child, offset) => {
     if (!child.isText) return;
@@ -630,6 +631,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
 
   addProseMirrorPlugins() {
     const isPmd = () => this.options.getFormat() === "pmd";
+    const holds = (view: EditorView) => isPmd() || showsMath(this.options.getFormat(), view.state);
     let last: {
       doc: PmNode;
       data: PmdViewData;
@@ -769,15 +771,15 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
           },
           handleDOMEvents: {
             mousedown(view) {
-              if (isPmd()) hold(view);
+              if (holds(view)) hold(view);
               return false;
             },
             compositionstart(view) {
-              if (isPmd()) view.dispatch(view.state.tr.setMeta(pmdViewKey, { ime: true }));
+              if (holds(view)) view.dispatch(view.state.tr.setMeta(pmdViewKey, { ime: true }));
               return false;
             },
             compositionend(view) {
-              if (isPmd())
+              if (pmdViewKey.getState(view.state)?.ime)
                 queueMicrotask(() => {
                   if (!view.isDestroyed)
                     view.dispatch(view.state.tr.setMeta(pmdViewKey, { ime: false }));

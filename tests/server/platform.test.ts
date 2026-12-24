@@ -564,8 +564,8 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
       expect(decideStartupAction({ probe: LIVE, mode: "http", isSidecar: true })).toBe("proceed");
     });
 
-    // Kills the stdio branch inheriting the exit, which would break every MCP
-    // client that spawns it.
+    // Kills a stdio start that ends the running Tandem to take its port. The
+    // stdio process itself exits, at the failed bind (`listen-failure.ts`).
     it("skips freePort rather than exiting in stdio mode", () => {
       expect(decideStartupAction({ probe: LIVE, mode: "stdio", isSidecar: false })).toBe(
         "skip-freeport",

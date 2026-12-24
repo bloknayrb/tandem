@@ -1,7 +1,7 @@
 /**
  * The editor's read of the ownership state the server publishes (#2358 PR 5b,
- * ADR-054's 5b amendment; ownership design §10.2, §10.3). Pure: no DOM, no
- * Svelte, no fetch, so every rule the badge, its popover, the native menu and
+ * ADR-054's 5b amendment; ownership design §10.2, §10.3). No DOM and no fetch,
+ * and its one reactive read is which agent Tandem runs, so every rule the badge, its popover, the native menu and
  * the composer line follow is unit-tested here.
  *
  * **Flag off renders exactly as today.** A dark server publishes no owner key
@@ -17,26 +17,23 @@
  * Copy is ownership design §10.2's, verbatim where the design gives it.
  */
 
-import type {
-  NotPresentReason,
-  OwnershipSummary,
-  PublishedChatHeldBy,
-  PublishedChatMessageOwner,
-  PublishedChatReleaseTo,
-  PublishedDisplayKind,
-  PublishedOwner,
-  PublishedOwnerFields,
-  PublishedOwnerHint,
-  PublishedOwnerStale,
-  PublishedOwnershipKind,
+import {
+  type NotPresentReason,
+  type OwnershipSummary,
+  PUBLISHED_DISPLAY_KINDS,
+  type PublishedChatHeldBy,
+  type PublishedChatMessageOwner,
+  type PublishedChatReleaseTo,
+  type PublishedDisplayKind,
+  type PublishedOwner,
+  type PublishedOwnerFields,
+  type PublishedOwnerHint,
+  type PublishedOwnerStale,
+  type PublishedOwnershipKind,
 } from "../../shared/ownership-published";
+import { isTandemAgentKind, tandemAgentName } from "../status/tandem-agent.svelte";
 
-const DISPLAY_KINDS: ReadonlySet<string> = new Set<PublishedDisplayKind>([
-  "Tandem's Claude",
-  "terminal",
-  "Claude Desktop",
-  "other app",
-]);
+const DISPLAY_KINDS: ReadonlySet<string> = new Set(PUBLISHED_DISPLAY_KINDS);
 const OWNERSHIP_KINDS: ReadonlySet<string> = new Set<PublishedOwnershipKind>([
   "default",
   "claimed",
@@ -306,16 +303,16 @@ export function sameSummary(a: OwnershipSummary | null, b: OwnershipSummary | nu
   );
 }
 
-const TANDEM: PublishedDisplayKind = "Tandem's Claude";
-
 /**
- * How a holder is named: "Tandem's Claude" alone (it is one record, and the
+ * How a holder is named: "Tandem's Claude" or "OpenCode" alone (it is one record, and the
  * design's composer copy names it so), otherwise the display kind and the
  * label, as the composer's "→ terminal owner-k7qx". Server-written text only
  * (ownership design §10.3): never a client's own name.
  */
 export function holderName(owner: Pick<PublishedOwner, "label" | "displayKind">): string {
-  return owner.displayKind === TANDEM ? TANDEM : `${owner.displayKind} ${owner.label}`;
+  return isTandemAgentKind(owner.displayKind)
+    ? owner.displayKind
+    : `${owner.displayKind} ${owner.label}`;
 }
 
 /** The composer's suffixes for a stale holder (ownership design §10.2). */
@@ -412,7 +409,7 @@ export function ownerTags(
   // Distinct stems by display kind, each kept against its label.
   const byKind = new Map<PublishedDisplayKind, Map<string, string>>();
   for (const { owner } of fieldsById.values()) {
-    if (owner === null || owner.displayKind === TANDEM) continue;
+    if (owner === null || isTandemAgentKind(owner.displayKind)) continue;
     let stems = byKind.get(owner.displayKind);
     if (!stems) byKind.set(owner.displayKind, (stems = new Map()));
     const { label } = owner;
@@ -451,16 +448,16 @@ export function badgeView(
   now: number,
 ): BadgeView | null {
   if (!fields) return null;
-  const heldByOther = fields.owner !== null && fields.owner.displayKind !== TANDEM;
+  const heldByOther = fields.owner !== null && !isTandemAgentKind(fields.owner.displayKind);
   const otherAttached = summary?.otherAiAttached === true;
   if (!heldByOther && !otherAttached && fields.hint === null) return null;
   return describeOwner(fields, now);
 }
 
 /** Release's two destinations (ownership design §10.2). */
-export const RELEASE_TO_TANDEM_TEXT = "Back to Tandem's Claude";
-export const RELEASE_UNASSIGNED_TEXT =
-  "Unassigned — the next session to check in takes it, or Tandem's Claude when it is turned on; this one won't take it back on its own";
+export const releaseToTandemText = () => `Back to ${tandemAgentName()}`;
+export const releaseUnassignedText = () =>
+  `Unassigned — the next session to check in takes it, or ${tandemAgentName()} when it is turned on; this one won't take it back on its own`;
 
 /**
  * Whether Release is offered (ownership design §10.2): hidden where it would
@@ -522,7 +519,7 @@ export function takeBackNames(
       (e) =>
         e.fields?.owner != null &&
         e.fields.owner.kind === "claimed" &&
-        e.fields.owner.displayKind !== TANDEM,
+        !isTandemAgentKind(e.fields.owner.displayKind),
     )
     .map((e) => e.fileName);
 }
@@ -534,8 +531,8 @@ export function takeBackText(names: readonly string[]): string | null {
 }
 
 /** The bind-failed pointer, verbatim (ownership design §8.7). */
-export const NO_AI_BIND_FAILED_TEXT =
-  "No AI will answer — Tandem's Claude couldn't connect its Tandem tools (see Settings)";
+export const noAiBindFailedText = () =>
+  `No AI will answer — ${tandemAgentName()} couldn't connect its Tandem tools (see Settings)`;
 export const NO_AI_TEXT = "No AI will answer";
 
 export type ComposerLine =
@@ -550,21 +547,21 @@ export type ComposerLine =
 function tandemLine(summary: OwnershipSummary | null): ComposerLine | null {
   if (summary === null) return null;
   if (summary.tandemPresent && summary.tandemRunning) {
-    return { kind: "to", text: "→ Tandem's Claude" };
+    return { kind: "to", text: `→ ${tandemAgentName()}` };
   }
   return null;
 }
 
 function willStart(summary: OwnershipSummary | null): ComposerLine | null {
   if (summary?.tandemStartable === true && !summary.tandemRunning) {
-    return { kind: "to", text: "→ Tandem's Claude (will start)" };
+    return { kind: "to", text: `→ ${tandemAgentName()} (will start)` };
   }
   return null;
 }
 
 function noAi(summary: OwnershipSummary | null): ComposerLine {
   if (summary?.notPresentReason === "bind-failed") {
-    return { kind: "none", text: NO_AI_BIND_FAILED_TEXT, remedy: "settings" };
+    return { kind: "none", text: noAiBindFailedText(), remedy: "settings" };
   }
   return {
     kind: "none",
@@ -638,12 +635,12 @@ function whoAnswers(
   if (active) {
     const { owner, stale } = active;
     if (owner !== null) {
-      if (owner.displayKind === TANDEM) {
-        if (summary === null) return { kind: "to", text: "→ Tandem's Claude" };
+      if (isTandemAgentKind(owner.displayKind)) {
+        if (summary === null) return { kind: "to", text: `→ ${tandemAgentName()}` };
         if (summary.tandemPresent) {
           return summary.tandemRunning
-            ? { kind: "to", text: "→ Tandem's Claude" }
-            : { kind: "to", text: "→ Tandem's Claude (will start)" };
+            ? { kind: "to", text: `→ ${tandemAgentName()}` }
+            : { kind: "to", text: `→ ${tandemAgentName()} (will start)` };
         }
         return noAi(summary);
       }
@@ -659,7 +656,7 @@ function whoAnswers(
   if (summary === null) return null;
   // No tab (ownership design §7.1): Tandem's Claude by presence, else claimable.
   if (summary.tandemPresent) {
-    return tandemLine(summary) ?? { kind: "to", text: "→ Tandem's Claude (will start)" };
+    return tandemLine(summary) ?? { kind: "to", text: `→ ${tandemAgentName()} (will start)` };
   }
   if (summary.otherAiAttached) return FIRST_TO_CHECK_IN;
   return willStart(summary) ?? noAi(summary);
@@ -676,10 +673,10 @@ function whoAnswers(
  * native menu words them, and (decided here) the third a message has, its
  * open document held by another session.
  */
-export const MESSAGE_RELEASE_TEXT: Record<PublishedChatReleaseTo, string> = {
-  "tandem-claude": "Release — Back to Tandem's Claude",
-  unassigned: "Release — Unassigned",
-  document: "Release — Back to its document",
+const MESSAGE_RELEASE_TEXT: Record<PublishedChatReleaseTo, () => string> = {
+  "tandem-claude": () => `Release — ${releaseToTandemText()}`,
+  unassigned: () => "Release — Unassigned",
+  document: () => "Release — Back to its document",
 };
 
 export interface MessageControlView {
@@ -714,7 +711,7 @@ export function messageControlView(
   return {
     holder: facts.owner === null ? UNASSIGNED_TEXT : holderName(facts.owner),
     // The reader keeps `releaseTo` exactly where `release` holds.
-    release: facts.releaseTo === null ? null : MESSAGE_RELEASE_TEXT[facts.releaseTo],
+    release: facts.releaseTo === null ? null : MESSAGE_RELEASE_TEXT[facts.releaseTo](),
     assign: facts.assign,
   };
 }

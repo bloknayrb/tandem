@@ -101,6 +101,8 @@ export interface ParseLimits {
   timeLimitMs: number;
   maxDepth: number;
   maxReplyChars: number;
+  /** Not a limit: `false` reads formulas as prose (`mdParser`). */
+  math: boolean;
 }
 
 const DEFAULT_LIMITS: ParseLimits = {
@@ -109,6 +111,7 @@ const DEFAULT_LIMITS: ParseLimits = {
   timeLimitMs: PARSE_TIME_LIMIT_MS,
   maxDepth: MAX_TREE_DEPTH,
   maxReplyChars: MAX_REPLY_CHARS,
+  math: true,
 };
 
 const SHAPE =
@@ -152,7 +155,7 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
   const merged = { ...DEFAULT_LIMITS, ...limits };
   if (text.length <= merged.inlineMaxChars) {
     try {
-      const tree = mdParser.parse(text) as Root;
+      const tree = mdParser.parse(text, merged) as Root;
       if (stripPositionsAndMeasureDepth(tree) > merged.maxDepth)
         throw parseLimitError("parse-depth");
       return Promise.resolve(tree);
@@ -161,7 +164,7 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
     }
   }
   return enqueue(text.length, merged, (limits, budgetCut) =>
-    runInWorker({ kind: "md", text, ...wire(limits) }, limits, budgetCut).then(
+    runInWorker({ kind: "md", text, math: limits.math, ...wire(limits) }, limits, budgetCut).then(
       (json) => JSON.parse(json) as Root,
     ),
   );

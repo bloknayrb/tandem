@@ -275,7 +275,7 @@ export const BUG_REPORT_BODY_HEADING = "Diagnostic information:";
 export const MAX_ISSUE_URL_LENGTH = 6000;
 
 const TRUNCATION_MARKER =
-  "… (truncated — use Copy Diagnostics in Settings → About for the full report)";
+  "… (truncated — use Copy diagnostics in Settings → Help & about for the full report)";
 
 /**
  * Build a fence long enough to contain `text`.

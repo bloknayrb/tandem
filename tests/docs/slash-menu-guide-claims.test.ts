@@ -30,8 +30,8 @@ import { SLASH_COMMANDS } from "../../src/client/editor/slash-menu/commands";
  *
  * Importing `commands.ts` directly, NOT the `slash-menu` barrel: this suite is
  * the `node` vitest project, and the barrel re-exports `extension.ts`, which
- * needs a DOM. `commands.ts` has one import and it is `import type`, so it is
- * DOM-free at runtime.
+ * needs a DOM. All `commands.ts` imports at runtime is `shared/math/scan.ts`,
+ * which is DOM-free.
  */
 
 const GUIDE = readFileSync(join(import.meta.dirname, "..", "..", "docs", "user-guide.md"), "utf-8");

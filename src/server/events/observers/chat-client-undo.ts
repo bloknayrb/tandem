@@ -55,6 +55,7 @@ export const CHAT_FIELD_CATEGORY: Readonly<Record<keyof ChatMessage, ChatFieldCa
     superseded: "server-only",
     inProgress: "server-only",
     agentIdentity: "server-only",
+    clientAttribution: "server-only",
     chatNotice: "server-only",
     delivered: "server-only",
     greeting: "server-only",

@@ -100,6 +100,16 @@ describe("SettingsNotificationsTab — live browser permission", () => {
     expect(statusText(container)).toContain("Notifications are blocked for this site.");
   });
 
+  it("does not ask for a permission the browser cannot give", async () => {
+    vi.stubGlobal("Notification", undefined);
+    Reflect.deleteProperty(globalThis, "Notification");
+    const { container } = render(SettingsNotificationsTab, { props: makeCtx() });
+    await flush();
+    const hint = container.querySelector("#notifications-test-hint")?.textContent;
+    expect(hint).toContain("doesn't support notifications");
+    expect(hint).not.toContain("has to allow");
+  });
+
   it("unmounting removes the change listener", async () => {
     const status = new FakeStatus();
     const remove = vi.spyOn(status, "removeEventListener");

@@ -119,6 +119,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   reading-measure presets: `display-menu-trigger`, `display-menu`,
   `display-menu-text-size-{*}`, `display-menu-measure-{*}`
 - `mode-{toggle,solo-btn,tandem-btn}`
+- `math-drawn`, `math-preview` — imperative, set via `root.dataset.testid` in
+  `math-view.ts`: a drawn formula, and the drawing under a block being edited
 - `slash-command-menu` — imperative, set via `el.dataset.testid` in
   `editor/slash-menu/extension.ts`, not a template attribute
 - `heading-chevron` — imperative, set via `el.dataset.testid` in
@@ -189,7 +191,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   own Claude has tripped while another session keeps the AI pill alive
 - `claude-working-indicator` — the "Claude is {verb}…" pill (#651), only during
   a live session
-- `user-name-input` removed — the display-name editor was pulled out of the status pill (its default value "You" rendered as a duplicated "You: You"); name editing lives in Settings → Collaboration (`settings-modal-display-name`).
+- `user-name-input` removed — the display-name editor was pulled out of the status pill (its default value "You" rendered as a duplicated "You: You"); name editing lives in Settings → General (`settings-modal-display-name`).
 
 ### Working-folder drift (status bar, #1282)
 - `cwd-drift` (wrapper), `cwd-drift-pill` (the menu trigger), and its three
@@ -338,7 +340,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
-- `wake-stall-banner` (Track D-5 — "Claude hasn't picked this up for N
+- `wake-stall-banner` (Track D-5 — "Your AI hasn't picked this up for N
   minutes"). No dismiss selector, deliberately: like `fidelity-report-banner`
   it is a projection of live state rather than an event, so it erases itself
   when `/health` reports a poll and has nothing to acknowledge.
@@ -362,6 +364,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 
 ### Settings — modal (Wave 9 + responsive)
 - `settings-modal{,-scrim,-content,-close-btn,-narrow-hamburger}`
+- `settings-search-{input,clear,results,result,none,announcer}` — "Find a
+  setting" in the top bar; each result carries its section id in `data-section`
 - `settings-readonly-banner` — forward-compat read-only notice
   (`SettingsReadonlyBanner.svelte`), rendered between the modal's header and
   its scroll body when `settings._readOnly` is set (the modal is its only
@@ -386,8 +390,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `settings-modal-solo-rail-hidden-toggle`,
   `settings-modal-dwell-time-slider`,
   `settings-modal-selection-toolbar-toggle`,
-  `settings-modal-margin-view-toggle` + `settings-modal-margin-view-hint` (on the
-  Editor tab since the margin settings moved there, inside `settings-margin-annotations`),
+  `settings-modal-margin-view-toggle` + `settings-modal-margin-view-hint` (on
+  Panels & annotations, inside `settings-margin-annotations`),
   `settings-modal-margin-hide-with-panel-{toggle,hint}` (hide both margins while the
   right panel is pinned open; greyed while margin view is off),
   `settings-modal-cowork-suspense-fallback`,
@@ -402,19 +406,32 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `settings-modal-view-{changelog,documentation}-btn`,
   `settings-modal-changelog-error`, `settings-modal-report-bug-link`,
   `settings-modal-view-license-btn`, `settings-modal-license-error` (the
-  sidebar "View license" link; rendered only when `/api/info`'s `licensePath` has
-  an openable extension, i.e. the desktop bundle's `LICENSE.txt`)
-- About tab: `settings-modal-copy-diagnostics-btn`,
+  License page's "Read license terms"; rendered only when `/api/info`'s `licensePath` has
+  an openable extension, i.e. the desktop bundle's `LICENSE.txt`), and
+  `license-terms-path` (every other install: the file's path instead)
+- `settings-link-{*}` — a link from one section to another; the id ends with the
+  target's section id (`src/client/settings/destinations.ts`)
+- `settings-marks-muted` — the note that the eye button is hiding every mark
+- `settings-modal-sync-announcer` — the live region for the sync status
+- `settings-modal-working-directory-unready` — what the Tandem's Claude, Claude
+  working folder and Real-time updates sections say when a link asked for one of
+  them and Claude Code isn't set up
+- `settings-managed-agent-checking` — which assistant Tandem runs isn't known yet
+- `settings-modal-working-directory-{leave,keep,discard}` — the question asked
+  before leaving the page with an unsaved Claude folder, and its two buttons;
+  `settings-modal-working-directory-saving` is its live region
+- `network-http-port` — the port under Server → Connection details
+- Help & about page: `settings-modal-copy-diagnostics-btn`,
   `settings-modal-open-log-folder-btn`, `settings-modal-replay-tutorial-btn`,
   `settings-modal-replay-error`
-- AI Assistant tab: `settings-modal-connect-ai-callout`,
-  `settings-modal-connect-ai-btn`, `settings-modal-margin-view-hint`, and the
+- AI Assistant page: `settings-modal-connect-ai-callout`,
+  `settings-modal-connect-ai-btn`, and the
   working-directory block
   `settings-modal-working-directory{,-input,-pick,-reset,-save,-load-error}`
 - `claude-code-ai-off-hint` — Settings → AI Assistant's one-line "AI features are
   off" notice (#1521); rendered only while the licence refuses the AI
 
-### Settings — Notifications tab (#2168)
+### Settings — Notifications page (#2168)
 - `notifications-enable-toggle`, `notifications-content-select`,
   `notifications-flash-toggle`, `notifications-sound-select`,
   `notifications-sound-preview`, `notifications-sound-error`, `notifications-sound-hint`, `notifications-volume-slider`,
@@ -426,7 +443,9 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `notifications-visible-toggle` — "I keep Tandem visible beside other apps"
   (`chatSeenWhenVisible`): a visible window counts as the one in use
 
-### Settings — Appearance tab
+### Settings — Appearance, Editor and Panels & annotations
+Several ids keep an `appearance-` prefix from the page their control used to be
+on. Ids never change when a control moves (Critical Rule 7).
 - `theme-{*}-btn`, `default-tab-{chat,annotations}-btn`,
   `text-size-{*}-btn`, `accent-hue-slider`, `accent-hue-console-note`,
   `density-{*}-btn`, `reduce-motion-toggle`, `appearance-formatting-bar` (1.11),
@@ -438,34 +457,35 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   (interpolated via `{testid}`, so not in the testid-set snapshot; tracked here).
   Replaces the single `annotation-decorations-toggle` (#596 per-type split).
 
-### Settings — Editor / Accessibility / Network
+### Settings — General / Editor / Accessibility / Server
 - `editor-measure-{*}` (Phase 3.5 Stage B reading-measure preset; one button per
   `narrow|comfortable|wide|full`, interpolated, so it lands as `editor-measure-{*}`
   in the snapshot. Replaced `editor-width-slider` when `editorWidthPercent` → `editorMeasure`.)
 - `editor-font-{*}-btn`, `font-by-extension-section`,
   `font-by-extension-reset`, `font-by-extension-row-{*}`,
-  `font-by-extension-{*}-{*}` (#1262: moved from Appearance — fonts are a
-  property of the document surface, not app chrome)
+  `font-by-extension-{*}-{*}` (#1262)
 - `appearance-show-raw-markdown` (#981, moved #1262 — testid keeps its
   historical `appearance-` prefix; Critical Rule 7 forbids renaming it)
 - `editor-source-line-wrap` (#1738 — source-view line wrap; the label wrapper,
   descend to its `<input>`)
+- `editor-show-soft-breaks` (line ends inside a Markdown paragraph; the label
+  wrapper, descend to its `<input>`)
 - `editor-spellcheck-toggle`, `editor-smart-typography`
-- `settings-default-save-folder{,-input,-pick,-reset}` (the Editor tab's
-  default save folder block)
+- `settings-default-save-folder{,-input,-pick,-reset}` (the default folder,
+  on General)
 - `high-contrast-toggle`, `annotation-patterns-toggle`
 - `network-{restart-sidecar,degraded-delay-slider,retry-strategy}`
 - `network-autostart-{toggle,error}` (#1236 — start at login; desktop only)
 
-### Settings — Shortcuts tab
+### Settings — Shortcuts page
 - `shortcuts-reset-all`; per shortcut (`ShortcutEditorList.svelte`)
   `shortcut-row-{*}`, `shortcut-edit-{*}`, `shortcut-recording-{*}`,
   `shortcut-reset-{*}`, `shortcut-conflict-{*}`
 - `settings-modal-shortcuts-list` (listed under the modal above)
 
-### Settings — Models tab
+### Settings — Models & chat page
 These render from v0.32.0 (`BYO_MODELS_ENABLED`, ADR-039); with the flag false
-the Models tab is filtered out of Settings entirely.
+the Models & chat page is filtered out of Settings entirely.
 - `models-{empty-state,loading,load-error,reload-btn,save-error}`. The three
   `models-legacy-migration-*` / `models-legacy-migrate-btn` ids this list used
   to name no longer ship.
@@ -518,9 +538,10 @@ shipped and were removed:
 - Start at login (#1463): `integration-wizard-autostart{,-toggle,-error}` — desktop only, and
   hidden entirely when the OS reports no tray, so absence is not a regression signal on its own.
 - Per-target delivery honesty (#1299): `integration-wizard-push-support-{*}` —
-  renders ONLY on a client Tandem structurally cannot notify (today Claude
-  Desktop), so its ABSENCE is the assertion for every other row. Carries
-  `data-push-support="none"`; there is deliberately no affirmative counterpart.
+  renders on a client Tandem structurally cannot notify (today Claude Desktop)
+  with `data-push-support="none"`, and on OpenCode to say whether its wake plugin
+  went in (`"wakes"` when it did, else `"none"`). Its ABSENCE is the assertion for
+  every other row; no line promises delivery.
 - CLI honesty: `integration-wizard-shim-warning` — renders in the connect step
   for ALL detection outcomes, unlike the empty-state-only install testids
 - More integrations + Cowork sub-view: `integration-wizard-more`,
@@ -640,12 +661,12 @@ site.
 
 ### Licensing gate (#1116, on since v1.0)
 These render as an active gate from v1.0; the two `-dark-` hints are what the
-License tab shows on a pre-1.0 build, where the gate shipped dark.
+License page shows on a pre-1.0 build, where the gate shipped dark.
 - `license-trial-banner`, `license-trial-days`, `license-trial-buy`, `license-trial-beta` (trial countdown banner)
 - `license-wall`, `license-wall-buy`, `license-wall-dismiss`, `license-wall-unverifiable` removed (#1521, D6): a keyless install refuses the AI, never the editor, so the restricted-mode overlay was retired. A deliberate Rule 7 contract change.
 - `ai-off-notice` (the rail's "AI features are off" notice, #1521), `ai-off-notice-collapse` (its collapse toggle, persisted per browser), `ai-off-notice-settings-link` (opens Settings → License; the notice carries no purchase link)
 - `license-activate-input`, `license-activate-error`, `license-activate-submit` (shared activation form)
-- `license-settings-section`, `license-status-pill` (Settings → License tab),
+- `license-settings-section`, `license-status-pill` (Settings → License),
   `license-status-live-region` (its `role="status"` host) with
   `license-status-unavailable` inside it, `license-unverifiable-warning`,
   `license-buy-link`, `license-beta-link`, `license-support-link`, and the dark-gate hints `license-gate-dark-hint` /

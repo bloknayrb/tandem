@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setOtherAgentSource } from "../../src/client/status/tandem-agent.svelte.js";
 import type { TandemMode, TandemNotification } from "../../src/shared/types";
 import { installHeldFetch } from "../helpers/held-fetch";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
@@ -95,6 +96,20 @@ describe("the anchor", () => {
   it("the file-level mock applied, so the flag reads true here", async () => {
     const { BYO_MODELS_ENABLED } = await import("../../src/shared/constants.js");
     expect(BYO_MODELS_ENABLED).toBe(true);
+  });
+});
+
+describe("while Tandem runs OpenCode (ADR-060 D1)", () => {
+  it("says the comment waits for OpenCode", async () => {
+    await plant("local");
+    const undo = setOtherAgentSource(() => ({ view: null, start: vi.fn(), turnOff: vi.fn() }));
+    try {
+      const { push, raise } = harness({ held: false, mode: "tandem", unreachable: false });
+      raise();
+      expect(push.mock.calls[0]?.[0].message).toBe(W.replace("Claude", "OpenCode"));
+    } finally {
+      undo();
+    }
   });
 });
 
