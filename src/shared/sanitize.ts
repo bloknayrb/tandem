@@ -269,6 +269,11 @@ export function sanitizeAnnotation(
     ...attributionField(ann.clientAttribution),
     audience: derivedAudience,
     ...(ann.promotedFrom !== undefined ? { promotedFrom: ann.promotedFrom } : {}),
+    // #2461: the card's "Waiting" pill reads it. Not declared in any
+    // Claude-facing output schema, and dropped from the export.
+    ...(typeof ann.promotedAt === "number" && Number.isFinite(ann.promotedAt)
+      ? { promotedAt: ann.promotedAt }
+      : {}),
     ...(ann.importSource !== undefined ? { importSource: ann.importSource } : {}),
   };
 

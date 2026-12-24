@@ -94,6 +94,19 @@ describe("a read's outcome (R1.1, R1.3)", () => {
     });
   }
 
+  it("localSince: kept while known local, dropped by any other answer or a junk value (#2461)", async () => {
+    expect(state.localSince).toBeNull();
+    await readAs(200, known("local", { localSince: 7 }));
+    expect(state.localSince).toBe(7);
+    await readAs(200, known("claude"));
+    expect(state.localSince).toBeNull();
+    await readAs(200, known("local"));
+    expect(state.localSince, "an earlier period's start never stands in").toBeNull();
+    await readAs(200, known("local", { localSince: "7" }));
+    expect(state.status, "a junk start does not fail the read").toBe("known");
+    expect(state.localSince).toBeNull();
+  });
+
   it("200 with no state (the server's check threw): known, the state 'threw'", async () => {
     await readAs(200, { answerer: "local", localModelResolves: false, runGeneration: "g" });
     expect(state.status).toBe("known");

@@ -331,6 +331,8 @@ interface AnnotationBase {
   audience?: "private" | "outbound";
   /** Set when this annotation was promoted from a note via "Send to Claude". */
   promotedFrom?: "note";
+  /** When that promotion happened (epoch ms); `timestamp` stays the note's own. Never sent to Claude (#2461). */
+  promotedAt?: number;
   /**
    * For import-author annotations: original Word author and source file.
    * `commentId` is the original Word `w:id` from `comments.xml` (#1068) —
@@ -794,9 +796,7 @@ export interface ChatMessage {
   superseded?: true;
   /**
    * The specific AI agent that authored this message (#1123 M3). Set only by the
-   * local-model collaborator's streamed reply; absent on user messages and real
-   * Claude (`tandem_reply`). Chat is read raw from the Y.Map (NOT allowlist-
-   * sanitized), so this needs no sanitize change to reach the byline.
+   * local-model collaborator's streamed reply; absent on user messages and real Claude.
    */
   agentIdentity?: AgentIdentity;
   /** Non-local MCP/ACP client attribution (#2115, #2455, ADR-060 D1). Server-only in CHAT_FIELD_CATEGORY. */

@@ -2,6 +2,7 @@
 import type { Snippet } from "svelte";
 import type { Annotation } from "../../shared/types";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
+import { localCommentWaitsText } from "../status/addressed-ai-notice";
 import { agentColor } from "../utils/agent-color";
 import {
   displayStatus,
@@ -20,12 +21,22 @@ interface Props {
   isEditing: boolean;
   canEdit: boolean;
   onEnterEdit: () => void;
+  /** #2461: it waits for the connected assistant while chat is on the local model. */
+  waiting?: boolean;
   /** Optional extra pill rendered next to the type badge (e.g. Private pill on NoteCard). */
   extraPill?: Snippet;
 }
 
-let { annotation, isPending, isReviewTarget, isEditing, canEdit, onEnterEdit, extraPill }: Props =
-  $props();
+let {
+  annotation,
+  isPending,
+  isReviewTarget,
+  isEditing,
+  canEdit,
+  onEnterEdit,
+  waiting = false,
+  extraPill,
+}: Props = $props();
 
 const agentLabel = createAgentLabel();
 const displayType = $derived(getDisplayType(annotation));
@@ -121,6 +132,15 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
         Held
       </span>
     {/if}
+    {#if waiting}
+      <span
+        class="ach-held-pill"
+        data-testid="annotation-waiting-pill-{annotation.id}"
+        title={localCommentWaitsText(agentLabel.recipient)}
+      >
+        Waiting
+      </span>
+    {/if}
     {#if !isPending}
       <span
         class="ach-status"
@@ -202,6 +222,12 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
     gap: 8px;
     overflow: hidden;
   }
+  /* In the 160px margin band the pill leaves no room for the author and time,
+     which `overflow: hidden` would cut off: they go to a second line. */
+  .ach-row:has(.ach-held-pill) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
   .ach-type {
     font-weight: 600;
     text-transform: capitalize;
@@ -232,7 +258,8 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
     white-space: nowrap;
   }
   /* WS-A2: amber "Held" pill — matches the held-annotation banner token family
-     (--tandem-warning-*). Signals a Solo-created comment the AI hasn't seen yet. */
+     (--tandem-warning-*). Signals a comment the assistant hasn't been given yet: "Held" (Solo) or
+     "Waiting" (chat is on the local model, #2461). */
   .ach-held-pill {
     font-size: var(--tandem-text-2xs);
     font-weight: 600;

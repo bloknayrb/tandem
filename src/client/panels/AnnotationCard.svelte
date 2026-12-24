@@ -2,6 +2,7 @@
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
+import { createChatAnswerer } from "../hooks/useChatAnswerer.svelte";
 import { otherAgent } from "../status/tandem-agent.svelte";
 import { activationKeydown } from "../utils/keyboard-activate";
 import AnnotationCardActions from "./AnnotationCardActions.svelte";
@@ -16,6 +17,7 @@ import ImportedCard from "./ImportedCard.svelte";
 import NoteCard from "./NoteCard.svelte";
 import ReplyThread from "./ReplyThread.svelte";
 import SuggestionCard from "./SuggestionCard.svelte";
+import { waitsForAssistant } from "./waits-for-assistant";
 
 interface Props {
   annotation: Annotation;
@@ -121,6 +123,7 @@ let {
 }: Props = $props();
 
 const agentLabel = createAgentLabel();
+const chatAnswerer = createChatAnswerer();
 // The card is not told who is at work, and beside OpenCode it may be either.
 const workingName = $derived(otherAgent() === null ? agentLabel.family : "Your AI");
 
@@ -135,6 +138,9 @@ const isPending = $derived(annotation.status === "pending");
 const hasSuggestedText = $derived(annotation.suggestedText !== undefined);
 const canEdit = $derived(onEdit !== undefined);
 const cardLabel = $derived(getCardLabel(annotation));
+const waiting = $derived(
+  waitsForAssistant(annotation, replies, chatAnswerer.localSince, aiDisabled),
+);
 // Privacy: getVisibleReplies returns [] for non-comment annotations, so
 // note/highlight cards never surface the reply disclosure (A13 #798 — the
 // toggle, count, and replies block all gate on this inside ReplyThread).
@@ -347,6 +353,7 @@ function onCardClick(event: MouseEvent) {
       {isEditing}
       {canEdit}
       onEnterEdit={enterEditMode}
+      {waiting}
     />
   {:else}
     <CommentCard
@@ -356,6 +363,7 @@ function onCardClick(event: MouseEvent) {
       {isEditing}
       {canEdit}
       onEnterEdit={enterEditMode}
+      {waiting}
     />
   {/if}
 

@@ -15,8 +15,14 @@
  *    which the sink does only at a `clean` end; otherwise it is dropped (R2.3);
  *  - blocks do not nest: the first `</think>` after an opening tag closes it;
  *  - the tags are exactly `<think>` and `</think>`, ASCII case-insensitive, no
- *    attributes; `<think foo>`, `<thinking>`, `<reasoning>` and a lone
- *    `</think>` are text (R2.5). A tag split across deltas is matched.
+ *    attributes; `<think foo>`, `<thinking>` and `<reasoning>` are text
+ *    (R2.5). A tag split across deltas is matched;
+ *  - a lone `</think>`, in a turn that has shown no think tag of its own, ends
+ *    reasoning whose opening tag the server's chat template consumed (#2471):
+ *    everything before it is dropped. Only where it reads as a tag, not as a
+ *    quote of one ({@link LoneCloseContext}); anywhere else it is text. The
+ *    filter has already returned the reasoning by then, so it reports a
+ *    {@link ThinkCut} and the caller drops what it kept.
  *
  * Cost (R2.6): each input character is examined at most twice — once as it
  * arrives and, when it ends a candidate tag that turns out not to be one, once
@@ -38,6 +44,78 @@
 
 const OPEN = "<think>";
 const CLOSE = "</think>";
+
+/** A lone closing tag ended leaked reasoning during the last `push`. */
+export interface ThinkCut {
+  /** How much of the string that `push` returned came before the tag. */
+  at: number;
+  /** The tag as written, for a caller that has to put the text back. */
+  tag: string;
+}
+
+const OPENING_MARKS = "([{<|\\\u201C\u2018\u201E\u00AB\u2039\u300C\u300E";
+const SYMMETRIC_MARKS = "\"'*_";
+/** Whitespace that keeps a tag on the same line as the words before it. */
+const isInlineSpace = (c: string) => c !== "\n" && /\s/.test(c);
+
+/**
+ * Would a `</think>` here be the model's own tag, or an answer quoting one?
+ * A template leak puts the tag at the start of a line or straight after the
+ * last word of the reasoning. A quote puts a space, a backtick, a quote mark
+ * or a bracket before it, or stands in code. In doubt it is a quote, so the
+ * text stays. O(1) state, fed every shown character.
+ */
+class LoneCloseContext {
+  /** The marker of the open code fence, or "". */
+  private fence = "";
+  /** Still in the line's indentation or its leading fence marker. */
+  private lineStart = true;
+  private marker = "";
+  private markerRun = 0;
+  private inCode = false;
+  /** The last character that is not a symmetric mark, and whether marks follow it. */
+  private lastSolid = "\n";
+  private marked = false;
+
+  see(c: string): void {
+    if (c === "\n") {
+      this.lineStart = true;
+      this.marker = "";
+      this.markerRun = 0;
+      this.inCode = false;
+      this.lastSolid = c;
+      this.marked = false;
+      return;
+    }
+    if (this.lineStart) this.seeLineStart(c);
+    if (c === "`") this.inCode = !this.inCode;
+    if (SYMMETRIC_MARKS.includes(c)) {
+      this.marked = true;
+    } else {
+      this.lastSolid = c;
+      this.marked = false;
+    }
+  }
+
+  private seeLineStart(c: string): void {
+    if ((c === "`" || c === "~") && (this.markerRun === 0 || c === this.marker)) {
+      this.marker = c;
+      this.markerRun += 1;
+      if (this.markerRun !== 3) return;
+      if (this.fence === "") this.fence = c;
+      else if (this.fence === c) this.fence = "";
+    } else if (this.markerRun > 0 || !isInlineSpace(c)) {
+      this.lineStart = false;
+    }
+  }
+
+  isOwnTag(): boolean {
+    if (this.fence !== "" || this.inCode) return false;
+    if (isInlineSpace(this.lastSolid) || OPENING_MARKS.includes(this.lastSolid)) return false;
+    // A quote or emphasis mark at the start of a line opens; after a word it closes.
+    return !(this.marked && this.lastSolid === "\n");
+  }
+}
 
 type Mode =
   /** Nothing visible yet this turn: only whitespace and closed blocks. */
@@ -113,6 +191,11 @@ export class ThinkFilter {
    * tag above it, so a held block is never cut below what the cap keeps.
    */
   private readonly heldCap: number;
+  private context = new LoneCloseContext();
+  /** No think tag has acted this turn, so a lone closing one still may (#2471). */
+  private mayCut = true;
+  private cutTag: string | null = null;
+  private cut: ThinkCut | null = null;
 
   /**
    * `showCap`: the most text the caller will ever show (the sink's cap).
@@ -129,11 +212,28 @@ export class ThinkFilter {
     return this.held.length + this.tail.length;
   }
 
-  /** Feed one delta; returns the text that may be shown now. */
+  /**
+   * Feed one delta; returns the text that may be shown now. Ask
+   * {@link takeCut} straight after: it says whether leaked reasoning ended in
+   * this delta, and where.
+   */
   push(delta: string): string {
     let out = "";
-    for (let i = 0; i < delta.length; i++) out += this.step(delta[i]);
+    for (let i = 0; i < delta.length; i++) {
+      out += this.step(delta[i]);
+      if (this.cutTag !== null) {
+        this.cut = { at: out.length, tag: this.cutTag };
+        this.cutTag = null;
+      }
+    }
     return out;
+  }
+
+  /** The cut the last `push` found, once. At most one per turn. */
+  takeCut(): ThinkCut | null {
+    const cut = this.cut;
+    this.cut = null;
+    return cut;
   }
 
   /**
@@ -169,11 +269,19 @@ export class ThinkFilter {
     this.held = "";
     this.heldOverflow = false;
     this.leadHigh = "";
+    this.context = new LoneCloseContext();
+    this.mayCut = true;
+    this.cut = null;
     return out;
   }
 
-  private target(): string {
-    return this.mode === "hiding" || this.mode === "holding" ? CLOSE : OPEN;
+  /** Could `candidate` still become a tag this mode acts on? The whole tag
+   *  counts, and is told apart by its length. */
+  private matches(candidate: string): string | undefined {
+    const lower = asciiLower(candidate);
+    const inBlock = this.mode === "hiding" || this.mode === "holding";
+    if (!inBlock && OPEN.startsWith(lower)) return OPEN;
+    return (inBlock || this.mayCut) && CLOSE.startsWith(lower) ? CLOSE : undefined;
   }
 
   private step(c: string): string {
@@ -186,14 +294,18 @@ export class ThinkFilter {
     }
     if (this.tail.length === 0 && c !== "<") return this.literal(c);
     const candidate = this.tail + c;
-    const target = this.target();
-    if (target.startsWith(asciiLower(candidate))) {
-      if (candidate.length === target.length) {
-        this.tail = "";
-        this.tag(candidate);
-      } else {
+    const target = this.matches(candidate);
+    if (target !== undefined) {
+      if (candidate.length < target.length) {
         this.tail = candidate;
+        return "";
       }
+      this.tail = "";
+      if (target === CLOSE && (this.mode === "lead" || this.mode === "shown")) {
+        return this.loneClose(candidate);
+      }
+      this.mayCut = false;
+      this.tag(candidate);
       return "";
     }
     // Not a tag: everything before `c` is plain text, and `c` may start the
@@ -204,7 +316,22 @@ export class ThinkFilter {
     return out + this.step(c);
   }
 
+  /** A `</think>` with no block open: the end of leaked reasoning, or text. */
+  private loneClose(written: string): string {
+    if (this.context.isOwnTag()) {
+      this.mayCut = false;
+      this.cutTag = written;
+      // The answer starts here, so a block opening it is hidden like any lead.
+      this.mode = "lead";
+      return "";
+    }
+    let out = "";
+    for (const ch of written) out += this.literal(ch);
+    return out;
+  }
+
   private literal(c: string): string {
+    if (this.mode === "lead" || this.mode === "shown") this.context.see(c);
     switch (this.mode) {
       case "lead":
         if (this.leadHigh !== "") {
@@ -272,5 +399,21 @@ export class ThinkFilter {
  */
 export function shownText(raw: string, release: boolean): string {
   const f = new ThinkFilter(Number.POSITIVE_INFINITY);
-  return f.push(raw) + f.finish(release);
+  const pushed = f.push(raw);
+  const cut = f.takeCut();
+  const text = pushed + f.finish(release);
+  if (cut === null) return text;
+  return withoutLeak(leakedBefore(text.slice(0, cut.at), cut), text.slice(cut.at));
+}
+
+/** What a cut dropped, kept in case nothing follows; null when nothing in it
+ *  was visible, so dropping it loses nothing. */
+export function leakedBefore(before: string, cut: ThinkCut): string | null {
+  return isShownTextEmpty(before) ? null : before + cut.tag;
+}
+
+/** The turn's text after a cut. Never empties a reply: when nothing visible
+ *  followed the tag, the text goes back as it was written. */
+export function withoutLeak(leaked: string | null, after: string): string {
+  return leaked !== null && isShownTextEmpty(after) ? leaked + after : after;
 }
