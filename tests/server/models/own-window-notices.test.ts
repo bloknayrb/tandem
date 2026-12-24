@@ -781,7 +781,7 @@ describe("local-model notices under the own-window rule (#2404 R3)", () => {
 
     it("the copy is the decided wording", () => {
       expect(SETTINGS_CHANGED_NOTICE).toBe(
-        "Your local-model settings changed since Tandem last recorded them. If you did not change them, check Settings → Models: remove any model you do not recognise, switch commenting off, and set who answers your chat back to Claude. This can also appear after an upgrade or after restoring Tandem's data.",
+        "Your local-model settings changed since Tandem last recorded them. If you did not change them, check Settings → Models & chat: remove any model you do not recognise, switch commenting off, and set who answers your chat back to Connected assistant. This can also appear after an upgrade or after restoring Tandem's data.",
       );
     });
 
@@ -2015,7 +2015,10 @@ describe("where the automatic-default marker may go (#1123 R2.2, R3.2, R4.1)", (
       (m) => m.index as number,
     );
     expect(setCacheCalls).toHaveLength(3);
-    const prime = blockSpan(reg, "export async function primeModelStoreCache(): Promise<void> {");
+    const prime = blockSpan(
+      reg,
+      'export async function primeModelStoreCache(readOnly = false, transport = "http"): Promise<void> {',
+    );
     const persist = blockSpan(reg, "  meta: ModelsWriteMeta = UNSPECIFIED,\n): Promise<void> {");
     const inSpan = (i: number, sp: { start: number; end: number }) => i > sp.start && i < sp.end;
     expect(setCacheCalls.filter((i) => inSpan(i, prime))).toHaveLength(2);

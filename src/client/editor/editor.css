@@ -781,9 +781,16 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   font-family: inherit;
   font-size: inherit;
 }
-/* A soft line end draws as a space (LAYOUT 6.1): a collapsible newline. */
+/* A soft line end draws as a space: a collapsible newline. In a .pmd by LAYOUT
+ * 6.1 (pmd-view.ts), in a Markdown file by soft-wrap.ts. */
+.tandem-editor .tandem-soft-wrap,
 .tandem-editor .pmd-soft {
   white-space: normal;
+}
+/* Settings > Editor > "Show line breaks inside paragraphs". Markdown only: a
+ * .pmd's format says how its lines join. */
+.show-soft-breaks .tandem-editor .tandem-soft-wrap {
+  white-space: break-spaces;
 }
 
 /* Marker lines: the directive's name stays as a small label. */
@@ -1023,4 +1030,117 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
 .tandem-editor .pmd-table-source {
   font-family: var(--tandem-font-mono);
   font-size: 0.92em;
+}
+
+/* ---------------------------------------------------------------------------
+ * LaTeX formulas in a Markdown document, drawn over their source by
+ * `extensions/math-view.ts`. KaTeX's own stylesheet loads with it.
+ * ------------------------------------------------------------------------- */
+/* No size, but still laid out: comment cards and scrolling ask where a position
+   is on screen, and `display: none` has no answer. */
+.tandem-editor .math-hide,
+.tandem-editor .math-hide * {
+  font-size: 0;
+  letter-spacing: 0;
+  color: transparent;
+}
+/* Its line breaks would show. Not on the others: where white space collapses, Chrome
+   writes a space typed at the formula's end as a no-break space. */
+.tandem-editor .math-hide-lines,
+.tandem-editor .math-hide-lines *,
+.show-soft-breaks .tandem-editor .math-hide-lines,
+.show-soft-breaks .tandem-editor .math-hide-lines *,
+.tandem-editor .math-block-drawn .math-hide {
+  white-space: normal;
+}
+/* What a document draws stays in its own box: `\kern-50em` would paint over the
+   text beside it. The padding keeps the tops of tall glyphs inside the box. */
+.tandem-editor .math-drawn {
+  /* Not inline-block: with `overflow` set, that would sit on its bottom edge, not its baseline. */
+  display: inline-flex;
+  contain: paint;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* `\\[50em]` a thousand times over would push the rest of the document out of reach. */
+  max-height: 300em;
+  /* KaTeX lets the end of an index or a root hang 2px out of its box. Without room for
+     it the box scrolls, and Windows draws a scrollbar. The margin takes the room back. */
+  padding: 0.1em calc(0.05em + 3px) 0.1em 0.05em;
+  margin-right: -3px;
+  cursor: text;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+}
+/* A comment's mark covers the drawing, gaps between glyphs included: it is what a click finds. */
+.tandem-editor .math-drawn [data-annotation-id] {
+  display: inline-block;
+  max-width: 100%;
+}
+.tandem-editor .math-drawn.math-display [data-annotation-id] {
+  display: block;
+}
+/* As wide as the box when its lines can break; the box scrolls when they can't. */
+.tandem-editor .math-drawn > * {
+  min-width: 0;
+}
+.tandem-editor .katex {
+  font-size: 1.1em;
+}
+.tandem-editor .katex-display {
+  margin: 0.3em 0;
+}
+.tandem-editor .math-display {
+  display: block;
+  contain: paint;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--tandem-space-2) 0;
+  margin-right: 0;
+  font-family: var(--tandem-editor-font-family);
+  font-size: var(--tandem-editor-font-size, 16px);
+  line-height: 1.6;
+  white-space: normal;
+}
+.tandem-editor .math-source {
+  font-family: var(--tandem-font-mono);
+  font-size: 0.92em;
+}
+.tandem-editor .math-error {
+  text-decoration: underline wavy var(--tandem-error-border);
+  text-underline-offset: 3px;
+}
+/* The block's own line: the drawing brings its size back. */
+.tandem-editor .math-block-drawn,
+.tandem-editor .math-block-drawn > code {
+  display: block;
+  padding: 0;
+  border: 0;
+  font-size: 0;
+  line-height: 0;
+  background: none;
+}
+.tandem-editor .math-editing > code {
+  display: block;
+  padding: var(--tandem-space-2) var(--tandem-space-3);
+}
+.tandem-editor .math-empty::before {
+  content: "Empty formula";
+  color: var(--tandem-fg-subtle);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+.tandem-editor .math-preview {
+  padding: var(--tandem-space-2) var(--tandem-space-3);
+  border-bottom: 1px dashed var(--tandem-border-strong);
+  user-select: none;
+  cursor: default;
+}
+.tandem-editor .math-problem {
+  color: var(--tandem-error-fg-strong);
+  font-family: var(--tandem-font-sans);
+  font-size: 0.85em;
+  white-space: normal;
 }

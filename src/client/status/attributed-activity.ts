@@ -1,10 +1,12 @@
-import type {
-  PresenceBy,
-  PublishedDisplayKind,
-  PublishedOwnerFields,
+import {
+  type PresenceBy,
+  PUBLISHED_DISPLAY_KINDS,
+  type PublishedDisplayKind,
+  type PublishedOwnerFields,
 } from "../../shared/ownership-published";
 import type { ClaudeAwareness } from "../../shared/types";
 import { holderName } from "../ownership/owner-view";
+import { isTandemAgentKind, tandemAgentName } from "./tandem-agent.svelte";
 
 /**
  * Claude's activity on a document, attributed to the session that wrote it
@@ -36,12 +38,7 @@ import { holderName } from "../ownership/owner-view";
  * only, as a forged status text always could. The server never reads it back.
  */
 
-const DISPLAY_KINDS: ReadonlySet<string> = new Set<PublishedDisplayKind>([
-  "Tandem's Claude",
-  "terminal",
-  "Claude Desktop",
-  "other app",
-]);
+const DISPLAY_KINDS: ReadonlySet<string> = new Set(PUBLISHED_DISPLAY_KINDS);
 
 function readBy(v: unknown): PresenceBy | null {
   if (typeof v !== "object" || v === null) return null;
@@ -120,8 +117,6 @@ export interface ActivityView {
   readonly localChat: unknown;
 }
 
-const TANDEM = "Tandem's Claude";
-
 /**
  * The working pill's text (#651), or null. Beside a running Tandem's Claude
  * (a `pulse` override) its own supervisor-observed turn wins; otherwise the
@@ -136,8 +131,8 @@ export function workingPillText(
   fallback: string,
 ): string | null {
   if (view && view.pulse !== null) {
-    if (view.ownActivity === "working") return `${TANDEM} is working`;
-    return tool && view.canAnimate && by !== null && by !== TANDEM
+    if (view.ownActivity === "working") return `${tandemAgentName()} is working`;
+    return tool && view.canAnimate && by !== null && !isTandemAgentKind(by)
       ? `${by} is ${claudeWorkingLabel(tool)}`
       : null;
   }
@@ -157,7 +152,8 @@ export function statusSuffixText(
   by: string | null,
 ): string | null {
   if (!status || !view?.canAnimate) return null;
-  if (by !== null) return view.pulse !== null && by === TANDEM ? null : ` · ${by}: ${status}`;
+  if (by !== null)
+    return view.pulse !== null && isTandemAgentKind(by) ? null : ` · ${by}: ${status}`;
   if (view.pulse !== null) return null;
   return view.localChat !== null ? ` · Claude: ${status}` : ` · ${status}`;
 }

@@ -6,7 +6,7 @@
  * (detection → card selection → optional Advanced token → applying → done /
  * error), with a "More integrations" section below it surfacing Cowork
  * (opt-in, Windows-only) and an "AI models" row (Set up, which opens
- * Settings → Models; a "coming soon" line only with `BYO_MODELS_ENABLED` false).
+ * Settings → Models & chat; a "coming soon" line only with `BYO_MODELS_ENABLED` false).
  *
  * COWORK sub-view (`view === "cowork"`): a minimal enable screen lifted from
  * CoworkSettings — the firewall/UAC warning renders first and
@@ -26,6 +26,7 @@
  * --tandem-z-above-titlebar, r-5 + shadow-3) and a Tab focus trap re-queried
  * per keypress (the Advanced <details> changes the focusable set while open).
  */
+
 import { tick, untrack } from "svelte";
 import { BYO_MODELS_ENABLED, COWORK_ENABLED } from "../../shared/constants.js";
 import type { ApplyItemResult, ExistingMcpInstall } from "../../shared/integrations/contract.js";
@@ -59,6 +60,7 @@ import {
   type ReachabilityStatus,
   type ReachabilityTarget,
 } from "../hooks/useReachabilityCheck.svelte.js";
+import { resultErrorText } from "../utils/apply-result-text.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";
 import { closeReasonOf, type WizardCloseReason } from "../utils/model-first-run.js";
@@ -73,7 +75,9 @@ import {
   tandemClaudeNeedsSignIn,
 } from "./integration-wizard-helpers.js";
 import LiveRegion from "./LiveRegion.svelte";
+import OpencodeInstallHint from "./OpencodeInstallHint.svelte";
 import PushRoutesInfo from "./PushRoutesInfo.svelte";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 import SettingsTandemClaudeSection from "./settings-tabs/SettingsTandemClaudeSection.svelte";
 
 interface Props {
@@ -147,7 +151,7 @@ const coworkStatus = createCoworkStatus(() => COWORK_ENABLED && isTauriRuntime()
    desktop-only, and covers neither a crash, a deliberate quit, nor anyone who
    already finished the wizard. The real fix is the skill's absent-tools rule.
 
-   Same hook as Settings → Network, so the OS stays the single source of truth
+   Same hook as Settings → General, so the OS stays the single source of truth
    and no `tandem:settings` field appears (see `useAutostart.svelte.ts` — do not
    add one). Gated on the `done` step rather than `open`, so a user who never
    finishes setup is never registered. */
@@ -725,38 +729,6 @@ function resultLabel(result: ApplyItemResult): string {
   return wizard.picked.find((p) => p.id === result.id)?.config.label ?? "Unknown";
 }
 
-/** Plain-language sentence for a failed apply result. Falls back to the
- *  server message, which is validated leak-safe (contract.ts). */
-function resultErrorText(result: ApplyItemResult): string {
-  switch (result.code) {
-    case "WRITE_FAILED":
-      return "Couldn't write the settings file — check it isn't open in another program, then try again.";
-    case "SECRET_MISSING":
-      return "The access token wasn't found — re-enter it under Advanced and try again.";
-    case "TARGET_NOT_DETECTED":
-      return "This assistant's settings file couldn't be found anymore — it may have moved.";
-    case "PATH_REJECTED":
-      return "The settings file is in an unexpected location, so Tandem left it alone for safety.";
-    case "CONFIG_TOO_LARGE":
-      // Deliberately no `tandem doctor` pointer: doctor has no size check, so
-      // it would report this file as `ok` and send the user in a circle.
-      return "Your Claude settings file is too large for Tandem to rewrite safely, so Tandem left it alone.";
-    case "CONFIG_MALFORMED":
-      // No backup path to offer: since #1802 Tandem refuses rather than
-      // copying-then-replacing, so the original file IS the recovery target.
-      //
-      // "usable JSON", not "valid JSON": the same code also covers a file that
-      // parses fine and holds an array, a string or `null` where the object
-      // should be, and calling that invalid JSON sends the user looking for a
-      // syntax error there is none of.
-      return "Your Claude settings file isn't usable — it must be a JSON object. Tandem left it untouched, so fix or restore the file, then try again.";
-    case "OTHER_MCP_NOT_APPLICABLE":
-      return "Tandem can't auto-configure this app — connect it manually from that app's settings.";
-    default:
-      return result.message ?? "Something went wrong applying this one.";
-  }
-}
-
 /** Plain-language lead for the error screen; raw detail stays in the
  *  collapsed Technical details block. */
 const errorLead = $derived.by(() => {
@@ -782,10 +754,10 @@ const doneHeaderState = $derived(computeDoneHeaderState(anyApplyErrors, userClau
 const tandemClaudeLine = $derived(tandemClaudeDoneCopy(wizard.tandemClaude, tandemClaudeLive));
 
 /** Per-row delivery truth, joined the same way `resultLabel` joins the label.
- *  Static (a fact of the target kind), so unlike `reachabilityLine` it needs no
- *  probe and cannot be wrong about a running system. */
+ *  A fact of the kind and of what the apply did, so it needs no probe. */
 function pushSupportNoteFor(id: string): PushSupportNote | null {
-  return pushSupportNote(wizard.picked.find((p) => p.id === id)?.config.kind);
+  const result = wizard.applyResults?.find((r) => r.id === id);
+  return pushSupportNote(wizard.picked.find((p) => p.id === id)?.config.kind, result?.wakePlugin);
 }
 </script>
 
@@ -888,16 +860,16 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
   {/if}
 {/snippet}
 
-<!-- Renders ONLY on a structural "nothing can notify this client" (today:
-     Claude Desktop). There is deliberately no affirmative counterpart — see
-     `pushSupportNote`. -->
+<!-- Renders on a structural "nothing can notify this client" (today: Claude
+     Desktop), and for OpenCode, to say whether its plugin went in. No line
+     promises delivery — see `pushSupportNote`. -->
 {#snippet pushSupportLine(id: string)}
   {@const note = pushSupportNoteFor(id)}
   {#if note}
     <span
       class="iw-push-support"
       data-testid="integration-wizard-push-support-{id}"
-      data-push-support="none"
+      data-push-support={note.wakes ? "wakes" : "none"}
     >
       {note.text}
     </span>
@@ -981,7 +953,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
               <div class="iw-whats-next">
                 {@render checkIcon()}
                 <span>
-                  Cowork is enabled. Manage workspaces in Settings&nbsp;→&nbsp;Network.
+                  Cowork is enabled. Manage workspaces in Settings&nbsp;→&nbsp;AI&nbsp;Assistant.
                 </span>
               </div>
             {:else}
@@ -1158,24 +1130,21 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   </div>
                 {/if}
                 <p class="iw-hint-text">
-                  If you use Claude Code or Claude Desktop, open it once, then check again. To
-                  connect a different MCP-compatible app manually, point it at:
+                  If you use Claude Code, Claude Desktop, or OpenCode, open it once, then check
+                  again. To connect a different MCP-compatible app manually, point it at:
                 </p>
                 <code class="iw-code">{MCP_BASE_URL}/mcp</code>
+                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={async () => { await wizard.refreshDetected({ pickNewOfKind: "opencode" }); }} />
               </div>
             {:else}
               <p class="iw-intro">
-                We'll add a small entry to Claude's settings file so Claude can read and edit the
-                documents you have open in Tandem. Nothing else is touched, and you can undo this
-                any time.
+                We'll add a small entry to your AI client's settings file so it can read and edit
+                the documents you have open in Tandem. Nothing else is touched, and you can undo
+                this any time.
               </p>
               <div class="iw-cards">
                 {#each wizard.existing as install (install.target.configPath)}
-                  <IntegrationTargetCard
-                    {install}
-                    selected={isPicked(install)}
-                    onToggle={() => togglePicked(install)}
-                  />
+                  <IntegrationTargetCard {install} selected={isPicked(install)} onToggle={() => togglePicked(install)} />
                 {/each}
               </div>
 
@@ -1322,10 +1291,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                  before they close it (#1022). -->
             {#if walkthrough && picksClaudeCode && !wizard.detecting}
               <div class="iw-start-mode" data-testid="integration-wizard-start-mode">
-                <SettingsTandemClaudeSection
-                  startModeOnly
-                  onBusyChange={(busy) => (startModeBusy = busy)}
-                />
+                <SettingsSection id="tandem-claude">
+                  <SettingsTandemClaudeSection startModeOnly onBusyChange={(busy) => (startModeBusy = busy)} />
+                </SettingsSection>
               </div>
             {/if}
             <p
@@ -1412,7 +1380,11 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                     <span class="iw-result-text">
                       <span class="iw-result-name">{resultLabel(result)}</span>
                       {#if result.status === "applied"}
-                        <span class="iw-result-detail">Connected</span>
+                        <span class="iw-result-detail"
+                          >{result.switchedOff
+                            ? "Set up, but switched off in OpenCode's own settings"
+                            : "Connected"}</span
+                        >
                         {@render reachabilityLine(result.id)}
                         {@render pushSupportLine(result.id)}
                       {:else if result.status === "skipped"}
@@ -1493,7 +1465,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   onchange={(e) => void toggleWizardAutostart(e.currentTarget)}
                 />
                 <span>
-                  <span class="iw-autostart-title">Start Tandem when my computer starts</span>
+                  <span class="iw-autostart-title">Start Tandem at login</span>
                   <span class="iw-autostart-sub">
                     So Tandem is already running when you ask Claude to open a document — if it
                     isn't, Claude starts with no Tandem tools at all. Starts minimized to the

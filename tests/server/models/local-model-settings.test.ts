@@ -779,7 +779,7 @@ describe("local-model editing setting (#1123)", () => {
     it("the wording says what was allowed and where to switch it off", () => {
       expect(EDITING_ON_NOTICE).toMatch(/comment on and suggest changes/);
       expect(EDITING_ON_NOTICE).toMatch(/If you did not switch this on/);
-      expect(EDITING_ON_NOTICE).toMatch(/switch it off in Settings → Models/);
+      expect(EDITING_ON_NOTICE).toMatch(/switch it off in Settings → Models & chat/);
     });
 
     it("is pushed only once editing really is on", async () => {

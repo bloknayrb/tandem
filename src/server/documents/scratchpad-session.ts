@@ -34,6 +34,7 @@ import { addStartupNotice } from "../startup-notices.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { cloneFallbackIntoDoc, openScratchpadAs } from "./open.js";
 import { sessionStateBytes } from "./open-state-cap.js";
+import { inTabOrder, type PreviousTabs } from "./tab-order.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -116,6 +117,7 @@ function notice(message: string): void {
 export async function restoreScratchpads(
   newestDocument: number,
   windowMs: number,
+  previousTabs: PreviousTabs | null = null,
 ): Promise<number> {
   const uuids = await listScratchpadUuids();
   if (uuids.length === 0) return 0;
@@ -148,11 +150,15 @@ export async function restoreScratchpads(
     );
   }
 
-  // Oldest first. A normal stop saves every tab in order, so this is mostly tab
-  // order; after a crash it is the order they were last changed in.
-  wasOpen.sort((a, b) => stampOf(a) - stampOf(b));
+  // The last run's tab order, like the documents before them; oldest-saved first
+  // where that run's list is missing.
+  wasOpen.sort((a, b) => stampOf(b) - stampOf(a));
+  const ordered = inTabOrder(
+    wasOpen.map((s) => ({ ...s, filePath: scratchpadPath(s.uuid) })),
+    previousTabs,
+  );
   let restored = 0;
-  for (const scratchpad of wasOpen) {
+  for (const scratchpad of ordered) {
     try {
       await reopen(scratchpad);
       restored++;

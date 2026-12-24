@@ -30,6 +30,8 @@ export interface ToolCaller {
    * was aborted before its turn came.
    */
   readonly signal?: AbortSignal;
+  /** Validated MCP `clientInfo.name` captured at initialize (#2115, #2455, ADR-060 D1). */
+  readonly clientName?: string;
 }
 
 /**
@@ -49,13 +51,16 @@ export interface ToolCaller {
 export function resolveToolCaller(): ToolCaller | null {
   const ctx = getMcpContext();
   const claudeSessionId = ctx?.claudeSessionId;
+  const clientName = ctx?.clientName;
+  const optFields = {
+    ...(claudeSessionId !== undefined ? { claudeSessionId } : {}),
+    ...(clientName !== undefined ? { clientName } : {}),
+  };
   if (!ownershipEnabled()) {
-    return claudeSessionId === undefined ? {} : { claudeSessionId };
+    return optFields;
   }
   if (ctx?.ownerId !== undefined) {
-    return claudeSessionId === undefined
-      ? { ownerId: ctx.ownerId }
-      : { ownerId: ctx.ownerId, claudeSessionId };
+    return { ownerId: ctx.ownerId, ...optFields };
   }
   if (ctx === undefined && getOwnershipTransportMode() === "stdio") {
     return { ownerId: LOCAL_OWNER_ID };

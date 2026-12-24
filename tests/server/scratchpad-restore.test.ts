@@ -49,6 +49,7 @@ import { setChatClientWritesUndone } from "../../src/server/chat-client-writes.j
 import { openFromUpload, openScratchpad } from "../../src/server/documents/open.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
 import { saveChangedScratchpads } from "../../src/server/documents/scratchpad-saves.js";
+import { type PreviousTabs, readPreviousTabs } from "../../src/server/documents/tab-order.js";
 import {
   closeDocumentById,
   getActiveDocId,
@@ -83,17 +84,17 @@ function dropRooms(): void {
 }
 
 /** Quit cleanly, then start again. */
-async function restart(previousActive: string | null = null): Promise<number> {
+async function restart(previousTabs: PreviousTabs | null = null): Promise<number> {
   stopAutoSave();
   await saveCurrentSession();
-  return crashAndStart(previousActive);
+  return crashAndStart(previousTabs);
 }
 
 /** Start again without any save: only what is already on disk survives. */
-async function crashAndStart(previousActive: string | null = null): Promise<number> {
+async function crashAndStart(previousTabs: PreviousTabs | null = null): Promise<number> {
   stopAutoSave();
   dropRooms();
-  return restoreOpenDocuments(previousActive);
+  return restoreOpenDocuments(previousTabs);
 }
 
 function type(id: string, text: string): void {
@@ -145,9 +146,11 @@ describe("restoring scratchpads", () => {
     );
     const before = bodyOf(a);
 
-    expect(await restart(b)).toBe(3);
+    // An order that is neither the save order nor its reverse.
+    const tabs = [b, a, empty].map((id) => ({ id, filePath: getOpenDocs().get(id)?.filePath }));
+    expect(await restart(readPreviousTabs(tabs, b))).toBe(3);
 
-    expect([...getOpenDocs().keys()].sort()).toEqual([a, b, empty].sort());
+    expect([...getOpenDocs().keys()]).toEqual([b, a, empty]);
     expect(getActiveDocId()).toBe(b);
     expect(bodyOf(a)).toBe(before);
     expect(before).toContain("bold");

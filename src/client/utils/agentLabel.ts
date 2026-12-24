@@ -24,7 +24,8 @@
  * Pure + framework-free so it can be unit-tested directly.
  */
 
-import type { AgentIdentity } from "../../shared/types.js";
+import { clientAttributionLabel } from "../../shared/client-attribution.js";
+import type { AgentIdentity, ClientAttribution } from "../../shared/types.js";
 import type { ModelProvider, ModelRegistryEntry } from "../hooks/useTandemSettings.js";
 
 export type AgentLabelStyle = "family" | "model";
@@ -114,9 +115,15 @@ export const AI_FILTER_LABEL = "AI";
  * byline), and the identity test first (a Claude-side row must never read
  * "Local model").
  */
-export function agentBylineLabel(identity: AgentIdentity | undefined, family: string): string {
-  if (!identity) return family;
-  return typeof identity.displayName === "string" && identity.displayName
-    ? identity.displayName
-    : LOCAL_MODEL_LABEL;
+export function agentBylineLabel(
+  identity: AgentIdentity | undefined,
+  family: string,
+  clientAttribution?: ClientAttribution,
+): string {
+  if (identity) {
+    return typeof identity.displayName === "string" && identity.displayName
+      ? identity.displayName
+      : LOCAL_MODEL_LABEL;
+  }
+  return clientAttributionLabel(clientAttribution) ?? family;
 }

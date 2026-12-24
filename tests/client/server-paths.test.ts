@@ -138,12 +138,12 @@ describe("replayTutorial (#2605)", () => {
  */
 describe("Settings > Replay tutorial uses the restoring route", () => {
   const src = readFileSync(
-    join(import.meta.dirname, "..", "..", "src", "client", "components", "SettingsModal.svelte"),
+    join(import.meta.dirname, "..", "..", "src", "client", "settings", "help-actions.svelte.ts"),
     "utf8",
   );
   const handler = src.slice(
     src.indexOf("async function handleReplayTutorial"),
-    src.indexOf("</script>", src.indexOf("async function handleReplayTutorial")),
+    src.indexOf("const replay = createAction", src.indexOf("async function handleReplayTutorial")),
   );
 
   it("calls replayTutorial()", () => {

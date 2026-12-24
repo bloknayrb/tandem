@@ -175,6 +175,10 @@ other seven.
    master, plus the `merge_group` run if the PR went through a merge queue. As
    of 2026-10-21 PRs merged directly, and a PR behind master had to be updated
    and re-run first (CLAUDE.md, Status).
+   The advisory `macos-arm64` job must be green on that commit as well. PRs test
+   on Intel Macs only, so it is the only run of the Rust and reaper tests on
+   Apple silicon before the release builds for it. If it was cancelled for lack
+   of a machine, re-run it before tagging.
 
 6. Tag the release on the master tip and push the tag:
    ```bash

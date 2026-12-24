@@ -28,6 +28,8 @@ import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
+import { MathInputExtension } from "./extensions/math-input";
+import { MathViewExtension } from "./extensions/math-view";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
 import {
@@ -39,6 +41,7 @@ import {
 } from "./extensions/pmd-view";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
+import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import LinkEditor from "./toolbar/LinkEditor.svelte";
@@ -52,6 +55,7 @@ import {
   SECURITY_REJECT_REASONS,
 } from "./utils/relative-link";
 import { isSafeExternalHref } from "./utils/url-safety";
+import "./tiptap-base.css";
 import "./editor.css";
 
 // SAFE_EXTERNAL_PREFIXES + isSafeExternalHref hoisted to ./utils/url-safety.ts
@@ -154,6 +158,7 @@ $effect(() => {
 
   const next = new TiptapEditor({
     element: editorRoot,
+    injectCSS: false, // blocked in the desktop app; see tiptap-base.css
     extensions: [
       // Schema-defining extensions (StarterKit, ListItemCheckbox, the
       // underline/superscript/subscript marks, Highlight, Link, Image,
@@ -202,6 +207,7 @@ $effect(() => {
       }),
       SlashCommandExtension.configure({
         onOpenChange: onSlashCommandMenuChange,
+        getFormat: () => format ?? undefined,
       }),
       FindReplaceExtension,
       SelectionDecorationExtension,
@@ -229,6 +235,11 @@ $effect(() => {
       // Draws a .pmd body's directives, ids and inline directives over their
       // source; decorations only, so nothing it does reaches the document.
       PmdViewExtension.configure({ getFormat: () => format ?? undefined }),
+      // The same for a Markdown document's LaTeX formulas, and what typing one needs.
+      MathViewExtension.configure({ getFormat: () => format ?? undefined }),
+      MathInputExtension.configure({ getFormat: () => format ?? undefined }),
+      // Joins a Markdown file's hand-wrapped lines on screen; decorations only.
+      SoftWrapExtension.configure({ getFormat: () => format ?? undefined }),
     ],
     editorProps: makeEditorProps(
       untrack(() => spellcheckOn),

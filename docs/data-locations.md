@@ -58,10 +58,14 @@ Inside either directory:
 | `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock`. A file nobody has written for 30 days is deleted at start-up, unless it records that you deleted a tutorial annotation or an imported Word comment: then it is cut down to that record and kept (#2009). |
 | `doc-backups/` | Pre-overwrite snapshots of your documents — verbatim byte copies taken before Tandem's first write to a file each run (and before every restore Claude or the Version history makes, and before the next save after the conflict banner's Keep) — plus copies of unsaved edits a Claude reload, restore or close, a Version history restore or the conflict banner's Reload, discarded (`-unsaved` in the name), and a `kept-unseen.json` listing the kept edits Claude's actions left that you have not been shown yet; restorable with any file manager (see [troubleshooting → Recovering a previous version](troubleshooting.md#recovering-a-previous-version-of-a-document)) |
 | `integrations.json` | Integration config; secrets are keychain references, not plaintext |
-| `local-model-settings.json` | Whether local models may comment on and suggest changes to your document (Settings → Models). Written from v0.32.0. Missing or unreadable means off, and so does a file whose `version` is not exactly the one this build writes: a file written by a later build reads as off, can still be switched off from this build (its `version` and unknown keys are kept), and is never written as on by it (switching it on from this build lasts until Tandem restarts and is reported as not saved). |
-| `local-model-announced.json` | What Tandem has on record about your local-model settings: whether you switched commenting on in Tandem's own window (or were told it is on), which model you chose to answer chat (or were last told answers it), and, until Tandem has shown you its one-time note about it, which model it found already saved the first time local models were switched on; whether your chat is set to be answered by a local model, and whether you chose that yourself in Tandem's own window (or were only told); and whether a notice that your chat is answered by Claude again is still owed to you. Tandem compares this with the saved settings at start-up and tells you if they differ. Written from v0.32.0. Deleting it only makes Tandem tell you again, as long as `local-model-baseline.json` is still there (see the next row). |
-| `chat-answerer.json` | Who answers your chat: Claude or a local model. Written from v0.32.0. Missing, unreadable or not understood means Claude; a file from a newer version of Tandem reads as Claude too. When you choose Claude in Tandem's own window it is written as `answerer: "claude"` with a `setBy: "own-window"` mark, so the next start knows the choice was yours and says nothing. Deleting it switches your chat back to Claude; if you had chosen a local model, Tandem tells you so at the next start. If a switch to Claude could not write the file, Tandem renames it to `.chat-answerer.json.removed-by-tandem` beside it instead (or, if that rename fails, empties the file in place, which reads as Claude), so the next start does not say the file was removed; Tandem deletes that marker when it writes the file again; a write by another program clears it only at the next start. It is safe to delete. |
+| `local-model-settings.json` | Whether local models may comment on and suggest changes to your document (Settings → Models & chat). Written from v0.32.0. Missing or unreadable means off, and so does a file whose `version` is not exactly the one this build writes: a file written by a later build reads as off, can still be switched off from this build (its `version` and unknown keys are kept), and is never written as on by it (switching it on from this build lasts until Tandem restarts and is reported as not saved). |
+| `local-model-announced.json` | What Tandem has on record about your local-model settings: whether you switched commenting on in Tandem's own window (or were told it is on), which model you chose to answer chat (or were last told answers it), and, until Tandem has shown you its one-time note about it, which model it found already saved the first time local models were switched on; whether your chat is set to be answered by a local model, and whether you chose that yourself in Tandem's own window (or were only told); and whether a notice that chat is no longer set to your local model is still owed to you. Tandem compares this with the saved settings at start-up and tells you if they differ. Written from v0.32.0. Deleting it only makes Tandem tell you again, as long as `local-model-baseline.json` is still there (see the next row). |
+| `chat-answerer.json` | Who answers your chat: Claude (shown as **Connected assistant** in Settings, and the value for whichever assistant you connect or Tandem runs) or a local model. Written from v0.32.0. Missing, unreadable or not understood means Claude; a file from a newer version of Tandem reads as Claude too. When you choose Claude in Tandem's own window it is written as `answerer: "claude"` with a `setBy: "own-window"` mark, so the next start knows the choice was yours and says nothing. Deleting it switches your chat back to Claude; if you had chosen a local model, Tandem tells you so at the next start. If a switch to Claude could not write the file, Tandem renames it to `.chat-answerer.json.removed-by-tandem` beside it instead (or, if that rename fails, empties the file in place, which reads as Claude), so the next start does not say the file was removed; Tandem deletes that marker when it writes the file again; a write by another program clears it only at the next start. It is safe to delete. |
 | `local-model-baseline.json` | A marker written once, the first time Tandem starts with local models switched on: it means "the model found then was taken as your starting point", so nobody is warned about a model saved before local models existed. Written from v0.32.0. Deleting it changes nothing unless `local-model-announced.json` is missing too, in which case the next start takes what it finds as the starting point again. |
+| `model-keys.json` | The API keys you saved for local models (Settings → Models & chat), in plain text, readable only by your user account. Each is stored with the server address it was typed for and is sent only there. Deleting the file removes every saved key; the models stay. If the file can't be read, Tandem changes nothing in it: delete it and enter the keys again. A key is removed when you remove it or its model. |
+| `managed-agent.json` | Which assistant Tandem runs itself: Claude Code or OpenCode (Settings → AI Assistant → Assistant Tandem runs). Missing or unreadable means Claude. |
+| `acp-settings.json` | How the OpenCode that Tandem runs starts: automatically, when you click Start, or off, and after how long idle it stops. Missing or unreadable means automatically. |
+| `acp-workdir/` | The empty folder that OpenCode runs in. Tandem puts nothing there. OpenCode keeps its own history in its own data folder, including the text it read from your documents. |
 | `launcher-settings.json` | How Tandem's own Claude starts and how long it runs (Settings → AI Assistant → Tandem's Claude, #2195). Deleting it restores the defaults: start automatically, keep running. |
 | `v1-walkthrough.json` | **From the next release.** Whether you have been through the setup wizard on v1.0 (#2198). Not written before v1.0, unless `TANDEM_FORCE_V1_WALKTHROUGH=1` is set for release-candidate testing. Written once, when you click **Keep this setup** or an Apply succeeds. Until it exists, every launch of a v1.0 release opens the wizard and holds Tandem's Claude until you confirm. Deleting it brings the walkthrough back on the next launch; an unreadable one is treated as done. |
 | `first-run-greeting.json` | Whether Tandem's own Claude still owes you its one-time hello in the chat panel (#2197): written `owed` on a first install and on the first run of v1.0, `done` once the hello arrives. Deleting it does not bring the hello back on its own; it is armed again only on a first install or the first run of v1.0. |
@@ -70,7 +74,7 @@ Inside either directory:
 | `owner.json` | Which install claimed this directory (`{"version", "flavor"}`). Delete it only to hand the directory to the other flavor deliberately; doing so does not re-run the one-time npm import. |
 | `npm-migration-complete` | **Desktop location only.** The record that the one-time copy from the npm directory already happened. Deleting it makes the next desktop launch re-import that directory, so leave it alone. |
 | `auth-token` | **npm location only.** Its path is derived from the `env-paths` root directly and deliberately ignores `TANDEM_APP_DATA_DIR`, so it never appears in the desktop directory. The desktop keeps its token in the OS keychain and passes it to the sidecar, but it also uses this npm-location file as its fallback: it reads the file when the keychain has no entry (adopting a token an npm install already minted, which it then keeps file-only rather than copying into the keychain, so the two installs share one token), and writes it when the keychain is unavailable (for example Linux without Secret Service). So the file can exist on a machine with no npm install at all. The auto-generated Bearer token (mode `0o600` on POSIX; the desktop fallback writer narrows it to that just after writing) that non-loopback callers must present. Deleting it makes Tandem mint a new one on next launch, which invalidates any config still carrying the old value — run `tandem rotate-token` instead of deleting it by hand. |
-| `license.json` | **Your activated license.** Contains the signed blob, which carries your email address — the only identity information Tandem writes to disk. To remove it, use Settings → License → Remove license or `tandem deactivate` (#1943) rather than deleting it by hand: both also clear `license-grace.json`, and nothing is sent anywhere. Either way, getting it back means re-activating from the key you were emailed. |
+| `license.json` | **Your activated license.** Contains the signed blob, which carries your email address — the only identity information Tandem writes to disk. To remove it, use Settings → License → **Remove license** or `tandem deactivate` (#1943) rather than deleting it by hand: both also clear `license-grace.json`, and nothing is sent anywhere. Either way, getting it back means re-activating from the key you were emailed. |
 | `license-grace.json` | The licence grace period's record (#2231): when each installed license file first failed its check, keyed by a SHA-256 of the file's contents (`0o600` on POSIX). Written only on a build where licensing is enforced, never by a dark build; cleared when a license verifies and by Remove license. Deleting it restarts a grace period, exactly as deleting `trial.json` restarts the trial — it is no stronger than the trial clock. |
 | `trial.json` | The trial clock's start timestamp. Deleting it restarts the trial (the clock is deliberately soft — see [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license)). This file and `license.json` both live under `TANDEM_APP_DATA_DIR`, so pointing that variable at a new directory presents a fresh trial and an apparently-unlicensed device. |
 | `.backups/` | Backups of `~/.claude.json` and the Claude Desktop config, taken before Tandem rewrote an entry you had customized, named `claude-json-<YYYYMMDD-HHMMSS>-<id>.json`, and of `~/.claude.json` before the startup sweep rewrites it (since #2358 PR 2b: the switch to the bridge and its repairs), named `sweep-claude-json-<YYYYMMDD-HHMMSS>-<id>.json` (written first as `….json.part` and renamed once filled; a leftover `.part` from a killed run is removed by a later start once it is an hour old). The three most recent of each kind are kept, so three later sweep repairs push out the copy taken before the first switch. They hold the config's tokens, so they are user-only |
@@ -81,7 +85,7 @@ Inside either directory:
 | `sample/` | **Desktop location only.** The sample documents, including the welcome tutorial, copied in on first run |
 | `bin/<version>/` | **Linux AppImage desktop only** (#2358): a copy of Tandem's stdio bridge (`dist/stdio-bridge/index.js`, plus a `package.json` marking it an ES module) that Claude Code's `tandem` entry runs, because the AppImage's own files disappear when it quits. Re-checked against the bundled file on every start; older versions' copies are removed once no Claude config names them. Deleting it while Tandem is closed makes Claude Code's Tandem tools fail to start until Tandem's next launch recreates it |
 | `client-config-home/` | **Development and tests only**: when Tandem runs without a build (tsx, vitest), it treats this folder as your home for Claude client configs and the skill, so a development run never touches your real `~/.claude.json`. A release build never creates it. `TANDEM_CLIENT_CONFIG_HOME` points this at another folder instead. `npm run doctor` from a checkout still reads the real one, so it can disagree with what a development setup just wrote |
-| `models.json` | Your local models (Settings → Models), from v0.32.0. An older version may have written it from settings saved in the browser |
+| `models.json` | Your local models (Settings → Models & chat), from v0.32.0. An older version may have written it from settings saved in the browser |
 
 You may also see `.tandem-tmp-*` files inside `sessions/` and `annotations/`. These are
 half-finished atomic writes orphaned when the process was killed between writing and renaming
@@ -144,7 +148,7 @@ automatic scrub is a different program: it runs inside the desktop binary
 that the installer does not keep. The installer's details pane shows its exit
 code and nothing else.
 
-The desktop app's **Settings → About → Open Log Folder** button opens the
+The desktop app's **Settings → Help & about → Open log folder** button opens the
 right directory for you.
 
 ## OS keychain
@@ -163,7 +167,8 @@ macOS Keychain, Linux Secret Service):
   alone does not say which.
 - `tandem-integrations` — Tandem's own integration auth tokens.
 - `tandem-models` — API keys for cloud model providers. No version from v0.32.0 offers one, so a
-  key is here only if an earlier version saved it.
+  key is here only if an earlier version saved it. A local model's API key is not here: it is in
+  `model-keys.json`, above.
 
 Whether these entries actually reach your OS keychain on the desktop app is
 tracked in **#1761**, and the bound is now narrower than that issue's title
@@ -229,11 +234,14 @@ These are what go stale if you delete Tandem without cleaning up:
   Microsoft Store installs).
 - `~/.claude/skills/tandem/SKILL.md` — the bundled skill Claude Code
   auto-discovers.
+- OpenCode's settings folder (`~/.config/opencode/`, or under `XDG_CONFIG_HOME`), if you
+  connected OpenCode: the `tandem` entry under `mcp` in `opencode.json`, and the plugin
+  `plugins/tandem-wake.js` (or `plugins/tandem-wake.off`, if you switched it off). A plugin left behind does nothing until OpenCode uses a Tandem tool.
 - Windows only, and only if you enabled Cowork in v0.28.0 or earlier:
   `Tandem Cowork*` firewall rules and Cowork plugin registration entries (see
   [below](#if-you-enabled-cowork-in-an-earlier-version)).
 - The start-at-login registration, **if you turned that setting on**
-  (Settings → Network). It lives outside the app-data directory, so deleting
+  (Settings → General). It lives outside the app-data directory, so deleting
   app data does not remove it, and an orphan makes your OS try to launch a
   binary that isn't there on every login:
 
@@ -295,7 +303,7 @@ to retire it.
 entries, `cowork-meta.json` and the start-at-login registration, and it attempts
 the `Tandem Cowork*` firewall rules (deleting those needs an administrator, which
 the uninstaller is not). The MCP entries in `~/.claude.json` and the Claude Desktop config,
-and the bundled skill at `~/.claude/skills/tandem/`, are **not** touched — that
+the bundled skill at `~/.claude/skills/tandem/` and what Tandem added to OpenCode are **not** touched — that
 half lives in the npm CLI, whose bundle the desktop app does not ship. So run
 the command below yourself as well if you want no traces. The automatic scrub is
 also skipped during an *upgrade* (the installer runs the old uninstaller to
@@ -346,7 +354,8 @@ On a Linux AppImage, Claude Code's `tandem` entry runs the bridge copy in `bin/<
 3. Open `~/.claude.json` in an editor and delete the `"tandem"` (and
    `"tandem-channel"`, if present) keys under `"mcpServers"`. Do the same in
    `claude_desktop_config.json` if you use Claude Desktop.
-4. Delete `~/.claude/skills/tandem/`.
+4. Delete `~/.claude/skills/tandem/`. If you connected OpenCode, delete
+   `plugins/tandem-wake.js` and the `tandem` entry in its settings folder too.
 5. Remove the three keychain services (`tandem`, `tandem-integrations`,
    `tandem-models`) with your OS's credential manager. Any of them may simply
    not be there — see the note above.

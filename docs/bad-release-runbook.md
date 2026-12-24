@@ -15,7 +15,7 @@ This runbook stops a rollout **at the source**. It does not roll back installed 
 rules out on the client. The two do not conflict: ADR-043 is about what the app does to itself,
 and this is about what the release channels offer.
 
-It is one of the v1.0 [documentation gates](roadmap.md#v100-exit-criteria): written, and
+It is one of the v1.0 [documentation gates](roadmap-v1.md#v100-exit-criteria): written, and
 rehearsed once without moving the real `latest` pointer. The rehearsal is
 [below](#rehearsal-v10-gate). It has **not been run yet** (see [Rehearsal record](#rehearsal-record)).
 
@@ -170,7 +170,7 @@ and runs the same three steps as `npm run build:tauri` with it. The overlay chan
   desktop shell's version: what the updater compares, what the pending-update marker checks after
   the restart, and what the installer registers (Windows: Settings → Apps, or the exe's
   Properties → Details; macOS: Get Info on `Tandem.app`). That is where you tell a staging build
-  apart. **About and Copy Diagnostics do not show it**: they report the version compiled into the
+  apart. **About and Copy diagnostics do not show it**: they report the version compiled into the
   checkout (`Cargo.toml` and `package.json`, which the release pins keep equal), so a staging build built from a checkout of release X already reads X there.
   After an update the installed version is the release's, and the "may not have finished updating"
   banner stays away.
@@ -255,7 +255,7 @@ Windows. Nothing here touches the real `latest` pointer.
    `mcp-publisher status` is not rehearsed: any status change on a real version is public, and
    `--status active` reverses it.
 9. **Plugin.** Not rehearsed: step 3 is an ordinary PR.
-10. Record the outcome below, and tick the roadmap gate.
+10. Record the outcome below, and delete its line under "Still unchecked from v1.0" in [roadmap.md](roadmap.md#still-unchecked-from-v10).
 
 ## Rehearsal record
 

@@ -25,6 +25,7 @@ import path from "node:path";
 import { atomicWrite, runSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { resolveAppDataDir } from "../platform.js";
+import { settlesWithin } from "../settles-within.js";
 import {
   failureState,
   getOrInitFailureState,
@@ -37,6 +38,7 @@ import {
   lockfilePayload,
   parseLockfile,
 } from "./lockfile.js";
+import { preservePartialEnvelope } from "./partial-envelope.js";
 import {
   describeProcessName,
   isTandemLikeProcessName,
@@ -711,25 +713,13 @@ async function flushOne(docHash: string): Promise<void> {
 }
 
 /**
- * Copy a partially-readable envelope to `<file>.partial.<8 hex of sha256(raw)>`
- * (#1791(a)). Returns the copy's path — including when an identical copy
- * already exists — or `null` when nothing was preserved. Every destructive
- * sweeper refuses the `.partial.` shape, so the copy outlives the envelope.
+ * Write every document's pending snapshot now, and wait for the writes already
+ * running. For shutdown (#2777): an edit inside the 100 ms debounce, or one
+ * whose write is retrying a held file (#2623), was otherwise dropped at exit.
+ * Never rejects: a document that fails is recorded and does not stop the rest.
  */
-export async function preservePartialEnvelope(file: string, raw: string): Promise<string | null> {
-  const digest = crypto.createHash("sha256").update(raw, "utf-8").digest("hex").slice(0, 8);
-  const partialPath = `${file}.partial.${digest}`;
-  try {
-    await fs.copyFile(file, partialPath, fs.constants.COPYFILE_EXCL);
-  } catch (copyErr) {
-    if ((copyErr as NodeJS.ErrnoException).code !== "EEXIST") {
-      console.error(
-        `[ANNOTATION-STORE] Failed to preserve partially-readable file ${file}: ${(copyErr as Error).message}`,
-      );
-      return null;
-    }
-  }
-  return partialPath;
+export async function flushAllStores(): Promise<void> {
+  await Promise.allSettled([...new Set([...pending.keys(), ...diskWrites.keys()])].map(flushOne));
 }
 
 async function loadOne(docHash: string, filePath: string): Promise<AnnotationDocV1> {
@@ -1008,15 +998,7 @@ export async function quiesceForTesting(): Promise<void> {
     const running = [...diskWrites.values(), ...abandonedWrites];
     if (running.length === 0) return;
     const left = deadline - Date.now();
-    let timer: NodeJS.Timeout | undefined;
-    const timedOut = await Promise.race([
-      Promise.allSettled(running).then(() => false),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(true), Math.max(0, left));
-      }),
-    ]);
-    clearTimeout(timer);
-    if (timedOut) {
+    if (!(await settlesWithin(Promise.allSettled(running), Math.max(0, left)))) {
       throw new Error(
         `annotation store still writing after ${QUIESCE_CAP_MS} ms: ${[...diskWrites.keys()].join(", ") || "(abandoned writes)"}`,
       );

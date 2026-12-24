@@ -46,13 +46,6 @@ export interface ClientKeychainBackend {
 interface HttpBackendOptions {
   fetchFn?: typeof fetch;
   baseUrl?: string;
-  /**
-   * Path builder for the secrets endpoint. Defaults to
-   * `apiIntegrationsSecretPath` (MCP-client tokens). The Models registry
-   * (#659) supplies `apiModelsSecretPath` so outbound provider API keys
-   * route to the `tandem-models` keychain service.
-   */
-  pathFor?: (ref: string) => string;
 }
 
 export function createHttpKeychainBackend(opts: HttpBackendOptions = {}): ClientKeychainBackend {
@@ -60,11 +53,10 @@ export function createHttpKeychainBackend(opts: HttpBackendOptions = {}): Client
   // capturing the bound reference here would freeze the stub out.
   const fetchFn: typeof fetch = opts.fetchFn ?? ((...args) => globalThis.fetch(...args));
   const baseUrl = opts.baseUrl ?? "";
-  const pathFor = opts.pathFor ?? apiIntegrationsSecretPath;
   return {
     async set(ref, secret) {
       try {
-        const res = await fetchFn(`${baseUrl}${pathFor(ref)}`, {
+        const res = await fetchFn(`${baseUrl}${apiIntegrationsSecretPath(ref)}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ secret }),
@@ -80,9 +72,11 @@ export function createHttpKeychainBackend(opts: HttpBackendOptions = {}): Client
       }
     },
     async delete(ref) {
-      await fetchFn(`${baseUrl}${pathFor(ref)}`, { method: "DELETE" }).catch(() => {
-        /* best-effort */
-      });
+      await fetchFn(`${baseUrl}${apiIntegrationsSecretPath(ref)}`, { method: "DELETE" }).catch(
+        () => {
+          /* best-effort */
+        },
+      );
     },
   };
 }
@@ -190,6 +184,5 @@ export function createDefaultKeychainBackend(
     : createHttpKeychainBackend({
         fetchFn: opts.fetchFn,
         baseUrl: opts.baseUrl,
-        pathFor: opts.pathFor,
       });
 }

@@ -96,6 +96,7 @@ import {
   type LauncherStatus,
 } from "../../shared/launcher/contract.js";
 import { deliveryStall } from "../status/delivery-stall.js";
+import { unlessOtherAgent } from "../status/tandem-agent.svelte.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import type { AiNotice } from "../utils/license-ui.js";
 
@@ -718,7 +719,9 @@ export function createAiReadiness(deps: {
    */
   chatStaleMs?: () => number | null;
 }): AiReadiness {
-  let status = $state<LauncherStatus | null>(null);
+  let launcherStatus = $state<LauncherStatus | null>(null);
+  // While Tandem runs another agent (ADR-060) nothing about its Claude is to be reported.
+  const status = $derived(unlessOtherAgent(launcherStatus));
   // Whether an MCP client transport is currently open (from `/health`). An
   // active session means AI works regardless of launcher state (#1054).
   let mcpSessionActive = $state(false);
@@ -807,14 +810,10 @@ export function createAiReadiness(deps: {
    * lands on "booting" — "we do not know" — rather than on a fabricated
    * launcher state.
    *
-   * "Two reads" is not "~16s" here, and the difference is deliberate rather than
-   * overlooked. `refreshAiReadinessAfterLauncherAction` fires two extra polls at
-   * 2s and 5s after a restart action, so a dead API demotes in seconds on that
-   * path. There is no `fromPoll` equivalent because there is nothing to exempt —
-   * every launcher read IS a poll, one per generation, and a burst issued
-   * precisely to observe a state change should be allowed to observe it. The
-   * outcome is "booting" during a restart the user just asked for, which is
-   * both accurate and unalarming.
+   * "Two reads" is not "~16s" here, deliberately:
+   * `refreshAiReadinessAfterLauncherAction` polls again 2s and 5s after a restart
+   * action, so a dead API demotes in seconds on that path, to "booting" during a
+   * restart the user just asked for.
    *
    * Note the asymmetry with `/health`: a non-OK or unparseable
    * response is NOT a strike here, because unlike `makeHealthHandler` the
@@ -831,7 +830,7 @@ export function createAiReadiness(deps: {
     } catch {
       // Nothing answered. Strike — and once the run is long enough, stop
       // presenting a launcher state read from a server that is gone.
-      if (launcherStrikes.record(false) && mine === gen && !destroyed) status = null;
+      if (launcherStrikes.record(false) && mine === gen && !destroyed) launcherStatus = null;
       return;
     }
     launcherStrikes.record(true);
@@ -861,11 +860,12 @@ export function createAiReadiness(deps: {
       return;
     }
     const next = body as LauncherStatus;
-    if (isRunning(next) && !(status !== null && isRunning(status))) launcherRunEpoch++;
+    if (isRunning(next) && !(launcherStatus !== null && isRunning(launcherStatus)))
+      launcherRunEpoch++;
     const nextStandby = next.available && !next.running ? next.standby : undefined;
     if (nextStandby === undefined) standbySince = null;
     else if (standbySince === null) standbySince = Date.now();
-    status = next;
+    launcherStatus = next;
     launcherFresh = true;
     settledOnce = true;
   }

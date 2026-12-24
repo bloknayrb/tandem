@@ -180,7 +180,7 @@ describe("SettingsModelsTab — local-model editing control", () => {
     const { container } = mount();
     const help = container.querySelector("#local-model-editing-help");
     expect(help?.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Experimental — review every suggestion. This applies only while chat is set to your local model; while chat is set to Claude, local models are sent nothing. When this is on, your local model can add comments and suggest replacements, except in Solo mode, where it replies in chat only. When it is off, it can read your document and reply in chat only. A change here applies from your next message; switching it off also stops a reply that is already running from adding more.",
+      "Experimental — review every suggestion. This applies only while chat is set to your local model; while chat is set to Connected assistant, local models are sent nothing. When this is on, your local model can add comments and suggest replacements, except in Solo mode, where it replies in chat only. When it is off, it can read your document and reply in chat only. A change here applies from your next message; switching it off also stops a reply that is already running from adding more.",
     );
   });
 

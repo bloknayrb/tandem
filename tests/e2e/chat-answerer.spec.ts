@@ -3,7 +3,7 @@ import { expectOnlyAllowanceNotices, resetLocalModelState } from "./helpers";
 import { ANSWERER_LOCAL_NOTICE, CHAT_ANSWERER_CLAUDE_STATUS } from "./local-model-strings";
 
 /**
- * "Who answers your chat" in Settings → Models (#1123 part B, R2, R10.3).
+ * "Who answers your chat" in Settings → Models & chat (#1123 part B, R2, R10.3).
  *
  * Runs in `check`'s E2E with local models on (ADR-039, #1123). Who answers chat is
  * SERVER state that outlives the page, so it is reset from Node before and
