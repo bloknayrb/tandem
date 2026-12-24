@@ -233,7 +233,9 @@ describe("linux-package-smoke.sh", () => {
 
   it("never exits with the defect count, which at three would read as a harness fault", () => {
     const run = (n: number) =>
-      spawnSync("bash", ["-c", `. "$0"; FAILURES=${n}; finish`, harnessPath]).status;
+      spawnSync("bash", ["-c", `. ./ubuntu-harness.sh; FAILURES=${n}; finish`], {
+        cwd: path.dirname(harnessPath),
+      }).status;
     expect([0, 1, 2, 3, 125].map(run)).toEqual([0, 1, 1, 1, 1]);
     for (const script of [smokeScript, readFileSync(soundSmokePath, "utf-8")]) {
       expect(script.trimEnd().split("\n").at(-1)).toBe("finish");
