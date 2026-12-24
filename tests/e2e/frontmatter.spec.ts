@@ -213,6 +213,7 @@ test("a note without properties gets them from the slash menu", async ({ page })
   await expect(page.getByTestId("properties-panel")).toHaveCount(0);
   await page.locator(".tandem-editor p").click();
   await page.keyboard.press("End");
+  await caretAt(page, "Body.".length);
   await page.keyboard.press("Enter");
   await page.keyboard.type("/property");
   await page.keyboard.press("Enter");
