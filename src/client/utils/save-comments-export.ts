@@ -1,7 +1,7 @@
-import { downloadBlob } from "../actions/builtin.svelte";
 import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { logClientWarning } from "./client-log";
 import { readDefaultSaveDirectory } from "./default-directory";
+import { downloadBlob } from "./download-blob";
 
 export type SaveExportOutcome =
   | { kind: "saved"; fileName: string }

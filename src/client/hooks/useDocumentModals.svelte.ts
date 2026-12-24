@@ -10,7 +10,7 @@ export interface DocumentModalsDeps {
   isBlocked: () => boolean;
   isInSourceView: () => boolean;
   /** Freeze the active document's comments, or null when the editor isn't showing it yet. */
-  captureComments: (documentId: string, fileName: string) => CommentsExportSnapshot | null;
+  captureComments: (fileName: string) => CommentsExportSnapshot | null;
   push: (notification: TandemNotification) => void;
 }
 
@@ -65,20 +65,18 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
     get anyOpen() {
       return open !== null;
     },
+    /** Of the document the open window is for. */
+    get fileName() {
+      return tab?.fileName ?? "";
+    },
+    get canCompare() {
+      return tab !== undefined && canCompareWithDisk(tab);
+    },
     get versionHistoryDocId() {
       return docIdOf("version-history");
     },
-    get versionHistoryFileName() {
-      return open?.kind === "version-history" ? (tab?.fileName ?? "") : "";
-    },
-    get versionHistoryCanCompare() {
-      return open?.kind === "version-history" && tab !== undefined && canCompareWithDisk(tab);
-    },
     get compareDocId() {
       return docIdOf("compare");
-    },
-    get compareFileName() {
-      return open?.kind === "compare" ? (tab?.fileName ?? "") : "";
     },
     get commentsExport() {
       return open?.kind === "comments-export" ? open.snapshot : null;
@@ -125,7 +123,7 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
         say("comments-export-source-view", "info", "Leave source view to export comments.");
         return;
       }
-      const snapshot = deps.captureComments(documentId, target.fileName);
+      const snapshot = deps.captureComments(target.fileName);
       if (!snapshot) {
         say(
           "comments-export-not-ready",

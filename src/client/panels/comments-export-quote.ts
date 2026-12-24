@@ -8,6 +8,7 @@ import {
   snapshotSearchPrefix,
 } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
+import { sliceCodeUnitsSafe } from "../notifications/notification-text";
 import { annotationToPmRange, flatTextForPmRange, pmDocFlatText } from "../positions";
 import type { ExportItem } from "./comments-export";
 
@@ -24,8 +25,7 @@ export interface ExportQuote {
 
 function capped(text: string): string {
   if (text.length <= QUOTE_CAP) return text;
-  // By code point, so the cut never splits a surrogate pair.
-  return `${[...text.slice(0, QUOTE_CAP + 1)].slice(0, -1).join("").trimEnd()}…`;
+  return `${sliceCodeUnitsSafe(text, QUOTE_CAP).trimEnd()}…`;
 }
 
 function storedOriginal(ann: Annotation): string | null {
@@ -38,9 +38,7 @@ function storedOriginal(ann: Annotation): string | null {
  * Decide which text to quote. `annotationToPmRange` answers for rendering: with
  * a dead anchor it falls back to the stored flat offsets, over which any text
  * may now sit. Quoting that to a colleague would put the comment on words it
- * was never about, so the fallback counts only when the snapshot agrees with it
- * (or, on a record that never had an anchor or a snapshot, when nothing better
- * exists).
+ * was never about, so the fallback counts only when a snapshot agrees with it.
  */
 export function decideQuote(
   ann: Annotation,
@@ -54,9 +52,8 @@ export function decideQuote(
     return { live: null, original };
   }
   const contradicted = snapshotContradicts(ann, resolved.text);
-  if (resolved.method === "flat") {
-    const unverified = ann.textSnapshot === undefined && ann.relRange !== undefined;
-    if (contradicted || unverified) return { live: null, original };
+  if (resolved.method === "flat" && (contradicted || original === null)) {
+    return { live: null, original };
   }
   return { live: capped(resolved.text), original: contradicted ? original : null };
 }
@@ -68,6 +65,37 @@ export function editorShows(editor: Editor | null, ydoc: Y.Doc | null): editor i
   return sync?.doc === ydoc;
 }
 
+const textOr = <T>(value: unknown, fallback: T): string | T =>
+  typeof value === "string" ? value : fallback;
+
+/**
+ * The text fields as text. Replies are never sanitized and a session restore
+ * writes records unchecked, and a throw while the dialog renders would replace
+ * the whole editor with the error screen.
+ */
+function withTextFields(ann: Annotation): Annotation {
+  return {
+    ...ann,
+    content: textOr(ann.content, ""),
+    suggestedText: textOr(ann.suggestedText, undefined),
+    textSnapshot: textOr(ann.textSnapshot, undefined),
+    color: textOr(ann.color, undefined),
+    importSource: ann.importSource && {
+      ...ann.importSource,
+      author: textOr(ann.importSource.author, ""),
+    },
+  } as Annotation;
+}
+
+function withReplyTextFields(reply: AnnotationReply): AnnotationReply {
+  return {
+    ...reply,
+    text: textOr(reply.text, ""),
+    suggestedText: textOr(reply.suggestedText, undefined),
+    importAuthor: textOr(reply.importAuthor, undefined),
+  };
+}
+
 /** Every annotation with its replies and quote, in document order. */
 export function collectExportItems(
   annotations: readonly Annotation[],
@@ -76,14 +104,15 @@ export function collectExportItems(
   ydoc: Y.Doc,
 ): ExportItem[] {
   const flat = pmDocFlatText(pmDoc);
-  const placed = annotations.map((ann) => {
+  const placed = annotations.map((raw) => {
+    const ann = withTextFields(raw);
     const range = annotationToPmRange(ann, pmDoc, ydoc);
     const text = range ? flatTextForPmRange(pmDoc, range.from, range.to, flat) : "";
     return {
       at: range?.from ?? Number.POSITIVE_INFINITY,
       item: {
         annotation: ann,
-        replies: repliesById.get(ann.id) ?? [],
+        replies: (repliesById.get(ann.id) ?? []).map(withReplyTextFields),
         quote: decideQuote(ann, range && { text, method: range.method }),
       },
     };

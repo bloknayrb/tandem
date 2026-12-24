@@ -32,17 +32,16 @@ interface Props {
 
 let { snapshot, aiOff, openPaths, onClose }: Props = $props();
 
-const NOTHING: CommentsExportOptions = {
-  includeNotes: false,
-  includeHighlights: false,
-  includeResolved: true,
-};
-
-let options = $state<CommentsExportOptions>({ ...NOTHING });
+let options = $state<CommentsExportOptions>(defaultExportOptions(countExportItems([]), false));
 let saving = $state(false);
 let status = $state<{ failed: boolean; message: string } | null>(null);
 
 const counts = $derived(countExportItems(snapshot?.items ?? []));
+// Of what the other boxes let in, so unticking this one always changes the text.
+const resolved = $derived(
+  countExportItems(selectExportItems(snapshot?.items ?? [], { ...options, includeResolved: true }))
+    .resolved,
+);
 const selected = $derived(selectExportItems(snapshot?.items ?? [], options).length);
 const markdown = $derived(snapshot ? renderCommentsExport(snapshot, options) : "");
 
@@ -217,7 +216,7 @@ let pressedOnBackdrop = false;
                 Highlights ({counts.highlights})
               </label>
             {/if}
-            {#if counts.resolved > 0}
+            {#if resolved > 0}
               <label>
                 <input
                   type="checkbox"
@@ -225,7 +224,7 @@ let pressedOnBackdrop = false;
                   checked={options.includeResolved}
                   onchange={(e) => setOption("includeResolved", e.currentTarget.checked)}
                 />
-                Items already accepted, declined or resolved ({counts.resolved})
+                Items already accepted, declined or resolved ({resolved})
               </label>
             {/if}
           </div>

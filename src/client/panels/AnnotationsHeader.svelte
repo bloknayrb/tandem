@@ -21,6 +21,9 @@ let {
   onToggleFilters,
   onExport,
 }: Props = $props();
+
+const PILL =
+  "display: flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-pill); padding: 3px 10px; font-size: var(--tandem-text-xs); color: var(--tandem-fg-subtle); cursor: pointer; white-space: nowrap;";
 </script>
 
 <div style="padding: var(--tandem-space-3) var(--tandem-space-4); border-bottom: 1px solid var(--tandem-border);">
@@ -72,7 +75,7 @@ let {
         aria-label={sortMode === "position"
           ? "Annotations sorted by position in document. Switch to oldest first."
           : "Annotations sorted oldest first. Switch to position in document."}
-        style="display: flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-pill); padding: 3px 10px; font-size: var(--tandem-text-xs); color: var(--tandem-fg-subtle); cursor: pointer; white-space: nowrap;"
+        style={PILL}
       >
         <span style="font-size: 9px; opacity: 0.7;" aria-hidden="true">⇅</span>
         <span>{sortMode === "position" ? "Position" : "Oldest"}</span>
@@ -81,7 +84,7 @@ let {
         data-testid="filter-bar-toggle"
         aria-expanded={filterBarOpen}
         onclick={onToggleFilters}
-        style="display: flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-pill); padding: 3px 10px; font-size: var(--tandem-text-xs); color: var(--tandem-fg-subtle); cursor: pointer; white-space: nowrap;"
+        style={PILL}
       >
         <span>{filterLabel}</span>
         <span style="font-size: 9px; opacity: 0.7;">▾</span>
@@ -93,7 +96,7 @@ let {
           onclick={onExport}
           title="Copy or save this document's comments and notes"
           aria-label="Export comments…"
-          style="display: flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-pill); padding: 3px 10px; font-size: var(--tandem-text-xs); color: var(--tandem-fg-subtle); cursor: pointer; white-space: nowrap;"
+          style={PILL}
         >
           Export
         </button>

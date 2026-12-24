@@ -1727,9 +1727,8 @@ const docModals = createDocumentModals({
   isBlocked: () =>
     settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen || modelPickerOpen,
   isInSourceView: () => documentWorkspace.inSourceView,
-  captureComments: (documentId, fileName) =>
+  captureComments: (fileName) =>
     captureCommentsExport({
-      documentId,
       fileName,
       editor,
       ydoc: activeTab?.ydoc ?? null,
@@ -3467,7 +3466,7 @@ function dismissModelPicker() {
 
     <CompareModal
       documentId={docModals.compareDocId}
-      fileName={docModals.compareFileName}
+      fileName={docModals.fileName}
       onClose={docModals.close}
     />
 
@@ -3482,8 +3481,8 @@ function dismissModelPicker() {
          coalesces with this toast in the tray. -->
     <VersionHistoryModal
       documentId={docModals.versionHistoryDocId}
-      fileName={docModals.versionHistoryFileName}
-      canCompare={docModals.versionHistoryCanCompare}
+      fileName={docModals.fileName}
+      canCompare={docModals.canCompare}
       onClose={docModals.close}
       onRestored={(editsKept) => {
         // The server's notice also re-reads the banner, but not while the

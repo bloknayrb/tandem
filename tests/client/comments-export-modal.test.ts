@@ -53,7 +53,6 @@ const snapshot = (
   items: ExportItem[],
   userName: string | null = "Dana",
 ): CommentsExportSnapshot => ({
-  documentId: "d",
   fileName: "plan.md",
   items,
   userName,

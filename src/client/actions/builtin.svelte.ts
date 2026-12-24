@@ -39,6 +39,7 @@ import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
 import { confirmDialog } from "../utils/confirm.js";
 import { resolveDefaultDirectory } from "../utils/default-directory.js";
+import { downloadBlob } from "../utils/download-blob.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
@@ -247,22 +248,6 @@ export function normalizeSaveAsExtension(targetPath: string, format: SaveAsForma
   // Trailing extension exists but doesn't match — strip and replace.
   const stem = targetPath.slice(0, targetPath.lastIndexOf("."));
   return `${stem}${expectedExt}`;
-}
-
-/** Trigger an anchor-based download for the given bytes. Browser save-as
- *  fallback — exported for unit-test stubbing of the anchor click path. */
-export function downloadBlob(content: string, fileName: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  // Some browsers require the anchor to be in the DOM before .click() fires.
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  // Release the object URL after a tick to let the download stream attach.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 interface SaveAsOptions {

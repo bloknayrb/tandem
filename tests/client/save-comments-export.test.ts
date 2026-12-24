@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../../src/client/cowork/cowork-helpers", () => ({
   isTauriRuntime: () => desktop.value,
 }));
-vi.mock("../../src/client/actions/builtin.svelte", () => ({ downloadBlob }));
+vi.mock("../../src/client/utils/download-blob", () => ({ downloadBlob }));
 vi.mock("../../src/client/utils/default-directory", () => ({
   readDefaultSaveDirectory: () => "/home/me",
 }));

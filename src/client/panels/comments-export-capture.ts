@@ -8,7 +8,6 @@ import type { CommentsExportSnapshot } from "./comments-export";
 import { collectExportItems, editorShows } from "./comments-export-quote";
 
 export interface CaptureInput {
-  documentId: string;
   fileName: string;
   editor: Editor | null;
   ydoc: Y.Doc | null;
@@ -34,7 +33,6 @@ export function captureCommentsExport(input: CaptureInput): CommentsExportSnapsh
   if (!ydoc || !editorShows(editor, ydoc)) return null;
   const name = readStoredName();
   return {
-    documentId: input.documentId,
     fileName: input.fileName,
     items: collectExportItems(input.annotations, input.repliesById, editor.state.doc, ydoc),
     userName: name === USER_NAME_DEFAULT ? null : name,

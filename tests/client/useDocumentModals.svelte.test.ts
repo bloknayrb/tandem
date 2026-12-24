@@ -14,16 +14,14 @@ import type { OpenTab } from "../../src/client/types.js";
 import type { TandemNotification } from "../../src/shared/types.js";
 
 const tab = (id: string) => ({ id, fileName: `${id}.md` }) as OpenTab;
-const SNAPSHOT = { documentId: "a", items: [] } as unknown as CommentsExportSnapshot;
+const SNAPSHOT = { items: [] } as unknown as CommentsExportSnapshot;
 
 let dispose: (() => void) | undefined;
 afterEach(() => dispose?.());
 
 function setup() {
   const state = $state({ tabs: [tab("a"), tab("b")], active: "a", blocked: false, source: false });
-  const captureComments = vi.fn<(id: string, name: string) => CommentsExportSnapshot | null>(
-    () => SNAPSHOT,
-  );
+  const captureComments = vi.fn<(name: string) => CommentsExportSnapshot | null>(() => SNAPSHOT);
   const push = vi.fn<(n: TandemNotification) => void>();
   let modals!: ReturnType<typeof createDocumentModals>;
   dispose = $effect.root(() => {
@@ -52,7 +50,7 @@ describe("createDocumentModals", () => {
     modals.close();
     expect(modals.anyOpen).toBe(false);
     modals.openVersionHistory("a");
-    expect(modals.versionHistoryFileName).toBe("a.md");
+    expect(modals.fileName).toBe("a.md");
   });
 
   it("stays shut over another surface", () => {

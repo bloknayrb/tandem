@@ -1,7 +1,8 @@
+import { crossBasename } from "../../shared/cross-basename";
 import { isInProgressMarker, isPrivateReplyMarker } from "../../shared/sanitize";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
-import { getAuthorLabel, getDisplayAuthor } from "./annotation-card-helpers";
+import { displayStatus, getAuthorLabel, getDisplayAuthor } from "./annotation-card-helpers";
 import type { ExportQuote } from "./comments-export-quote";
 import { restoredFromReplyAccept } from "./resolution-provenance";
 
@@ -25,7 +26,6 @@ export interface ExportItem {
 
 /** Everything the dialog renders from, captured once when it opens. */
 export interface CommentsExportSnapshot {
-  documentId: string;
   fileName: string;
   /** Items in document order. */
   items: readonly ExportItem[];
@@ -67,6 +67,14 @@ function kindOf(ann: Annotation): ItemKind {
   return ann.type === "note" || ann.audience !== "outbound" ? "note" : "comment";
 }
 
+/**
+ * Replies that follow the notes choice. An imported reply is private whatever
+ * its marker says, as the server's reads treat it.
+ */
+function isPrivateReply(reply: AnnotationReply): boolean {
+  return reply.author === "import" || isPrivateReplyMarker(reply.private);
+}
+
 /** Replies that may appear at all: an "I'm on it" acknowledgement says nothing to a reader. */
 function finalReplies(item: ExportItem): AnnotationReply[] {
   return getVisibleReplies(item.annotation, [...item.replies]).filter(
@@ -88,9 +96,7 @@ export function countExportItems(items: readonly ExportItem[]): CommentsExportCo
     else if (kind === "note") counts.notes++;
     else {
       counts.comments++;
-      counts.repliesOnlyForUser += finalReplies(item).filter((r) =>
-        isPrivateReplyMarker(r.private),
-      ).length;
+      counts.repliesOnlyForUser += finalReplies(item).filter(isPrivateReply).length;
     }
     if (item.annotation.status !== "pending") counts.resolved++;
   }
@@ -133,11 +139,23 @@ function inlineText(text: string): string {
     .replace(/[\\`*_[\]<>#|~]/g, "\\$&");
 }
 
+/** Stop raw HTML (an unclosed comment or `<textarea>` hides every later item); autolinks stay. */
+function escapeHtml(text: string): string {
+  return text.replace(/<(?!(?:https?|mailto):)(?=[a-z/!?])/gi, "\\<");
+}
+
+/** The same for a written comment, which is Markdown: code already shows its tags as text. */
+function escapeHtmlOutsideCode(text: string): string {
+  return text
+    .split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/)
+    .map((part, i) => (i % 2 === 0 ? escapeHtml(part) : part))
+    .join("");
+}
+
 /** Escape what would turn a line of quoted document text into structure. */
 function escapeQuoteLine(line: string): string {
-  return line
-    .replace(/<(?=[a-z/!?])/gi, "\\<")
-    .replace(/^(\s*)([#>+*|=~`-])/, "$1\\$2")
+  return escapeHtml(line.replace(/\\(?=[!-/:-@[-`{-~])/g, "\\\\"))
+    .replace(/^(\s*)([#>+*|=~`[-])/, "$1\\$2")
     .replace(/^(\s*\d+)([.)])/, "$1\\$2");
 }
 
@@ -159,7 +177,7 @@ function indent(text: string): string {
 }
 
 function entry(label: string, body: string): string {
-  const text = body.trim();
+  const text = escapeHtmlOutsideCode(body.trim());
   // Plain one-line text sits beside its label; anything that could open a
   // block (a list, a fence, a heading, a second line) starts its own paragraph.
   const inline = !/[\n\r\u2028\u2029]/.test(text) && !/^([#>+*|~`=-]|\d+[.)])/.test(text);
@@ -173,12 +191,16 @@ function suggestionEntry(label: string, text: string): string {
   return `- **${label}:**\n\n${indent(`${fence}text\n${text}\n${fence}`)}`;
 }
 
+/** The card's own status words (`displayStatus`), said for someone who never saw a card. */
+const STATUS_WORDS: Record<string, string> = {
+  pending: "open",
+  dismissed: "declined",
+  "text deleted": "its text was deleted",
+};
+
 function statusWord(ann: Annotation): string {
-  if (ann.status === "pending") return "open";
-  if (ann.status === "accepted") return "accepted";
-  if (ann.dismissReason === "text-deleted") return "its text was deleted";
-  // A user's own comment is closed with Resolve, stored as `dismissed` (#2360).
-  return ann.author === "user" && ann.resolvedBy !== "claude" ? "resolved" : "declined";
+  const status = displayStatus(ann);
+  return STATUS_WORDS[status] ?? status;
 }
 
 function quoteLines({ annotation, quote }: ExportItem): string[] {
@@ -193,26 +215,23 @@ function quoteLines({ annotation, quote }: ExportItem): string[] {
     lines.push(
       annotation.status === "accepted" && annotation.suggestedText !== undefined
         ? "*(The original text was replaced by the accepted change.)*"
-        : "*(The text this was about can't be found in the document.)*",
+        : "*(Tandem can't tell which text this was about.)*",
     );
   }
   return lines;
 }
 
-function annotationAuthor(ann: Annotation, snapshot: CommentsExportSnapshot): string {
-  const role = getDisplayAuthor(ann);
+/** Who to sign as. `importAuthor` counts only for an import. */
+function signature(
+  role: "user" | "claude" | "import",
+  importAuthor: string | undefined,
+  record: Pick<Annotation, "agentIdentity" | "clientAttribution">,
+  snapshot: CommentsExportSnapshot,
+): string {
   if (role === "user") return inlineText(snapshot.userName ?? UNNAMED_REVIEWER);
-  if (role === "import") return inlineText(ann.importSource?.author ?? "") || "Imported";
+  if (role === "import") return inlineText(importAuthor ?? "") || "Imported";
   return inlineText(
-    getAuthorLabel(role, snapshot.agentFamily, ann.agentIdentity, ann.clientAttribution),
-  );
-}
-
-function replyAuthor(reply: AnnotationReply, snapshot: CommentsExportSnapshot): string {
-  if (reply.author === "user") return inlineText(snapshot.userName ?? UNNAMED_REVIEWER);
-  if (reply.author === "import") return inlineText(reply.importAuthor ?? "") || "Imported";
-  return inlineText(
-    getAuthorLabel("claude", snapshot.agentFamily, reply.agentIdentity, reply.clientAttribution),
+    getAuthorLabel(role, snapshot.agentFamily, record.agentIdentity, record.clientAttribution),
   );
 }
 
@@ -228,7 +247,7 @@ function replyEntries(
   accepted: boolean,
   snapshot: CommentsExportSnapshot,
 ): string[] {
-  const who = replyAuthor(reply, snapshot);
+  const who = signature(reply.author, reply.importAuthor, reply, snapshot);
   const lines: string[] = [];
   if (reply.text.trim()) lines.push(entry(who, reply.text));
   if (reply.suggestedText !== undefined) {
@@ -238,24 +257,33 @@ function replyEntries(
   return lines;
 }
 
+/** The reply whose rewrite was accepted into this item, if it is still on record. */
+function acceptedReplyOf({ annotation, replies }: ExportItem): AnnotationReply | undefined {
+  if (annotation.status !== "accepted") return undefined;
+  return replies.find((r) => r.id === annotation.acceptedReplyId && r.suggestedText !== undefined);
+}
+
+/**
+ * The record as its own author wrote it. A rewrite accepted from a reply is
+ * stored on the parent, where it would read as the parent author's words.
+ */
+function ownRecord(item: ExportItem): Annotation {
+  const reply = acceptedReplyOf(item);
+  if (!reply) return item.annotation;
+  const own = restoredFromReplyAccept(item.annotation);
+  return own.suggestedText === reply.suggestedText ? { ...own, suggestedText: undefined } : own;
+}
+
 function threadEntries(
   item: ExportItem,
   options: CommentsExportOptions,
   snapshot: CommentsExportSnapshot,
 ): string[] {
-  const replies = finalReplies(item).filter(
-    (r) => options.includeNotes || !isPrivateReplyMarker(r.private),
-  );
-  // A rewrite accepted from a reply is stored on the parent. Credit it to the
-  // reply that carries it, and show the parent with its own proposal, if any.
-  const acceptedReply =
-    item.annotation.status === "accepted"
-      ? replies.find(
-          (r) => r.id === item.annotation.acceptedReplyId && r.suggestedText !== undefined,
-        )
-      : undefined;
-  const ann = acceptedReply ? restoredFromReplyAccept(item.annotation) : item.annotation;
-  const who = annotationAuthor(ann, snapshot);
+  const replies = finalReplies(item).filter((r) => options.includeNotes || !isPrivateReply(r));
+  const accepted = acceptedReplyOf(item);
+  const acceptedReply = accepted && replies.includes(accepted) ? accepted : undefined;
+  const ann = acceptedReply ? ownRecord(item) : item.annotation;
+  const who = signature(getDisplayAuthor(ann), ann.importSource?.author, ann, snapshot);
   const lines: string[] = [];
   if (ann.content?.trim()) lines.push(entry(who, ann.content));
   if (ann.suggestedText !== undefined) {
@@ -277,7 +305,7 @@ export function renderCommentsExport(
   const count = `${items.length} ${items.length === 1 ? "item" : "items"}`;
   const sections = items.map((item, i) =>
     [
-      `## ${i + 1}. ${headingLabel(item.annotation)} (${statusWord(item.annotation)})`,
+      `## ${i + 1}. ${headingLabel(ownRecord(item))} (${statusWord(item.annotation)})`,
       "",
       ...quoteLines(item),
       "",
@@ -291,8 +319,7 @@ export function renderCommentsExport(
   ].join("\n\n")}\n`;
 }
 
-/** `Report v2.md` → `Report v2-comments.md`. */
+/** `Report v2.md` → `Report v2`; the saved file adds `-comments.md`. */
 export function commentsExportStem(fileName: string): string {
-  const base = fileName.split(/[\\/]/).pop() ?? "";
-  return base.replace(/\.[^.]+$/, "") || "document";
+  return crossBasename(fileName).replace(/\.[^.]+$/, "") || "document";
 }

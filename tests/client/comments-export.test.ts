@@ -54,7 +54,6 @@ const item = (
 function render(items: ExportItem[], options = ALL, over: Partial<CommentsExportSnapshot> = {}) {
   return renderCommentsExport(
     {
-      documentId: "d",
       fileName: "Plan.md",
       items,
       userName: "Dana",
@@ -101,6 +100,12 @@ describe("what is included", () => {
     ];
     expect(countExportItems(items).repliesOnlyForUser).toBe(1);
     expect(render(items, COMMENTS_ONLY)).not.toContain("HIDDEN");
+  });
+
+  it("holds back an imported reply that lost its private marker", () => {
+    const items = [item(comment({ content: "C" }), [reply({ author: "import", text: "WORD" })])];
+    expect(countExportItems(items).repliesOnlyForUser).toBe(1);
+    expect(render(items, COMMENTS_ONLY)).not.toContain("WORD");
   });
 
   it("counts a comment stored as private as a note", () => {
@@ -189,6 +194,14 @@ describe("rendering", () => {
     expect(out).toContain("\n## 2. ");
   });
 
+  it("stops raw HTML from swallowing later items, but leaves code and links alone", () => {
+    const out = render([
+      item(comment({ content: "<!-- todo\n`<b>` and <https://x.y> <textarea>" })),
+    ]);
+    expect(out).toContain("\\<!-- todo");
+    expect(out).toContain("`<b>` and <https://x.y> \\<textarea>");
+  });
+
   it("uses a longer fence than any in the suggestion", () => {
     const out = render([
       item(comment({ author: "claude", content: "", suggestedText: "````\ncode\n````" })),
@@ -216,6 +229,13 @@ describe("rendering", () => {
     expect(out.match(/NEW/g)).toHaveLength(1);
   });
 
+  it("does not sign the rewrite as the parent's when the record forgot what it replaced", () => {
+    const parent = comment({ status: "accepted", suggestedText: "NEW", acceptedReplyId: "r1" });
+    const out = render([item(parent, [reply({ text: "", suggestedText: "NEW" })])]);
+    expect(out).toContain("## 1. Comment (accepted)");
+    expect(out.match(/NEW/g)).toHaveLength(1);
+  });
+
   it("says what was applied, but not by whom, when that reply is gone", () => {
     const parent = comment({
       content: "Reword?",
@@ -240,7 +260,7 @@ describe("rendering", () => {
 
   it("does not present a missing quote as text", () => {
     const gone: ExportQuote = { live: null, original: null };
-    expect(render([item(comment(), [], gone)])).toContain("can't be found in the document");
+    expect(render([item(comment(), [], gone)])).toContain("can't tell which text");
     expect(render([item(comment({ status: "accepted", suggestedText: "x" }), [], gone)])).toContain(
       "was replaced by the accepted change",
     );
@@ -279,6 +299,12 @@ describe("decideQuote", () => {
       original: "old",
     });
     expect(decideQuote(comment({ relRange }), flat("unrelated"))).toEqual({
+      live: null,
+      original: null,
+    });
+  });
+  it("does not trust an offset nothing can confirm", () => {
+    expect(decideQuote(comment({ textSnapshot: undefined }), flat("other words"))).toEqual({
       live: null,
       original: null,
     });

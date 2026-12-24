@@ -1,6 +1,7 @@
 //! Saving a document's exported comments (roadmap: "Export your comments from
 //! the app"). The WebView renders the text; this module owns the save dialog
-//! and the write, so the WebView never names a path to write to.
+//! and the write: the WebView suggests a folder and a `-comments.md` name, and
+//! only the user's own click in the native dialog chooses the target.
 //!
 //! Rules a change here can break:
 //! - Only a `.md` file is ever written. App data holds `.json` settings that a
@@ -21,7 +22,8 @@ use tauri_plugin_dialog::DialogExt;
 use crate::is_unc_or_network_path;
 
 const FALLBACK_STEM: &str = "document";
-const MAX_STEM_CHARS: usize = 100;
+/// Leaves room for `-comments.md` in the 255 bytes a file name may have.
+const MAX_STEM_BYTES: usize = 200;
 
 /// Error codes; `src/client/utils/save-comments-export.ts` holds their copy.
 const BUSY: &str = "busy";
@@ -89,6 +91,7 @@ pub(crate) async fn save_comments_export(
 
 /// `<stem>-comments.md`, with characters some platform refuses replaced.
 fn suggested_name(stem: &str) -> String {
+    let mut bytes = 0;
     let cleaned: String = stem
         .chars()
         .map(|c| match c {
@@ -96,7 +99,10 @@ fn suggested_name(stem: &str) -> String {
             c if c.is_control() => '-',
             c => c,
         })
-        .take(MAX_STEM_CHARS)
+        .take_while(|c| {
+            bytes += c.len_utf8();
+            bytes <= MAX_STEM_BYTES
+        })
         .collect();
     let cleaned = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
     let stem = if cleaned.is_empty() {
@@ -159,15 +165,14 @@ fn write_export(
     if is_open_document(&target, open_paths) {
         return Err(OPEN_DOCUMENT);
     }
-    match fs::symlink_metadata(&target) {
-        Ok(meta) if !meta.is_file() => return Err(NOT_A_FILE),
-        Ok(_) if !confirmed => return Err(EXISTS),
-        _ => {}
+    let existing = fs::symlink_metadata(&target).ok();
+    if existing.as_ref().is_some_and(|meta| !meta.is_file()) {
+        return Err(NOT_A_FILE);
     }
     if confirmed {
-        replace_file(&target, contents)?;
+        replace_file(&target, contents, existing.as_ref())?;
     } else {
-        create_file(&target, contents).map_err(|e| match e.kind() {
+        create_file(&target, contents, None).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => EXISTS,
             _ => WRITE_FAILED,
         })?;
@@ -178,9 +183,19 @@ fn write_export(
         .unwrap_or_default())
 }
 
-/// Create `path` and write it whole, or leave nothing behind.
-fn create_file(path: &Path, contents: &str) -> std::io::Result<()> {
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+/// Create `path` and write it whole, or leave nothing behind. On Unix a file
+/// that will replace `like` is no more readable than it, from its first byte.
+fn create_file(path: &Path, contents: &str, like: Option<&fs::Metadata>) -> std::io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if let Some(meta) = like {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        options.mode(meta.mode() & 0o666);
+    }
+    #[cfg(not(unix))]
+    let _ = like;
+    let mut file = options.open(path)?;
     let written = file
         .write_all(contents.as_bytes())
         .and_then(|()| file.sync_all());
@@ -192,13 +207,18 @@ fn create_file(path: &Path, contents: &str) -> std::io::Result<()> {
 }
 
 /// Write a sibling, then rename it over `target`, so a failed write leaves the
-/// file being replaced as it was.
-fn replace_file(target: &Path, contents: &str) -> Result<(), &'static str> {
+/// file being replaced as it was. (A crash between the two leaves the hidden
+/// sibling behind; nothing sweeps it.)
+fn replace_file(
+    target: &Path,
+    contents: &str,
+    existing: Option<&fs::Metadata>,
+) -> Result<(), &'static str> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let temp = target.with_file_name(format!(".tandem-export-{}-{nanos}.tmp", std::process::id()));
-    create_file(&temp, contents).map_err(|_| WRITE_FAILED)?;
+    create_file(&temp, contents, existing).map_err(|_| WRITE_FAILED)?;
     fs::rename(&temp, target).map_err(|_| {
         let _ = fs::remove_file(&temp);
         WRITE_FAILED
@@ -229,10 +249,7 @@ mod tests {
         assert_eq!(suggested_name("../../etc"), "-..-etc-comments.md");
         assert_eq!(suggested_name(" .. "), "document-comments.md");
         assert_eq!(suggested_name("a\nb"), "a-b-comments.md");
-        assert_eq!(
-            suggested_name(&"é".repeat(400)).chars().count(),
-            MAX_STEM_CHARS + "-comments.md".len()
-        );
+        assert!(suggested_name(&"語".repeat(400)).len() <= 255);
     }
 
     #[test]
@@ -261,6 +278,20 @@ mod tests {
         assert_eq!(write_export(&target, "two", &[]).unwrap(), "notes.MD");
         assert_eq!(fs::read_to_string(&target).unwrap(), "two");
         assert_eq!(names(d.path()), ["notes.MD"], "no temp file left behind");
+    }
+
+    /// The export can hold private notes: replacing a 0600 file must not widen it.
+    #[cfg(unix)]
+    #[test]
+    fn replacing_a_file_keeps_it_as_private_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir();
+        let target = d.path().join("notes.md");
+        fs::write(&target, "one").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        write_export(&target, "two", &[]).unwrap();
+        let mode = fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

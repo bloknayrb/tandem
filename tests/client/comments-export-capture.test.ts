@@ -13,7 +13,7 @@ import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions
 import { renderCommentsExport } from "../../src/client/panels/comments-export";
 import { captureCommentsExport } from "../../src/client/panels/comments-export-capture";
 import { USER_NAME_KEY } from "../../src/shared/constants";
-import type { Annotation } from "../../src/shared/types";
+import type { Annotation, AnnotationReply } from "../../src/shared/types";
 import { range } from "../helpers/positions";
 import { makeAnnotation, makeMarkdownDoc } from "../helpers/ydoc-factory";
 
@@ -44,7 +44,6 @@ const note = (id: string, from: number, to: number, textSnapshot: string) =>
 
 function capture(editor: Editor | null, ydoc: Y.Doc, annotations: Annotation[]) {
   return captureCommentsExport({
-    documentId: "d1",
     fileName: "plan.md",
     editor,
     ydoc,
@@ -83,6 +82,31 @@ describe("captureCommentsExport", () => {
     list.push(note("b", 6, 10, "beta"));
     editor.commands.setContent("<p>rewritten</p>");
     expect(renderCommentsExport(snapshot, ALL)).toBe(before);
+  });
+
+  it("survives records with junk where text belongs", () => {
+    const ydoc = makeMarkdownDoc("alpha");
+    const junk = {
+      ...note("a", 0, 5, "alpha"),
+      content: 7,
+      suggestedText: null,
+      color: 1,
+      importSource: { author: 3 },
+    } as unknown as Annotation;
+    const snapshot = captureCommentsExport({
+      fileName: "plan.md",
+      editor: editorOn(ydoc),
+      ydoc,
+      annotations: [junk],
+      repliesById: new Map([
+        [
+          "a",
+          [{ id: "r", annotationId: "a", author: "import", importAuthor: 4, suggestedText: 5 }],
+        ],
+      ]) as unknown as ReadonlyMap<string, AnnotationReply[]>,
+    });
+    if (!snapshot) throw new Error("no snapshot");
+    expect(renderCommentsExport(snapshot, ALL)).toContain("## 1. Note (open)");
   });
 
   it("uses the display name only when one was set", () => {
