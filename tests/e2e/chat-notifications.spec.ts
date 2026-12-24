@@ -45,7 +45,7 @@ test.beforeEach(async ({ page }) => {
     }
     (window as unknown as { Notification: unknown }).Notification = RecordingNotification;
   });
-  mcp = new McpTestClient();
+  mcp = new McpTestClient(undefined, { clientName: "claude-code" });
   await mcp.connect();
   tmpDir = createFixtureDir("sample.md");
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });

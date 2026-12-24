@@ -73,10 +73,15 @@ export class McpTestClient {
    * `claudeSessionId` makes the client present as a Claude Code session (an
    * `X-Claude-Session-Id`, whose record outranks the shared bridge id's), so
    * the owner mark shows "terminal" rather than the bridge's "other app".
+   * `clientName` is what the client says it is: only a `claude…` name has its
+   * work labelled Claude, and the default reads "Assistant" (#2455).
    */
-  constructor(mcpUrl: string = MCP_URL, opts: { claudeSessionId?: string } = {}) {
+  constructor(
+    mcpUrl: string = MCP_URL,
+    opts: { claudeSessionId?: string; clientName?: string } = {},
+  ) {
     this.mcpUrl = mcpUrl;
-    this.client = new Client({ name: "tandem-e2e-test", version: "1.0.0" });
+    this.client = new Client({ name: opts.clientName ?? "tandem-e2e-test", version: "1.0.0" });
     this.claudeSessionId = opts.claudeSessionId;
   }
 

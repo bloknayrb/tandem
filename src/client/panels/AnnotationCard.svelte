@@ -2,6 +2,7 @@
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
+import { otherAgent } from "../status/tandem-agent.svelte";
 import { activationKeydown } from "../utils/keyboard-activate";
 import AnnotationCardActions from "./AnnotationCardActions.svelte";
 import AnnotationEditForm from "./AnnotationEditForm.svelte";
@@ -120,6 +121,8 @@ let {
 }: Props = $props();
 
 const agentLabel = createAgentLabel();
+// The card is not told who is at work, and beside OpenCode it may be either.
+const workingName = $derived(otherAgent() === null ? agentLabel.family : "Your AI");
 
 // Shared edit-mode state owned by the dispatcher; variants are presentational
 // and never own state. The edit form replaces the variant body when isEditing.
@@ -291,8 +294,8 @@ function onCardClick(event: MouseEvent) {
       class="tandem-claude-typing"
       role="status"
       aria-live="polite"
-      aria-label="{agentLabel.family} is working on this annotation"
-      title="{agentLabel.family} is working on this annotation"
+      aria-label="{workingName} is working on this annotation"
+      title="{workingName} is working on this annotation"
     >
       <span class="tandem-claude-typing-dot"></span>
       <span class="tandem-claude-typing-dot"></span>

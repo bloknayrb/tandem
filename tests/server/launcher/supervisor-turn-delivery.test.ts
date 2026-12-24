@@ -235,7 +235,7 @@ beforeEach(async () => {
   errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
   const file: IntegrationsFile = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     integrations: [
       {
         kind: "claude-code",
@@ -2658,13 +2658,13 @@ describe("#2195 — the start mode holds boot back", () => {
     writeLauncherSettingsFile({ startMode: "on-click", lifetime: "always", idleMinutes: 30 });
     fs.writeFileSync(
       path.join(baseDir, "integrations.json"),
-      JSON.stringify({ schemaVersion: 3, integrations: [] }),
+      JSON.stringify({ schemaVersion: 4, integrations: [] }),
     );
     const { sup } = makeSupervisor();
     await sup.start();
     expect(sup.status()).toMatchObject({ running: false, configured: false });
     const file: IntegrationsFile = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       integrations: [
         {
           kind: "claude-code",
@@ -3139,7 +3139,7 @@ function replyEvent(parentAuthor: "user" | "claude" | "import", replyAuthor = "u
 /** Rewrite integrations.json: `[]` for none, `null` for the default entry. */
 function writeIntegrations(list: [] | null): void {
   const file = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     integrations: list ?? [
       {
         kind: "claude-code",

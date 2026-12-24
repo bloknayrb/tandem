@@ -123,3 +123,48 @@ export function claudeDesktopConfigTarget(
 function desktopUnder(base: string): string {
   return join(base, "Claude", "claude_desktop_config.json");
 }
+
+export interface OpenCodeConfigPathOptions extends ClientConfigPathOptions {
+  /** Override `process.env.XDG_CONFIG_HOME`. Ignored when `homeOverride` is set without this. */
+  xdgConfigHomeOverride?: string;
+}
+
+export interface OpenCodeConfigTarget {
+  /** Untrusted root before any `join`, for pre-join `rejectUnsafeWindowsPrefix` screening (#1417). */
+  screenInput: string;
+  /** Primary global OpenCode config path (`opencode.json`). */
+  path: string;
+  /** Sibling JSONC path (`opencode.jsonc`) checked via `lstat` before writing. */
+  jsoncPath: string;
+}
+
+/**
+ * OpenCode's global config target across Linux, macOS, and Windows
+ * (verified against `packages/util/src/global-roots.ts`: `(XDG_CONFIG_HOME || ~/.config)/opencode/`).
+ *
+ * `homeOverride` beats `process.env.XDG_CONFIG_HOME` (same containment boundary
+ * as `claudeDesktopConfigTarget`, preserving test-home containment).
+ */
+export function opencodeConfigTarget(opts: OpenCodeConfigPathOptions = {}): OpenCodeConfigTarget {
+  const home = opts.homeOverride ?? homedir();
+  let screenInput: string;
+  let configBase: string;
+  if (opts.xdgConfigHomeOverride !== undefined && opts.xdgConfigHomeOverride.length > 0) {
+    screenInput = opts.xdgConfigHomeOverride;
+    configBase = opts.xdgConfigHomeOverride;
+  } else if (opts.homeOverride) {
+    screenInput = opts.homeOverride;
+    configBase = join(opts.homeOverride, ".config");
+  } else if (process.env.XDG_CONFIG_HOME) {
+    screenInput = process.env.XDG_CONFIG_HOME;
+    configBase = process.env.XDG_CONFIG_HOME;
+  } else {
+    screenInput = home;
+    configBase = join(home, ".config");
+  }
+  return {
+    screenInput,
+    path: join(configBase, "opencode", "opencode.json"),
+    jsoncPath: join(configBase, "opencode", "opencode.jsonc"),
+  };
+}

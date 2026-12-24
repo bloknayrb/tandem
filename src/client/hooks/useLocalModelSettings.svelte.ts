@@ -12,12 +12,12 @@ import { throwUnlessReadable } from "./useModelsWriteAccess.svelte.js";
 /**
  * Client mirror of the server's "let local models comment and suggest changes"
  * setting (#1123, ADR-039's opt-in tier). The server owns it
- * (`local-model-settings.json`); this is what the Models tab shows.
+ * (`local-model-settings.json`); this is what the Models & chat page shows.
  *
  * **Dark guarantee.** Both `loadLocalModelSettings` and `setLocalModelEditing`
  * return before any fetch while `BYO_MODELS_ENABLED` is false, the module has
  * no top-level side effect, and nothing calls it at boot — the only caller is
- * the Models tab, which is not mounted while dark.
+ * the Models & chat page, which is not mounted while dark.
  *
  * **The checkbox must never show a state the server does not hold.** So:
  *  - a click applies optimistically, then the server's answer is adopted — every
@@ -39,7 +39,7 @@ import { throwUnlessReadable } from "./useModelsWriteAccess.svelte.js";
  *  - every request has a timeout, so a hung server ends in the unknown state
  *    (with its Switch off) instead of a box that never settles.
  *
- * There is no live refresh: the value is read when the Models tab mounts. A
+ * There is no live refresh: the value is read when the Models & chat page mounts. A
  * change made in another window shows up the next time the tab is opened.
  *
  * `$state` is written only from event handlers and promise continuations, never
@@ -165,7 +165,7 @@ export function setLocalModelEditing(value: boolean): Promise<void> {
         | null;
       if (res.status === 403 && answer?.code === ERROR_CODE_OWN_WINDOW_ONLY) {
         // Refused: nothing reached the setting. No per-click message — the
-        // Models tab says why, once, at the top. But the box must show what
+        // Models & chat page says why, once, at the top. But the box must show what
         // the SERVER holds, and no value captured at click time can be
         // trusted for that (an earlier click's optimistic write may be what
         // was captured). Reads are still allowed from here, so ask; if that

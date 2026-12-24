@@ -366,7 +366,7 @@ points**, each of which asks `aiRefusal()`:
 **Open, deliberately:** every browser and editor write — the seven routes Surface B gated
 (`scratchpad`, `apply-changes`, `document/reload`, `backups/restore`, `external-conflict/resolve`,
 `annotation-reply`, `remove-annotation`), `POST /api/open` including `force: true`, `POST /api/replay-tutorial`
-(Settings → Replay tutorial, #2605), save, rename, convert, mode release and `DELETE /api/chat` — plus licence activation itself, `/health`, launcher
+(Settings → Help & about → Replay tutorial, #2605), save, rename, convert, mode release and `DELETE /api/chat` — plus licence activation itself, `/health`, launcher
 status, and the shim's diagnostics (`channel-awareness`, `channel-error`). `tandem_resolveAnnotation`
 is **kept**: ADR-040 decision 2 planned to retire it, but with the handshake refusing unlicensed
 Claude, retiring it would only take dismissal away from licensed users, so that is split out of #1521.
@@ -453,7 +453,7 @@ Two more, of the same kind:
 > decision, so this list cannot silently go short.
 
 An **AI surface** is any path by which a model reads document state, writes it, or learns that it
-changed. Six exist:
+changed. Seven exist:
 
 | # | Surface | Admission point | Refused since #1521 |
 |---|---|---|---|
@@ -463,6 +463,7 @@ changed. Six exist:
 | 4 | Chat | `appendClaudeChatMessage()`, plus `/api/channel-*`; also Tandem's switch-back line (#1123 part B, a Tandem notice, not a model's words) | yes |
 | 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, wake socket, supervisor) | yes; the launcher's spawn too |
 | 6 | Local-model collaborator | `onEvent`, per run | yes |
+| 7 | Managed ACP agent (OpenCode, ADR-060) | `src/server/acp/gates.ts`, wired in `server-wiring.ts`; the `start`, `relaunch` and allow routes in `api-routes.ts` | yes — read before every spawn and every prompt, and removing the licence stops the agent. Its tools reach Tandem through row 1, and it writes chat only through `tandem_reply` (row 4) |
 
 **Row 2 is free.** The bridge registers no handlers and forwards raw messages, so refusing at row 1
 also refuses Claude Desktop and Cowork. It only needed to stop calling a licence refusal "session

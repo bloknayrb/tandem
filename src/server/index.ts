@@ -11,6 +11,7 @@ import {
   LAN_BIND_ENABLED,
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
 } from "../shared/constants.js";
+import { acpServer } from "./acp/server-wiring.js";
 import { docHash } from "./annotations/doc-hash.js";
 import { cleanupOrphanedAnnotationFiles, logOrphanSweep } from "./annotations/orphan-sweep.js";
 import {
@@ -105,13 +106,8 @@ import {
   applyUserOpenDefaultToDocuments,
   forgetChatMessageOwners,
   keyedDeliveryRounds,
-  noteFailedBind,
-  noteOwnSpawnStarted,
-  noteTandemPresence,
-  noteTandemRunStart,
   replayModeKnownAfterSupervisorStart,
   setDeliveryRoundOpener,
-  setLauncherFactsSource,
   setOldestWaitingProbe,
   setOpenDocumentIdsSource,
   setOwnershipChatPublishSink,
@@ -121,16 +117,17 @@ import {
   setOwnershipPublishSink,
   setOwnershipSeqSource,
   setOwnershipTransportMode,
-  setOwnSpawnSource,
-  setRequestWakeSink,
-  setStartOrWakeSink,
-  setTandemPresenceSource,
   setWaitingProbe,
   tandemWorkWaiting,
   undoClientChatWrites,
 } from "./sessions/ownership.js";
 import { settlesWithin } from "./settles-within.js";
-import { isShuttingDown, markShuttingDown } from "./shutdown-state.js";
+import {
+  armShutdownDeadline,
+  isShuttingDown,
+  markShuttingDown,
+  SHUTDOWN_SIGNALS,
+} from "./shutdown-state.js";
 import { installSidecarPipeGuard } from "./sidecar-pipe-guard.js";
 import { maybeOpenStartupFile } from "./startup-file.js";
 import { checkVersionChange } from "./version-check.js";
@@ -201,6 +198,12 @@ let launcherUnavailableReason: import("../shared/launcher/contract.js").Launcher
  */
 let launcherStartInflight = false;
 
+/** What the MCP listener bound, or null before it has. */
+function boundMcpAddress(): { address: string; port: number } | null {
+  const addr = httpServer?.address();
+  return addr && typeof addr === "object" ? { address: addr.address, port: addr.port } : null;
+}
+
 /**
  * Create and start the Claude Code supervisor. Idempotent and concurrency-safe.
  *
@@ -215,7 +218,6 @@ async function startLauncherSupervisor(): Promise<void> {
   try {
     const { createSupervisor } = await import("./launcher/supervisor.js");
     const { inLocalPeriod, subscribeLocalPeriod } = await import("./models/local-period.js");
-    const { resolveAppDataDir } = await import("./platform.js");
     // Assigned before `start()` so a supervisor that spawned a reaper and then
     // threw is still reachable by `shutdown()`. Once a supervisor exists, the
     // status route reads its own `lastError`, which `start()` records on a
@@ -248,46 +250,17 @@ async function startLauncherSupervisor(): Promise<void> {
       // local model answers it. Never held while dark (guard 1 reads Claude
       // until primed, and priming happens only under the flag).
       localPeriod: { held: inLocalPeriod, subscribe: subscribeLocalPeriod },
+      acpPeriod: acpServer.claudeHold,
       // The waiting decision (#2358 PR 3b-2b1c-a): a start-or-wake pass asks
       // it before it wakes or starts anything. Read only flag on.
       workWaiting: tandemWorkWaiting,
       // The address the MCP listener actually bound (#2358 PR 3a, Ruling D14),
       // never the configured host: the run MCP config names it.
-      getBoundMcpAddress: () => {
-        const addr = httpServer?.address();
-        return addr !== null && addr !== undefined && typeof addr === "object"
-          ? { address: addr.address, port: addr.port }
-          : null;
-      },
+      getBoundMcpAddress: boundMcpAddress,
     });
-    // The switch-on (#2358 PR 3b-2b4a): ownership reads the supervisor's
-    // presence and own spawn, and hears each presence change and each spawn's
-    // start. Before `start()`, so the first spawn is heard. Flag off all of it
-    // is inert: the supervisor announces nothing and ownership returns at its
-    // flag check.
-    const sup = launcherSupervisor;
-    setTandemPresenceSource(() => launcherSupervisor?.tandemPresence?.().isPresent() === true);
-    sup.tandemPresence?.().subscribe(noteTandemPresence);
-    sup.tandemPresence?.().onSpawnStarted(noteOwnSpawnStarted);
-    // Take-back, the self re-owe and their wake at each run start (#2358 PR
-    // 3b-2b4b), after presence's announcement in the same synchronous run.
-    sup.tandemPresence?.().onRunStart(noteTandemRunStart);
-    // The failed-bind wake (#2358 PR 3b-2b5; ownership design §8.7): once a
-    // later turn sees presence ended, the live unbound child is woken for the
-    // work it left unowned. `noteFailedBind` defers itself, so nothing runs
-    // inside the supervisor's emit.
-    sup.tandemPresence?.().onFailedBind(noteFailedBind);
-    // The published state's launcher facts (#2358 PR 5a-3; ownership design
-    // §10.2): the badge's hints and stale flag and the composer summary read
-    // them, and each change asks a republish. Flag off the facts are null and
-    // no change is ever told.
-    setLauncherFactsSource(() => launcherSupervisor?.tandemPresence?.().launcherFacts() ?? null);
-    sup.tandemPresence?.().onFactsChanged(requestOwnershipPublish);
-    requestOwnershipPublish();
-    setOwnSpawnSource(
-      () => sup.ownSpawn?.() ?? null,
-      (id) => sup.isOwnChildSession?.(id) === true,
-    );
+    // Ownership hears this supervisor through the agent seam (#2358, ADR-060).
+    // Before `start()`, so the first spawn is heard.
+    acpServer.connectClaudeLauncher(launcherSupervisor);
     await launcherSupervisor.start();
     // The mode observer's ask, if a window wrote the mode before this
     // supervisor could hear it (#2358, the restart question). Flag off: nothing.
@@ -340,36 +313,33 @@ process.on("exit", (code) => {
 /**
  * Has `main()` finished restoring the session and the open documents?
  *
- * The stdin-EOF handler below is armed at MODULE scope, while
- * `restoreCtrlSession()` / `restoreOpenDocuments()` are awaited inside
- * `main()`. The gate is not optional and is invisible at the call site: an EOF
- * arriving during boot would reach `shutdown()` → `saveCurrentSession()` →
- * `saveCtrlSession`, which `session/manager.ts` persists with NO restore guard
- * — cloning a freshly-created, still-empty CTRL doc over the user's real chat
- * history. So before the restore completes the process leaves immediately and
- * writes nothing.
+ * `shutdown()`'s callers (stdin EOF, signals) are armed at MODULE scope, while
+ * `restoreCtrlSession()` / `restoreOpenDocuments()` are awaited in `main()`.
+ * One arriving during boot would reach `saveCtrlSession`, which persists with
+ * NO restore guard, cloning a still-empty CTRL doc over the user's real chat.
+ * So until the restore completes `shutdown()` exits at once, writing nothing.
  */
 let startupComplete = false;
 
 if (transportMode === "stdio") {
   process.stdin.on("end", () => {
     console.error("[Tandem] stdin ended (MCP transport closed)");
-    // `StdioServerTransport` registers only `data`/`error` on stdin, never
-    // `end`, so before #1823 item 3 the server simply logged this and outlived
-    // its MCP client forever. Accepted scope change: a stdio run whose stdin is
-    // already closed at spawn now exits instead of surviving.
-    if (startupComplete) void shutdown("stdin EOF");
-    else process.exit(0);
+    // `StdioServerTransport` never listens for `end`, so without this the server
+    // outlives its MCP client (#1823 item 3). Accepted: a stdio run whose stdin
+    // is already closed at spawn exits.
+    void shutdown("stdin EOF");
   });
 }
 
 // Graceful shutdown: save session + stop auto-save before exit
 async function shutdown(signal: string) {
-  // The latch and the single-flight guard are one call (see
-  // `shutdown-state.ts`): `/health` reads the same flag, so a second SIGTERM
-  // must not be able to observe it unset.
+  if (!startupComplete) process.exit(0);
+  // Latch and single-flight guard in one call: `/health` reads the same flag.
   if (!markShuttingDown()) return;
+  armShutdownDeadline();
   console.error(`[Tandem] ${signal} received, saving session...`);
+  // Cut off at once, awaited below: its exit must not hold up the saves.
+  const agentGone = acpServer.stopForShutdown();
   // Half the desktop shell's 6 s hard kill, so the launcher stop and the store
   // lock release still get their turn when another program holds a file (#2777).
   const annotationsDeadline = Date.now() + 3000;
@@ -428,9 +398,8 @@ async function shutdown(signal: string) {
   }
   await workersStopped;
   // Stop the launcher BEFORE we tear down everything else — supervisor.stop()
-  // signals the reaper, which reaps Claude. If we skip this and just
-  // process.exit(0), the OS-level Job Object (Windows) / PDEATHSIG (Linux) /
-  // kqueue (macOS) still kills Claude.
+  // signals the reaper, which reaps Claude. Without this, the Job Object
+  // (Windows), PDEATHSIG (Linux) or kqueue (macOS) still kills Claude.
   //
   // The flush window is POSIX-ONLY, and this comment used to claim it
   // unconditionally (#1823 item 4). On Unix the reaper installs SIGTERM/SIGINT
@@ -443,6 +412,7 @@ async function shutdown(signal: string) {
   // (`launcher/supervisor.ts`) is NOT dead code there; the reaper exits at once
   // so the wait resolves immediately, and only the SIGKILL escalation below it
   // is unreachable on Windows.
+  await agentGone;
   if (launcherSupervisor) {
     try {
       await launcherSupervisor.stop();
@@ -458,13 +428,10 @@ async function shutdown(signal: string) {
   } catch (err) {
     console.error("[Tandem] releaseStoreLock on shutdown failed:", err);
   }
-  if (httpServer) {
-    httpServer.close();
-  }
+  if (httpServer) httpServer.close();
   process.exit(0);
 }
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+for (const signal of SHUTDOWN_SIGNALS) process.on(signal, () => void shutdown(signal));
 // The desktop shell died and took its pipe ends with it (#1988): see
 // `sidecar-pipe-guard.ts` for why an unhandled EPIPE here spins forever.
 if (isTauriSidecar()) {
@@ -570,7 +537,6 @@ async function main() {
     const { sweepBackupsOnStartup } = await import("./integrations/backup.js");
     const { sweepBrokenIntegrationsBackupsOnStartup } = await import("./integrations/storage.js");
     const { sweepBrokenModelsBackupsOnStartup } = await import("./models/store.js");
-    const { resolveAppDataDir } = await import("./platform.js");
     const appDataDir = resolveAppDataDir();
     await sweepBackupsOnStartup(appDataDir);
     await sweepBrokenIntegrationsBackupsOnStartup(appDataDir);
@@ -587,7 +553,6 @@ async function main() {
   try {
     const { ensureTrialStarted } = await import("./license/license-state.js");
     const { GATE_ENABLED } = await import("./license/gate-flag.js");
-    const { resolveAppDataDir } = await import("./platform.js");
     await ensureTrialStarted(resolveAppDataDir(), () => Date.now(), GATE_ENABLED);
   } catch (err) {
     console.error(
@@ -766,7 +731,7 @@ async function main() {
   setChatClientWritesUndone(undoClientChatWrites);
 
   // Must complete before Hocuspocus starts to prevent browsers seeing stale openDocuments
-  const previousActiveDocId = await restoreCtrlSession().catch((err) => {
+  const previousTabs = await restoreCtrlSession().catch((err) => {
     console.error("[Tandem] Failed to restore chat history:", err);
     return null;
   });
@@ -775,7 +740,7 @@ async function main() {
   // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
-  await restoreOpenDocuments(previousActiveDocId, {
+  await restoreOpenDocuments(previousTabs, {
     dropDarkDocx: transportMode === "http" && !isStoreReadOnly(),
   }).catch((err) => {
     console.error("[Tandem] Failed to restore open documents:", err);
@@ -808,7 +773,7 @@ async function main() {
   if (BYO_MODELS_ENABLED) {
     try {
       const { primeModelStoreCache } = await import("./models/registry.js");
-      await primeModelStoreCache();
+      await primeModelStoreCache(isStoreReadOnly(), transportMode);
       // The editing opt-in (#1123) lives beside the registry and is read under
       // the same gate: a dark build never opens `local-model-settings.json`.
       const { primeLocalModelSettings } = await import("./models/local-model-settings.js");
@@ -921,16 +886,11 @@ async function main() {
   // ownership's step 5 asks when a document goes to Tandem's Claude. Beside
   // the handover for the same reason; only a flag-on `setDocOwner` asks it.
   setWaitingProbe(documentWaiting);
-  // The forward from step 5 to the supervisor's start-or-wake (#2358 PR
-  // 3b-2b1c-a). Reads `launcherSupervisor` at call time: null (stdio, a
-  // disabled or deferred launcher, a failed creation, the boot before the
-  // supervisor exists) does nothing. Beside the probe for the same reason;
-  // only a flag-on `startOrWake` calls it.
-  setStartOrWakeSink((cause) => launcherSupervisor?.startOrWake?.(cause));
-  // The run start's wake (#2358 PR 3b-2b4b; ownership design §8.2, §8.6): the
-  // supervisor's `requestWake`, which asks the licence at its writer. Read at
-  // call time like the sink above; only a flag-on `noteTandemRunStart` calls it.
-  setRequestWakeSink(() => launcherSupervisor?.requestWake?.());
+  // Which agent Tandem runs, for everything ownership asks of it: presence,
+  // the own spawn, the launcher's facts, start-or-wake and the run start's wake
+  // (#2358, ADR-060). Beside the probe for the same reason; it answers "none"
+  // until an agent exists, and only a flag-on ownership ever asks.
+  acpServer.installAgentSeam();
   // The `ownership` frame on `/api/wake` (#2358 PR 3b-2d; ownership design
   // §4.4, §8.6, §8.7): a change of owner that leaves work waiting for a
   // session other than Tandem's Claude, or for nobody. The writer asks the
@@ -1203,7 +1163,6 @@ async function main() {
       ({ runBootSweep }) => runBootSweep(isStoreReadOnly()).catch(failed("Channel entry refresh")),
       failed("Boot sweep module load"),
     );
-
     // Auto-launcher: spawn Claude Code as a managed child via tandem-reaper.
     // HTTP mode only. Gated by integrations.json having a claude-code entry
     // with apply !== "skip". Kill switch: TANDEM_DISABLE_LAUNCHER=1 for
@@ -1213,13 +1172,22 @@ async function main() {
     // precedence and is the only thing the tests pin; re-testing the raw env
     // var here would be a second source of truth that CI could not catch
     // drifting from the first.
-    if (launcherUnavailableReason === "deferred-autostart") {
+    acpServer.prime();
+    const deferred = launcherUnavailableReason === "deferred-autostart";
+    if (deferred) {
       console.error(
         "[Tandem] Autostart launch — deferring the Claude Code launcher until the window is opened",
       );
     } else if (launcherUnavailableReason !== "disabled-by-env") {
       await startLauncherSupervisor();
     }
+    acpServer.init({
+      mcpAddress: boundMcpAddress,
+      otherAiLive: isOtherMcpClientLive,
+      walkthroughPending: () => isWalkthroughPending(resolveAppDataDir(), APP_VERSION),
+      launcherDisabled: launcherUnavailableReason === "disabled-by-env",
+      deferred,
+    });
   } else {
     // Ownership (#2358): stdio mode answers every tool call as one `local`
     // record (ownership design §3.1 rule 4). Then the boot default rule, as in

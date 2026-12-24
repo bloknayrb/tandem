@@ -32,6 +32,10 @@ import {
   createModels,
   getModelsSnapshot,
 } from "../../src/client/hooks/useModels.svelte.js";
+import {
+  _resetModelsWriteRefusalForTests,
+  modelsWriteWasRefused,
+} from "../../src/client/models/write-refusal.js";
 import { API_MODELS } from "../../src/shared/models/contract.js";
 
 /**
@@ -596,6 +600,137 @@ describe("models store — keychain ordering on failed writes (terminal-only del
 
     expect(models.models.length).toBe(0);
     expect(rec.ops).toContainEqual({ method: "DELETE", ref }); // committed delete cleans the secret
+  });
+});
+
+// #2778: a local model's API key.
+describe("models store — a local model's API key", () => {
+  const LAN = "http://192.168.1.50:11434";
+  const base = { provider: "local-other", displayName: "M", modelId: "q", enabled: true } as const;
+  type Sent = { method: string; url: string; body: unknown };
+
+  /** `answers` overrides the default stub by `METHOD path-part`. */
+  function record(answers: Record<string, () => Response> = {}) {
+    const sent: Sent[] = [];
+    const fallback = stubFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+        const method = (init?.method ?? "GET").toUpperCase();
+        sent.push({ method, url: String(url), body: init?.body ? JSON.parse(init.body) : null });
+        const kind = String(url).includes("/secrets/") ? "secret" : "models";
+        return answers[`${method} ${kind}`]?.() ?? fallback(url, init);
+      }),
+    );
+    const refs = (method: string) =>
+      sent
+        .filter((s) => s.method === method && s.url.includes("/secrets/"))
+        .map((s) => s.url.split("/").at(-1));
+    return { sent, refs };
+  }
+
+  async function addKeyed() {
+    const models = createModels();
+    const id = (await models.addModel({ ...base, endpoint: LAN }, "sk-1")) as string;
+    return { models, id, ref: models.models[0].apiKeyRef as string };
+  }
+
+  it("sends the address with the key, and the key in no other request", async () => {
+    const rec = record();
+    await addKeyed();
+    const saves = rec.sent.filter((s) => s.url.includes("/secrets/"));
+    expect(saves.map((s) => s.body)).toEqual([{ secret: "sk-1", endpoint: LAN }]);
+    const others = rec.sent.filter((s) => !s.url.includes("/secrets/"));
+    expect(JSON.stringify(others)).not.toContain("sk-1");
+  });
+
+  it.each([
+    ["no change", { displayName: "N" }, true],
+    ["the same server, another path", { endpoint: `${LAN}/v1` }, true],
+    ["another server", { endpoint: "http://192.168.1.51:11434" }, false],
+  ])("an edit without a key: %s", async (_name, patch, kept) => {
+    const rec = record();
+    const { models, id, ref } = await addKeyed();
+    expect(await models.updateModel(id, patch)).toBe(true);
+    expect(models.models[0].apiKeyRef).toBe(kept ? ref : undefined);
+    expect(rec.refs("DELETE")).toEqual(kept ? [] : [ref]);
+  });
+
+  it("null removes the key, once the change is saved", async () => {
+    record();
+    const { models, id, ref } = await addKeyed();
+    const failing = record({ "POST models": () => new Response("no", { status: 500 }) });
+    expect(await models.updateModel(id, {}, null)).toBe(false);
+    expect(models.models[0].apiKeyRef).toBe(ref);
+    expect(failing.refs("DELETE")).toEqual([]);
+
+    const rec = record();
+    expect(await models.updateModel(id, {}, null)).toBe(true);
+    expect(models.models[0]).not.toHaveProperty("apiKeyRef");
+    expect(rec.refs("DELETE")).toEqual([ref]);
+  });
+
+  it("a key another entry still names is not deleted", async () => {
+    record();
+    const { models, id, ref } = await addKeyed();
+    const twin = { ...models.models[0], id: "twin" };
+    serverFile = { schemaVersion: 1, models: [models.models[0], twin], defaultModelId: null };
+    await models.reload();
+    const rec = record();
+    await models.deleteModel(id);
+    expect(models.models.map((m) => m.id)).toEqual(["twin"]);
+    expect(rec.refs("DELETE")).toEqual([]);
+    await models.deleteModel("twin");
+    expect(rec.refs("DELETE")).toEqual([ref]);
+  });
+
+  it("after a 409 the key deleted is the one the server's entry had", async () => {
+    record();
+    const { models, id } = await addKeyed();
+    serverFile = {
+      schemaVersion: 1,
+      models: [{ ...models.models[0], apiKeyRef: "newer" }],
+      defaultModelId: null,
+    };
+    let posts = 0;
+    const rec = record({
+      "POST models": () =>
+        posts++ === 0
+          ? new Response(JSON.stringify({ code: "MODELS_STALE" }), { status: 409 })
+          : new Response(JSON.stringify({ etag: "e" }), { status: 200 }),
+    });
+    expect(await models.updateModel(id, {}, null)).toBe(true);
+    expect(rec.refs("DELETE")).toEqual(["newer"]);
+  });
+
+  it("a key that cannot be saved changes nothing, and the message does not hold it", async () => {
+    const rec = record({ "POST secret": () => new Response("sk-1", { status: 500 }) });
+    const models = createModels();
+    const err = await models.addModel({ ...base, endpoint: LAN }, "sk-1").catch((e: Error) => e);
+    expect((err as Error).message).toBe(
+      "Tandem could not save the API key, so nothing was changed.",
+    );
+    expect(models.models).toEqual([]);
+    expect(rec.sent).toHaveLength(1);
+  });
+
+  it("a key that cannot be deleted is said, and the change still counts as saved", async () => {
+    record();
+    const { models, id } = await addKeyed();
+    record({ "DELETE secret": () => new Response("no", { status: 500 }) });
+    expect(await models.updateModel(id, {}, null)).toBe(true);
+    expect(models.saveError).toMatch(/could not delete the old API key/);
+  });
+
+  it("a key refused outside Tandem's own window says so and stops later saves", async () => {
+    const refusal = { code: "OWN_WINDOW_ONLY" };
+    record({ "POST secret": () => new Response(JSON.stringify(refusal), { status: 403 }) });
+    const models = createModels();
+    await expect(models.addModel({ ...base, endpoint: LAN }, "sk-1")).rejects.toThrow(
+      "Local-model settings can only be changed in Tandem's own window.",
+    );
+    expect(modelsWriteWasRefused()).toBe(true);
+    _resetModelsWriteRefusalForTests();
   });
 });
 

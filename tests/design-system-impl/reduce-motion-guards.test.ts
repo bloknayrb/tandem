@@ -657,8 +657,7 @@ describe("reduce-motion guard coverage across src/client (#1530): inline styles 
    * which for a template literal IS the CSS but for `style={someIdentifier}` is
    * just a name — and a `transition` the expression builds at runtime lands
    * exactly as unguardable. `src/client/**\/*.ts` is where those strings are
-   * built (ProseMirror decorations, layout helpers, the settings cards' shared
-   * `cardStyle()`), so it is swept directly, with comments stripped first so
+   * built (ProseMirror decorations, layout helpers), so it is swept directly, with comments stripped first so
    * prose can neither satisfy nor trip it.
    */
   function tsFiles(dir: string, out: string[] = []): string[] {

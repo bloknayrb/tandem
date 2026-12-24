@@ -85,6 +85,7 @@ vi.mock(import("../../src/client/hooks/useAutostart.svelte.js"), async (importOr
   createAutostart: () => ({
     status: null,
     loading: false,
+    loadFailed: false,
     error: null,
     toggle: vi.fn(async (_next: boolean) => {}),
   }),

@@ -23,7 +23,7 @@ So I built Tandem. I tell Claude to pull something up in Tandem, and then I just
 
 If you'd rather discuss your writing with Claude on the file itself than in a terminal or a separate copy, that's what this is for.
 
-You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. Claude Desktop only acts when you ask it in Claude Desktop. For Claude to answer your comments as you leave them, use Claude Code: a session Tandem starts for you does this on its own, and one you start yourself needs a real-time route ([Real-time updates](#real-time-updates)). The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
+You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. Claude Desktop only acts when you ask it in Claude Desktop. For Claude to answer your comments as you leave them, use Claude Code: a session Tandem starts for you does this on its own, and one you start yourself needs a real-time route ([Real-time updates](#real-time-updates)). The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models & chat**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
 
 <p align="center">
   <img src="docs/screenshots/demo-walkthrough.gif" alt="A short animation of Tandem: with a paragraph selected, the user asks Claude whether it can lead with the request, Claude replies in the chat, two suggested rewrites appear as cards beside the document, and the user accepts both" width="800">
@@ -103,7 +103,7 @@ Either way, the rest is the same:
 - Suggestions shown as word-level diffs, so you can see exactly which words change.
 - Optional smart typography (curly quotes, em dashes) and a spellcheck toggle, in Settings (`Ctrl+,`).
 - Light, dark and warm themes.
-- Local models (Settings → Models): any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server with tool calling can read your document and answer your chat. Letting it comment and suggest changes is a separate, experimental switch that starts off. [The user guide](docs/user-guide.md#local-models) covers setup.
+- Local models (Settings → Models & chat): any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server with tool calling can read your document and answer your chat. Letting it comment and suggest changes is a separate, experimental switch that starts off. [The user guide](docs/user-guide.md#local-models) covers setup.
 - Keyboard navigation through pending suggestions: `Alt+]` and `Alt+[` to move between them, `Ctrl+Enter` to accept, `Ctrl+Shift+Enter` to dismiss.
 
 <details>
@@ -160,11 +160,11 @@ Either way, the rest is the same:
 
 ## Where Tandem is headed
 
-Tandem is past v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records what landed in each release and [docs/roadmap.md](docs/roadmap.md) has the full plan. The default integration is Claude (Claude Code or Claude Desktop) over MCP, set up by the in-app wizard. From v0.32.0 you can also use a local model: any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server that supports tool calling, set up in Settings → Models. Results depend on the model, and chat stays with Claude until you choose otherwise ([#1123](https://github.com/bloknayrb/tandem/issues/1123)). Local models fall under the same one-time license as Claude, and every pre-1.0 release stays free for personal use. Cloud API-key providers (OpenAI, Gemini) are planned for a later release. [License](#license) below explains the licence model and the free trial.
+Tandem is past v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records what landed in each release and [docs/roadmap.md](docs/roadmap.md) has the full plan. The default integration is Claude (Claude Code or Claude Desktop) over MCP, set up by the in-app wizard. From v0.32.0 you can also use a local model: any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server that supports tool calling, set up in Settings → Models & chat. Results depend on the model, and chat stays with Claude until you choose otherwise ([#1123](https://github.com/bloknayrb/tandem/issues/1123)). Local models fall under the same one-time license as Claude, and every pre-1.0 release stays free for personal use. Cloud API-key providers (OpenAI, Gemini) are planned for a later release. [License](#license) below explains the licence model and the free trial.
 
 ## Documentation and help
 
-**Something not working?** Run the built-in diagnostics first, since they check the setup problems behind most first-launch failures. In the desktop app: **Settings → About → Copy Diagnostics**. On an npm install: `tandem doctor`. (The desktop app doesn't install the `tandem` command, so use the button rather than the CLI.) Then see [docs/troubleshooting.md](docs/troubleshooting.md).
+**Something not working?** Run the built-in diagnostics first, since they check the setup problems behind most first-launch failures. In the desktop app: **Settings → Help & about → Copy diagnostics**. On an npm install: `tandem doctor`. (The desktop app doesn't install the `tandem` command, so use the button rather than the CLI.) Then see [docs/troubleshooting.md](docs/troubleshooting.md).
 
 | | |
 | - | - |
@@ -235,7 +235,7 @@ Choose one setup route where possible. A plugin-backed session whose Claude Code
 
 In Solo mode all three routes deliver only chat messages, by design ([Privacy and trust](#privacy-and-trust) covers what Solo holds back). If you're testing real-time delivery and only chat arrives, check the mode toggle before you debug the route.
 
-Without any of them nothing breaks and nothing is lost: your messages and comments are saved, and Claude sees them the next time it checks its inbox (`tandem_checkInbox`). But it won't react on its own, which reads as Claude ignoring you. You can ask Claude to check periodically, for example with `/loop 30s check tandem inbox and respond to any new messages`. If Claude seems to be ignoring you, [this troubleshooting entry](docs/troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) walks through it, and **Settings → About → Copy Diagnostics** (or `tandem doctor`, on npm installs) reports whether anything is listening.
+Without any of them nothing breaks and nothing is lost: your messages and comments are saved, and Claude sees them the next time it checks its inbox (`tandem_checkInbox`). But it won't react on its own, which reads as Claude ignoring you. You can ask Claude to check periodically, for example with `/loop 30s check tandem inbox and respond to any new messages`. If Claude seems to be ignoring you, [this troubleshooting entry](docs/troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) walks through it, and **Settings → Help & about → Copy diagnostics** (or `tandem doctor`, on npm installs) reports whether anything is listening.
 
 ## Cowork
 

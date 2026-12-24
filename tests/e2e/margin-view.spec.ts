@@ -45,7 +45,7 @@ test.afterEach(async () => {
   cleanupFixtureDir(tmpDir);
 });
 
-async function openSettingsAndGotoEditor(page: import("@playwright/test").Page): Promise<void> {
+async function openMarginSettings(page: import("@playwright/test").Page): Promise<void> {
   await openSettingsViaBrandMenu(page);
   const modal = page.locator("[data-testid='settings-modal']");
   await expect(modal).toBeVisible({ timeout: 2_000 });
@@ -57,14 +57,13 @@ async function openSettingsAndGotoEditor(page: import("@playwright/test").Page):
   if (await hamburger.isVisible()) {
     await hamburger.click();
   }
-  // The margin settings live on the Editor tab (moved from AI Assistant).
-  await page.locator("[data-testid='settings-modal-tab-editor']").click();
+  await page.locator("[data-testid='settings-modal-tab-collaboration']").click();
 }
 
 /** Set "Hide margins while the side panel is open". Margin view must be on
  *  (the checkbox is disabled while it is off). */
 async function setHideWithPanel(page: Page, enabled: boolean): Promise<void> {
-  await openSettingsAndGotoEditor(page);
+  await openMarginSettings(page);
   const input = page.locator("[data-testid='settings-modal-margin-hide-with-panel-toggle'] input");
   await expect(input).toBeEnabled();
   if ((await input.isChecked()) !== enabled) await input.click();
@@ -92,7 +91,7 @@ async function setMarginView(
   enabled: boolean,
 ): Promise<void> {
   if (enabled) await closeBothRails(page);
-  await openSettingsAndGotoEditor(page);
+  await openMarginSettings(page);
   const toggleInput = page.locator("[data-testid='settings-modal-margin-view-toggle'] input");
   if ((await toggleInput.isChecked()) !== enabled) {
     await toggleInput.click();
@@ -193,7 +192,7 @@ test("toggle state persists across reload", async ({ page }) => {
   await page.reload();
   await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
 
-  await openSettingsAndGotoEditor(page);
+  await openMarginSettings(page);
   const reloadedToggleInput = page.locator(
     "[data-testid='settings-modal'] [data-testid='settings-modal-margin-view-toggle'] input",
   );
@@ -755,7 +754,7 @@ test("the hide-with-panel option is disabled while margin view is off", async ({
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
   await page.goto("/");
   await expect(page.locator(".tandem-editor")).toContainText(TITLE_TEXT, { timeout: 10_000 });
-  await openSettingsAndGotoEditor(page);
+  await openMarginSettings(page);
   const marginInput = page.locator("[data-testid='settings-modal-margin-view-toggle'] input");
   const hideInput = page.locator(
     "[data-testid='settings-modal-margin-hide-with-panel-toggle'] input",

@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
-import { API_LAUNCHER_WORKING_DIRECTORY } from "../../../shared/api-paths";
+import { ACP_ENABLED } from "../../../shared/acp/contract";
 import {
   COWORK_ENABLED,
   SELECTION_DWELL_MAX_MS,
@@ -10,107 +10,49 @@ import {
   API_INTEGRATIONS_EXISTING,
   type ExistingMcpInstall,
 } from "../../../shared/integrations/contract";
-import {
-  LAUNCHER_ERROR_IN_PROGRESS,
-  LAUNCHER_ERROR_INVALID_BODY,
-  LAUNCHER_ERROR_NO_INTEGRATION,
-  LAUNCHER_ERROR_NOT_AVAILABLE,
-  LAUNCHER_ERROR_PATH_REJECTED,
-  type WorkingDirectoryIgnored,
-} from "../../../shared/launcher/contract";
-import { fetchLauncherStatus } from "../../actions/builtin.svelte.js";
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { licenseStore } from "../../hooks/useLicense.svelte";
+import { settingsNav } from "../../settings/nav";
 import { disabledControlStyle } from "../../utils/colors";
 import { API_BASE } from "../../utils/fileUpload";
 import { aiOffCopy } from "../../utils/license-ui";
-import "../warning-box.css";
 import { responseErrorMessage } from "../../utils/response-error";
+import "../warning-box.css";
 import PushRoutesInfo from "../PushRoutesInfo.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsClaudeFolder from "./SettingsClaudeFolder.svelte";
+import SettingsLink from "./SettingsLink.svelte";
+import SettingsLinks from "./SettingsLinks.svelte";
+import SettingsManagedAgentSection from "./SettingsManagedAgentSection.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 import SettingsTandemClaudeSection from "./SettingsTandemClaudeSection.svelte";
-
-// Map the server's stable `code` field (POST /api/launcher/working-directory,
-// `src/server/launcher/api-routes.ts`) to fixed client strings. We deliberately
-// DO NOT render the server's `body.message` — it's free-form text and rendering
-// it verbatim would violate the "fixed strings only — never include raw
-// err.message/paths in the banner" invariant the moment a future server change
-// interpolated the submitted path into `message`. Unknown codes fall back to a
-// generic string so a new server-side code can't leak through.
-function workingDirErrorForCode(code: unknown): string {
-  switch (code) {
-    case LAUNCHER_ERROR_PATH_REJECTED:
-      return "Working directory must be a folder inside your home directory.";
-    case LAUNCHER_ERROR_INVALID_BODY:
-      return "Working directory path is invalid.";
-    case LAUNCHER_ERROR_IN_PROGRESS:
-      return "Another working-directory update is in progress. Try again.";
-    case LAUNCHER_ERROR_NO_INTEGRATION:
-      return "No Claude Code integration is configured.";
-    case LAUNCHER_ERROR_NOT_AVAILABLE:
-      return "Auto-launcher is not available in this Tandem build.";
-    default:
-      return "Couldn't save working directory.";
-  }
-}
 
 // Keep `$props()` as a single proxy variable and read fields via `ctx.foo`.
 // Capturing into a local and then destructuring (`let c = $props(); let { settings } = c`)
 // would freeze the inner getters at mount (feedback_svelte_getter_destructuring).
 let ctx: SettingsTabContext = $props();
 
+const nav = settingsNav();
+
+/** App.svelte listens for this. The wizard closes Settings, so a page with
+ * something unsaved gets to ask first. */
 function openWizard() {
-  // Custom event picked up by App.svelte. Avoids threading a callback through
-  // every SettingsModal tab; the modal owner already listens for tab actions.
-  window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
+  const open = () => window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
+  if (nav) nav.leave(open);
+  else open();
 }
 
-// --- workingDirectory picker (#477 PR 4b) ---------------------------------
-// State here is local to this mount — the settings ctx targets useTandemSettings,
-// while workingDirectory lives on the claude-code integration in integrations.json.
-
-let workingDirectory = $state<string | null>(null);
-let wdInflight = $state(false);
-let wdError = $state<string | null>(null);
-let wdLoaded = $state(false);
+/** Whether the read of the configured integrations has settled, either way. */
+let loaded = $state(false);
+/** There is a Claude Code entry, which three sections below depend on. */
 let hasIntegration = $state(false);
+/** The folder on that entry. */
+let workingDirectory = $state<string | null>(null);
 /**
- * Captures the load-failure reason so the UI can surface a banner instead
- * of silently hiding the working-directory section. `null` means either
- * "load hasn't completed yet" (gated by `wdLoaded`) or "load succeeded but
- * no claude-code integration was returned" — both pre-existing states.
+ * Why the read failed. `null` means it hasn't finished (see `loaded`), or that
+ * it did and says nothing about an entry being there.
  */
 let lastLoadError = $state<string | null>(null);
-/**
- * #1822 item 4a: the launcher home-confines the saved `workingDirectory` and
- * falls back to home when it cannot use it. Without a signal the input below
- * kept showing the saved folder while Claude ran in home. Read from
- * `GET /api/launcher/status` (a loopback-only field), so it describes the LAST
- * spawn.
- *
- * The warning shows only while the folder loaded here IS the one that spawn
- * refused (`showWdIgnored`). A bare "the last spawn ignored it" flag could not
- * tell a stale verdict from a current one: after a valid folder was saved, a
- * remount re-read the flag and showed the warning again for a folder that was
- * fine. Comparing against the saved value holds whoever wrote the file — this
- * tab, the wizard, `POST /api/integrations`, or a hand edit. A successful
- * save or reset also clears it locally.
- */
-let wdIgnored = $state<WorkingDirectoryIgnored | null>(null);
-const showWdIgnored = $derived(
-  wdIgnored !== null &&
-    workingDirectory !== null &&
-    wdIgnored.workingDirectory === workingDirectory,
-);
-/** Fixed strings per reason: never interpolate the path (see
- * `workingDirErrorForCode`). */
-const WD_IGNORED_COPY: Record<WorkingDirectoryIgnored["reason"], string> = {
-  "outside-home":
-    "This folder is not inside your home directory, so Claude last launched in your home directory instead. Choose a folder inside home, or reset to default.",
-  unresolvable:
-    "Claude couldn't use this folder when it last launched (it may have been moved or deleted), so it started in your home directory instead. Choose another folder, or reset to default.",
-};
-
 /**
  * #1022 discoverability: a user with Claude credentials but no configured
  * integration used to land on this tab and find only a buried "Reopen
@@ -121,18 +63,21 @@ const WD_IGNORED_COPY: Record<WorkingDirectoryIgnored["reason"], string> = {
  * know whether an integration exists, so claiming "no AI connected" would
  * be a guess).
  */
-const showConnectCallout = $derived(wdLoaded && !hasIntegration && !lastLoadError);
+let hasOpencodeIntegration = $state(false);
+const showConnectCallout = $derived(
+  loaded && !hasIntegration && !hasOpencodeIntegration && !lastLoadError,
+);
 
 // Mounted-guard for async fetch — matches the pattern in TitleBar.svelte
 // (search "mounted = true" / "if (!mounted) return"). Without it,
-// `loadWorkingDirectory` writes to `$state` after the component unmounts,
+// `loadIntegrations` writes to `$state` after the component unmounts,
 // which Svelte will not warn about but is a leak nonetheless.
 let mounted = true;
 onDestroy(() => {
   mounted = false;
 });
 
-async function loadWorkingDirectory() {
+async function loadIntegrations() {
   try {
     const res = await fetch(`${API_BASE}/api/integrations`);
     if (!mounted) return;
@@ -153,48 +98,25 @@ async function loadWorkingDirectory() {
       integrations?: { kind?: string; workingDirectory?: string }[];
     };
     if (!mounted) return;
+    hasOpencodeIntegration = file.integrations?.some((i) => i.kind === "opencode") ?? false;
     const entry = file.integrations?.find((i) => i.kind === "claude-code");
     if (entry) {
       hasIntegration = true;
       workingDirectory = entry.workingDirectory ?? null;
-      if (workingDirectory !== null) void loadWorkingDirectoryIgnored();
     }
   } catch (err) {
     if (!mounted) return;
     // Fixed-string banner — don't leak `err.message` to the user (the message
     // can contain absolute paths and URLs from the underlying fetch error).
     // Debug detail still goes to the console for developer triage.
-    console.warn("[Settings] Failed to load workingDirectory:", err);
-    lastLoadError = "Couldn't load Claude working directory.";
+    console.warn("[Settings] Failed to load integrations:", err);
+    lastLoadError = "Couldn't read whether Claude Code is set up.";
   } finally {
-    if (mounted) wdLoaded = true;
+    if (mounted) loaded = true;
   }
 }
 
-void loadWorkingDirectory();
-
-/** Best-effort: a failed or unparseable status read leaves the warning hidden,
- * which is the pre-#1822 display rather than a new claim. The shape is checked
- * field by field, so an older server (no field) or a foreign body shows
- * nothing. */
-async function loadWorkingDirectoryIgnored() {
-  try {
-    const status = await fetchLauncherStatus();
-    if (!mounted || !status.ok) return;
-    const raw = (status.value as { workingDirectoryIgnored?: unknown }).workingDirectoryIgnored as
-      | Partial<WorkingDirectoryIgnored>
-      | undefined;
-    wdIgnored =
-      raw !== null &&
-      typeof raw === "object" &&
-      (raw.reason === "outside-home" || raw.reason === "unresolvable") &&
-      typeof raw.workingDirectory === "string"
-        ? { reason: raw.reason, workingDirectory: raw.workingDirectory }
-        : null;
-  } catch (err) {
-    console.warn("[Settings] Failed to read launcher status:", err);
-  }
-}
+void loadIntegrations();
 
 /**
  * #1432: is the channel shim already registered for Claude Code?
@@ -207,7 +129,7 @@ async function loadWorkingDirectoryIgnored() {
  * therefore cannot make it false.
  *
  * Same predicate the wizard uses post-apply (`useIntegrationWizard`), and the
- * same best-effort shape as `loadWorkingDirectory` above: a failed or
+ * same best-effort shape as `loadIntegrations` above: a failed or
  * unparseable read leaves `null` rather than guessing. `installs` is defaulted
  * because this must not throw on a body of another shape.
  */
@@ -233,139 +155,128 @@ async function loadChannelRegistered() {
 }
 
 void loadChannelRegistered();
-
-async function persistWorkingDirectory(value: string | null) {
-  wdInflight = true;
-  wdError = null;
-  try {
-    const res = await fetch(`${API_BASE}${API_LAUNCHER_WORKING_DIRECTORY}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workingDirectory: value }),
-    });
-    if (!mounted) return;
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { code?: string };
-      if (!mounted) return;
-      // Map the server's stable `code` to a fixed string — never render the
-      // server's free-form `message` (see `workingDirErrorForCode`).
-      wdError = workingDirErrorForCode(body.code);
-      return;
-    }
-    const body = (await res.json()) as { workingDirectory?: string | null };
-    if (!mounted) return;
-    workingDirectory = body.workingDirectory ?? null;
-    wdIgnored = null;
-    // Fixed-string success toast (E5). Never include `err.message` or the
-    // resolved path — the toast surface is shared with other warnings and
-    // path leakage isn't appropriate there.
-    ctx.notify("info", "Working directory saved.");
-  } catch (err) {
-    if (!mounted) return;
-    // Fixed-string banner — `err.message` can carry absolute paths / URLs
-    // from the underlying fetch failure. Detail goes to the console only.
-    console.warn("[Settings] Failed to save workingDirectory:", err);
-    wdError = "Couldn't save working directory.";
-  } finally {
-    if (mounted) wdInflight = false;
-  }
-}
-
-async function pickFolder() {
-  // Split the try-blocks so a dynamic-import failure (plugin missing /
-  // not registered) is distinguishable from an `open()` rejection
-  // (permission denied, IPC failure, user-cancel-with-error). Both
-  // notifications use fixed strings — raw `err.message` can include
-  // absolute paths from Tauri's IPC error envelopes.
-  let openFn: typeof import("@tauri-apps/plugin-dialog").open;
-  try {
-    ({ open: openFn } = await import("@tauri-apps/plugin-dialog"));
-  } catch (err) {
-    console.warn("[Settings] Folder picker import failed:", err);
-    ctx.notify("error", "Folder picker plugin unavailable");
-    return;
-  }
-  try {
-    const selected = await openFn({
-      directory: true,
-      multiple: false,
-      title: "Choose Claude working directory",
-    });
-    if (typeof selected === "string") {
-      void persistWorkingDirectory(selected);
-    }
-  } catch (err) {
-    console.warn("[Settings] Folder picker open() failed:", err);
-    ctx.notify("error", "Folder picker permission denied or IPC error");
-  }
-}
-
-function handleManualSave(e: SubmitEvent) {
-  e.preventDefault();
-  const input = (e.target as HTMLFormElement).elements.namedItem("wd") as HTMLInputElement | null;
-  const value = input?.value.trim();
-  void persistWorkingDirectory(value ? value : null);
-}
-
-function handleReset() {
-  void persistWorkingDirectory(null);
-}
 </script>
 
 <!-- #1521: the licence refuses the AI. The tab stays reachable; one line says
      why nothing here will bring Claude back until a license is in place. -->
 {#if licenseStore.ui.aiNotice !== null}
-  <div
-    data-testid="claude-code-ai-off-hint"
-    class="tandem-warning-box"
-    role="status"
-    style="margin-bottom: var(--tandem-space-3);"
-  >
-    {aiOffCopy(licenseStore.ui.aiNotice).sentence}
+  <div>
+    <div data-testid="claude-code-ai-off-hint" class="tandem-warning-box" role="status">
+      {aiOffCopy(licenseStore.ui.aiNotice).sentence}
+    </div>
+    <SettingsLinks to={["activate-license"]} />
   </div>
 {/if}
 
-{#if showConnectCallout}
-  <div
-    data-testid="settings-modal-connect-ai-callout"
-    style="display: flex; flex-direction: column; align-items: flex-start; gap: var(--tandem-space-2); padding: var(--tandem-space-3); background: var(--tandem-info-bg); border: 1px solid var(--tandem-info-border); border-radius: var(--tandem-r-3); margin-bottom: var(--tandem-space-3);"
-  >
-    <div style="font-size: 13px; font-weight: 600; color: var(--tandem-info-fg-strong);">
-      No AI connected yet
-    </div>
-    <div style="font-size: 12px; line-height: 1.5; color: var(--tandem-info-fg-strong);">
-      Tandem's AI works through Claude Code or Claude Desktop using your existing Claude
-      sign-in — no API key needed. The setup wizard connects it in one step.
-    </div>
-    <button
-      type="button"
-      onclick={openWizard}
-      data-testid="settings-modal-connect-ai-btn"
-      style="font-size: 12px; font-weight: 500; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-accent); background: var(--tandem-accent); color: var(--tandem-accent-fg); cursor: pointer;"
+<!-- Three sections describe the Claude Code entry, so without one there is
+     nothing for them to show. This is what each says to someone sent there. -->
+{#snippet needsClaude()}
+  <span data-testid="settings-modal-working-directory-unready">
+    {#if !loaded}
+      Checking whether Claude Code is set up…
+    {:else if lastLoadError}
+      Tandem couldn't read this setting. The reason is shown above.
+    {:else}
+      This needs Claude Code, which isn't set up yet. Start with <SettingsLink to="connect-app" />.
+    {/if}
+  </span>
+{/snippet}
+
+<SettingsSection id="connect-app" class="connect-app">
+  {#if showConnectCallout}
+    <div
+      data-testid="settings-modal-connect-ai-callout"
+      style="display: flex; flex-direction: column; align-items: flex-start; gap: var(--tandem-space-2); padding: var(--tandem-space-3); background: var(--tandem-info-bg); border: 1px solid var(--tandem-info-border); border-radius: var(--tandem-r-3); margin-bottom: var(--tandem-space-3);"
     >
-      Connect AI…
-    </button>
+      <div style="font-size: 13px; font-weight: 600; color: var(--tandem-info-fg-strong);">
+        Set up an AI app
+      </div>
+      <div style="font-size: 12px; line-height: 1.5; color: var(--tandem-info-fg-strong);">
+        The setup wizard connects Claude Code, Claude Desktop or OpenCode to Tandem. The Claude
+        apps use your existing Claude sign-in, no API key needed.
+      </div>
+      <button
+        type="button"
+        onclick={openWizard}
+        data-testid="settings-modal-connect-ai-btn"
+        style="font-size: 12px; font-weight: 500; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-accent); background: var(--tandem-accent); color: var(--tandem-accent-fg); cursor: pointer;"
+      >
+        Connect AI…
+      </button>
+    </div>
+  {/if}
+
+  <p class="connect-app-note">
+    Set up Claude Code, Claude Desktop or OpenCode with the wizard. Tandem is tested most with
+    Claude. Any other app that can use an MCP server can be connected by hand, with the host and
+    port on the Server page: <SettingsLink to="connection-details" />.
+  </p>
+  <button
+    type="button"
+    onclick={openWizard}
+    data-testid="settings-modal-open-integration-wizard"
+    class="settings-action"
+  >
+    <!-- "Reopen" reads as a power-user re-entry; for an unconfigured user this
+         is the setup entry point, so the label adapts (#1022). Keyed off the
+         load-settled callout state (not `hasIntegration` directly) so configured
+         users keep the historical "Reopen…" label during the brief integrations
+         fetch instead of seeing it flicker. -->
+    {showConnectCallout ? "Open integration wizard…" : "Reopen integration wizard…"}
+  </button>
+  <SettingsLinks to={[{ section: "chat-answerer", label: "Choose who answers chat" }]} />
+  {#if hasIntegration}
+    <SettingsLinks
+      lead="On this page:"
+      to={["tandem-claude", "claude-folder", "real-time-updates"]}
+    />
+  {/if}
+
+  {#if COWORK_ENABLED && isTauriRuntime()}
+    {#await import("../CoworkSettings.svelte")}
+      <div
+        data-testid="settings-modal-cowork-suspense-fallback"
+        style="font-size: 12px; color: var(--tandem-fg-subtle);"
+      >
+        Loading Cowork integration...
+      </div>
+    {:then mod}
+      {@const CoworkSettingsComp = mod.default}
+      <CoworkSettingsComp />
+    {/await}
+  {/if}
+</SettingsSection>
+
+{#if loaded && !hasIntegration && lastLoadError}
+  <div
+    role="alert"
+    data-testid="settings-modal-working-directory-load-error"
+    style="font-size: 11px; color: var(--tandem-error-fg-strong); background: var(--tandem-error-bg); border: 1px solid var(--tandem-error-border); border-radius: var(--tandem-r-2); padding: var(--tandem-space-2);"
+  >
+    {lastLoadError}
   </div>
 {/if}
 
-<p
-  style="font-size: 12px; line-height: 1.5; color: var(--tandem-fg-muted); margin: 0 0 var(--tandem-space-3);"
->
-  Tandem connects to any MCP-capable AI client over its MCP endpoint. Claude (Claude Code and
-  Claude Desktop) is the default integration — auto-configured, tested, and the only client whose
-  channel-push and auto-launch extras are validated today. Other clients can connect
-  manually using the MCP endpoint on the Network tab.
-</p>
+{#if ACP_ENABLED}
+  <SettingsManagedAgentSection />
+{/if}
 
-<div>
-  <div class="settings-section-label">
-    Selection Sensitivity:
-    <span style="font-weight: 400; text-transform: none;">
+<SettingsSection id="tandem-claude" ready={loaded && hasIntegration} unready={needsClaude}>
+  <SettingsTandemClaudeSection />
+</SettingsSection>
+
+<SettingsSection id="claude-folder" ready={loaded && hasIntegration} unready={needsClaude}>
+  <SettingsClaudeFolder initial={workingDirectory} notify={ctx.notify} />
+</SettingsSection>
+
+<SettingsSection id="selection-delay">
+  {#snippet aside()}
+    <span class="settings-hint">
       {(ctx.settings.selectionDwellMs / 1000).toFixed(1)}s
     </span>
-  </div>
-  <div class="settings-hint" style="margin-bottom: 6px;">
-    How long you must hold a selection before your AI notices it
+  {/snippet}
+  <div id="selection-delay-label" class="settings-section-label">
+    How long before AI notices selected text
   </div>
   <input
     data-testid="settings-modal-dwell-time-slider"
@@ -378,7 +289,8 @@ function handleReset() {
     oninput={(e) =>
       ctx.onUpdate({ selectionDwellMs: Number((e.target as HTMLInputElement).value) })}
     style="width: 100%; accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly, 'auto')}"
-    aria-label="Selection dwell time"
+    aria-labelledby="selection-delay-label"
+    aria-describedby="selection-delay-hint"
   />
   <div
     style="display: flex; justify-content: space-between; font-size: 10px; color: var(--tandem-fg-subtle);"
@@ -386,99 +298,12 @@ function handleReset() {
     <span>{(SELECTION_DWELL_MIN_MS / 1000).toFixed(1)}s</span>
     <span>{(SELECTION_DWELL_MAX_MS / 1000).toFixed(1)}s</span>
   </div>
-</div>
-
-<label
-  data-testid="settings-modal-selection-toolbar-toggle"
-  style="display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: 12px; color: var(--tandem-fg); min-height: 24px;"
->
-  <input
-    type="checkbox"
-    checked={ctx.settings.selectionToolbar}
-    disabled={ctx.readOnly}
-    onchange={(e) =>
-      ctx.onUpdate({ selectionToolbar: (e.target as HTMLInputElement).checked })}
-    style="accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly)}"
-  />
-  <span>Show floating selection toolbar</span>
-</label>
-
-{#if wdLoaded && !hasIntegration && lastLoadError}
-  <div
-    role="alert"
-    data-testid="settings-modal-working-directory-load-error"
-    style="font-size: 11px; color: var(--tandem-error-fg-strong); background: var(--tandem-error-bg); border: 1px solid var(--tandem-error-border); border-radius: var(--tandem-r-2); padding: var(--tandem-space-2);"
-  >
-    {lastLoadError}
+  <div id="selection-delay-hint" class="settings-hint" style="margin-top: var(--tandem-space-1);">
+    How long text has to stay selected before your AI is told about it. It has no effect on the
+    toolbar that appears when you select text.
   </div>
-{/if}
-
-{#if wdLoaded && hasIntegration}
-  <div data-testid="settings-modal-working-directory" style="display: flex; flex-direction: column; gap: var(--tandem-space-2);">
-    <div class="settings-section-label">Claude working directory</div>
-    <div class="settings-hint">
-      Folder where Claude launches. Defaults to your home directory if empty.
-    </div>
-    <form onsubmit={handleManualSave} style="display: flex; gap: var(--tandem-space-2);">
-      <input
-        type="text"
-        name="wd"
-        value={workingDirectory ?? ""}
-        placeholder={"(default: home)"}
-        disabled={wdInflight}
-        data-testid="settings-modal-working-directory-input"
-        style="flex: 1; font-size: 12px; padding: var(--tandem-space-2); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface); color: var(--tandem-fg); font-family: var(--tandem-font-mono);"
-      />
-      <button
-        type="submit"
-        disabled={wdInflight}
-        data-testid="settings-modal-working-directory-save"
-        style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface-muted); color: var(--tandem-fg); cursor: pointer;"
-      >Save</button>
-    </form>
-    <div style="display: flex; gap: var(--tandem-space-2);">
-      {#if isTauriRuntime()}
-        <button
-          type="button"
-          onclick={pickFolder}
-          disabled={wdInflight}
-          data-testid="settings-modal-working-directory-pick"
-          style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface-muted); color: var(--tandem-fg); cursor: pointer;"
-        >Choose folder…</button>
-      {/if}
-      <button
-        type="button"
-        onclick={handleReset}
-        disabled={wdInflight || workingDirectory === null}
-        data-testid="settings-modal-working-directory-reset"
-        style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: transparent; color: var(--tandem-fg-muted); cursor: pointer;"
-      >Reset to default</button>
-    </div>
-    {#if showWdIgnored && wdIgnored !== null}
-      <div
-        role="status"
-        class="tandem-warning-box"
-        data-testid="settings-modal-working-directory-ignored"
-        style="font-size: 11px;"
-      >
-        {WD_IGNORED_COPY[wdIgnored.reason]}
-      </div>
-    {/if}
-    {#if wdError}
-      <div role="alert" style="font-size: 11px; color: var(--tandem-error-fg-strong);">
-        {wdError}
-      </div>
-    {/if}
-  </div>
-{/if}
-
-<!-- #2195: how Tandem's own Claude starts and how long it runs. Gated like the
-     working directory above: both describe the Claude Code integration's
-     launcher, and with no claude-code entry there is nothing for them to
-     govern. -->
-{#if wdLoaded && hasIntegration}
-  <SettingsTandemClaudeSection />
-{/if}
+  <SettingsLinks to={["toolbars"]} />
+</SettingsSection>
 
 <!-- #1432: the durable home for the push routes. Before this they existed only
      on the wizard's Done screen — a one-shot surface reached by completing an
@@ -489,17 +314,13 @@ function handleReset() {
      Gated on `hasIntegration`, which is what this tab already means by "Claude
      Code is set up". Honest, but UNDERSIZED: someone who wired Claude Code by
      hand (`claude mcp add`) has all three routes and no `integrations.json`
-     entry, so they see the "No AI connected yet" callout instead — the same
+     entry, so they see the "Set up an AI app" callout instead — the same
      predicate negated, and a pre-existing #1022 limitation this section
      inherits rather than introduces. Widening it is not free: showing
      Claude-Code-only routes to a Claude-Desktop-only user is #1299's lie
      pointed the other way. -->
-{#if wdLoaded && hasIntegration}
-  <div
-    data-testid="settings-modal-push-routes"
-    style="display: flex; flex-direction: column; gap: var(--tandem-space-2);"
-  >
-    <div class="settings-section-label">Real-time updates</div>
+<SettingsSection id="real-time-updates" ready={loaded && hasIntegration} unready={needsClaude}>
+  <div class="push-routes" data-testid="settings-modal-push-routes">
     <!-- One sentence, not two: `PushRoutesInfo`'s first rendered line already
          says sessions Tandem starts for you are woken directly and need nothing
          further. A second "Sessions Tandem starts for you are already covered."
@@ -547,32 +368,25 @@ function handleReset() {
       {/if}
     </p>
   </div>
-{/if}
+</SettingsSection>
 
-<button
-  type="button"
-  onclick={openWizard}
-  data-testid="settings-modal-open-integration-wizard"
-  style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface-muted); color: var(--tandem-fg); cursor: pointer; align-self: flex-start;"
->
-  <!-- "Reopen" reads as a power-user re-entry; for an unconfigured user this
-       is the setup entry point, so the label adapts (#1022). Keyed off the
-       load-settled callout state (not `hasIntegration` directly) so configured
-       users keep the historical "Reopen…" label during the brief integrations
-       fetch instead of seeing it flicker. -->
-  {showConnectCallout ? "Open integration wizard…" : "Reopen integration wizard…"}
-</button>
+<style>
+  :global(.connect-app) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
 
-{#if COWORK_ENABLED && isTauriRuntime()}
-  {#await import("../CoworkSettings.svelte")}
-    <div
-      data-testid="settings-modal-cowork-suspense-fallback"
-      style="font-size: 12px; color: var(--tandem-fg-subtle);"
-    >
-      Loading Cowork integration...
-    </div>
-  {:then mod}
-    {@const CoworkSettingsComp = mod.default}
-    <CoworkSettingsComp />
-  {/await}
-{/if}
+  .connect-app-note {
+    margin: 0 0 var(--tandem-space-3);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--tandem-fg-muted);
+  }
+
+  .push-routes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tandem-space-2);
+  }
+</style>

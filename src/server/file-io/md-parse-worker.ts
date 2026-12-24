@@ -43,7 +43,7 @@ interface Limits {
 }
 
 export type WorkerRequest =
-  | ({ kind: "md"; text: string } & Limits)
+  | ({ kind: "md"; text: string; math: boolean } & Limits)
   | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
   | ({ kind: "pmd-save"; diskText: string; editedJson: string; maxComments: number } & Limits);
@@ -82,7 +82,7 @@ function capped(json: string, max: number): WorkerReply {
 export function reply(message: WorkerRequest): WorkerReply {
   switch (message.kind) {
     case "md": {
-      const tree = mdParser.parse(message.text);
+      const tree = mdParser.parse(message.text, message);
       if (stripPositionsAndMeasureDepth(tree) > message.maxDepth) {
         return { ok: false, reason: "parse-depth" };
       }

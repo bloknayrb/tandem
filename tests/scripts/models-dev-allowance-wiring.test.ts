@@ -365,18 +365,18 @@ describe("the E2E launcher adds the argument", () => {
   });
 });
 
-describe("CI's check runs the built-bundle check after Build", () => {
+describe("CI's check-static runs the built-bundle check after Build", () => {
   type Step = Record<string, unknown>;
   const workflow = parse(read(".github/workflows/ci.yml")) as {
-    jobs: { check: { steps: Step[] } };
+    jobs: Record<string, { steps: Step[] }>;
   };
-  const steps = workflow.jobs.check.steps;
+  const steps = workflow.jobs["check-static"].steps;
   const RUN = "node scripts/ci/models-dev-allowance-bundle-check.mjs";
 
   it("the step is pinned whole, after Build", () => {
     const i = steps.findIndex((s) => s.run === RUN);
     const build = steps.findIndex((s) => s.name === "Build");
-    expect(i, "check no longer runs the bundle check").toBeGreaterThan(build);
+    expect(i, "check-static no longer runs the bundle check").toBeGreaterThan(build);
     expect(build).toBeGreaterThan(-1);
     expect(steps[i]).toEqual({
       name: "Release bundle ignores TANDEM_MODELS_DEV_ORIGIN outside the E2E harness",

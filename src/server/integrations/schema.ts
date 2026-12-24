@@ -135,6 +135,16 @@ const ClaudeDesktopIntegration = BaseIntegrationFields.extend({
   apply: ApplyIntent.optional(),
 }).strict();
 
+/** OpenCode. Tandem writes this one's `opencode.json` itself (ADR-060). */
+const OpenCodeIntegration = BaseIntegrationFields.extend({
+  kind: z.literal("opencode"),
+  configPath: AbsolutePath,
+  transport: z.literal("http"),
+  url: LoopbackUrl,
+  apply: ApplyIntent.optional(),
+  workingDirectory: AbsolutePath.optional(),
+}).strict();
+
 /**
  * Generic MCP-capable client (Cursor, Continue.dev, LM Studio, Ollama, etc.).
  * Tandem doesn't auto-configure these — the user wires their client to
@@ -174,6 +184,7 @@ export const IntegrationConfigSchema = z
   .discriminatedUnion("kind", [
     ClaudeCodeIntegration,
     ClaudeDesktopIntegration,
+    OpenCodeIntegration,
     OtherMcpIntegration,
   ])
   .superRefine((val, ctx) => {
@@ -304,6 +315,21 @@ export const IntegrationsFileV2Schema = z
         ClaudeCodeIntegrationV2,
         ClaudeDesktopIntegrationV2,
         OtherMcpIntegrationV2,
+      ]),
+    ),
+    defaultIntegrationId: z.string().min(1).optional(),
+  })
+  .strict();
+
+/** v3 input shape for the v3→v4 migration (adds `opencode` kind in v4). */
+export const IntegrationsFileV3Schema = z
+  .object({
+    schemaVersion: z.literal(3),
+    integrations: z.array(
+      z.discriminatedUnion("kind", [
+        ClaudeCodeIntegration,
+        ClaudeDesktopIntegration,
+        OtherMcpIntegration,
       ]),
     ),
     defaultIntegrationId: z.string().min(1).optional(),

@@ -75,6 +75,7 @@ export interface AiIndicatorView {
     | "solo-paused"
     | "not-connected"
     | "tandem-claude"
+    | "other-agent" // ADR-060: `agentIndicatorView`
     | "restarting"
     /** Tandem's Claude is not running by choice (#2195); see `STANDBY`. */
     | "standby"
@@ -458,9 +459,8 @@ export function withSessionCount(base: BaseView, count: number | null): AiIndica
 }
 
 /**
- * Returns the indicator view, or `null` to render nothing (booting with no live
- * session, Solo with nothing running, or a stale-running launcher behind an
- * unreachable server).
+ * The indicator view, or `null` to render nothing (booting with no live session,
+ * Solo with nothing running, or a stale-running launcher and no server).
  */
 export function aiIndicatorView(input: AiIndicatorInput): AiIndicatorView | null {
   const row = baseIndicatorRow(input);
@@ -484,7 +484,7 @@ export const LOCAL_CHAT_SENTENCE: Record<LocalChatLabel, string> = {
   local:
     "Chat is set to your local model. Tandem does not send Claude the chat messages you send while it is, then or later.",
   unusable:
-    "Chat is set to your local model, but no local model can be used now (see Settings → Models). Tandem does not send Claude the chat messages you send while it is, then or later.",
+    "Chat is set to your local model, but no local model can be used now (see Settings → Models & chat). Tandem does not send Claude the chat messages you send while it is, then or later.",
 };
 
 /** Where today's title says document sync is down (R7.4), worded about

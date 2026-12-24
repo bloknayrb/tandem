@@ -937,10 +937,12 @@ describe("every Start lists what it takes back: the chat rows and the palette", 
       const app = readFileSync(join(root, "src/client/App.svelte"), "utf8");
       expect(app).toMatch(/actionDetails=\{paletteDetails\}/);
       expect(app).toMatch(
-        /ownerTakeBackText !== null && !aiReadiness\.launcherRunning\s*\?\s*new Map\(\[\["launcher-start", ownerTakeBackText\]\]\)\s*:\s*NO_PALETTE_DETAILS/,
+        /ownerTakeBackText !== null && !acp\.running && !aiReadiness\.launcherRunning\s*\?\s*new Map\(\[\["launcher-start", ownerTakeBackText\]\]\)\s*:\s*NO_PALETTE_DETAILS/,
       );
       const builtin = readFileSync(join(root, "src/client/actions/builtin.svelte.ts"), "utf8");
-      expect(builtin).toMatch(/id: "launcher-start",\s*label: "Start Tandem's Claude"/);
+      expect(builtin).toMatch(
+        /id: "launcher-start",\s*get label\(\) \{\s*return `Start \$\{tandemAgentName\(\)\}`;/,
+      );
     });
   });
 });

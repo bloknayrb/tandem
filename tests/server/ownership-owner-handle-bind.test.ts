@@ -248,6 +248,10 @@ describe("flag on: the bind fact (R3)", () => {
     await boot("1");
     const spawn = startedSpawn();
     const bound = await initialize(withHandle(LIVE, SID));
+    // The cap spares Tandem's own Claude, up to half the slots.
+    for (let i = 0; i < 16; i++) await initialize({});
+    expect(bindOf(bound)).toBe(spawn.serial);
+    for (let i = 0; i < 8; i++) await initialize(withHandle(LIVE, SID));
     for (let i = 0; i < 16; i++) await initialize({});
     expect(bindOf(bound)).toBeUndefined();
     expect(ownerHandleBindSnapshotForTests().spawns[0].bound).not.toContain(bound);
@@ -321,7 +325,7 @@ describe("flag on: the bind fact (R3)", () => {
     const origError = console.error as unknown as (...a: unknown[]) => void;
     vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
       const line = args.map(String).join(" ");
-      if (line.includes("evicting least-recently-used")) endSpawn(spawn);
+      if (line.includes("cap (16) reached — evicting")) endSpawn(spawn);
       logs.push(line);
       void origError;
     });
@@ -379,7 +383,7 @@ describe("rule 0 with the own-spawn seam set: the record is chosen after the bin
     for (let i = 0; i < 16; i++) await initialize({});
     vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
       const line = args.map(String).join(" ");
-      if (line.includes("evicting least-recently-used")) endSpawn(spawn);
+      if (line.includes("cap (16) reached — evicting")) endSpawn(spawn);
       logs.push(line);
     });
     const id = await initialize(withHandle(LIVE, SID));

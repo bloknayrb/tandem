@@ -40,7 +40,7 @@ tell you to run `npm install` in whatever directory you happened to be standing 
 checks (`/health`, SSE) are conditional: they run only once the port probe finds the server up,
 so a report that stops early is reporting a down server, not a passing one.
 
-In the editor — desktop app or browser — **Settings → About → Copy Diagnostics** runs the same checks in-app, minus the five source-checkout-only items (the four above plus the `.mcp.json` check) — see [Sharing diagnostics](#sharing-diagnostics). Or `curl http://127.0.0.1:3479/health` — a `{"status":"ok",...}` response means the server is up.
+In the editor — desktop app or browser — **Settings → Help & about → Copy diagnostics** runs the same checks in-app, minus the five source-checkout-only items (the four above plus the `.mcp.json` check) — see [Sharing diagnostics](#sharing-diagnostics). Or `curl http://127.0.0.1:3479/health` — a `{"status":"ok",...}` response means the server is up.
 
 ## Windows SmartScreen warning
 
@@ -52,7 +52,7 @@ This is a SmartScreen-side delay, not a code-signing failure — the installer i
 
 ## Claude Code's `tandem` entry and Node (since #2358)
 
-Tandem's `tandem` entry in `~/.claude.json` runs a small bridge on a Node it recorded (`command`) and a script it recorded (`args`). `tandem doctor` (desktop: Settings → About → Copy Diagnostics) says which entry you have and, if it did not switch to the bridge, why.
+Tandem's `tandem` entry in `~/.claude.json` runs a small bridge on a Node it recorded (`command`) and a script it recorded (`args`). `tandem doctor` (desktop: Settings → Help & about → Copy diagnostics) says which entry you have and, if it did not switch to the bridge, why.
 
 - **A Node upgrade or removal fails while terminals are open.** Every open Claude Code terminal runs that bridge, so it holds the recorded Node open. Scoop skips updating an app with a running process (its source prints "Running process detected, skip updating."). A Windows Node installer or winget upgrade can fail on files in use (inferred, not measured). Close Claude Code terminals first, then upgrade; for an npm install, stop Tandem too, since it runs on that Node.
 - **Terminals lose their Tandem tools after you removed a Node or a Tandem install.** Uninstalling the nvm version the entry names, or a `pnpm up -g` that prunes pnpm's versioned global folder, leaves the entry pointing at a path that is gone, so terminals opened afterwards get no Tandem tools (ones already open keep working on macOS and Linux until they exit). Tandem's next start repoints it; until then `tandem doctor` reports a Node or bridge script that no longer exists. Restart terminals afterwards.
@@ -79,7 +79,7 @@ If you restart the server while Claude Code is open, run `/mcp` inside Claude Co
 4. **Orphaned entry from an old install.** You uninstalled (or reinstalled differently) and the old `mcpServers.tandem` entry survived. Re-run the wizard, or remove the entry — see [data-locations.md](data-locations.md) for every place Tandem writes config and the `tandem --uninstall-scrub` command that cleans them (with only the desktop app installed, run it as `npx tandem-editor --uninstall-scrub`).
 5. **The session was open across a Tandem update, and only `tandem_checkInbox` or `tandem_status` fails**, with an error that the result does not match the tool's output schema. Your client checks results against the tool list it read when it connected, and the update added a field (the multi-session ownership release added `ownership` and `owner`). Restart the session, or reconnect: `/mcp` in Claude Code, or restart Claude Desktop. Nothing on Tandem's side needs fixing.
 
-`tandem doctor` (or **Settings → About → Copy Diagnostics**) distinguishes 1 from 2–4: if the health checks pass but tool calls still fail, the problem is on the config side.
+`tandem doctor` (or **Settings → Help & about → Copy diagnostics**) distinguishes 1 from 2–4: if the health checks pass but tool calls still fail, the problem is on the config side.
 
 ## Claude doesn't seem to know what Tandem is
 
@@ -104,7 +104,7 @@ somewhere you would think to look — the symptom reads as Claude not knowing wh
 at session start, so the natural recovery — open Tandem, ask again — still fails without step 2.
 That second failure is the part most likely to read as "Tandem is broken".
 
-To stop hitting this, turn on **Start Tandem when my computer starts** (Settings → Network, or the
+To stop hitting this, turn on **Start Tandem at login** (Settings → General, or the
 checkbox on the setup wizard's final screen). The wizard turns it on for you the first time, but
 only if you have never chosen either way — if you have switched it off before, re-running setup
 leaves it off. It is desktop-only and won't cover a crash or a deliberate quit, so it reduces how
@@ -209,13 +209,13 @@ If the port is still held after the wait (15s), the server logs `Port {port} sti
 - *"Port 3479 appears to be held by …"* — another program owns the port. Retrying ends that process and starts the server again.
 - *"Port 3479 is still tied up by a connection from a previous run"* — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
 
-If you close that dialog, Settings → Network → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.
+If you close that dialog, Settings → Server → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.
 
 ## I sent a chat message (or left a comment) and nothing happened
 
 First, read the status bar's AI label — it says who is attached:
 
-- **Chat: your local model** (or **Your local model can't answer**) — chat is set to a local model, so your chat messages go to it and never to Claude, then or later. Switch back in **Settings → Models → Who answers your chat**, then send the message again. If the local model is the one not answering, see [A local model doesn't answer](#a-local-model-doesnt-answer).
+- **Chat: your local model** (or **Your local model can't answer**) — chat is set to a local model, so your chat messages go to it and never to Claude, then or later. Switch back in **Settings → Models & chat → Who answers your chat**, then send the message again. If the local model is the one not answering, see [A local model doesn't answer](#a-local-model-doesnt-answer).
 - **Tandem's Claude** — the Claude session Tandem started for you is running, and Tandem wakes it when you send a message. It works in the background, so a reply can take a while; "Tandem's Claude is working…" means it is mid-turn; if you sent something during that turn, Tandem wakes it again when the turn ends. If the hover text says Tandem **hasn't seen it connect**, nothing has connected to Tandem's tools yet. A working session can briefly look like this, but if it stays that way, check that your Claude Code config still has Tandem's MCP entry. The dot is **green** only when Tandem has matched a live connection to its own Claude; otherwise it is a **hollow ring**, and the hover text says Tandem can't confirm which connection is its Claude. With the Tandem plugin installed, Tandem can make that match when the connection reports which Claude session it belongs to (not yet confirmed on every setup). With the plain config entry that `tandem setup` writes it can't, because that connection doesn't say which Claude session it belongs to, so the ring is the normal look there and doesn't mean anything is broken.
 - **· 2 sessions** after the label is how many MCP connections Tandem can see are still there: ones holding their connection open, or that used Tandem in the last minute. A session that just closed can still count for about a minute, a frozen client stays counted until its connection drops, and one Claude connected both through the plugin and through the `tandem setup` entry counts twice. Clients on the newest MCP protocol revision aren't counted at all. The hover text repeats the number. With Tandem's Claude running and a hollow ring, the count tells you whether anything live has connected: if no count is shown, nothing has.
 - **AI attached** — *something else* is connected: a Claude Code session you started, Claude Desktop, or another MCP client. Tandem can't wake it. The rest of this section is about that case. With a **hollow ring** instead of a green dot, Tandem can't see that it's still there: usually a session that closed without disconnecting, which Tandem forgets about 30–35 minutes after it was last used. When the pill is also offering to set up or restart Claude, it says **AI not connected** instead. An MCP client that never holds its connection open can also look like this between calls.
@@ -232,7 +232,7 @@ Tandem has **two independent connections** to Claude:
 
 "AI attached" reports the **pull** path only. Chat and comments need the **push** path, and the two can be in completely different states. A session with a working pull path and a dead push path looks perfectly healthy and does nothing when you type.
 
-**Diagnose it.** In the desktop app: **Settings → About → Copy Diagnostics** (the desktop app does not install the `tandem` command). From a terminal, if you installed via npm:
+**Diagnose it.** In the desktop app: **Settings → Help & about → Copy diagnostics** (the desktop app does not install the `tandem` command). From a terminal, if you installed via npm:
 
 ```bash
 tandem doctor
@@ -278,35 +278,35 @@ On a first run (and once on the first run of v1.0) [Tandem's own Claude](glossar
 
 - **Claude Code isn't signed in.** Tandem's Claude is Claude Code running in the background, and it can't answer until you sign in. Open a terminal, run `claude` and sign in, then click the note's button (**Check Claude sign-in** or **Restart Tandem's Claude**).
 - **It isn't allowed to use Tandem's tools.** It runs without a window, so it cannot ask you to approve a tool the way an interactive session does. Tandem pre-approves its reading, commenting and chat tools and starts it in Claude Code's auto mode, so this should be rare; a tool it still isn't allowed to use is refused. Open a terminal in the same folder, run `claude`, ask it to use one of Tandem's tools (for example "check the Tandem inbox"), and choose to always allow Tandem's tools. Then click **Restart Tandem's Claude**.
-- **Chat is set to a local model.** While it is, Tandem does not start its own Claude, so there is no hello. Set **Who answers your chat** back to Claude in Settings → Models.
+- **Chat is set to a local model.** While it is, Tandem does not start its own Claude, so there is no hello. Set **Who answers your chat** back to **Connected assistant** in Settings → Models & chat.
 - **Your Claude Code is older than auto mode.** Tandem starts its Claude with `--permission-mode auto`, which a Claude Code release from before auto mode existed refuses, so Tandem's Claude never starts. Update Claude Code (`claude update`), then click **Restart Tandem's Claude**. A Claude you start yourself in a terminal is unaffected.
 
 If Claude wasn't signed in, the hello is tried again on the start after you sign in. Otherwise it is sent once and not repeated: after a tool-permission fix Claude works normally but does not say hello again, which is expected. In Solo mode it waits: Tandem's Claude only speaks when spoken to there, so the hello comes on the first start after you switch to Tandem mode.
 
 ## A local model doesn't answer
 
-Local models are set up in **Settings → Models**; the [user guide](user-guide.md#local-models) covers the setup. When one can't answer, Tandem says why, in a notice, in the chat or in the add-model window. Find the message you saw:
+Local models are set up in **Settings → Models & chat**; the [user guide](user-guide.md#local-models) covers the setup. When one can't answer, Tandem says why, in a notice, in the chat or in the add-model window. Find the message you saw:
 
 | Message (start) | What it means | What to do |
 |---|---|---|
-| "Your saved local models did not answer, because none of them was marked Default." | More than one local model is On and none is marked Default, so Tandem won't guess. | Mark one as **Default** in Settings → Models. |
+| "Your saved local models did not answer, because none of them was marked Default." | More than one local model is On and none is marked Default, so Tandem won't guess. | Mark one as **Default** in Settings → Models & chat. |
 | "Your local model did not answer, because its Endpoint was not accepted." | The Endpoint is not a plain `http://` address on this computer (`127.0.0.1`, `localhost` or `[::1]`) or a numeric private LAN IP (`10.x.x.x`, `172.16–31.x.x`, `192.168.x.x`, or `[fc00::]`/`[fd00::]`), with no user name or password. Hostnames and `.local` names are not accepted. | Edit the model's Endpoint, for example `http://127.0.0.1:11434` (same computer) or `http://192.168.1.50:11434` (LAN server). |
 | "The Endpoint must start with http:// and name this computer…" or "The Endpoint is not a complete address." | The add-model window won't save that address, for the same reason. | Fix the address, including the port number (use a numeric private IP for LAN servers). |
 | "Your local model did not answer, because it had no Endpoint saved." | The model has no Endpoint. | Edit the model and add one. |
-| "No local model could answer this message." | Chat is set to a local model, but none is On and marked Default. | Add or turn on a local model and mark it Default, or set **Who answers your chat** back to Claude and send the message again. |
+| "No local model could answer this message." | Chat is set to a local model, but none is On and marked Default. | Add or turn on a local model and mark it Default, or set **Who answers your chat** back to **Connected assistant** and send the message again. |
 | "The local model could not answer this message, because no document was open for it." | A local model works on the open document. | Open the document, then send the message again. |
 | "Tandem's request to your local model's server did not complete." | Nothing answered at the Endpoint: usually the model server isn't running, a LAN server is only bound to `127.0.0.1` / blocked by a firewall, or (on macOS 15+) Local Network permission was denied. | Start the server (Ollama, LM Studio, llama.cpp…), then check the Endpoint. For a LAN Ollama server, make sure it is started with `OLLAMA_HOST=0.0.0.0` and the port is allowed through the host's firewall. On macOS 15+, also check **System Settings → Privacy & Security → Local Network** and make sure **Tandem** is allowed. With the npm install there is no Tandem entry: started from Apple's Terminal it needs no permission, and started from another terminal app, look for that app instead. |
 | "Your local model's server could not find the model or address Tandem asked for." | The Model ID or the Endpoint's path is wrong, or the model isn't downloaded. | Check the model is downloaded, then check its Model ID and Endpoint. |
-| "Your local model's server refused Tandem's request." | Usually a model that can't call tools. Tandem needs tool calling. | Use a model that supports tool calling, or set chat back to Claude. |
-| "Your local model's server refused access to Tandem." | The server wants an API key. Tandem sends none to a local server. | Turn the key requirement off in the server's own settings. |
+| "Your local model's server refused Tandem's request." | Usually a model that can't call tools. Tandem needs tool calling. | Use a model that supports tool calling, or set chat back to **Connected assistant**. |
+| "Your local model's server refused access to Tandem." | The server wants an API key, and none is saved for this model or the saved one is wrong. | Open the model in **Settings → Models & chat** and enter the server's API key, or turn the key requirement off in the server's own settings. |
 | "Your local model's server reported an error" or "…sent a reply Tandem could not read." | The server failed, or what answered isn't the model server. | Read the server's own log; check the Endpoint is the server's address. |
 | "Your local model's reply grew too large, so Tandem stopped it." | The reply passed Tandem's size limit. | Send the message again, or try another model. |
 | "The local model stopped before finishing (it reached its step limit)" or "(it ran out of time)". | The model kept calling tools, or took too long. | Ask again, more narrowly, or try another model. |
 | "The local model stopped without replying: it tried to comment on or change the document…" | Local models don't comment or edit in Solo mode, or when **Let local models comment and suggest changes** is off. | Ask for an answer in chat, or switch to Tandem mode and turn that setting on. |
 | "Your local model produced no reply." | The model finished without writing anything. | Ask again, or try another model. |
-| "Local-model settings can only be changed in Tandem's own window." | Settings → Models was opened from a page Tandem doesn't count as its own window (for example `localhost` instead of `127.0.0.1`). | Open Tandem at the `http://127.0.0.1` address it printed, or use the desktop app. |
+| "Local-model settings can only be changed in Tandem's own window." | Settings → Models & chat was opened from a page Tandem doesn't count as its own window (for example `localhost` instead of `127.0.0.1`). | Open Tandem at the `http://127.0.0.1` address it printed, or use the desktop app. |
 
-Where a run failed partway, any comments the local model already added stay. A chat message sent while chat was set to a local model is never handed to Claude afterwards, so after switching back to Claude, send it again.
+Where a run failed partway, any comments the local model already added stay. A chat message sent while chat was set to a local model is never handed to Claude afterwards, so after switching back to **Connected assistant**, send it again.
 
 ## Channel shim fails to start
 
@@ -574,7 +574,7 @@ npm uninstall -g tandem-editor
 The editor connects to the Hocuspocus WebSocket on `:3478`. When it can't, you see one of two messages:
 
 - **With no document open**, the empty editor shows **Server unavailable** ("Tandem can't reach its sync server…") with **Retry** and **Open settings** buttons. It appears after 3 seconds without a connection.
-- **Whether or not a document is open**, a banner says **We've lost the connection to the Tandem server** with a **Retry now** button. It waits longer before appearing, 30 seconds by default, so a brief hiccup doesn't interrupt you. You can change the wait (5 to 120 seconds) under **Settings → Network → Advanced → Show degraded banner after**.
+- **Whether or not a document is open**, a banner says **We've lost the connection to the Tandem server** with a **Retry now** button. It waits longer before appearing, 30 seconds by default, so a brief hiccup doesn't interrupt you. You can change the wait (5 to 120 seconds) under **Settings → Server → Advanced settings → Show a connection warning after**.
 
 Either way, the server isn't running or isn't reachable:
 
@@ -608,7 +608,7 @@ Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (
 
 ## Settings say they are read-only
 
-If the Settings window shows **"Settings are read-only — they were saved by a newer version of Tandem"**, a newer Tandem saved your settings and you are now running an older one, for example after going back to a previous version. Tandem leaves those settings exactly as they are, so the newer version still finds them intact, and greys out the controls rather than overwriting them. Update to the current version and the settings become editable again.
+If the Settings window shows **"Some preferences were saved by a newer Tandem. Those controls are read-only here."**, a newer Tandem saved your settings and you are now running an older one, for example after going back to a previous version. Tandem leaves those settings exactly as they are, so the newer version still finds them intact, and greys out the controls rather than overwriting them. Update to the current version and the settings become editable again.
 
 ## "Tandem may not have finished updating"
 
@@ -653,7 +653,7 @@ None of these files in `annotations/` is ever deleted, by Tandem or by its clean
 
 ### Find the files
 
-Run `tandem doctor` in your own terminal. Each warning about set-aside annotation files lists the files by full path, each beside the live `<hash>.json` it belongs to and whether that live file is `present` or `not present`. The list is capped at 50 files of each kind (the counts stay exact; open the folder for the rest), and a file whose name is not of the shape Tandem writes, or holds control or invisible characters, is counted but never printed. Doctor reads only the folder listing; it never opens these files. `tandem_diagnostics` and Copy Diagnostics give only the counts.
+Run `tandem doctor` in your own terminal. Each warning about set-aside annotation files lists the files by full path, each beside the live `<hash>.json` it belongs to and whether that live file is `present` or `not present`. The list is capped at 50 files of each kind (the counts stay exact; open the folder for the rest), and a file whose name is not of the shape Tandem writes, or holds control or invisible characters, is counted but never printed. Doctor reads only the folder listing; it never opens these files. `tandem_diagnostics` and Copy diagnostics give only the counts.
 
 If you use the desktop app and also have the npm install, point doctor at the desktop app's folder: `TANDEM_APP_DATA_DIR=<desktop app folder> tandem doctor` (in PowerShell, set `$env:TANDEM_APP_DATA_DIR` first). Without the npm install, open the `annotations/` folder in your file manager: a set-aside file belongs to the live file whose name is its own name cut just after the first `.json`, so `abc….json.future` belongs to `abc….json`.
 
@@ -737,8 +737,8 @@ Tandem writes all log output to **stderr**, never stdout. This is intentional: w
 
 When troubleshooting:
 
-- Desktop app: logs are written to a rotating `tandem.log` file — **Settings → About → Open Log Folder** opens it directly. On disk it lives under the bundle identifier: `%LOCALAPPDATA%\com.tandem.editor\logs\` (Windows), `~/Library/Logs/com.tandem.editor/` (macOS), `~/.local/share/com.tandem.editor/logs/` (Linux).
-- npm install: stderr prints to the terminal where you ran `tandem`. Redirect to a file with `tandem 2> tandem.log`. (No log file exists in this mode, so the Open Log Folder button doesn't appear.)
+- Desktop app: logs are written to a rotating `tandem.log` file — **Settings → Help & about → Open log folder** opens it directly. On disk it lives under the bundle identifier: `%LOCALAPPDATA%\com.tandem.editor\logs\` (Windows), `~/Library/Logs/com.tandem.editor/` (macOS), `~/.local/share/com.tandem.editor/logs/` (Linux).
+- npm install: stderr prints to the terminal where you ran `tandem`. Redirect to a file with `tandem 2> tandem.log`. (No log file exists in this mode, so the Open log folder button doesn't appear.)
 - Source checkout: `npm run dev:server` prints to the terminal.
 
 If you ever see what looks like a normal log line on stdout, that's a bug — file it.
@@ -747,9 +747,9 @@ If you ever see what looks like a normal log line on stdout, that's a bug — fi
 
 When [filing an issue](https://github.com/bloknayrb/tandem/issues), attach a diagnostics report:
 
-- **In the app:** **Settings → About → Copy Diagnostics** puts a plain-text report on the clipboard — version, the result of every health check (ports, `/health`, SSE, annotation store), and the machine facts a bug report otherwise costs a round trip to collect: platform, architecture, OS release and version, CPU model and core count, total memory, Node version, and in the browser distribution a short browser descriptor. The endpoint behind it only answers loopback callers.
+- **In the app:** **Settings → Help & about → Copy diagnostics** puts a plain-text report on the clipboard — version, the result of every health check (ports, `/health`, SSE, annotation store), and the machine facts a bug report otherwise costs a round trip to collect: platform, architecture, OS release and version, CPU model and core count, total memory, Node version, and in the browser distribution a short browser descriptor. The endpoint behind it only answers loopback callers.
 - **Report a bug**, also in Settings, opens a GitHub issue with that block already filled into the body. It gathers the report only once your pointer or keyboard focus rests on the link briefly — collecting it is not an inert read — and the link still works, unfilled, if gathering fails.
-- **From a terminal:** `tandem doctor` prints the same checks (plus the five source-checkout-only ones the button omits); `tandem doctor --json` emits a machine-readable report. Its output is **not** redacted: it keeps full paths, and it lists any [set-aside annotation files](#recovering-annotations-tandem-set-aside) by name. For an issue, attach Copy Diagnostics instead, or read the doctor output and remove what you do not want public first.
+- **From a terminal:** `tandem doctor` prints the same checks (plus the five source-checkout-only ones the button omits); `tandem doctor --json` emits a machine-readable report. Its output is **not** redacted: it keeps full paths, and it lists any [set-aside annotation files](#recovering-annotations-tandem-set-aside) by name. For an issue, attach Copy diagnostics instead, or read the doctor output and remove what you do not want public first.
 
 > **Privacy note:** the report deliberately omits your machine name, username, home directory path, network interfaces, locale and timezone. Paths that do survive are collapsed — your home directory becomes `~` and Tandem's data directory `<app-data>` — including paths embedded in raw filesystem error messages. Process IDs and port numbers remain. It never contains auth tokens or document content. The `tandem_diagnostics` MCP tool is the exception and is *not* path-collapsed: it serves an agent that may need to act on the real path, and it does not feed an issue form.
 

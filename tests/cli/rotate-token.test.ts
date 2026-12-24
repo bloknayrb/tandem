@@ -23,7 +23,7 @@ const _readTokenSpy = vi.fn().mockResolvedValue("oldtoken_oldtoken_oldtoken_oldt
 const _getTokenPathSpy = vi.fn().mockReturnValue("/tmp/tandem/token");
 const _applyConfigSpy = vi
   .fn()
-  .mockResolvedValue({ updated: 2, errors: [], staleTokenTargets: [] });
+  .mockResolvedValue({ updated: 2, errors: [], unconnected: [], staleTokenTargets: [] });
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
@@ -181,7 +181,7 @@ describe("rotateToken CLI", () => {
     _getTokenPathSpy.mockReset().mockReturnValue("/tmp/tandem/token");
     _applyConfigSpy
       .mockReset()
-      .mockResolvedValue({ updated: 2, errors: [], staleTokenTargets: [] });
+      .mockResolvedValue({ updated: 2, errors: [], unconnected: [], staleTokenTargets: [] });
 
     // Mock global fetch
     fetchMock = vi.fn().mockResolvedValue({
@@ -246,6 +246,24 @@ describe("rotateToken CLI", () => {
     expect(passedToken.length).toBeGreaterThanOrEqual(32);
   });
 
+  it("says an install that isn't connected had no token to replace, not that it was missed", async () => {
+    _applyConfigSpy.mockReset().mockResolvedValue({
+      updated: 0,
+      errors: [],
+      unconnected: ["OpenCode"],
+      staleTokenTargets: [],
+    });
+    const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { rotateToken } = await import("../../src/cli/rotate-token.js");
+    await rotateToken();
+
+    const messages = stderrSpy.mock.calls.flat().join("\n");
+    expect(messages).toContain("Found OpenCode, which isn't connected to Tandem");
+    expect(messages).not.toContain("still holds the OLD");
+    stderrSpy.mockRestore();
+  });
+
   it("names a preserved shim that still holds the old token", async () => {
     // Security review of #1760. A no-push target whose `tandem-channel` entry is
     // PRESERVED is not re-derived, so its `env.TANDEM_AUTH_TOKEN` survives the
@@ -255,6 +273,7 @@ describe("rotateToken CLI", () => {
     _applyConfigSpy.mockReset().mockResolvedValue({
       updated: 2,
       errors: [],
+      unconnected: [],
       staleTokenTargets: [{ label: "Claude Desktop", kind: "claude-desktop" }],
     });
     const stderrCalls: unknown[][] = [];
@@ -565,7 +584,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
     _getTokenPathSpy.mockReset().mockReturnValue("/tmp/tandem/token");
     _applyConfigSpy
       .mockReset()
-      .mockResolvedValue({ updated: 2, errors: [], staleTokenTargets: [] });
+      .mockResolvedValue({ updated: 2, errors: [], unconnected: [], staleTokenTargets: [] });
     fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("AbortSignal", { timeout: vi.fn().mockReturnValue({}) });
@@ -636,7 +655,12 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
     {
       name: "zero config files updated",
       setup: () =>
-        _applyConfigSpy.mockResolvedValue({ updated: 0, errors: [], staleTokenTargets: [] }),
+        _applyConfigSpy.mockResolvedValue({
+          updated: 0,
+          errors: [],
+          unconnected: [],
+          staleTokenTargets: [],
+        }),
       prints: ["old", "new"],
       marks: ["no config file was updated"],
     },
@@ -646,6 +670,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
         _applyConfigSpy.mockResolvedValue({
           updated: 1,
           errors: ["Claude Desktop: EACCES"],
+          unconnected: [],
           staleTokenTargets: [],
         }),
       prints: ["old", "new"],
@@ -657,6 +682,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
         _applyConfigSpy.mockResolvedValue({
           updated: 2,
           errors: [],
+          unconnected: [],
           staleTokenTargets: [{ label: "Claude Desktop", kind: "claude-desktop" }],
         }),
       prints: ["old", "new"],

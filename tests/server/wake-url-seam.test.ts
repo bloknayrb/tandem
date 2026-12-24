@@ -126,9 +126,16 @@ describe("the wakeUrl seam", () => {
   });
 
   // Escape (a). `getWakeEndpoint` is a plain export of wake-socket.ts; nothing but this makes
-  // `wake-url.ts` its only consumer, and a direct spread elsewhere satisfies every pin above.
-  it("getWakeEndpoint reaches nothing but its definer and wake-url.ts", () => {
-    expect(filesMentioning("getWakeEndpoint")).toStrictEqual([WAKE_SOCKET, WAKE_URL]);
+  // `wake-url.ts` the only module that hands the address out, and a direct spread elsewhere
+  // satisfies every pin above. `apply-item.ts` (#2764) takes this server's port out of it for the
+  // OpenCode plugin it writes, and returns neither.
+  it("getWakeEndpoint reaches nothing but wake-url.ts and the OpenCode plugin's port", () => {
+    const APPLY = "src/server/integrations/apply-item.ts";
+    expect(new Set(filesMentioning("getWakeEndpoint"))).toStrictEqual(
+      new Set([WAKE_SOCKET, WAKE_URL, APPLY]),
+    );
+    const uses = stripComments(SRC_FILES.get(APPLY) ?? "").match(/.*\bgetWakeEndpoint\(.*/g);
+    expect(uses).toStrictEqual(["  const port = loopbackPort(getWakeEndpoint());"]);
   });
 
   // Escape (b). The capability must not be handed on under another name.

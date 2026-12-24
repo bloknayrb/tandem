@@ -23,13 +23,13 @@ const { resolveDefaultModelChip } = await import("../../src/client/utils/model-c
 afterEach(() => cleanup());
 
 describe("TitleBar model chip (#1123 L2)", () => {
-  it("names the model, says chat is set to it, and opens Settings → Models", async () => {
+  it("names the model, says chat is set to it, and opens Settings → Models & chat", async () => {
     const onOpenModelsSettings = vi.fn();
     const v = render(TitleBar, { props: { defaultModelLabel: "Qwen", onOpenModelsSettings } });
     const chip = v.getByTestId("titlebar-default-model");
     expect(chip.textContent?.trim()).toBe("Qwen");
     expect(chip.getAttribute("aria-label")).toBe(
-      "Chat is set to your local model: Qwen. Open Settings → Models.",
+      "Chat is set to your local model: Qwen. Open Settings → Models & chat.",
     );
     expect(chip.getAttribute("title")).toBe("Chat is set to your local model: Qwen");
     await fireEvent.click(chip);
@@ -50,7 +50,7 @@ describe("TitleBar model chip (#1123 L2)", () => {
     const chip = v.getByTestId("titlebar-default-model");
     expect(chip.textContent?.trim()).toBe("Local model");
     expect(chip.getAttribute("aria-label")).toBe(
-      "Chat is set to your local model: Local model. Open Settings → Models.",
+      "Chat is set to your local model: Local model. Open Settings → Models & chat.",
     );
     expect(chip.getAttribute("title")).toBe("Chat is set to your local model: Local model");
   });

@@ -28,9 +28,7 @@
  * distinct regression, and they do not detect behaviour being deleted. The
  * thing that detects deletion is the behavioural suite each policy entry names
  * in `suite` — and `tests/scripts/coverage-gate-wiring.test.ts` checks those
- * paths from inside `check`, because `coverage` was advisory when this was
- * written. It has been a required check too since 2026-12-22 (#1728), but a
- * required job only blocks when its steps run, so the wiring test stays.
+ * paths from inside `check`, because the floors in `coverage` cannot.
  *
  * Saying this here rather than in a commit message is deliberate: the failure
  * mode of a coverage gate is that a reader assumes it proves more than it does.

@@ -217,5 +217,50 @@ describe("migrateUp", () => {
       expect(out.schemaVersion).toBe(3);
       expect(out.integrations[0]?.apply).toBe("create");
     });
+
+    it("v3 → v4 bumps schemaVersion and preserves existing records and defaultIntegrationId", () => {
+      const v3 = {
+        schemaVersion: 3,
+        integrations: [
+          {
+            kind: "claude-code",
+            id: "cc-1",
+            label: "Claude Code",
+            configPath: "/home/user/.claude.json",
+            transport: "http",
+            url: "http://127.0.0.1:3479",
+            apply: "create",
+          },
+        ],
+        defaultIntegrationId: "cc-1",
+      };
+      expect(migrateUp(v3, 3, 4)).toEqual({
+        schemaVersion: 4,
+        integrations: v3.integrations,
+        defaultIntegrationId: "cc-1",
+      });
+    });
+
+    it("v1 → v4 runs the full chain", () => {
+      const v1 = {
+        schemaVersion: 1,
+        integrations: [
+          {
+            kind: "claude-code",
+            id: "cc-1",
+            label: "Claude Code",
+            configPath: "/home/user/.claude.json",
+            transport: "http",
+            url: "http://127.0.0.1:3479",
+          },
+        ],
+      };
+      const out = migrateUp(v1, 1, 4) as {
+        schemaVersion: number;
+        integrations: Array<{ apply?: string }>;
+      };
+      expect(out.schemaVersion).toBe(4);
+      expect(out.integrations[0]?.apply).toBe("create");
+    });
   });
 });

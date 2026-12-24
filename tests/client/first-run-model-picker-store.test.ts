@@ -168,7 +168,7 @@ describe("the first-run window's set-default fails (real store, R0.1)", () => {
     type: "general-error",
     severity: "warning",
     message:
-      "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models.",
+      "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models & chat.",
     dedupKey: "first-run-default-not-set",
     timestamp: expect.any(Number),
   };

@@ -21,9 +21,9 @@ import {
   describeOwner,
   holderName,
   ownershipErrorText,
-  RELEASE_TO_TANDEM_TEXT,
-  RELEASE_UNASSIGNED_TEXT,
   releaseGoesToTandem,
+  releaseToTandemText,
+  releaseUnassignedText,
   takeBackText,
 } from "../ownership/owner-view";
 import {
@@ -31,6 +31,7 @@ import {
   type OwnerChoice,
   postDocumentOwnership,
 } from "../ownership/ownership-api";
+import { tandemAgentName } from "../status/tandem-agent.svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 
 interface Props {
@@ -80,7 +81,7 @@ const {
 const view = $derived(describeOwner(fields, now));
 const showRelease = $derived(canRelease(fields, summary));
 const releaseText = $derived(
-  releaseGoesToTandem(summary) ? RELEASE_TO_TANDEM_TEXT : RELEASE_UNASSIGNED_TEXT,
+  releaseGoesToTandem(summary) ? releaseToTandemText() : releaseUnassignedText(),
 );
 const showStart = $derived(badgeOffersStart(fields, summary));
 const startNote = $derived(takeBackText(takeBack));
@@ -253,7 +254,7 @@ async function run(action: "release" | "assign", ownerLabel?: string) {
         dismiss();
       }}
     >
-      <span class="owner-row-main">Start Tandem's Claude</span>
+      <span class="owner-row-main">Start {tandemAgentName()}</span>
       {#if startNote}
         <span class="owner-row-sub">{startNote}</span>
       {/if}

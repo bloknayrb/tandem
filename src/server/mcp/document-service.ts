@@ -56,6 +56,12 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
+import {
+  inTabOrder,
+  type PreviousTabs,
+  previousActiveId,
+  readPreviousTabs,
+} from "../documents/tab-order.js";
 import { forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
 import { dropDocumentDeliveryRound } from "../events/delivery-state.js";
 import { dropPendingUpdates } from "../events/observers/chat-client-undo.js";
@@ -115,7 +121,10 @@ import {
   closeKeepActor,
   keepOnClose,
   keepsEditsOnClose,
+  logKeptSession,
   notifyCloseKept,
+  sessionNotKeptMessage,
+  writeKeptSession,
 } from "./close-keep.js";
 
 // --- Multi-document state (ADR-033: moved to src/server/documents/registry.ts) ---
@@ -1774,6 +1783,7 @@ export async function closeDocumentById(
       closedPath: string;
       activeDocumentId: string | null;
       unsavedEditsKept?: KeptBackup;
+      sessionKept?: true;
     }
   | { success: false; error: string; code?: "BACKUP_FAILED" }
 > {
@@ -1909,19 +1919,15 @@ export async function closeDocumentById(
   const keptForSkippedBackup = backupSkippedForKeptSession && isDirty(safeId);
   const keepSession =
     conflictAtClose !== undefined || readOnlyBlockedAtClose || keptForSkippedBackup;
-  if (keepSession) {
-    try {
-      await saveSession(docState.filePath, docState.format, closingDoc, {
-        dirty: isDirty(safeId),
-        conflict: conflictAtClose,
-      });
-    } catch (err) {
-      console.error(
-        "[Tandem] closeDocumentById: unsaved-edits session write failed for %s:",
-        safeId,
-        err,
-      );
-    }
+  const kept = keepSession
+    ? await writeKeptSession(safeId, docState, closingDoc, conflictAtClose, opts)
+    : "not-kept";
+  if (kept === "refused") {
+    // Only the watch is gone yet: put it back, unless a second close landed during the write.
+    if (openDocs.get(safeId) === docState)
+      wireFileWatcher(safeId, docState.filePath, docState.format);
+    const error = sessionNotKeptMessage(safeId, closedPath, unsavedEditsKept, opts);
+    return { success: false, error, code: "BACKUP_FAILED" };
   }
 
   // Flush the durable annotation store FIRST (while the in-memory tombstone
@@ -1980,19 +1986,10 @@ export async function closeDocumentById(
   closeDocument(safeId);
 
   // Delete the session file so this document doesn't reopen on restart —
-  // unless the block above just wrote it as the surviving copy of unpersisted
-  // edits. Keeping it means the document reopens still carrying its unanswered
-  // keep-vs-reload choice, which is the conservative outcome.
-  if (keepSession) {
-    console.warn(
-      "[Tandem] Keeping the session for %s: closed with %s, so the session holds the only copy of its unsaved edits.",
-      path.basename(closedPath),
-      conflictAtClose
-        ? "an unresolved external conflict"
-        : readOnlyBlockedAtClose
-          ? "edits a read-only file refused"
-          : "unsaved edits that were not backed up",
-    );
+  // unless it is the surviving copy of unpersisted edits. The document then
+  // reopens with its unanswered keep-vs-reload choice: the conservative outcome.
+  if (kept !== "not-kept") {
+    logKeptSession(closedPath, conflictAtClose !== undefined, readOnlyBlockedAtClose);
   } else {
     try {
       await deleteSession(docState.filePath);
@@ -2011,6 +2008,7 @@ export async function closeDocumentById(
     closedPath,
     activeDocumentId: getActiveDocId(),
     ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
+    ...(kept === "edits-kept" ? { sessionKept: true as const } : {}),
   };
 }
 
@@ -2059,8 +2057,8 @@ export async function saveCurrentSession(): Promise<void> {
 }
 
 /** Restore CTRL_ROOM chat history from session file if available.
- *  Returns the previously active documentId (if any) so startup can restore it. */
-export async function restoreCtrlSession(): Promise<string | null> {
+ *  Returns the previous run's tabs (if any) so startup can restore them in order. */
+export async function restoreCtrlSession(): Promise<PreviousTabs | null> {
   const saved = await loadCtrlSession();
   if (!saved) return null;
 
@@ -2074,9 +2072,12 @@ export async function restoreCtrlSession(): Promise<string | null> {
   // missing dependency is dropped, so it cannot land later under no origin.
   if (undoClientChatWrites()) dropPendingUpdates(ctrlDoc);
 
-  // Read the previous active doc before clearing stale tracking
+  // Read the previous tabs before clearing stale tracking
   const meta = ctrlDoc.getMap(Y_MAP_DOCUMENT_META);
-  const previousActiveDocId = (meta.get(Y_MAP_ACTIVE_DOCUMENT_ID) as string) ?? null;
+  const previousTabs = readPreviousTabs(
+    meta.get(Y_MAP_OPEN_DOCUMENTS),
+    meta.get(Y_MAP_ACTIVE_DOCUMENT_ID),
+  );
 
   // Clear stale document tracking — no docs are actually open after a restart.
   // Chat history is preserved; only the document list is wiped. (The
@@ -2090,7 +2091,7 @@ export async function restoreCtrlSession(): Promise<string | null> {
   });
 
   console.error("[Tandem] Restored chat history from session (cleared stale doc list)");
-  return previousActiveDocId;
+  return previousTabs;
 }
 
 /**
@@ -2297,7 +2298,7 @@ async function dropDarkDocxSessions(
  * Called during startup to restore the working set.
  */
 export async function restoreOpenDocuments(
-  previousActiveDocId: string | null,
+  previousTabs: PreviousTabs | null,
   options: { dropDarkDocx?: boolean } = {},
 ): Promise<number> {
   const sessions = await listSessionFilePaths();
@@ -2309,7 +2310,7 @@ export async function restoreOpenDocuments(
   // open for the life of the process.
   beginStartupRestore();
   try {
-    return await restoreSessions(sessions, previousActiveDocId, options);
+    return await restoreSessions(sessions, previousTabs, options);
   } finally {
     endStartupRestore();
   }
@@ -2317,7 +2318,7 @@ export async function restoreOpenDocuments(
 
 async function restoreSessions(
   sessions: SessionFileEntry[],
-  previousActiveDocId: string | null,
+  previousTabs: PreviousTabs | null,
   options: { dropDarkDocx?: boolean },
 ): Promise<number> {
   // Partition over EVERY session, `.docx` included, so the window the others
@@ -2349,7 +2350,7 @@ async function restoreSessions(
   }
 
   let restoredCount = 0;
-  for (const { filePath, readOnly } of restore) {
+  for (const { filePath, readOnly } of inTabOrder(restore, previousTabs)) {
     try {
       // Carry the persisted read-only flag back through: without it every
       // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
@@ -2392,9 +2393,8 @@ async function restoreSessions(
   }
 
   // Restore the previously active document if it was successfully reopened
-  if (previousActiveDocId && openDocs.has(previousActiveDocId)) {
-    activateDocument(previousActiveDocId);
-  }
+  const activeId = previousActiveId(openDocs, previousTabs);
+  if (activeId) activateDocument(activeId);
 
   if (restoredCount > 0) {
     console.error(`[Tandem] Restored ${restoredCount} document(s) from session`);
