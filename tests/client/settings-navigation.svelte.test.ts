@@ -590,6 +590,7 @@ describe("the list of pages", () => {
     expect(view.find("settings-modal-mcp-status")?.textContent?.trim()).toBe("Sync reconnecting…");
     // The visible copy sits in a drawer that can be inert, so it is not live.
     expect(view.find("settings-modal-mcp-status")?.closest("[aria-live]")).toBeNull();
+    expect(view.find("settings-modal-mcp-status")?.getAttribute("aria-hidden")).toBe("true");
     const announcer = view.find("settings-modal-sync-announcer");
     expect(announcer?.closest(".settings-modal-sidebar")).toBeNull();
     await view.rerender({ connected: true });
