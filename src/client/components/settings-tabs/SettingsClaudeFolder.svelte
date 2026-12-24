@@ -21,7 +21,8 @@ import "../warning-box.css";
 /**
  * The folder Tandem's Claude starts in. It lives on the Claude Code entry in
  * integrations.json, not in `useTandemSettings`, and typing is saved only by
- * the Save button. So leaving the page with an unsaved path asks first.
+ * the Save button. So going to another page, or to the setup wizard, with an
+ * unsaved path asks first. Closing Settings never does: it is never held up.
  */
 interface Props {
   /** The folder on file when the page read it. */

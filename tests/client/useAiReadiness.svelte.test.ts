@@ -1451,7 +1451,7 @@ describe("createAiReadiness — push consumer", () => {
         expect(h.get().deliveryKeyed).toBe(false);
         expect(h.get().deliveryStalledMs).toBe(200_000);
         expect(banner()?.textContent).toContain("Your message is queued — it'll be seen the next");
-        expect(banner()?.textContent).toContain("time it checks in.");
+        expect(banner()?.textContent).toContain("time your AI checks in.");
       });
 
       it("flag off: a stray woken fact without `keyed` hides nothing", async () => {
@@ -1538,7 +1538,7 @@ describe("createAiReadiness — push consumer", () => {
           await settle();
           expect(h.get().deliveryKeyed).toBe(false);
           expect(h.get().deliveryStalledMs).toBe(200_000);
-          expect(banner()?.textContent).toContain("time it checks in.");
+          expect(banner()?.textContent).toContain("time your AI checks in.");
         });
       });
 
@@ -1559,7 +1559,7 @@ describe("createAiReadiness — push consumer", () => {
         h.get().refresh();
         await settle();
         expect(h.get().deliveryKeyed).toBe(false);
-        expect(banner()?.textContent).toContain("time it checks in.");
+        expect(banner()?.textContent).toContain("time your AI checks in.");
       });
     });
   });

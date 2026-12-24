@@ -294,7 +294,7 @@ $effect(() => {
     color: var(--tandem-fg-subtle);
   }
 
-  /* Close button — mirrors SettingsModal.svelte's `.settings-modal-close` recipe
+  /* Close button — mirrors SettingsTopBar.svelte's `.settings-modal-close` recipe
      (28×28, transparent border, fg-subtle on surface-sunk hover) so the modal
      family reads as one. Lives in a <style> block (not inline) because :hover /
      :focus-visible can't be expressed in style="..." attributes. */

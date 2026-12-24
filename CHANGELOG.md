@@ -7,9 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Find a setting.** A search field at the top of Settings finds a setting by its name, its old name or everyday words such as "bigger text" or "stop sounds", says which page it is on, and takes you to it.
+
+### Changed
+
+- **Settings is reorganized into 12 pages in three groups**: Preferences (General, Appearance, Editor, Panels & annotations, Accessibility, Notifications, Shortcuts), AI (AI Assistant, Models & chat) and System & help (Server, License, Help & about). Each page is split into named sections, with links between related ones. Nothing you have set changes. Among the moves: your display name, the default folder and Start Tandem at login are on General; text size, line width and both toolbars are on Editor; Reduce motion is on Accessibility; diagnostics, the changelog and Replay tutorial are on Help & about. What was called Network is now Server.
+- **Buttons and notices that open Settings go to the section they are about**, not only to its page.
+- **The chat choice called "Claude" is now "Connected assistant"**, because it also covers other apps you connect and an OpenCode that Tandem runs. Who gets your chat has not changed.
+- **Leaving AI Assistant with an unsaved Claude working folder asks first**, instead of dropping what you typed.
+
 ### Fixed
 
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.
+- **Choosing a shortcut's new keys no longer catches typing elsewhere.** Moving to another field cancels the recording.
 - **OpenCode run by Tandem is no longer cut off by another app.** Tandem keeps up to 16 connections and, when full, closes the one that has been quiet longest. An app that kept opening new ones could push out the OpenCode Tandem runs while it was thinking, and Tandem then stopped it before it had answered. Tandem no longer closes the connection of the assistant it runs to make room, whether that is OpenCode or Claude. Claude did reconnect, but its next step came seconds late.
 - **Tandem says when OpenCode's model has reached a usage limit.** It used to say only that OpenCode ran into a problem, and it tried again although that could not help. OpenCode 1 often waits for the limit without a word; after two tries of a few minutes each, Tandem says that a usage limit may be the cause.
 - **The npm version says that only the desktop app can run OpenCode for you.** It used to tell you to reinstall Tandem, which could not help. The error when you try to start Claude there says the same.
