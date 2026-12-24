@@ -68,7 +68,9 @@ interface Live {
 const current = new Map<string, Current>();
 const inflight = new Map<string, Promise<Current | "too-large">>();
 const live = new Map<string, Live>();
-const inflightLive = new Map<string, Promise<Live | "too-large" | "unmerged">>();
+type LiveAnswer = Live | "too-large" | "unmerged";
+/** Each document's live job, and the change count it was started for. */
+const inflightLive = new Map<string, { doc: Y.Doc; changes: number; job: Promise<LiveAnswer> }>();
 
 /** Largest state vector accepted, base64url (a vector of a few hundred clients). */
 const MAX_SV_CHARS = 5_500;
@@ -176,65 +178,83 @@ function load(entry: OpenPmd): Promise<Current | "too-large"> {
   return job;
 }
 
-/** The document laid out as a save would write it now (see the header). */
-function loadLive(entry: OpenPmd, doc: Y.Doc): Promise<Live | "too-large" | "unmerged"> {
+/**
+ * The document laid out as a save would write it now (see the header). A job
+ * already running for this document answers only if it was started with
+ * every change the server holds now; otherwise this one waits for it and
+ * merges again, so a request never gets a layout older than its own edits.
+ */
+function loadLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
+  const changes = changesOf(doc);
   const running = inflightLive.get(entry.id);
-  if (running) return running;
-  const job = (async () => {
-    const changes = changesOf(doc);
-    const was = live.get(entry.id);
-    const read = await readWithin(entry.filePath, (stat) =>
-      was &&
-      was.doc === doc &&
-      was.changes === changes &&
-      was.path === entry.filePath &&
-      was.mtimeMs === stat.mtimeMs &&
-      was.size === stat.size
-        ? was
-        : null,
-    );
-    if (read === "too-large" || read === was) return read;
-    const { bytes, stat } = read as { bytes: Buffer; stat: { mtimeMs: number; size: number } };
-    // Read before the await, so the tree and the change count agree.
-    const editedJson = JSON.stringify(yDocToMdast(doc));
-    // Under a conflict the editor's text was not loaded from this file: its
-    // blocks may not be the file's, so a click could land on the wrong one.
-    const hits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
-    const diskText = decodePmd(bytes);
-    let made: { key: string; laidOut: LaidOut };
-    try {
-      made = await layOutLive(diskText, editedJson, hits);
-    } catch (err) {
-      if (err instanceof PmdPagesError && err.failure === "cannot-merge") return "unmerged";
-      throw err;
-    }
-    const { mtimeMs, size } = stat;
-    const next: Live = {
-      doc,
-      changes,
-      path: entry.filePath,
-      mtimeMs,
-      size,
-      ...made,
-      diskText,
-      editedJson,
-      hits,
-    };
-    if (!Number.isNaN(stat.mtimeMs)) live.set(entry.id, next);
-    else live.delete(entry.id);
-    if (was && was.key !== next.key) release(was.key);
-    return next;
-  })();
-  inflightLive.set(entry.id, job);
+  if (running && running.doc === doc && running.changes === changes) return running.job;
+  const before = running ? running.job.then(noop, noop) : Promise.resolve();
+  const job = before.then(() => mergeLive(entry, doc));
+  inflightLive.set(entry.id, { doc, changes, job });
   const clear = () => {
-    if (inflightLive.get(entry.id) === job) inflightLive.delete(entry.id);
+    if (inflightLive.get(entry.id)?.job === job) inflightLive.delete(entry.id);
   };
   job.then(clear, clear);
   return job;
 }
 
+const noop = () => undefined;
+
+async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
+  const changes = changesOf(doc);
+  // Under a conflict the editor's text was not loaded from this file: its
+  // blocks may not be the file's, so a click could land on the wrong one.
+  // Part of the reuse test, since the conflict can clear with no edit.
+  const hits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
+  const was = live.get(entry.id);
+  const read = await readWithin(entry.filePath, (stat) =>
+    was &&
+    was.doc === doc &&
+    was.changes === changes &&
+    was.hits === hits &&
+    was.path === entry.filePath &&
+    was.mtimeMs === stat.mtimeMs &&
+    was.size === stat.size
+      ? was
+      : null,
+  );
+  if (read === "too-large" || read === was) return read;
+  const { bytes, stat } = read as { bytes: Buffer; stat: { mtimeMs: number; size: number } };
+  // The tree, its change count and the conflict flag are read together, with
+  // no await between, since edits may have arrived while the file was read.
+  const merged = changesOf(doc);
+  const mergedHits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
+  const editedJson = JSON.stringify(yDocToMdast(doc));
+  const diskText = decodePmd(bytes);
+  let made: { key: string; laidOut: LaidOut };
+  try {
+    made = await layOutLive(diskText, editedJson, mergedHits);
+  } catch (err) {
+    if (err instanceof PmdPagesError && err.failure === "cannot-merge") return "unmerged";
+    throw err;
+  }
+  const { mtimeMs, size } = stat;
+  const next: Live = {
+    doc,
+    changes: merged,
+    path: entry.filePath,
+    mtimeMs,
+    size,
+    ...made,
+    diskText,
+    editedJson,
+    hits: mergedHits,
+  };
+  if (!Number.isNaN(stat.mtimeMs)) live.set(entry.id, next);
+  else live.delete(entry.id);
+  if (was && was.key !== next.key) release(was.key);
+  return next;
+}
+
 function failed(res: Response, err: unknown): void {
   const failure = err instanceof PmdPagesError ? err.failure : "unavailable";
+  // Merged text or an answer past the size cap: too large, not unreadable.
+  if (failure === "too-large") return tooLarge(res);
   // The file's own failure (its layout trapped, ran out of time or drew
   // something unexpected) is 422; anything else may pass, and is 503.
   const own = ["trap", "time", "too-large", "bad-output", "not-pmd"].includes(failure);

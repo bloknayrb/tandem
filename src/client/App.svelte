@@ -3180,7 +3180,7 @@ function dismissModelPicker() {
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible && !pmdPagesCover(activeTab?.id)}
+    {#if settingsState.settings.formattingBarVisible && !(pmdPagesCover(activeTab?.id) && !documentWorkspace.inSourceView)}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}

@@ -3,7 +3,7 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import type * as Y from "yjs";
 import type { HeadingEntry } from "../utils/headings";
-import { REFUSAL_TEXT } from "../utils/pmd-pages.js";
+import { pagesNotices, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import { pmdPagesMode } from "../utils/pmd-pages-mode.svelte.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { caretFor, firstHeadings, pageAt, pageSpans } from "../utils/pmd-thumbs.js";
@@ -41,6 +41,7 @@ const THUMB_LIMIT = 300;
 
 let attached = $state<{ session: PmdPagesSession; viewer: symbol } | null>(null);
 let grid = $state<HTMLDivElement | null>(null);
+/** The page button last focused; `tabStop` keeps it inside the page count. */
 let focusIndex = $state(0);
 /** The text view's current page, measured on scroll. */
 let textTop = $state(0);
@@ -55,6 +56,8 @@ const drawn = $derived(session?.drawn ?? {});
 const mode = $derived(pmdPagesMode(documentId));
 const count = $derived(pages?.pages ?? 0);
 const asList = $derived(count > THUMB_LIMIT);
+/** The one button Tab reaches, even after the page count shrinks under it. */
+const tabStop = $derived(Math.max(0, Math.min(focusIndex, count - 1)));
 
 $effect(() => {
   const a = attachPmdPages(documentId, ydoc);
@@ -193,7 +196,7 @@ function onKeydown(e: KeyboardEvent): void {
     ArrowDown: asList ? 1 : columns(),
   };
   let next: number;
-  if (e.key in step) next = focusIndex + step[e.key];
+  if (e.key in step) next = tabStop + step[e.key];
   else if (e.key === "Home") next = 0;
   else if (e.key === "End") next = count - 1;
   else return;
@@ -211,6 +214,10 @@ const disabled = $derived(inSourceView);
     <p class="pmd-thumbs-note" role="status">{REFUSAL_TEXT[session.refusal]}</p>
   {:else if !pages}
     <p class="pmd-thumbs-note" role="status">Laying out pages…</p>
+  {:else if count === 0}
+    {#each pagesNotices(pages) as notice (notice)}
+      <p class="pmd-thumbs-note" role="status">{notice}</p>
+    {/each}
   {:else}
     <p class="pmd-thumbs-head">
       {count === 1 ? "1 page" : `${count} pages`}<span class="pmd-thumbs-at"
@@ -236,7 +243,7 @@ const disabled = $derived(inSourceView);
           class={asList ? "pmd-thumb-row" : "pmd-thumb"}
           data-testid="pmd-thumb"
           data-page={n}
-          tabindex={n === focusIndex ? 0 : -1}
+          tabindex={n === tabStop ? 0 : -1}
           aria-current={n === current ? "page" : undefined}
           aria-label={asList ? undefined : `Page ${label(n)}`}
           {disabled}

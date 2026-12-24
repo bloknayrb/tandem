@@ -31,6 +31,8 @@ const SLOW_DEBOUNCE_MS = 2000;
 const SLOW_MS = 1000;
 /** Tries while the server has not yet received the editor's latest changes. */
 const MAX_BEHIND = 20;
+/** Retry interval once the quick retries for a server behind the editor run out. */
+const BEHIND_RETRY_MS = 5_000;
 /** Pages kept drawn beyond those some viewer shows; the least recently shown go first. */
 const MAX_KEPT = 60;
 
@@ -66,6 +68,8 @@ export class PmdPagesSession {
   private asked = new Set<number>();
   private changes = 0;
   private behindTries = 0;
+  /** The layout key a stale page last reloaded for. */
+  private staleReload: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inflight: Promise<void> | null = null;
   private again = false;
@@ -220,12 +224,7 @@ export class PmdPagesSession {
     this.loading = this.pages === null;
     const answer = await fetchPmdPages(this.documentId, Y.encodeStateVector(this.ydoc));
     if (this.disposed || !this.running) return;
-    if (answer.ok && "behind" in answer) {
-      if (++this.behindTries <= MAX_BEHIND) {
-        this.timer = setTimeout(() => void this.load(), 250);
-      }
-      return;
-    }
+    if (answer.ok && "behind" in answer) return this.retryBehind();
     this.behindTries = 0;
     this.loading = false;
     this.slow = performance.now() - started > SLOW_MS;
@@ -243,11 +242,27 @@ export class PmdPagesSession {
     if (changed) {
       this.forgetDrawn(answer.pages.pages);
       this.asked.clear();
-      const shown = new Set<number>();
-      for (const set of this.visible.values()) for (const n of set) shown.add(n);
-      for (const n of shown) void this.draw(n);
     }
+    // Every page on screen that this layout has not drawn yet, including one
+    // refused as stale just before a reload that answered the same key.
+    const shown = new Set<number>();
+    for (const set of this.visible.values()) for (const n of set) shown.add(n);
+    for (const n of shown) if (this.drawn[n]?.key !== answer.pages.key) void this.draw(n);
     if (this.stale) this.schedule();
+  }
+
+  /**
+   * The server has not caught up with the editor: retry quickly, then (the
+   * connection may be down) every few seconds, so the view never waits on
+   * "Laying out" for good.
+   */
+  private retryBehind(): void {
+    const quick = ++this.behindTries <= MAX_BEHIND;
+    if (!quick) {
+      this.behindTries = 0;
+      this.loading = false;
+    }
+    this.timer = setTimeout(() => void this.load(), quick ? 250 : BEHIND_RETRY_MS);
   }
 
   private async draw(n: number): Promise<void> {
@@ -257,7 +272,13 @@ export class PmdPagesSession {
     const key = pages.key;
     const page = await fetchPmdPage(this.documentId, key, n);
     if (page === "stale") {
-      if (!this.disposed && this.pages?.key === key) void this.load();
+      this.asked.delete(n);
+      // One reload per layout: a key refused again after it is left blank
+      // until the next change, rather than asked for in a loop.
+      if (!this.disposed && this.pages?.key === key && this.staleReload !== key) {
+        this.staleReload = key;
+        void this.load();
+      }
       return;
     }
     if (page === null) {
