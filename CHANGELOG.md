@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Export your comments.** **Export** at the top of the annotations panel (or **Export comments…** in the command palette) turns a document's comments, suggestions and replies into Markdown you can copy or save, to send to someone who doesn't use Tandem. Until now only an AI could do this. It works without a license. You see the exact text first, and your private notes stay out unless you tick them; they start ticked only when the document has nothing but notes, or when the AI features are off.
 - **Highlight from the desktop right-click menu.** With text selected, a new **Highlight** submenu offers the four colors and **Remove Highlight**. Picking the color the text already has takes it off, as on the toolbar. On macOS, plain text keeps the system's own menu, so highlight from the toolbar there. (#1361)
 - **Accept or dismiss several comments together.** **Select…**, beside Accept All and Dismiss All in the Annotations panel, puts a checkbox on each pending comment, so you can act on just the ones you pick. (#989)
+- **A comment that hasn't reached Tandem yet says "Not saved yet" (#1134).** When the window loses its connection to Tandem's server, a comment, highlight or note you add or change is marked until the server has it. Reloading the window, or closing its browser tab, while text, comments or chat messages are still waiting asks you first. If you go ahead, or quit the desktop app, those changes are lost.
 
 ### Changed
 

@@ -869,7 +869,7 @@ If the server was restarted, refresh the page.
 
 ### Annotations not appearing
 
-Check the connection indicator in the status bar. If it shows "Reconnecting...", the WebSocket connection dropped — it will auto-reconnect.
+Check the connection indicator in the status bar. If it shows "Reconnecting...", the WebSocket connection dropped — it will auto-reconnect. Comments you add or change until then are marked **Not saved yet**. Keep the window open: they are sent once it reconnects, and reloading the window, closing its browser tab or quitting the desktop app before that loses them. Tandem asks you first, except when you quit the desktop app.
 
 If connected but annotations still aren't showing, check your **mode** in the title bar. **Solo** does not hide anything Claude creates, but it does hide the right rail by default, and Claude is asked to hold off on new annotations while you are in it — so the usual symptom is "nothing new is arriving". Switch to **Tandem** and the comments you wrote in Solo are released to Claude at the same time.
 
