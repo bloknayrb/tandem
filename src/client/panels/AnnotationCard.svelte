@@ -252,6 +252,17 @@ function onCardClick(event: MouseEvent) {
   if ((event.target as HTMLElement | null)?.closest("a")) return;
   onClick?.();
 }
+
+/**
+ * A right-click opens a menu and leaves the focus where it was. With the focus
+ * on the card, closing the menu gives it back to the card, which holds a rail
+ * that is only out for the pointer open (#1370).
+ */
+function onCardMouseDown(event: MouseEvent) {
+  if (event.button !== 2) return;
+  if ((event.target as HTMLElement).closest("input, textarea")) return;
+  event.preventDefault();
+}
 </script>
 
 <!-- Keyboard activation on the card root uses plain tabindex, not roving —
@@ -270,6 +281,7 @@ function onCardClick(event: MouseEvent) {
   in:cardEnter={{ enabled: lifecycleMotion, reduceMotion }}
   out:cardExit={{ enabled: lifecycleMotion, reduceMotion, id: annotation.id, modes: exitModes }}
   onclick={onCardClick}
+  onmousedown={onCardMouseDown}
   onkeydown={activationKeydown(() => onClick?.(), { selfOnly: true })}
   tabindex={onClick ? 0 : undefined}
   data-testid="annotation-card-{annotation.id}"
