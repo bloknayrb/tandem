@@ -24,7 +24,7 @@ import {
 } from "./annotation-context-menu-host";
 import { cardDensity } from "./cardDensity";
 import { cardFlyToMargin } from "./cardMotion";
-import { pruneMissing, resolveCollisions } from "./marginCollision";
+import { pruneMissing, resolveCollisions, spreadPips } from "./marginCollision";
 import { bezierLeaderPath, leaderColorForAuthor } from "./marginLeaderGeometry";
 import { type CardModel, resolveCrowding } from "./marginPressure";
 
@@ -252,9 +252,7 @@ function toCardModel(a: Annotation): CardModel {
   };
 }
 
-// Per-annotation density — the SINGLE source of truth shared by the collision
-// input below and the rendered card prop, so the two can't drift (`isEditing:
-// false`; the dispatcher re-resolves editing→full internally for narrow/full,
+// Per-annotation density, for the rendered card (`isEditing: false`; the dispatcher re-resolves editing→full internally for narrow/full,
 // and at stub mode every card is a pip regardless — cardDensity's stub-geometry
 // rule). Built from the same `placeable` the each-block iterates, all inputs
 // reactive (mode + activeAnnotationId + crowdedIds + pinnedIds), no collision
@@ -282,13 +280,10 @@ const adjustedPositions = $derived.by(() => {
   const input = placeable.map((a) => ({
     id: a.id,
     top: positions.get(a.id) ?? 0,
-    // A stub passes `height: undefined` so it lands in resolveCollisions'
-    // unknown-height branch: it does not advance the cursor (the STUB-NON-PUSH
-    // contract in marginCollision.ts), though a preceding full bubble can still
-    // push it down.
-    height: densityById.get(a.id) === "stub" ? undefined : heights.get(a.id),
+    height: heights.get(a.id),
   }));
-  return resolveCollisions(input);
+  // In the stub band every card is a dot of one fixed height.
+  return mode === "stub" ? spreadPips(input) : resolveCollisions(input);
 });
 
 // Prune entries from `heights` whose annotation is no longer in `placeable`.
@@ -495,10 +490,8 @@ $effect(() => subscribeAnnotationActions());
   {#each placeable as ann (ann.id)}
     {@const top = adjustedPositions.get(ann.id) ?? positions.get(ann.id) ?? 0}
     {@const visibleReplies = getVisibleReplies(ann, repliesById.get(ann.id))}
-    <!-- Same `densityById` map the collision input reads — single source of
-         truth, so the rendered density and the stub→undefined-height routing
-         can never diverge. (`?? "full"` only satisfies the non-null type; the
-         key is always present since the map is built from `placeable`.) -->
+    <!-- `?? "full"` only satisfies the non-null type; the key is always
+         present, since the map is built from `placeable`. -->
     {@const density = densityById.get(ann.id) ?? "full"}
     {@const isPinned = pinnedIds.has(ann.id)}
     <!-- Svelte 5 function-binding form on `bind:clientHeight` below

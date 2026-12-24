@@ -93,6 +93,7 @@ const TRANSIENT: ReadonlySet<AcpStartFailure["code"]> = new Set([
 const REPAIRABLE: ReadonlySet<AcpStartFailure["code"]> = new Set([
   "cli-missing",
   "cli-unusable",
+  "install-unfinished",
   "unsupported-version",
   "reaper-missing",
   "auth-required",

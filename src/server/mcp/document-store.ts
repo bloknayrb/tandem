@@ -99,6 +99,7 @@ import {
 import { relaySanitizationEvent } from "../annotations/migration-log.js";
 import { narrowForChannel } from "../annotations/projection.js";
 import { type ExportAnnotation, exportAnnotations } from "../file-io/docx.js";
+import { judgeFrontmatterEdit } from "../file-io/frontmatter-doc.js";
 import { anchoredRange, refreshAllRanges } from "../positions.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import {
@@ -358,7 +359,7 @@ export class YDocStore {
   anchorRange(
     from: FlatOffset,
     to: FlatOffset,
-    purpose: "comment" | "suggestion",
+    purpose: { kind: "comment" } | { kind: "suggestion"; text: string },
     textSnapshot?: string,
   ): AnchoredRangeResult | (RangeValidation & { ok: false }) {
     // `normalizeSpaceClass` (#1622): the only caller is `annotations.ts`'s
@@ -366,11 +367,24 @@ export class YDocStore {
     // of `tandem_getTextContent` output — where a U+00A0 is invisible. The
     // stored snapshot is still `captureSnapshot`'s own slice, so a
     // normalized-accepted create persists the document's real bytes.
-    return anchoredRange(this.#ydoc, from, to, textSnapshot, {
+    const anchored = anchoredRange(this.#ydoc, from, to, textSnapshot, {
       rejectHeadingOverlap: true,
-      rejectHeadingInterior: purpose === "suggestion",
+      rejectHeadingInterior: purpose.kind === "suggestion",
       normalizeSpaceClass: true,
     });
+    // The same deferred rewrite could break the file's front matter.
+    if (anchored.ok && purpose.kind === "suggestion") {
+      const front = judgeFrontmatterEdit(this.#ydoc, from, to, purpose.text, { deferred: true });
+      if (front.kind === "refused") {
+        return {
+          ok: false,
+          code: "INVALID_RANGE",
+          reason: "frontmatter",
+          message: front.message,
+        };
+      }
+    }
+    return anchored;
   }
 
   /**

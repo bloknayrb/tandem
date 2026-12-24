@@ -396,6 +396,7 @@ const FAN_IN = [
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/scratchpad.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/upload.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/routes/window-copy.ts -> server/documents/window-copy.ts (value) x1",
   // #2358 PR 5a-3: the published ownership state's republish, restore and guard.
   "server/ownership-publish.ts -> server/documents/registry.ts (value) x1",
   "server/startup-file.ts -> server/documents/open.ts (value) x1",
@@ -627,6 +628,20 @@ const FAN_OUT = [
   "server/documents/short-name-records.ts -> server/events/queue.ts (value) x1",
   "server/documents/short-name-records.ts -> server/session/manager.ts (value) x1",
   "server/documents/short-name-records.ts -> shared/constants.ts (value) x1",
+  // #2837: what a window held when the server restarted: its text kept like any
+  // discarded edit, its unsent comments written onto the live document.
+  "server/documents/window-copy.ts -> server/annotations/key-identity.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/pick-winner.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/schema.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/window-copy.ts -> server/events/file-sync-registry.ts (value) x1",
+  "server/documents/window-copy.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/window-copy.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/window-copy.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/constants.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/origins.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/paths.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/window-copy.ts (type) x1",
   // #2361: a scratchpad's session is its only copy, so it is saved within
   // seconds of a change and reopened at startup, with its replies' trust.
   "server/documents/open.ts -> server/annotations/thread-answers-trust.ts (value) x1",

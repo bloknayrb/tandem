@@ -25,7 +25,6 @@ import {
 import { opencodeConfigTarget } from "../../../src/shared/integrations/client-config-paths.js";
 import {
   detectOpencodeCli,
-  isOpencodeBareNameLaunchable,
   resolveOpencodeLaunch,
 } from "../../../src/shared/integrations/detect-opencode-cli.js";
 import {
@@ -97,44 +96,158 @@ describe("opencode integration (Phase 2)", () => {
       expect(resolved.knownUnstartable).toBe(false);
     });
 
-    it("starts the program behind the shim that npm installs on Windows, once it is one", () => {
-      const npmDir = path.join(tmpRoot, "npm-global");
-      const bin = path.join(npmDir, "node_modules", "opencode-ai", "bin");
+    // What each package ships as bin/opencode.exe until its install script runs.
+    const placeholder = (pkg: string) =>
+      `echo "Error: ${pkg}'s postinstall script was not run." >&2\nexit 1\n`;
+
+    it.each(["@opencode/cli", "opencode-ai"])(
+      "starts the program behind the shim that npm installs on Windows, once it is one: %s",
+      (pkg) => {
+        const npmDir = path.join(tmpRoot, "npm-global");
+        const bin = path.join(npmDir, "node_modules", pkg, "bin");
+        fs.mkdirSync(bin, { recursive: true });
+        fs.writeFileSync(path.join(npmDir, "opencode.cmd"), "@echo off\r\n");
+        const later = path.join(tmpRoot, "later");
+        fs.mkdirSync(later);
+        fs.writeFileSync(path.join(later, "opencode.exe"), "MZ");
+        const launch = (...dirs: string[]) =>
+          resolveOpencodeLaunch({
+            homeOverride: homeDir,
+            pathOverride: dirs.join(path.delimiter),
+            platformOverride: "win32",
+          });
+
+        fs.writeFileSync(path.join(bin, "opencode.exe"), placeholder(pkg));
+        expect(launch(npmDir)).toEqual({
+          command: null,
+          knownUnstartable: true,
+          unfinishedInstall: pkg,
+        });
+        expect(launch(npmDir, later).command).toBe(path.join(later, "opencode.exe"));
+
+        fs.truncateSync(path.join(bin, "opencode.exe"), 2_000_000);
+        expect(launch(npmDir, later)).toEqual({
+          command: path.join(bin, "opencode.exe"),
+          knownUnstartable: false,
+        });
+      },
+    );
+
+    it("an unfinished OpenCode 2 does not hide a finished OpenCode 1", () => {
+      const bin = (pkg: string) => path.join(tmpRoot, "node_modules", pkg, "bin");
+      for (const pkg of ["@opencode/cli", "opencode-ai"]) {
+        fs.mkdirSync(bin(pkg), { recursive: true });
+        fs.writeFileSync(path.join(bin(pkg), "opencode.exe"), placeholder(pkg));
+      }
+      fs.truncateSync(path.join(bin("opencode-ai"), "opencode.exe"), 2_000_000);
+      fs.writeFileSync(path.join(tmpRoot, "opencode.cmd"), "@echo off\r\n");
+      const launch = resolveOpencodeLaunch({
+        homeOverride: homeDir,
+        pathOverride: tmpRoot,
+        platformOverride: "win32",
+      });
+      expect(launch.command).toBe(path.join(bin("opencode-ai"), "opencode.exe"));
+    });
+
+    it("a script behind the shim that is not npm's placeholder is only a shim", () => {
+      const bin = path.join(tmpRoot, "node_modules", "opencode-ai", "bin");
       fs.mkdirSync(bin, { recursive: true });
-      fs.writeFileSync(path.join(npmDir, "opencode.cmd"), "@echo off\r\n");
-      const later = path.join(tmpRoot, "later");
-      fs.mkdirSync(later);
-      fs.writeFileSync(path.join(later, "opencode.exe"), "MZ");
-      const launch = (...dirs: string[]) =>
+      fs.writeFileSync(path.join(bin, "opencode.exe"), "#!/usr/bin/env node\n");
+      fs.writeFileSync(path.join(tmpRoot, "opencode.cmd"), "@echo off\r\n");
+      expect(
+        resolveOpencodeLaunch({
+          homeOverride: homeDir,
+          pathOverride: tmpRoot,
+          platformOverride: "win32",
+        }),
+      ).toEqual({ command: null, knownUnstartable: true });
+    });
+
+    // Execute bits do not exist on Windows, and this is what npm links there.
+    describe.skipIf(process.platform === "win32")("npm's placeholder on macOS and Linux", () => {
+      const probe = (...dirs: string[]) =>
         resolveOpencodeLaunch({
           homeOverride: homeDir,
           pathOverride: dirs.join(path.delimiter),
-          platformOverride: "win32",
+          platformOverride: "linux",
         });
+      const install = (dir: string, text: string, mode = 0o755) => {
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, "opencode");
+        fs.writeFileSync(file, text, { mode });
+        return file;
+      };
+      const unfinished = {
+        command: null,
+        knownUnstartable: true,
+        unfinishedInstall: "@opencode/cli",
+      };
 
-      // What npm leaves when the package's install script did not run.
-      fs.writeFileSync(path.join(bin, "opencode.exe"), "echo not installed");
-      expect(launch(npmDir)).toEqual({ command: null, knownUnstartable: true });
-      expect(launch(npmDir, later).command).toBe(path.join(later, "opencode.exe"));
+      it("is named, on PATH and in the home folder", () => {
+        const dir = path.join(tmpRoot, "npm-bin");
+        install(dir, placeholder("@opencode/cli"));
+        expect(probe(dir)).toEqual(unfinished);
+        install(path.join(homeDir, ".local", "bin"), placeholder("@opencode/cli"));
+        expect(probe()).toEqual(unfinished);
+      });
 
-      fs.truncateSync(path.join(bin, "opencode.exe"), 2_000_000);
-      expect(launch(npmDir, later)).toEqual({
-        command: path.join(bin, "opencode.exe"),
-        knownUnstartable: false,
+      it("does not hide a working one further along PATH", () => {
+        const dir = path.join(tmpRoot, "npm-bin");
+        install(dir, placeholder("@opencode/cli"));
+        const works = install(path.join(tmpRoot, "later"), "#!/bin/sh\nexit 0\n");
+        expect(probe(dir, path.dirname(works)).command).toBe(works);
+      });
+
+      it("a program that can be run but not read is still started", () => {
+        const file = install(path.join(tmpRoot, "npm-bin"), "#!/bin/sh\nexit 0\n", 0o711);
+        const read = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+          throw new Error("EACCES");
+        });
+        try {
+          expect(probe(path.dirname(file)).command).toBe(file);
+        } finally {
+          read.mockRestore();
+        }
+      });
+
+      it("the managed agent says the install did not finish, with the command", async () => {
+        const dir = path.join(tmpRoot, "npm-bin");
+        install(dir, placeholder("@opencode/cli"));
+        vi.stubEnv("PATH", dir);
+        vi.stubEnv("TANDEM_OPENCODE_CMD", "");
+        try {
+          const launch = await createOpenCodeAdapter().resolveLaunch(
+            {
+              acpHandle: "acp_x",
+              serverName: "tandem_x",
+              agentName: "tandem",
+              mcpUrl: "http://127.0.0.1:1/mcp",
+              workdir: tmpRoot,
+              env: process.env,
+            },
+            new AbortController().signal,
+          );
+          expect(launch).toMatchObject({
+            code: "install-unfinished",
+            detail: expect.stringContaining("npm install -g @opencode/cli@latest"),
+          });
+        } finally {
+          vi.unstubAllEnvs();
+        }
       });
     });
 
-    it("rejects Windows .cmd shim as knownUnstartable (bareNameLaunchable=false)", () => {
+    it("rejects Windows .cmd shim as knownUnstartable", () => {
       const fakeBinDir = path.join(tmpRoot, "winbin");
       fs.mkdirSync(fakeBinDir, { recursive: true });
       fs.writeFileSync(path.join(fakeBinDir, "opencode.cmd"), "@echo off\r\n");
 
-      const launchable = isOpencodeBareNameLaunchable({
+      const launch = resolveOpencodeLaunch({
         homeOverride: homeDir,
         pathOverride: fakeBinDir,
         platformOverride: "win32",
       });
-      expect(launchable).toBe(false);
+      expect(launch).toEqual({ command: null, knownUnstartable: true });
     });
 
     it("accepts Windows native opencode.exe on PATH", () => {
@@ -492,7 +605,7 @@ describe("opencode integration (Phase 2)", () => {
           pathOverride: "",
           platformOverride: "win32" as const,
         };
-        expect(isOpencodeBareNameLaunchable(probe)).toBe(true);
+        expect(resolveOpencodeLaunch(probe).knownUnstartable).toBe(false);
         const custom = path.join(tmpRoot, "custom-opencode");
         fs.writeFileSync(custom, "#!/bin/sh\necho 2.6.6\n", { mode: 0o755 });
         const exe = process.platform === "win32" ? `${custom}.exe` : custom;
@@ -546,14 +659,25 @@ describe("opencode integration (Phase 2)", () => {
     });
 
     it("reports silent null in doctor when OpenCode is not installed and no config exists", () => {
-      expect(evaluateOpencodeCli("NOT_INSTALLED", true, false)).toBeNull();
+      expect(evaluateOpencodeCli("NOT_INSTALLED")).toBeNull();
       expect(checkOpencodeMcpConfigOutcome(homeDir)).toBeNull();
     });
 
     it("warns in doctor when opencode is only a Windows shim", () => {
-      const outcome = evaluateOpencodeCli("INSTALLED_ON_PATH", false, false);
+      const outcome = evaluateOpencodeCli("INSTALLED_ON_PATH", { knownUnstartable: true });
       expect(outcome?.status).toBe("warn");
       expect(outcome?.message).toMatch(/shim/i);
+    });
+
+    it("gives the command that finishes an npm install, wherever it was found", () => {
+      for (const presence of ["INSTALLED_ON_PATH", "INSTALLED_NOT_ON_PATH"] as const) {
+        const outcome = evaluateOpencodeCli(presence, {
+          knownUnstartable: true,
+          unfinishedInstall: "@opencode/cli",
+        });
+        expect(outcome?.status).toBe("warn");
+        expect(outcome?.fix).toContain("--allow-scripts=@opencode/cli");
+      }
     });
   });
 });

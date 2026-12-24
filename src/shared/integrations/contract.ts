@@ -515,5 +515,19 @@ export const API_INTEGRATIONS_OPENCODE_CLI_STATUS = "/api/integrations/opencode-
 
 export type OpencodeCliPresence = ClaudeCliPresence;
 
+/** The npm packages OpenCode ships as: 2.x first, then 1.x. */
+export const OPENCODE_NPM_PACKAGES = ["@opencode/cli", "opencode-ai"] as const;
+export type OpencodeNpmPackage = (typeof OPENCODE_NPM_PACKAGES)[number];
+
+/** Finishes an npm install whose install script did not run. npm 12 skips those
+ *  scripts unless allowed; older versions ignore the flag that allows it. */
+export function opencodeFinishInstallCommand(pkg: OpencodeNpmPackage): string {
+  return `npm install -g ${pkg}@latest --ignore-scripts=false --allow-scripts=${pkg}`;
+}
+
 /** GET /api/integrations/opencode-cli-status response (enum-only, never includes paths). */
-export type OpencodeCliStatusResponse = ClaudeCliStatusResponse;
+export interface OpencodeCliStatusResponse extends BareNameLaunchable {
+  presence: OpencodeCliPresence;
+  /** The npm package whose install did not finish, so OpenCode cannot start. */
+  unfinishedInstall?: OpencodeNpmPackage;
+}

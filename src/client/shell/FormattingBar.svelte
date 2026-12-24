@@ -1,12 +1,11 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import * as Y from "yjs";
-import { toPmPos } from "../../shared/positions/types";
 import type { HighlightColor, TandemNotification } from "../../shared/types";
 import FormattingToolbar from "../editor/toolbar/FormattingToolbar.svelte";
 import HighlightColorPicker from "../editor/toolbar/HighlightColorPicker.svelte";
-import { type RemoveHighlights, toggleHighlight } from "../editor/toolbar/highlight-toggle";
-import { pmPosToFlatOffset } from "../positions";
+import { highlightRange } from "../editor/toolbar/highlight-range";
+import type { RemoveHighlights } from "../editor/toolbar/highlight-toggle";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import "../editor/toolbar/toolbar-chrome.css";
 import type { DisplayPrefsUpdate, EditorMeasure, TextSize } from "../hooks/useTandemSettings";
@@ -111,19 +110,8 @@ const canHighlight = $derived.by(() => {
 
 function handleHighlight(color: HighlightColor) {
   if (!editor || !ydoc || !removeHighlights || editor.isDestroyed) return;
-  const { state } = editor;
-  const { from, to } = state.selection;
-  if (from === to) return;
-  const flatFrom = pmPosToFlatOffset(state.doc, toPmPos(from));
-  const flatTo = pmPosToFlatOffset(state.doc, toPmPos(to));
-  if (flatFrom === null || flatTo === null) {
-    console.warn(
-      "[FormattingBar] pmPosToFlatOffset returned null — CRDT position may be degraded",
-      { from, to },
-    );
-    return;
-  }
-  toggleHighlight(ydoc, { from: flatFrom, to: flatTo }, color, removeHighlights);
+  if (editor.state.selection.empty) return;
+  highlightRange(editor, ydoc, editor.state.selection, color, removeHighlights);
 }
 </script>
 

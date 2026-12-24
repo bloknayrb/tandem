@@ -13,6 +13,7 @@ import type { CapturedAnchor, ChatMessage } from "../../shared/types";
 import { generateMessageId } from "../../shared/utils";
 import { createReplyDetector } from "../notifications/reply-detector";
 import { MCP_BASE_URL } from "../utils/backend-ports";
+import { safeFileName, writeUserChat } from "./chat-row.js";
 
 const MAX_SEEN_MESSAGE_IDS = 400;
 
@@ -102,12 +103,6 @@ export function createChatState(options: {
         return fileName ? [[id, fileName] as const] : [];
       }),
     );
-  }
-
-  function safeFileName(value: unknown): string | null {
-    if (typeof value !== "string") return null;
-    const fileName = value.split(/[\\/]/).pop()?.trim();
-    return fileName ? fileName : null;
   }
 
   function pruneSeen(doc: Y.Doc): void {
@@ -281,23 +276,12 @@ export function createChatState(options: {
       const doc = options.getCtrlYdoc();
       const trimmed = text.trim();
       if (!doc || !trimmed) return false;
-      const message: ChatMessage = {
-        id: generateMessageId(),
-        author: "user",
-        text: trimmed,
-        timestamp: Date.now(),
-        ...(documentId ? { documentId } : {}),
-        ...(anchor ? { anchor } : {}),
-        read: false,
-      };
-      withBrowser(doc, () => {
-        if (documentId) {
-          const open = options.getOpenDocuments().find((candidate) => candidate.id === documentId);
-          const fileName = safeFileName(open?.fileName);
-          if (fileName) doc.getMap(Y_MAP_CHAT_DOCUMENT_NAMES).set(documentId, fileName);
-        }
-        doc.getMap(Y_MAP_CHAT).set(message.id, message);
-      });
+      const open = options.getOpenDocuments().find((candidate) => candidate.id === documentId);
+      const message = writeUserChat(
+        doc,
+        { id: generateMessageId(), text: trimmed, timestamp: Date.now(), documentId, anchor },
+        open?.fileName,
+      );
       options.onSent?.(message);
       return true;
     },

@@ -95,6 +95,7 @@ import {
   API_SESSIONS_CLEAR,
   API_SESSIONS_DELETE,
   API_UPLOAD,
+  API_WINDOW_COPY,
 } from "../../shared/api-paths.js";
 import { API_CODEX_WAKE } from "../../shared/codex/contract.js";
 import { API_INTEGRATIONS, API_INTEGRATIONS_APPLY } from "../../shared/integrations/contract.js";
@@ -107,6 +108,7 @@ import { API_INTEGRATIONS_SECRET } from "../integrations/api-routes.js";
 import { API_MODELS_SECRET } from "../models/api-routes.js";
 import { rejectOversizeLicenseBody, scratchpadJsonBody } from "./api-routes.js";
 import type { Handler } from "./routes/_shared.js";
+import { windowCopyBody } from "./routes/window-copy.js";
 
 /**
  * The SDK sub-app's Host check, rebuilt from the same inputs.
@@ -136,6 +138,7 @@ export type RouteBodyKind =
   | "upload"
   | "reload"
   | "scratchpad"
+  | "window-copy"
   | "license"
   | "license-remove"
   | "small"
@@ -160,6 +163,10 @@ export type RouteBodyKind =
  * - `reload` (8 MB): the source-view commit. The handler caps markdown at
  *   1,000,000 UTF-8 bytes, and JSON escaping can expand that up to 6x.
  * - `scratchpad`: the route's own `scratchpadJsonBody` (1 MiB, own 413/400).
+ * - `window-copy` (64 MiB, `MAX_SYNC_PAYLOAD_BYTES`): a window's Y.Doc state as
+ *   raw bytes (#2837), so the limit is the one a sync frame of the same state
+ *   already has. Only `application/octet-stream` is read; like JSON, a foreign
+ *   page cannot send that without a preflight.
  * - `license` (activate): the own-window test first (#2707, so a refused
  *   page's body is never read), then the declared-length check, then a 64 KB
  *   parse, so a chunked body is capped at the same 64 KB the declared-length
@@ -188,6 +195,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_UPLOAD]: "upload",
   [API_DOCUMENT_RELOAD]: "reload",
   [API_SCRATCHPAD]: "scratchpad",
+  [API_WINDOW_COPY]: "window-copy",
   [API_LICENSE_ACTIVATE]: "license",
   [API_LICENSE_DEACTIVATE]: "license-remove",
   [API_MODE_RELEASE]: "small",
@@ -283,6 +291,7 @@ export function createApiBodyPreParser({
   router.post(pathsOf("upload"), mw, largeBody);
   router.post(pathsOf("reload"), mw, reloadBodyParser);
   router.post(pathsOf("scratchpad"), mw, scratchpadJsonBody);
+  router.post(pathsOf("window-copy"), mw, windowCopyBody);
   router.post(
     pathsOf("license"),
     mw,

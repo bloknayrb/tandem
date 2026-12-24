@@ -22,10 +22,12 @@ const stoppedTexts = (name: string): StoppedText => ({
 const STOPPED: Record<AcpAgentKind, StoppedText> = {
   opencode: {
     ...stoppedTexts("OpenCode"),
+    "install-unfinished":
+      "OpenCode's npm install did not finish: its install script did not run. The details in Settings have the command that finishes it.",
     "unsupported-version":
       "This version of OpenCode does not work with Tandem. Tandem works with OpenCode 1 and 2.",
     "usage-limit":
-      "OpenCode's model provider refused: a usage limit is reached, or the credit has run out. Wait for the limit to reset, or choose another model in OpenCode. Then press Start in Settings.",
+      "OpenCode's model provider refused: a usage limit is reached, or the credit has run out. Wait for the limit to reset, or choose another model in OpenCode. OpenCode's free models can give this answer here even when they work in OpenCode itself. Then press Start in Settings.",
     "auth-required":
       "OpenCode could not use its model provider: it isn't signed in, or its key is missing, wrong or expired. Sign in or replace the key in OpenCode, then try again.",
   },

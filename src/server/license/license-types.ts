@@ -26,8 +26,9 @@ export interface SignedLicense {
  * Ed25519-signature-VERIFIED license metadata. A phantom string-literal brand
  * (compile-time only — no runtime field) so the run-gate seam can demand a
  * signature-checked value: the ONLY way to obtain one is through
- * `verifyLicenseSignature`. This makes wiring the stricter, expiry-checking
- * `verifyLicense` into the run gate a COMPILE ERROR — that swap would silently
+ * `verifyLicenseSignature`. This makes wiring any stricter check that returns
+ * plain metadata (one that also rejects a past `expiresAt`, as the deleted
+ * `verifyLicense` did) into the run gate a COMPILE ERROR — that swap would silently
  * drop a paid user to `restricted` past their update window (run-forever is the
  * contract; expiry governs only updates). String-literal brand (not `unique
  * symbol`) for TS-version portability.

@@ -19,4 +19,8 @@ describe("acpStoppedText", () => {
       expect(acpStoppedText("needs-desktop-app", agent)).not.toMatch(/reinstall/i);
     },
   );
+
+  it("says that OpenCode's npm install did not finish", () => {
+    expect(acpStoppedText("install-unfinished", "opencode")).toContain("did not finish");
+  });
 });

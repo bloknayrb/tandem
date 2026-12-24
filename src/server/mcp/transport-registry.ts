@@ -66,8 +66,9 @@ export interface McpSessionEntry<S extends ClosableServer = ClosableServer, T = 
   claudeSessionId?: string;
   /**
    * The client's self-reported `clientInfo.name` from its `initialize`
-   * (`readClientName`), when it sent a usable one. Read only by
-   * {@link hasLiveEntryOtherThan}; never returned by any route.
+   * (`readClientName`), when it sent a usable one. Read by
+   * {@link hasLiveEntryOtherThan} and by the cap's choice of what to close;
+   * never returned by any route.
    */
   clientName?: string;
   createdAt: number;
@@ -133,7 +134,7 @@ export interface McpSessionRegistryOptions<S extends ClosableServer, T> {
    * entry rather than refusing the new one: a refused `initialize` looks like a
    * broken server to a user who just opened a legitimate session, whereas
    * evicting an LRU entry degrades the same way the old single-transport code
-   * did — except it now takes 16 sessions to get there instead of 2.
+   * did — except it now takes 64 sessions to get there instead of 2.
    */
   maxSessions?: number;
   /**
@@ -356,7 +357,8 @@ export function hasLiveEntryOtherThan(
   );
 }
 
-const DEFAULT_MAX_SESSIONS = 16;
+/** About 0.3 MB each. One program can hold dozens (see `victimFor`). */
+export const DEFAULT_MAX_SESSIONS = 64;
 const DEFAULT_IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export function createMcpSessionRegistry<S extends ClosableServer, T>(
@@ -401,12 +403,27 @@ export function createMcpSessionRegistry<S extends ClosableServer, T>(
   /** Edge-trigger for the pinned-skip log in `reapIdle` — see the comment there. */
   let lastPinnedSkipCount = 0;
 
-  /** The least recently used entry that the cap may close. */
-  function lruEntry(): McpSessionEntry<S, T> | undefined {
+  /**
+   * The entry the cap closes to make room for a client named `incoming`.
+   *
+   * The least recently used one whose client has gone away. If none has, one of
+   * the client with the most connections, because plain LRU lets a program that
+   * opens dozens push every quiet client out, over and over: Hermes closed
+   * Claude Desktop's and Claude Code's connections 16 times in five minutes.
+   * The names are the clients' own word, so this is fairness, not protection.
+   * Clients that send no name count as one, or a nameless program could do the same.
+   */
+  function victimFor(incoming: string | undefined): McpSessionEntry<S, T> | undefined {
     const oldestFirst = [...sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt);
     const own = oldestFirst.filter((e) => opts.isOwnAgent?.(e));
     const spared = new Set(own.slice(Math.max(0, own.length - Math.floor(maxSessions / 2))));
-    return oldestFirst.find((e) => !spared.has(e));
+    const candidates = oldestFirst.filter((e) => !spared.has(e));
+    const gone = candidates.find((e) => !isLiveEntry(e, now()));
+    if (gone) return gone;
+    const counts = new Map([[incoming, 1]]);
+    for (const e of candidates) counts.set(e.clientName, (counts.get(e.clientName) ?? 0) + 1);
+    const held = candidates.map((e) => counts.get(e.clientName) ?? 0);
+    return candidates[held.indexOf(Math.max(...held))];
   }
 
   return {
@@ -417,7 +434,7 @@ export function createMcpSessionRegistry<S extends ClosableServer, T>(
       if (existing) await closeEntry(existing, "explicit");
 
       while (sessions.size >= maxSessions) {
-        const victim = lruEntry();
+        const victim = victimFor(entry.clientName);
         if (!victim) break;
         console.error(
           `[Tandem] MCP session cap (${maxSessions}) reached — evicting session ` +
