@@ -29,7 +29,7 @@ function frontmatter(skill: string): string {
 
 function namedSection(skill: string, heading: string): string {
   const pattern = new RegExp(
-    `^## ${heading.replace(/[.*]/g, "\\$&")}\\r?\\n([\\s\\S]*?)(?=^## )`,
+    `^## ${heading.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\r?\\n([\\s\\S]*?)(?=^## )`,
     "m",
   );
   const section = pattern.exec(skill)?.[1];
