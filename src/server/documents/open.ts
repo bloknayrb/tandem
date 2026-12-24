@@ -93,10 +93,11 @@ import {
 } from "../../shared/constants.js";
 import { crossBasename } from "../../shared/cross-basename.js";
 import { withFileSync, withInternal, withMcp } from "../../shared/origins.js";
-import { SCRATCHPAD_PREFIX, UPLOAD_PREFIX } from "../../shared/paths.js";
+import { SCRATCHPAD_FILE_NAME, scratchpadPath, UPLOAD_PREFIX } from "../../shared/paths.js";
 import type { Annotation, ExternalConflictState, FlatOffset } from "../../shared/types.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
+import { trustScratchpadThreadFields } from "../annotations/thread-answers-trust.js";
 import { isDarkDocx, supportedExtensions } from "../file-io/docx-flag.js";
 import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { expandShortNames } from "../file-io/short-names.js";
@@ -793,61 +794,53 @@ export async function openFromUpload(
 }
 
 /**
- * Open a new ephemeral scratchpad document.
+ * Open a new scratchpad document.
  *
  * A scratchpad has no file on disk. It uses a synthetic `upload://scratchpad/<uuid>/Scratchpad.md`
- * path, which ensures:
- * - Session manager skips it (isUploadPath filter in listSessionFilePaths)
- * - Auto-save skips it (source === "upload" guard in saveDocumentToDisk / autoSaveAllToDisk)
- * - Recent-files list excludes it (isUploadPath guard in App.svelte)
- *
- * Each call mints a new UUID so closing a scratchpad tab and opening another
- * always yields a fresh empty document. Content is gone when the tab is closed.
+ * path, which keeps it out of the disk auto-save, Recent files and Recent
+ * sessions. Its session file is what brings it back after a restart
+ * (`scratchpad-session.ts`, #2361); closing the tab deletes that file, and the
+ * content with it.
  */
-export async function openScratchpad(content?: string): Promise<FreshOpen> {
-  const uuid = randomUUID();
-  const syntheticPath = `${SCRATCHPAD_PREFIX}${uuid}/Scratchpad.md`;
-  const fileName = "Scratchpad.md";
-  const format = "md";
-  const readOnly = false;
-  const id = docIdFromPath(syntheticPath);
-
-  const doc = getOrCreateDocument(id);
+export function openScratchpad(content?: string): Promise<FreshOpen> {
   // Optional initial markdown content (#979). Empty (the default) clears the
   // fragment; Tiptap creates a default paragraph on first mount. Structured
   // content is parsed into real blocks via the same markdown adapter. Sync
   // apply inside a single transact preserves the populate path's atomicity
-  // invariant (#609). Seeded content is not authorship-stamped — scratchpads are
-  // ephemeral (no durable store), so the decorative overlay carries no value.
-  const adapter = getAdapter(format);
-  await admitPopulated(doc, id, fileName, async () => {
+  // invariant (#609). Seeded content is not authorship-stamped: a scratchpad has
+  // no durable store, so the decorative overlay carries no value.
+  return openScratchpadAs(randomUUID(), async (doc) => {
+    const adapter = getAdapter("md");
     const prepared = await adapter.parse(content ?? "");
-    assertPreparedFits(prepared, fileName, "open");
+    assertPreparedFits(prepared, SCRATCHPAD_FILE_NAME, "open");
     withInternal(doc, () => adapter.apply(doc, prepared));
   });
+}
 
-  await openDocumentWhenReady(
-    { id, filePath: syntheticPath, format, readOnly, source: "upload" },
-    async () => {
-      writeDocMeta(doc, id, fileName, format, readOnly);
-      await initSavedBaseline(doc);
-      // Skip wireAnnotationStore — scratchpads are ephemeral; durable store
-      // would leave orphaned JSON files in the annotations directory on close.
-    },
-  );
+/** Open the scratchpad `uuid`, filled by `populate`: a new one, or one from the last run. */
+export async function openScratchpadAs(
+  uuid: string,
+  populate: (doc: Y.Doc) => Promise<void>,
+): Promise<FreshOpen> {
+  const filePath = scratchpadPath(uuid);
+  const fileName = SCRATCHPAD_FILE_NAME;
+  const format = "md";
+  const readOnly = false;
+  const id = docIdFromPath(filePath);
+
+  const doc = getOrCreateDocument(id);
+  await admitPopulated(doc, id, fileName, () => populate(doc));
+  trustScratchpadThreadFields(doc);
+
+  await openDocumentWhenReady({ id, filePath, format, readOnly, source: "upload" }, async () => {
+    writeDocMeta(doc, id, fileName, format, readOnly);
+    await initSavedBaseline(doc);
+    // Skip wireAnnotationStore: every scratchpad would share one envelope.
+  });
   ensureAutoSave();
 
-  return {
-    ...buildResult(doc, {
-      documentId: id,
-      filePath: syntheticPath,
-      fileName,
-      format,
-      readOnly,
-      source: "upload",
-    }),
-    kind: "fresh",
-  };
+  const base = { documentId: id, filePath, fileName, format, readOnly, source: "upload" as const };
+  return { ...buildResult(doc, base), kind: "fresh" };
 }
 
 /** Throw INVALID_PATH if `p` carries a UNC / extended-length / device prefix. */
@@ -1203,7 +1196,7 @@ async function abandonFallbackToDisk(
  * The partial state IS emitted before the throw (measured), so the clear is
  * what converges an attached client — not an optimisation to remove later.
  */
-function cloneFallbackIntoDoc(
+export function cloneFallbackIntoDoc(
   doc: Y.Doc,
   scratch: Y.Doc,
   resolved: string,
