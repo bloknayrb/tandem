@@ -665,7 +665,7 @@ jobs:
   # Tandem's server on the bundled Node, on a real Mac of each kind (#2742). The
   # release build starts only the Apple silicon one, so a new Node major would
   # otherwise reach Intel Macs without ever having run on one. This is the
-  # nodejs.org binary, before Tandem signs it, on macOS 15: it proves the server
+  # nodejs.org binary, before Tandem signs it, on macOS 15 or 26: it proves the server
   # starts and answers MCP calls there, not that the signed app opens, nor
   # anything about the oldest macOS Tandem supports. Advisory, and on master or
   # by hand only, for the reasons `macos-arm64` gives. The Intel image goes away
