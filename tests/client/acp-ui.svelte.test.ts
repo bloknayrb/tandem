@@ -313,6 +313,29 @@ describe("SettingsManagedAgentSection", () => {
     vi.useRealTimers();
   });
 
+  it("reports a failure in the section whose button was pressed", async () => {
+    fetchSpy.mockImplementation(async (_url, init) =>
+      init?.method === "POST"
+        ? new Response(JSON.stringify({ message: "Refused." }), { status: 500 })
+        : new Response(JSON.stringify(makeStatus()), { status: 200 }),
+    );
+    const { container } = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const find = (id: string) => container.querySelector(`[data-testid='${id}']`);
+    const reportedInStartup = () =>
+      find("settings-managed-agent-error")?.closest(
+        "[data-testid='settings-opencode-acp-controls']",
+      ) != null;
+    await waitFor(() => expect(find("settings-opencode-start")).not.toBeNull());
+
+    await fireEvent.click(find("settings-opencode-start")!);
+    await waitFor(() => expect(find("settings-managed-agent-error")).not.toBeNull());
+    expect(reportedInStartup()).toBe(true);
+
+    await fireEvent.click(find("managed-agent-option-claude")!);
+    await waitFor(() => expect(reportedInStartup()).toBe(false));
+    expect(find("settings-managed-agent-error")).not.toBeNull();
+  });
+
   it("says why the choice is unknown when the server fails or has no such setting", async () => {
     fetchSpy.mockImplementation(async () => new Response("{}", { status: 500 }));
     const { container, unmount } = render(SettingsManagedAgentSection, {

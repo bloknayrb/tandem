@@ -40,8 +40,13 @@ onDestroy(() => {
 /** Buttons say `aria-disabled` while blocked: a disabled one drops the focus it holds. */
 const blocked = $derived(busy || store.unavailable);
 
-async function runAction(fn: () => Promise<unknown>): Promise<void> {
+/** An error shows in the section whose button was pressed, or beside the choice. */
+let pressedStartup = $state(false);
+const errorInStartup = $derived(pressedStartup && chosen === "opencode");
+
+async function runAction(fn: () => Promise<unknown>, startup = true): Promise<void> {
   if (blocked) return;
+  pressedStartup = startup;
   busy = true;
   try {
     await fn();
@@ -63,13 +68,19 @@ const agentRadios = createRadioGroup<ManagedAgentKind>(
 );
 
 async function selectAgent(agent: ManagedAgentKind): Promise<void> {
-  await runAction(() => store.setManagedAgent(agent));
+  await runAction(() => store.setManagedAgent(agent), false);
 }
 
 async function selectStartMode(mode: AcpStartMode): Promise<void> {
   await runAction(() => store.updateSettings({ startMode: mode }));
 }
 </script>
+
+{#snippet failure(message: string)}
+  <div class="acp-error" role="alert" data-testid="settings-managed-agent-error">
+    {message}
+  </div>
+{/snippet}
 
 {#if enabled}
   <SettingsSection id="managed-agent" data-testid="settings-managed-agent-section">
@@ -118,10 +129,8 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
       </button>
     </div>
 
-    {#if store.error}
-      <div class="acp-error" role="alert" data-testid="settings-managed-agent-error">
-        {store.error}
-      </div>
+    {#if store.error && !errorInStartup}
+      {@render failure(store.error)}
     {:else if store.unavailable}
       <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-unavailable">
         This choice isn't available on the Tandem server you're connected to.
@@ -181,6 +190,9 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
           </button>
         </div>
       </div>
+      {#if store.error && errorInStartup}
+        {@render failure(store.error)}
+      {/if}
       {#if stateView?.tone === "error"}
         <div class="acp-error" data-testid="settings-opencode-stopped">
           {stateView.detail}
