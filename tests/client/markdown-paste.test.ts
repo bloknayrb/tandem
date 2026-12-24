@@ -325,8 +325,7 @@ describe("markdownToSlice", () => {
   // F2: hasMarkdownTable now requires the header row and delimiter row to
   // have the same cell count, mirroring markdown-it. Without this, a
   // hand-typed table with a column-count typo routed through the markdown
-  // path anyway, where `softbreak: ignore` glued every line into one
-  // word-soup paragraph.
+  // path anyway, where every line ran together into one paragraph.
   describe("table column-count detection (F2)", () => {
     it("does NOT convert a header/delimiter pair with mismatched column counts", () => {
       const text = "a | b\n--- |\nmore | data";
@@ -486,6 +485,13 @@ describe("markdownToSlice", () => {
     expect(item.child(0).type.name).toBe("image");
     expect(item.child(0).attrs.src).toBe("https://example.com/c.png");
     expect(item.child(0).attrs.alt).toBe("cat");
+  });
+});
+
+describe("wrapped lines", () => {
+  it("a line break inside a paragraph becomes a space, not nothing", () => {
+    const slice = markdownToSlice("**Bold** words\nthat wrap", schema);
+    expect(slice?.content.textBetween(0, slice.content.size, "\n")).toBe("Bold words that wrap");
   });
 });
 

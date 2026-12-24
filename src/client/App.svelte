@@ -2806,7 +2806,7 @@ function insertChatMessage(message: ChatMessage): boolean {
   if (!chatCanInsert || !targetEditor) return false;
   // A notice row is Tandem's, not a reply: never inserted (#1123 part B, R6.1).
   if (BYO_MODELS_ENABLED && isChatNoticeRow(message)) return false;
-  insertChatMarkdown(targetEditor, message.text, message.author);
+  insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
   return true;
 }
 

@@ -526,6 +526,18 @@ const FAN_OUT = [
   "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
+  // PR 2816 review: a file closed at the model-6 upgrade has no session, so its
+  // old text is read from the file and checked against the envelope's hash.
+  "server/documents/stale-session-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/file-io/line-endings.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/file-io/markdown.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/session/manager.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/origins.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/types.ts (type) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
   // #2610: the parse refusals' reasons join the FILE_TOO_LARGE reason union.
@@ -550,7 +562,7 @@ const FAN_OUT = [
   "server/documents/reload-remap.ts -> server/annotations/key-identity.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/legacy-envelope.ts (value) x1",
   "server/documents/reload-remap.ts -> server/annotations/migration-log.ts (value) x1",
-  // One of FIVE edges out of documents/ that point back at mcp/, and the
+  // One of SIX edges out of documents/ that point back at mcp/, and the
   // reason this list is phrased as residue rather than as a contract. Count
   // them from the rows rather than trusting this number — it has been wrong
   // twice: `open.ts -> mcp/document-model.ts`, `open.ts ->
