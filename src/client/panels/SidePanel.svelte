@@ -388,7 +388,7 @@ $effect(() => {
 
 async function focusCard({ id, documentId: requestedIn, nonce }: CardFocusRequest) {
   if (requestedIn !== documentId) return;
-  if (!filteredData.pending.some((a) => a.id === id)) clearFilters();
+  if (!filteredData.filtered.some((a) => a.id === id)) clearFilters();
   await tick();
   if (cardFocusRequest?.nonce !== nonce || requestedIn !== documentId) return;
   const card = panelCard(id);

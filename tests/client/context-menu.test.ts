@@ -230,6 +230,8 @@ describe("dispatchContextAction", () => {
       expect(deps.applyHighlight).toHaveBeenCalledExactlyOnceWith(color);
       const destroyed = await run(id, {}, { destroyed: true });
       expect(destroyed.deps.applyHighlight).not.toHaveBeenCalled();
+      const moved = await run(id, { isTargetCurrent: vi.fn(() => false) });
+      expect(moved.deps.applyHighlight).not.toHaveBeenCalled();
     }
   });
 

@@ -85,6 +85,8 @@ function isSelectionAction(id: ContextMenuActionId): id is SelectionActionId {
 
 /** The caller has checked that the selection is live. */
 function dispatchSelectionAction(id: SelectionActionId, deps: DispatchDeps): void {
+  // A highlight is stored at once, so it must not land on text selected since.
+  if (id.startsWith("ctx:highlight:") && !deps.isTargetCurrent()) return;
   switch (id) {
     case "ctx:selection:askAi":
       if (!deps.isAiDisabled()) deps.focusChat?.();

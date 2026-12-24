@@ -116,6 +116,8 @@ export function createDocumentModals(deps: DocumentModalsDeps) {
     /** From the annotations panel and the palette. The active document only. */
     openCommentsExport(documentId: string): void {
       if (unavailable()) return;
+      // `captureComments` reads the active document, whatever the id.
+      if (documentId !== deps.getActiveTabId()) return;
       const target = deps.getTabs().find((t) => t.id === documentId);
       if (!target) return;
       // Quotes are read from the editor, which source view unmounts.

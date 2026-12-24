@@ -402,19 +402,20 @@ export function createMcpSessionRegistry<S extends ClosableServer, T>(
   /**
    * The entry the cap closes to make room for a client named `incoming`.
    *
-   * The least recently used one when its client has gone away. Otherwise one of
+   * The least recently used one whose client has gone away. If none has, one of
    * the client with the most connections, because plain LRU lets a program that
    * opens dozens push every quiet client out, over and over: Hermes closed
    * Claude Desktop's and Claude Code's connections 16 times in five minutes.
    * The names are the clients' own word, so this is fairness, not protection.
+   * Clients that send no name count as one, or a nameless program could do the same.
    */
   function victimFor(incoming: string | undefined): McpSessionEntry<S, T> | undefined {
     const oldestFirst = [...sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt);
     const own = oldestFirst.filter((e) => opts.isOwnAgent?.(e));
     const spared = new Set(own.slice(Math.max(0, own.length - Math.floor(maxSessions / 2))));
     const candidates = oldestFirst.filter((e) => !spared.has(e));
-    const oldest = candidates[0];
-    if (!oldest || !isLiveEntry(oldest, now())) return oldest;
+    const gone = candidates.find((e) => !isLiveEntry(e, now()));
+    if (gone) return gone;
     const counts = new Map([[incoming, 1]]);
     for (const e of candidates) counts.set(e.clientName, (counts.get(e.clientName) ?? 0) + 1);
     const held = candidates.map((e) => counts.get(e.clientName) ?? 0);

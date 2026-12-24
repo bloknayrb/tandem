@@ -18,8 +18,7 @@ interface Props {
   headings: HeadingEntry[];
   /** Reports the section being read as an index into `headings`, or -1. */
   onSectionChange?: (index: number) => void;
-  /** Print each heading's document position, and re-measure when the text reflows
-      (the Console theme's readout). */
+  /** Print each heading's document position (the Console theme's readout). */
   showPositions?: boolean;
   annotations?: Annotation[];
   /** The active tab's Y.Doc, so annotation positions resolve through the
@@ -119,7 +118,7 @@ $effect(() => {
   // the sweep measures every heading.
   let reflowTimer: ReturnType<typeof setTimeout> | undefined;
   const observer =
-    showPositions && typeof ResizeObserver !== "undefined"
+    onSectionChange && typeof ResizeObserver !== "undefined"
       ? new ResizeObserver(() => {
           clearTimeout(reflowTimer);
           reflowTimer = setTimeout(updateScrollSpy, 150);

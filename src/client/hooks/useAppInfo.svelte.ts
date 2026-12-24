@@ -19,9 +19,9 @@ const RETRY_MS = 2_000;
  * true. The result is cached at module scope so repeated Settings-modal
  * opens after the first are instant.
  *
- * A failed read is tried again while `open` holds: the desktop window opens
- * before its server is up, so Settings opened early would otherwise keep saying
- * that the details can't be read.
+ * A read that gets no answer is tried again while `open` holds: the desktop
+ * window opens before its server is up, so Settings opened early would otherwise
+ * keep saying that the details can't be read. An error answer is final.
  *
  * Accepts a getter for `open` so callers with `$state` values propagate
  * reactively.
@@ -56,7 +56,10 @@ export function createAppInfo(getOpen: () => boolean): AppInfoState {
           warned = true;
           console.warn("[useAppInfo] failed to load /api/info:", err);
         }
-        retry = setTimeout(() => void read(), RETRY_MS);
+        // `fetch` rejects with a TypeError when nothing answers.
+        const unanswered =
+          err instanceof TypeError || (err instanceof Error && err.name === "AbortError");
+        if (unanswered) retry = setTimeout(() => void read(), RETRY_MS);
       } finally {
         clearTimeout(timeout);
         // Not set again by a retry, so the "couldn't read" text doesn't flicker.

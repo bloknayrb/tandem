@@ -372,6 +372,21 @@ describe("the cap and a program that opens many connections", () => {
     expect(reg.list().map((e) => e.sessionId)).toEqual(["a", "b", "c"]);
   });
 
+  it("takes a connection whose client has gone even when an older one is still open", async () => {
+    const c = clock();
+    const reg = createMcpSessionRegistry({ maxSessions: 3, now: c.now });
+    const add = (sessionId: string, clientName: string) =>
+      reg.add({ sessionId, server: fakeServer(), transport: {}, clientName });
+    await add("open", "claude-code");
+    reg.noteStreamOpened("open");
+    c.advance(1);
+    await add("gone", "cursor");
+    c.advance(LIVE_RECENT_MS);
+    await add("a", "hermes");
+    await add("b", "hermes");
+    expect(reg.list().map((e) => e.sessionId)).toEqual(["open", "a", "b"]);
+  });
+
   it("falls back to the least recently used when no client holds more than another", async () => {
     const c = clock();
     const reg = createMcpSessionRegistry({ maxSessions: 3, now: c.now });

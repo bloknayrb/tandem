@@ -61,6 +61,14 @@ describe("createAppInfo before the server is up", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("does not ask again after an error answer", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 404, statusText: "Not Found" } as Response);
+    await openSettings();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(appInfo.loading).toBe(false);
+  });
+
   it("stops asking once Settings is closed", async () => {
     fetchMock.mockImplementation(refused);
     await openSettings();

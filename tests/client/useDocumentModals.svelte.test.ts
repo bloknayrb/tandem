@@ -53,6 +53,15 @@ describe("createDocumentModals", () => {
     expect(modals.fileName).toBe("a.md");
   });
 
+  it("exports only the active document, which is the one it reads", () => {
+    const { state, modals, captureComments } = setup();
+    state.tabs = [tab("a"), tab("b")];
+    state.active = "a";
+    modals.openCommentsExport("b");
+    expect(modals.anyOpen).toBe(false);
+    expect(captureComments).not.toHaveBeenCalled();
+  });
+
   it("stays shut over another surface", () => {
     const { state, modals } = setup();
     state.blocked = true;

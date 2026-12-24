@@ -112,7 +112,7 @@ describe("OutlinePanel current section while typing", () => {
       off() {},
     } as unknown as ComponentProps<typeof OutlinePanel>["editor"];
     const { unmount } = render(OutlinePanel, {
-      props: baseProps({ editor, headings: [heading(1, "A", 0)], showPositions: true }),
+      props: baseProps({ editor, headings: [heading(1, "A", 0)], onSectionChange: () => {} }),
     });
     coordsAtPos.mockClear();
 
