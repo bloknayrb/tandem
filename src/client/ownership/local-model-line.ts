@@ -54,6 +54,12 @@ export const REMEDY_SECTION = {
 } as const satisfies Record<string, SettingsSectionId>;
 const UNCHECKED_TEXT = "Tandem couldn't check who answers chat";
 
+/** The server's own order: it asks for a document before it looks at the model. */
+function localLine(setting: LocalChatSetting, hasDocument: boolean): ComposerLine {
+  if (!hasDocument) return LOCAL_NEEDS_DOCUMENT;
+  return setting === "unusable" ? LOCAL_UNUSABLE : LOCAL_LINE;
+}
+
 export function withLocalModel(
   line: ComposerLine | null,
   read: ChatAnswererRead,
@@ -63,8 +69,7 @@ export function withLocalModel(
 ): ComposerLine | null {
   // A null line is ownership off; with the licence refusing AI, no model answers.
   if (!BYO_MODELS_ENABLED || line === null || aiOff) return line;
-  if (setting === "unusable") return LOCAL_UNUSABLE;
-  if (setting === "local") return hasDocument ? LOCAL_LINE : LOCAL_NEEDS_DOCUMENT;
+  if (setting !== null) return localLine(setting, hasDocument);
   if (read.status === "pending") return null;
   if (line.kind === "to") return line;
   switch (read.status) {

@@ -60,13 +60,17 @@ describe("chat set to the local model", () => {
     },
   );
 
-  it("asks for a document when none is open, with no button", () => {
-    const line = lineFor(NONE, read("local"), { hasDocument: false });
-    expect(line).toEqual({
-      kind: "none",
-      text: "Open a document first. Your local model answers about an open document.",
-    });
-  });
+  // The server answers "open a document" before it looks at the model.
+  it.each(["usable", "no-default-chosen"] as const)(
+    "asks for a document when none is open, with no button (%s)",
+    (state) => {
+      const line = lineFor(NONE, read("local", state), { hasDocument: false });
+      expect(line).toEqual({
+        kind: "none",
+        text: "Open a document first. Your local model answers about an open document.",
+      });
+    },
+  );
 });
 
 describe("chat set to the connected assistant", () => {
