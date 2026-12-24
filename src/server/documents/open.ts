@@ -147,7 +147,7 @@ import {
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
 import { moveStaleAnchors, type StaleAnchors } from "./stale-session-anchors.js";
-import { rescueStrandedEdits } from "./stranded-edits.js";
+import { rescueStrandedEdits, withdrawStrandedNotice } from "./stranded-edits.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
@@ -428,7 +428,9 @@ interface OpenOptions {
 
 async function openValidated(filePath: string, options?: OpenOptions): Promise<OpenSuccess> {
   const target = await resolveAndValidatePath(filePath, options?.fromRestore);
-  return serialisedPerId(target.id, () => openResolved(target, options));
+  const opened = await serialisedPerId(target.id, () => openResolved(target, options));
+  withdrawStrandedNotice(target.resolved);
+  return opened;
 }
 
 async function openResolved(target: ResolvedPath, options?: OpenOptions): Promise<OpenSuccess> {
@@ -972,10 +974,7 @@ export function findOpenTarget(resolved: string): { id: string; existing: OpenDo
  * extension check, size limit), derive format / readOnly / doc ID.
  * stat is used only for the size check and is not returned.
  */
-async function resolveAndValidatePath(
-  filePath: string,
-  fromRestore = false,
-): Promise<ResolvedPath> {
+async function resolveAndValidatePath(filePath: string, restoring = false): Promise<ResolvedPath> {
   const { resolved, legacyPath } = resolveOpenTarget(filePath);
 
   const ext = path.extname(resolved).toLowerCase();
@@ -985,7 +984,7 @@ async function resolveAndValidatePath(
   if (stat.size > MAX_FILE_SIZE) {
     const err = fileTooLargeError();
     // Its session may hold unsaved edits (#2619). A restore collects its own, for after startup.
-    if (!fromRestore) rescueStrandedEdits(resolved, err);
+    if (!restoring) rescueStrandedEdits(resolved, err);
     throw err;
   }
 

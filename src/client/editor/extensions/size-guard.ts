@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import { Fragment, type Node as PmNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import {
   AddMarkStep,
   RemoveMarkStep,
@@ -11,10 +11,12 @@ import {
 import type { EditorView } from "@tiptap/pm/view";
 import { prosemirrorToYXmlFragment, ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
+import { MAX_FILE_SIZE } from "../../../shared/constants";
 import { MAX_DOCUMENT_STATE_BYTES, WARN_DOCUMENT_STATE_BYTES } from "../../../shared/sync-limits";
 import type { TandemNotification } from "../../../shared/types";
 import { generateNotificationId } from "../../../shared/utils";
-import { type StateSize, sizeIfOver, stateSizeOf } from "../../../shared/yjs-state-size";
+import { sizeIfOver, stateSizeOf } from "../../../shared/yjs-state-size";
+import { redraw } from "./raw-join-guard";
 
 /**
  * Keeps a document that grows while it is open within what Tandem can sync
@@ -24,10 +26,11 @@ import { type StateSize, sizeIfOver, stateSizeOf } from "../../../shared/yjs-sta
  * - The user is told once at `WARN_DOCUMENT_STATE_BYTES` and once at the limit.
  *   Measured here and not on the server: this copy is the one that is re-sent,
  *   and it is the larger, because Undo keeps deleted text in it.
- * - One large local change (a paste, a drop, Replace all, an accepted suggestion,
- *   a restyle of the whole document) that would pass the limit is refused whole,
- *   and says so. A caller that records an outcome checks that the document
- *   changed (`ranChange`), as it must for `rawJoinGuard`.
+ * - One large local change (a paste, a drop, an accepted suggestion, a restyle
+ *   of the whole document) that would pass the limit is refused whole, and says
+ *   so. A caller that records an outcome checks that the document changed
+ *   (`ranChange`), as it must for `rawJoinGuard`. Replace all is many
+ *   transactions, so it asks for all of them first (`hasRoomFor`).
  *
  * Typing, undo and remote changes are never refused: a remote change is already
  * in the shared document, and the other two would lose the user's place.
@@ -48,10 +51,22 @@ export const SizeGuardExtension = Extension.create<{
     // Both callers run inside a dispatch or the editor's own `$effect`, where
     // writing the tray's `$state` is not allowed.
     const tell = (n: TandemNotification) => queueMicrotask(() => onNotify(n));
+    const refuse = () =>
+      tell(
+        notice(
+          "refused",
+          `That change was too large for this document, so it was not made. ${MAKE_ROOM}`,
+        ),
+      );
     let current: EditorView | null = null;
     return [
       new Plugin({
-        key: new PluginKey("sizeGuard"),
+        key: sizeGuardKey,
+        hasRoomFor(bytes: number) {
+          const room = sizeIfOver(ydoc, bytes, MAX_DOCUMENT_STATE_BYTES) === null;
+          if (!room) refuse();
+          return room;
+        },
         view(view) {
           current = view;
           const stopWarning = warnAsItGrows(ydoc, tell);
@@ -64,15 +79,10 @@ export const SizeGuardExtension = Extension.create<{
         },
         filterTransaction: (tr) => {
           if (fits(tr, ydoc)) return true;
-          tell(
-            notice(
-              "refused",
-              "That change was too large for this document, so nothing was changed. " + MAKE_ROOM,
-            ),
-          );
+          refuse();
           // As in raw-join-guard: put back what the browser may already have drawn.
           const view = current;
-          if (view) queueMicrotask(() => void (view.isDestroyed || view.updateState(view.state)));
+          if (view) queueMicrotask(() => redraw(view));
           return false;
         },
       }),
@@ -80,9 +90,20 @@ export const SizeGuardExtension = Extension.create<{
   },
 });
 
+const sizeGuardKey = new PluginKey("sizeGuard");
+
+/**
+ * Whether a change of many transactions, adding `bytes` in all, may start. Tells
+ * the user when it may not. True in an editor without the guard.
+ */
+export function hasRoomFor(state: EditorState, bytes: number): boolean {
+  return sizeGuardKey.get(state)?.spec.hasRoomFor(bytes) ?? true;
+}
+
 const MAKE_ROOM =
-  "To make room, save it, close its tab and open it again, which drops its editing history. " +
-  "If it is still too large, split it into smaller files.";
+  "To make room, split it into smaller files. If the file itself is under " +
+  `${MAX_FILE_SIZE / (1024 * 1024)} MB, you can also save it, close its tab and open it again, ` +
+  "which drops its editing history.";
 
 function notice(kind: string, message: string): TandemNotification {
   return {
@@ -105,33 +126,31 @@ export function warnAsItGrows(
   ydoc: Y.Doc,
   onNotify: (notice: TandemNotification) => void,
 ): () => void {
-  const size: StateSize = stateSizeOf(ydoc);
+  const size = stateSizeOf(ydoc);
   const check = () => {
     const told = warnedAt.get(ydoc) ?? 0;
     if (told >= MAX_DOCUMENT_STATE_BYTES) return ydoc.off("update", check);
     const next = told === 0 ? WARN_DOCUMENT_STATE_BYTES : MAX_DOCUMENT_STATE_BYTES;
     if (size.upperBound() < next) return;
-    const grown = size.grownSinceMeasure();
-    if (grown > 0 && grown < REMEASURE_AFTER_BYTES) return;
-    const bytes = grown === 0 ? size.upperBound() : size.measure();
-    if (bytes >= MAX_DOCUMENT_STATE_BYTES) {
-      warnedAt.set(ydoc, MAX_DOCUMENT_STATE_BYTES);
-      onNotify(
-        notice(
-          "full",
-          "This document reached the largest size Tandem can keep in sync. Past it, changes " +
-            `may stop being saved. ${MAKE_ROOM}`,
-        ),
-      );
-    } else if (bytes >= WARN_DOCUMENT_STATE_BYTES && told === 0) {
-      warnedAt.set(ydoc, WARN_DOCUMENT_STATE_BYTES);
-      onNotify(
-        notice(
-          "near",
-          `This document came close to the largest size Tandem can keep in sync. ${MAKE_ROOM}`,
-        ),
-      );
-    }
+    // `fits` measures the same document, so the last measurement may already be past `next`.
+    const unmeasured = size.upperBound() - size.lastMeasured();
+    if (size.lastMeasured() < next && unmeasured < REMEASURE_AFTER_BYTES) return;
+    const bytes = size.lastMeasured() < next ? size.measure() : size.lastMeasured();
+    if (bytes < next) return;
+    const full = bytes >= MAX_DOCUMENT_STATE_BYTES;
+    warnedAt.set(ydoc, full ? MAX_DOCUMENT_STATE_BYTES : WARN_DOCUMENT_STATE_BYTES);
+    onNotify(
+      full
+        ? notice(
+            "full",
+            "This document reached the largest size Tandem can keep in sync. Past it, changes " +
+              `may stop being saved. ${MAKE_ROOM}`,
+          )
+        : notice(
+            "near",
+            `This document came close to the largest size Tandem can keep in sync. ${MAKE_ROOM}`,
+          ),
+    );
   };
   ydoc.on("update", check);
   check();
@@ -156,10 +175,10 @@ export function fits(tr: Transaction, ydoc: Y.Doc): boolean {
   const added = tr.steps.map((step, i) => rebuilt(step, tr.docs[i]));
   const weight = added.reduce((sum, a) => sum + weigh(a.content) + a.marked, 0);
   if (weight < LARGE_CHANGE) return true;
-  // Cheap bound first: building the content again costs as much as the edit.
-  if (sizeIfOver(ydoc, weight * MAX_STATE_PER_WEIGHT, MAX_DOCUMENT_STATE_BYTES) === null) {
-    return true;
-  }
+  // Cheap bound first. It never measures: weighing the content itself costs far
+  // less than encoding a document near the limit, and usually settles it.
+  const most = weight * MAX_STATE_PER_WEIGHT;
+  if (stateSizeOf(ydoc).upperBound() + most <= MAX_DOCUMENT_STATE_BYTES) return true;
   const bytes = added.reduce((sum, a) => sum + stateBytes(a.content) + a.marked, 0);
   return sizeIfOver(ydoc, bytes, MAX_DOCUMENT_STATE_BYTES) === null;
 }
@@ -174,10 +193,12 @@ interface Added {
 /**
  * What one step adds to the shared document. A node whose type or wrapper
  * changes (a heading, a quote) is written again whole: Yjs can neither move an
- * element nor rename it.
+ * element nor rename it. One that only gets other attributes (a ticked item)
+ * stays, and takes just those.
  */
 function rebuilt(step: Step, doc: PmNode): Added {
   if (step instanceof ReplaceAroundStep) {
+    if (keepsNode(step, doc)) return { content: step.slice.content, marked: 0 };
     return { content: doc.slice(step.from, step.to).content, marked: 0 };
   }
   if (step instanceof ReplaceStep) return { content: step.slice.content, marked: 0 };
@@ -190,6 +211,17 @@ function rebuilt(step: Step, doc: PmNode): Added {
     return { content: Fragment.empty, marked: nodes * each };
   }
   return { content: Fragment.empty, marked: 0 };
+}
+
+/** `setNodeMarkup` with the same type: the slice is the node's empty shell. */
+function keepsNode(step: ReplaceAroundStep, doc: PmNode): boolean {
+  const { from, to, gapFrom, gapTo, slice } = step;
+  return (
+    gapFrom === from + 1 &&
+    gapTo === to - 1 &&
+    slice.content.childCount === 1 &&
+    slice.content.firstChild?.type === doc.nodeAt(from)?.type
+  );
 }
 
 /** Document size plus the text its attributes and marks carry (an image's data, a link's address). */

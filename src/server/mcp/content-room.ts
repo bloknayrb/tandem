@@ -2,7 +2,9 @@
  * Refuses an AI write that would take a document past `MAX_DOCUMENT_STATE_BYTES`
  * (#2618). Past it the browser's whole-document frame is over the WebSocket cap,
  * so the document stops syncing, and it cannot be opened again. Checked before
- * anything is written: Yjs cannot take a transaction back.
+ * anything is written: Yjs cannot take a transaction back. This measures the
+ * server's copy; a browser's can be larger by its Undo history, which the 4 MB
+ * between this limit and the frame cap is for, and which it warns about itself.
  *
  * Every tool in `document.ts` that puts content into a document asks here first;
  * `tests/server/content-room.test.ts` pins that.
@@ -10,8 +12,9 @@
 
 import type { Root } from "mdast";
 import * as Y from "yjs";
+import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
-import { sizeIfOver } from "../../shared/yjs-state-size.js";
+import { sizeIfOver, stateSizeOf } from "../../shared/yjs-state-size.js";
 import { appendMdast, buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { stampClaudeAuthorshipWholeDoc } from "./authorship-stamp.js";
@@ -61,7 +64,7 @@ function noRoomForMarkdown(
   build: (scratch: Y.Doc) => void,
 ): McpToolResult | null {
   const most = Buffer.byteLength(markdown, "utf-8") * MAX_STATE_PER_MARKDOWN_BYTE;
-  if (sizeIfOver(doc, most, MAX_DOCUMENT_STATE_BYTES) === null) return null;
+  if (stateSizeOf(doc).upperBound() + most <= MAX_DOCUMENT_STATE_BYTES) return null;
   // Too close to judge by length: build it apart from the document, and weigh it.
   const scratch = new Y.Doc();
   try {
@@ -80,7 +83,8 @@ function refuse(doc: Y.Doc, added: number): McpToolResult | null {
     "FILE_TOO_LARGE",
     `Nothing was written: this would take the document to ${mb(size)}, over the ` +
       `${mb(MAX_DOCUMENT_STATE_BYTES)} Tandem can keep in sync. That size counts editing history ` +
-      "as well as text. Tell the user: saving the document, closing its tab and opening it again " +
-      "drops the history; if it is still too large, split it into smaller files.",
+      "as well as text. Tell the user to split the document into smaller files. If the file itself is " +
+      `under ${mb(MAX_FILE_SIZE)}, saving it, closing its tab and opening it again also makes ` +
+      "room, because that drops the history.",
   );
 }

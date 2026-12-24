@@ -1,5 +1,6 @@
 /** What happens to a session whose document did not reopen at startup. */
 
+import { docIdFromPath } from "../mcp/document-model.js";
 import { deleteSession, type SessionFileEntry, touchSession } from "../session/manager.js";
 
 /**
@@ -73,4 +74,18 @@ export async function settleFailedRestore(
     console.error("[Tandem] Failed to restore %s:", filePath, err);
   }
   return false;
+}
+
+/**
+ * True when restoring `session` opened a document under another path, and so
+ * without the unsaved edits this session holds. A Windows short spelling is not
+ * one: its session moves to the long spelling as the document opens.
+ */
+export function leavesEditsBehind(
+  session: SessionFileEntry,
+  opened: { filePath: string },
+): boolean {
+  return (
+    session.holdsUnsavedWork && docIdFromPath(session.filePath) !== docIdFromPath(opened.filePath)
+  );
 }

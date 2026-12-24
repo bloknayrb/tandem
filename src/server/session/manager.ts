@@ -1245,7 +1245,15 @@ export interface SessionFileEntry {
   holdsUnsavedWork: boolean;
 }
 
-/** Does this record hold work that is nowhere else on disk (`SessionFileEntry.holdsUnsavedWork`)? */
+/**
+ * Does this record hold work that is nowhere else on disk (`SessionFileEntry.holdsUnsavedWork`)?
+ *
+ * Both halves are narrowed, never truthy: a bare `JSON.parse` value decides
+ * this, and a record that satisfies it is exempt from the restore window and
+ * reopened on every boot. `!= null` would hand that to `{}`, `0` or
+ * `"resolved"`, so `conflict` goes through `narrowConflict`, the predicate
+ * `sessionModelIsStale` uses, and `dirty` gets `=== true`.
+ */
 export function holdsUnsavedWork(session: Pick<SessionData, "dirty" | "conflict">): boolean {
   return session.dirty === true || narrowConflict(session.conflict) !== undefined;
 }
@@ -1254,6 +1262,16 @@ export function holdsUnsavedWork(session: Pick<SessionData, "dirty" | "conflict"
  *  MTIME-keyed migration dedupe. Never leaves this module. */
 interface RawSessionFileEntry extends SessionFileEntry {
   file: string;
+}
+
+/**
+ * Is this name in `SESSION_DIR` a document's session? Not the ctrl session's,
+ * keyed on the LITERAL name `saveCtrlSession` writes (`CTRL_SESSION_KEY =
+ * CTRL_ROOM = "__tandem_ctrl__"`, encode-invariant): #1750 rehashed DOCUMENT
+ * keys only, so that name stays literal.
+ */
+export function isDocumentSessionFile(file: string): boolean {
+  return file.endsWith(".json") && file !== `${encodeURIComponent(CTRL_ROOM)}.json`;
 }
 
 export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
@@ -1265,12 +1283,7 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
     const results: RawSessionFileEntry[] = [];
 
     for (const file of files) {
-      if (!file.endsWith(".json")) continue;
-      // Skip ctrl session. Keyed on the LITERAL name `saveCtrlSession` writes
-      // (`CTRL_SESSION_KEY = CTRL_ROOM = "__tandem_ctrl__"`, encode-invariant).
-      // #1750 rehashed DOCUMENT keys only — the ctrl session deliberately keeps
-      // its literal name, so this stays literal too.
-      if (file === `${encodeURIComponent(CTRL_ROOM)}.json`) continue;
+      if (!isDocumentSessionFile(file)) continue;
 
       try {
         const raw = await fs.readFile(path.join(SESSION_DIR, file), "utf-8");
@@ -1313,15 +1326,6 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
           // Absent → false, which is every record written before this field
           // existed, and every writable document today.
           readOnly: data.readOnly === true,
-          // Both halves are narrowed, for the same don't-trust-a-bare-
-          // `JSON.parse` reason as `readOnly` above — and here the cost of
-          // being loose is specific: this flag is the ONE exemption from
-          // `restoreOpenDocuments`'s window, so a record that satisfies it
-          // is reopened and re-autosaved on every boot forever, which is the
-          // immortal-session cycle that bound exists to break. `!= null`
-          // would hand that exemption to `{}`, `0` or `"resolved"`, so
-          // `conflict` goes through `narrowConflict` — the same predicate
-          // `sessionModelIsStale` already uses — and `dirty` gets `=== true`.
           holdsUnsavedWork: holdsUnsavedWork(data),
         });
       } catch (err) {

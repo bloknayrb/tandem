@@ -42,6 +42,7 @@ import {
   markCleanIfUnchanged,
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
+import { warnIfTooLargeToReopen } from "../documents/file-size-notice.js";
 import {
   type KeptBackup,
   reportKeptBackupOnFailure,
@@ -56,8 +57,8 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
-import { settleFailedRestore } from "../documents/restore-failure.js";
-import { rescueStrandedEdits } from "../documents/stranded-edits.js";
+import { leavesEditsBehind, settleFailedRestore } from "../documents/restore-failure.js";
+import { OPENED_ELSEWHERE, rescueStrandedEdits } from "../documents/stranded-edits.js";
 import {
   inTabOrder,
   type PreviousTabs,
@@ -630,6 +631,7 @@ export async function saveDocumentToDisk(
       } finally {
         rearmWatch(docState.filePath);
       }
+      warnIfTooLargeToReopen(docState.filePath, output);
     }
     // Mark document clean
     const meta = doc.getMap(Y_MAP_DOCUMENT_META);
@@ -2339,8 +2341,9 @@ async function restoreSessions(
       // Carry the persisted read-only flag back through: without it every
       // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
       // and a read-only tab (View Changelog) comes back writable.
-      await openFromRestore({ filePath, readOnly });
+      const opened = await openFromRestore({ filePath, readOnly });
       restoredCount++;
+      if (leavesEditsBehind(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
     } catch (err) {
       if (await settleFailedRestore(session, err, newest)) stranded.push({ filePath, err });
     }

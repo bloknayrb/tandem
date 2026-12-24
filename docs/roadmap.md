@@ -33,11 +33,6 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 
 ## 1.4: lost work
 
-**1.4 waits for these:**
-
-- **Unsaved edits in a document too large to reopen** are deleted after 30 days (#2619).
-- **A document can outgrow the sync limit while open**, and then stops syncing (#2618).
-
 **In if ready, otherwise the next release:**
 
 - **Tandem's own Claude against current Claude Code:** #2727, #2678, #2387, #2339 and the rest of #2145,

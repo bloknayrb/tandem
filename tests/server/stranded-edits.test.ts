@@ -115,6 +115,11 @@ async function seedSession(file: string, opts = { dirty: true }, format = "md"):
   await saveSession(file, format, doc, opts);
 }
 
+async function markTold(file: string): Promise<void> {
+  const { mtimeMs } = await fs.stat(sessionFile(file));
+  await markToldOfStrandedEdits(sessionFile(file), mtimeMs);
+}
+
 async function boot(): Promise<void> {
   await restoreOpenDocuments(null, { canTellUser: true });
   await strandedRescuesSettled();
@@ -153,7 +158,9 @@ describe("a dirty session whose file cannot be reopened at boot", () => {
 
     expect(await keptCopy(file)).toBe(EDITED);
     const [message] = await connectWindow();
-    expect(message).toMatch(/^report\.md was over Tandem's .* MB limit, so it was not opened\./);
+    expect(message).toMatch(
+      /^report\.md was over Tandem's .* MB limit, so its last session was not reopened\./,
+    );
     expect(message).toMatch(/kept in a copy.*30 days: .*doc-backups/);
     expect(await exists(sessionFile(file))).toBe(true);
   });
@@ -192,7 +199,9 @@ describe("a dirty session whose file cannot be reopened at boot", () => {
     extract.mockRejectedValueOnce(new Error("out of memory"));
     await boot();
     expect(await keptCopy(file)).toBeNull();
-    expect(getStartupNotices()[0].message).toMatch(/could not be copied\. Tandem still holds them/);
+    expect(getStartupNotices()[0].message).toMatch(
+      /could not be copied\. Tandem still holds them, and will try/,
+    );
   });
 
   it("promises no copy for a format Tandem does not save", async () => {
@@ -229,7 +238,7 @@ describe("telling the user", () => {
   it("starts over when the session is saved again with newer edits", async () => {
     const file = path.join(dir, "again.md");
     await seedSession(file);
-    await markToldOfStrandedEdits(sessionFile(file));
+    await markTold(file);
     await age(`${sessionFile(file)}.told`, 60_000);
     await boot();
     expect(getStartupNotices()).toHaveLength(1);
@@ -253,6 +262,45 @@ describe("telling the user", () => {
     expect(getStartupNotices()).toHaveLength(1);
     expect(await exists(`${sessionFile(file)}.told`)).toBe(false);
   });
+});
+
+describe("a session or a document that changes after the copy was made", () => {
+  it("does not count newer edits as told when an old notice is delivered late", async () => {
+    const file = path.join(dir, "late.md");
+    await seedSession(file);
+    await boot();
+    await seedSession(file);
+    await age(sessionFile(file), -5000);
+    for (const n of getStartupNotices()) markStartupNoticeDelivered(n);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await exists(`${sessionFile(file)}.told`)).toBe(false);
+  });
+
+  it("withdraws the notice once the document opens", async () => {
+    const file = path.join(dir, "returned.md");
+    await seedSession(file);
+    await boot();
+    expect(getStartupNotices()).toHaveLength(1);
+    await fs.writeFile(file, "# Report\n");
+    await openFromDisk(file);
+    expect(getStartupNotices()).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "rescues a session whose path now opens a document at another path",
+    async () => {
+      const real = path.join(dir, "real");
+      await fs.mkdir(real);
+      await fs.writeFile(path.join(real, "a.md"), "# Saved\n");
+      const file = path.join(dir, "link", "a.md");
+      await seedSession(file);
+      await fs.symlink(real, path.join(dir, "link"));
+      await boot();
+      expect(getOpenDocs().size).toBe(1);
+      expect(await keptCopy(file)).toBe(EDITED);
+      expect(getStartupNotices()[0].message).toMatch(/^a\.md is now at another path/);
+    },
+  );
 });
 
 describe("opening the oversized file by hand", () => {
@@ -306,7 +354,7 @@ describe("the 30-day session sweep", () => {
     const file = path.join(dir, "b.md");
     await seedSession(file);
     await age(sessionFile(file), EXPIRED + 1000);
-    await markToldOfStrandedEdits(sessionFile(file));
+    await markTold(file);
     expect(await cleanupSessions()).toBe(0);
     await age(`${sessionFile(file)}.told`, EXPIRED);
     expect(await cleanupSessions()).toBe(2);

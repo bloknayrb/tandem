@@ -5,14 +5,14 @@
 
 import fs from "fs/promises";
 import path from "path";
-import { CTRL_ROOM, SESSION_MAX_AGE } from "../../shared/constants.js";
+import { SESSION_MAX_AGE } from "../../shared/constants.js";
 import { isUploadPath } from "../../shared/paths.js";
 import type { SessionData } from "../../shared/types.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { atomicWrite } from "../file-io/index.js";
 import { PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { SESSION_DIR } from "../platform.js";
-import { holdsUnsavedWork, mtimeOf } from "./manager.js";
+import { holdsUnsavedWork, isDocumentSessionFile, mtimeOf } from "./manager.js";
 
 /**
  * Suffix of the marker written beside a session file once the user has been
@@ -38,7 +38,16 @@ export async function wasToldOfStrandedEdits(sessionPath: string): Promise<boole
   return (await toldAt(sessionPath)) !== null;
 }
 
-export async function markToldOfStrandedEdits(sessionPath: string): Promise<void> {
+/**
+ * Record that the user was told about the edits `sessionPath` held when it was
+ * last written at `heldSince`. Nothing is recorded if it was written again
+ * since: a notice can wait hours for a window, and newer edits are news.
+ */
+export async function markToldOfStrandedEdits(
+  sessionPath: string,
+  heldSince: number | null,
+): Promise<void> {
+  if ((await mtimeOf(sessionPath)) !== heldSince) return;
   await atomicWrite(sessionPath + TOLD_SUFFIX, "", { maxMode: PRIVATE_FILE_MODE });
 }
 
@@ -49,8 +58,10 @@ export async function markToldOfStrandedEdits(sessionPath: string): Promise<void
  * upload, an unsafe path) or cannot parse would otherwise stay forever.
  */
 async function owesUserNews(file: string, now: number): Promise<boolean> {
-  if (!file.endsWith(".json") || file === `${encodeURIComponent(CTRL_ROOM)}.json`) return false;
+  if (!isDocumentSessionFile(file)) return false;
   const sessionPath = path.join(SESSION_DIR, file);
+  const told = await toldAt(sessionPath);
+  if (told !== null) return now - told <= SESSION_MAX_AGE;
   let session: SessionData | null;
   try {
     session = JSON.parse(await fs.readFile(sessionPath, "utf-8")) as SessionData | null;
@@ -60,9 +71,7 @@ async function owesUserNews(file: string, now: number): Promise<boolean> {
   }
   if (typeof session?.filePath !== "string" || !holdsUnsavedWork(session)) return false;
   if (isUploadPath(session.filePath)) return false;
-  if (rejectUnsafeWindowsPrefix(session.filePath) !== null) return false;
-  const told = await toldAt(sessionPath);
-  return told === null || now - told <= SESSION_MAX_AGE;
+  return rejectUnsafeWindowsPrefix(session.filePath) === null;
 }
 
 /** Delete sessions older than 30 days, except where `owesUserNews`. */

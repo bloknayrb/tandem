@@ -60,7 +60,7 @@ describe("refusing a large change", () => {
     expect(editor.state.doc).toBe(before);
     await Promise.resolve();
     expect(told()).toEqual(["document-size:refused"]);
-    expect(notices[0].message).toMatch(/nothing was changed/);
+    expect(notices[0].message).toMatch(/it was not made/);
   });
 
   it("lets a large change that fits through", () => {
@@ -86,6 +86,13 @@ describe("refusing a large change", () => {
     expect(editor.state.doc).toBe(before);
     editor.commands.toggleBlockquote();
     expect(editor.state.doc).toBe(before);
+  });
+
+  it("allows ticking an item or changing a level in a block that would not fit twice", () => {
+    open(`<h1>${"y".repeat(40_000)}</h1>`);
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(0, undefined, { level: 2 }));
+    expect(editor.state.doc.firstChild?.attrs.level).toBe(2);
+    expect(stateBytes()).toBeLessThan(MAX_DOCUMENT_STATE_BYTES);
   });
 
   it("never refuses typing, deleting or undo", () => {
@@ -132,9 +139,30 @@ describe("a refused change is not reported as made", () => {
     });
     const before = editor.state.doc;
     expect(replaceActive(editor.view, long)).toBe(false);
-    expect(await replaceAll(editor.view, long)).toEqual({ replaced: 0, partial: true });
+    expect(await replaceAll(editor.view, long)).toEqual({
+      replaced: 0,
+      partial: true,
+      tooLarge: true,
+    });
     expect(editor.state.doc).toBe(before);
     expect(await replaceAll(editor.view, "dog")).toEqual({ replaced: 1, partial: false });
+  });
+
+  it("by a Replace all whose batches would each fit", async () => {
+    const lines = "<p>cat</p>".repeat(500);
+    open(`${lines}${text(10_000)}`);
+    editor.commands.find({
+      query: "cat",
+      caseSensitive: false,
+      wholeWord: false,
+      regexMode: false,
+    });
+    const before = editor.state.doc;
+    // 95 characters x 100 matches is under what the filter looks at.
+    const result = await replaceAll(editor.view, "d".repeat(95));
+    expect(result).toEqual({ replaced: 0, partial: true, tooLarge: true });
+    expect(editor.state.doc).toBe(before);
+    expect(told()).toContain("document-size:refused");
   });
 
   it("by Insert in chat", () => {
@@ -145,6 +173,16 @@ describe("a refused change is not reported as made", () => {
 });
 
 describe("warning as a document grows", () => {
+  it("comes before the refusal when the document grows by pasting", async () => {
+    open(text(30_000));
+    for (let i = 0; i < 8; i++) {
+      editor.commands.insertContentAt(0, text(10_000));
+      await Promise.resolve();
+    }
+    expect(told()[0]).toBe("document-size:near");
+    expect(told()).toContain("document-size:refused");
+  });
+
   const grow = (doc: Y.Doc, n: number) =>
     doc.getMap("filler").set(`k${Math.random()}`, "f".repeat(n));
 

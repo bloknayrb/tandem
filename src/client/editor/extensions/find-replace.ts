@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { hasRoomFor } from "./size-guard";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -290,16 +291,46 @@ export function replaceActive(
   return view.state.doc !== before;
 }
 
+const REPLACEMENT_OVERHEAD_BYTES = 64;
+
+/**
+ * What replacing `matches` adds to the shared document. The text between two
+ * matches in one block counts too: y-tiptap writes a changed block's text again
+ * from its first difference to its last.
+ */
+function replacementBytes(
+  state: EditorState,
+  matches: FindReplaceState["matches"],
+  text: string,
+): number {
+  const size = (s: string) => new TextEncoder().encode(s).byteLength;
+  let bytes = matches.length * (size(text) + REPLACEMENT_OVERHEAD_BYTES);
+  for (let i = 1; i < matches.length; i++) {
+    const { doc } = state;
+    const end = matches[i - 1].to;
+    if (matches[i].from <= doc.resolve(end).end()) {
+      bytes += size(doc.textBetween(end, matches[i].from));
+    }
+  }
+  return bytes;
+}
+
 export async function replaceAll(
   view: { state: EditorState; dispatch: (tr: Transaction) => void },
   replaceText: string,
   onProgress?: (replaced: number, total: number) => void,
-): Promise<{ replaced: number; partial: boolean }> {
+): Promise<{ replaced: number; partial: boolean; tooLarge?: true }> {
   const CHUNK = 100;
+  const MAX_PASSES = 50;
   let replaced = 0;
   let partial = false;
 
-  for (let pass = 0; pass < 50; pass++) {
+  const matches = getFindState(view.state)?.matches.slice(0, CHUNK * MAX_PASSES) ?? [];
+  if (!hasRoomFor(view.state, replacementBytes(view.state, matches, replaceText))) {
+    return { replaced, partial: true, tooLarge: true };
+  }
+
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
     const state = getFindState(view.state);
     if (!state?.query || state.matches.length === 0) break;
 
@@ -316,8 +347,7 @@ export async function replaceAll(
       view.dispatch(tr);
       if (view.state.doc === before) {
         // Refused by a plugin, as in `replaceActive`: every retry would be too.
-        partial = true;
-        break;
+        return { replaced, partial: true, tooLarge: true };
       }
       replaced += chunk.length;
       onProgress?.(replaced, replaced + (state.matches.length - chunk.length));

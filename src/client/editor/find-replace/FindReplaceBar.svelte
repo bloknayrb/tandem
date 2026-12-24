@@ -312,11 +312,13 @@ async function handleReplaceAll() {
   replaceProgress = { replaced: 0, total: currentCount };
 
   try {
-    const { replaced, partial } = await replaceAll(ed.view, replaceText, (r, t) => {
+    const { replaced, partial, tooLarge } = await replaceAll(ed.view, replaceText, (r, t) => {
       replaceProgress = { replaced: r, total: t };
     });
     if (partial) {
-      partialWarning = `Replaced ${replaced} of ${currentCount}; re-run to continue`;
+      partialWarning =
+        `Replaced ${replaced} of ${currentCount}; ` +
+        (tooLarge ? "the document has no room for the rest" : "re-run to continue");
     }
   } finally {
     // The busy flag now goes up before the dialog, so a throwing replace must

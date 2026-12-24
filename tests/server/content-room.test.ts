@@ -4,7 +4,7 @@
  * makes `MAX_DOCUMENT_STATE_BYTES` 60 KiB.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Root } from "mdast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -153,11 +153,22 @@ describe("every content-writing tool asks for room first", () => {
     const writing = tools.filter((t) => WRITERS.test(t));
     expect(writing).toHaveLength(3);
     for (const tool of writing) {
-      const asks = tool.search(/\b(noRoomFor\w+|insertRefusal)\(/);
+      const asks = tool.search(/\b(noRoomFor\w+|itemsRefusal)\(/);
       expect(asks).toBeGreaterThan(-1);
       expect(asks).toBeLessThan(tool.search(WRITERS));
     }
-    const insertRefusal = source.slice(source.indexOf("function insertRefusal("));
-    expect(insertRefusal.slice(0, insertRefusal.indexOf("\n}"))).toContain("noRoomForItems(");
+    const itemsRefusal = source.slice(source.indexOf("function itemsRefusal("));
+    expect(itemsRefusal.slice(0, itemsRefusal.indexOf("\n}"))).toContain("noRoomForItems(");
+  });
+
+  it("and no tool writes content from another file", () => {
+    const callers = readdirSync("src/server/mcp", { recursive: true, encoding: "utf-8" })
+      .filter((f) => f.endsWith(".ts"))
+      .filter((f) => {
+        const source = strip(readFileSync(`src/server/mcp/${f}`, "utf-8"));
+        return WRITERS.test(source.replace(/function \w+\(/g, ""));
+      });
+    // `content-room.ts` builds into a scratch document.
+    expect(callers.sort()).toEqual(["content-room.ts", "document.ts"]);
   });
 });

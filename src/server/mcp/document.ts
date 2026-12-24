@@ -877,32 +877,14 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              const noRoom = noRoomForText(r.doc, newText, from, to);
-              if (noRoom) return noRoom;
-
-              // Auto-dismiss (Claude's own records only): read before any write.
-              const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
-              // Every rejection below MUST precede the first `withMcp` — Y.js does not
-              // roll back a transaction on throw, so a late bail is a partial commit.
-              if (sameTextblock(startPos, endPos)) {
-                // Same textblock at any depth: a list item, a nested item, a table
-                // cell, a blockquote paragraph. `replaceFlatRangeInElement` already
-                // handles multi-XmlText/hardBreak interiors, so depth costs nothing.
-                withMcp(r.doc, () => {
-                  replaceFlatRangeInElement(
-                    startNode,
-                    startPos.textOffset,
-                    endPos.textOffset,
-                    newText,
-                  );
-                });
-              } else if (!isTopLevel(startPos) || !isTopLevel(endPos)) {
+              const oneBlock = sameTextblock(startPos, endPos);
+              if (!oneBlock && (!isTopLevel(startPos) || !isTopLevel(endPos))) {
                 // Cross-block where either end is nested. The top-level algorithm below
                 // is keyed on `fragment.delete` indices and cannot express "delete the
                 // middle items of this list", so refuse rather than corrupt — and name
                 // both retry ranges so the caller's next call is mechanical.
                 //
-                // NB: the test is `isTopLevel` on BOTH ends plus `sameTextblock` above, never
+                // NB: the test is `isTopLevel` on BOTH ends plus `sameTextblock`, never
                 // top-level-index equality. Two different list items share a top-level
                 // index, so an index test reads a cross-item range as same-block and
                 // edits with offsets measured against two different elements.
@@ -917,6 +899,27 @@ export function registerDocumentTools(server: McpServer): void {
                     `separately — the first ends at ${startEnd}, the second starts at ${endStart} — or ` +
                     `use tandem_appendContent for new block structure.`,
                 );
+              }
+
+              const noRoom = noRoomForText(r.doc, newText, from, to);
+              if (noRoom) return noRoom;
+
+              // Auto-dismiss (Claude's own records only): read before any write.
+              const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
+              // Every rejection below MUST precede the first `withMcp` — Y.js does not
+              // roll back a transaction on throw, so a late bail is a partial commit.
+              if (oneBlock) {
+                // Same textblock at any depth: a list item, a nested item, a table
+                // cell, a blockquote paragraph. `replaceFlatRangeInElement` already
+                // handles multi-XmlText/hardBreak interiors, so depth costs nothing.
+                withMcp(r.doc, () => {
+                  replaceFlatRangeInElement(
+                    startNode,
+                    startPos.textOffset,
+                    endPos.textOffset,
+                    newText,
+                  );
+                });
               } else {
                 const startIndex = startPos.path[0];
                 const endIndex = endPos.path[0];
@@ -1181,15 +1184,13 @@ export function registerDocumentTools(server: McpServer): void {
               }
 
               // insertAfter / insertBefore
-              const refused = insertRefusal(r.doc, op, markdown, parsedInsert);
+              const refused = insertRefusal(op, markdown, parsedInsert);
               if (refused) return refused;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
-              const { items, deferred } = buildListItemsFromTree(
-                (parsedInsert as { tree: Root }).tree,
-              );
-              if (items.length === 0) {
-                return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
-              }
+              const { tree } = parsedInsert as { tree: Root };
+              const { items, deferred } = buildListItemsFromTree(tree);
+              const unusable = itemsRefusal(r.doc, markdown as string, tree, items.length);
+              if (unusable) return unusable;
 
               const insertAt = op === "insertAfter" ? target.index + 1 : target.index;
               withMcp(r.doc, () => attachItems(target.list, insertAt, items, deferred));
@@ -1884,14 +1885,11 @@ export function registerDocumentTools(server: McpServer): void {
     );
 }
 
-/** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
 /**
  * `tandem_editList`'s insert markdown: missing, over the cap, then the parse's own refusal,
- * answered where the old inline parse ran, after every check on the list itself (#2610),
- * then no room for the items (#2618).
+ * answered where the old inline parse ran, after every check on the list itself (#2610).
  */
 function insertRefusal(
-  doc: Y.Doc,
   op: string,
   markdown: string | undefined,
   parsed: ParsedArgument | undefined,
@@ -1906,11 +1904,23 @@ function insertRefusal(
       mcpError("FILE_TOO_LARGE", `markdown exceeds the ${MAX_APPEND_CONTENT_BYTES}-byte limit.`),
     );
   }
-  return (
-    refusalBefore(null, parsed) ?? noRoomForItems(doc, markdown, (parsed as { tree: Root }).tree)
-  );
+  return refusalBefore(null, parsed);
 }
 
+/** The items it parsed to: none, or more than the document has room for (#2618). */
+function itemsRefusal(
+  doc: Y.Doc,
+  markdown: string,
+  tree: Root,
+  count: number,
+): McpToolResult | null {
+  if (count === 0) {
+    return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
+  }
+  return noRoomForItems(doc, markdown, tree);
+}
+
+/** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
 function refusalBefore(early: McpToolResult | null, parsed?: ParsedArgument): McpToolResult | null {
   if (early || !parsed || !("refusal" in parsed)) return early;
   return parsed.decidedByArgument ? noClaim(parsed.refusal) : parsed.refusal;

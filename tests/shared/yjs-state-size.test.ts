@@ -65,6 +65,17 @@ describe("stateSizeOf", () => {
     expect(size.upperBound()).toBeGreaterThanOrEqual(exact(doc));
   });
 
+  it("holds when those characters sit in the middle of a very long run", () => {
+    const doc = new Y.Doc();
+    const text = doc.getText("t");
+    withBrowser(doc, () => text.insert(0, "x".repeat(3_000_000)));
+    const size = stateSizeOf(doc);
+    withBrowser(doc, () => {
+      for (let i = 4999; i >= 0; i--) text.delete(2_900_000 + i * 2, 1);
+    });
+    expect(size.upperBound()).toBeGreaterThanOrEqual(exact(doc));
+  });
+
   it("holds for an update from another copy of the document", () => {
     const remote = new Y.Doc();
     withBrowser(remote, () => remote.getText("t").insert(0, "x".repeat(20_000)));

@@ -31,10 +31,14 @@ import { readSessionTextInWorker } from "../file-io/md-parse.js";
 import { docIdFromPath } from "../mcp/document-model.js";
 import { ownWindowSubscriberCount, pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
-import { holdsUnsavedWork, loadSessionWithPath } from "../session/manager.js";
+import { holdsUnsavedWork, loadSessionWithPath, mtimeOf } from "../session/manager.js";
 import { markToldOfStrandedEdits, wasToldOfStrandedEdits } from "../session/session-sweep.js";
 import { isShuttingDown } from "../shutdown-state.js";
-import { addStartupNotice, onStartupNoticeDelivered } from "../startup-notices.js";
+import {
+  addStartupNotice,
+  onStartupNoticeDelivered,
+  removeStartupNotice,
+} from "../startup-notices.js";
 import { keepUnsavedEdits } from "./keep-unsaved.js";
 import { pathsEqual } from "./paths-equal.js";
 import { getOpenDocs } from "./registry.js";
@@ -68,11 +72,14 @@ async function rescue(filePath: string, openError: unknown): Promise<void> {
   const loaded = await loadSessionWithPath(filePath);
   if (loaded === null || !holdsUnsavedWork(loaded.session)) return;
   if (await wasToldOfStrandedEdits(loaded.path)) return;
+  const heldSince = await mtimeOf(loaded.path);
 
   const copy = await copyEdits(filePath, loaded.session.ydocState, loaded.session.format);
   // Opened while the copy was being made: its edits are in the editor.
   if (isShuttingDown() || isOpen(filePath)) return;
-  tell(strandedNotice(filePath, openError, copy), loaded.path);
+  tell(strandedNotice(filePath, openError, copy), () =>
+    markToldOfStrandedEdits(loaded.path, heldSince),
+  );
 }
 
 /** A file can be over the limit on disk while its document is still open and holding the edits. */
@@ -109,17 +116,33 @@ function strandedNotice(
   const edits =
     copy !== null
       ? `Its unsaved edits were kept in a copy, which Tandem deletes after ${KEPT_DAYS} days: ${shortenHome(copy)}`
-      : "Its unsaved edits could not be copied. Tandem still holds them and brings them back " +
-        `if the file can be opened within ${KEPT_DAYS} days.`;
+      : "Its unsaved edits could not be copied. Tandem still holds them, and will try to " +
+        `restore them if the file can be opened within ${KEPT_DAYS} days.`;
   return {
     id: generateNotificationId(),
     type: "documents-not-reopened",
     severity: "warning",
-    message: `${name} ${whyNotOpened(openError)}, so it was not opened. ${edits}`,
-    dedupKey: `stranded-edits:${docIdFromPath(filePath)}`,
+    message: `${name} ${whyNotOpened(openError)}, so its last session was not reopened. ${edits}`,
+    dedupKey: noticeKey(filePath),
     timestamp: Date.now(),
   };
 }
+
+const noticeKey = (filePath: string) => `stranded-edits:${docIdFromPath(filePath)}`;
+
+/** The document opened after all, so no later window should hear that it did not. */
+export function withdrawStrandedNotice(filePath: string): void {
+  removeStartupNotice(noticeKey(filePath));
+}
+
+/**
+ * The `openError` for a restore that opened another document than the session's:
+ * its folder was moved and linked back, say. The session is under the old path,
+ * where nothing would ever read or announce it.
+ */
+export const OPENED_ELSEWHERE = Object.assign(new Error("opened under another path"), {
+  code: "OPENED_ELSEWHERE",
+});
 
 function whyNotOpened(err: unknown): string {
   if (isTooLargeError(err)) {
@@ -127,6 +150,7 @@ function whyNotOpened(err: unknown): string {
       ? `was over Tandem's ${MAX_FILE_SIZE / (1024 * 1024)} MB limit`
       : "was too large for Tandem";
   }
+  if (err === OPENED_ELSEWHERE) return "is now at another path";
   return (err as NodeJS.ErrnoException | null)?.code === "ENOENT"
     ? "was not found"
     : "could not be read";
@@ -139,9 +163,9 @@ function shortenHome(p: string): string {
 }
 
 /** Deliver the notice, and record it as told once Tandem's own window has it. */
-function tell(notice: TandemNotification, sessionPath: string): void {
+function tell(notice: TandemNotification, record: () => Promise<void>): void {
   const told = () => {
-    markToldOfStrandedEdits(sessionPath).catch((err) =>
+    record().catch((err) =>
       console.error("[StrandedEdits] could not record the notice as shown:", err),
     );
   };
