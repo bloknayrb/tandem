@@ -72,6 +72,10 @@ pub(crate) struct ContextMenuRequest {
     /// opens.
     #[serde(default)]
     ai_disabled: bool,
+    /// The selection exactly covers a highlight the toolbar's eraser would
+    /// clear (#1361): gates "Remove Highlight".
+    #[serde(default)]
+    can_remove_highlight: bool,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -99,13 +103,31 @@ enum CtxItem {
     Submenu(&'static str, Vec<CtxItem>),
 }
 
+/// The selection's annotation items. Not gated on `is_editable`: a read-only
+/// document is opened to be annotated (#1798), and `dispatch.ts` runs these
+/// there. The highlight colors are the toolbar's, in its order (#1361).
 fn selection_intents(req: &ContextMenuRequest) -> Vec<CtxItem> {
-    let enabled = req.is_editable && req.has_selection;
+    let enabled = req.has_selection;
     let ai_enabled = enabled && !req.ai_disabled;
     vec![
         CtxItem::Custom("ctx:selection:askAi", "Ask AI about selection…", ai_enabled),
         CtxItem::Custom("ctx:selection:comment", "Comment to AI…", ai_enabled),
         CtxItem::Custom("ctx:selection:privateNote", "Private Note…", enabled),
+        CtxItem::Submenu(
+            "Highlight",
+            vec![
+                CtxItem::Custom("ctx:highlight:yellow", "Yellow", enabled),
+                CtxItem::Custom("ctx:highlight:green", "Green", enabled),
+                CtxItem::Custom("ctx:highlight:blue", "Blue", enabled),
+                CtxItem::Custom("ctx:highlight:pink", "Pink", enabled),
+                CtxItem::Separator,
+                CtxItem::Custom(
+                    "ctx:highlight:none",
+                    "Remove Highlight",
+                    enabled && req.can_remove_highlight,
+                ),
+            ],
+        ),
     ]
 }
 
@@ -558,6 +580,7 @@ mod context_menu_tests {
             can_merge_cells: false,
             can_split_cell: false,
             ai_disabled: false,
+            can_remove_highlight: false,
         }
     }
 
@@ -656,6 +679,37 @@ mod context_menu_tests {
         assert!(ids.contains(&"ctx:selection:askAi"));
         assert!(ids.contains(&"ctx:selection:comment"));
         assert!(ids.contains(&"ctx:selection:privateNote"));
+        assert!(ids.contains(&"ctx:highlight:yellow"));
+    }
+
+    /// #1361: Remove Highlight is live only over a highlight it would clear.
+    #[test]
+    fn highlight_submenu_offers_each_color_and_a_gated_remove() {
+        let mut r = req(ContextMenuKind::EditorText, true);
+        r.has_selection = true;
+        let spec = build_context_menu_spec(&r);
+        assert_eq!(enabled_of(&spec, "ctx:highlight:yellow"), Some(true));
+        assert_eq!(enabled_of(&spec, "ctx:highlight:pink"), Some(true));
+        assert_eq!(enabled_of(&spec, "ctx:highlight:none"), Some(false));
+        r.can_remove_highlight = true;
+        let spec = build_context_menu_spec(&r);
+        assert_eq!(enabled_of(&spec, "ctx:highlight:none"), Some(true));
+    }
+
+    /// #1798: a read-only document can still be annotated and highlighted.
+    #[test]
+    fn read_only_keeps_the_selection_items() {
+        let mut r = req(ContextMenuKind::EditorText, false);
+        r.has_selection = true;
+        let spec = build_context_menu_spec(&r);
+        for id in [
+            "ctx:selection:askAi",
+            "ctx:selection:comment",
+            "ctx:selection:privateNote",
+            "ctx:highlight:green",
+        ] {
+            assert_eq!(enabled_of(&spec, id), Some(true), "{id}");
+        }
     }
 
     #[test]
@@ -1219,7 +1273,7 @@ mod context_menu_id_space_tests {
         // rather than sample. `ContextMenuKind` is not `Copy`, hence the
         // rebuild per iteration.
         for k in 0..3u8 {
-            for flags in 0u8..64 {
+            for flags in 0u8..128 {
                 let kind = match k {
                     0 => ContextMenuKind::EditorText,
                     1 => ContextMenuKind::Link,
@@ -1234,6 +1288,7 @@ mod context_menu_id_space_tests {
                         can_merge_cells: flags & 8 != 0,
                         can_split_cell: flags & 16 != 0,
                         ai_disabled: flags & 32 != 0,
+                        can_remove_highlight: flags & 64 != 0,
                     }),
                     &mut ids,
                 );

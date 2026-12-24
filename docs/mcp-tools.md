@@ -925,6 +925,8 @@ The markdown lists each item's status (pending, accepted or dismissed), quotes i
 | `writeToDisk` | boolean | no | Also write the export to a sharable sidecar next to the document (`<docPath>.annotations.{json\|md}`). Overwrites any existing sidecar. |
 | `outputPath` | string | no | Custom sidecar path for `writeToDisk` — a file path, or an existing directory the default filename is appended to. Must be **absolute** (a relative path would silently resolve against the server's CWD), and UNC / extended-length / device-namespace prefixes are rejected. The final filename must end in `.annotations.md` or `.annotations.json`, matching `format`; the destination **directory** is unrestricted ([#1654](https://github.com/bloknayrb/tandem/issues/1654)). |
 
+Markdown inside a comment, reply or suggested text leaves Tandem as it was written, in both formats ([#2053](https://github.com/bloknayrb/tandem/issues/2053)). The markdown export is itself Markdown, so `**bold**` in a comment displays as bold in anything that renders the file, and lists stay nested under their comment. The JSON carries the stored source for the reader to render. Nothing is converted or stripped.
+
 [Solo mode](glossary.md#solo-mode) applies here: while Solo is on, held comments and replies are withheld from the export and the count is disclosed as `heldFromExport` rather than being silently omitted.
 
 Once local models are on (from v0.32.0), a `claude`-authored record or reply the user's local model wrote carries `byLocalModel: true` in the JSON (derived as in `tandem_getAnnotations`), and the markdown labels it "Local model" instead of "Assistant" — never the model's display name. While local models are off, neither appears.

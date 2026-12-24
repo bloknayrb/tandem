@@ -36,9 +36,8 @@
  * bundle's pills live in a 128px-wide `narrow` column that can hold that full
  * bubble. Production's 28px track can't, so here `stub` wins over `isActive` /
  * `isEditing`: a stub stays a pip. Reading/acting on a stubbed annotation happens
- * after the viewport widens (the narrow band shows a full card) or via the side
- * rail. A click-to-side-rail affordance for the pip is a tracked follow-up, NOT
- * part of C-2's density scope. Imports (which would lose their byline in a pip)
+ * in the Annotations panel, which a click on the pip opens at its card (#928).
+ * Imports (which would lose their byline in a pip)
  * are unaffected: imports are .docx-only and .docx uses the legacy full|off
  * margin path — it never enters the narrow/stub continuum — so `author` is not
  * an input here (plan [F4] import carve-out dropped as unreachable).

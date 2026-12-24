@@ -232,14 +232,16 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - Suggestion + import variants: `suggestion-diff-{*}`,
   `suggestion-original-truncated-{*}` (the original was stored cut at 200
   characters, so the comparison is partial),
-  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`
+  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`, `annotation-pick-checkbox-{*}`
 - Margin column: `margin-column-{*}`, `margin-bubble-{*}`, `margin-anchor-dot`
   (the leader line's anchor dot),
   `margin-leaders-{*}`, `margin-pin-btn-{*}` (pin a crowd-minimized card open;
   lives on the bubble wrapper, not in the card header, so it never appears in
   the side rail)
 - Batch + bulk: `batch-promote-{bar,count,clear,confirm,commit,cancel}`,
-  `bulk-{confirm,cancel,accept,dismiss}-btn`. Since #1444 the batch promote is
+  `bulk-{confirm,cancel,accept,dismiss}-btn`, and select mode (#989)
+  `bulk-{select,select-done,accept-selected,dismiss-selected}-btn`,
+  `bulk-select-all`, `bulk-selected-count`. Since #1444 the batch promote is
   two-step, and `batch-promote-confirm` names the button that **requests** the
   confirm while `batch-promote-commit` is the one that performs it — the name
   drifted from the meaning, and it was kept anyway because this set may gain a
@@ -346,6 +348,11 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `version-history-live` (ADR-057 PR 2 — every backup of a document, restorable by name),
   `version-history-compare`, `version-history-compare-view`, `version-history-compare-back`
   (PR 4 — compare a backup with the document now)
+- `comments-export-open` (annotations panel header), `comments-export-modal`,
+  `comments-export-close`, `comments-export-notes`, `comments-export-highlights`,
+  `comments-export-resolved`, `comments-export-preview`, `comments-export-empty`,
+  `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
+  `comments-export-status`, `comments-export-live` (Export comments)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)

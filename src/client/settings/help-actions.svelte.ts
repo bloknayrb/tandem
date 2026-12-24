@@ -10,7 +10,7 @@ export interface HelpAction {
 
 /** The server did not answer, which is not the same as a file it does not have. */
 export const DETAILS_UNREAD =
-  "Tandem couldn't read this copy's details. Close and reopen Settings to try again.";
+  "Tandem couldn't read this copy's details yet. It keeps trying while Settings is open.";
 
 type Outcome = { ok: true } | { ok: false; error: string };
 

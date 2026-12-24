@@ -1134,7 +1134,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   again. To connect a different MCP-compatible app manually, point it at:
                 </p>
                 <code class="iw-code">{MCP_BASE_URL}/mcp</code>
-                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={async () => { await wizard.refreshDetected({ pickNewOfKind: "opencode" }); }} />
+                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={() => wizard.refreshDetected({ pickNewOfKind: "opencode" })} />
               </div>
             {:else}
               <p class="iw-intro">
@@ -1147,7 +1147,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   <IntegrationTargetCard {install} selected={isPicked(install)} onToggle={() => togglePicked(install)} />
                 {/each}
               </div>
-
+              <OpencodeInstallHint problemsOnly active={open && wizard.step === "connect"} onRecheck={() => wizard.refreshDetected({ pickNewOfKind: "opencode" })} />
               {#if wizard.picked.length > 0}
                 <details class="iw-advanced" data-testid="integration-wizard-advanced">
                   <summary>
