@@ -312,7 +312,7 @@ pub(crate) struct TabContextMenuRequest {
 
 /// Which agent Tandem runs for the user (ADR-060). Claude for a webview that
 /// predates the field.
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum TandemAgent {
     #[default]
