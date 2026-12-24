@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
 import { isLocalProvider } from "../../shared/models/contract.js";
+import { endpointOrigin } from "../../shared/models/local-endpoint.js";
 import {
   endpointAfterProviderChange,
   endpointPrefill,
@@ -20,6 +21,7 @@ import {
   modelRowName,
   modelSaveReason,
 } from "../utils/local-model-copy.js";
+import LocalApiKeyField from "./LocalApiKeyField.svelte";
 
 interface Props {
   /** Existing entry when editing; `undefined` when adding. */
@@ -42,24 +44,19 @@ interface Props {
   /**
    * Save handler.
    *
-   * **Secrets contract (#659).** Plaintext API keys are stored server-side
-   * in the OS keychain; the entry on disk carries only the opaque
-   * `apiKeyRef`. This component therefore returns `plaintextApiKey` only
-   * when the user is creating an entry or has clicked "Replace key" — in
-   * the no-op edit case (user didn't touch the key field), `plaintextApiKey`
-   * is `undefined` and the parent must preserve the existing `apiKeyRef`.
+   * **Secrets contract (#659, #2778).** The server keeps the API key; the
+   * entry on disk carries only the opaque `apiKeyRef`. `plaintextApiKey` is a
+   * key the user typed, `null` to remove the saved one, or absent when they
+   * left it alone, and then the parent keeps the existing `apiKeyRef`.
    *
-   * The parent (`SettingsModelsTab` / first-run picker) is responsible for
-   * routing `plaintextApiKey` through `useModels.addModel` /
-   * `useModels.updateModel`, which post it to the secrets endpoint and
-   * persist only the ref.
+   * The parent routes it through `useModels.addModel` / `useModels.updateModel`,
+   * which post it to the secrets endpoint and persist only the ref.
    */
   onSave: (data: {
     provider: ModelProvider;
     displayName: string;
     modelId: string;
-    /** Plaintext key for keychain storage; `undefined` to preserve existing ref. */
-    plaintextApiKey?: string;
+    plaintextApiKey?: string | null;
     endpoint?: string;
     enabled: boolean;
   }) => void | Promise<unknown>;
@@ -75,11 +72,7 @@ const { entry, error, saveUnavailable = false, onCancel, onSave }: Props = $prop
 //
 // An OLD cloud entry (saved by an earlier version, or by a non-UI caller) never
 // reaches the form below: it opens the unavailable view instead (ADR-039's
-// "Shown as unavailable" pick). The form's cloud half — the API-key block, its
-// `replacingKey` / `apiKey` state and the cloud arms of `canSave` and
-// `handleSubmit` — is therefore unreachable, and kept on purpose: its test ids
-// (`model-edit-apikey`, `model-edit-apikey-replace-btn`) are in the test-id
-// contract (`testid-coverage.test.ts`), and cloud keys may return.
+// "Shown as unavailable" pick).
 const PROVIDER_OPTIONS: Array<{ value: ModelProvider; label: string }> =
   PROVIDER_OPTION_ORDER.filter((p) => isLocalProvider(p)).map((value) => ({
     value,
@@ -110,14 +103,10 @@ let endpoint = $state(
 );
 let enabled = $state(initialEntry?.enabled ?? true);
 
-// Reveal-gated apiKey state. The plaintext key only enters this DOM when
-// the user is adding a new entry or has clicked "Replace key". On edit
-// mode without replacement, the input is not rendered at all — the
-// existing `apiKeyRef` is opaque and the actual secret lives in the OS
-// keychain (no client read path).
+// The API key (#2778): what is typed, and whether Save removes the saved one.
+// The saved key itself never reaches this page.
 let apiKey = $state("");
-const hasExistingKey = initialEntry !== undefined && Boolean(initialEntry.apiKeyRef);
-let replacingKey = $state(initialEntry === undefined || !hasExistingKey);
+let removingKey = $state(false);
 
 const isEditing = initialEntry !== undefined;
 // An old cloud entry: the window shows it as unavailable — its name, its
@@ -129,42 +118,29 @@ const UNAVAILABLE_TEXT = "This provider can't be used in Tandem.";
 // The entry as the user named it, or its model ID when it has no name (and its
 // id when a hand-edited file left both empty), so the user can tell which it is.
 const unavailableName = initialEntry ? modelRowName(initialEntry) : "";
-// Derived from the contract helper, the same predicate that filters the
-// provider options above and decides the unavailable view, so the key/endpoint
-// field gating can never disagree with them about what "cloud" means.
-const isLocal = $derived(isLocalProvider(provider));
-const isCloud = $derived(!isLocal);
 // The selected provider's documented address (or nothing): the Endpoint's
 // placeholder and the hint's example. A new entry also starts with it filled in
 // (V2, which replaced Ruling L-f's edit-modal half).
 const prefill = $derived(endpointPrefill(provider));
 
-// Last 4 chars of the opaque `apiKeyRef` for the masked preview. The ref
-// is not sensitive (no read path exposes the plaintext from it), but it
-// also isn't user-meaningful — surfacing four chars is enough to
-// disambiguate "I have a key stored" vs "I don't" without leaking the
-// secret itself.
-const existingKeyTail = initialEntry?.apiKeyRef ? initialEntry.apiKeyRef.slice(-4) : "";
+// A saved key goes only to the server it was saved for, so it does not follow
+// the model to another address (the server holds to the same rule).
+const savedKeyOrigin = initialEntry?.apiKeyRef ? endpointOrigin(initialEntry.endpoint ?? "") : null;
+const typedOrigin = $derived(endpointOrigin(endpoint));
+// An address half typed is not yet another server (and cannot be saved).
+const keepsSavedKey = $derived(
+  savedKeyOrigin !== null && (typedOrigin === null || typedOrigin === savedKeyOrigin),
+);
 
-// Why Save cannot save (a local provider), or null (#1123 P10(5), V9): one
+// Why Save cannot save, or null (#1123 P10(5), V9): one
 // reason at a time, Model ID first. The address check is the server's own
 // `validateEndpoint`, called for this line only; the server checks again at
 // resolve and at fetch.
-const saveReason = $derived(isCloud ? null : modelSaveReason({ modelId, endpoint }));
+const saveReason = $derived(modelSaveReason({ modelId, endpoint, apiKey }));
 const lanNotice = $derived(lanEndpointNotice(endpoint));
-// A local entry can save exactly when there is no reason not to (the Display
-// name is optional, V18). The cloud arm is unreachable (see above) and keeps
-// its old conjuncts: a name, a model id, and the existing key or a new one.
-const canSave = $derived(
-  isCloud
-    ? displayName.trim().length > 0 &&
-        modelId.trim().length > 0 &&
-        (!replacingKey || apiKey.trim().length > 0)
-    : saveReason === null,
-);
 // Save is focusable but does nothing (`aria-disabled`, never `disabled`): while
 // the page is refused (#2404), or while the form cannot save.
-const saveInert = $derived(saveUnavailable || !canSave);
+const saveInert = $derived(saveUnavailable || saveReason !== null);
 
 // One save per press (#1123, carried item 6): set from the press until the
 // parent's save settles, so a second press (or a held Enter) sends nothing.
@@ -175,12 +151,8 @@ let saving = $state(false);
 async function handleSubmit(e: SubmitEvent) {
   e.preventDefault();
   if (saving) return;
-  if (!canSave || saveUnavailable) return;
+  if (saveInert) return;
 
-  // Build the payload. plaintextApiKey is set ONLY when the user typed a
-  // new key (add mode or "Replace key" path). In no-op edit, the field is
-  // omitted and the parent preserves the existing `apiKeyRef`. Endpoint
-  // is similarly gated to local providers.
   // A blank name on Add saves as the selected provider's fallback (V18), the
   // one shown as the placeholder; on Edit the field's text is saved, "" too.
   const payload: Parameters<typeof onSave>[0] = {
@@ -189,12 +161,9 @@ async function handleSubmit(e: SubmitEvent) {
     modelId: modelId.trim(),
     enabled,
   };
-  if (isCloud && replacingKey && apiKey.trim()) {
-    payload.plaintextApiKey = apiKey.trim();
-  }
-  if (isLocal && endpoint.trim()) {
-    payload.endpoint = endpoint.trim();
-  }
+  if (endpoint.trim()) payload.endpoint = endpoint.trim();
+  if (apiKey.trim()) payload.plaintextApiKey = apiKey.trim();
+  else if (removingKey && keepsSavedKey) payload.plaintextApiKey = null;
   saving = true;
   try {
     await onSave(payload);
@@ -276,11 +245,6 @@ $effect(() => {
 function selectProvider(next: ModelProvider) {
   if (!isEditing) endpoint = endpointAfterProviderChange(endpoint, provider, next);
   provider = next;
-}
-
-function startReplacingKey() {
-  replacingKey = true;
-  apiKey = "";
 }
 </script>
 
@@ -379,13 +343,11 @@ function startReplacingKey() {
       </select>
     </label>
 
-    {#if isLocal}
-      <div class="mem-local-intro" data-testid="model-edit-local-intro">
-        <p>{LOCAL_SERVERS_LINE}</p>
-        <p>{LOCAL_REQUEST_LINE}</p>
-        <p>{LOCAL_SENT_TO_LINE}</p>
-      </div>
-    {/if}
+    <div class="mem-local-intro" data-testid="model-edit-local-intro">
+      <p>{LOCAL_SERVERS_LINE}</p>
+      <p>{LOCAL_REQUEST_LINE}</p>
+      <p>{LOCAL_SENT_TO_LINE}</p>
+    </div>
 
     <label class="mem-field">
       <span class="mem-label">Display name (optional)</span>
@@ -410,105 +372,82 @@ function startReplacingKey() {
       />
     </label>
 
-    {#if isCloud}
+    <!-- The hint sits OUTSIDE the label and is linked by aria-describedby, so
+         the field's accessible name stays "Endpoint". -->
+    <div class="mem-field">
       <label class="mem-field">
-        <span class="mem-label">API key</span>
-        {#if isEditing && initialEntry?.apiKeyRef && !replacingKey}
-          <div class="mem-key-row">
-            <span class="mem-key-preview" aria-label="Existing API key (masked)">
-              ••••••••{existingKeyTail}
-            </span>
-            <button
-              type="button"
-              class="mem-key-replace-btn"
-              data-testid="model-edit-apikey-replace-btn"
-              onclick={startReplacingKey}
-            >
-              Replace key
-            </button>
-          </div>
-        {:else}
-          <input
-            data-testid="model-edit-apikey"
-            class="mem-input mem-input--mono"
-            type="password"
-            autocomplete="off"
-            bind:value={apiKey}
-            placeholder={isEditing ? "Enter new key" : "Paste your API key"}
-          />
-        {/if}
+        <span class="mem-label">Endpoint</span>
+        <input
+          data-testid="model-edit-endpoint"
+          class="mem-input mem-input--mono"
+          type="text"
+          autocomplete="off"
+          bind:value={endpoint}
+          placeholder={prefill}
+          aria-describedby={lanNotice
+            ? "model-edit-endpoint-hint model-edit-endpoint-lan-notice"
+            : "model-edit-endpoint-hint"}
+        />
       </label>
-    {/if}
-
-    {#if isLocal}
-      <!-- The hint sits OUTSIDE the label and is linked by aria-describedby, so
-           the field's accessible name stays "Endpoint". -->
-      <div class="mem-field">
-        <label class="mem-field">
-          <span class="mem-label">Endpoint</span>
-          <input
-            data-testid="model-edit-endpoint"
-            class="mem-input mem-input--mono"
-            type="text"
-            autocomplete="off"
-            bind:value={endpoint}
-            placeholder={prefill}
-            aria-describedby={lanNotice
-              ? "model-edit-endpoint-hint model-edit-endpoint-lan-notice"
-              : "model-edit-endpoint-hint"}
-          />
-        </label>
-        <p id="model-edit-endpoint-hint" class="mem-hint" data-testid="model-edit-endpoint-hint">
-          {endpointHint(prefill)}
+      <p id="model-edit-endpoint-hint" class="mem-hint" data-testid="model-edit-endpoint-hint">
+        {endpointHint(prefill)}
+      </p>
+      {#if lanNotice}
+        <p
+          id="model-edit-endpoint-lan-notice"
+          class="mem-hint"
+          data-testid="model-edit-endpoint-lan-notice"
+        >
+          {lanNotice}
         </p>
-        {#if lanNotice}
-          <p
-            id="model-edit-endpoint-lan-notice"
-            class="mem-hint"
-            data-testid="model-edit-endpoint-lan-notice"
-          >
-            {lanNotice}
-          </p>
-        {/if}
-      </div>
-    {/if}
+      {/if}
+    </div>
+
+    <LocalApiKeyField
+      hasSavedKey={keepsSavedKey}
+      otherServer={savedKeyOrigin !== null && !keepsSavedKey}
+      bind:value={apiKey}
+      bind:removing={removingKey}
+    />
 
     <label class="mem-enabled-row">
       <input type="checkbox" class="mem-enabled-cbx" bind:checked={enabled} />
       <span>Enabled</span>
     </label>
 
-    {#if error}
-      <div role="alert" id="model-edit-error-text" data-testid="model-edit-error" class="mem-error">
-        {error}
-      </div>
-    {/if}
+    <div class="mem-footer">
+      {#if error}
+        <div role="alert" id="model-edit-error-text" data-testid="model-edit-error" class="mem-error">
+          {error}
+        </div>
+      {/if}
 
-    <div class="mem-actions">
-      <button type="button" class="mem-btn mem-btn--ghost" onclick={onCancel}>
-        Cancel
-      </button>
-      <button
-        type="submit"
-        class="mem-btn mem-btn--primary"
-        data-testid="model-edit-save"
-        aria-disabled={saveInert || saving}
-        aria-describedby={saveUnavailable
-          ? "model-edit-error-text"
-          : saveReason !== null
-            ? "model-edit-save-reason"
-            : undefined}
-      >
-        {saving ? "Saving…" : isEditing ? "Save changes" : "Add model"}
-      </button>
+      <div class="mem-actions">
+        <button type="button" class="mem-btn mem-btn--ghost" onclick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="mem-btn mem-btn--primary"
+          data-testid="model-edit-save"
+          aria-disabled={saveInert || saving}
+          aria-describedby={saveUnavailable
+            ? "model-edit-error-text"
+            : saveReason !== null
+              ? "model-edit-save-reason"
+              : undefined}
+        >
+          {saving ? "Saving…" : isEditing ? "Save changes" : "Add model"}
+        </button>
+      </div>
+      <!-- Why Save is greyed out (P10(5)). Not a live region: nothing is
+           announced as the fields change (P10(4)); Save's description reads it. -->
+      {#if saveReason !== null && !saveUnavailable}
+        <p id="model-edit-save-reason" class="mem-save-reason" data-testid="model-edit-save-reason">
+          {saveReason}
+        </p>
+      {/if}
     </div>
-    <!-- Why Save is greyed out (P10(5)). Not a live region: nothing is
-         announced as the fields change (P10(4)); Save's description reads it. -->
-    {#if saveReason !== null && !saveUnavailable}
-      <p id="model-edit-save-reason" class="mem-save-reason" data-testid="model-edit-save-reason">
-        {saveReason}
-      </p>
-    {/if}
   </form>
   {/if}
 </div>
@@ -524,7 +463,10 @@ function startReplacingKey() {
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding-top: 80px;
+    /* This box is Settings, not the window: `.settings-modal` has a transform,
+       which makes it the containing block of a fixed descendant, and it clips.
+       So the dialog is bounded by this box and scrolls inside it (#2778). */
+    padding: var(--tandem-space-5);
     background: color-mix(in srgb, var(--tandem-bg) 70%, transparent);
   }
   .mem-dialog {
@@ -532,7 +474,12 @@ function startReplacingKey() {
     border: 1px solid var(--tandem-border);
     border-radius: var(--tandem-r-5);
     box-shadow: var(--tandem-shadow-3);
-    width: min(480px, calc(100vw - 40px));
+    width: 480px;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    /* A field focused by Tab stops above the footer, not behind it. */
+    scroll-padding-bottom: 96px;
     padding: 20px;
     display: flex;
     flex-direction: column;
@@ -610,37 +557,6 @@ function startReplacingKey() {
     font-family: var(--tandem-font-mono);
   }
 
-  /* API-key masked-preview branch. The 4-char tail and `Replace key` flow
-     are the secrets-contract visual (#659); presentation only — no logic
-     change to `replacingKey` / `existingKeyTail` / `apiKeyRef`. */
-  .mem-key-row {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-  }
-  .mem-key-preview {
-    flex: 1;
-    padding: 6px 8px;
-    font-size: 13px;
-    color: var(--tandem-fg-muted);
-    background: var(--tandem-surface-muted);
-    border: 1px solid var(--tandem-border);
-    border-radius: var(--tandem-r-2);
-    font-family: var(--tandem-font-mono);
-  }
-  .mem-key-replace-btn {
-    padding: 4px var(--tandem-space-2);
-    font-size: 11px;
-    border: 1px solid var(--tandem-border-strong);
-    border-radius: var(--tandem-r-2);
-    background: var(--tandem-surface);
-    color: var(--tandem-fg);
-    cursor: pointer;
-  }
-  .mem-key-replace-btn:hover {
-    background: var(--tandem-surface-sunk);
-  }
-
   .mem-enabled-row {
     display: flex;
     align-items: center;
@@ -696,11 +612,32 @@ function startReplacingKey() {
     font-size: 12px;
   }
 
+  /* The error, the buttons and Save's reason stay in view while the fields
+     scroll. Pulled out over the dialog's padding so nothing shows beneath. */
+  .mem-footer {
+    position: sticky;
+    bottom: -20px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--tandem-space-3);
+    margin: 0 -20px -20px;
+    padding: var(--tandem-space-2) 20px 20px;
+    background: var(--tandem-surface);
+  }
+  /* Too short for a pinned footer (or zoomed in): the whole dialog scrolls. */
+  @media (max-height: 480px) {
+    .mem-dialog {
+      scroll-padding-bottom: 0;
+    }
+    .mem-footer {
+      position: static;
+    }
+  }
+
   .mem-actions {
     display: flex;
     justify-content: flex-end;
     gap: var(--tandem-space-2);
-    margin-top: var(--tandem-space-2);
   }
   .mem-btn {
     padding: 6px var(--tandem-space-3);

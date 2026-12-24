@@ -64,6 +64,7 @@ import {
   type PublishedChatMessageOwner,
   type PublishedChatOwners,
   type PublishedChatReleaseTo,
+  type PublishedDisplayKind,
   type PublishedOwnerFields,
 } from "../../shared/ownership-published.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME, claudeIdKey } from "../mcp/transport-registry.js";
@@ -84,11 +85,16 @@ import {
   type ChatRefusalWhy,
   type ChatReplyRefusal,
   chatReplyRefusal,
+  type LossCause,
+  type OwnershipRefusalReason,
   type PostRefusalInput,
   type PostRefusalReason,
   postRefusal,
   unlinkedReplyRefusal,
 } from "./ownership-refusal.js";
+import { tandemAgentName } from "./tandem-agent-name.js";
+
+export type { LossCause, OwnershipRefusalReason };
 
 /**
  * How a record was identified (ownership design §2, §3.1). Server-derived.
@@ -109,7 +115,7 @@ export type RecordKind =
   | "child-private";
 
 /** What the badge may call a record (ownership design §10.3): a closed list. */
-export type DisplayKind = "Tandem's Claude" | "terminal" | "Claude Desktop" | "other app";
+export type DisplayKind = PublishedDisplayKind;
 
 /**
  * The cause words of `tandem_checkInbox`'s `ownership.changed` (the change-notice PR, Requirement
@@ -193,34 +199,11 @@ export type OwnershipChangeCause =
   | "release"
   | "assign";
 
-/**
- * Why a record lost a document, for the causes that block it from claiming
- * the document again without a `tandem_open` (ownership design §5.3).
- * `released` and `assigned` came with the controls that cause them (#2358 PR
- * 5a). `released` is the one recorded on a change to unowned: Release must
- * last while Tandem's Claude is not present (ownership design §5.3).
- */
-export type LossCause = "taken" | "taken back" | "released" | "assigned";
-
 /** What a refusal may say about a record: its label and display kind, never its id. */
 export interface HolderView {
   readonly label: string;
   readonly displayKind: DisplayKind;
 }
-
-/** The `reason` a `NOT_DOC_OWNER` refusal carries (ownership design §5.3), as far as PR 1c reaches. */
-export type OwnershipRefusalReason =
-  | "switch"
-  | "answered"
-  | "lost"
-  | "held"
-  | "claimed"
-  | "default"
-  | "not-present"
-  | "chat"
-  | "post"
-  /** A rule-0 child record on a document Tandem's Claude holds (#2358 PR 3b-2b3b; design §5.3). */
-  | "unbound-child";
 
 /** A refused ownership decision. `holder` is null when no record holds the document, or its record is gone. */
 export interface OwnershipRefusal {
@@ -875,9 +858,8 @@ function noteOwnSpawnEnded(boundMcpSessionIds: readonly string[]): void {
   if (!ownSpawnRoutingActive()) return;
   const bound = new Set(boundMcpSessionIds);
   total("noteOwnSpawnEnded", undefined, () => {
-    for (const record of repointTransports(TANDEM_OWNER_ID, toPrivateRecord, bound)) {
-      record.fromOwnTeardown = true;
-    }
+    for (const r of repointTransports(TANDEM_OWNER_ID, toPrivateRecord, bound))
+      r.fromOwnTeardown = true;
   });
 }
 
@@ -894,8 +876,12 @@ function repointTransports(
   const moved = new Set<OwnerRecord>();
   for (const entry of transportView()) {
     const sid = entry.sessionId;
-    if (entry.ownerId !== fromOwnerId || sid === undefined) continue;
-    if (only !== undefined && !only.has(sid)) continue;
+    if (
+      entry.ownerId !== fromOwnerId ||
+      sid === undefined ||
+      (only !== undefined && !only.has(sid))
+    )
+      continue;
     const next = to(sid);
     const record = ensureRecord(next.ownerId, next.recordKind);
     record.clientName = entry.clientName;
@@ -1286,20 +1272,14 @@ const CHAT_CLOSE_FAILED =
  * 3b-2b3a); a name decides only among the other two kinds. Nothing renders it before PR 5.
  */
 export function displayKindOf(record: Pick<OwnerRecord, "recordKind" | "clientName">): DisplayKind {
-  switch (record.recordKind) {
-    case "tandem":
-      return "Tandem's Claude";
-    case "claude":
-    case "local":
-    case "unbound-child":
-    case "child-private":
-      return "terminal";
-    case "bridge":
-      return record.clientName === CLAUDE_DESKTOP_CLIENT_NAME ? "Claude Desktop" : "other app";
-    case "http":
-      if (record.clientName === CLAUDE_DESKTOP_CLIENT_NAME) return "Claude Desktop";
-      return record.clientName === CLAUDE_CODE_CLIENT_NAME ? "terminal" : "other app";
+  if (record.recordKind === "tandem") return tandemAgentName();
+  if (record.recordKind === "bridge" || record.recordKind === "http") {
+    if (record.clientName === CLAUDE_DESKTOP_CLIENT_NAME) return "Claude Desktop";
+    return record.recordKind === "http" && record.clientName === CLAUDE_CODE_CLIENT_NAME
+      ? "terminal"
+      : "other app";
   }
+  return "terminal";
 }
 
 /** The record for `ownerId`, created (with a fresh label) if it is new. */
@@ -2459,10 +2439,9 @@ function presenceOnlyChat(): string[] {
 export function noteTandemRunStart(): void {
   if (!ownershipEnabled()) return;
   total("noteTandemRunStart", undefined, () => {
-    for (const documentId of heldDocumentIds(TANDEM_OWNER_ID)) handOver(documentId);
     // The chat each re-owe step owed again, for the wake's delivery rounds
     // (#2358 PR 3b-2b5; handover gap (d)).
-    const reOwed = reOweTandemChat();
+    const reOwed = reOweTandemWork();
     for (const documentId of [...openDocumentIds()]) {
       if (!takeBackApplies(documentId)) continue;
       let deferred = false;
@@ -2494,20 +2473,27 @@ export function noteTandemRunStart(): void {
   });
 }
 
-/**
- * §6.5 over the unanswered chat Tandem's Claude owns (the self re-owe).
- * Returns the keys it re-owed (none when the re-owe failed). Never throws.
- */
-function reOweTandemChat(): string[] {
+/** The self re-owe (step 1 above); also what a managed agent's failed turn was
+ *  handed (ADR-060). Returns the chat keys re-owed. */
+export function reOweTandemWork(): string[] {
+  if (!ownershipEnabled()) return [];
+  return total<string[]>("reOweTandemWork", [], () => {
+    for (const documentId of heldDocumentIds(TANDEM_OWNER_ID)) handOver(documentId);
+    const keys = unansweredTandemChat();
+    return keys.length > 0 && reOweChat(keys) ? keys : [];
+  });
+}
+
+/** The unanswered user chat the `tandem` record owns. Never throws. */
+export function unansweredTandemChat(): string[] {
   try {
-    const keys = chatSide.unhandledKeys().filter((key) => {
+    return chatSide.unhandledKeys().filter((key) => {
       if (carriedOver.has(key)) return false;
       const facts = chatSide.message(key);
       if (facts === undefined) return false;
       const standing = messageStanding(key, facts);
       return standing.kind === "owned" && standing.ownerId === TANDEM_OWNER_ID;
     });
-    return keys.length > 0 && reOweChat(keys) ? keys : [];
   } catch {
     logLimited("chat-reowe-failed", CHAT_REOWE_FAILED);
     return [];
@@ -5935,30 +5921,34 @@ export function setGraceMsForTests(ms: number): void {
 export function resetOwnershipForTests(): void {
   for (const record of records.values()) clearGrace(record);
   for (const ownerId of [...reOweRetries.keys()]) clearReOweRetry(ownerId);
-  records.clear();
-  carriedOver.clear();
-  chatAnswerer.clear();
-  replierByRow.clear();
-  threadRepliesByRecord.clear();
-  recordHoldsStateCalls = 0;
-  ownerByDoc.clear();
+  for (const c of [
+    records,
+    carriedOver,
+    chatAnswerer,
+    replierByRow,
+    threadRepliesByRecord,
+    ownerByDoc,
+    lossByDoc,
+    answererByItem,
+    ownerByMessage,
+    lossByMessage,
+    handedByRecord,
+    messageClock,
+    chatWaitingPublished,
+    pendingClaims,
+    lastLogAt,
+    reopenRoundOwed,
+  ])
+    c.clear();
   handoverSeq.clear();
-  lossByDoc.clear();
-  answererByItem.clear();
-  ownerByMessage.clear();
-  lossByMessage.clear();
-  handedByRecord.clear();
-  messageClock.clear();
-  chatWaitingPublished.clear();
+  recordHoldsStateCalls = 0;
   chatStateMemo = undefined;
-  pendingClaims.clear();
   compositeObserver = undefined;
   noticeFaultForTests = undefined;
   claimCheckForTests = undefined;
   pollClaimAppliedForTests = undefined;
   scopeReadForTests = undefined;
   resetDocOpQueuesForTests();
-  lastLogAt.clear();
   transportMode = undefined;
   transportView = () => [];
   presenceSource = () => false;
@@ -5982,6 +5972,5 @@ export function resetOwnershipForTests(): void {
   launcherFactsSource = () => undefined;
   oldestWaitingProbe = () => null;
   roundOpener = undefined;
-  reopenRoundOwed.clear();
   graceMs = DEFAULT_GRACE_MS;
 }

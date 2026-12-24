@@ -96,7 +96,7 @@ const blockedReasonId = `${uid}-accept-blocked`;
                    matching the card + chat surfaces; every other agent reply
                    takes the label for Claude-side work. Dark builds never
                    write agentIdentity. -->
-              {agentBylineLabel(reply.agentIdentity, agentLabel.family)}
+              {agentBylineLabel(reply.agentIdentity, agentLabel.family, reply.clientAttribution)}
             {:else if kind === "import"}
               <span data-testid="reply-import-byline-{reply.id}">
                 {reply.importAuthor ?? "Imported"}

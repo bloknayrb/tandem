@@ -2,7 +2,7 @@
   "$comment": "Size ceilings for source files over their limit (.ts/.svelte 800 lines; .rs 1000 code lines: non-blank, excluding comments and #[cfg(test)] items). Enforced by tests/scripts/file-size-ratchet.test.ts. Ceilings only go down: a file may not grow past its entry, and a file that shrinks must have its entry lowered to match. A new entry needs a real reason.",
   "files": {
     "src-tauri/src/lib.rs": {
-      "lines": 1591,
+      "lines": 1547,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src-tauri/src/sidecar.rs": {
@@ -14,7 +14,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/mcp-stdio.ts": {
-      "lines": 1841,
+      "lines": 1837,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/uninstall-scrub.ts": {
@@ -22,7 +22,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/App.svelte": {
-      "lines": 4676,
+      "lines": 4669,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/actions/builtin.svelte.ts": {
@@ -42,15 +42,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/IntegrationWizardModal.svelte": {
-      "lines": 2484,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
-    "src/client/components/SettingsModal.svelte": {
-      "lines": 1260,
+      "lines": 2456,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/settings-tabs/SettingsModelsTab.svelte": {
-      "lines": 1101,
+      "lines": 817,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/editor/extensions/authorship.ts": {
@@ -90,7 +86,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/ChatPanel.svelte": {
-      "lines": 1195,
+      "lines": 1194,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/SidePanel.svelte": {
@@ -110,11 +106,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/lifecycle.ts": {
-      "lines": 1773,
+      "lines": 1767,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/store.ts": {
-      "lines": 1025,
+      "lines": 1007,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/sync.ts": {
@@ -154,19 +150,19 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/file-io/mdast-ydoc.ts": {
-      "lines": 1350,
+      "lines": 1311,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/index.ts": {
-      "lines": 1286,
+      "lines": 1245,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/api-routes.ts": {
-      "lines": 1478,
+      "lines": 1324,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/apply.ts": {
-      "lines": 3955,
+      "lines": 3800,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/node-binary.ts": {
@@ -182,7 +178,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/launcher/supervisor.ts": {
-      "lines": 6108,
+      "lines": 6096,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/local-model/collaborator.ts": {
@@ -194,7 +190,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/awareness.ts": {
-      "lines": 4513,
+      "lines": 4499,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document-model.ts": {
@@ -210,7 +206,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/server.ts": {
-      "lines": 1552,
+      "lines": 1463,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/models/chat-answerer.ts": {
@@ -226,7 +222,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/sessions/ownership.ts": {
-      "lines": 5987,
+      "lines": 5976,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/constants.ts": {
@@ -242,7 +238,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/types.ts": {
-      "lines": 853,
+      "lines": 846,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     }
   }

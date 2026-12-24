@@ -25,6 +25,7 @@
  */
 
 import { BYO_MODELS_ENABLED } from "../../shared/constants";
+import { recipientName } from "../status/tandem-agent.svelte.js";
 import { CLAUDE_AGENT_LABEL, resolveAgentLabel } from "../utils/agentLabel.js";
 import { agentLabelSource } from "./useModels.svelte.js";
 
@@ -33,6 +34,8 @@ export interface AgentLabel {
   readonly family: string;
   /** Status pill only: "Claude" lit; dark, the registry's model name. */
   readonly specific: string;
+  /** "Send to …" controls: OpenCode while Tandem runs it, else `family`. */
+  readonly recipient: string;
 }
 
 export function createAgentLabel(): AgentLabel {
@@ -48,6 +51,9 @@ export function createAgentLabel(): AgentLabel {
     },
     get specific() {
       return specific;
+    },
+    get recipient() {
+      return recipientName(family);
     },
   };
 }

@@ -20,7 +20,14 @@ export const DECISION = [
 // color. The only other in-place write of either is the highlight recolor
 // (#2553), which changes `color` alone, so it wins over a concurrent re-anchor
 // as a governing change and keeps the re-anchor's range.
-const IDENTITY = ["type", "audience", "promotedFrom", "author", "color"] as const;
+const IDENTITY = [
+  "type",
+  "audience",
+  "promotedFrom",
+  "author",
+  "color",
+  "clientAttribution",
+] as const;
 const CONTENT = ["content", "suggestedText", "editedAt"] as const;
 const ANCHOR = [
   "range",

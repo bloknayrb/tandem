@@ -24,7 +24,7 @@ import { type CssRule, cssRulesBySelector, styleBlocks } from "../helpers/css-so
 const ROOT = join(import.meta.dirname, "..", "..");
 const WINDOW = join(ROOT, "src/client/components/ModelEditModal.svelte");
 const PICKER = join(ROOT, "src/client/components/FirstRunModelPickerModal.svelte");
-const TAB = join(ROOT, "src/client/components/settings-tabs/SettingsModelsTab.svelte");
+const TAB = join(ROOT, "src/client/components/settings-tabs/SettingsChatAnswerer.svelte");
 const FORCED = "@media (forced-colors: active)";
 
 const rulesOf = (file: string) => cssRulesBySelector(styleBlocks(file).replace(/\r\n/g, "\n"));

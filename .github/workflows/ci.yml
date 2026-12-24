@@ -37,19 +37,29 @@ on:
 # scope of their own.
 #
 # **`contents: read` is load-bearing, not decorative.** Besides `actions/checkout`,
-# the `check` job runs `git fetch --no-tags --depth=1 origin tag v0.21.0` over the
+# the `check-static` job runs `git fetch --no-tags --depth=1 origin tag v0.21.0` over the
 # credential checkout persists — the acceptance harness reads its immutable skill
 # baseline from that tag via `git show`, and `actions/checkout` is depth-1 and
 # tagless. `permissions: {}` would 403 there, and the failure would look like a
 # harness bug rather than a permissions one.
 #
-# Declared at workflow level rather than per job, deliberately: all nine jobs need
+# Declared at workflow level rather than per job, deliberately: all the jobs need
 # the identical minimum, and inheritance means a job added later is least-privileged
 # by default instead of silently reacquiring the repo default. A future job needing
 # more takes a job-level block — which REPLACES rather than merges, so such an
 # override must restate `contents: read` if it still checks out code.
 permissions:
   contents: read
+
+# A newer push to a pull request cancels that PR's older run, so outdated runs
+# stop holding machines. Every other event gets a group of its own: a run on
+# master, in a merge queue or started by hand is never cancelled by a later one.
+# A re-run joins the group too, so re-running a PR's OLD run cancels its current
+# one: re-run only the latest.
+# Pinned by tests/scripts/mac-runners-wiring.test.ts.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rust-test:
@@ -61,7 +71,14 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # The macOS leg runs on an Intel Mac. `macos-latest` is Apple silicon, and
+    # GitHub often had none free: in 108 PR runs (2026-12-20 to 23) this required
+    # leg alone blocked 52, cancelled after 15 minutes without a machine. Only
+    # `runs-on` is mapped, so the leg keeps the check name branch protection
+    # requires, `rust-test (macos-latest)`. The crate has no arch-specific code;
+    # `macos-arm64` below tests Apple silicon on master. The Intel image goes away
+    # with macOS 15's, in fall 2027.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -140,7 +157,8 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # An Intel Mac for the macOS leg; see rust-test.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -173,6 +191,49 @@ jobs:
       # built above is not the one tested. This job is advisory;
       # `tests/scripts/reaper-test-wiring.test.ts` inside `check` pins this
       # step, its three legs and these tests (ADR-051).
+      - name: Test reaper
+        run: cargo test --manifest-path reaper/Cargo.toml
+
+  # The Rust and reaper tests on Apple silicon, which most Mac users have and the
+  # release builds ship. PRs run them on Intel Macs only (see rust-test), so this
+  # runs once per push to master, or on a run started by hand. Advisory: GitHub may
+  # have no such machine free, and then this shows as cancelled. The release skill
+  # wants it green on the commit that gets tagged.
+  # It must stay below `reaper-build`, the job `reaper-test-wiring.test.ts` pins.
+  macos-arm64:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    # A hung test would otherwise hold the machine for GitHub's six-hour default.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            reaper
+
+      - name: Create stubs for tauri_build resource checks
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/desktop
+          # A bundle resource since the third-party notices work; generated for
+          # real by tauri.conf.json's beforeBuildCommand.
+          touch dist/desktop/THIRD_PARTY_NOTICES.txt
+          TRIPLE="$(rustc -Vv | grep '^host' | cut -d' ' -f2)"
+          touch "src-tauri/binaries/node-sidecar-${TRIPLE}"
+          touch "src-tauri/binaries/node-sidecar-${TRIPLE}.exe"
+          touch "src-tauri/binaries/tandem-reaper-${TRIPLE}"
+          touch "src-tauri/binaries/tandem-reaper-${TRIPLE}.exe"
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
       - name: Test reaper
         run: cargo test --manifest-path reaper/Cargo.toml
 
@@ -252,18 +313,18 @@ jobs:
   # it first.
   #
   # **ADVISORY: this is not a required status check.** A red `vitest-windows`
-  # does not block a merge. Whether it becomes required is #2398 (decide by
-  # 2026-12-15); re-measure with
+  # does not block a merge. #2398 decided on 2026-12-22 to keep it that way
+  # (ADR-051 has the runs it was decided on); re-measure with
   # `gh api repos/bloknayrb/tandem/branches/master/protection` rather than
   # trusting this comment. To read a red one: compare it with this job's latest
   # run on master. A failure master also has is not the PR's; a new one usually
   # is, though the suite has load-sensitive tests on Windows.
   #
-  # It mirrors `check`: the same Node and Python setup, the same install, the
-  # same `npm run build` (several suites skip without `dist/`), the same vitest
+  # It mirrors `check-unit`: the same Node and Python setup, the same install, the
+  # same `npm run build:server` (several suites skip without `dist/`), the same vitest
   # command and the same file anchor, so a run that collects nothing or loses
   # files is red. Lint, biome, the test-tree typecheck, the acceptance harness
-  # and E2E stay in `check` alone.
+  # and E2E stay in `check`'s other parts.
   #
   # What a green run does NOT show:
   #  - that no test was skipped. The anchor compares FILES; a test given a
@@ -316,13 +377,18 @@ jobs:
   # and the Windows release leg (OS + arch + lockfile hash).
   #
   # The job-level timeout is here because GitHub's default is six hours and an
-  # advisory job that hangs keeps a PR's checks pending that long. The job takes
-  # about nine minutes.
+  # advisory job that hangs keeps a PR's checks pending that long. The whole
+  # suite took about 15 minutes in one job (2026-12-23), so it runs in two halves
+  # and `vitest-windows`, after them, answers for both.
   #
-  # No `if`, `needs`, `strategy`, `name`, job `env` or `continue-on-error`.
+  # No `if`, `needs`, `name`, job `env` or `continue-on-error`.
   # tests/scripts/vitest-windows-wiring.test.ts parses this job inside `check`
   # and fails if any of that changes or the job is removed (ADR-051).
-  vitest-windows:
+  vitest-windows-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -334,13 +400,15 @@ jobs:
           check-latest: true
           cache: npm
 
-      # The Test step needs a Python, exactly as in `check` (see the comment there).
+      # The Test step needs a Python, exactly as in `check-unit` (see the comment there).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - run: npm ci --ignore-scripts
 
+      # The whole build, where `check-unit` needs only the server: no other job
+      # runs the client build and its scripts on Windows before a release does.
       - name: Build
         run: npm run build
 
@@ -351,16 +419,29 @@ jobs:
         run: node -e "require('node:fs').mkdirSync('/tmp',{recursive:true})"
 
       - name: Test
-        run: npm test -- --run --reporter=default --reporter=json --outputFile.json=.vitest-report.json
+        run: npm test -- --run --shard=${{ matrix.shard }}/2 --reporter=default --reporter=json --outputFile.json=vitest-report-${{ matrix.shard }}.json
 
       - name: Every collected test file actually ran
         if: ${{ !cancelled() }}
-        run: node scripts/ci/vitest-file-anchor.mjs .vitest-report.json
+        run: node scripts/ci/vitest-file-anchor.mjs vitest-report-${{ matrix.shard }}.json --shard=${{ matrix.shard }}/2
+
+  # The verdict on both halves, under the job name #2398 is about. Each half has
+  # already compared its files with its own list, so this reads results only.
+  vitest-windows:
+    needs: [vitest-windows-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success"
 
   # Publishes the coverage BASELINE as an artifact. Separate from `check` on
   # purpose: instrumentation adds roughly 10-30% to the suite's wall clock
   # (measured locally: `tests` 765s uninstrumented against 847-982s across
-  # runs), and `check` is already this repo's longest job.
+  # runs).
   #
   # This said "roughly doubles" while citing the same numbers, which is 1.28x at
   # the high end -- a claim a reader could disprove with the arithmetic in the
@@ -372,20 +453,16 @@ jobs:
   # `scripts/ci/coverage-policy.json` against the summary and exits non-zero on
   # a module below its floor, uninstrumented, absent, or collapsed in size.
   #
-  # **That gate is ADVISORY, because this job is not a required status check.**
-  # A red `coverage` does not block a merge today; making it required is a
-  # branch-protection setting, tracked in its own issue. Do not describe this
-  # job as blocking until that flips — re-measure with
-  # `gh api repos/bloknayrb/tandem/branches/master/protection` rather than
-  # trusting this comment.
+  # `coverage` is a required status check since 2026-12-22 (#1728), so a red one
+  # blocks a merge. Two shards measure half the suite each; `coverage` merges
+  # them and judges the result.
   #
   # A percentage floor detects new code arriving untested. It does NOT detect
-  # deleted behaviour — the arithmetic is in the comparator's header. The half
-  # that catches deletion, and the half that blocks, are the same one:
-  # `tests/scripts/coverage-gate-wiring.test.ts` runs inside `check` and fails
-  # there if the gated set shrinks, a floor drifts past its allowance, a gated
-  # module's named behavioural suite disappears, a coverage-ignore hint appears
-  # in a gated file, or this job becomes conditional.
+  # deleted behaviour — the arithmetic is in the comparator's header. That
+  # is `tests/scripts/coverage-gate-wiring.test.ts`'s: it runs inside `check` and
+  # fails there if the gated set shrinks, a floor drifts past its allowance, a gated
+  # module's named behavioural suite disappears, or a coverage-ignore hint
+  # appears in a gated file.
   #
   # It DOES fail when the measurement did not happen, and there is no `|| true`
   # anywhere for that reason. "No repository-wide threshold" is a statement
@@ -417,8 +494,13 @@ jobs:
   #
   # tests/scripts/coverage-manifest-wiring.test.ts parses this job and fails --
   # inside `check` -- if any of the above changes or the job is removed.
-  coverage:
+  coverage-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -430,20 +512,70 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      - name: Measure this half
+        run: npm run test:coverage -- --shard=${{ matrix.shard }}/2 --reporter=default --reporter=blob --outputFile.blob=coverage-blobs/blob-${{ matrix.shard }}.json
+        timeout-minutes: 30
+
+      - name: Upload this half's measurement
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage-blob-${{ matrix.shard }}
+          path: coverage-blobs/
+          if-no-files-found: error
+          # "Re-run failed jobs" uploads the same name again.
+          overwrite: true
+
+  # The required check. It judges the two halves together, never one alone: a
+  # floor means nothing on half a suite. `if: always()` for the same reason as
+  # `check` below: a failed half would otherwise skip this job, which passes.
+  coverage:
+    needs: [coverage-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+        if: ${{ !cancelled() }}
+
+      - name: Download both halves
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-blob-?
+          path: coverage-blobs
+          merge-multiple: true
+
       - name: Coverage baseline
         id: baseline
-        run: npm run test:coverage
-        timeout-minutes: 30
+        if: ${{ !cancelled() }}
+        run: npm run coverage:merge
 
       - name: Coverage manifest
         if: ${{ !cancelled() }}
         run: npm run coverage:manifest
 
+      # The measurement completed only if both halves did and they merged.
       - name: Coverage floors
         if: ${{ !cancelled() }}
         run: npm run coverage:gate
         env:
-          TANDEM_MEASUREMENT_OUTCOME: ${{ steps.baseline.outcome }}
+          TANDEM_MEASUREMENT_OUTCOME: ${{ needs.coverage-shard.result == 'success' && steps.baseline.outcome || needs.coverage-shard.result }}
 
       # `Upload coverage baseline` stays LAST. It is `if: always()` and its
       # `path:` names coverage/baseline-manifest.json, which the `Coverage
@@ -455,6 +587,7 @@ jobs:
         if: always()
         with:
           name: coverage-baseline
+          overwrite: true
           path: |
             coverage/baseline-manifest.json
             coverage/coverage-summary.json
@@ -557,12 +690,9 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
-      # Same reason as the step of this name in `check`.
-      - name: Drop the unused Google Chrome apt source
-        run: sudo find /etc/apt/sources.list.d -maxdepth 1 -name 'google*' -print -delete
-
+      # As in `check-e2e`, which says why there is no `--with-deps`.
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Perf harness smoke
         run: npm run perf:gate -- --reporter=list,json
@@ -582,8 +712,17 @@ jobs:
             perf-smoke-report.json
             tests/perf/test-results/
 
-  check:
+  # `check` in parts, so they run at the same time (2026-12-24): one job took 30
+  # minutes, 16 of them E2E and 9 the unit tests. `check-static`, `check-unit` and
+  # `check-e2e` do the work. `check`, below them, keeps the name branch protection
+  # requires and passes only if every part did. Each part builds the `dist/` it reads.
+  #
+  # A new part must be added to `check`'s `needs` and to the count its first step
+  # compares; tests/scripts/check-split-wiring.test.ts fails otherwise, and `check`
+  # runs that test itself.
+  check-static:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -594,19 +733,11 @@ jobs:
           cache: npm
 
       # Pinned rather than trusting the runner image to expose a Python at all.
-      # Both `npm run test:acceptance-harness` (via
-      # scripts/spikes/run-acceptance-harness.mjs) and the vitest fixture block
-      # resolve `python3` then `python`, so either name satisfies them -- but if no
-      # interpreter can be provisioned this step fails the job, which is the only
-      # acceptable alternative to running the gate. Never a skipped step.
-      #
-      # It sits HERE, not next to the harness step, because the `Test` step needs
-      # it too: tests/scripts/acceptance-harness-wiring.test.ts spawns
-      # scripts/spikes/run_acceptance_tests.py against deliberately broken fixture
-      # suites, and those assertions are the only coverage the runner's decisions
-      # have. They fail rather than skip when no interpreter is found, so without
-      # this they would fail confusingly instead of not at all -- but failing
-      # confusingly is still a cost worth removing.
+      # `npm run test:acceptance-harness` (via
+      # scripts/spikes/run-acceptance-harness.mjs) resolves `python3` then `python`,
+      # so either name satisfies it -- but if no interpreter can be provisioned this
+      # step fails the job, which is the only acceptable alternative to running the
+      # gate. Never a skipped step.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
@@ -622,6 +753,7 @@ jobs:
       # scripts/knip-baseline.json. Pinned by tests/scripts/knip-ratchet.test.ts.
       - name: Dead-code ratchet (knip)
         run: node scripts/ci/knip-ratchet.mjs
+
       # Cyclomatic complexity as a per-function ratchet (cap 15 for src TS):
       # fails on a new over-cap function, on a frozen one that grew, and on one
       # that shrank without its ceiling being lowered. Baseline:
@@ -709,47 +841,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
         with:
           toolchain: stable
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+
       - name: Check desktop third-party notices for every release target
         run: node scripts/third-party-notices/generate.mjs check-crates
-
-      - name: Test
-        run: npm test -- --run --reporter=default --reporter=json --outputFile.json=.vitest-report.json
-
-      # #1673: vitest's summary counts what it RAN, and nothing compared that
-      # against what it COLLECTED. A run that loses files to
-      # `[vitest-pool]: Failed to start forks worker` reports a smaller total
-      # and can exit 0 — a green that should be red.
-      #
-      # `if: ${{ !cancelled() }}`, never `always()` and never `success()`: a run
-      # can both fail a test AND lose files, so the anchor must survive a red
-      # `Test`, while `success()` would re-create the bug this step is about.
-      #
-      # An exit-3 here after a SKIPPED `Test` step means an earlier step in this
-      # job failed (npm ci, a lint, a typecheck) and vitest never ran — not that
-      # files were lost. This step's last output line tells the two apart: a
-      # named cannot-evaluate reason, versus a DID-NOT-RUN list.
-      #
-      # tests/scripts/vitest-file-anchor-wiring.test.ts pins this step's `run`,
-      # `if`, `continue-on-error` and `shell`, and the `Test` step's `run`, all
-      # by exact equality (ADR-051).
-      - name: Every collected test file actually ran
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/vitest-file-anchor.mjs .vitest-report.json
-
-      # Multi-session ownership (#2358, ADR-054) is on: an unset TANDEM_OWNERSHIP
-      # follows the `true` literal, so this job's Test step runs flag-on. This
-      # refuses the run unless tests/server/ownership-anchor.test.ts, which runs
-      # only in a flag-on process, passed, so a suite that came out flag-off
-      # (the literal set back, or a variable leaking in) reads red. It took this
-      # over from the `ownership-flag-on` job, deleted once branch protection
-      # stopped requiring it. Same `if` as the file anchor above, for the same
-      # reason. tests/scripts/ownership-flag-on-wiring.test.ts pins this step.
-      - name: Ownership anchor ran flag-on
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/ownership-flag-on-runner.mjs .vitest-report.json
 
       # The session-monitor acceptance harness (82 tests) guards the first-use
       # auto-arm gate and had no runner in CI or the pre-push hook until #1399 --
@@ -795,18 +893,115 @@ jobs:
         run: node scripts/ci/monitor-smoke.mjs
         timeout-minutes: 1
 
-      # The GitHub-hosted Ubuntu image ships a Google Chrome apt source that we do
-      # not use — Playwright downloads its own chromium binary, and `--with-deps`
-      # installs system libraries rather than Chrome. When that repo serves a
-      # Packages.gz whose hash disagrees with its Release file, `apt-get update`
-      # exits 100 and every job that touches apt dies in its dependency step,
-      # before any Tandem code runs. Dropping the source makes an outage in a
-      # repository we have no use for stop gating merges.
-      - name: Drop the unused Google Chrome apt source
-        run: sudo find /etc/apt/sources.list.d -maxdepth 1 -name 'google*' -print -delete
+  # The vitest suite, half per shard. Its file list is split by path, so each
+  # shard holds about half the files and, as measured, about half the time.
+  check-unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+
+      # The Test step needs a Python: tests/scripts/acceptance-harness-wiring.test.ts
+      # spawns the harness runner, and fails rather than skips without one.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - run: npm ci --ignore-scripts
+
+      # Above `Test`: several suites skip without `dist/` (#1748). The bundles are
+      # all they read; `check-static` runs the full build.
+      - name: Build
+        run: npm run build:server
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+
+      # `tests/server/acp/acp-engine.test.ts` runs the managed agent under the
+      # real reaper. Elsewhere that test skips when no reaper is built;
+      # TANDEM_REQUIRE_REAPER makes this required job fail instead, so the test
+      # cannot stop running unnoticed (`tests/scripts/acp-reaper-wiring.test.ts`).
+      - name: Build reaper for the managed-agent engine test
+        run: cargo build --release --manifest-path reaper/Cargo.toml
+
+      - name: Test
+        env:
+          TANDEM_REQUIRE_REAPER: "1"
+        run: npm test -- --run --shard=${{ matrix.shard }}/2 --reporter=default --reporter=json --outputFile.json=vitest-report-${{ matrix.shard }}.json
+
+      # #1673: vitest's summary counts what it RAN, and nothing compared that
+      # against what it COLLECTED. A run that loses files to
+      # `[vitest-pool]: Failed to start forks worker` reports a smaller total
+      # and can exit 0 — a green that should be red.
+      #
+      # Checked here against this shard's own list, so "re-run failed jobs"
+      # repeats the lost tests, and again in `check` over both shards.
+      #
+      # `if: ${{ !cancelled() }}`, never `always()` and never `success()`: a run
+      # can both fail a test AND lose files, so the anchor must survive a red
+      # `Test`, while `success()` would re-create the bug this step is about.
+      #
+      # An exit-3 here after a SKIPPED `Test` step means an earlier step in this
+      # job failed and vitest never ran — not that files were lost. This step's
+      # last output line tells the two apart.
+      #
+      # tests/scripts/vitest-file-anchor-wiring.test.ts pins this step's `run`,
+      # `if`, `continue-on-error` and `shell`, and the `Test` step's `run`, all
+      # by exact equality (ADR-051).
+      - name: Every collected test file actually ran
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/vitest-file-anchor.mjs vitest-report-${{ matrix.shard }}.json --shard=${{ matrix.shard }}/2
+
+      - name: Upload the vitest report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: vitest-report-${{ matrix.shard }}
+          path: vitest-report-${{ matrix.shard }}.json
+          if-no-files-found: error
+          # "Re-run failed jobs" uploads the same name again.
+          overwrite: true
+
+  # The Playwright suite, a third per shard. Each shard has a runner of its own,
+  # and with it the reserved ports and the one server the suite drives.
+  check-e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build:server
+
+      # Without `--with-deps`: the runner image has Chrome, and so the libraries a
+      # Chromium needs. The flag added only CJK, Thai and X11 fonts, from an apt
+      # mirror that took over 3 minutes in 1 run of 20 and once 22 (2026-12-23). A
+      # library the image stops shipping fails every test at launch.
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Clear ports before E2E
         run: |
@@ -850,13 +1045,32 @@ jobs:
           fi
 
       - name: E2E tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/3 --reporter=dot,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: e2e-report-${{ matrix.shard }}.json
+
+      # Playwright compares nothing against the suite it was given. This shard's
+      # tests must each carry a result; `check` repeats it over all three.
+      - name: Every listed E2E test actually ran
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/e2e-shard-anchor.mjs e2e-report-${{ matrix.shard }}.json --shard=${{ matrix.shard }}/3
+
+      - name: Upload the E2E report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-report-${{ matrix.shard }}
+          path: e2e-report-${{ matrix.shard }}.json
+          if-no-files-found: error
+          # "Re-run failed jobs" uploads the same name again.
+          overwrite: true
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
+          overwrite: true
           # `test-results/` carries Playwright's trace.zip and failure
           # screenshots (playwright.config.ts sets `trace: on-first-retry` and
           # `screenshot: only-on-failure`; video is deliberately NOT enabled).
@@ -865,3 +1079,71 @@ jobs:
           path: |
             playwright-report/
             test-results/
+
+  # The required check. `if: always()` is what makes it one: without it a failed
+  # part would SKIP this job, and branch protection counts a skipped check as a
+  # pass. The first step fails unless every part's result is `success`.
+  #
+  # The steps after it run even when a part failed, because a run can fail a test
+  # and lose files. `!cancelled()` ends them when a newer push replaces the run.
+  check:
+    needs: [check-static, check-unit, check-e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success success"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+        if: ${{ !cancelled() }}
+
+      # ADR-051 rests on the wiring tests running inside `check`. They run in
+      # `check-unit`, which blocks only through the two lines this one pins, so it
+      # runs here as well.
+      - name: The parts are still wired to this job
+        if: ${{ !cancelled() }}
+        run: npx vitest run tests/scripts/check-split-wiring.test.ts
+
+      # By pattern, into one directory; every report has a name of its own.
+      - name: Download the shards' reports
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{vitest,e2e}-report-?"
+          path: shard-reports
+          merge-multiple: true
+
+      # Both shards against the whole collected list: a shard that was dropped, or
+      # run twice, is missing files here even though each shard's own check passed.
+      - name: Every collected test file actually ran
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/vitest-file-anchor.mjs shard-reports/vitest-report-1.json shard-reports/vitest-report-2.json
+
+      # Multi-session ownership (#2358, ADR-054) is on: an unset TANDEM_OWNERSHIP
+      # follows the `true` literal, so `check-unit`'s Test step runs flag-on. This
+      # refuses the run unless tests/server/ownership-anchor.test.ts, which runs
+      # only in a flag-on process, passed, so a suite that came out flag-off
+      # (the literal set back, or a variable leaking in) reads red. It took this
+      # over from the `ownership-flag-on` job, deleted once branch protection
+      # stopped requiring it. Same `if` as the file anchor above, for the same
+      # reason. tests/scripts/ownership-flag-on-wiring.test.ts pins this step.
+      - name: Ownership anchor ran flag-on
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/ownership-flag-on-runner.mjs shard-reports/vitest-report-1.json shard-reports/vitest-report-2.json
+
+      - name: Every listed E2E test actually ran
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/e2e-shard-anchor.mjs shard-reports/e2e-report-1.json shard-reports/e2e-report-2.json shard-reports/e2e-report-3.json

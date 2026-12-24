@@ -193,6 +193,25 @@ const WRITER_SITES: Record<
       "read-modify-write cycle and never a Claude config file — named in the #1599 " +
       "entry in docs/security.md so the accepted scope is unchanged.",
   },
+  "src/server/integrations/opencode-config.ts": {
+    sites: 3,
+    disposition: "covered",
+    why:
+      "ADR-060 D3 (#2764, re-accepted by Bryan 2026-12-20): isolated writer/remover for OpenCode's " +
+      "`opencode.json` (one `atomicWriteOpencodeJson` call, plus its internal `writeFile` and " +
+      "`rename`). Reads the `opencode.jsonc` beside it and never writes it. Enforces " +
+      "`assertPathSafe`, refuses symlinks and an `opencode.json` holding comments, backs up via " +
+      "`reserveBackup`, and never imports `token-file.ts`.",
+  },
+  "src/server/integrations/opencode-plugin-file.ts": {
+    sites: 3,
+    disposition: "out-of-scope",
+    why:
+      "#2764: `plugins/tandem-wake.js` in OpenCode's settings folder, a whole file of " +
+      "Tandem's own, through one `wx` temp file and its `rename`. No read-modify-write, " +
+      "never a client's config, no token; a file without Tandem's first line is left " +
+      "alone. Named in the #1599 entry in docs/security.md so the accepted scope is unchanged.",
+  },
   "src/server/integrations/walkthrough.ts": {
     sites: 1,
     disposition: "out-of-scope",
@@ -228,16 +247,23 @@ const WRITER_SITES: Record<
  * writer set repo-wide without pinning every unrelated `writeFile` in `src/`.
  */
 const CONFIG_API =
-  /\b(applyConfig|applyConfigWithToken|removeConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget)\b/;
+  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|removeTargetConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
 
 const CONFIG_API_REFERENCES = [
+  "src/cli/doctor-opencode.ts",
   "src/cli/doctor.ts",
   "src/cli/rotate-token.ts",
   "src/cli/setup.ts",
   "src/cli/uninstall-scrub.ts",
   "src/server/integrations/api-routes.ts",
+  // #2764: the apply route's OpenCode item, split out of `api-routes.ts`. It
+  // writes through `opencode-config.ts`, so the writer set is unchanged.
+  "src/server/integrations/apply-item.ts",
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
+  "src/server/integrations/opencode-config.ts",
+  // #2764: finds OpenCode's settings folder, for the wake plugin beside the config. Reads only.
+  "src/server/integrations/opencode-plugin-read.ts",
   // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
   // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
   "src/server/integrations/stale-entry-nudge.ts",
@@ -266,6 +292,10 @@ const CONFIG_API_REFERENCES = [
  */
 const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/cli/rotate-token.ts": 4,
+  // ADR-060: both files write Tandem's own app-data root (`acp-settings.json`
+  // and `managed-agent.json`), never a Claude or OpenCode user config file.
+  "src/server/acp/acp-settings.ts": 1,
+  "src/server/acp/managed-agent.ts": 1,
   // #1787: the app-data ownership stamp. THREE durable writes, not one — the
   // `fs.cp` one-time legacy migration is in the counted idiom set alongside the
   // stamp's own `atomicWrite`, and the review added a third: the migration's
@@ -288,7 +318,10 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // unlinking it. Both destinations are inside Tandem's OWN annotations dir —
   // no Claude config file is reachable from either — so this is a census
   // update, not a widening of the accepted scope in docs/security.md.
-  "src/server/annotations/store.ts": 7,
+  "src/server/annotations/store.ts": 6,
+  // The `fs.copyFile` above, moved out of store.ts with `preservePartialEnvelope`
+  // (#2777). Same destination, no scope change.
+  "src/server/annotations/partial-envelope.ts": 1,
   // #2009: rename recovery's bounded READ of its target envelope's head, an
   // `fs.open(file, "r")`. The idiom list counts every `fs.open`
   // conservatively; this one writes nothing, and never a Claude config, so the
@@ -309,6 +342,10 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/integrations/apply.ts": 10,
   "src/server/integrations/backup.ts": 3,
   "src/server/integrations/install-claude-cli.ts": 2,
+  "src/server/integrations/opencode-config.ts": 3,
+  // #2764: `plugins/tandem-wake.js`, a whole file of Tandem's own, and the
+  // `tandem-wake.off` note beside it.
+  "src/server/integrations/opencode-plugin-file.ts": 3,
   "src/server/integrations/storage.ts": 8,
   // #2198: `v1-walkthrough.json`, same app-data root, never a Claude config.
   "src/server/integrations/bridge-copy.ts": 2,
@@ -386,6 +423,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // the accepted #1599 scope is unchanged.
   "src/server/models/chat-answerer.ts": 7,
   "src/server/models/store.ts": 1,
+  // `model-keys.json`, a local model's API keys (#2778).
+  "src/server/models/model-keys.ts": 1,
   // 4th is `touchSession`, which rewrites one metadata field of a session
   // record in SESSION_DIR; 5th is `restampMovedSession`'s `atomicWrite`, which
   // rewrites the stored path of a session moved from a short spelling's key

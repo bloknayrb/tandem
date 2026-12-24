@@ -64,7 +64,7 @@ test("settings modal opens via brand menu and exposes dwell slider", async ({ pa
   // Modal mounts with its own testid
   const modal = page.locator("[data-testid='settings-modal']");
   await expect(modal).toBeVisible({ timeout: 2_000 });
-  await expect(page.locator("[data-testid='settings-modal-tab-appearance']")).toHaveAttribute(
+  await expect(page.locator("[data-testid='settings-modal-tab-general']")).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -162,12 +162,17 @@ test("settings dialog sections and About panel reflect the redesign closeout", a
   await expect(modal).toBeVisible({ timeout: 2_000 });
 
   for (const id of [
+    "general",
     "appearance",
     "editor",
-    "accessibility",
     "collaboration",
-    "claude-code",
+    "accessibility",
+    "notifications",
     "shortcuts",
+    "claude-code",
+    "models",
+    "network",
+    "license",
     "about",
   ]) {
     await expect(page.locator(`[data-testid='settings-modal-tab-${id}']`)).toBeVisible();
@@ -217,7 +222,7 @@ test("selection toolbar toggle persists and drives toolbar visibility", async ({
   await openSettingsViaBrandMenu(page);
   const modal = page.locator("[data-testid='settings-modal']");
   await expect(modal).toBeVisible({ timeout: 2_000 });
-  await page.locator("[data-testid='settings-modal-tab-claude-code']").click();
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
 
   const toggle = modal.locator("[data-testid='settings-modal-selection-toolbar-toggle'] input");
   if (await toggle.isChecked()) {
@@ -242,7 +247,7 @@ test("selection toolbar toggle persists and drives toolbar visibility", async ({
 
   await openSettingsViaBrandMenu(page);
   const reopenedModal = page.locator("[data-testid='settings-modal']");
-  await reopenedModal.locator("[data-testid='settings-modal-tab-claude-code']").click();
+  await reopenedModal.locator("[data-testid='settings-modal-tab-editor']").click();
   const reopenedToggle = reopenedModal.locator(
     "[data-testid='settings-modal-selection-toolbar-toggle'] input",
   );
@@ -787,16 +792,19 @@ test("settings modal stays within viewport on short screens", async ({ page }) =
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
 
-  // Target the modal's scroll body directly (rather than a positional
-  // `section > div` selector) — the tab content panel is where overflow
-  // is expected to kick in on short screens.
-  const scrollRegion = page.locator("[data-testid='settings-modal'] .settings-modal-content-body");
+  // A page long enough to overflow: General, the first one, fits. This short,
+  // the page name scrolls with the page, so the whole content pane is the scroller.
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
+  const scrollRegion = page.locator("[data-testid='settings-modal'] .settings-modal-content");
   const { overflowed, overflowY } = await scrollRegion.evaluate((el) => ({
     overflowed: el.scrollHeight > el.clientHeight,
     overflowY: window.getComputedStyle(el).overflowY,
   }));
   expect(overflowed).toBe(true);
   expect(overflowY).toBe("auto");
+  const last = page.locator("[data-testid='settings-link-default-folder']");
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
 });
 
 // Verifies that selections are buffered server-side and no longer emitted
@@ -949,13 +957,13 @@ test("settings dialog at 600x800 viewport — section nav reachable without hori
   // overflow:hidden on the dialog means scrollWidth === clientWidth, but we
   // want to confirm each button's right edge is inside the dialog, proving
   // the single-column layout is in effect and buttons are not clipped away.
-  const navButtons = dialog.locator("nav[aria-label='Settings sections'] button");
+  const navButtons = dialog.locator("nav[aria-label='Settings pages'] button");
   await expect(navButtons.first()).toBeVisible();
 
   // Collect all button rects in a single round-trip to avoid N serial calls.
   const { dialogRight, buttonRects } = await page.evaluate(() => {
     const dlg = document.querySelector("[data-testid='settings-modal']")!;
-    const btns = Array.from(dlg.querySelectorAll("nav[aria-label='Settings sections'] button"));
+    const btns = Array.from(dlg.querySelectorAll("nav[aria-label='Settings pages'] button"));
     const dr = dlg.getBoundingClientRect();
     return {
       dialogRight: dr.x + dr.width,
@@ -966,6 +974,7 @@ test("settings dialog at 600x800 viewport — section nav reachable without hori
     };
   });
 
+  expect(buttonRects).toHaveLength(12);
   for (const btn of buttonRects) {
     expect(btn.width).toBeGreaterThan(0);
     expect(btn.right).toBeLessThanOrEqual(dialogRight + 1);
@@ -1001,9 +1010,8 @@ test("settings dialog resize from 1280 to 600 with focus inside — focus surviv
 }) => {
   const dialog = await openSettingsDialog(page, 1280, 800);
 
-  // Tab twice to land focus on an interactive control inside the dialog.
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // A page button: the narrow window hides the list it is in.
+  await dialog.getByTestId("settings-modal-tab-general").focus();
 
   // Guard: confirm focus is inside before triggering reflow.
   const focusInDialogBefore = await dialog.evaluate((dlg) => dlg.contains(document.activeElement));
@@ -1033,6 +1041,18 @@ test("settings dialog resize from 1280 to 600 with focus inside — focus surviv
   expect(focusInDialogAfter).toBe(true);
 });
 
+test("a press on the page beside the open Settings drawer closes the drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  const dialog = await openSettingsDialog(page);
+  const hamburger = page.getByTestId("settings-modal-narrow-hamburger");
+  await hamburger.click();
+  await expect(hamburger).toHaveAttribute("aria-expanded", "true");
+  const box = (await dialog.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height / 2);
+  await expect(hamburger).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog).toBeVisible();
+});
+
 test("settings dialog resize from 600 to 1280 with focus on the hamburger — focus survives reflow", async ({
   page,
 }) => {
@@ -1055,9 +1075,7 @@ test("settings dialog resize from 600 to 1280 with focus on the hamburger — fo
     expect(
       await dialog.evaluate((dlg) => {
         const active = document.activeElement;
-        const current = dlg.querySelector(
-          'nav[aria-label="Settings sections"] [aria-current="page"]',
-        );
+        const current = dlg.querySelector('nav[aria-label="Settings pages"] [aria-current="page"]');
         return active !== null && active === current;
       }),
     ).toBe(true);
@@ -1078,4 +1096,19 @@ test("settings dialog at 600x800 viewport — section content readable, no clipp
   const contentBox = await dialog.locator("[data-testid='settings-modal-content']").boundingBox();
   expect(contentBox).not.toBeNull();
   expect(contentBox!.width).toBeGreaterThanOrEqual(200);
+});
+
+// The smallest window Tandem is checked at: the top bar and the page's name
+// must leave room to read and use the page itself.
+test("settings dialog at 640x360 viewport — most of the page stays in view", async ({ page }) => {
+  const dialog = await openSettingsDialog(page, 640, 360);
+  const body = dialog.locator(".settings-modal-content-body");
+  const box = await body.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(120);
+
+  await page.getByTestId("settings-modal-narrow-hamburger").click();
+  await page.getByTestId("settings-modal-tab-about").scrollIntoViewIfNeeded();
+  await page.getByTestId("settings-modal-tab-about").click();
+  await expect(dialog.getByRole("heading", { level: 2, name: "Help & about" })).toBeVisible();
 });

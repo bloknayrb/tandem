@@ -27,6 +27,14 @@ import type { TandemNotification } from "../../shared/types";
 /** Why the AI features are off on this client. One union, shared with the server's refusal. */
 export type AiNotice = AiRefusalKind;
 
+/**
+ * The License section an AI-off notice opens. The form is what most people need,
+ * but for a saved key that failed its check the reason is in the status above it.
+ */
+export function aiOffSection(notice: AiNotice | null): "license-status" | "activate-license" {
+  return notice === "unverifiable" ? "license-status" : "activate-license";
+}
+
 /** The kind-neutral label for a disabled AI control: tooltips, placeholders, headings. */
 export const AI_OFF_TITLE = "AI features are off";
 

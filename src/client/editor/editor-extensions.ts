@@ -191,9 +191,10 @@ const LinkWithHoverTitle = Link.extend({
  *   stripping it back out would mean editing text the user typed on purpose.
  *
  * A third — that preserved newlines would render as collapsed spaces because
- * nothing sets `white-space` on `.tandem-editor` — is not real: `@tiptap/core`
- * injects `.ProseMirror { white-space: pre-wrap }` itself (`injectCSS` defaults
- * to true and is not disabled here), so do NOT add a rule for it.
+ * nothing sets `white-space` on `.tandem-editor` — was real in the desktop app
+ * until 1.2.1: Tiptap's own rule is a run-time <style>, which the desktop's CSP
+ * blocks. `tiptap-base.css` sets it now, so do NOT add another rule for it.
+ * `soft-wrap.ts` then draws each soft line end as a space on purpose.
  */
 const SoftWrapParagraph = Paragraph.extend({ whitespace: "pre" });
 
@@ -269,6 +270,15 @@ const TableWithAlignment = Table.extend({
 });
 
 /**
+ * Subscript without its stock `Mod-,`: that is Tandem's Settings shortcut, and
+ * with the caret in the editor one press did both (#2802). The mark itself is
+ * unchanged, so an imported or pasted subscript still shows.
+ */
+const SubscriptWithoutShortcut = Subscript.extend({
+  addKeyboardShortcuts: () => ({}),
+});
+
+/**
  * Strikethrough on Ctrl+Shift+X, the chord the toolbar and the shortcut list
  * name. Tiptap 3's Strike binds Mod-Shift-s, which is also Save As: one
  * keystroke struck the selection and opened Save As. Bound here instead of
@@ -313,7 +323,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     Underline,
     StrikeX,
     Superscript,
-    Subscript,
+    SubscriptWithoutShortcut,
     // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the
     // marked `[N]` text on sync (see DOCX_INLINE_MARKS / #1123 Tier-A #3 PR 2).
     FootnoteRefMark,

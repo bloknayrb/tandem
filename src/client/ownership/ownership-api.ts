@@ -12,7 +12,10 @@
  */
 
 import { API_OWNERSHIP, API_OWNERSHIP_OWNERS } from "../../shared/api-paths";
-import type { PublishedDisplayKind } from "../../shared/ownership-published";
+import {
+  PUBLISHED_DISPLAY_KINDS,
+  type PublishedDisplayKind,
+} from "../../shared/ownership-published";
 import { API_BASE } from "../utils/fileUpload";
 
 export type OwnershipAction = "release" | "assign";
@@ -30,7 +33,7 @@ export interface OwnerChoice {
   readonly canTake: boolean;
 }
 
-const DISPLAY_KINDS = new Set(["Tandem's Claude", "terminal", "Claude Desktop", "other app"]);
+const DISPLAY_KINDS: ReadonlySet<string> = new Set(PUBLISHED_DISPLAY_KINDS);
 
 /** Release or Assign one open document. Never throws. */
 export function postDocumentOwnership(

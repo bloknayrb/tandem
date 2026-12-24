@@ -145,6 +145,7 @@ import {
 } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
+import { moveStaleAnchors, type StaleAnchors } from "./stale-session-anchors.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
@@ -625,7 +626,8 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     restoreInto: (d) => maybeRestoreSession(resolved, d, fileName, format, readOnly, id),
   });
   const restoredFromSession = restore.restored;
-  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly);
+  const stale = await moveStaleAnchors(doc, restore, resolved, format);
+  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, stale);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 
   // Second half of the fallback-anchor repair (#1800, site b), as an anchor overlay (#1863). The
@@ -637,12 +639,9 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   // overlayFallbackAnchors. Gated on the restore result rather than unconditional, because an
   // every-open refresh is a wider behaviour change than this fix is scoped to make.
   //
-  // Placed AFTER finalizeDocOpen rather than threaded through it as a seventh
-  // parameter: wireAnnotationStore runs inside finalizeDocOpen, which receives
-  // no restore result. openDocumentWhenReady awaits prepare() before
-  // broadcastOpenDocs(), so this is genuinely after the merge on every path
-  // it can run on. Residual: a Hocuspocus onLoadDocument doc swap landing
-  // between the two lines writes the repair into an orphan — narrow, stated.
+  // Placed AFTER finalizeDocOpen: openDocumentWhenReady awaits prepare() before
+  // broadcastOpenDocs(), so this is after the merge on every path. Residual: an
+  // onLoadDocument doc swap between the two lines orphans the repair (narrow).
   //
   // ONE withMcp transaction (the overlay, then the repair inside it with
   // skipTransact): the durable observer is attached by now, and only a
@@ -1081,6 +1080,8 @@ interface RestoreResult {
    * clone-time anchor repair. Its presence gates the post-merge anchor overlay
    * at the normal-open call site (#1863). */
   fallbackAnnotations?: ReadonlyMap<string, Annotation>;
+  /** The stale-model session that was dropped: its text places the stored records. */
+  staleSession?: LoadedSession["session"];
   unsavedRestore?: {
     diskChanged: boolean;
     sessionMtime: number;
@@ -1365,16 +1366,14 @@ async function maybeRestoreSession(
 ): Promise<RestoreResult> {
   const loaded: LoadedSession | null = await loadSessionWithinStateCap(resolved, fileName, id);
   // `sessionModelIsStale` stays FIRST: a stale-model session returns before
-  // `restoreYDoc` and never reaches the catch below — which is also why the
-  // catch is not wrapped around it.
+  // `restoreYDoc`, so the catch below is not wrapped around it.
   if (loaded && sessionModelIsStale(loaded.session)) {
-    // #1448 W3. Falling through to a fresh parse of the source file, which is
-    // the same content read by a load path that no longer damages it. Only
-    // clean, on-disk sessions reach here — see `sessionModelIsStale`.
+    // #1448 W3. Fall through to a fresh parse by a load path that no longer
+    // damages the file. Only clean, on-disk sessions reach here.
     console.error(
       `[Tandem] Session for ${fileName} predates the current document model; re-reading from the file`,
     );
-    return { restored: false };
+    return { restored: false, staleSession: loaded.session };
   }
   if (loaded) {
     // `active` is the record every later read is off: the mtime winner, or
@@ -1603,6 +1602,7 @@ async function finalizeDocOpen(
   fileName: string,
   format: string,
   readOnly: boolean,
+  stale?: StaleAnchors,
 ): Promise<void> {
   await openDocumentWhenReady(
     { id, filePath: resolved, format, readOnly, source: "file" },
@@ -1610,7 +1610,7 @@ async function finalizeDocOpen(
       writeDocMeta(doc, id, fileName, format, readOnly);
       await initSavedBaseline(doc, resolved);
       // Normal first open of a real file — enable rename recovery (#313).
-      await wireAnnotationStore(id, doc, resolved, { allowRecovery: true });
+      await wireAnnotationStore(id, doc, resolved, { allowRecovery: true, ...stale });
 
       // Register the autosave dirty-tracking observer NOW (#851), after content
       // has been loaded into the body — so the open-time baseline is "clean" and

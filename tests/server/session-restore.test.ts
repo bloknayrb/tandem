@@ -50,7 +50,7 @@ vi.mock(import("../../src/server/documents/populate.js"), async (importOriginal)
   };
 });
 
-import { docHash } from "../../src/server/annotations/doc-hash.js";
+import { contentHash, docHash } from "../../src/server/annotations/doc-hash.js";
 import { type AnnotationDocV1, KEY_IDENTITY_FORMAT } from "../../src/server/annotations/schema.js";
 import {
   closeStore,
@@ -775,6 +775,119 @@ describe("corrupt ydocState quarantine (#1800)", () => {
     // Presence after wireAnnotationStore — anchor kind is pinned by the
     // fallback re-anchor cases below, not here.
     expect(doc.getMap(Y_MAP_ANNOTATIONS).get("survivor")).toBeDefined();
+  });
+
+  describe("comments follow their words when math is first read as math", () => {
+    // Revision 6 keeps a formula's backslashes, so the new text is longer than
+    // the old one and everything after the formula moves.
+    async function setup(
+      name: string,
+      placedIn?: (old: string) => string,
+    ): Promise<{ resolved: string; old: Y.Doc }> {
+      const { resolved } = await writeDocFile(
+        name,
+        "Let $\\{x\\}$ and $a\\,b$ be.\n\nThe target word.\n",
+      );
+      const old = new Y.Doc();
+      old.transact(() => {
+        appendParagraph(old, "Let ${x}$ and $a,b$ be.");
+        appendParagraph(old, "The target word.");
+      }, "internal");
+      const from = extractText(old).indexOf("target");
+      const anchored = anchoredRange(old, toFlatOffset(from), toFlatOffset(from + 6));
+      if (!anchored.ok || !anchored.fullyAnchored) throw new Error("fixture did not anchor");
+      // As the browser writes one: no textSnapshot to notice a wrong position by.
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: anchored.range,
+        relRange: anchored.relRange,
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      const meta = placedIn && { contentHash: contentHash(placedIn(extractText(old))) };
+      await seedEnvelope(resolved, [comment], [], meta);
+      return { resolved, old };
+    }
+
+    async function openAndRead(resolved: string): Promise<{ marked: string; doc: Y.Doc }> {
+      const res = await openFromDisk(resolved);
+      const doc = getOrCreateDocument(res.documentId);
+      const text = extractText(doc);
+      expect(text).toContain("$\\{x\\}$");
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      return { marked: text.slice(ann.range.from, ann.range.to), doc };
+    }
+
+    it("from the dropped session", async () => {
+      const { resolved, old } = await setup("formula.md");
+      const sessionPath = await writeSessionFile(resolved, "md", old, false);
+      const rec = JSON.parse(await fs.readFile(sessionPath, "utf-8")) as Record<string, unknown>;
+      rec.modelRevision = 5;
+      await fs.writeFile(sessionPath, JSON.stringify(rec), "utf-8");
+
+      const { marked, doc } = await openAndRead(resolved);
+      expect(marked).toBe("target");
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(refreshRange(ann, doc).kind).toBe("ok");
+    });
+
+    it("in a file that was closed, so has no session", async () => {
+      const { resolved } = await setup("closed-formula.md", (old) => old);
+      const { marked, doc } = await openAndRead(resolved);
+      expect(marked).toBe("target");
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(refreshRange(ann, doc).kind).toBe("ok");
+    });
+
+    it("in a closed file whose only math is a block", async () => {
+      const { resolved } = await writeDocFile(
+        "closed-block.md",
+        "$$\na \\\\ b\n$$\n\nThe target word.\n",
+      );
+      const old = "$$\na \\ b\n$$\nThe target word.";
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(extractText(doc)).not.toContain("$");
+      expect(extractText(doc).slice(ann.range.from, ann.range.to)).toBe("target");
+    });
+
+    it("in a file that was renamed while it was closed", async () => {
+      const { resolved } = await setup("before-rename.md", (old) => old);
+      const renamed = path.join(path.dirname(resolved), "after-rename.md");
+      await fs.rename(resolved, renamed);
+      const { marked, doc } = await openAndRead(renamed);
+      expect(marked).toBe("target");
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(refreshRange(ann, doc).kind).toBe("ok");
+      // Stored in the new coordinates, or the next open would find the old ones.
+      const file = path.join(getAnnotationsDir(), `${docHash(renamed)}.json`);
+      await vi.waitFor(async () => {
+        const env = JSON.parse(await fs.readFile(file, "utf-8")) as AnnotationDocV1;
+        expect(env.meta.contentHash).toBe(contentHash(extractText(doc)));
+        expect(env.annotations[0].range).toEqual(ann.range);
+      }, 4000);
+    });
+
+    it("but not when the comments were placed in some other text", async () => {
+      const { resolved } = await setup("other-formula.md", () => "something else");
+      expect((await openAndRead(resolved)).marked).not.toBe("target");
+    });
   });
 
   // ------------------------------------------------------------------

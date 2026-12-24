@@ -312,7 +312,7 @@ describe("SettingsClaudeCodeTab — saved working directory not honoured (#1822)
       byTestId(container, "settings-modal-working-directory-reset")?.click();
     }
     await waitFor(() => {
-      expect(props.notify).toHaveBeenCalledWith("info", "Working directory saved.");
+      expect(props.notify).toHaveBeenCalledWith("info", "Working folder saved.");
     });
     await tick();
     expect(byTestId(container, "settings-modal-working-directory-ignored")).toBeNull();

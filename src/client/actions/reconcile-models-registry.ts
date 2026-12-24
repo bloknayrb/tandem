@@ -97,7 +97,7 @@ export async function reconcileModelsToServerOnce(): Promise<ReconcileOutcome> {
       .then((b: { code?: string }) => b?.code)
       .catch(() => undefined);
     // Not Tandem's own window (#2404): every later write from this page will
-    // be refused too, so the Models tab says so instead of failing per click.
+    // be refused too, so the Models & chat page says so instead of failing per click.
     if (postRes.status === 403 && code === ERROR_CODE_OWN_WINDOW_ONLY) noteModelsWriteRefused();
     console.warn(
       `[tandem] model-registry reconcile POST failed (status ${postRes.status}${

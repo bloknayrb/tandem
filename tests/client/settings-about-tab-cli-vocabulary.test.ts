@@ -3,7 +3,7 @@
 /**
  * #1824 item N — three About-tab toasts unconditionally said 'try `tandem
  * doctor` in a terminal', but the desktop app has no `tandem` command
- * (#1817's own precedent). Desktop must point at the in-tab "Open Log
+ * (#1817's own precedent). Desktop must point at the in-tab "Open log
  * Folder" button instead; the non-Tauri (npm-global / browser) build keeps
  * the CLI wording, since the `tandem` command genuinely exists there.
  *
@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 describe("SettingsAboutTab — internal CLI vocabulary gated on isTauriRuntime (#1824 item N)", () => {
-  it("server-failure toast: desktop says Open Log Folder, browser says tandem doctor", async () => {
+  it("server-failure toast: desktop says Open log folder, browser says tandem doctor", async () => {
     fetchDiagnosticsMock.mockResolvedValue({ ok: false, reason: "server" });
 
     for (const isDesktop of [true, false]) {
@@ -98,17 +98,17 @@ describe("SettingsAboutTab — internal CLI vocabulary gated on isTauriRuntime (
 
       const [, message] = notify.mock.calls[0] as [string, string];
       if (isDesktop) {
-        expect(message).toContain("Open Log Folder");
+        expect(message).toContain("Open log folder");
         expect(message).not.toContain("tandem doctor");
       } else {
         expect(message).toContain("tandem doctor");
-        expect(message).not.toContain("Open Log Folder");
+        expect(message).not.toContain("Open log folder");
       }
       unmount();
     }
   });
 
-  it("thrown-fetch toast: desktop says Open Log Folder, browser says tandem doctor", async () => {
+  it("thrown-fetch toast: desktop says Open log folder, browser says tandem doctor", async () => {
     fetchDiagnosticsMock.mockRejectedValue(new Error("network exploded"));
 
     for (const isDesktop of [true, false]) {
@@ -122,17 +122,17 @@ describe("SettingsAboutTab — internal CLI vocabulary gated on isTauriRuntime (
 
       const [, message] = notify.mock.calls[0] as [string, string];
       if (isDesktop) {
-        expect(message).toContain("Open Log Folder");
+        expect(message).toContain("Open log folder");
         expect(message).not.toContain("tandem doctor");
       } else {
         expect(message).toContain("tandem doctor");
-        expect(message).not.toContain("Open Log Folder");
+        expect(message).not.toContain("Open log folder");
       }
       unmount();
     }
   });
 
-  it("clipboard-denied toast: desktop says Open Log Folder, browser says tandem doctor", async () => {
+  it("clipboard-denied toast: desktop says Open log folder, browser says tandem doctor", async () => {
     // This spec exercises the clipboard-denied toast, not the payload; the cast
     // keeps it from carrying a full `DiagnosticsPayload` literal it never reads.
     fetchDiagnosticsMock.mockResolvedValue({ ok: true, payload: {} as DiagnosticsPayload });
@@ -153,11 +153,11 @@ describe("SettingsAboutTab — internal CLI vocabulary gated on isTauriRuntime (
 
       const [, message] = notify.mock.calls[0] as [string, string];
       if (isDesktop) {
-        expect(message).toContain("Open Log Folder");
+        expect(message).toContain("Open log folder");
         expect(message).not.toContain("tandem doctor");
       } else {
         expect(message).toContain("tandem doctor");
-        expect(message).not.toContain("Open Log Folder");
+        expect(message).not.toContain("Open log folder");
       }
       unmount();
     }

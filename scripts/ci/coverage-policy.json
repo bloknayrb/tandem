@@ -19,8 +19,8 @@
     "up -- so the gate also refuses a module whose statement count has collapsed.",
     "",
     "suite: one behavioural suite that owns this module. The floors live in the",
-    "advisory `coverage` job; this path is checked inside `check`, so deleting the",
-    "suite reds a REQUIRED job even while the floors cannot."
+    "`coverage` job, which cannot see a deleted suite; this path is checked inside",
+    "`check`, so deleting the suite reds that required job."
   ],
   "modules": [
     {

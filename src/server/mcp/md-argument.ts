@@ -8,6 +8,8 @@
  * not marked retryable (#2610 review).
  */
 
+import { formatHasMath } from "../../shared/math/scan.js";
+import { stripBom, toLf } from "../file-io/line-endings.js";
 import type { MarkdownRoot as Root } from "../file-io/markdown.js";
 import { describeParseLimit, isParseRefusal, parseMarkdownTree } from "../file-io/md-parse.js";
 import { type McpToolResult, mcpError } from "./response.js";
@@ -24,9 +26,14 @@ export type ParsedArgument =
   | { tree: Root }
   | { refusal: McpToolResult; decidedByArgument: boolean };
 
-export async function parseMarkdownArgument(markdown: string): Promise<ParsedArgument> {
+/** `format` is the target document's: only a Markdown file holds formulas. */
+export async function parseMarkdownArgument(
+  markdown: string,
+  format?: string,
+): Promise<ParsedArgument> {
   try {
-    return { tree: await parseMarkdownTree(markdown) };
+    const math = formatHasMath(format);
+    return { tree: await parseMarkdownTree(stripBom(toLf(markdown)), { math }) };
   } catch (err) {
     if (!isParseRefusal(err)) throw err;
     if (err.code === "PARSE_BUSY") {
@@ -40,9 +47,10 @@ export async function parseMarkdownArgument(markdown: string): Promise<ParsedArg
 export function parseInsertMarkdown(
   op: string,
   markdown: string | undefined,
+  target: { format: string } | null | undefined,
 ): Promise<ParsedArgument> | undefined {
   if (!markdown || (op !== "insertAfter" && op !== "insertBefore")) return undefined;
-  return parseWithinCap(markdown);
+  return parseWithinCap(markdown, target);
 }
 
 /**
@@ -51,9 +59,12 @@ export function parseInsertMarkdown(
  * file's parse must not hold this document's queue. Undefined over the cap,
  * which the tool refuses on its own.
  */
-export function parseWithinCap(markdown: string): Promise<ParsedArgument> | undefined {
+export function parseWithinCap(
+  markdown: string,
+  target: { format: string } | null | undefined,
+): Promise<ParsedArgument> | undefined {
   if (Buffer.byteLength(markdown, "utf-8") > MAX_APPEND_CONTENT_BYTES) return undefined;
-  return parseMarkdownArgument(markdown);
+  return parseMarkdownArgument(markdown, target?.format);
 }
 
 /**

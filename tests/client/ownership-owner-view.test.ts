@@ -16,7 +16,7 @@ import {
   mayAssign,
   messageControlView,
   messageOwnershipErrorText,
-  NO_AI_BIND_FAILED_TEXT,
+  noAiBindFailedText,
   ownerFieldsFromList,
   ownershipErrorText,
   ownerTags,
@@ -453,10 +453,10 @@ describe("composerLine (design §10.2)", () => {
     });
     expect(composerLine(undefined, { ...down, notPresentReason: "bind-failed" })).toEqual({
       kind: "none",
-      text: NO_AI_BIND_FAILED_TEXT,
+      text: noAiBindFailedText(),
       remedy: "settings",
     });
-    expect(NO_AI_BIND_FAILED_TEXT).toBe(
+    expect(noAiBindFailedText()).toBe(
       "No AI will answer — Tandem's Claude couldn't connect its Tandem tools (see Settings)",
     );
   });
@@ -850,7 +850,7 @@ describe("composerLine: Start for stale chat (ownership design §10.2)", () => {
     });
     expect(composerLine(tandemHeld, bindFailed)).toEqual({
       kind: "none",
-      text: NO_AI_BIND_FAILED_TEXT,
+      text: noAiBindFailedText(),
       remedy: "settings",
     });
   });

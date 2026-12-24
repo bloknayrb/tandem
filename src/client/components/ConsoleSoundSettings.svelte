@@ -29,8 +29,9 @@ import { playConsoleSound } from "../shell/console-sounds";
     />
   </label>
   <div class="settings-hint">
-    With these on, a reply from Claude plays a Console sound instead of the one under Notifications.
-    If the sound there is None, or its volume is 0, replies stay silent.
+    Sounds for tabs, buttons and other actions while the Console theme is on. With these on, a
+    reply plays a Console sound, at this volume, instead of the reply sound above. If the reply
+    sound is None or its volume is 0, replies stay silent.
   </div>
   {#if !consoleSoundSettings.remembered}
     <span role="status">This window can't save that choice. It lasts until you close the window.</span>

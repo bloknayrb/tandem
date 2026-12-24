@@ -1,7 +1,12 @@
+import type { Root } from "mdast";
+import type { Extension as MdastExtension } from "mdast-util-from-markdown";
+import type { Extension as SyntaxExtension } from "micromark-util-types";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { type Processor, unified } from "unified";
+import { DOLLAR_REFERENCE } from "../../shared/math/scan.js";
+import { parseWithMath } from "./md-math.js";
 
 // Split out of `markdown.ts` (which re-exports both) so the parse worker
 // (`md-parse-worker.ts`, #2610) bundles the parser and nothing else.
@@ -20,9 +25,37 @@ import { unified } from "unified";
  */
 export const FRONTMATTER_FLAVOURS: ["yaml", "toml"] = ["yaml", "toml"];
 
-/** Markdown parser shared by production and tests. */
-export const mdParser = unified()
-  .use(remarkParse)
-  .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
-  .use(remarkGfm)
-  .freeze();
+/**
+ * A fresh processor. Not a copy of the frozen one below: a copy keeps the
+ * syntax GFM registered and registers it a second time, so every construct
+ * would be tried twice.
+ */
+const newProcessor = () =>
+  unified().use(remarkParse).use(remarkFrontmatter, FRONTMATTER_FLAVOURS).use(remarkGfm);
+
+const processor = newProcessor().freeze();
+
+/** Hands remark-parse the two halves of `md-math.ts`. */
+function remarkMath(this: Processor, syntax: SyntaxExtension, tree: MdastExtension): void {
+  const data = this.data();
+  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), syntax];
+  // First, so that its transform runs before GFM's.
+  data.fromMarkdownExtensions = [tree, ...(data.fromMarkdownExtensions ?? [])];
+}
+
+const holdsDollar = (text: string): boolean => text.includes("$") || DOLLAR_REFERENCE.test(text);
+
+/**
+ * Markdown parser shared by production and tests. Only `parse` is offered,
+ * because math needs a look at the whole text first (`parseWithMath`).
+ */
+export const mdParser = {
+  /** `math: false` reads formulas as prose, as the versions before document model 6 did. */
+  parse(text: string, { math = true } = {}): Root {
+    if (!math || !holdsDollar(text)) return processor.parse(text) as Root;
+    return parseWithMath(
+      text,
+      (syntax, tree) => newProcessor().use(remarkMath, syntax, tree).parse(text) as Root,
+    );
+  },
+};

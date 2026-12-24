@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatLicenseStatus, resolveLicenseInput, runActivate } from "../../src/cli/license.js";
 import type { LicenseState } from "../../src/server/license/license-types.js";
 import * as verifier from "../../src/server/license/verifier.js";
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { TANDEM_PURCHASE_URL, TANDEM_SITE_URL } from "../../src/shared/constants.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 
 describe("resolveLicenseInput", () => {
@@ -75,7 +75,7 @@ describe("formatLicenseStatus", () => {
       "Status:        license not verified — AI features stay on until 2026-11-12 (6 of 14 days left)",
     );
     expect(out).toContain("support@tandem.ink");
-    expect(out).not.toContain(TANDEM_PURCHASE_URL);
+    expect(out).not.toContain(TANDEM_SITE_URL);
     expect(out).not.toMatch(/Status:\s+licensed/);
     // One paragraph: the grace copy carries the remedy, so it is not repeated.
     expect(out.match(/signing-key change/g)).toHaveLength(1);
@@ -118,7 +118,7 @@ describe("formatLicenseStatus", () => {
       const out = formatLicenseStatus(state, false).join("\n");
       expect(out).toContain(line);
       expect(out).not.toMatch(/AI features off|unlicensed|trial ended|expired/i);
-      expect(out).not.toContain(TANDEM_PURCHASE_URL);
+      expect(out).not.toContain(TANDEM_SITE_URL);
       // The fix-or-reissue paragraph is the holder's remedy, dark or not.
       expect(/A license is installed on this device/.test(out)).toBe(kind === "unverifiable");
     },
@@ -139,7 +139,7 @@ describe("formatLicenseStatus", () => {
         `Status:        ${which} — nothing is enforced in this build (trial clock: 9 of 14 days)`,
       );
       expect(out).not.toMatch(/Status:\s+trial|days remaining|unlicensed|AI features off|expired/i);
-      expect(out).not.toContain(TANDEM_PURCHASE_URL);
+      expect(out).not.toContain(TANDEM_SITE_URL);
       expect(/A license is installed on this device/.test(out)).toBe(kind === "unverifiable");
     },
   );
@@ -150,7 +150,7 @@ describe("formatLicenseStatus", () => {
       true,
     ).join("\n");
     expect(out).toContain("license not verified — AI features off");
-    expect(out).not.toContain(TANDEM_PURCHASE_URL);
+    expect(out).not.toContain(TANDEM_SITE_URL);
     expect(out).toMatch(/reissued/);
   });
 

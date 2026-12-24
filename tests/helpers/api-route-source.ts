@@ -26,6 +26,7 @@ export const API_REGISTRARS = [
   "integrations/api-routes.ts",
   "launcher/api-routes.ts",
   "models/api-routes.ts",
+  "acp/api-routes.ts",
 ] as const;
 
 export function readRegistrar(rel: string): string {
