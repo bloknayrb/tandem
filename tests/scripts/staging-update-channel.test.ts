@@ -83,7 +83,9 @@ describe("no release workflow can apply a staging overlay", () => {
         // A block scalar or a list on the following lines would hide its
         // contents from the single-line check below, so require one line.
         expect(m[1].trim(), `${f}: \`args:\` must be a single-line value`).not.toMatch(/^([|>]|$)/);
-        if (f === "tauri-release.yml" && m[1].trim() === `"--config ${APPIMAGE_OVERLAY}"`) continue;
+        // The release, and the trial build that copies it.
+        const builds = f === "tauri-release.yml" || f === "release-trial.yml";
+        if (builds && m[1].trim() === `"--config ${APPIMAGE_OVERLAY}"`) continue;
         expect(m[1], `${f}: ${m[0].trim()}`).not.toMatch(/(^|[\s"'])(--config|-c)(?=[\s=]|$)/);
       }
       // A `run:` step calling the CLI directly, or an `args` key inside a flow
