@@ -41,6 +41,7 @@ annotation-private-pill
 annotation-select-checkbox-{*}
 annotation-snippet-{*}
 annotation-sort-toggle
+annotation-unsaved-pill-{*}
 annotations-tab
 appearance-formatting-bar
 appearance-rail-hover-reveal

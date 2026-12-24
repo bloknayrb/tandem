@@ -70,7 +70,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/useDocumentWorkspace.svelte.ts": {
-      "lines": 846,
+      "lines": 841,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/useTandemSettings.ts": {
