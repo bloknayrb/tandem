@@ -390,6 +390,23 @@ describe("createAcpStatusStore", () => {
     store.destroy();
     dispose();
   });
+
+  it("keeps the reason an action failed when the next read fails too", async () => {
+    fetchSpy.mockImplementation(async (_url, init) =>
+      init?.method === "POST"
+        ? new Response(JSON.stringify({ message: "OpenCode isn't installed." }), { status: 500 })
+        : new Response("{}", { status: 503 }),
+    );
+    let store!: ReturnType<typeof createAcpStatusStore>;
+    const dispose = $effect.root(() => {
+      store = createAcpStatusStore({ enabled: true, pollMs: 0 });
+    });
+    await store.start();
+    await store.refresh();
+    expect(store.error).toBe("OpenCode isn't installed.");
+    store.destroy();
+    dispose();
+  });
 });
 
 describe("createAcpPermissionsStore", () => {

@@ -115,7 +115,8 @@ export function createAcpStatusStore(opts?: {
           status = null;
           error = null;
         } else {
-          error = `Tandem couldn't read which assistant it runs (HTTP ${res.status}).`;
+          // An action that failed says more than the poll after it.
+          error ??= `Tandem couldn't read which assistant it runs (HTTP ${res.status}).`;
         }
         return null;
       }
@@ -128,7 +129,7 @@ export function createAcpStatusStore(opts?: {
       return next;
     } catch (err) {
       if (!superseded()) {
-        error = err instanceof Error ? err.message : "Unable to reach ACP status";
+        error ??= err instanceof Error ? err.message : "Unable to reach ACP status";
       }
       return null;
     } finally {

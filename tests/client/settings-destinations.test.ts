@@ -366,7 +366,7 @@ describe("buttons outside Settings that open it", () => {
   const app = readFileSync("src/client/App.svelte", "utf8");
 
   it.each([
-    ["the licence banner", /openSection\("activate-license"\)/g, 1],
+    ["the licence banner", /openSection\(aiOffSection\(licenseStore\.ui\.aiNotice\)\)/g, 1],
     [
       "the model chip and chat's model line",
       /onOpenModelsSettings=\{\(e\) => openSection\("chat-answerer", e\)\}/g,
