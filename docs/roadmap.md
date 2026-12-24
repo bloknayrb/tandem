@@ -59,9 +59,6 @@ None of these has an issue yet; file one when its work starts.
 - **PDF export** of those pages.
 - **Comments in the file:** a `.pmd`'s own comments show in the margin as private notes, and Tandem's
   comments are written into the file.
-- **Reviewing what the AI changed directly,** as an option you can choose: step through its direct edits
-  and keep each one or put it back. Today only a suggestion waits for Accept; a direct edit just gets
-  the AI's color.
 
 ## 1.6: cloud model keys
 

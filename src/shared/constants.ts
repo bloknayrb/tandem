@@ -409,6 +409,7 @@ export const Y_MAP_USER_AWARENESS = "userAwareness";
 export const Y_MAP_MODE = "mode";
 export const Y_MAP_MODE_LIVE = "modeLive"; // #1899, see `src/server/mode-liveness.ts`
 export const Y_MAP_DWELL_MS = "selectionDwellMs";
+export const Y_MAP_REVIEW_DIRECT_EDITS = "reviewDirectEdits";
 export const Y_MAP_CHAT = "chat";
 /** User-facing chat acknowledgement state. Separate from ChatMessage.read (AI inbox state). */
 export const Y_MAP_CHAT_SEEN = "chatSeen";
@@ -443,15 +444,13 @@ export const Y_MAP_CHAT_DOCUMENT_NAMES = "chatDocumentNames";
  *    chat row and deletes the entry. Durable snapshots never carry a LIVE
  *    entry — `persistCtrlSnapshot` folds outbound, `restoreCtrlDoc` sweeps
  *    inbound. (Deleted-entry tombstones remain in the encoded state, as with
- *    any Y.Map delete — the invariant is "no live entries", not byte-absence.)
- *  - Never empty. The update path returns before minting a sidecar for empty
- *    text, so an empty `Y.Text` here is malformed state from some other build:
- *    both folds DROP it instead of blanking the chat row it shadows.
+ *    any Y.Map delete: "no live entries", not byte-absence.)
+ *  - Never empty. The update path mints no sidecar for empty text, so an empty
+ *    `Y.Text` is malformed state from another build, and both folds DROP it.
  *  - Splice on code-point boundaries ONLY. `Y.Text.delete`/`insert` at a UTF-16
  *    offset inside a surrogate pair makes Yjs substitute U+FFFD on BOTH sides
- *    of the item split (`ContentString.splice`) — permanent CRDT corruption,
- *    not a render glitch. Clamp the split point like `updateClaudeChatMessage`
- *    does before writing.
+ *    of the item split (`ContentString.splice`): permanent CRDT corruption.
+ *    Clamp the split point like `updateClaudeChatMessage` does before writing.
  */
 export const Y_MAP_CHAT_STREAM = "chatStream";
 export const Y_MAP_DOCUMENT_META = "documentMeta";
@@ -468,6 +467,7 @@ export const THREAD_ANSWER_KEY_MAX = 128;
 export const THREAD_ANSWERS_MAX = 256;
 export const Y_MAP_SAVED_AT_VERSION = "savedAtVersion";
 export const Y_MAP_AUTHORSHIP = "authorship";
+export const Y_MAP_DIRECT_EDITS = "directEdits"; // see `direct-edits/record.ts`
 // Y.Map sub-keys: userAwareness
 export const Y_MAP_SELECTION = "selection";
 export const Y_MAP_ACTIVITY = "activity";

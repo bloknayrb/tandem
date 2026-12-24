@@ -82,6 +82,7 @@ import {
   Y_MAP_ANNOTATIONS,
   Y_MAP_AUTHORSHIP,
   Y_MAP_BOM,
+  Y_MAP_DIRECT_EDITS,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
   Y_MAP_FIDELITY_REPORT,
@@ -117,6 +118,7 @@ import {
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
+import { restoreAttribution } from "./closed-attribution.js";
 import { flagExternalConflict } from "./conflict.js";
 import { markDirty, registerDirtyObserver } from "./dirty.js";
 import {
@@ -626,6 +628,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     restoreInto: (d) => maybeRestoreSession(resolved, d, fileName, format, readOnly, id),
   });
   const restoredFromSession = restore.restored;
+  await restoreAttribution(doc, restore, resolved);
   const stale = await moveStaleAnchors(doc, restore, resolved, format);
   await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, stale);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
@@ -1082,6 +1085,8 @@ interface RestoreResult {
   fallbackAnnotations?: ReadonlyMap<string, Annotation>;
   /** The stale-model session that was dropped: its text places the stored records. */
   staleSession?: LoadedSession["session"];
+  /** A clean session dropped for its changed file: it knows who wrote what (#1517). */
+  changedSession?: LoadedSession["session"];
   unsavedRestore?: {
     diskChanged: boolean;
     sessionMtime: number;
@@ -1219,7 +1224,7 @@ function cloneFallbackIntoDoc(
       .toArray()
       .map((c) => c.clone()) as Array<Y.XmlElement | Y.XmlText>;
     liveFragment.insert(0, clones);
-    for (const key of [Y_MAP_ANNOTATIONS, Y_MAP_ANNOTATION_REPLIES] as const) {
+    for (const key of [Y_MAP_ANNOTATIONS, Y_MAP_ANNOTATION_REPLIES, Y_MAP_DIRECT_EDITS] as const) {
       const source = scratch.getMap(key);
       const target = doc.getMap(key);
       source.forEach((value, mapKey) => {
@@ -1572,16 +1577,11 @@ async function maybeRestoreSession(
       // makes it cheap — only entries that never reached the durable
       // envelope, anchored to content being replaced by disk bytes; `.docx`
       // comments re-import from the file and durable annotations re-hydrate
-      // via `wireAnnotationStore`. Stays inside `if (!changed ||
-      // dirtySession)` (which is what guarantees `restoreYDoc` ran): the
-      // shared return below is also reached by the no-session and `changed
-      // && !dirtySession` cases, where `restoreYDoc` never ran and a clear
-      // (with its `clearFileSyncContext`) would be wrong. Best-effort: only
-      // the `restoreYDoc` call above is guarded, so a throwing evict here
-      // would propagate out of `maybeRestoreSession` and reject the open —
-      // the #1800 symptom on a path that opened fine before this PR.
+      // via `wireAnnotationStore`. Stays inside `if (!changed || dirtySession)`
+      // (`restoreYDoc` ran). Best-effort: a throw would reject the open (#1800).
       evictBestEffort(doc, id);
     }
+    return { restored: false, changedSession: loaded.session };
   }
   return { restored: false };
 }

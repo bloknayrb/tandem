@@ -62,6 +62,7 @@ import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
 import { isTauriRuntime } from "./cowork/cowork-helpers";
+import DirectEditsBar from "./editor/direct-edits/DirectEditsBar.svelte";
 import Editor from "./editor/Editor.svelte";
 import { annotationPluginKey } from "./editor/extensions/annotation";
 import { authorshipPluginKey } from "./editor/extensions/authorship";
@@ -4049,16 +4050,15 @@ function dismissModelPicker() {
     {/if}
     {/if}
     </div>
-    <!-- Scroll pill: sibling of the scroll container, never a child — see the
-         mount-point note in `ScrollPill.svelte`. -->
+    <!-- Siblings of the scroll container, never children, so they float over the
+         editor column without scrolling with it (mount-point note in `ScrollPill.svelte`).
+         The two bars decide for themselves whether they show. -->
     <ScrollPill
       scrollEl={editorScrollEl}
       enabled={scrollPillEnabled}
       reduceMotion={settingsState.settings.reduceMotion}
     />
-    <!-- Find/Replace bar: sibling of the scroll container so it floats top-right
-         of the editor column without scrolling with the document. The `{#if open}`
-         gate lives inside the component. -->
+    <DirectEditsBar {editor} />
     <FindReplaceBar
       {editor}
       open={findBarOpen}

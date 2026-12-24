@@ -54,7 +54,7 @@ Inside either directory:
 
 | Entry | What it holds |
 | --- | --- |
-| `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text — and is written at each switch of who answers chat, as well as at shutdown and Clear chat. |
+| `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text — and is written at each switch of who answers chat, as well as at shutdown and Clear chat, and when you change Settings → Panels & annotations → Review the AI's direct edits. Its `closed/` folder holds one small file per file you closed that still has text in the AI's color or edits you have not finished reviewing: which lines had the color, as hashes and never as text, and, for up to 30 days, the text before and after each waiting edit. The colors go after a year. Clearing a session clears its file here too. |
 | `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock`. A file nobody has written for 30 days is deleted at start-up, unless it records that you deleted a tutorial annotation or an imported Word comment: then it is cut down to that record and kept (#2009). |
 | `doc-backups/` | Pre-overwrite snapshots of your documents — verbatim byte copies taken before Tandem's first write to a file each run (and before every restore Claude or the Version history makes, and before the next save after the conflict banner's Keep) — plus copies of unsaved edits a Claude reload, restore or close, a Version history restore or the conflict banner's Reload, discarded (`-unsaved` in the name), and a `kept-unseen.json` listing the kept edits Claude's actions left that you have not been shown yet; restorable with any file manager (see [troubleshooting → Recovering a previous version](troubleshooting.md#recovering-a-previous-version-of-a-document)) |
 | `integrations.json` | Integration config; secrets are keychain references, not plaintext |
@@ -87,7 +87,7 @@ Inside either directory:
 | `client-config-home/` | **Development and tests only**: when Tandem runs without a build (tsx, vitest), it treats this folder as your home for Claude client configs and the skill, so a development run never touches your real `~/.claude.json`. A release build never creates it. `TANDEM_CLIENT_CONFIG_HOME` points this at another folder instead. `npm run doctor` from a checkout still reads the real one, so it can disagree with what a development setup just wrote |
 | `models.json` | Your local models (Settings → Models & chat), from v0.32.0. An older version may have written it from settings saved in the browser |
 
-You may also see `.tandem-tmp-*` files inside `sessions/` and `annotations/`. These are
+You may also see `.tandem-tmp-*` files inside `sessions/`, `sessions/closed/` and `annotations/`. These are
 half-finished atomic writes orphaned when the process was killed between writing and renaming
 (a force-quit, a dev restart). Tandem sweeps ones older than an hour at boot, and they are safe to
 delete.
@@ -100,7 +100,7 @@ remove that file for you; it is safe to delete.
 ### Who can read these folders
 
 `sessions/`, `annotations/` and `doc-backups/` hold copies of your documents' content (a session
-is the whole open document; an annotation file quotes the text each comment is anchored to; a
+is the whole open document; its `closed/` folder can hold passages the AI changed; an annotation file quotes the text each comment is anchored to; a
 backup is a byte copy). They are private to your account (on Windows, within the limits below):
 
 - **macOS and Linux:** the three folders are `0700` (only you can list or open anything inside),

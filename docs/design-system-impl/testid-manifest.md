@@ -136,6 +136,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `popup-{format-row,annotate-row}` (A8 two-pill — the two `.pill-row` capsule containers)
 
 ### Find/Replace
+- `direct-edits-bar`, `direct-edits-{previous,next,position,keep-all,put-back-all,label,before,blocked,outcome,undo,put-back,keep}`,
+  `settings-review-direct-edits` (its switch in Settings)
 - `find-replace-bar`, `find-{input,prev-btn,next-btn,close-btn,match-count}`,
   `find-replace-expand-btn` (opens the replace row)
 - `find-scope-{pills,doc,tabs}`, `find-cross-doc-results`

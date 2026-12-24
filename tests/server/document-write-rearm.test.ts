@@ -169,6 +169,13 @@ const CENSUS: Acknowledged[] = [
     reason: "a .pmd's explicit save: the body merged into the file on disk, rearmed in its finally",
   },
   {
+    file: "server/documents/closed-attribution.ts",
+    key: "storeRecord",
+    count: 1,
+    rearm: "n/a",
+    reason: "a closed file's AI colours, in app data (`sessions/closed/`): nothing watches it",
+  },
+  {
     file: "server/mcp/annotations.ts",
     key: "tandem_exportAnnotations",
     count: 1,
@@ -462,15 +469,16 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     );
 
     expect(observed).toEqual(expected);
-    // 22 write CALL sites, and the arithmetic is worth keeping explicit because
+    // 23 write CALL sites, and the arithmetic is worth keeping explicit because
     // separate changes each landed on a number from a different base: 17, plus
     // the two `app-data-owner.ts` sites from #1787 (the ownership stamp and the
     // legacy-migration completion marker), plus `touchSession` from #1880, plus
     // `restampMovedSession` from #2400 (the moved session's stored path), plus
-    // `savePmdToDisk` (a .pmd's explicit save). A `git grep` returns 25 lines;
+    // `savePmdToDisk` (a .pmd's explicit save), plus `storeRecord` from #1517
+    // (a closed file's colours, in app data). A `git grep` returns 26 lines;
     // the three extra are the definitions at `file-io/index.ts` (×2) and
     // `integrations/apply.ts`, which the walk skips by construction.
-    expect(sites).toHaveLength(22);
+    expect(sites).toHaveLength(23);
   });
 
   it("no write site keys to <module>", () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { createRadioGroup } from "../../hooks/useRadioGroup.svelte";
+import { reviewDirectEdits } from "../../hooks/useReviewDirectEdits.svelte";
 import type { PrimaryTab } from "../../hooks/useTandemSettings.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import "../settings-card.css";
@@ -154,6 +155,25 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
     Hiding a type removes only its marks from the text. Cards, what is saved and what AI can see
     stay the same.
   </div>
+</SettingsSection>
+
+<SettingsSection id="direct-edits">
+  <!-- Kept with your documents, not in this window's preferences, so a newer
+       Tandem's settings don't lock it. -->
+  <SettingsToggle
+    data-testid="settings-review-direct-edits"
+    label="Review the AI's direct edits"
+    checked={reviewDirectEdits.on}
+    disabled={!reviewDirectEdits.ready}
+    onToggle={(on) => reviewDirectEdits.set(on)}
+  >
+    {#snippet hint()}
+      Marks each change the AI makes in the text by itself, and lets you step through them to keep
+      each one or put the earlier text back. The changes still appear at once, and ones made while
+      this is off are not listed. Suggestions are not affected: they always wait for you.
+      {#if !reviewDirectEdits.ready}Tandem has to be connected to change this.{/if}
+    {/snippet}
+  </SettingsToggle>
 </SettingsSection>
 
 <SettingsLinks

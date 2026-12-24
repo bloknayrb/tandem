@@ -435,6 +435,29 @@ A comment you wrote has no Accept or Dismiss, because there is nothing to apply.
 
 After accepting or dismissing, the resolved card briefly offers an **Undo** action. For accepted comments with replacement text, undo atomically reverts both the text change and the annotation status.
 
+### The AI's Direct Edits
+
+A suggestion waits for your answer. An edit the AI makes in the text by itself, because you asked it to
+change something, appears at once in the AI's color. If you want to go over those too, turn on
+**Settings → Panels & annotations → Review the AI's direct edits**. It is off by default, and edits
+made while it is off are not listed.
+
+Each edit is then marked in the text, and a bar at the bottom of the document shows what was there
+before:
+
+- The arrows go to the previous and the next edit.
+- **Keep** leaves the text as it is and takes the edit off the list. **Keep all** does that for every edit.
+- **Put back** restores the earlier text. **Put all back** restores all of them. Either one is a single
+  step for `Ctrl+Z`, which also brings the edits back on the list.
+
+If you rewrite the AI's words, the edit can no longer be put back automatically, because that would
+delete your text. The bar still shows the earlier text, so you can copy it. An edit of more than about
+256 KB is listed without its earlier text.
+
+You can close the document halfway through and go on later, for up to 30 days. Not listed: a whole
+document the AI creates, a version it restores (see [Version history](#saving)), and changes made to
+the file outside Tandem.
+
 ### Keyboard Review
 
 Annotations can be reviewed without leaving the keyboard:

@@ -22,6 +22,10 @@ export function generateNotificationId(): string {
   return generateId("ntf");
 }
 
+export function generateDirectEditId(): string {
+  return generateId("edit");
+}
+
 export function generateAuthorshipId(author: "user" | "claude"): string {
   return generateId(author);
 }

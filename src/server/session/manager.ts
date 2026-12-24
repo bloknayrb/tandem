@@ -1593,7 +1593,7 @@ export async function cleanupSessions(): Promise<number> {
     try {
       const filePath = path.join(SESSION_DIR, file);
       const stat = await fs.stat(filePath);
-      if (now - stat.mtimeMs > SESSION_MAX_AGE) {
+      if (stat.isFile() && now - stat.mtimeMs > SESSION_MAX_AGE) {
         await fs.unlink(filePath);
         cleaned++;
       }

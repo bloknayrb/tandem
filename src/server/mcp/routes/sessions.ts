@@ -5,6 +5,7 @@ import type { Request, Response } from "express";
 import { API_SESSIONS_CLEAR, API_SESSIONS_DELETE } from "../../../shared/api-paths.js";
 import { isStoreReadOnly } from "../../annotations/store.js";
 import { isLoopback } from "../../auth/middleware.js";
+import { forgetAllClosed, forgetClosed } from "../../documents/closed-attribution.js";
 import { isDarkDocx } from "../../file-io/docx-flag.js";
 import {
   assertLoopbackForMutation,
@@ -58,6 +59,7 @@ export async function handleDeleteSession(req: Request, res: Response): Promise<
   }
   try {
     await deleteSession(filePath);
+    await forgetClosed(filePath);
     res.json({ data: { deleted: true } });
   } catch (err: unknown) {
     sendApiError(res, err);
@@ -80,6 +82,7 @@ export async function handleClearSessions(req: Request, res: Response): Promise<
 
   try {
     const cleared = await clearAllSessions();
+    await forgetAllClosed();
     res.json({ data: { cleared } });
   } catch (err: unknown) {
     sendApiError(res, err);

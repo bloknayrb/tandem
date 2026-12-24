@@ -159,6 +159,12 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
       { label: "Notes (private)", words: "hide notes, private notes" },
     ],
   },
+  "direct-edits": {
+    words: "Claude, assistant, changes, track changes, undo, history",
+    controls: [
+      { label: "Review the AI's direct edits", words: "accept, reject, revert, keep, put back" },
+    ],
+  },
 
   contrast: {
     preference: true,

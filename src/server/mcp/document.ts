@@ -51,6 +51,7 @@ import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
 import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
+import { recordBlockEdit, recordItemRemoval, recordTextEdit } from "./direct-edit-recording.js";
 // Document model (pure logic)
 import {
   collectBlocks,
@@ -784,12 +785,9 @@ export function registerDocumentTools(server: McpServer): void {
               const from = toFlatOffset(rawFrom);
               const to = toFlatOffset(rawTo);
 
-              // POINT INSERTION IS SUPPORTED, and the `allowEmpty` below is what keeps
-              // it so. `replaceFlatRangeInElement` guards only its DELETE on
-              // `to > from` and always inserts, so `tandem_edit(n, n, "X")` has always inserted at
-              // n — and it is the only mid-document insert this server has (`tandem_appendContent`
-              // appends at the document END and is markdown-only). Refusing every `from === to`
-              // removed a working capability with no replacement.
+              // POINT INSERTION IS SUPPORTED, and the `allowEmpty` below keeps it so:
+              // `tandem_edit(n, n, "X")` is the only mid-document insert this server has
+              // (`tandem_appendContent` appends at the document END and is markdown-only).
               //
               // The one genuine no-op is a point range with nothing to insert. It is
               // answered HERE, ahead of `validateRange`, so the wire still carries
@@ -808,16 +806,10 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              // A point insertion collides with the standing "always pass textSnapshot" advice, and
-              // the collision is DESTRUCTIVE, so it is refused rather than papered over. A point
-              // range slices to `""`, which never equals a non-empty snapshot, so staleness fires
-              // and relocation answers RANGE_MOVED naming the span of the snapshot TEXT — and the
-              // documented retry ("use resolvedFrom/resolvedTo") then replaces those characters
-              // with `newText`. The agent asked to insert and got a deletion, having followed both
-              // documented rules.
-              //
-              // There is no coherent snapshot for a zero-length range to verify, so
-              // the fix is to omit it, and the message says so.
+              // A point insertion collides DESTRUCTIVELY with the standing "always pass
+              // textSnapshot" advice, so it is refused. A point range slices to `""`, which never
+              // equals a non-empty snapshot, so relocation answers RANGE_MOVED naming the span of
+              // the snapshot TEXT, and the documented retry then replaces those characters.
               if (from === to && textSnapshot) {
                 return noClaim(
                   mcpError(
@@ -905,12 +897,14 @@ export function registerDocumentTools(server: McpServer): void {
 
               // Auto-dismiss (Claude's own records only): read before any write.
               const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
+              let recorded = () => {};
               // Every rejection below MUST precede the first `withMcp` — Y.js does not
               // roll back a transaction on throw, so a late bail is a partial commit.
               if (sameTextblock(startPos, endPos)) {
                 // Same textblock at any depth: a list item, a nested item, a table
                 // cell, a blockquote paragraph. `replaceFlatRangeInElement` already
                 // handles multi-XmlText/hardBreak interiors, so depth costs nothing.
+                recorded = recordTextEdit(r.doc, startPos, startNode, endPos.textOffset, newText);
                 withMcp(r.doc, () => {
                   replaceFlatRangeInElement(
                     startNode,
@@ -979,6 +973,7 @@ export function registerDocumentTools(server: McpServer): void {
                   });
                 }
 
+                recorded = recordBlockEdit(r.doc, fragment, [], startIndex, endIndex + 1);
                 withMcp(r.doc, () => {
                   replaceFlatRangeAcrossBlocks(
                     fragment,
@@ -1055,13 +1050,11 @@ export function registerDocumentTools(server: McpServer): void {
               // text. Combining it into the edit transaction would anchor against
               // pre-edit state.
               //
-              // The split opens no race: `anchoredRange` is synchronous and nothing
-              // between the two `withMcp` calls awaits, so Node cannot interleave a
-              // remote Y update into the gap. Adding an `await` in this span would
-              // create one.
+              // The split opens no race while nothing between the two `withMcp` calls awaits.
               if (newText.length > 0) {
                 stampClaudeRange(r.doc, from, toFlatOffset(from + newText.length));
               }
+              recorded();
 
               const dismissed = dismissDeletedCandidates(
                 r.doc,
@@ -1189,17 +1182,22 @@ export function registerDocumentTools(server: McpServer): void {
                 }
                 const noBoxes = noCheckboxes(docState?.format);
                 if (noBoxes) return noClaim(mcpError("FORMAT_ERROR", noBoxes));
+                const { list, listPath, index } = target;
+                const recorded = recordBlockEdit(r.doc, list, listPath, index, index + 1);
                 withMcp(r.doc, () => {
                   if (checked === null) target.item.removeAttribute("checked");
                   // Stored as a real boolean, matching what y-prosemirror writes when a
                   // user toggles the checkbox, so it round-trips byte-identically.
                   else target.item.setAttribute("checked", checked as any);
                 });
+                recorded();
                 return mcpSuccess({ edited: true, op, itemIndex: target.index + 1, checked });
               }
 
               if (op === "remove") {
+                const recorded = recordItemRemoval(r.doc, fragment, target);
                 withMcp(r.doc, () => removeItemAndCollapse(fragment, target));
+                recorded();
                 return mcpSuccess({ edited: true, op, removedItemIndex: target.index + 1 });
               }
 
@@ -1215,7 +1213,10 @@ export function registerDocumentTools(server: McpServer): void {
               }
 
               const insertAt = op === "insertAfter" ? target.index + 1 : target.index;
-              withMcp(r.doc, () => attachItems(target.list, insertAt, items, deferred));
+              const { list, listPath } = target;
+              const recorded = recordBlockEdit(r.doc, list, listPath, insertAt, insertAt);
+              withMcp(r.doc, () => attachItems(list, insertAt, items, deferred));
+              recorded();
 
               // Stamp the inserted items as Claude's, using the per-range scheme
               // tandem_edit uses. `stampClaudeAuthorshipWholeDoc` is unusable here: it
@@ -1227,11 +1228,8 @@ export function registerDocumentTools(server: McpServer): void {
               // the user's existing item — `insertAfter` puts the new items after it,
               // so a span starting at the target covers text Claude did not write, and
               // claiming authorship over the user's prose is worse than claiming none.
-              // Scoped to the target list, not the document: the span is a question
-              // about `target.list`'s children, and enumerating every block in the
-              // file to answer it costs a full traversal plus an allocation per block
-              // (1041 of them on this repo's CHANGELOG) — on the long lists this tool
-              // exists for, that dominates the mutation itself.
+              // Scoped to the target list: enumerating every block in the file costs a
+              // full traversal, which on a long list dominates the mutation itself.
               const listStart =
                 at - pos.textOffset - flatOffsetWithinList(target.list, target.index);
               const insertedSpan = flatSpanOfChildren(
@@ -1317,7 +1315,9 @@ export function registerDocumentTools(server: McpServer): void {
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
             const fragBefore = fragment.length;
+            const recorded = recordBlockEdit(r.doc, fragment, [], fragBefore, fragBefore);
             withMcp(r.doc, () => appendMdast(r.doc, (parsed as { tree: Root }).tree));
+            recorded();
             const fragAfter = fragment.length;
 
             // Stamp only the freshly-appended top-level blocks as Claude authorship,

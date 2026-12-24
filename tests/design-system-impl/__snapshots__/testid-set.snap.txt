@@ -199,6 +199,19 @@ diff-none
 diff-too-large
 diff-truncated
 diff-view
+direct-edits-bar
+direct-edits-before
+direct-edits-blocked
+direct-edits-keep
+direct-edits-keep-all
+direct-edits-label
+direct-edits-next
+direct-edits-outcome
+direct-edits-position
+direct-edits-previous
+direct-edits-put-back
+direct-edits-put-back-all
+direct-edits-undo
 dismiss-btn-{*}
 display-menu
 display-menu-measure-{*}
@@ -635,6 +648,7 @@ settings-opencode-start
 settings-opencode-stop
 settings-opencode-stopped
 settings-readonly-banner
+settings-review-direct-edits
 settings-search-announcer
 settings-search-clear
 settings-search-input

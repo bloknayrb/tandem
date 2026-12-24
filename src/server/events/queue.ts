@@ -26,6 +26,7 @@ import {
   resetForTesting as dirtyResetForTesting,
   registerDirtyObserver,
 } from "../documents/dirty.js";
+import { installReviewChoiceSaver } from "../documents/review-choice.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import { installModeKnownObserver, installModeProvenanceObserver, readModeState } from "../mode.js";
 import { inLocalPeriod, withheldForLocalPeriod } from "../models/local-period.js";
@@ -867,13 +868,12 @@ export function attachCtrlObservers(): void {
   ctrlCleanups = [
     makeCtrlChatObserver({ ctrlDoc, pushEvent, selectionBuffer }),
     makeCtrlMetaObserver({ ctrlDoc, pushEvent }),
-    // #1733: record which connection last wrote the mode key. Pushed here so the
-    // Hocuspocus doc swap re-installs it.
+    // The rest are pushed here so the Hocuspocus doc swap re-installs them.
+    // #1733: record which connection last wrote the mode key.
     installModeProvenanceObserver(ctrlDoc),
-    // #2358, the restart question: the first Tandem mode after an unknown one
-    // asks the waiting decision again (ownership's; nothing flag off). Pushed
-    // here so the Hocuspocus doc swap re-installs it.
+    // #2358: the first Tandem mode after an unknown one asks the waiting decision again.
     installModeKnownObserver(ctrlDoc, noteModeObserved),
+    installReviewChoiceSaver(ctrlDoc),
   ];
 
   console.error("[EventQueue] Attached CTRL_ROOM observers (chat + documentMeta)");

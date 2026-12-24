@@ -26,6 +26,7 @@ import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
+import { DirectEditMarksExtension } from "./extensions/direct-edit-marks";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { MathInputExtension } from "./extensions/math-input";
@@ -187,6 +188,8 @@ $effect(() => {
       // The transient tint a reveal (card click, next/prev, chat anchor) shows
       // instead of selecting the range — see reveal-range.ts.
       RevealFlashExtension,
+      // The AI's direct edits that wait for the user (direct-edits/DirectEditsBar).
+      DirectEditMarksExtension,
       // Registered AFTER AnnotationExtension so its chevron widgets render
       // above annotation decorations and its node-hide decorations win the
       // display: none vs annotation-class composition. Decoration ordering

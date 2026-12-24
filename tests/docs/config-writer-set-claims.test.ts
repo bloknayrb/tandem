@@ -328,6 +328,9 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // accepted #1599 scope is unchanged.
   "src/server/annotations/rename-recovery.ts": 1,
   "src/server/auth/token-store.ts": 3,
+  // `sessions/closed/<hash>.json`, the colours a closed file keeps (#1517). Under
+  // Tandem's own app-data root, never a Claude config file.
+  "src/server/documents/closed-attribution.ts": 1,
   // 4 since ADR-057 PR 2: `kept-unseen.json` (which kept edits the user has
   // not been shown), a temp `writeFile` plus a `rename`, in the per-path
   // doc-backups folder. Tandem's OWN app-data root, never a Claude config
