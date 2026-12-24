@@ -284,9 +284,17 @@ async function postCurrentWithBusyRetry(): Promise<PostOutcome> {
  *   - `committed`   — the user's entry landed on the server (200);
  *   - `reconciled`  — a concurrent writer won; we adopted server state and the
  *                     user's entry did NOT land (persistent 409);
- *   - `rolledback`  — a non-409 failure; `$state` reverted to the pre-mutation snapshot.
+ *   - `rolledback`  — a non-409 failure; `$state` reverted to the pre-mutation snapshot;
+ *   - `unknown`     — no readable answer came, so the entry may have landed. `$state`
+ *                     is reverted too, but a key the entry names must be kept: the
+ *                     server forgets it at a later start if nothing names it and
+ *                     at least one model is saved.
  */
-type WriteOutcome = "committed" | "reconciled" | "rolledback";
+type WriteOutcome = "committed" | "reconciled" | "rolledback" | "unknown";
+
+/** Did the write certainly not land? Only then is its new key safe to delete. */
+const didNotLand = (outcome: WriteOutcome): boolean =>
+  outcome === "reconciled" || outcome === "rolledback";
 
 // All mutations funnel through ONE module-level promise chain so overlapping
 // `writeThrough` calls execute their full snapshot->apply->network->settle cycle
@@ -408,7 +416,8 @@ async function writeThrough(
       // A thrown fetch/JSON error (network drop, unparseable body) — log the cause
       // (the generic `_saveError` string alone is undebuggable) and roll back.
       console.warn("[models] write-through failed", err);
-      return rollback("Failed to save model changes.");
+      rollback("Failed to save model changes.");
+      return "unknown";
     }
   };
 
@@ -579,11 +588,9 @@ export function createModels(): ModelsState {
         },
         { addsLocal: isLocalProvider(next.provider) },
       );
-      // Terminal-only cleanup: the entry landed only when `committed`; on a
-      // rollback OR a reconcile-adopt the minted ref backs nothing. Best-effort
-      // delete (never throws). Keying on the outcome (not reconstructed side
-      // effects) also covers the reconcile-adopt orphan the old guard missed.
-      if (apiKeyRef && outcome !== "committed") await deleteModelKey(apiKeyRef);
+      // Terminal-only cleanup: on a rollback OR a reconcile-adopt the minted ref
+      // backs nothing. Best-effort delete (never throws).
+      if (apiKeyRef && didNotLand(outcome)) await deleteModelKey(apiKeyRef);
       // Return the id ONLY on commit so a branch-on-success caller (first-run
       // picker, Settings save) never proceeds with an id whose entry didn't land.
       return outcome === "committed" ? id : null;
@@ -616,7 +623,7 @@ export function createModels(): ModelsState {
           return ref === undefined ? next : { ...next, apiKeyRef: ref };
         });
       });
-      if (newRef && outcome !== "committed") {
+      if (newRef && didNotLand(outcome)) {
         await deleteModelKey(newRef);
       } else if (outcome === "committed") {
         // The new ref is live only if the entry actually persisted REFERENCING it.

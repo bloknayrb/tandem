@@ -545,6 +545,34 @@ describe("models store — keychain ordering on failed writes (terminal-only del
     expect(models.models[0].apiKeyRef).toBe(oldRef); // rolled back to the still-backed ref
   });
 
+  it.each([
+    ["the connection drops", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the answer is cut short", async () => new Response("{", { status: 200 })],
+  ])("keeps the new key when %s: the server may have saved the entry", async (_name, answer) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", stubFetch());
+    const models = createModels();
+    const entry = {
+      provider: "local-other",
+      displayName: "A",
+      modelId: "m",
+      enabled: true,
+    } as const;
+    const id = await models.addModel(entry, "old-secret");
+
+    const rec = recordingFetch(false);
+    const lost = vi.fn((url: string, init?: { method?: string }) =>
+      init?.method === "POST" && !String(url).includes("/secrets/") ? answer() : rec.fn(url, init),
+    );
+    vi.stubGlobal("fetch", lost);
+    expect(await models.updateModel(id as string, {}, "new-secret")).toBe(false);
+    expect(await models.addModel(entry, "another")).toBeNull();
+
+    expect(rec.stored().length).toBe(2);
+    expect(rec.ops.filter((o) => o.method === "DELETE")).toEqual([]);
+    expect(models.saveError).toBe("Failed to save model changes.");
+  });
+
   it("deleteModel rollback keeps the ref (does not delete a secret for a still-live entry)", async () => {
     vi.stubGlobal("fetch", stubFetch());
     const models = createModels();

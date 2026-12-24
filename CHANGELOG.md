@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Choosing or controlling the assistant from the wrong window gives the right reason.** The error used to talk about local-model settings.
 - **Saving a Markdown file no longer damages its math.** Tandem did not know about LaTeX formulas (`$...$` and `$$` blocks), so a save dropped backslashes (`$\{x\}$` became `${x}$`), added others (`$x_{a}$` became `$x\_{a}$`), joined matrix rows, and could turn lines of a block into a list. Formulas are now kept exactly as written when a file is opened, edited, pasted into and saved; a price such as `$5` stays a price. Formulas still show as their source. A formula an earlier save already damaged stays damaged, and so does one in a file that had unsaved edits when you updated. `\(...\)` and `\[...\]` are not supported.
 - **Pasting Markdown with wrapped lines no longer joins words.** The last word of a line and the first word of the next ran together; they now have a space between them.
+- **A local model's API key is kept when the connection drops while you save.** If Tandem's server stopped answering at that moment, the model could be saved without its key, and you had to type the key again (#2778).
 
 ### Security
 
