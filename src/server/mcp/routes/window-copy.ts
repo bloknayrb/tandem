@@ -3,6 +3,7 @@ import * as Y from "yjs";
 
 import { API_WINDOW_COPY } from "../../../shared/api-paths.js";
 import { CTRL_ROOM } from "../../../shared/constants.js";
+import type { WindowCommentsOutcome } from "../../../shared/window-copy.js";
 import { addMissingComments, keepWindowText } from "../../documents/window-copy.js";
 import {
   assertLoopbackForMutation,
@@ -24,6 +25,12 @@ const COPY_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
  * one at a time: the window waits and asks again on 503.
  */
 let busy = false;
+
+/**
+ * The last comments answer. A window whose request timed out after they were
+ * added asks again, finds none missing, and would never tell the user.
+ */
+let lastComments: { asked: string; outcome: WindowCommentsOutcome } | null = null;
 
 /**
  * POST /api/document/window-copy?documentId=&copyId=&part=text|comments&mode= (#2837).
@@ -70,7 +77,7 @@ export async function handleWindowCopy(req: Request, res: Response): Promise<voi
     // Comments are added without an await, so the mode checked above still holds.
     const outcome =
       part === "comments"
-        ? addMissingComments(documentId, copy)
+        ? addCommentsOnce(documentId, copyId, copy)
         : await keepWindowText(documentId, copy, copyId);
     if (outcome === null) {
       res.status(404).json({ error: "NOT_FOUND", message: "The document is not open." });
@@ -83,6 +90,18 @@ export async function handleWindowCopy(req: Request, res: Response): Promise<voi
     copy.destroy();
     busy = false;
   }
+}
+
+function addCommentsOnce(
+  documentId: string,
+  copyId: string,
+  copy: Y.Doc,
+): WindowCommentsOutcome | null {
+  const asked = `${documentId}/${copyId}`;
+  if (lastComments?.asked === asked) return lastComments.outcome;
+  const outcome = addMissingComments(documentId, copy);
+  if (outcome) lastComments = { asked, outcome };
+  return outcome;
 }
 
 /** The request's parameters, or why they are refused. */

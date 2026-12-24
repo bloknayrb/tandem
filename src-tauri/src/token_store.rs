@@ -148,8 +148,8 @@ enum KeychainRead {
     Absent,
     /// An entry is there and can't be used, and a retry won't change that.
     Unusable(String),
-    /// The keychain answered and the read failed in a way that may pass
-    /// (locked, or a prompt was denied): our token may well be in there.
+    /// The keychain answered and the read failed: locked, a denied prompt, or
+    /// on Linux a Secret Service with no collection to keep anything in.
     Unavailable(String),
     /// The platform's keychain could not be started at all.
     NotStarted(String),
@@ -217,10 +217,10 @@ struct Policy<'a> {
     keychain: &'a dyn Keychain,
     file: Option<PathBuf>,
     /// Whether every working machine on this platform has a keychain, so one
-    /// that won't start must be a passing failure. True on Windows and macOS. A
-    /// Linux desktop may have no Secret Service at all, where the file is the
-    /// permanent store; there the marker file says the keychain has worked
-    /// before, which makes one that won't start a passing failure too.
+    /// that fails must be a passing failure. True on Windows and macOS. A Linux
+    /// desktop may have no Secret Service, or one that never works, where the
+    /// file is the permanent store; there the marker file says the keychain has
+    /// worked before, which makes a failing one a passing failure too.
     keychain_expected: bool,
 }
 
@@ -284,31 +284,33 @@ impl Policy<'_> {
                 WARNED.call_once(|| {
                     log::warn!("{KEYRING_LOG_PREFIX} unavailable ({e}): falling back to the token file");
                 });
-                if matches!(read, KeychainRead::Unavailable(_))
-                    || self.keychain_expected
-                    || self.marker().is_some_and(|m| m.exists())
-                {
+                if self.keychain_expected || self.marker().is_some_and(|m| m.exists()) {
                     return self.without_the_keychain(stand_in);
                 }
             }
         }
 
-        let Some(path) = self.file.as_deref() else {
-            return use_stand_in(stand_in, "the data folder can't be found");
-        };
-        match read_token_file_settled(path) {
-            FileState::Token(token) => return AuthToken { value: token, durable: true },
-            FileState::Unreadable(e) => {
+        match self.file.as_deref().map(read_token_file_settled) {
+            Some(FileState::Token(token)) => return AuthToken { value: token, durable: true },
+            Some(FileState::Unreadable(e)) => {
                 return use_stand_in(stand_in, &format!("the token file can't be read: {e}"));
             }
-            FileState::Empty | FileState::Missing => {}
+            Some(FileState::Empty | FileState::Missing) | None => {}
         }
 
         // Nothing is stored, so a running sidecar's token can be saved again
         // rather than replaced. Always said, because a token configs already
         // carry may just have been deleted from under us.
-        let token = stand_in.clone().unwrap_or_else(generate_token);
-        log::warn!("{TOKEN_LOG_PREFIX} none found, so a new one was created");
+        let token = match stand_in {
+            Some(running) => {
+                log::warn!("{TOKEN_LOG_PREFIX} none found, so the running one is saved again");
+                running.clone()
+            }
+            None => {
+                log::warn!("{TOKEN_LOG_PREFIX} none found, so a new one was created");
+                generate_token()
+            }
+        };
         if keychain_writable {
             match self.keychain.write(&token) {
                 Ok(()) => {
@@ -320,6 +322,9 @@ impl Policy<'_> {
                 }
             }
         }
+        let Some(path) = self.file.as_deref() else {
+            return use_stand_in(stand_in, "the data folder can't be found");
+        };
         match save_to_file(path, &token) {
             Ok(value) => AuthToken { value, durable: true },
             Err(e) => use_stand_in(stand_in, &format!("the token file can't be written: {e}")),
@@ -339,10 +344,13 @@ impl Policy<'_> {
 }
 
 fn use_stand_in(stand_in: &mut StandIn, why: &str) -> AuthToken {
-    static WARNED: Once = Once::new();
-    WARNED.call_once(|| {
+    // Once for each reason: this runs again on every retry.
+    static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut warned = WARNED.lock().unwrap_or_else(|p| p.into_inner());
+    if !warned.iter().any(|w| w == why) {
+        warned.push(why.to_string());
         log::warn!("{TOKEN_LOG_PREFIX} {why}; using one for this run only, and trying again next time");
-    });
+    }
     AuthToken { value: stand_in.get_or_insert_with(generate_token).clone(), durable: false }
 }
 
@@ -636,22 +644,20 @@ mod tests {
     /// Way 2: the keychain may hold the token configs carry.
     #[test]
     fn an_unavailable_keychain_saves_nothing_where_it_should_work() {
-        // A locked keychain counts everywhere, with no marker needed; one that
-        // won't start counts where every machine has one.
-        for (read, expected) in [(locked(), false), (locked(), true), (not_started(), true)] {
+        for read in [locked(), not_started()] {
             let home = Home::new();
             let keychain = FakeKeychain::new(read);
-            let token = home.policy(&keychain, expected).resolve(&mut None);
+            let token = home.policy(&keychain, true).resolve(&mut None);
             assert!(!token.durable);
             assert_eq!(keychain.writes(), 0);
             assert!(!home.file().exists());
 
             // An npm install's file is used, but not as something to spread.
             let home = Home::with_file(KEPT.as_bytes());
-            let token = home.policy(&keychain, expected).resolve(&mut None);
+            let token = home.policy(&keychain, true).resolve(&mut None);
             assert_eq!(token, AuthToken { value: KEPT.to_string(), durable: false });
             // The running sidecar's token comes first.
-            let token = home.policy(&keychain, expected).resolve(&mut Some("sidecar".to_string()));
+            let token = home.policy(&keychain, true).resolve(&mut Some("sidecar".to_string()));
             assert_eq!(token.value, "sidecar");
         }
     }
@@ -665,23 +671,39 @@ mod tests {
         assert_eq!(*keychain.writes.lock().unwrap(), ["sidecar"]);
     }
 
-    /// Linux: no Secret Service at all means the file is the store, unless the
-    /// keychain has held the token here before (autostart ran ahead of it).
+    /// Linux: no Secret Service, or one that never works, means the file is the
+    /// store, unless the keychain has held the token here before (it is locked,
+    /// or autostart ran ahead of it).
     #[test]
     fn a_linux_desktop_without_a_keychain_keeps_one_token_in_the_file() {
-        let home = Home::new();
-        let keychain = FakeKeychain::new(not_started());
-        let first = home.policy(&keychain, false).resolve(&mut None);
-        assert!(first.durable);
-        assert_eq!(home.policy(&keychain, false).resolve(&mut None), first);
+        for failing in [locked(), not_started()] {
+            let home = Home::new();
+            let keychain = FakeKeychain::new(failing.clone());
+            let first = home.policy(&keychain, false).resolve(&mut None);
+            assert!(first.durable);
+            assert_eq!(home.policy(&keychain, false).resolve(&mut None), first);
 
-        let home = Home::new();
-        let keychain = FakeKeychain::new(KeychainRead::Token(KEPT.to_string()));
-        assert_eq!(home.policy(&keychain, false).resolve(&mut None).value, KEPT);
-        *keychain.read.lock().unwrap() = not_started();
-        assert!(!home.policy(&keychain, false).resolve(&mut None).durable);
-        assert!(!home.file().exists());
-        assert_eq!(keychain.writes(), 0);
+            let home = Home::new();
+            let keychain = FakeKeychain::new(KeychainRead::Token(KEPT.to_string()));
+            assert_eq!(home.policy(&keychain, false).resolve(&mut None).value, KEPT);
+            *keychain.read.lock().unwrap() = failing;
+            assert!(!home.policy(&keychain, false).resolve(&mut None).durable);
+            assert!(!home.file().exists());
+            assert_eq!(keychain.writes(), 0);
+        }
+    }
+
+    #[test]
+    fn a_working_keychain_is_enough_without_a_data_folder() {
+        let keychain = FakeKeychain::new(KeychainRead::Absent);
+        let policy = Policy { keychain: &keychain, file: None, keychain_expected: true };
+        let first = policy.resolve(&mut None);
+        assert!(first.durable);
+        assert_eq!(policy.resolve(&mut None), first);
+
+        let keychain = FakeKeychain::new(KeychainRead::Unusable("bad".to_string()));
+        let policy = Policy { keychain: &keychain, file: None, keychain_expected: true };
+        assert!(!policy.resolve(&mut None).durable);
     }
 
     #[test]

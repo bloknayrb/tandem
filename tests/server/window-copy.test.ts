@@ -345,6 +345,17 @@ describe("POST /api/document/window-copy", () => {
     expect(stored(live, "ann_solo")).toBeDefined();
   });
 
+  it("gives the same answer again when the window missed the first one", async () => {
+    const { id, live } = await open("again.md", "one\n");
+    const copy = windowOf(live);
+    comment(copy, "ann_again", "one");
+    const query = { documentId: id, part: "comments" };
+    const first = await post(query, state(copy));
+    expect(first.body).toEqual({ added: 1, unplaced: 0, lost: 0 });
+    expect(await post(query, state(copy))).toEqual(first);
+    expect(live.getMap(Y_MAP_ANNOTATIONS).size).toBe(1);
+  });
+
   it("refuses comments for a document that has closed, so the window reports them", async () => {
     const copy = await parsed("one\n");
     comment(copy, "ann_closed", "one");
