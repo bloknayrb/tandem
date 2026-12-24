@@ -229,6 +229,8 @@ describe("createWindowCopies", () => {
     copies.track("a", ydoc, new FakeProvider());
     // The server had this one, and saved it with the file.
     comment(ydoc, "saved", { timestamp: Date.now() - 60_000 });
+    // Received, but a crash can come before the save.
+    comment(ydoc, "unsaved", { timestamp: Date.now() - 200 });
     ctrl.provider.emit("status", { status: "disconnected" });
     comment(ydoc, "offline", { timestamp: Date.now() + 1 });
     copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
@@ -237,7 +239,7 @@ describe("createWindowCopies", () => {
     expect(sent).toEqual([]);
     expect(reports[0]).toMatchObject({
       text: { kind: "nothing-lost" },
-      comments: { added: 0, lost: 1 },
+      comments: { added: 0, lost: 2 },
     });
   });
 
@@ -317,6 +319,45 @@ describe("createWindowCopies", () => {
     await restart();
     await vi.waitFor(() => expect(reports).toHaveLength(1));
     expect(reports[0]).toMatchObject({ text: { kind: "backup" }, comments: { lost: 1 } });
+  });
+
+  it("still tries for the next document's text after the comments of one gave up", async () => {
+    const copies = make();
+    control(copies, ["a", "b"]).sync();
+    const lives = [docOf("one"), docOf("two")];
+    const [a, b] = lives.map(copyOf);
+    copies.track("a", a, new FakeProvider());
+    copies.track("b", b, new FakeProvider());
+    comment(a, "mine");
+    type(b, "typed ");
+    comment(b, "too");
+    answers = [
+      ...Array.from({ length: 30 }, () => ({ status: 409 })),
+      { status: 503 },
+      "unreachable",
+      { status: 200, body: { kind: "backup", backupName: "b" } },
+      { status: 409 },
+    ];
+    copies.capture([
+      { id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc: a },
+      { id: "b", fileName: "b.md", filePath: "/x/b.md", ydoc: b },
+    ]);
+    control(copies, ["a", "b"]).sync();
+    synced(copies, "a", lives[0]);
+    synced(copies, "b", lives[1]);
+    await vi.waitFor(() => expect(reports).toHaveLength(2));
+    expect(reports[1]).toMatchObject({ text: { kind: "backup" }, comments: { lost: 1 } });
+    expect(sent).toHaveLength(34);
+  });
+
+  it("reports the comments of a document that closed before they were sent", async () => {
+    const { ydoc, restart } = setup();
+    comment(ydoc, "mine");
+    answers = [{ status: 404 }];
+    await restart();
+    expect(reports).toEqual([
+      expect.objectContaining({ comments: { added: 0, unplaced: 0, lost: 1 } }),
+    ]);
   });
 
   it("never sends one Tandem's text to another", async () => {

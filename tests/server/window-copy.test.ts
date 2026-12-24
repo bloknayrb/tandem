@@ -231,7 +231,7 @@ describe("addMissingComments", () => {
     comment(copy, "ann_deleted", "two");
     recordTombstone(getFileSyncContext(id)!.docHash, "ann_deleted", 1);
 
-    expect(addMissingComments(id, copy).added).toBe(0);
+    expect(addMissingComments(id, copy)?.added).toBe(0);
 
     expect(stored(live, "ann_live")?.content).toBe("the server's");
     expect(stored(live, "ann_deleted")).toBeUndefined();
@@ -255,7 +255,7 @@ describe("addMissingComments", () => {
       }),
     );
 
-    expect(addMissingComments(id, copy).added).toBe(1);
+    expect(addMissingComments(id, copy)?.added).toBe(1);
 
     expect([...live.getMap(Y_MAP_ANNOTATIONS).keys()]).toEqual(["ann_note"]);
     expect(stored(live, "ann_note")).toMatchObject({ type: "note", audience: "private" });
@@ -343,6 +343,13 @@ describe("POST /api/document/window-copy", () => {
     const res = await post({ documentId: id, part: "comments", mode: "solo" }, state(copy));
     expect(res.status).toBe(200);
     expect(stored(live, "ann_solo")).toBeDefined();
+  });
+
+  it("refuses comments for a document that has closed, so the window reports them", async () => {
+    const copy = await parsed("one\n");
+    comment(copy, "ann_closed", "one");
+    const res = await post({ documentId: "gone-002", part: "comments" }, state(copy));
+    expect(res.status).toBe(404);
   });
 
   it("reads one copy at a time", async () => {

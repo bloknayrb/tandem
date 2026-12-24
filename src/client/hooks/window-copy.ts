@@ -64,7 +64,7 @@ interface WindowCopy {
   unsaved: boolean;
   /** The user's pending annotations in it, by key. */
   comments: string[];
-  /** How many of those were made while disconnected, so the server never got them. */
+  /** How many of those were made while disconnected, or too soon before to have been saved. */
   offlineComments: number;
 }
 
@@ -110,8 +110,11 @@ export function createWindowCopies(deps: {
   const synced = new Map<string, Y.Doc>();
   let openIds: ReadonlySet<string> | null = null;
   let waiting: WindowCopy[] = [];
-  /** One copy ran out of attempts, so the rest of this restart's get one each. */
-  let gaveUp = false;
+  /**
+   * One copy's comments ran out of attempts, so the rest of this restart's get
+   * one each. Never applied to text, which this window has the only copy of.
+   */
+  let commentsGaveUp = false;
   /** Sent one after another: the server reads one at a time. */
   let sending = Promise.resolve();
   let destroyed = false;
@@ -184,7 +187,7 @@ export function createWindowCopies(deps: {
   /** The server's answer, or null when it could not be asked. */
   async function send(copy: WindowCopy, part: "text" | "comments"): Promise<unknown> {
     const { documentId, copyId } = copy;
-    const attempts = gaveUp ? 1 : MAX_ATTEMPTS;
+    const attempts = part === "comments" && commentsGaveUp ? 1 : MAX_ATTEMPTS;
     for (let attempt = 0; attempt < attempts && !destroyed; attempt++) {
       if (attempt > 0) await sleep(RETRY_MS);
       const installId = deps.getInstallId();
@@ -205,7 +208,7 @@ export function createWindowCopies(deps: {
         console.warn("[window-copy] could not reach the server, trying again:", err);
       }
     }
-    gaveUp = true;
+    if (part === "comments") commentsGaveUp = true;
     return null;
   }
 
@@ -269,7 +272,7 @@ export function createWindowCopies(deps: {
         };
       }
       openIds = null;
-      gaveUp = false;
+      commentsGaveUp = false;
       synced.clear();
       for (const tab of tabs) {
         // The dirty mirror covers text the server had but had not saved.
@@ -285,7 +288,10 @@ export function createWindowCopies(deps: {
           state: Y.encodeStateAsUpdate(tab.ydoc) as Uint8Array<ArrayBuffer>,
           unsaved,
           comments,
-          offlineComments: droppedAt === null ? 0 : madeSince(tab.ydoc, comments, droppedAt),
+          offlineComments:
+            droppedAt === null
+              ? 0
+              : madeSince(tab.ydoc, comments, droppedAt - COMMENT_CRASH_MARGIN_MS),
         });
       }
     },
@@ -305,6 +311,9 @@ function ownPendingComments(ydoc: Y.Doc): string[] {
   });
   return ids;
 }
+
+/** The server writes annotations 100 ms after a change; a crash loses that much. */
+const COMMENT_CRASH_MARGIN_MS = 1000;
 
 function madeSince(ydoc: Y.Doc, ids: string[], since: number): number {
   const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);

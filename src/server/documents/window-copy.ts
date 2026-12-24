@@ -127,7 +127,8 @@ async function keepAsScratchpad(
 
 /**
  * Write the user's pending annotations that only `copy` has onto the open
- * document. Synchronous from the lookup to the write, so the document cannot be
+ * document, or answer null when it is not open: which ones the server already
+ * had is then unknown here, and the window has counted them. Synchronous from the lookup to the write, so the document cannot be
  * swapped, closed or edited in between.
  *
  * Only for a document whose deletions are recorded: without tombstones, a
@@ -136,10 +137,10 @@ async function keepAsScratchpad(
  * transaction is `withBrowser`, because that is what these
  * are: the held-in-Solo stamp and Claude's event follow as for any new comment.
  */
-export function addMissingComments(documentId: string, copy: Y.Doc): WindowCommentsOutcome {
+export function addMissingComments(documentId: string, copy: Y.Doc): WindowCommentsOutcome | null {
   const openDoc = getOpenDocs().get(documentId);
   const live = getDocument(documentId);
-  if (!openDoc || !live) return { added: 0, unplaced: 0, lost: 0 };
+  if (!openDoc || !live) return null;
   const ledger = getFileSyncContext(documentId);
 
   // Reconciles both documents' keys, which must not happen inside `withBrowser`.

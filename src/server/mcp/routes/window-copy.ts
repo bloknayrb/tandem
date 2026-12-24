@@ -68,11 +68,15 @@ export async function handleWindowCopy(req: Request, res: Response): Promise<voi
       return;
     }
     // Comments are added without an await, so the mode checked above still holds.
-    res.json(
+    const outcome =
       part === "comments"
         ? addMissingComments(documentId, copy)
-        : await keepWindowText(documentId, copy, copyId),
-    );
+        : await keepWindowText(documentId, copy, copyId);
+    if (outcome === null) {
+      res.status(404).json({ error: "NOT_FOUND", message: "The document is not open." });
+      return;
+    }
+    res.json(outcome);
   } catch (err: unknown) {
     sendApiError(res, err);
   } finally {

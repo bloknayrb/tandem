@@ -1,6 +1,7 @@
 /** #2837: whether throwing a window's copy away would lose any of its text. */
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { Y_MAP_AWARENESS } from "../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import { bodyHoldsAll } from "../../src/shared/window-copy.js";
 
@@ -73,7 +74,7 @@ describe("bodyHoldsAll", () => {
   it("does not look at anything outside the body", () => {
     const live = docOf("one");
     const copy = copyOf(live);
-    withBrowser(copy, () => copy.getMap("cursors").set("me", { at: 3 }));
+    withBrowser(copy, () => copy.getMap(Y_MAP_AWARENESS).set("selection", { from: 1, to: 2 }));
     expect(bodyHoldsAll(live, copy)).toBe(true);
   });
 });
