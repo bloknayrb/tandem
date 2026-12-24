@@ -339,6 +339,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // list counts every `fs.open` conservatively; this one writes no file at
   // all, and never a Claude config, so the accepted #1599 scope is unchanged.
   "src/server/file-io/private-dir.ts": 1,
+  "src/server/file-io/regular-file.ts": 1,
   "src/server/integrations/apply.ts": 10,
   "src/server/integrations/backup.ts": 3,
   "src/server/integrations/install-claude-cli.ts": 2,
@@ -377,7 +378,6 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // pmd-render PR A: `GET /api/pmd/view`'s bounded READ of an open `.pmd`, the
   // same `fs.open(O_RDONLY | O_NONBLOCK)` idiom as compare above. It writes
   // nothing, and never a Claude config, so the accepted #1599 scope is unchanged.
-  "src/server/mcp/routes/pmd-view.ts": 1,
   // #2605: Replay tutorial recreates a deleted `welcome.md` from the shipped
   // text, one exclusive `writeFile(…, { flag: "wx" })` at the welcome path
   // `resolveWelcomeSamplePath()` names. A document, never a Claude config, so

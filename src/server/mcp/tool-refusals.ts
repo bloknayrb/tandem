@@ -3,7 +3,8 @@
  * which is at its size ceiling.
  */
 
-import { lockOrPermissionCode } from "./response.js";
+import { lockOrPermissionCode, mcpError } from "./response.js";
+import type { SaveResult } from "./save-result.js";
 
 /**
  * Why setChecked refuses a format with no checkbox state, or null where it
@@ -20,4 +21,10 @@ export function saveErrorCode(result: { errorCode?: string; errorSyscall?: strin
   return (
     lockOrPermissionCode({ code: result.errorCode, syscall: result.errorSyscall }) ?? "FORMAT_ERROR"
   );
+}
+
+/** `tandem_save`'s answer to a failed save; `details.spot` is where a `.pmd` one stopped. */
+export function saveFailed(result: SaveResult) {
+  const { reason = "Save failed", errorCode, spot } = result;
+  return mcpError(saveErrorCode(result), reason, { errorCode, ...(spot ? { spot } : {}) });
 }

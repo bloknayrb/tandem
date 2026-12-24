@@ -15,7 +15,9 @@
  *     before reading (a FIFO or a symlink to a device must not hang the save
  *     lock or fill the heap), then decoded as strict UTF-8, so replacement
  *     characters are never written into the sections the save keeps.
- *  3. After the worker, the file is read again BY PATH (a handle would miss
+ *     A layout the file had recorded is made again here too (`keepLayout`),
+ *     so the checks below also cover the time that takes.
+ *  3. After the workers, the file is read again BY PATH (a handle would miss
  *     an editor's atomic-rename save) and compared byte for byte, before the
  *     pre-overwrite snapshot, so a refusal leaves that once-per-run snapshot
  *     for the external version that is actually at risk.
@@ -42,10 +44,13 @@ import type { PmdSavePayload, PmdSaveRefusalKind } from "../file-io/md-parse-wor
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
 import type { PmdNotice } from "../file-io/pmd/file.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
+import { readRegularFile } from "../file-io/regular-file.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { resolveAppDataDir } from "../platform.js";
 import { getDocument } from "../yjs/provider.js";
 import { contentGeneration } from "./content-generation.js";
+import { keepLayout } from "./pmd-save-layout.js";
+import { spotMessage, spotRange } from "./pmd-save-spot.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
 import { isReloadInProgress } from "./watcher.js";
 
@@ -56,6 +61,8 @@ export class PmdSaveRefusal extends Error {
   constructor(
     message: string,
     readonly code: "PMD_DISK_INVALID" | "PMD_SAVE_REFUSED" | "PARSE_BUSY",
+    /** Flat offsets of the text the save could not write, when that is known. */
+    readonly spot?: { from: number; to: number },
   ) {
     super(message);
     this.name = "PmdSaveRefusal";
@@ -97,23 +104,13 @@ export interface PmdSaveInput {
 }
 
 /** Read a file that must be a regular file within the size limit, through one handle. */
-async function readRegularFile(filePath: string): Promise<Buffer> {
-  // Non-blocking, so opening a FIFO returns at once and the regular-file check
-  // below refuses it, instead of open() waiting for a writer while the save
-  // lock is held. (Windows has no such flag and no FIFO at a file path.)
-  const handle = await fsp.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-  try {
-    const st = await handle.stat();
-    if (!st.isFile() || st.size > MAX_FILE_SIZE) {
-      throw new PmdSaveRefusal(
-        `The file on disk is no longer a Portable Markdown file Tandem can save into. ${EXPORT_HINT}`,
-        "PMD_DISK_INVALID",
-      );
-    }
-    return await handle.readFile();
-  } finally {
-    await handle.close();
-  }
+async function readDisk(filePath: string): Promise<Buffer> {
+  const bytes = await readRegularFile(filePath);
+  if (bytes) return bytes;
+  throw new PmdSaveRefusal(
+    `The file on disk is no longer a Portable Markdown file Tandem can save into. ${EXPORT_HINT}`,
+    "PMD_DISK_INVALID",
+  );
 }
 
 function isMissing(err: unknown): boolean {
@@ -145,10 +142,17 @@ function saveRefusalText(kind: PmdSaveRefusalKind): string {
 }
 
 /** Translate a worker failure into a save refusal, never the read copy of a parse limit. */
-function workerFailure(err: unknown): Error {
+function workerFailure(err: unknown, doc: Y.Doc, edited: string): Error {
   if (err instanceof PmdWorkerRefusal) {
     if ("pmdFile" in err.refusal) return invalidDisk();
-    return new PmdSaveRefusal(saveRefusalText(err.refusal.pmdSave), "PMD_SAVE_REFUSED");
+    const { pmdSave, spot } = err.refusal;
+    return spot
+      ? new PmdSaveRefusal(
+          `${spotMessage(spot)} ${EXPORT_HINT}`,
+          "PMD_SAVE_REFUSED",
+          spotRange(doc, edited, spot),
+        )
+      : new PmdSaveRefusal(saveRefusalText(pmdSave), "PMD_SAVE_REFUSED");
   }
   const code = (err as { code?: unknown } | null)?.code;
   if (code === "PARSE_BUSY") {
@@ -166,13 +170,14 @@ function workerFailure(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-type NoticeOf<K extends PmdNotice["kind"]> = Extract<PmdNotice, { kind: K }>;
+/** All but a dropped layout: `keepLayout` speaks of that, once it knows whether it is back. */
+type Told = Exclude<PmdNotice, { kind: "layout-dropped" }>;
+type NoticeOf<K extends Told["kind"]> = Extract<Told, { kind: K }>;
 
 /** "1 table block was" / "2 table blocks were". */
 const counted = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-const NOTICE_TEXT: { [K in PmdNotice["kind"]]: (n: NoticeOf<K>) => string } = {
-  "layout-dropped": () => "The file's page layout was removed because the text changed.",
+const NOTICE_TEXT: { [K in Told["kind"]]: (n: NoticeOf<K>) => string } = {
   "signature-kept": () => "The file's signature no longer matches the edited text.",
   "marks-dropped": () =>
     "Some formatting wasn't saved: Portable Markdown has no underline, highlight, sub- or superscript, and some marks can't be written where they stand.",
@@ -195,7 +200,9 @@ const NOTICE_TEXT: { [K in PmdNotice["kind"]]: (n: NoticeOf<K>) => string } = {
 
 /** One sentence per notice, safe for Claude to read (counts, never file text). */
 export function describePmdNotices(notices: readonly PmdNotice[]): string[] {
-  return notices.map((n) => (NOTICE_TEXT[n.kind] as (n: PmdNotice) => string)(n));
+  return notices
+    .filter((n): n is Told => n.kind !== "layout-dropped")
+    .map((n) => (NOTICE_TEXT[n.kind] as (n: Told) => string)(n));
 }
 
 /** True when nothing that replaces or flags the document changed since `before`. */
@@ -235,11 +242,11 @@ function nullIfMissing(err: unknown): null {
 export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome> {
   const { id, doc, docState } = input;
   // 1. Synchronously, with the caller's dirty snapshot.
-  const edited = yDocToMdast(doc);
+  const edited = JSON.stringify(yDocToMdast(doc));
   const generation = contentGeneration(doc);
 
   // 2. The disk bytes, unless the file went away since the caller's stat.
-  const diskBytes = await readRegularFile(docState.filePath).catch(nullIfMissing);
+  const diskBytes = await readDisk(docState.filePath).catch(nullIfMissing);
   if (diskBytes === null) return SOURCE_GONE;
   let diskText: string;
   try {
@@ -249,9 +256,9 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   }
   let payload: PmdSavePayload;
   try {
-    payload = JSON.parse(await savePmdInWorker(diskText, JSON.stringify(edited))) as PmdSavePayload;
+    payload = JSON.parse(await savePmdInWorker(diskText, edited)) as PmdSavePayload;
   } catch (err) {
-    throw workerFailure(err);
+    throw workerFailure(err, doc, edited);
   }
   const notices = describePmdNotices(payload.notices);
   if (!payload.changed) return { kind: "unchanged", notices };
@@ -261,6 +268,9 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
       "PMD_SAVE_REFUSED",
     );
   }
+  const laidOut = await keepLayout(docState.filePath, diskText, payload);
+  if (laidOut.notice) notices.unshift(laidOut.notice);
+  const { text } = laidOut;
 
   // 3. The file is still what was merged into, read again by path.
   const modified = { kind: "skipped" as const, skipCode: "FILE_MODIFIED" as const };
@@ -268,7 +278,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   let st: fs.Stats;
   try {
     st = await fsp.stat(docState.filePath);
-    again = await readRegularFile(docState.filePath);
+    again = await readDisk(docState.filePath);
   } catch (err) {
     // Gone, renamed or replaced while the merge ran: an external change.
     if (isMissing(err)) return SOURCE_GONE;
@@ -287,10 +297,11 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   if (changed) return changed;
   try {
     suppressNextChange(docState.filePath);
-    await atomicWrite(docState.filePath, payload.text);
-    recordSelfWrite(docState.filePath, payload.text);
+    await atomicWrite(docState.filePath, text);
+    recordSelfWrite(docState.filePath, text);
   } finally {
     rearmWatch(docState.filePath);
   }
+  laidOut.written();
   return { kind: "written", notices };
 }

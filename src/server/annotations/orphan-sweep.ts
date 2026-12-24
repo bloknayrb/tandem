@@ -12,6 +12,7 @@ import {
   SESSION_MAX_AGE,
   TUTORIAL_ANNOTATION_PREFIX,
 } from "../../shared/constants.js";
+import { isPmdPath } from "../../shared/pmd/path.js";
 import { isDeterministicAnnotationId } from "../session/manager.js";
 import { ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { tombstoneDeletesRow } from "./pick-winner.js";
@@ -44,7 +45,8 @@ import {
  *     memory that the user deleted the item; unlinking the whole file brought
  *     the tutorial seeds back every 30 untouched days;
  *   - **kept** when it is already that trimmed file (no write every 30 days),
- *     or when this process cannot rewrite it.
+ *     when this process cannot rewrite it, or when it holds what the user did
+ *     with a `.pmd`'s own comments (`holdsPmdDecision`).
  *
  * Gates: in read-only mode (another instance holds `store.lock`) the sweep
  * touches nothing, like compaction, the temp reaper and the backup sweep. A
@@ -132,6 +134,24 @@ export function isSweepTrimmed(doc: AnnotationDocV1): boolean {
   );
 }
 
+/**
+ * Does this envelope hold what the user did with a `.pmd`'s own comments: hid
+ * one, answered one, or sent one to Claude? Unlike everything else a stale
+ * envelope holds, the comments come back from the file at its next open, so
+ * without the envelope a hidden one would show again and a sent one would
+ * stand there unsent, its answers gone.
+ */
+function holdsPmdDecision(doc: AnnotationDocV1): boolean {
+  if (!isPmdPath(doc.meta.filePath)) return false;
+  const imported = new Set<string>();
+  for (const a of doc.annotations) {
+    if (!a.id.startsWith(IMPORT_ANNOTATION_ID_PREFIX)) continue;
+    if (a.status !== "pending" || a.author !== "import") return true;
+    imported.add(a.id);
+  }
+  return doc.replies.some((r) => r.author !== "import" && imported.has(r.annotationId));
+}
+
 /** What the boot sweep does with one stale envelope. */
 export type StaleEnvelopeAction = "unlink" | "keep" | { trim: AnnotationDocV1; bytes: string };
 
@@ -162,6 +182,7 @@ export function classifyStaleEnvelope(file: string, raw: string): StaleEnvelopeA
   const parsed = parseAnnotationDoc(raw);
   if (!parsed.ok || parsed.skipped.annotations > 0) return "unlink";
   const doc = parsed.doc;
+  if (holdsPmdDecision(doc)) return "keep";
   const kept = deterministicTombstonesToKeep(doc);
   if (kept.length === 0) return "unlink";
 

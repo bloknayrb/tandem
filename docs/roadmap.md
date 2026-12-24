@@ -24,7 +24,6 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
   and an accepted entry in [security.md](security.md#open-findings) for what a document's text can
   steer it into. If either is missing when the rest is ready, 1.3 ships with that part off.
 - **A `.pmd` file's real pages** beside the text, following edits (#2798).
-- **Fix:** a `.pmd` save that rewrites HTML tags (#2788).
 - **Word support is removed** (#2801). It has been off since 0.28.
 - **MCP SDK v2** (#2796), with the same protocol on the wire. Needs a run with Claude Desktop and the desktop app.
 - **Node 26 in the desktop app, macOS 13.5 or later** (#2742, #2794). Node 22 ends on 2027-04-30.
@@ -45,8 +44,6 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 - **Export your comments from the app.** Today only an AI client can, through `tandem_exportAnnotations`,
   so someone without a licence can't get a review out (no issue yet).
 - **One access token per computer** (#2570).
-- **`.pmd` saves:** a bold or italic that can't be written blocks the whole save (#2799), and a save
-  drops the file's recorded page layout (no issue yet).
 - **A leaked licence key stays revoked after a restore** (#2744).
 - **Claude Code mods as a wake path** (#2015): one experiment, then keep or drop.
 
@@ -57,8 +54,7 @@ None of these has an issue yet; file one when its work starts.
 - **The pages become the editor:** paragraphs and headings first, then lists, quotes and tables.
   Building starts once 1.3 is out. macOS gets it only after the fidelity check passes on a Mac.
 - **PDF export** of those pages.
-- **Comments in the file:** a `.pmd`'s own comments show in the margin as private notes, and Tandem's
-  comments are written into the file.
+- **Tandem's comments written into a `.pmd` file.** (The file's own comments already show in the margin.)
 - **Reviewing what the AI changed directly,** as an option you can choose: step through its direct edits
   and keep each one or put it back. Today only a suggestion waits for Accept; a direct edit just gets
   the AI's color.

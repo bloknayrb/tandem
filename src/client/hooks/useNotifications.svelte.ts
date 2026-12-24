@@ -340,10 +340,19 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     if (item.severity === "info") scheduleInfoExpiry(item.id, item.timestamp);
   }
 
+  // A failed save is announced on the stream and answered to the window that
+  // asked for it, under one id, in either order: the second one is dropped.
+  // Only ids that came FROM the stream count here, since client notices reuse
+  // fixed ids on purpose ("save-inflight").
+  const fromStream = new Set<string>();
+
   // Client-originated: info pops (it's a message to the user). An optional
   // action button is client-only (off the wire / off the persisted tray).
-  const push = (notification: TandemNotification, action?: ToastAction) =>
+  const push = (notification: TandemNotification, action?: ToastAction) => {
+    if (fromStream.has(notification.id)) return;
+    seenStreamIds.add(notification.id);
     ingest(notification, true, action);
+  };
 
   // ---- SSE: ambient, info stays quiet ----
   const url = `${MCP_BASE_URL}${API_NOTIFY_STREAM}`;
@@ -367,6 +376,7 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     }
     if (seenStreamIds.has(notification.id)) return;
     seenStreamIds.add(notification.id);
+    fromStream.add(notification.id);
     ingest(notification, false);
     try {
       opts.onStreamNotice?.(notification);

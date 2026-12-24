@@ -21,7 +21,7 @@ import {
   RevealFlashExtension,
   revealFlashPluginKey,
 } from "../../src/client/editor/extensions/reveal-flash";
-import { revealFlatRange, revealRange } from "../../src/client/editor/reveal-range";
+import { revealFlatRange, revealRange, revealSpot } from "../../src/client/editor/reveal-range";
 import { pmPosToFlatOffset } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { extractText } from "../../src/server/mcp/document-model";
@@ -285,5 +285,28 @@ describe("reveal flash CSS", () => {
       (r) => r.selector === `.ProseMirror .${REVEAL_FLASH_CLASS}.${REVEAL_FLASH_FADING_CLASS}`,
     );
     expect(fading?.body).toMatch(/transition\s*:\s*box-shadow/);
+  });
+});
+
+describe("revealSpot", () => {
+  it("tints and centres the range without moving the caret or taking focus", () => {
+    const { editor } = boundEditor();
+    const target = rangeOf(editor, "brown fox");
+    const caret = rangeOf(editor, "Second").from;
+    editor.commands.setTextSelection(caret);
+    const flat = {
+      from: pmPosToFlatOffset(editor.state.doc, toPmPos(target.from)),
+      to: pmPosToFlatOffset(editor.state.doc, toPmPos(target.to)),
+    };
+    revealSpot(editor, flat);
+    expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
+    expect(editor.state.selection.from).toBe(caret);
+    expect(editor.state.selection.empty).toBe(true);
+    expect(editor.view.hasFocus()).toBe(false);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing without an editor", () => {
+    expect(() => revealSpot(null, { from: 0, to: 3 })).not.toThrow();
   });
 });

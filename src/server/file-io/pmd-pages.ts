@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
-import { type WasmModule, wasm } from "./pmd/layout-engine.js";
+import { pagesKey, type WasmModule, wasm } from "./pmd/layout-engine.js";
 import type {
   LaidOut,
   PageHits,
@@ -58,6 +58,31 @@ function workerSource(): { url: URL; execArgv?: string[] } {
   return import.meta.url.endsWith(".ts")
     ? { url: new URL("./pmd-pages-worker.ts", import.meta.url), execArgv: ["--import", "tsx"] }
     : { url: new URL("./file-io/pmd-pages-worker.js", import.meta.url) };
+}
+
+/** Every running worker of this bundle, the one-shot ones (`pmd-record.ts`) included. */
+const running = new Set<Worker>();
+
+/** A new worker on the pages bundle; its streams go to stderr. End it with `endWorker`. */
+export function spawnPagesWorker(): Worker {
+  const { url, execArgv } = workerSource();
+  const w = new Worker(url, {
+    ...(execArgv ? { execArgv } : {}),
+    resourceLimits: { maxOldGenerationSizeMb: HEAP_LIMIT_MB },
+    stdout: true,
+    stderr: true,
+  });
+  running.add(w);
+  w.once("exit", () => running.delete(w));
+  w.stdout.pipe(process.stderr, { end: false });
+  w.stderr.pipe(process.stderr, { end: false });
+  return w;
+}
+
+export function endWorker(w: Worker): Promise<number> {
+  w.stdout.unpipe(process.stderr);
+  w.stderr.unpipe(process.stderr);
+  return w.terminate();
 }
 
 let compiled: Promise<{ module: WasmModule; sha256: string }> | null = null;
@@ -107,24 +132,14 @@ function stopWorker(err: Error): void {
   ready = null;
   failAll(err);
   if (w) {
-    w.stdout.unpipe(process.stderr);
-    w.stderr.unpipe(process.stderr);
-    void w.terminate();
+    void endWorker(w);
   }
 }
 
 function start(): Promise<Worker> {
   ready ??= engineModule().then(({ module }) => {
-    const { url, execArgv } = workerSource();
-    const w = new Worker(url, {
-      ...(execArgv ? { execArgv } : {}),
-      resourceLimits: { maxOldGenerationSizeMb: HEAP_LIMIT_MB },
-      stdout: true,
-      stderr: true,
-    });
+    const w = spawnPagesWorker();
     worker = w;
-    w.stdout.pipe(process.stderr, { end: false });
-    w.stderr.pipe(process.stderr, { end: false });
     w.on("message", (reply: PagesReply) => {
       const p = pending.get(reply.id);
       if (!p) return;
@@ -186,10 +201,10 @@ async function ask(body: Body, limitMs: number): Promise<PagesReply & { ok: true
   return reply;
 }
 
-/** The key a file's layout is kept under: its exact bytes and the module that laid it out. */
+/** The key a file's layout is kept under (`pagesKey`). */
 export async function layoutKey(text: string): Promise<string> {
   const { sha256 } = await engineModule();
-  return `${createHash("sha256").update(text).digest("hex")}:${sha256.slice(0, 16)}`;
+  return pagesKey(text, sha256.slice(0, 16));
 }
 
 /** Lay `text` out and keep it under `key` for drawing. */
@@ -241,9 +256,9 @@ export function dropPages(key: string): void {
   if (w) void send(w, { kind: "drop", key }, PAGE_TIME_LIMIT_MS).catch(() => undefined);
 }
 
-/** Stop the worker at shutdown. */
+/** Stop the workers at shutdown. A save whose layout was being recorded goes on without it. */
 export async function shutdownPmdPages(): Promise<void> {
-  const w = worker;
+  const all = [...running];
   stopWorker(new PmdPagesError("unavailable"));
-  if (w) await w.terminate();
+  await Promise.all(all.map(endWorker));
 }

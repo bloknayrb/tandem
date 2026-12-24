@@ -59,6 +59,7 @@ import type { PmdSaveRefusalKind, WorkerReply, WorkerRequest } from "./md-parse-
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import type { PmdFileError } from "./pmd/file.js";
+import type { PmdSaveSpot } from "./pmd/save-error.js";
 
 /**
  * At or under this many characters the parse runs inline. Small on purpose:
@@ -249,7 +250,9 @@ function workerSource(): { url: URL; execArgv?: string[] } {
 /** A worker's refusal of a Portable Markdown job, carried to the caller as typed data. */
 export class PmdWorkerRefusal extends Error {
   constructor(
-    readonly refusal: { pmdFile: PmdFileError["detail"] } | { pmdSave: PmdSaveRefusalKind },
+    readonly refusal:
+      | { pmdFile: PmdFileError["detail"] }
+      | { pmdSave: PmdSaveRefusalKind; spot?: PmdSaveSpot },
   ) {
     super("pmd-refusal");
     this.name = "PmdWorkerRefusal";
@@ -362,6 +365,26 @@ export function readPmdViewInWorker(
   return enqueue(text.length, merged, (limits, budgetCut) =>
     runInWorker(
       { kind: "pmd-view", text, ...wire(limits) },
+      limits,
+      budgetCut,
+      "Portable Markdown file",
+    ),
+  );
+}
+
+/**
+ * List a `.pmd`'s comments in the worker, placed in the edited tree the caller
+ * holds. Resolves with `FileComments` as JSON.
+ */
+export function listPmdCommentsInWorker(
+  text: string,
+  editedJson: string,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue(text.length + editedJson.length, merged, (limits, budgetCut) =>
+    runInWorker(
+      { kind: "pmd-comments", text, editedJson, ...wire(limits) },
       limits,
       budgetCut,
       "Portable Markdown file",

@@ -9,6 +9,7 @@ import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/const
 import { withMcp } from "../../shared/origins.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
+import { syncFileComments } from "../documents/pmd-comments-in.js";
 import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
@@ -22,6 +23,24 @@ import {
 /** A refusal whose message is content-free by construction, so it is surfaced verbatim. */
 export function contentFreeRefusal(err: unknown): SaveVerificationError | PmdSaveRefusal | null {
   return err instanceof SaveVerificationError || err instanceof PmdSaveRefusal ? err : null;
+}
+
+/** The `error` result of a save that threw, announced on the notify stream as `noticeId`. */
+export function failedSave(err: unknown, noticeId: string): SaveResult {
+  const { code, syscall } = err as NodeJS.ErrnoException;
+  return {
+    status: "error",
+    // cr-3 (#1816 follow-up): `triggerSave` (builtin.svelte.ts) always
+    // prefixes this reason with "Save failed: ". A generic reason that
+    // repeats the same phrase stutters — "Save failed: The save failed.
+    // (EACCES)". Match Save-As's non-repeating "The document could not
+    // be saved to that location." shape instead.
+    reason: contentFreeRefusal(err)?.message ?? "The document could not be saved.",
+    errorCode: code,
+    errorSyscall: syscall,
+    noticeId,
+    ...(err instanceof PmdSaveRefusal && err.spot ? { spot: err.spot } : {}),
+  };
 }
 
 /**
@@ -43,6 +62,9 @@ export async function savePmdBranch(
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
+  // A comment whose place was not known while the text differed from the file's
+  // has one again, and the save may have moved others.
+  syncFileComments(id, docState.filePath);
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

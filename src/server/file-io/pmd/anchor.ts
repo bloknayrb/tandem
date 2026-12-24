@@ -9,7 +9,7 @@
  * and its passage text, so the remap can find a block again by what it says
  * rather than only by where the save put it.
  */
-import { type PmdBlock, parseBody } from "./blocks.js";
+import { ownTable, type PmdBlock, parseBody } from "./blocks.js";
 
 export interface IndexedBlock {
   start: number;
@@ -22,11 +22,19 @@ export interface IndexedBlock {
    * passage of any other block.
    */
   text?: string;
+  block: PmdBlock;
+  /**
+   * The child indexes, in the tree the editor is given, of the node this block
+   * became. A block inside a raw `table` directive has the directive's.
+   */
+  path: number[];
   /** For a block inside a raw `table` directive: the directive's start line and this block's place in it. */
   raw?: { start: number; pos: number };
 }
 
 export interface BodyIndex {
+  /** The body's top-level blocks. */
+  blocks: PmdBlock[];
   /** The innermost block starting on each line. */
   starts: Map<number, IndexedBlock>;
   /** For each line inside a block, the start of the innermost block holding it. */
@@ -56,7 +64,7 @@ function kindOf(b: PmdBlock): string {
   return b.marker ? `marker-${b.marker}` : b.node.type;
 }
 
-function indexed(b: PmdBlock, raw?: IndexedBlock["raw"]): IndexedBlock {
+function indexed(b: PmdBlock, path: number[], raw?: IndexedBlock["raw"]): IndexedBlock {
   const kind = kindOf(b);
   const text = passageText(b);
   const source = b.lines.map((l) => l.text).join("\n");
@@ -64,7 +72,8 @@ function indexed(b: PmdBlock, raw?: IndexedBlock["raw"]): IndexedBlock {
   // two blocks holding different ones would share a key: those are keyed by
   // source, as is a block with no passage text.
   const byText = text !== undefined && text !== "" && !text.includes("\ufffc");
-  return { start: b.lines[0].abs, kind, key: `${kind}\u0000${byText ? text : source}`, text, raw };
+  const key = `${kind}\u0000${byText ? text : source}`;
+  return { start: b.lines[0].abs, kind, key, text, block: b, path, raw };
 }
 
 /**
@@ -82,7 +91,9 @@ function definitionsOnly(b: PmdBlock): boolean {
 }
 
 export function indexBody(body: string): BodyIndex {
+  const { blocks } = parseBody(body);
   const ix: BodyIndex = {
+    blocks,
     starts: new Map(),
     owners: new Map(),
     keyCount: new Map(),
@@ -91,8 +102,8 @@ export function indexBody(body: string): BodyIndex {
     passages: [],
     lineCount: body === "" ? 0 : body.split("\n").length,
   };
-  const add = (b: PmdBlock, raw?: IndexedBlock["raw"]): IndexedBlock => {
-    const e = indexed(b, raw);
+  const add = (b: PmdBlock, path: number[], raw?: IndexedBlock["raw"]): IndexedBlock => {
+    const e = indexed(b, path, raw);
     ix.starts.set(e.start, e);
     // Children are added after their container, so the innermost block wins.
     for (const l of b.lines) ix.owners.set(l.abs, e.start);
@@ -107,29 +118,32 @@ export function indexBody(body: string): BodyIndex {
   // Definitions written straight above a block, which `add` gives to it.
   const deferred: PmdBlock[] = [];
   type Raw = { start: number; list: IndexedBlock[]; own?: PmdBlock };
-  const visit = (blocks: PmdBlock[], raw?: Raw) => {
-    for (const b of blocks) {
+  const visit = (blocks: PmdBlock[], parent: number[], raw?: Raw) => {
+    for (const [k, b] of blocks.entries()) {
+      const path = raw ? parent : [...parent, k];
       if (definesAbove(b)) {
         deferred.push(b);
         continue;
       }
       if (definitionsOnly(b)) continue;
-      const e = add(b, raw && { start: raw.start, pos: raw.list.length });
+      const e = add(b, path, raw && { start: raw.start, pos: raw.list.length });
       if (raw) raw.list.push(e);
       // The directive's own table (its first) is its passage text already.
       if (e.text !== undefined && b !== raw?.own) ix.passages.push(e);
-      if (b.kind === "quote") visit(b.children, raw);
-      if (b.kind === "list") for (const it of b.items) visit(it.children, raw);
+      if (b.kind === "quote") visit(b.children, path, raw);
+      if (b.kind === "list") {
+        b.items.forEach((it, n) => {
+          visit(it.children, raw ? path : [...path, n], raw);
+        });
+      }
       if (b.kind === "leaf" && b.inner) {
         const list: IndexedBlock[] = [];
         ix.rawInner.set(e.start, list);
-        // The same choice as the reader's (`parseDirective` in blocks.ts).
-        const own = b.inner.find((c) => c.kind === "leaf" && c.cells !== undefined);
-        visit(b.inner, { start: e.start, list, own });
+        visit(b.inner, path, { start: e.start, list, own: ownTable(b.inner) });
       }
     }
   };
-  visit(parseBody(body).blocks);
+  visit(blocks, []);
   return ix;
 }
 

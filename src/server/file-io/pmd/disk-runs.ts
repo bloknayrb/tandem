@@ -108,7 +108,10 @@ function readingOf(n: HtmlRun): string | undefined {
  * read-back, the disk side of matching) a run reading as raw runs is kept.
  * The disk's readings decide only how a merged run splits: a run edited to
  * read as no run of the disk (a link's text or name changed) is kept as long
- * as it reads as raw runs under the edited definitions.
+ * as it reads as raw runs under the edited definitions. With disk reads it
+ * comes back as the runs it reads as, as the disk's own nodes do: whether a
+ * run would start a block (`blockLikeRunsAsText`) is then judged for each
+ * alike. Without them the runs come from the reader, already apart.
  */
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
@@ -118,7 +121,7 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
     if (!back?.every((n) => onDisk(n, before))) continue;
     const pieces = splitOdd(back, maps, before);
     if (!pieces) return null;
-    return pieces.length > back.length ? html(pieces) : [{ type: "html", value }];
+    return html(pieces);
   }
   // A run that may need splitting but costs too much to try is written as
   // text (and the loss reported): kept whole, merged references would read
@@ -126,7 +129,8 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
   if (affordable(value, before)) {
     const pieces = splitInto(value, maps, before);
     if (pieces) return html(pieces);
-    return readsRaw(value, maps) ? [{ type: "html", value }] : null;
+    const back = readsRaw(value, maps);
+    return back && html(back.map((n) => n.value));
   }
   // Too long to split whole (a long image beside merged references): split
   // only its references, each at its own cost, keeping one that splits into
@@ -134,7 +138,7 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
   const back = readsRaw(value, maps);
   const pieces = back && splitOdd(back, maps, before);
   if (!back || !pieces) return null;
-  return pieces.length > back.length ? html(pieces) : [{ type: "html", value }];
+  return html(pieces);
 }
 
 /**

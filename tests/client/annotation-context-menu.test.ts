@@ -7,6 +7,7 @@
  * Accept/Reject, not Send to Claude).
  */
 import { describe, expect, it } from "vitest";
+import { displayStatus } from "../../src/client/panels/annotation-card-helpers.js";
 import {
   ANNOTATION_CONTEXT_MENU_ACTION_IDS,
   buildAnnotationMenuContext,
@@ -18,7 +19,9 @@ import {
   canReply,
   canSendToClaude,
   copyTextFor,
+  dismissLabel,
   isAnnotationContextMenuActionId,
+  isFileComment,
 } from "../../src/client/panels/annotation-context-menu.js";
 import type { Annotation, AnnotationStatus } from "../../src/shared/types.js";
 import { range } from "../helpers/positions.js";
@@ -38,6 +41,30 @@ function ann(
     type,
   } as Annotation;
 }
+
+describe("a comment a .pmd file holds", () => {
+  const held = (file: string, author: Annotation["author"] = "import"): Annotation => ({
+    ...ann("note", "import"),
+    author,
+    importSource: { author: "Sam", file, commentId: "c1" },
+  });
+
+  it("can be hidden, not accepted, and the native menu's Dismiss leaves it out", () => {
+    const a = held("Report.PMD");
+    expect(canAccept(a)).toBe(false);
+    expect(canDismiss(a)).toBe(true);
+    expect(dismissLabel(a)).toBe("Hide");
+    const menu = buildAnnotationMenuContext(a, false, false);
+    expect([menu.canAccept, menu.canDismiss, menu.canReply]).toEqual([false, false, true]);
+    expect(displayStatus({ ...a, status: "dismissed" })).toBe("hidden");
+  });
+
+  it("is an ordinary comment of the user's once sent, and another file's is as before", () => {
+    expect(isFileComment(held("a.pmd", "user"))).toBe(false);
+    expect(canAccept(held("a.docx"))).toBe(true);
+    expect(dismissLabel(held("a.docx"))).toBe("Dismiss");
+  });
+});
 
 describe("annotation context-menu gating predicates", () => {
   it("Accept/Dismiss: non-user authors, pending — incl. import notes (mirror Accept branch)", () => {

@@ -1,6 +1,6 @@
 import { API_CONVERT } from "../../shared/api-paths.js";
 import { API_BASE } from "../utils/fileUpload.js";
-import { notifyUser } from "./executor.js";
+import { currentActionDeps, notifyUser } from "./executor.js";
 
 /**
  * After a .pmd save: one toast for what it changed in the file's comments
@@ -9,6 +9,36 @@ import { notifyUser } from "./executor.js";
 export function notifyPmdSave(json: { data?: { pmdNotices?: string[] } } | null): void {
   const notices = json?.data?.pmdNotices ?? [];
   if (notices.length > 0) notifyUser("info", `Saved. ${notices.join(" ")}`);
+}
+
+/** A failed save, as `/api/save` answers it. */
+interface FailedSave {
+  reason?: string;
+  errorCode?: string;
+  noticeId?: string;
+  spot?: { from: number; to: number };
+}
+
+/**
+ * Tell the user a save they asked for failed, and scroll to the text it could
+ * not write when the server knows it (#2799).
+ *
+ * The server announces the same failure on the notify stream, which may be
+ * down, so it is said here too, under the server's notice id: whichever comes
+ * second is dropped (`useNotifications`). Hence the document id and the type,
+ * which give this copy the tray's Retry as well.
+ */
+export function reportSaveError(documentId: string, result: FailedSave): void {
+  const reason = result.reason ?? "The document could not be saved.";
+  notifyUser("error", `Save failed: ${reason}`, {
+    type: "save-error",
+    // Shown after the message, when it adds anything (`formatActivityMessage`).
+    errorCode: result.errorCode,
+    documentId,
+    id: result.noticeId,
+    dedupKey: `manual:${documentId}`,
+  });
+  if (result.spot) currentActionDeps()?.revealInDocument(documentId, result.spot);
 }
 
 let exportInflight = false;
