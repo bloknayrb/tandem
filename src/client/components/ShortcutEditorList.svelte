@@ -28,6 +28,7 @@ interface Props {
 // is shown inline regardless.
 let { settings, onUpdate, notify = () => {} }: Props = $props();
 
+let listEl: HTMLDivElement | undefined = $state();
 let recordingId = $state<RemappableShortcutId | null>(null);
 let conflictError = $state<{ id: RemappableShortcutId; message: string } | null>(null);
 
@@ -65,8 +66,19 @@ $effect(() => {
     onUpdate({ customShortcuts: { ...settings.customShortcuts, [id]: chord } });
     notify("info", `${REMAPPABLE_LABELS[id]} set to ${formatChord(chord)}`);
   };
+  // Focus going elsewhere, such as to the search field, ends it before the first
+  // key: this listener would otherwise bind what is being typed there.
+  const onFocusIn = (e: FocusEvent) => {
+    if (e.target instanceof Node && listEl?.contains(e.target)) return;
+    recordingId = null;
+    conflictError = null;
+  };
   window.addEventListener("keydown", onKey, { capture: true });
-  return () => window.removeEventListener("keydown", onKey, { capture: true });
+  document.addEventListener("focusin", onFocusIn);
+  return () => {
+    window.removeEventListener("keydown", onKey, { capture: true });
+    document.removeEventListener("focusin", onFocusIn);
+  };
 });
 
 function startRecording(id: RemappableShortcutId) {
@@ -117,7 +129,7 @@ const kbdStyle =
   "justify-self: start; padding: 1px 6px; font-family: var(--tandem-font-mono); font-size: 11px; color: var(--tandem-fg); background: var(--tandem-surface-muted); border: 1px solid var(--tandem-border-strong); border-bottom-width: 2px; border-radius: var(--tandem-r-2);";
 </script>
 
-<div style="display: flex; flex-direction: column; gap: var(--tandem-space-5);">
+<div bind:this={listEl} style="display: flex; flex-direction: column; gap: var(--tandem-space-5);">
   <SettingsSection id="customize-shortcuts">
     {#snippet aside()}
       <button

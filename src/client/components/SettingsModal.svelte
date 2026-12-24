@@ -14,6 +14,7 @@ import {
   type SettingsSectionId,
   type SettingsTarget,
   sectionExists,
+  settingsSection,
 } from "../settings/destinations";
 import { createHelpActions } from "../settings/help-actions.svelte";
 import type { SettingsTab, SettingsTabContext } from "../settings/ids";
@@ -26,6 +27,7 @@ import { activationKeydown } from "../utils/keyboard-activate";
 import LiveRegion from "./LiveRegion.svelte";
 import "./settings-page.css";
 import SettingsReadonlyBanner from "./SettingsReadonlyBanner.svelte";
+import SettingsTopBar from "./SettingsTopBar.svelte";
 import SettingsSidebar, { SYNC_TEXT, syncStateOf } from "./SettingsSidebar.svelte";
 
 const HEADING_ID = "tandem-settings-modal-heading";
@@ -92,6 +94,7 @@ let modalEl: HTMLDivElement | undefined = $state();
 let scrollerEl: HTMLDivElement | undefined = $state();
 let pageNameEl: HTMLHeadingElement | undefined = $state();
 let hamburgerEl: HTMLButtonElement | undefined = $state();
+let topBar: SettingsTopBar | undefined = $state();
 let sidebar: SettingsSidebar | undefined = $state();
 let contentEl: HTMLElement | undefined = $state();
 const appInfo = createAppInfo(() => open);
@@ -123,15 +126,20 @@ function sectionOn(tab: SettingsTab, section: SettingsTarget["section"]) {
   return stock?.component === tab.component ? section : null;
 }
 
-/** Whether a link to the section would land on it. */
+const facts = $derived({
+  desktop: isTauriRuntime(),
+  consoleTheme: settings.theme === "console",
+  managedAgents: ACP_ENABLED,
+  readOnly: settings._readOnly === true,
+  marginCardsOff: !settings.marginView,
+  replySoundOff: settings.chatSound === "none",
+});
+
+/** Whether a link to the section, or a search result for it, would land. */
 function canReach(section: SettingsSectionId): boolean {
   const tab = resolvedTabs.find((t) => t.id === SETTINGS_SECTIONS[section].page);
   if (!tab || !sectionOn(tab, section)) return false;
-  return sectionExists(section, {
-    desktop: isTauriRuntime(),
-    consoleTheme: settings.theme === "console",
-    managedAgents: ACP_ENABLED,
-  });
+  return sectionExists(section, facts);
 }
 const guard = createLeaveGuard();
 provideSettingsNav({
@@ -147,7 +155,8 @@ provideSettingsNav({
 });
 
 /** Every move inside the dialog: the sidebar, a link, an outside request. */
-function goTo(target: SettingsTarget, onMissing?: () => void): boolean {
+function goTo(target: SettingsTarget, onMissing = focusPageName): boolean {
+  topBar?.clearSearch();
   const tab = resolvedTabs.find((t) => t.id === target.page);
   if (!tab) return false;
   const section = sectionOn(tab, target.section);
@@ -186,6 +195,7 @@ function goToPage(id: string): void {
 
 /** Opening the drawer hands focus to the current page's entry in it. */
 function toggleDrawer(): void {
+  topBar?.clearSearch();
   narrowSidebarOpen = !narrowSidebarOpen;
   if (narrowSidebarOpen) void tick().then(() => narrowSidebarOpen && sidebar?.focusCurrent());
 }
@@ -360,7 +370,7 @@ const syncState = $derived(syncStateOf(connected, reconnectAttempts));
 // the context. The hook's silent no-op in `updateSettings` is the
 // load-bearing guard; `readOnly` exists so tabs can disable their write
 // controls for honest affordance (see SettingsTabContext.readOnly).
-const readOnly = $derived(settings._readOnly === true);
+const readOnly = $derived(facts.readOnly);
 
 const tabContext = $derived<SettingsTabContext>({
   open,
@@ -565,44 +575,18 @@ $effect(() => {
     class="settings-modal"
     data-narrow-sidebar-open={narrowSidebarOpen ? "true" : "false"}
   >
-    <!-- Before both columns, so the drawer opens under it and never covers it.
-         Not a <header>: inside a dialog that is a second banner landmark. -->
-    <div class="settings-modal-bar">
-      <button
-        bind:this={hamburgerEl}
-        type="button"
-        class="settings-modal-narrow-hamburger"
-        data-testid="settings-modal-narrow-hamburger"
-        aria-label="Settings pages"
-        aria-expanded={narrowSidebarOpen}
-        onclick={toggleDrawer}
-      >
-        <svg
-          aria-hidden="true"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-        >
-          <line x1="4" y1="7" x2="20" y2="7" />
-          <line x1="4" y1="12" x2="20" y2="12" />
-          <line x1="4" y1="17" x2="20" y2="17" />
-        </svg>
-      </button>
-      <div id={HEADING_ID} class="settings-modal-sidebar-title">Settings</div>
-      <button
-        type="button"
-        onclick={onClose}
-        data-testid="settings-modal-close-btn"
-        class="settings-modal-close"
-        aria-label="Close settings"
-      >
-        ×
-      </button>
-    </div>
+    <SettingsTopBar
+      bind:this={topBar}
+      bind:drawerButton={hamburgerEl}
+      headingId={HEADING_ID}
+      drawerOpen={narrowSidebarOpen}
+      onToggleDrawer={toggleDrawer}
+      onSearch={() => (narrowSidebarOpen = false)}
+      onPick={(section) => goTo(settingsSection(section))}
+      {facts}
+      {canReach}
+      {onClose}
+    />
     <!-- Out here because the closed drawer is inert, which would silence it.
          The visible status in the drawer is therefore not a live region. -->
     <LiveRegion srOnly message={SYNC_TEXT[syncState]} data-testid="settings-modal-sync-announcer" />
@@ -679,16 +663,6 @@ $effect(() => {
     overflow: hidden;
   }
 
-  .settings-modal-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-3);
-    flex-shrink: 0;
-    min-height: 48px;
-    padding: 0 var(--tandem-space-4) 0 var(--tandem-space-5);
-    border-bottom: 1px solid var(--tandem-border);
-  }
-
   /* Holds the drawer below the bar. */
   .settings-modal-panes {
     position: relative;
@@ -698,13 +672,6 @@ $effect(() => {
     grid-template-columns: 220px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
-  }
-
-  .settings-modal-sidebar-title {
-    margin-right: auto;
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--tandem-fg);
   }
 
   .settings-modal-content {
@@ -732,32 +699,6 @@ $effect(() => {
     outline-offset: -2px;
   }
 
-  .settings-modal-close {
-    background: none;
-    border: 1px solid transparent;
-    cursor: pointer;
-    color: var(--tandem-fg-subtle);
-    font-size: 18px;
-    line-height: 1;
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border-radius: var(--tandem-r-2);
-  }
-
-  .settings-modal-close:hover {
-    color: var(--tandem-fg);
-    background: var(--tandem-surface-sunk);
-  }
-
-  .settings-modal-close:focus-visible {
-    color: var(--tandem-fg);
-    outline: 2px solid var(--tandem-accent);
-    outline-offset: 1px;
-  }
-
   .settings-modal-content-body {
     /* Holds the pages' absolutely placed screen-reader text. Outside it, that
        text would make the panes taller than the dialog, and they would scroll. */
@@ -774,41 +715,10 @@ $effect(() => {
     max-width: 620px;
   }
 
-  /* W9: narrow viewports collapse the persistent sidebar grid column into a
-     slide-in drawer toggled by the sections button. The drawer is
-     absolutely positioned so it overlays the content rather than pushing
-     it; the hamburger button is hidden by default and shown here. */
-  .settings-modal-narrow-hamburger {
-    display: none;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    background: none;
-    border: none;
-    color: var(--tandem-fg-muted);
-    cursor: pointer;
-    border-radius: var(--tandem-r-3);
-  }
-  .settings-modal-narrow-hamburger:hover {
-    background: var(--tandem-surface-muted);
-    color: var(--tandem-fg);
-  }
-  .settings-modal-narrow-hamburger:focus-visible {
-    outline: 2px solid var(--tandem-accent);
-    outline-offset: 1px;
-  }
-
   @media (max-width: 860px) {
     .settings-modal-panes {
       grid-template-columns: minmax(0, 1fr);
     }
-
-    .settings-modal-narrow-hamburger {
-      display: inline-flex;
-    }
-
   }
 
   /* A short dialog has no height to spare for a fixed page name and read-only

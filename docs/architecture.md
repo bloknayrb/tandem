@@ -1285,7 +1285,8 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `components/ConnectionBanner.svelte` -- Prolonged-disconnect banner (>30s); auto-clears on reconnect
 - `components/PanelSlot.svelte` -- `ChatSlot`, `AnnotationSlot`, and `SlotWrapper` — deduplicated panel render sites used in App.svelte's three-column layout
 - `settings/` -- Where each setting lives and how to reach it: `destinations.ts` (every section, its page and heading), `tabs.ts` (the twelve pages and their three groups), `nav.ts` (jumping to a section from inside the dialog), `ids.ts` (page ids, which never change even when a label does) and `help-actions.svelte.ts` (changelog, documentation, tutorial and license-text actions shared by two pages)
-- `components/SettingsModal.svelte` / `components/SettingsSidebar.svelte` -- The Settings dialog: top bar, page host and focus; and its list of pages, which becomes a drawer below 860px
+- `components/SettingsModal.svelte` / `components/SettingsTopBar.svelte` / `components/SettingsSidebar.svelte` -- The Settings dialog: page host and focus; its top bar with search; and its list of pages, which becomes a drawer below 860px
+- `settings/search.ts` / `components/settings-tabs/SettingsSearch.svelte` -- "Find a setting": a fixed-text index with a row for every section in `settings/destinations.ts` (a new section fails to compile without one), and the field with its results
 - `components/AppearanceSettings.svelte` -- Appearance: theme, accent color, spacing, document tab width
 - `components/EditorSettings.svelte` -- Editor: document text (size, font, line width, font by file type), toolbars, spellcheck and smart typography, Markdown display, scrollbar
 - `components/AccessibilitySettings.svelte` -- Accessibility preference controls (shared Settings-modal tab body)
