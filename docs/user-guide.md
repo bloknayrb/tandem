@@ -586,7 +586,7 @@ Clicking a notification brings Tandem forward and opens chat on the document of 
 
 On macOS, clicking opens chat for the first notification each time you step away; later notifications from the same time away may only bring Tandem forward. When you come back to Tandem, it clears its notifications from Notification Centre.
 
-The "working on it" message your AI sends before starting longer work doesn't notify. The answer that follows does.
+The "working on it" message your AI sends before starting longer work doesn't notify. The answer that follows does. A local model's reply notifies when it is complete, not when its first words appear.
 
 ![Settings open on the Notifications page: the browser's permission status, Show a notification, the notification content, the tab-title count, the sound and volume, and Send a test notification](screenshots/22-settings-notifications.png)
 
@@ -621,7 +621,7 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 
 *The title-bar chip shows which local model is answering your chat.*
 
-**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
+**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs, and its card shows **Waiting** until you switch back: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
 
 **Comments and suggestions (experimental).** By default a local model only chats. Turn on **Let local models comment and suggest changes** to let it add comments (its card shows the model's name), reply in comment threads that Claude or a local model started (and, on a build with multi-session ownership on, in your shared comments, never in a private note or private comment; with it off, a reply in a comment you wrote is refused), and suggest replacements, which change your text only when you accept them. It does this in Tandem mode only. Review every suggestion.
 
@@ -632,6 +632,8 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 **LM Studio.** Tandem sends no API token, so an LM Studio server set to require one cannot be used.
 
 **When a reply fails,** Tandem says why it thinks it did: the server is not running, the model name is wrong, or the model may not support tools. You can also set chat back to **Connected assistant** and send the message again: a message the local model failed to answer is never handed to Claude.
+
+**Reasoning.** Some models write out their reasoning before the answer. Tandem hides reasoning marked with `<think>` tags. If the server drops the opening tag, you see the reasoning while it is written, and the answer replaces it.
 
 **Licence.** From v1.0 a local model counts as an AI feature under Tandem's licence, so after the free trial it needs a licence key, as Claude does; without one, Tandem stays a full editor with no AI.
 

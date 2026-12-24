@@ -3328,7 +3328,8 @@ describe("MCP tool integration — anchor verdict on tandem_exportAnnotations (#
     sidecarTempFiles.push(`${docPath}.annotations.json`);
     const ydoc = setupDocAtPath("export-anchor-json", TEXT, docPath);
     seed(ydoc, "on-hello", 0, 5, {});
-    seed(ydoc, "on-world", 6, 11, {});
+    // `promotedAt` is the editor's own bookkeeping and never leaves it (#2461).
+    seed(ydoc, "on-world", 6, 11, { promotedFrom: "note", promotedAt: 1_700_000_000_000 });
     collapseWorld(ydoc);
 
     const data = await exportJson({ writeToDisk: true });
@@ -3341,6 +3342,7 @@ describe("MCP tool integration — anchor verdict on tandem_exportAnnotations (#
     for (const [where, list] of lists) {
       const byId = new Map(list.map((a) => [a.id, a]));
       expect(byId.get("on-world")?.anchor, where).toBe("degraded");
+      expect(byId.get("on-world"), where).not.toHaveProperty("promotedAt");
       expect(byId.get("on-world")?.range, where).toEqual({ from: 6, to: 11 });
       expect(byId.get("on-hello"), where).not.toHaveProperty("anchor");
     }

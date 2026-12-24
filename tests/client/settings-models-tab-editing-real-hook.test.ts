@@ -37,6 +37,7 @@ vi.mock(import("../../src/client/hooks/useChatAnswerer.svelte"), async (importOr
     answerer: "claude" as const,
     localModelState: "none" as const,
     runGeneration: null,
+    localSince: null,
     reading: false,
     postPending: false,
     outcomeLine: null,

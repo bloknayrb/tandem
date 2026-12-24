@@ -1,6 +1,7 @@
 import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { isInProgressMarker } from "../../shared/sanitize";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
+import type { ReplyPhase } from "./unfinished-replies";
 
 /**
  * Picks out the Claude chat replies that arrived *live* (#2168): the ones a
@@ -27,6 +28,8 @@ import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
  * - **A same-doc reconnect receives only the delta.** It keeps the doc and its
  *   state, so it correctly does not re-seed, and whatever it delivers is a
  *   reply this client has genuinely not seen — however late it arrives.
+ * - **An unfinished reply waits** (#2499): the local model's row is announced
+ *   when its run ends, not when its first words appear.
  * - **The dispatcher** (`chat-attention.ts`) then coalesces, rate-limits an
  *   away window to one announcement per 30 s, drops anything another window
  *   has already acknowledged (`isSeen`), and lets an active window only chime.
@@ -46,6 +49,8 @@ export interface ReplyDetector {
     messages: readonly ChatMessage[];
     /** Ids still streaming (local-model collaborator, `Y_MAP_CHAT_STREAM`). */
     streamingIds: ReadonlySet<string>;
+    /** Rows whose run has not finished, or never will (`unfinishedReplies`). */
+    unfinished?: ReadonlyMap<string, ReplyPhase>;
   }): ChatMessage[];
 }
 
@@ -75,7 +80,7 @@ export function createReplyDetector(
   let known = new Set<string>();
 
   return {
-    observe({ doc, synced, baselineIds, messages, streamingIds }) {
+    observe({ doc, synced, baselineIds, messages, streamingIds, unfinished }) {
       if (!synced) return [];
       const seeding = seededFor !== doc;
       if (seeding) {
@@ -85,23 +90,22 @@ export function createReplyDetector(
       const fresh: ChatMessage[] = [];
       const cutoff = seeding ? now() - staleMs : Number.NEGATIVE_INFINITY;
       for (const message of messages) {
+        const phase = unfinished?.get(message.id);
+        // A reply still being written is not known yet, whatever was thought of
+        // it: it may be in the baseline (the window loaded mid-reply), or have
+        // read `silent` for a moment, judged by the run id of the server that
+        // stopped before the new one's was read (#2499).
+        if (phase === "running") known.delete(message.id);
         if (message.author !== "claude" || known.has(message.id) || !wanted(message)) continue;
-        // A row first seen while its `Y_MAP_CHAT_STREAM` sidecar is already
-        // present: leave it unknown and announce it once the sidecar is gone.
-        // This is NOT how a live streamed reply normally arrives. The
-        // local-model collaborator mints the chat row at its FIRST flush via
-        // `appendClaudeChatMessage` with no sidecar; only a LATER flush
-        // (`updateClaudeChatMessage`) creates one. So a client watching live
-        // announces a streamed reply at that first flush, preview = partial
-        // text, and the sidecar arriving and finishing afterwards announces
-        // nothing more (the id is already known). This branch matters only
-        // when the row and its sidecar land together, e.g. a client that
-        // reconnects mid-stream and receives both in one update.
-        // Local-model streaming is on since 0.32 (BYO_MODELS_ENABLED). The partial
-        // first-flush preview is accepted for 0.32 by Bryan; tracked by #2499. (A held row is announced on a later, non-seeding pass, so its
-        // timestamp frozen at the first flush no longer matters.)
-        if (streamingIds.has(message.id)) continue;
+        // A reply still being written is left unknown and announced once it is
+        // complete, with its whole text (#2499). The local model mints its row
+        // at its first flush, before the `Y_MAP_CHAT_STREAM` sidecar exists,
+        // so the sidecar alone does not say so: its run on the user's message
+        // does. A held row is announced on a later, non-seeding pass, so its
+        // timestamp (the first flush) is never measured against the cutoff.
+        if (phase === "running" || streamingIds.has(message.id)) continue;
         known.add(message.id);
+        if (phase === "silent") continue;
         // The ack-before-work reply (#2165) means "working on it", which the
         // pickup row already shows. The answer that follows is the one to
         // announce.

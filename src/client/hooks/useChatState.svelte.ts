@@ -12,7 +12,9 @@ import { withBrowser } from "../../shared/origins";
 import type { CapturedAnchor, ChatMessage } from "../../shared/types";
 import { generateMessageId } from "../../shared/utils";
 import { createReplyDetector } from "../notifications/reply-detector";
+import { unfinishedReplies } from "../notifications/unfinished-replies";
 import { MCP_BASE_URL } from "../utils/backend-ports";
+import { createChatAnswerer } from "./useChatAnswerer.svelte";
 
 const MAX_SEEN_MESSAGE_IDS = 400;
 
@@ -63,9 +65,17 @@ export function createChatState(options: {
   let streamingIds = $state<ReadonlySet<string>>(new Set());
   let seenIds = $state(new Set<string>());
   let documentFileNames = $state(new Map<string, string>());
+  const chatAnswerer = createChatAnswerer();
+  // #2499: the local model's row counts as a reply once its run has ended.
+  // Until then it is neither unread nor seen, so a user who saw its first words
+  // and left the chat is still told when the answer is there.
+  const unfinished = $derived(unfinishedReplies(messages, chatAnswerer.runGeneration, Date.now()));
+  const finishedReplies = $derived(
+    messages.filter((message) => message.author === "claude" && !unfinished.has(message.id)),
+  );
   const unreadCount = $derived(
     options.getInitialSyncComplete()
-      ? messages.filter((message) => message.author === "claude" && !seenIds.has(message.id)).length
+      ? finishedReplies.filter((message) => !seenIds.has(message.id)).length
       : 0,
   );
 
@@ -137,7 +147,7 @@ export function createChatState(options: {
   function acknowledgeVisibleMessages(doc: Y.Doc): void {
     acknowledgeIds(
       doc,
-      messages.filter((message) => message.author === "claude").map((message) => message.id),
+      finishedReplies.map((message) => message.id),
     );
   }
 
@@ -183,7 +193,11 @@ export function createChatState(options: {
     if (!doc || !synced) return;
     const seen = doc.getMap(Y_MAP_CHAT_SEEN);
     if (seen.get(Y_MAP_CHAT_SEEN_INITIALIZED) !== true) {
-      acknowledgeIds(doc, initialClaudeIds, true);
+      acknowledgeIds(
+        doc,
+        initialClaudeIds.filter((id) => !unfinished.has(id)),
+        true,
+      );
       return;
     }
     if (options.getVisible()) acknowledgeVisibleMessages(doc);
@@ -208,6 +222,7 @@ export function createChatState(options: {
       baselineIds,
       messages: current,
       streamingIds: streaming,
+      unfinished,
     });
     if (fresh.length > 0) untrack(() => onClaudeReplies(fresh));
   });

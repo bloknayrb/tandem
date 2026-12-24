@@ -53,6 +53,7 @@ describe("SuggestionCard — word-level diff (B1)", () => {
         isEditing: false,
         canEdit: true,
         onEnterEdit: () => {},
+        waiting: false,
       },
     });
 
@@ -92,6 +93,7 @@ describe("SuggestionCard — word-level diff (B1)", () => {
         isEditing: false,
         canEdit: true,
         onEnterEdit: () => {},
+        waiting: false,
       },
     });
 
@@ -120,6 +122,7 @@ describe("SuggestionCard — word-level diff (B1)", () => {
         isEditing: false,
         canEdit: true,
         onEnterEdit: () => {},
+        waiting: false,
       },
     });
 
@@ -148,6 +151,7 @@ describe("SuggestionCard — word-level diff (B1)", () => {
         isEditing: false,
         canEdit: true,
         onEnterEdit: () => {},
+        waiting: false,
       },
     });
 

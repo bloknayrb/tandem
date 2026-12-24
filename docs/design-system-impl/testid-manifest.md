@@ -206,6 +206,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `annotation-private-pill`, `annotation-author-dot-{*}` (the author dot in
   the shared card header; absent on imported records),
   `annotation-held-pill-{*}` (per-card "Held" pill while held in Solo mode),
+  `annotation-waiting-pill-{*}` (per-card "Waiting" pill while chat is set to the
+  local model),
   `claude-typing-indicator-{*}` (#651 — three-dot presence while Claude's tool
   targets this card)
 - Actions: `accept-btn-{*}`, `dismiss-btn-{*}`, `archive-btn-{*}`,

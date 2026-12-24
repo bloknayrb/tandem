@@ -16,6 +16,7 @@ function observeIds(
     baselineIds?: string[];
     messages: ChatMessage[];
     streaming?: string[];
+    unfinished?: Record<string, "running" | "silent">;
   },
 ): string[] {
   return detector
@@ -25,6 +26,7 @@ function observeIds(
       baselineIds: input.baselineIds ?? [],
       messages: input.messages,
       streamingIds: new Set(input.streaming ?? []),
+      unfinished: new Map(Object.entries(input.unfinished ?? {})),
     })
     .map((m) => m.id);
 }
@@ -135,5 +137,67 @@ describe("createReplyDetector (#2168)", () => {
     const doc = {};
     expect(observeIds(detector, { doc, messages: [msg("s")], streaming: ["s"] })).toEqual([]);
     expect(observeIds(detector, { doc, messages: [msg("s")] })).toEqual(["s"]);
+  });
+
+  it("holds a running reply, then announces it once, whole, when its run ends (#2499)", () => {
+    const detector = make();
+    const doc = {};
+    const old = NOW - 5 * 60_000;
+    const partial = msg("s", { text: "The", timestamp: old });
+    const running = { s: "running" } as const;
+    expect(observeIds(detector, { doc, messages: [] })).toEqual([]);
+    expect(observeIds(detector, { doc, messages: [partial], unfinished: running })).toEqual([]);
+    // Between two flushes the sidecar can be gone while the run goes on.
+    expect(
+      observeIds(detector, { doc, messages: [partial], streaming: ["s"], unfinished: running }),
+    ).toEqual([]);
+    const whole = msg("s", { text: "The answer.", timestamp: old });
+    const announced = detector.observe({
+      doc,
+      synced: true,
+      baselineIds: [],
+      messages: [whole],
+      streamingIds: new Set(),
+    });
+    expect(announced.map((m) => m.text)).toEqual(["The answer."]);
+    expect(observeIds(detector, { doc, messages: [whole] })).toEqual([]);
+  });
+
+  it("a reply still running when the window loaded is announced when it ends, not as history", () => {
+    const detector = make();
+    const doc = {};
+    const baselineIds = ["old", "s"];
+    const messages = [msg("old"), msg("s")];
+    expect(
+      observeIds(detector, { doc, baselineIds, messages, unfinished: { s: "running" } }),
+    ).toEqual([]);
+    expect(observeIds(detector, { doc, baselineIds, messages })).toEqual(["s"]);
+  });
+
+  it("a reply that will never finish is not announced, then or later", () => {
+    const detector = make();
+    const doc = {};
+    const messages = [msg("s")];
+    expect(observeIds(detector, { doc, messages: [] })).toEqual([]);
+    expect(observeIds(detector, { doc, messages, unfinished: { s: "running" } })).toEqual([]);
+    expect(observeIds(detector, { doc, messages, unfinished: { s: "silent" } })).toEqual([]);
+    expect(observeIds(detector, { doc, messages })).toEqual([]);
+  });
+
+  it("a live reply first judged by the stopped server's run id is still announced", () => {
+    const detector = make();
+    const doc = {};
+    const baselineIds = ["s"];
+    const messages = [msg("s")];
+    const at = (phase?: "running" | "silent") =>
+      observeIds(detector, {
+        doc,
+        baselineIds,
+        messages,
+        unfinished: phase ? { s: phase } : {},
+      });
+    expect([at("silent"), at("running"), at("running")]).toEqual([[], [], []]);
+    expect(at()).toEqual(["s"]);
+    expect(at()).toEqual([]);
   });
 });
