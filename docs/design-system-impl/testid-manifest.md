@@ -337,6 +337,11 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `version-history-live` (ADR-057 PR 2 — every backup of a document, restorable by name),
   `version-history-compare`, `version-history-compare-view`, `version-history-compare-back`
   (PR 4 — compare a backup with the document now)
+- `comments-export-open` (annotations panel header), `comments-export-modal`,
+  `comments-export-close`, `comments-export-notes`, `comments-export-highlights`,
+  `comments-export-resolved`, `comments-export-preview`, `comments-export-empty`,
+  `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
+  `comments-export-status`, `comments-export-live` (Export comments)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)

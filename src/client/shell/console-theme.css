@@ -1846,6 +1846,7 @@
   :is(
     [data-testid="annotation-sort-toggle"],
     [data-testid="filter-bar-toggle"],
+    [data-testid="comments-export-open"],
     [data-testid="bulk-accept-btn"],
     [data-testid="bulk-dismiss-btn"]
   ) {
@@ -1866,7 +1867,8 @@
     [data-testid="bulk-accept-btn"],
     [data-testid="bulk-dismiss-btn"],
     [data-testid="annotation-sort-toggle"],
-    [data-testid="filter-bar-toggle"]
+    [data-testid="filter-bar-toggle"],
+    [data-testid="comments-export-open"]
   ):enabled:hover {
   background: var(--tandem-lcars-orange) !important;
 }
