@@ -14,9 +14,9 @@ import { crossesSeam } from "./raw-join-guard";
  * its plain text and says so, so nothing is lost silently; this extension
  * stops the editor offering them in the first place:
  *
- *   1. **Shortcuts** (Underline `Mod-u`, Superscript `Mod-.`, Subscript
- *      `Mod-,`, Highlight `Mod-Shift-h`) are consumed, so the key neither
- *      toggles the mark nor falls through to the browser.
+ *   1. **Shortcuts** (Underline `Mod-u`, Superscript `Mod-.`, Highlight
+ *      `Mod-Shift-h`) are consumed, so the key neither toggles the mark nor
+ *      falls through to the browser. Subscript has none.
  *   2. **Typed syntax** (`==x==`) is inserted as typed: `handleTextInput` here runs before the marks'
  *      input rules, because this extension's priority is higher.
  *   3. **Anything else** (a paste rule, a menu, a mark carried on pasted
@@ -53,7 +53,7 @@ export const PMD_UNSUPPORTED_MARKS: ReadonlySet<string> = new Set([
 ]);
 
 /** The marks' own shortcuts, spelled as their extensions spell them. */
-const MARK_SHORTCUTS = ["Mod-u", "Mod-U", "Mod-.", "Mod-,", "Mod-Shift-h"];
+const MARK_SHORTCUTS = ["Mod-u", "Mod-U", "Mod-.", "Mod-Shift-h"];
 
 /** The typed form the Highlight input rule acts on. */
 const TYPED_SYNTAX = [/(?:^|\s)(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/];

@@ -129,6 +129,12 @@ describe("matchShortcut — context payloads", () => {
     }
   });
 
+  it("Ctrl+Shift+1..9 does NOT pick a tab: 7 and 8 are the editor's lists (#2802)", () => {
+    for (let i = 1; i <= 9; i++) {
+      expect(matchShortcut(evt({ code: `Digit${i}`, ctrlKey: true, shiftKey: true }))).toBeNull();
+    }
+  });
+
   it("Ctrl+0 does NOT match pick-tab (only 1..9)", () => {
     expect(matchShortcut(evt({ code: "Digit0", ctrlKey: true }))).toBeNull();
   });

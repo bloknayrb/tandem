@@ -313,8 +313,8 @@ jobs:
   # it first.
   #
   # **ADVISORY: this is not a required status check.** A red `vitest-windows`
-  # does not block a merge. Whether it becomes required is #2398 (decide by
-  # 2026-12-15); re-measure with
+  # does not block a merge. #2398 decided on 2026-12-22 to keep it that way
+  # (ADR-051 has the runs it was decided on); re-measure with
   # `gh api repos/bloknayrb/tandem/branches/master/protection` rather than
   # trusting this comment. To read a red one: compare it with this job's latest
   # run on master. A failure master also has is not the PR's; a new one usually
