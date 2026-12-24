@@ -13,6 +13,7 @@ import { atomicWrite } from "../file-io/index.js";
 import { PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { SESSION_DIR } from "../platform.js";
 import { holdsUnsavedWork, isDocumentSessionFile, mtimeOf } from "./manager.js";
+import { holdsOpenScratchpad } from "./scratchpad-file.js";
 
 /**
  * Suffix of the marker written beside a session file once the user has been
@@ -74,7 +75,10 @@ async function owesUserNews(file: string, now: number): Promise<boolean> {
   return rejectUnsafeWindowsPrefix(session.filePath) === null;
 }
 
-/** Delete sessions older than 30 days, except where `owesUserNews`. */
+/**
+ * Delete sessions older than 30 days, except where `owesUserNews`, and except
+ * an open scratchpad's: it is the only copy (#2361).
+ */
 export async function cleanupSessions(): Promise<number> {
   let cleaned = 0;
   let files: string[];
@@ -94,7 +98,7 @@ export async function cleanupSessions(): Promise<number> {
       const filePath = path.join(SESSION_DIR, file);
       const stat = await fs.stat(filePath);
       if (now - stat.mtimeMs <= SESSION_MAX_AGE) continue;
-      if (await owesUserNews(file, now)) continue;
+      if ((await owesUserNews(file, now)) || (await holdsOpenScratchpad(filePath))) continue;
       await fs.unlink(filePath);
       cleaned++;
     } catch (err) {

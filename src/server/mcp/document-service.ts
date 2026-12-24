@@ -58,6 +58,7 @@ import {
   noteFileWritable,
 } from "../documents/read-only-file.js";
 import { leavesEditsBehind, settleFailedRestore } from "../documents/restore-failure.js";
+import { restoreScratchpads } from "../documents/scratchpad-session.js";
 import { OPENED_ELSEWHERE, rescueStrandedEdits } from "../documents/stranded-edits.js";
 import {
   inTabOrder,
@@ -142,6 +143,7 @@ import {
   docCount,
   getActiveDocId,
   getOpenDocs,
+  isStillOpenAs,
   updateDocumentWhenReady,
 } from "../documents/registry.js";
 
@@ -1090,19 +1092,9 @@ export async function saveDocumentAsToDisk(
     }
 
     // Capture the pre-promote upload:// path BEFORE `addDoc` overwrites it.
-    // Used to delete the stale upload session below so a restart doesn't try
-    // to restore a now-promoted doc under its old synthetic key.
+    // Used to delete the stale upload session below, or a restart would reopen
+    // the scratchpad beside the file it became (#2361).
     const oldUploadPath = docState.filePath;
-
-    // Delete the pre-promote upload session. Best-effort — a leftover session
-    // for an upload:// path is skipped by listSessionFilePaths on restart, but
-    // leaving it behind is dead state. Do it after the new session write so a
-    // crash between the two leaves the durable copy, not nothing.
-    try {
-      await deleteSession(oldUploadPath);
-    } catch (err) {
-      console.error("[SaveAs] deleteSession failed for", oldUploadPath, err);
-    }
 
     // Promote in place — keep the Hocuspocus room ID, swap source/filePath/format.
     const fileName = path.basename(resolved);
@@ -1119,7 +1111,7 @@ export async function saveDocumentAsToDisk(
     // which is what keeps a promote non-fatal. On that path the file is real and
     // its annotations are session-only, and the user learns it from the
     // notification the helper pushes — not from anything published here.
-    await updateDocumentWhenReady(
+    const promoted = updateDocumentWhenReady(
       { id: docId, filePath: resolved, format, readOnly: false, source: "file" },
       async () => {
         // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
@@ -1166,6 +1158,13 @@ export async function saveDocumentAsToDisk(
         markClean(docId);
       },
     );
+
+    // Delete the pre-promote upload session, whether or not the rest succeeds:
+    // the file is written, and a kept session would reopen beside it. After the
+    // new session write, so a crash between the two leaves the durable copy, and
+    // after the registry swap, or a scratchpad save still seeing the old path
+    // rewrites it. It logs its own failure and never rejects.
+    await promoted.finally(() => deleteSession(oldUploadPath));
 
     // Emit a synthetic `document:opened` so Claude can read/edit the now-real
     // file by path. Because promote keeps the same documentId, the ctrl-meta
@@ -2018,10 +2017,8 @@ export async function closeDocumentById(
 /** Save all open sessions (for shutdown handler). */
 export async function saveCurrentSession(): Promise<void> {
   // Per-document try/catch (#1750), the shape `autoSaveAllToDisk` already uses.
-  // Without it one failing document aborted the loop, every document after it
-  // in iteration order silently never got a session write, AND
-  // `saveCtrlSession` below — the shutdown write of the CTRL_ROOM chat history
-  // — never ran at all.
+  // Without it one failing document cost every document after it its session
+  // write, and `saveCtrlSession` below (the chat history) never ran at all.
   let failures = 0;
   for (const [id, state] of openDocs) {
     const doc = getOrCreateDocument(id);
@@ -2036,6 +2033,7 @@ export async function saveCurrentSession(): Promise<void> {
       await saveSession(state.filePath, state.format, doc, {
         dirty: isDirty(id),
         conflict: readPendingConflict(doc),
+        stillOpen: () => isStillOpenAs(id, state.filePath),
       });
     } catch (err) {
       failures++;
@@ -2043,9 +2041,7 @@ export async function saveCurrentSession(): Promise<void> {
     }
   }
   if (failures > 0) {
-    // This reaches nobody: `saveCurrentSession` runs inside the shutdown
-    // sequence that ends in `process.exit(0)`, so the `console.error` above is
-    // the only surviving signal. Pushed anyway so the two loops keep one shape.
+    // Reaches nobody (`process.exit` follows); pushed so the two loops keep one shape.
     pushNotification({
       id: generateNotificationId(),
       type: "general-error",
@@ -2286,7 +2282,6 @@ export async function restoreOpenDocuments(
   options: RestoreOptions = {},
 ): Promise<number> {
   const sessions = await listSessionFilePaths();
-  if (sessions.length === 0) return 0;
 
   // No notify stream exists yet, so a document that fails to arm its file
   // watcher here also leaves a startup notice for the tabs that connect later
@@ -2351,6 +2346,8 @@ async function restoreSessions(
 
   // Only now: each needs a worker, and restore has a deadline.
   if (options.canTellUser) for (const s of stranded) rescueStrandedEdits(s.filePath, s.err);
+  // Documents only have set the window (`newest`); scratchpads bring their own rule.
+  restoredCount += await restoreScratchpads(newest, RESTORE_WINDOW_MS, previousTabs);
 
   // Restore the previously active document if it was successfully reopened
   const activeId = previousActiveId(openDocs, previousTabs);

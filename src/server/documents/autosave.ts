@@ -14,7 +14,8 @@ import { isAutoSaveRunning, saveSession, startAutoSave } from "../session/manage
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
-import { getOpenDocs } from "./registry.js";
+import { getOpenDocs, isStillOpenAs } from "./registry.js";
+import { ensureScratchpadSaves } from "./scratchpad-saves.js";
 
 export function ensureAutoSave(): void {
   if (isAutoSaveRunning()) return;
@@ -39,6 +40,7 @@ export function ensureAutoSave(): void {
         await saveSession(state.filePath, state.format, d, {
           dirty: isDirty(docId),
           conflict: readPendingConflict(d),
+          stillOpen: () => isStillOpenAs(docId, state.filePath),
         });
       } catch (err) {
         failures++;
@@ -60,4 +62,6 @@ export function ensureAutoSave(): void {
     // Disk saves (eligible .md/.txt documents only)
     await autoSaveAllToDisk();
   });
+  // After the start above: the scratchpad timer stops itself when this one is off.
+  ensureScratchpadSaves();
 }
