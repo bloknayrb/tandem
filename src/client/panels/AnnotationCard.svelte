@@ -44,6 +44,9 @@ interface Props {
   /** Batch-selection state — forwarded to ImportedCard only. */
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
+  /** Select mode (#989): with `onTogglePick` the card shows a checkbox. */
+  picked?: boolean;
+  onTogglePick?: (id: string) => void;
   /**
    * Margin-view density. `full` (default) reproduces today's card; `compact`
    * (crowded anchors, full-width band) shows the header + a single-line body
@@ -112,6 +115,8 @@ let {
   onClick,
   selected = false,
   onToggleSelect,
+  picked = false,
+  onTogglePick,
   density = "full",
   lifecycleMotion = false,
   reduceMotion = false,
@@ -308,6 +313,18 @@ function onCardClick(event: MouseEvent) {
       <span class="tandem-claude-typing-dot"></span>
     </div>
   {/if}
+  {#if onTogglePick}
+    <!-- Floated: every card variant opens with a flex header, which sits beside it. -->
+    <input
+      type="checkbox"
+      data-testid="annotation-pick-checkbox-{annotation.id}"
+      class="tandem-annotation-pick"
+      checked={picked}
+      onclick={(e) => e.stopPropagation()}
+      onchange={() => onTogglePick?.(annotation.id)}
+      aria-label="Select: {cardLabel}"
+    />
+  {/if}
   <!-- The STORAGE author, deliberately (#1714). Which card variant renders is
        a question about what the record IS, and a promoted import is an
        ordinary editable comment: `ImportedCard` renders its body as plain
@@ -421,6 +438,12 @@ function onCardClick(event: MouseEvent) {
      an inline style= attribute would beat a class-based :hover on box-shadow.
      The dynamic background tint / opacity / cursor stay inline on the element.
      position: relative anchors the #651 Claude typing indicator. */
+  .tandem-annotation-pick {
+    float: left;
+    margin: 2px var(--tandem-space-2) 0 0;
+    cursor: pointer;
+  }
+
   .tandem-annotation-card {
     position: relative;
     padding: var(--tandem-space-3);
@@ -659,7 +682,9 @@ function onCardClick(event: MouseEvent) {
      column — verified by the E2E scrollWidth gate. */
   .is-density-stub {
     padding: var(--tandem-space-1);
-    min-height: 22px;
+    /* `PIP_HEIGHT_PX` in marginCollision.ts, which spaces the dots by it. */
+    height: 22px;
+    margin-bottom: 0;
     display: flex;
     align-items: center;
     justify-content: center;

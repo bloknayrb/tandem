@@ -124,6 +124,24 @@ describe("version history (ADR-057 PR 2)", () => {
   });
 });
 
+describe("export-comments", () => {
+  it("opens the export for the active document, and says so when there is none", () => {
+    const notify = vi.fn();
+    const openCommentsExport = vi.fn();
+    let active: string | null = "doc-1";
+    mount({ notify, openCommentsExport, getActiveTabId: () => active });
+    const action = getActionsMap().get("export-comments");
+
+    action?.run();
+    expect(openCommentsExport).toHaveBeenCalledWith("doc-1");
+
+    active = null;
+    action?.run();
+    expect(openCommentsExport).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith("warning", "No active document.");
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Launcher — a mutation that already happened must not be reported as failed
 // ---------------------------------------------------------------------------

@@ -115,7 +115,7 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 
 **Desktop app only** — these are real OS menus. The browser build shows its browser's own menu in the document and nothing in the app chrome.
 
-- **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, three more items appear: **Ask AI about selection…**, **Comment to AI…**, and **Private Note…**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
+- **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, four more items appear: **Ask AI about selection…**, **Comment to AI…**, **Private Note…**, and a **Highlight** submenu with the four colors and **Remove Highlight**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
 - **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode, all three say **OpenCode** instead.
 
@@ -127,7 +127,7 @@ The editor replaces the usual scrollbar with a slim pill in the right gutter. It
 
 ### Outline Panel (left)
 
-The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. Toggle it with `Alt+Shift+Left`.
+The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. In a long document each tick stands for several headings, and the section you are reading is marked. The right panel's strip has a dot for each open comment, in document order, and a count when there are more than 12. Toggle it with `Alt+Shift+Left`.
 
 ![The outline rail listing every heading in the open document, with a search box above it](screenshots/12-outline-rail.png)
 
@@ -137,7 +137,7 @@ The right panel toggles between two views. Toggle the panel itself with `Alt+Shi
 
 Either rail can be resized by dragging the thin strip between it and the document. The strip is also keyboard-operable: tab to it and use the arrow keys.
 
-**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
+**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons, and **Select…** to pick just some, appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
 
 **Chat** — Freeform messaging with your AI. See the [Chat](#chat) section for details.
 
@@ -477,13 +477,26 @@ Annotations can be reviewed without leaving the keyboard:
 
 You can also enable the **margin view** (Settings → Panels & annotations → **Show annotations in the margins**) to see annotation cards beside the text they reference. By default the margins step aside while the side panel is pinned open, so the cards show in one place at a time: close the panel to bring them back, or untick **Hide margin cards when the side panel is pinned open** to see both. A panel that slides out over the editor without being pinned (on hover, or when Tandem opens the chat for you) leaves the margins in place, and opening the outline on the left never hides them.
 
-The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a bare tick mark, to nothing at all. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
+The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a small dot, to nothing at all. A dot opens its comment in the side panel when you click it (or press `Enter` on it); `Esc` closes the panel again. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
 
 Either way, click a card to expand it while it's selected, or click its chevron to keep it expanded even after you select something else. Cards also widen to use empty margin space when you collapse or narrow a side rail.
 
 ### Bulk Actions
 
 **Accept All** and **Dismiss All** buttons appear in the side panel header when multiple annotations are pending. A confirmation step is required before executing. When filters are active, bulk actions only affect the filtered annotations (e.g., "Accept 3 of 12 pending?").
+
+To act on only some of them, click **Select…** beside those buttons. Each pending annotation gets a checkbox; tick the ones you want (the box at the top ticks them all), then click **Accept** or **Dismiss** and confirm. A suggestion that can't be applied because its text has changed stays in the list, still ticked. **Done** leaves select mode.
+
+### Exporting Comments
+
+**Export** at the top of the annotations panel turns the document's comments into Markdown for someone who doesn't use Tandem. It is also **Export comments…** in the command palette (`Ctrl+Shift+P`), which is the way in when your cards are in the margin and the panel is hidden. It works without a license, and nothing goes to the AI.
+
+The window shows exactly what will leave: each item in document order, with the text it is about, who wrote it, its replies and any suggested wording. It covers the whole document, whatever the panel's filter shows. **Copy** puts it on the clipboard. **Save as Markdown…** asks where to put the file, or downloads it in a browser.
+
+- **Private notes** and private replies stay out until you tick them. They start ticked when the document has only notes, or when the AI features are off, because then notes are all you can write.
+- **Highlights** stay out until you tick them. Items already accepted, declined or resolved are included until you untick them.
+- Your items are signed with your display name (**Settings → General**), or "Reviewer" if you haven't set one.
+- The saved file is an ordinary file. An AI that works in that folder can read it, private notes included.
 
 ### Solo / Tandem Mode
 
@@ -509,7 +522,7 @@ If you would rather not see the annotation list at all while you write, **Settin
 | `tandem_checkInbox` (what Claude is told) | Yes |
 | `tandem_getAnnotations` (Claude reading the annotation list) | Yes |
 | Real-time push — the built-in Monitor watch, the plugin monitor, the channel shim, and the wake-up Tandem sends its own Claude | Yes — annotation events only; chat messages always deliver |
-| `tandem_exportAnnotations` (generating a review report) | Yes — the export reports how many items it withheld, so the report never reads as complete when it isn't. (This was previously exempt, on the reasoning that an export is an explicit "give everything" action. It isn't: only the AI can invoke this tool, so the "explicit action" was always the AI's, not yours.) |
+| `tandem_exportAnnotations` (generating a review report) | Yes — the export reports how many items it withheld, so the report never reads as complete when it isn't. (This was previously exempt, on the reasoning that an export is an explicit "give everything" action. It isn't: only the AI can invoke this tool, so the "explicit action" was always the AI's, not yours. Your own export is [Exporting Comments](#exporting-comments), and it withholds nothing you tick.) |
 | `tandem_getTextContent`, `tandem_getContext`, `tandem_search` | Not applicable — these return document text only, never annotation records |
 
 Personal **notes** are private in both modes and are never surfaced to the AI through any tool ([ADR-027](decisions.md)).
@@ -545,7 +558,7 @@ When to start it, and whether it stops after a stretch of idle time, are set in 
 
 #### Using OpenCode instead
 
-The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
+The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer; if npm left the install unfinished, Tandem [gives you the command that finishes it](troubleshooting.md#opencodes-npm-install-did-not-finish)), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
 
 - It answers comments, replies and chat by itself, as Tandem's Claude does. Solo holds back your comments and replies, not chat.
 - It works only on documents that are open in Tandem. It can't run commands, browse the web or read other files.

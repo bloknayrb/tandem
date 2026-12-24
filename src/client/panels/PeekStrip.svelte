@@ -2,6 +2,7 @@
 import type { Annotation } from "../../shared/types.js";
 import { agentTintColor } from "../utils/agent-color.js";
 import { getDisplayAuthor } from "./annotation-card-helpers";
+import { MAX_PEEK_MARKS, openPeekComments, outlineTicks } from "./peek-preview";
 
 interface Props {
   side: "left" | "right";
@@ -11,29 +12,27 @@ interface Props {
   collapsed: boolean;
   /** Which contextual preview to render in the sliver. */
   kind: "outline" | "annotations";
-  /** Right-rail only: annotations to render as dots (presentation only). */
+  /** Right-rail only: the open ones render as dots (presentation only). */
   annotations?: Annotation[];
   /** Left-rail only: real heading levels (from `createHeadings`, the single
       source of truth also used by OutlinePanel — #832) to render as ticks. */
   headingLevels?: number[];
+  /** Left-rail only: index into `headingLevels` of the section being read, or -1. */
+  activeHeading?: number;
 }
 
-const { side, onActivate, collapsed, kind, annotations = [], headingLevels = [] }: Props = $props();
+const {
+  side,
+  onActivate,
+  collapsed,
+  kind,
+  annotations = [],
+  headingLevels = [],
+  activeHeading = -1,
+}: Props = $props();
 
-// The sliver is short and `.peek-content` clips with overflow:hidden, so an
-// unbounded document (hundreds of headings) would still only need to render
-// a handful of ticks to read as "there's an outline here." Cap at 12, taken
-// from the start of the document — a preview, not a full map (#832).
-const MAX_PEEK_TICKS = 12;
-const visibleTickLevels = $derived(headingLevels.slice(0, MAX_PEEK_TICKS));
-
-// Only h1/h2/h3 tick widths exist; deeper levels clamp to h3 rather than
-// disappearing or inventing a fourth width.
-function tickClass(level: number): string {
-  if (level <= 1) return "h1";
-  if (level === 2) return "h2";
-  return "h3";
-}
+const ticks = $derived(outlineTicks(headingLevels, activeHeading));
+const openComments = $derived(openPeekComments(annotations));
 
 // Left rail is locked to the outline; right rail hosts annotations + chat.
 // The collapsed-state label names the panel so the user knows what they're
@@ -99,14 +98,18 @@ function dotClass(a: Annotation): string {
   <div
     class="peek-content"
     aria-hidden="true"
-    data-count={kind === "annotations" ? String(annotations.length).padStart(2, "0") : undefined}
+    data-count={kind === "annotations" ? String(openComments.length).padStart(2, "0") : undefined}
   >
     {#if kind === "outline"}
-      {#each visibleTickLevels as level, i (i)}
-        <span class="peek-tick {tickClass(level)}"></span>
+      {#each ticks as tick, i (i)}
+        <span class="peek-tick {tick.width}" class:active={tick.active}></span>
       {/each}
     {:else}
-      {#each annotations as a (a.id)}
+      {#if openComments.length > MAX_PEEK_MARKS}
+        <!-- Above the dots, where a short window cannot clip it. -->
+        <span class="peek-count">{openComments.length > 99 ? "99+" : openComments.length}</span>
+      {/if}
+      {#each openComments.slice(0, MAX_PEEK_MARKS) as a (a.id)}
         {@const cls = dotClass(a)}
         {@const tint = agentTintColor(a.agentIdentity)}
         <!-- #1123 M4: per-agent dot color for a plain claude comment carrying an
@@ -157,9 +160,18 @@ function dotClass(a: Annotation): string {
      inside edge is its right side; the right rail's is its left side. */
   .peek-strip-left {
     right: 0;
+    align-items: flex-end;
   }
   .peek-strip-right {
     left: 0;
+    align-items: flex-start;
+  }
+  /* The chevron and the preview keep to the 14px that show at rest; centred in
+     the full 28px they would be cut in half by the shell's edge. */
+  .peek-chevron,
+  .peek-content {
+    width: 14px;
+    text-align: center;
   }
   .peek-chevron {
     font-size: var(--tandem-text-sm);
@@ -184,8 +196,6 @@ function dotClass(a: Annotation): string {
     flex-direction: column;
     align-items: center;
     gap: 7px;
-    width: 100%;
-    padding: 0 3px;
     overflow: hidden;
   }
   .peek-tick {
@@ -203,6 +213,17 @@ function dotClass(a: Annotation): string {
     .peek-tick {
       transition: none;
     }
+  }
+  .peek-tick.active {
+    background: var(--tandem-accent);
+    opacity: 1;
+  }
+  .peek-count {
+    font-size: 9px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
+    color: var(--tandem-fg-muted);
   }
   .peek-tick.h1 {
     width: 8px;
