@@ -9,12 +9,19 @@ export interface AppInfoState {
   readonly loading: boolean;
 }
 
+const READ_TIMEOUT_MS = 3_000;
+const RETRY_MS = 2_000;
+
 /**
  * Svelte 5 port of `useAppInfo`.
  *
  * Fetches app metadata from GET /api/info each time `open` transitions to
  * true. The result is cached at module scope so repeated Settings-modal
  * opens after the first are instant.
+ *
+ * A failed read is tried again while `open` holds: the desktop window opens
+ * before its server is up, so Settings opened early would otherwise keep saying
+ * that the details can't be read.
  *
  * Accepts a getter for `open` so callers with `$state` values propagate
  * reactively.
@@ -32,29 +39,37 @@ export function createAppInfo(getOpen: () => boolean): AppInfoState {
     if (!open) return;
 
     let cancelled = false;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
+    let warned = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController;
 
-    loading = true;
-
-    fetchAppInfo(controller.signal)
-      .then((data) => {
+    async function read(): Promise<void> {
+      controller = new AbortController();
+      const { signal } = controller;
+      const timeout = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+      try {
+        const data = await fetchAppInfo(signal);
+        if (!cancelled) info = data;
+      } catch (err: unknown) {
         if (cancelled) return;
-        info = data;
-      })
-      .catch((err: unknown) => {
-        if (err instanceof Error && err.name !== "AbortError") {
+        if (!warned && err instanceof Error && err.name !== "AbortError") {
+          warned = true;
           console.warn("[useAppInfo] failed to load /api/info:", err);
         }
-      })
-      .finally(() => {
+        retry = setTimeout(() => void read(), RETRY_MS);
+      } finally {
         clearTimeout(timeout);
+        // Not set again by a retry, so the "couldn't read" text doesn't flicker.
         if (!cancelled) loading = false;
-      });
+      }
+    }
+
+    loading = true;
+    void read();
 
     return () => {
       cancelled = true;
-      clearTimeout(timeout);
+      clearTimeout(retry);
       controller.abort();
     };
   });
