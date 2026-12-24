@@ -375,7 +375,7 @@ describe("buttons outside Settings that open it", () => {
     ["the decorations menus", /onOpenSettings=\{\(\) => openSection\("text-marks"\)\}/g, 2],
     [
       "the chat box's setup pointer",
-      /startClaude\(\)\s*: openSection\(remedySection\(aiReadiness\.launcherRemedy\)\)/g,
+      /openSection\(remedySection\(aiReadiness\.launcherRemedy\)\)\s*: openSection\(REMEDY_SECTION\[remedy\]\)/g,
       1,
     ],
     ["the wizard's models row", /onSetupModels=\{\(\) => openSection\("local-models"\)\}/g, 1],
