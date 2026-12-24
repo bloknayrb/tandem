@@ -19,6 +19,7 @@ import { isUploadPath } from "../../shared/paths.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import { SESSION_DIR } from "../platform.js";
 import { saveCtrlSession } from "../session/manager.js";
+import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { saveDocumentSession } from "./autosave.js";
 import { getOpenDocs, publishedRoomIds } from "./registry.js";
@@ -60,6 +61,8 @@ function trackDocument(doc: Y.Doc, filePath: string): Tracked {
 export async function saveForCrash(): Promise<void> {
   // A second Tandem beside the one that holds the store must not write its files.
   if (isStoreReadOnly()) return;
+  // Shutdown writes its own last sessions, in its own order.
+  if (isShuttingDown()) return;
   // Published documents only: one still being opened has no content yet, and a
   // session of it would replace the file's text on the next start.
   const ready = new Set(publishedRoomIds());

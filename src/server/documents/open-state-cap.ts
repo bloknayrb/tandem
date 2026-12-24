@@ -254,7 +254,8 @@ interface KeepTarget {
  *
  * Returns false when they cannot be kept: a format Tandem does not save, edits
  * that will not serialize, or a failed or capped backup write. The caller then
- * refuses the open, and the session file stays where it is.
+ * refuses the open, and the session file stays where it is. Throws `PARSE_BUSY`
+ * when the read had to give way (boot restore's budget, a shutdown).
  */
 async function keepSessionEdits(
   target: KeepTarget,
@@ -268,6 +269,8 @@ async function keepSessionEdits(
     if (kept) notifySessionEditsKept(target, kept);
     return true;
   } catch (err) {
+    // Not a refusal of this session: nothing was read yet, and a later try can.
+    if ((err as { code?: unknown } | null)?.code === "PARSE_BUSY") throw err;
     console.error(
       "[Tandem] Could not keep the over-limit session's edits for %s:",
       path.basename(target.resolved),

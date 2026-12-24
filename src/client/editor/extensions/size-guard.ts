@@ -12,6 +12,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { prosemirrorToYXmlFragment, ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../../shared/constants";
+import { withInternal } from "../../../shared/origins";
 import { MAX_DOCUMENT_STATE_BYTES, WARN_DOCUMENT_STATE_BYTES } from "../../../shared/sync-limits";
 import type { TandemNotification } from "../../../shared/types";
 import { generateNotificationId } from "../../../shared/utils";
@@ -250,9 +251,11 @@ function stateBytes(content: Fragment): number {
   if (content.size === 0) return 0;
   const scratch = new Y.Doc();
   try {
-    prosemirrorToYXmlFragment(
-      { content } as unknown as PmNode, // only its children are read
-      scratch.getXmlFragment("default"),
+    withInternal(scratch, () =>
+      prosemirrorToYXmlFragment(
+        { content } as unknown as PmNode, // only its children are read
+        scratch.getXmlFragment("default"),
+      ),
     );
     return Y.encodeStateAsUpdate(scratch).byteLength;
   } finally {

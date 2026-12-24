@@ -678,6 +678,7 @@ const FAN_OUT = [
   "server/documents/crash-saves.ts -> server/annotations/store.ts (value) x1",
   "server/documents/crash-saves.ts -> server/platform.ts (value) x1",
   "server/documents/crash-saves.ts -> server/session/manager.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/shutdown-state.ts (value) x1",
   "server/documents/restore-window.ts -> server/session/manager.ts (type) x1",
   "server/documents/crash-saves.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/crash-saves.ts -> shared/constants.ts (value) x1",

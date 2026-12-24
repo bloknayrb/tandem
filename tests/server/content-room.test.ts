@@ -100,6 +100,23 @@ describe("an AI write near the size limit", () => {
     expect(stateBytes()).toBeLessThan(MAX_DOCUMENT_STATE_BYTES);
   });
 
+  it("hardly grows when an edit across two blocks moves a long one, here or in a browser", async () => {
+    const browser = new Y.Doc();
+    Y.applyUpdate(browser, Y.encodeStateAsUpdate(doc));
+    new Y.UndoManager(browser.getXmlFragment("default"));
+    doc.on("update", (u: Uint8Array) => Y.applyUpdate(browser, u, "provider"));
+    const before = stateBytes();
+    // "Start.\n\nyyy...": from inside the first paragraph into the 50 KB one.
+    const to = extractText(doc).indexOf("y") + 2;
+    expect(await call("tandem_edit", { from: 3, to, newText: "" })).toMatchObject({
+      data: { edited: true },
+    });
+    expect(extractText(doc)).toMatch(/^Stayyy/);
+    expect(stateBytes()).toBeLessThan(before + 1024);
+    expect(Y.encodeStateAsUpdate(browser).byteLength).toBeLessThan(before + 1024);
+    browser.destroy();
+  });
+
   it("never refuses an edit that shortens the text", async () => {
     withInternal(doc, () => doc.getMap("filler").set("x", "f".repeat(20_000)));
     expect(stateBytes()).toBeGreaterThan(MAX_DOCUMENT_STATE_BYTES);

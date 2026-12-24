@@ -44,6 +44,7 @@ import {
 } from "../../src/server/mcp/document-service.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import { sessionKey, stopAutoSave } from "../../src/server/session/manager.js";
+import { markShuttingDown, resetShutdownStateForTests } from "../../src/server/shutdown-state.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
@@ -94,6 +95,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  resetShutdownStateForTests();
   vi.useRealTimers();
   stopAutoSave();
   dropRooms();
@@ -102,6 +104,14 @@ afterEach(async () => {
 });
 
 describe("saveForCrash", () => {
+  it("writes nothing once shutdown has begun", async () => {
+    const id = await open("closing.md");
+    await saveForCrash();
+    markShuttingDown();
+    await settle();
+    expect(await exists(sessionFile(getOpenDocs().get(id)?.filePath as string))).toBe(false);
+  });
+
   it("brings back a file opened seconds before a crash, the front tab and the chat", async () => {
     const first = await open("first.md");
     await open("second.md");

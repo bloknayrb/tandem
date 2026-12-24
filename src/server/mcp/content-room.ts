@@ -29,7 +29,8 @@ const MAX_STATE_PER_MARKDOWN_BYTE = 256;
 /** One authorship entry, and the runs an insertion splits. */
 const PER_WRITE_OVERHEAD = 1024;
 
-/** `tandem_edit`: literal text over `[from, to)`. One that does not lengthen the text always fits. */
+/** `tandem_edit`: literal text over `[from, to)`. One that does not lengthen the text always fits:
+ *  the block an edit across two merges away is collected, so moving its text adds next to nothing. */
 export function noRoomForText(
   doc: Y.Doc,
   newText: string,
