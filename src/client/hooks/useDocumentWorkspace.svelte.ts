@@ -372,7 +372,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     if (!tab) return;
     // Format FIRST, because it is the durable rule. A read-only `.md` fails
     // this test, falls through, and gets the read-only sentence; a read-only
-    // `.docx` must be told the rule it can never satisfy. Read-only-first is
+    // `.html` must be told the rule it can never satisfy. Read-only-first is
     // the order that misreports — it implies that making the file writable
     // would enable source view, which the format gate never will.
     if (tab.format !== "md") {

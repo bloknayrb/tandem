@@ -37,6 +37,8 @@ export interface SettingsEnvironment {
   desktop: boolean;
   consoleTheme: boolean;
   managedAgents: boolean;
+  /** Codex can be the assistant Tandem runs. */
+  codexAgent: boolean;
 }
 
 export const SETTINGS_SECTIONS = {
@@ -59,6 +61,7 @@ export const SETTINGS_SECTIONS = {
   "side-panels": { page: "collaboration", label: "Side panels" },
   "margin-cards": { page: "collaboration", label: "Margin cards" },
   "text-marks": { page: "collaboration", label: "Marks in the text" },
+  "direct-edits": { page: "collaboration", label: "The AI's direct edits" },
 
   contrast: { page: "accessibility", label: "Contrast" },
   motion: { page: "accessibility", label: "Motion" },
@@ -80,10 +83,12 @@ export const SETTINGS_SECTIONS = {
     needs: "managedAgents",
   },
   "opencode-startup": { page: "claude-code", label: "OpenCode startup", needs: "managedAgents" },
+  "codex-startup": { page: "claude-code", label: "Codex startup", needs: "codexAgent" },
   "tandem-claude": { page: "claude-code", label: "Tandem's Claude" },
   "claude-folder": { page: "claude-code", label: "Claude working folder" },
   "selection-delay": { page: "claude-code", label: "Selection delay" },
   "real-time-updates": { page: "claude-code", label: "Real-time updates" },
+  codex: { page: "claude-code", label: "Codex" },
 
   "chat-answerer": { page: "models", label: "Who answers your chat" },
   "local-models": { page: "models", label: "Local models" },

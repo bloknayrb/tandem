@@ -21,9 +21,13 @@ const _writeFileSpy = vi.fn().mockResolvedValue(undefined);
 const _renameSpy = vi.fn().mockResolvedValue(undefined);
 const _readTokenSpy = vi.fn().mockResolvedValue("oldtoken_oldtoken_oldtoken_oldtoken");
 const _getTokenPathSpy = vi.fn().mockReturnValue("/tmp/tandem/token");
-const _applyConfigSpy = vi
-  .fn()
-  .mockResolvedValue({ updated: 2, errors: [], unconnected: [], staleTokenTargets: [] });
+const _applyConfigSpy = vi.fn().mockResolvedValue({
+  updated: 2,
+  errors: [],
+  unconnected: [],
+  tokenless: [],
+  staleTokenTargets: [],
+});
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
@@ -179,9 +183,13 @@ describe("rotateToken CLI", () => {
     _renameSpy.mockReset().mockResolvedValue(undefined);
     _readTokenSpy.mockReset().mockResolvedValue(OLD_TOKEN);
     _getTokenPathSpy.mockReset().mockReturnValue("/tmp/tandem/token");
-    _applyConfigSpy
-      .mockReset()
-      .mockResolvedValue({ updated: 2, errors: [], unconnected: [], staleTokenTargets: [] });
+    _applyConfigSpy.mockReset().mockResolvedValue({
+      updated: 2,
+      errors: [],
+      unconnected: [],
+      tokenless: [],
+      staleTokenTargets: [],
+    });
 
     // Mock global fetch
     fetchMock = vi.fn().mockResolvedValue({
@@ -251,6 +259,7 @@ describe("rotateToken CLI", () => {
       updated: 0,
       errors: [],
       unconnected: ["OpenCode"],
+      tokenless: [],
       staleTokenTargets: [],
     });
     const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -260,6 +269,24 @@ describe("rotateToken CLI", () => {
 
     const messages = stderrSpy.mock.calls.flat().join("\n");
     expect(messages).toContain("Found OpenCode, which isn't connected to Tandem");
+    expect(messages).not.toContain("still holds the OLD");
+    stderrSpy.mockRestore();
+  });
+  it("says a Codex-only setup has no token to replace", async () => {
+    _applyConfigSpy.mockReset().mockResolvedValue({
+      updated: 0,
+      errors: [],
+      unconnected: [],
+      tokenless: ["Codex"],
+      staleTokenTargets: [],
+    });
+    const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { rotateToken } = await import("../../src/cli/rotate-token.js");
+    await rotateToken();
+
+    const messages = stderrSpy.mock.calls.flat().join("\n");
+    expect(messages).toContain("Codex connects without a token");
     expect(messages).not.toContain("still holds the OLD");
     stderrSpy.mockRestore();
   });
@@ -274,6 +301,7 @@ describe("rotateToken CLI", () => {
       updated: 2,
       errors: [],
       unconnected: [],
+      tokenless: [],
       staleTokenTargets: [{ label: "Claude Desktop", kind: "claude-desktop" }],
     });
     const stderrCalls: unknown[][] = [];
@@ -582,9 +610,13 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
     _renameSpy.mockReset().mockResolvedValue(undefined);
     _readTokenSpy.mockReset().mockResolvedValue(oldToken);
     _getTokenPathSpy.mockReset().mockReturnValue("/tmp/tandem/token");
-    _applyConfigSpy
-      .mockReset()
-      .mockResolvedValue({ updated: 2, errors: [], unconnected: [], staleTokenTargets: [] });
+    _applyConfigSpy.mockReset().mockResolvedValue({
+      updated: 2,
+      errors: [],
+      unconnected: [],
+      tokenless: [],
+      staleTokenTargets: [],
+    });
     fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("AbortSignal", { timeout: vi.fn().mockReturnValue({}) });
@@ -659,6 +691,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
           updated: 0,
           errors: [],
           unconnected: [],
+          tokenless: [],
           staleTokenTargets: [],
         }),
       prints: ["old", "new"],
@@ -671,6 +704,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
           updated: 1,
           errors: ["Claude Desktop: EACCES"],
           unconnected: [],
+          tokenless: [],
           staleTokenTargets: [],
         }),
       prints: ["old", "new"],
@@ -683,6 +717,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
           updated: 2,
           errors: [],
           unconnected: [],
+          tokenless: [],
           staleTokenTargets: [{ label: "Claude Desktop", kind: "claude-desktop" }],
         }),
       prints: ["old", "new"],

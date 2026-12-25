@@ -79,6 +79,8 @@ const EXPECTED_MODE_WRITES: Array<[string, number]> = [
 /** Every file mentioning the constant, writers and readers alike. */
 const EXPECTED_MENTIONS = [
   "src/client/hooks/useTandemModeBroadcast.svelte.ts",
+  // Saves the control session when the mode changes, so a crash keeps it.
+  "src/server/documents/crash-saves.ts",
   // `tandem_status` — what Claude is told the mode is.
   "src/server/mcp/document.ts",
   // `readModeState` / `reportedMode` — the hide predicate for held annotations.

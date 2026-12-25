@@ -126,7 +126,7 @@ $effect(() => {
 
     // #1447: the server owns Y_MAP_DIRTY, so follow it in BOTH directions — but
     // only when THIS transaction actually wrote the key. documentMeta carries
-    // several unrelated keys (externalConflict, fidelityReport, readOnly,
+    // several unrelated keys (externalConflict, readOnly,
     // fileName/format, openDocuments), and this observer fires on all of them;
     // reading the key as a LEVEL on every meta write would re-assert a stale
     // value and latch the tab. `keysChanged` makes it an edge, matching the
@@ -479,7 +479,8 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     line-height: 1;
   }
   .tab-owner-badge[data-kind="Tandem's Claude"],
-  .tab-owner-badge[data-kind="OpenCode"] {
+  .tab-owner-badge[data-kind="OpenCode"],
+  .tab-owner-badge[data-kind="Tandem's Codex"] {
     color: var(--tandem-author-claude-fg-strong);
     background: var(--tandem-author-claude-bg);
     border-color: var(--tandem-author-claude-border);

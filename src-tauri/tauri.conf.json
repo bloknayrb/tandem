@@ -61,6 +61,7 @@
       "../dist/server/": "dist/server/",
       "../dist/channel/": "dist/channel/",
       "../dist/stdio-bridge/": "dist/stdio-bridge/",
+      "../dist/codex-acp/": "dist/codex-acp/",
       "../dist/client/": "dist/client/",
       "resources/dist-package.json": "dist/package.json",
       "../sample/": "sample/",

@@ -6,9 +6,11 @@
  * forward to the local HTTP MCP endpoint are the only supported way to
  * surface tandem_* tools into those sessions.
  *
- * Raw message forwarding: no handler registrations, no per-method logic.
- * Any message the upstream emits (tool results, notifications, future
- * methods we haven't heard of) reaches the stdio client unchanged.
+ * Raw message forwarding: no handler registrations. Any message the upstream
+ * emits (tool results, notifications, future methods we haven't heard of)
+ * reaches the stdio client unchanged. The one per-method exception is what a
+ * client sends before its session exists, which the server could only refuse:
+ * see `preSessionAnswer`.
  *
  * Error surfacing (issue #336): the stdio transport is started before
  * preflight and http.start(), and early messages are buffered until the
@@ -76,9 +78,19 @@ import {
   LAN_BIND_ENABLED,
   STDIO_BRIDGE_REQUEST_TIMEOUT_MS,
 } from "../shared/constants.js";
-import { AI_REFUSAL_RECONNECT_HINT, LICENSE_REQUIRED } from "../shared/license-copy.js";
 import { OWNER_HANDLE_HEADER, ownerHandleForUpstream } from "../shared/owner-handle.js";
 import { legacySessionFetch } from "./legacy-session-fetch.js";
+import {
+  getRequestId,
+  getResponseId,
+  isReplayId,
+  type JsonRpcErrorObject,
+  licenseRefusalError,
+  makeReplayId,
+  preSessionAnswer,
+  readHandshakeIdentity,
+  withoutReconnectHint,
+} from "./mcp-stdio-messages.js";
 import { probeTandemServer } from "./preflight.js";
 
 redirectConsoleToStderr();
@@ -120,7 +132,7 @@ const STDIO_REQUEST_TIMEOUT_MS = parseTimeoutMs(process.env.TANDEM_REQUEST_TIMEO
  * How long the replayed `initialize` may take before the reconnect gives up.
  *
  * A deadline is mandatory, not defensive. Without one, a server whose event
- * loop is wedged (a large `.docx` import, say) accepts the POST and never
+ * loop is wedged (a large document import, say) accepts the POST and never
  * answers, leaving the reconnect latched forever: every later request queues
  * and times out, and the bridge never recovers even after the server returns.
  * That is strictly worse than the bug being fixed. It also covers a response
@@ -158,36 +170,6 @@ const LICENSE_RETRY_MS = Math.max(
   LICENSE_RETRY_FLOOR_MS,
   parseTimeoutMs(process.env.TANDEM_LICENSE_RETRY_MS, "TANDEM_LICENSE_RETRY_MS", BACKOFF_MAX_MS),
 );
-
-/**
- * The JSON-RPC `error` object of a licence refusal, or `undefined`. Keyed ONLY
- * on the wire payload's `data.error === "LICENSE_REQUIRED"`: this bundle has no
- * licence `define` and must never import the server's licence modules.
- */
-export function licenseRefusalError(msg: JSONRPCMessage): JsonRpcErrorObject | undefined {
-  const error = (msg as { error?: unknown }).error;
-  if (error === null || typeof error !== "object") return undefined;
-  const data = (error as { data?: unknown }).data;
-  if (data === null || typeof data !== "object") return undefined;
-  return (data as { error?: unknown }).error === LICENSE_REQUIRED
-    ? (error as JsonRpcErrorObject)
-    : undefined;
-}
-
-/** `error` with the server's `initialize`-only reconnect hint removed. */
-export function withoutReconnectHint(error: JsonRpcErrorObject): JsonRpcErrorObject {
-  const suffix = ` ${AI_REFUSAL_RECONNECT_HINT}`;
-  return error.message.endsWith(suffix)
-    ? { ...error, message: error.message.slice(0, -suffix.length) }
-    : error;
-}
-
-/** A JSON-RPC error object as the upstream sent it. */
-export interface JsonRpcErrorObject {
-  code: number;
-  message: string;
-  data?: unknown;
-}
 
 /** Thrown inside `runReconnect` when the replayed handshake was licence-refused. */
 class LicenseRefusedReplay extends Error {
@@ -288,89 +270,6 @@ export function isSseStreamLostError(err: unknown): boolean {
     err.message.includes("Maximum reconnection attempts (") ||
     err.message.includes("Failed to open SSE stream:")
   );
-}
-
-/**
- * Read the upstream's identity out of an `initialize` response, or `undefined`
- * when the message carries no `result` at all (i.e. it is a JSON-RPC error).
- *
- * One reader for both the original handshake and the replayed one, so the two
- * cannot drift on what "the same server" means — which is the entire basis of
- * the fail-closed check on reconnect.
- */
-export function readHandshakeIdentity(
-  msg: JSONRPCMessage,
-): { protocolVersion: string | undefined; serverName: string; serverVersion: string } | undefined {
-  const result = (msg as { result?: { protocolVersion?: unknown; serverInfo?: unknown } }).result;
-  if (result === undefined) return undefined;
-  return {
-    protocolVersion:
-      typeof result.protocolVersion === "string" ? result.protocolVersion : undefined,
-    serverName: describeServerName(result.serverInfo),
-    serverVersion: describeServerVersion(result.serverInfo),
-  };
-}
-
-/**
- * Private id for the replayed handshake. Prefixed for greppability in logs,
- * and because the prefix — not the currently-awaited id — is what
- * `isReplayId()` matches on.
- */
-const REPLAY_ID_PREFIX = "__tandem_reinit_";
-
-export function makeReplayId(): string {
-  return `${REPLAY_ID_PREFIX}${randomUUID()}`;
-}
-
-/**
- * True for any id this bridge minted for a replayed handshake, including one
- * whose reconnect already gave up on it.
- *
- * Matching the *prefix* rather than the id currently being awaited is
- * load-bearing. When the replay deadline fires, the failed transport stays
- * installed as `http` (closing it would fire `onclose` → `shutdown(1)`), so a
- * server whose event loop was merely wedged — a large `.docx` import, the exact
- * case the deadline exists for — can answer that POST seconds later, after
- * `pendingReplayId` has been nulled. An id-equality check would let that
- * response take the ordinary path and be written to stdout, where the host SDK
- * reports `Received a response for an unknown message ID`. The id is ours; it
- * must never reach the client, whether or not anyone is still waiting for it.
- */
-export function isReplayId(id: string | number | undefined): boolean {
-  return typeof id === "string" && id.startsWith(REPLAY_ID_PREFIX);
-}
-
-/**
- * Render `serverInfo.name` for identity comparison across a reconnect. Any
- * shape that isn't a `{name: string}` object collapses to a sentinel, so a
- * server that omits it cannot accidentally compare equal to one that supplies
- * it.
- *
- * The version is deliberately NOT part of this: a normal Tandem upgrade
- * changes `serverInfo.version` and used to read as "somebody else grabbed the
- * port", breaking Claude Desktop until the user restarted it (#1759). The
- * version is logged and adopted, never compared.
- *
- * The sentinel does collide with itself: two *different* servers that both
- * omit `serverInfo` compare equal here, and nothing else discriminates them
- * (`protocolVersion` is adopted on change, not compared — see the header).
- * That is the correct trade — `serverInfo` is REQUIRED by the MCP spec, so a
- * server omitting it is already non-conforming, and the alternative (fail
- * every reconnect against such a server) would break a working setup to defend
- * against a scenario that needs an attacker who can already bind the loopback
- * port.
- */
-export function describeServerName(info: unknown): string {
-  const i = info as { name?: unknown } | null | undefined;
-  if (!i || typeof i.name !== "string") return "<unknown>";
-  return i.name;
-}
-
-/** Same shape over `serverInfo.version`. Logged on change, never compared. */
-export function describeServerVersion(info: unknown): string {
-  const i = info as { version?: unknown } | null | undefined;
-  if (!i || typeof i.version !== "string") return "<unknown>";
-  return i.version;
 }
 
 /**
@@ -683,9 +582,19 @@ export async function runMcpStdio(): Promise<void> {
    * `sendErrorResponse`) or an upstream one relayed verbatim (the licence
    * latch, #1521). The ONE writer of synthesized errors, and total.
    */
-  async function sendUpstreamError(id: string | number, error: JsonRpcErrorObject): Promise<void> {
+  function sendUpstreamError(id: string | number, error: JsonRpcErrorObject): Promise<void> {
+    // Names the code, so a lost licence refusal (-32003) is told apart from the
+    // bridge's own outage errors (-32000) in the log.
+    return sendToClient(
+      { jsonrpc: "2.0", id, error } as JSONRPCMessage,
+      `error ${error.code} for id ${id}`,
+    );
+  }
+
+  /** Write a message the bridge made itself to the client. Never throws. */
+  async function sendToClient(msg: JSONRPCMessage, what: string): Promise<void> {
     try {
-      await stdio.send({ jsonrpc: "2.0", id, error } as JSONRPCMessage);
+      await stdio.send(msg);
     } catch (err) {
       // stdio already torn down; log so synth failures during shutdown
       // (e.g., http.onclose racing stdio.onclose) aren't silently dropped —
@@ -700,11 +609,7 @@ export async function runMcpStdio(): Promise<void> {
       // `unhandledRejection` handler, which exits 1. This function's callers
       // treat it as infallible; it has to be.
       try {
-        process.stderr.write(
-          // Names the code, so a lost licence refusal (-32003) is told apart
-          // from the bridge's own outage errors (-32000) in the log.
-          `[tandem mcp-stdio] failed to send error ${error.code} for id ${id}: ${detail}\n`,
-        );
+        process.stderr.write(`[tandem mcp-stdio] failed to send ${what}: ${detail}\n`);
       } catch {
         // Nowhere left to report to.
       }
@@ -1150,8 +1055,45 @@ export async function runMcpStdio(): Promise<void> {
     lastSessionOpenedAt = Date.now();
   }
 
+  /**
+   * Is the client still without a session: no `initialize` yet, or one that has
+   * not been answered? Not keyed on the negotiated baseline, which also stays
+   * unset after a licence refusal or a failed preflight; there a forwarded
+   * request is what starts the recovery.
+   */
+  function awaitingSession(): boolean {
+    if (handshakeInit === undefined) return true;
+    const id = getRequestId(handshakeInit);
+    if (id === undefined) return false;
+    return pendingRequests.has(id) || preReadyBuffer.some((m) => getRequestId(m) === id);
+  }
+
+  /**
+   * Handle what a client sends before it has a session (#2288). Claude Code
+   * probes with `server/discover` first; the server answers any sessionless
+   * request with the 404 that means "stale session", so forwarding the probe
+   * logged a false alarm on every connect, and a `ping` sent while `initialize`
+   * was in flight replaced the session being opened. Returns whether `msg` was
+   * dealt with here.
+   */
+  function handledBeforeSession(msg: JSONRPCMessage): boolean {
+    if (!awaitingSession()) return false;
+    const id = getRequestId(msg);
+    if (id === undefined) {
+      // Before `initialize` an id-less message (cancelling a probe, say) can
+      // only be refused. Later ones pass: `notifications/initialized` is one, and
+      // a client that waits for its `initialize` answer has a session by then.
+      return handshakeInit === undefined;
+    }
+    const answer = preSessionAnswer(msg);
+    if (answer === undefined) return false;
+    void sendToClient({ jsonrpc: "2.0", id, ...answer } as JSONRPCMessage, `answer for id ${id}`);
+    return true;
+  }
+
   stdio.onmessage = (msg: JSONRPCMessage) => {
     captureHandshake(msg);
+    if (handledBeforeSession(msg)) return;
     if (!httpReady) {
       // The grace window closed with the upstream still down (#1805). The
       // buffer is a one-shot drained only at startup, so parking anything here
@@ -1821,13 +1763,3 @@ export async function runMcpStdio(): Promise<void> {
     else forwardToUpstream(msg);
   }
 }
-
-const pickRpcId = (m: { id?: unknown; method?: unknown }, wantMethod: boolean) =>
-  (typeof m.method === "string") === wantMethod &&
-  (typeof m.id === "string" || typeof m.id === "number")
-    ? m.id
-    : undefined;
-export const getRequestId = (msg: JSONRPCMessage) =>
-  pickRpcId(msg as { id?: unknown; method?: unknown }, true);
-export const getResponseId = (msg: JSONRPCMessage) =>
-  pickRpcId(msg as { id?: unknown; method?: unknown }, false);

@@ -38,12 +38,13 @@ export type ChatPickup =
   | { kind: "local-stopped" }
   /** Sent by this window to its local model; no run recorded yet (Ruling B-a). */
   | { kind: "local-sent" }
-  /** ADR-060: managed OpenCode ACP is actively streaming or executing a turn. */
-  | { kind: "acp-working" }
-  /** ADR-060: managed OpenCode ACP is waiting for a user permission decision. */
-  | { kind: "acp-waiting-permission" };
+  /** ADR-060: the managed agent is actively streaming or executing a turn. */
+  | { kind: "acp-working"; agentName: string }
+  /** ADR-060: the managed agent is waiting for a user permission decision. */
+  | { kind: "acp-waiting-permission"; agentName: string };
 
 export interface AcpPickupInputs {
+  readonly agentName: string;
   readonly state: AcpSupervisorState;
   readonly pendingPermissions: number;
 }
@@ -101,13 +102,15 @@ export function chatPickup(
   acp: AcpPickupInputs | null = null,
 ): ChatPickup | null {
   // A card can come from work on a comment, so it needs no chat message.
-  if (acp && acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
+  if (acp && acp.pendingPermissions > 0) {
+    return { kind: "acp-waiting-permission", agentName: acp.agentName };
+  }
   const row = messagePickup(messages, now, local, clock);
-  const agentBusy = acp?.state === "busy" || acp?.state === "starting";
+  if (acp?.state !== "busy" && acp?.state !== "starting") return row;
   // The managed agent also takes turns for comments, and starts with Tandem.
   // It is only "working on this" while the message still waits for an answer.
   const unanswered = row?.kind === "waiting" || row?.kind === "received" || row?.kind === "working";
-  return agentBusy && unanswered ? { kind: "acp-working" } : row;
+  return unanswered ? { kind: "acp-working", agentName: acp.agentName } : row;
 }
 
 function messagePickup(
@@ -228,7 +231,7 @@ function localPickup(
 }
 
 /** One line per state; the visible row and the screen-reader announcement both
- * read it, so the two cannot drift. Only "waiting" adds anything (its elapsed time). */
+ * read it, so the two cannot drift. An `acp-` line follows the agent's name. Only "waiting" adds anything (its elapsed time). */
 const PICKUP_TEXT = {
   waiting: "Sent · waiting for your AI to pick it up",
   received: "Your AI has your message",
@@ -237,8 +240,8 @@ const PICKUP_TEXT = {
   "local-working": "Your local model is working on this…",
   "local-stopped": "Your local model stopped without answering.",
   "local-sent": "Sent to your local model",
-  "acp-working": "OpenCode is working on this…",
-  "acp-waiting-permission": "OpenCode needs your permission",
+  "acp-working": " is working on this…",
+  "acp-waiting-permission": " needs your permission",
 } as const satisfies Record<ChatPickup["kind"], string>;
 
 /** Is this one of the local model's rows (#1123 part B)? */
@@ -254,15 +257,17 @@ export function isPickupStalled(pickup: ChatPickup | null): boolean {
 
 /** The visible line for a pickup state. */
 export function chatPickupLabel(pickup: ChatPickup): string {
-  if (pickup.kind !== "waiting") return PICKUP_TEXT[pickup.kind];
+  if (pickup.kind !== "waiting") return chatPickupAnnouncement(pickup);
   if (isPickupStalled(pickup)) return "Sent · still waiting for your AI";
   if (pickup.waitedMs < 10_000) return PICKUP_TEXT.waiting;
   return `${PICKUP_TEXT.waiting} · ${formatWait(pickup.waitedMs)}`;
 }
 
 /** What a screen reader hears: the state, never the ticking seconds. */
-export function chatPickupAnnouncement(kind: ChatPickup["kind"] | null): string {
-  return kind === null ? "" : PICKUP_TEXT[kind];
+export function chatPickupAnnouncement(pickup: ChatPickup | null): string {
+  if (pickup === null) return "";
+  const text = PICKUP_TEXT[pickup.kind];
+  return "agentName" in pickup ? `${pickup.agentName}${text}` : text;
 }
 
 /** Spelled out ("12 s", "1 min") rather than `activityCenter`'s compact `12s`/`1m`:

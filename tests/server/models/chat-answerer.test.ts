@@ -42,6 +42,11 @@ import {
   primeLocalModelSettings,
   setLocalModelEditing,
 } from "../../../src/server/models/local-model-settings.js";
+import {
+  __resetLocalPeriodForTests,
+  __setHonourLocalPeriodRecordsForTests,
+  loadLocalPeriodRecord,
+} from "../../../src/server/models/local-period.js";
 import { LOCAL_RUN_GENERATION } from "../../../src/server/models/local-run-generation.js";
 import {
   __resetModelRegistryForTests,
@@ -1238,7 +1243,7 @@ function makeApp(over: Partial<ModelsRoutesDeps> & { live?: boolean } = {}): Exp
   const app = express();
   app.use(express.json());
   const { live, ...rest } = over;
-  registerModelsRoutes(app, passthrough, passthrough, {
+  registerModelsRoutes(app, passthrough, {
     ownWindow: desktopSidecarPolicy(),
     keychain: createKeychain({
       service: KEYCHAIN_SERVICE_MODELS,
@@ -1337,6 +1342,23 @@ describe(`${API_MODELS_CHAT_ANSWERER} (R1.3)`, () => {
       });
     }
   }
+
+  it("GET carries the local period's start while chat is local and it is known, else no key (#2461)", async () => {
+    __setHonourLocalPeriodRecordsForTests(true);
+    try {
+      const base = await listen(makeApp());
+      const get = async () => (await call(base, "GET", API_MODELS_CHAT_ANSWERER)).body;
+      await call(base, "POST", API_MODELS_CHAT_ANSWERER, { json: { answerer: "local" } });
+      expect(await get()).not.toHaveProperty("localSince");
+      loadLocalPeriodRecord({ v: 1, open: true, owed: [], local: [], since: 5 });
+      expect(await get()).toMatchObject({ answerer: "local", localSince: 5 });
+      await call(base, "POST", API_MODELS_CHAT_ANSWERER, { json: { answerer: "claude" } });
+      expect(await get()).not.toHaveProperty("localSince");
+    } finally {
+      __resetLocalPeriodForTests();
+      __setHonourLocalPeriodRecordsForTests(null);
+    }
+  });
 
   it("GET with a throwing seam: no state at all, and localModelResolves false", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});

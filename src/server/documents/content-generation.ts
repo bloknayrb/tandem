@@ -18,14 +18,9 @@
  *  - `reloadFromDisk`'s `withReload` (`documents/watcher.ts`) — the file
  *    watcher, restore-from-backup and the external-conflict Reload.
  *
- * NOT bumped, deliberately:
- *
- *  - `tandem_applyChanges` (`.docx`, dark): it writes the file and lets the
- *    watcher reload it, which bumps there. Its own re-read of the room's Y.Doc
- *    after its awaits is the same class of hazard and is tracked as #2037.
- *  - the plaintext hard-break flatten (`file-io/plaintext-flatten.ts`): it is
- *    byte-neutral in the flat projection, so a caller's offsets and quotes stay
- *    valid across it.
+ * NOT bumped, deliberately: the plaintext hard-break flatten
+ * (`file-io/plaintext-flatten.ts`). It is byte-neutral in the flat projection, so
+ * a caller's offsets and quotes stay valid across it.
  *
  * A future path that replaces content without going through either site must
  * bump here too, or a parked caller cannot see it.

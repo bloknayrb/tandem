@@ -22,7 +22,6 @@
 import { cleanup, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { coworkStatusFixture } from "../helpers/cowork-status-fixture";
 import { wizardProgressCell } from "../helpers/wizard-progress-cell.svelte";
 
 vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (importOriginal) => ({
@@ -80,24 +79,9 @@ vi.mock(import("../../src/client/hooks/useClaudeCliStatus.svelte"), () => ({
   }),
 }));
 
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: coworkStatusFixture(),
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/cowork/cowork-invoke")>()),
+vi.mock(import("../../src/client/tauri/invoke"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/tauri/invoke")>()),
   loadInvoke: vi.fn(async () => vi.fn()),
-  coworkToggleIntegration: vi.fn(async () => ({ message: "Cowork enabled" })),
-  // `SubnetPreflight` has no "unknown" arm -- ok | blocked | unavailable |
-  // failed. This double named a status production never had, which the
-  // string-form mock could not see (#1615). "unavailable" is the
-  // probe-cannot-run-here arm, which is what a wizard unit test models.
-  coworkPreflightSubnet: vi.fn(async () => ({ status: "unavailable" as const })),
 }));
 
 import IntegrationWizardModal from "../../src/client/components/IntegrationWizardModal.svelte";

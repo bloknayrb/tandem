@@ -2,21 +2,13 @@ import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import {
-  COWORK_ENABLED,
   TUTORIAL_ANNOTATION_PREFIX,
   TUTORIAL_COMPLETED_KEY,
   TUTORIAL_PROGRESS_KEY,
 } from "../../shared/constants.js";
 import { type Annotation, type ChatMessage, isReviewTarget } from "../../shared/types.js";
-import {
-  isTauriRuntime,
-  readCoworkOnboardingSkipped,
-  shouldShowCoworkOnboarding,
-} from "../cowork/cowork-helpers.js";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship.js";
-import type { CoworkStatus } from "../types.js";
 import { createCoalescingTick } from "../utils/coalescing-tick.js";
-import { createCoworkStatus } from "./useCoworkStatus.svelte.js";
 
 export interface TutorialState {
   readonly tutorialActive: boolean;
@@ -26,13 +18,9 @@ export interface TutorialState {
   readonly asked: boolean;
   /** "Make an edit" — ticked. */
   readonly edited: boolean;
-  /** Show the Cowork row: part of this run and not yet done (dark while `COWORK_ENABLED` is false). */
-  readonly showCowork: boolean;
-  /** Every item ticked and the Cowork status settled: the strip shows "You're ready!". */
+  /** Every item ticked: the strip shows "You're ready!". */
   readonly allDone: boolean;
-  readonly coworkStatus: CoworkStatus | null;
   dismissTutorial: () => void;
-  completeCowork: () => void;
   /** Re-arm the checklist for replay: clears the completed flag and every tick.
    *  The caller must first have run `POST /api/replay-tutorial` (#2605), which
    *  opens welcome.md (so the basename gate re-activates) and resets the seeds
@@ -128,8 +116,8 @@ function writeCompleted(): void {
  * Three independent items, each ticked only by the real action, in any order:
  * accept or dismiss an annotation, ask Claude something, make an edit. There is
  * no Next button — the 4-step card it replaced was clicked through without
- * being read. When every item is ticked (and the Cowork row, if present, is
- * done) the checklist reports `allDone`, and completes itself 3 s later.
+ * being read. When every item is ticked the checklist reports `allDone`, and
+ * completes itself 3 s later.
  *
  * Accepts getter functions for reactive inputs.
  */
@@ -147,7 +135,6 @@ export function createTutorial(
   let reviewed = $state(saved.reviewed);
   let asked = $state(saved.asked);
   let edited = $state(saved.edited);
-  let coworkDone = $state(false);
   // The baseline for the chat and annotation terms of "Ask Claude something".
   // Set here and in `restartTutorial`, never from an effect: an arming effect
   // that ran after the `asked` effect in the same flush would leave it at 0,
@@ -185,29 +172,11 @@ export function createTutorial(
     seed.status !== "pending" &&
     seed.resolvedBy !== "claude" &&
     seed.dismissReason !== "text-deleted";
-  const coworkSkipped = readCoworkOnboardingSkipped();
 
   const isWelcome = $derived(getActiveTabFileName() === "welcome.md");
   const tutorialActive = $derived(!completed && isWelcome);
 
-  // One value feeds all three readers below. While Cowork ships dark the
-  // poller never runs, so a `coworkStatusSettled` still keyed on Tauri alone
-  // would wait forever on a status that cannot arrive and the desktop
-  // checklist would never complete.
-  const cowork = COWORK_ENABLED && isTauriRuntime();
-
-  // Cowork row eligibility — part of `allDone` when present.
-  const coworkState = createCoworkStatus(() => cowork && tutorialActive);
-
-  const coworkStatusSettled = $derived(
-    !cowork || coworkState.status !== null || coworkState.error !== null,
-  );
-  const includeCoworkStep = $derived(
-    cowork && shouldShowCoworkOnboarding(coworkState.status, coworkSkipped),
-  );
-  const allDone = $derived(
-    coworkStatusSettled && reviewed && asked && edited && (!includeCoworkStep || coworkDone),
-  );
+  const allDone = $derived(reviewed && asked && edited);
 
   // "Accept or dismiss a comment from Claude": the user resolved an annotation.
   // `useAnnotationReview`'s `recentlyResolved` is that signal: every Accept or
@@ -354,10 +323,6 @@ export function createTutorial(
     completed = true;
   };
 
-  const completeCowork = () => {
-    coworkDone = true;
-  };
-
   const restartTutorial = (resetSeedIds: readonly string[] = []) => {
     awaitingReset = new Set(resetSeedIds);
     seenPending.clear();
@@ -367,7 +332,6 @@ export function createTutorial(
     reviewed = false;
     asked = false;
     edited = false;
-    coworkDone = false;
     armedAt = Date.now();
     resolvedAtArm = new Set(getRecentlyResolved());
     // The reset usually reaches this tab over the WebSocket before the route answers, and then
@@ -388,17 +352,10 @@ export function createTutorial(
     get edited() {
       return edited;
     },
-    get showCowork() {
-      return includeCoworkStep && !coworkDone;
-    },
     get allDone() {
       return allDone;
     },
-    get coworkStatus() {
-      return coworkState.status;
-    },
     dismissTutorial,
-    completeCowork,
     restartTutorial,
   };
 }

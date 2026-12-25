@@ -142,7 +142,7 @@ describe("buildAnnotationMenuContext", () => {
       canCopy: true,
       canRemove: true,
       isNote: true,
-      toOpenCode: false,
+      sendTo: "claude",
     });
   });
 
@@ -182,7 +182,7 @@ describe("buildAnnotationMenuContext", () => {
       canCopy: true,
       canRemove: false,
       isNote: false,
-      toOpenCode: false,
+      sendTo: "claude",
     });
   });
 });

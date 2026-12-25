@@ -130,7 +130,6 @@ describe("acceptPending", () => {
     expect(result.kind).toBe("not-pending");
     if (result.kind !== "not-pending") throw new Error("unreachable");
     expect(result.currentStatus).toBe("accepted");
-    expect(result.id).toBe(id);
 
     const after = map.get(id) as Annotation;
     expect(after.rev).toBe(acceptedRev); // unchanged

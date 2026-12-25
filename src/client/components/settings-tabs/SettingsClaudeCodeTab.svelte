@@ -1,18 +1,16 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
 import { ACP_ENABLED } from "../../../shared/acp/contract";
-import {
-  COWORK_ENABLED,
-  SELECTION_DWELL_MAX_MS,
-  SELECTION_DWELL_MIN_MS,
-} from "../../../shared/constants";
+import { SELECTION_DWELL_MAX_MS, SELECTION_DWELL_MIN_MS } from "../../../shared/constants";
 import {
   API_INTEGRATIONS_EXISTING,
   type ExistingMcpInstall,
+  isOtherClient,
+  isTargetKind,
 } from "../../../shared/integrations/contract";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { licenseStore } from "../../hooks/useLicense.svelte";
 import { settingsNav } from "../../settings/nav";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { disabledControlStyle } from "../../utils/colors";
 import { API_BASE } from "../../utils/fileUpload";
 import { aiOffCopy } from "../../utils/license-ui";
@@ -21,6 +19,7 @@ import "../warning-box.css";
 import PushRoutesInfo from "../PushRoutesInfo.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsClaudeFolder from "./SettingsClaudeFolder.svelte";
+import SettingsCodexSection from "./SettingsCodexSection.svelte";
 import SettingsLink from "./SettingsLink.svelte";
 import SettingsLinks from "./SettingsLinks.svelte";
 import SettingsManagedAgentSection from "./SettingsManagedAgentSection.svelte";
@@ -63,9 +62,9 @@ let lastLoadError = $state<string | null>(null);
  * know whether an integration exists, so claiming "no AI connected" would
  * be a guess).
  */
-let hasOpencodeIntegration = $state(false);
+let hasOtherAssistant = $state(false);
 const showConnectCallout = $derived(
-  loaded && !hasIntegration && !hasOpencodeIntegration && !lastLoadError,
+  loaded && !hasIntegration && !hasOtherAssistant && !lastLoadError,
 );
 
 // Mounted-guard for async fetch — matches the pattern in TitleBar.svelte
@@ -98,7 +97,8 @@ async function loadIntegrations() {
       integrations?: { kind?: string; workingDirectory?: string }[];
     };
     if (!mounted) return;
-    hasOpencodeIntegration = file.integrations?.some((i) => i.kind === "opencode") ?? false;
+    hasOtherAssistant =
+      file.integrations?.some(({ kind }) => isTargetKind(kind) && isOtherClient({ kind })) ?? false;
     const entry = file.integrations?.find((i) => i.kind === "claude-code");
     if (entry) {
       hasIntegration = true;
@@ -192,7 +192,7 @@ void loadChannelRegistered();
         Set up an AI app
       </div>
       <div style="font-size: 12px; line-height: 1.5; color: var(--tandem-info-fg-strong);">
-        The setup wizard connects Claude Code, Claude Desktop or OpenCode to Tandem. The Claude
+        The setup wizard connects Claude Code, Claude Desktop, OpenCode or Codex to Tandem. The Claude
         apps use your existing Claude sign-in, no API key needed.
       </div>
       <button
@@ -207,7 +207,7 @@ void loadChannelRegistered();
   {/if}
 
   <p class="connect-app-note">
-    Set up Claude Code, Claude Desktop or OpenCode with the wizard. Tandem is tested most with
+    Set up Claude Code, Claude Desktop, OpenCode or Codex with the wizard. Tandem is tested most with
     Claude. Any other app that can use an MCP server can be connected by hand, with the host and
     port on the Server page: <SettingsLink to="connection-details" />.
   </p>
@@ -230,20 +230,6 @@ void loadChannelRegistered();
       lead="On this page:"
       to={["tandem-claude", "claude-folder", "real-time-updates"]}
     />
-  {/if}
-
-  {#if COWORK_ENABLED && isTauriRuntime()}
-    {#await import("../CoworkSettings.svelte")}
-      <div
-        data-testid="settings-modal-cowork-suspense-fallback"
-        style="font-size: 12px; color: var(--tandem-fg-subtle);"
-      >
-        Loading Cowork integration...
-      </div>
-    {:then mod}
-      {@const CoworkSettingsComp = mod.default}
-      <div class="cowork-settings"><CoworkSettingsComp /></div>
-    {/await}
   {/if}
 </SettingsSection>
 
@@ -370,15 +356,13 @@ void loadChannelRegistered();
   </div>
 </SettingsSection>
 
+<SettingsCodexSection />
+
 <style>
   :global(.connect-app) {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .cowork-settings {
-    align-self: stretch;
   }
 
   .connect-app-note {

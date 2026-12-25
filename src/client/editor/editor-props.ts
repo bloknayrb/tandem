@@ -37,7 +37,7 @@ export function makeEditorProps(
       // `min-height` lives in editor.css (`.tandem-editor` = 500px,
       // `.tandem-paged .tandem-editor` = 1056px). Inline `min-height` here
       // would beat the paged-layout selector via specificity and silently
-      // lose the 11in sheet height for .docx.
+      // lose the 11in sheet height for .pmd.
       style: "outline: none; font-size: var(--tandem-editor-font-size, 16px); line-height: 1.6;",
       // Emitted explicitly in both directions (not omitted when on) so the
       // attribute is symmetric and testable.

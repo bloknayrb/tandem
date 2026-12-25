@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as coworkHelpers from "../../src/client/cowork/cowork-helpers.js";
+import * as tauriRuntime from "../../src/client/tauri/runtime.js";
 import * as serverPaths from "../../src/client/utils/server-paths.js";
-import { CLIENT_EXTENSIONS } from "../../src/shared/constants.js";
+import { SUPPORTED_EXTENSIONS } from "../../src/shared/constants.js";
 
-vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("../../src/client/tauri/runtime.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 
-vi.mock(import("../../src/client/utils/server-paths.js"), () => ({
+vi.mock(import("../../src/client/utils/server-paths.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
   openServerPath: vi.fn(),
 }));
 
@@ -62,15 +63,15 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
     getCurrentWebviewSpy.mockImplementation(() => ({ onDragDropEvent: onDragDropEventSpy }));
     vi.mocked(serverPaths.openServerPath).mockReset();
     vi.mocked(serverPaths.openServerPath).mockResolvedValue({ ok: true });
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   afterEach(() => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   it("is a no-op in browser runtime (no listener attached)", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
     const { initTauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
     initTauriFileDrop(vi.fn());
@@ -79,7 +80,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("opens a dropped file via openServerPath on Tauri", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { initTauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
     initTauriFileDrop(vi.fn());
@@ -90,7 +91,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("ignores unsupported extensions", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { initTauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
     initTauriFileDrop(vi.fn());
@@ -100,7 +101,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("opens only the first supported path when multiple are dropped", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { initTauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
     initTauriFileDrop(vi.fn());
@@ -155,7 +156,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
       why: "dotfile with real extension (dot <= 0 didn't overshoot)",
     },
   ])("path-edge: $why — $path → $expected", async ({ path, expected }) => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const push = vi.fn();
     const { initTauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
@@ -175,7 +176,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("flips fileDragOver true on enter and false on leave", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { initTauriFileDrop, tauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
     initTauriFileDrop(vi.fn());
@@ -188,7 +189,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("idempotency: second initTauriFileDrop call does not register a second listener", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { initTauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
     onDragDropEventSpy.mockClear();
@@ -202,7 +203,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("drop clears the overlay even when followed only by unsupported paths (overlay-leak guard)", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const push = vi.fn();
     const { initTauriFileDrop, tauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
@@ -221,7 +222,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("unsupported-drop toast lists every supported extension as a delimited token", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const push = vi.fn();
     const { initTauriFileDrop, _resetForTests } = await loadFreshHook();
     _resetForTests();
@@ -236,7 +237,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
     expect(push.mock.calls[0][0].dedupKey).toBe("tauri-drop-unsupported");
 
     const msg = push.mock.calls[0][0].message as string;
-    for (const ext of CLIENT_EXTENSIONS) {
+    for (const ext of SUPPORTED_EXTENSIONS) {
       // Delimited-token match: ext must NOT be followed by another letter.
       // Rejects substring-only matches like `.htm` inside `.html` (the very
       // hazard that hid the original bug 8e73059 fixed) or `.md` inside a
@@ -249,7 +250,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("surfaces openServerPath failure as an error toast", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     vi.mocked(serverPaths.openServerPath).mockResolvedValue({
       ok: false,
       error: "file not found",
@@ -272,7 +273,7 @@ describe("useTauriFileDrop", { timeout: RELOAD_BUDGET_MS }, () => {
   });
 
   it("dynamic-import failure pushes 'unavailable' toast and resets for retry", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     // Make the very first getCurrentWebview() call throw, simulating a
     // module-load / API failure during the dynamic-import .then chain.
     getCurrentWebviewSpy.mockImplementationOnce(() => {

@@ -119,21 +119,22 @@ export function withoutFrontmatter(tree: Root): Root {
 }
 
 /**
- * Append parsed Markdown, and return the index of the first block it added. Its
- * front matter counts only when the document is still empty, and then takes the
- * place of the empty paragraph.
+ * The index of the first block `appendMarkdownTree` will add; what is there
+ * already from that index on is replaced. Front matter takes the place of a still
+ * empty document's one paragraph.
  */
-export function appendMarkdownTree(doc: Y.Doc, tree: Root): number {
+export function appendStart(doc: Y.Doc, tree: Root): number {
   const fragment = doc.getXmlFragment("default");
-  if (!isFrontmatterNode(tree.children[0])) {
-    const first = fragment.length;
-    appendMdast(doc, tree);
-    return first;
-  }
   const only = fragment.length === 1 ? fragment.get(0) : null;
-  if (only instanceof Y.XmlElement && only.nodeName === "paragraph" && getElementText(only) === "")
-    fragment.delete(0, 1);
-  const first = fragment.length;
-  appendMdast(doc, first === 0 ? tree : withoutFrontmatter(tree));
-  return first;
+  const empty =
+    only instanceof Y.XmlElement && only.nodeName === "paragraph" && getElementText(only) === "";
+  return empty && isFrontmatterNode(tree.children[0]) ? 0 : fragment.length;
+}
+
+/** Append parsed Markdown. Its front matter counts only when the document is still empty. */
+export function appendMarkdownTree(doc: Y.Doc, tree: Root): void {
+  const fragment = doc.getXmlFragment("default");
+  const start = appendStart(doc, tree);
+  if (start < fragment.length) fragment.delete(start, fragment.length - start);
+  appendMdast(doc, start === 0 ? tree : withoutFrontmatter(tree));
 }

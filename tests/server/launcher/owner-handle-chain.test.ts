@@ -130,7 +130,7 @@ beforeEach(async () => {
   port = await allocPort();
   httpServer = await startMcpServerHttp(port, "127.0.0.1");
   const file: IntegrationsFile = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     integrations: [
       {
         kind: "claude-code",

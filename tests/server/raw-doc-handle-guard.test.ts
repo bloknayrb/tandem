@@ -1,32 +1,37 @@
 /**
- * A guard against a NEW raw `Y.Doc` / `Y.Map` handle (#1700, its second
- * acceptance checkbox only).
+ * Guards on who holds a raw `Y.Doc` / `Y.Map`, and who touches the annotation
+ * maps with one (#1700).
  *
- * **WHY THIS EXISTS.** `document-store-surface.test.ts` pins what `YDocStore`
- * and `AnnotationLifecycle` expose, and its header says what it cannot see: a
- * third file growing a raw handle. `requireDocument` (`documents/registry.ts`,
- * re-exported by `mcp/document-service.ts`) already returns a raw `Y.Doc` to
- * twelve call sites in three files — seven in `mcp/document.ts`, one in
- * `mcp/docx-apply.ts` and four in `local-model/collaborator.ts`. This file moves
- * none of them. It makes the set stop growing without anyone deciding to grow
- * it.
+ * **The decision this enforces (ADR-035, amendment of 2026-12-25).** Content
+ * handlers may bind the raw doc: they read and write the document's text, which
+ * is what it is for. What must not happen by accident is a new file reaching the
+ * ANNOTATION maps, because the lifecycle carries the ADR-027 guards, the `rev`
+ * bump and the origin tag, and a direct `map.set` skips all three.
  *
- * Two checks, both inside `check` because the gate is the test, as with
+ * Three checks, all inside `check` because the gate is the test, as with
  * `tests/scripts/audit-origins.test.ts`:
  *
  *   1. The files that mention `requireDocument` outside a comment equal
  *      `REQUIRE_DOCUMENT_FILES` exactly. By FILE, not by call count, so an
  *      unrelated edit to a handler in an allowlisted file does not go red.
- *   2. No class in a `.ts` file under `src/server/` or `src/shared/` declares a
+ *   2. The files under `src/server/` that name an annotation-map key constant
+ *      equal `ANNOTATION_MAP_FILES` exactly, and no `requireDocument` caller is
+ *      among them. It covers a doc obtained any way, `getOrCreateDocument`
+ *      included. Readers are on the list too: a scan by name cannot tell a read
+ *      from a write.
+ *   3. No class in a `.ts` file under `src/server/` or `src/shared/` declares a
  *      PUBLIC property, get accessor, method or constructor parameter property
  *      whose type annotation names `Y.Doc` or `Y.Map`.
  *
- * **WHAT IT DOES NOT CLAIM.** The scan is syntactic. A member with no type
- * annotation that still reaches the doc, an aliased import (`import { Doc }
- * from "yjs"`), an interface field and an exported function returning a raw doc
- * are all invisible to it. It reports rather than confines: moving the existing
- * `requireDocument` callers behind a seam is #1700's first checkbox, and it is
- * not done here.
+ * **WHAT IT DOES NOT CLAIM.** The scans are syntactic. A function handed the
+ * annotations map as a PARAMETER (`positions.ts`'s `refreshRange`,
+ * `documents/annotation-wiring.ts`) or the key as one (`mcp/typing-presence.ts`)
+ * names no key and is invisible to check 2. So are a caller of an exported
+ * accessor (`reconciledRepliesMap` in `annotations/key-identity.ts`) and a second
+ * write added to a file already listed. In check 3, a
+ * member with no type annotation that still reaches the doc, an aliased import
+ * (`import { Doc } from "yjs"`), an interface field and an exported function
+ * returning a raw doc are all invisible.
  */
 
 import ts from "typescript";
@@ -35,8 +40,8 @@ import { filesMentioning, SRC_FILES } from "../helpers/src-tree.js";
 
 /**
  * Every file under `src/` that names `requireDocument` outside a comment. The
- * definition, the re-exporting facade, and the three files whose handlers bind
- * the raw doc today. Adding a row is a decision, and this edit is where it is
+ * definition, the re-exporting facade, and the files whose handlers bind the
+ * raw doc today. Adding a row is a decision, and this edit is where it is
  * made.
  */
 const REQUIRE_DOCUMENT_FILES: readonly string[] = [
@@ -44,7 +49,62 @@ const REQUIRE_DOCUMENT_FILES: readonly string[] = [
   "src/server/local-model/collaborator.ts",
   "src/server/mcp/document-service.ts",
   "src/server/mcp/document.ts",
-  "src/server/mcp/docx-apply.ts",
+];
+
+/** Annotation records and replies are reached under these two keys. */
+const ANNOTATION_MAP_KEYS = ["Y_MAP_ANNOTATIONS", "Y_MAP_ANNOTATION_REPLIES"] as const;
+
+/**
+ * Every file under `src/server/` that names an annotation-map key outside a
+ * comment, by what it does there. A new row is a decision: a write that creates,
+ * resolves, edits, removes or replies belongs on the lifecycle or the store.
+ */
+const ANNOTATION_MAP_FILES: readonly string[] = [
+  // The seam itself.
+  "src/server/annotations/lifecycle.ts",
+  "src/server/mcp/document-store.ts",
+
+  // Position-only writes (ADR-035's exception). The remap and the re-anchor cover
+  // every record type, notes included; the retype pass only Claude's own.
+  "src/server/documents/reload-remap.ts",
+  "src/server/mcp/edit-deleted-annotations.ts",
+  "src/server/mcp/edit-reanchor.ts",
+
+  // Loads, moves or clears whole records: a file, a session, a window copy.
+  "src/server/annotations/rename-recovery.ts",
+  "src/server/annotations/sync.ts",
+  "src/server/documents/open.ts",
+  "src/server/documents/populate.ts",
+  "src/server/documents/short-name-records.ts",
+  "src/server/documents/window-copy.ts",
+
+  // A `.pmd`'s own comments: the importer (its own write family, ADR-035 Unit 8h)
+  // and the exporter, which only reads.
+  "src/server/documents/pmd-comments-in.ts",
+  "src/server/documents/pmd-comments-out.ts",
+
+  // Repairs or arbitrates what another writer stored.
+  "src/server/annotations/arbiter-deleted-keys.ts",
+  "src/server/annotations/key-identity.ts",
+  "src/server/annotations/thread-answers-trust.ts",
+  "src/server/annotations/write-arbiter.ts",
+  "src/server/events/observers/reply-client-undo.ts",
+
+  // The Solo-mode marker, set and cleared.
+  "src/server/annotations/held-in-solo.ts",
+  "src/server/mcp/routes/mode-release.ts",
+
+  // The welcome document's seeded examples.
+  "src/server/mcp/tutorial-annotations.ts",
+
+  // Names the key only to read, observe or pass it on.
+  "src/server/acp/permission-view.ts",
+  "src/server/documents/scratchpad-saves.ts",
+  "src/server/events/observers/annotations.ts",
+  "src/server/events/observers/replies.ts",
+  "src/server/mcp/annotations.ts",
+  "src/server/mcp/awareness.ts",
+  "src/server/mcp/routes/remove-annotation.ts",
 ];
 
 /** `file#Class.member` entries allowed to stay public. None today. */
@@ -104,6 +164,20 @@ describe("raw doc handle guard (#1700)", () => {
       "A file started or stopped naming requireDocument, which hands out a raw Y.Doc. " +
         "Edit REQUIRE_DOCUMENT_FILES in tests/server/raw-doc-handle-guard.test.ts deliberately (#1700).",
     ).toEqual([...REQUIRE_DOCUMENT_FILES].sort());
+  });
+
+  it("the src/server files naming an annotation-map key are exactly ANNOTATION_MAP_FILES", () => {
+    const naming = new Set(ANNOTATION_MAP_KEYS.flatMap((key) => filesMentioning(key)));
+    expect(
+      [...naming].filter((rel) => rel.startsWith("src/server/")).sort(),
+      "A file started or stopped naming an annotation map. Route a write through " +
+        "AnnotationLifecycle or YDocStore; otherwise edit ANNOTATION_MAP_FILES in " +
+        "tests/server/raw-doc-handle-guard.test.ts deliberately (#1700).",
+    ).toEqual([...ANNOTATION_MAP_FILES].sort());
+  });
+
+  it("no requireDocument caller names an annotation map", () => {
+    expect(REQUIRE_DOCUMENT_FILES.filter((rel) => ANNOTATION_MAP_FILES.includes(rel))).toEqual([]);
   });
 
   it("detector control: a public readonly Y.Doc member is reported", () => {

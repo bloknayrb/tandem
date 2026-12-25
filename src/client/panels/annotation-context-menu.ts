@@ -13,11 +13,12 @@
 // `AnnotationCardActions.svelte` (whose if/else-if branch priority means, e.g., an
 // import-authored note renders Accept/Reject — not Send to Claude).
 
+import type { ClientAttribution } from "../../shared/client-attribution";
 import { isPmdPath } from "../../shared/pmd/path";
 import { isPrivateReplyMarker } from "../../shared/sanitize";
 import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
-import { otherAgent } from "../status/tandem-agent.svelte";
+import { recipientKind } from "../status/tandem-agent.svelte";
 
 /**
  * Closed set of annotation action ids Rust may emit back over `context-menu-action`.
@@ -235,8 +236,8 @@ export interface AnnotationContextMenuRequest {
   canRemove: boolean;
   /** Remove item label: note → "Archive", else → "Remove". */
   isNote: boolean;
-  /** Send item label: "Send to OpenCode" while Tandem runs it, else "Send to Claude". */
-  toOpenCode: boolean;
+  /** Whom the Send item names, as the card's Send button does. */
+  sendTo: ClientAttribution;
 }
 
 /**
@@ -264,7 +265,7 @@ export function buildAnnotationMenuContext(
     canCopy: canCopy(a),
     canRemove: canRemove(a) && !needsRemoveConfirm(a, replyCount),
     isNote: a.type === "note",
-    toOpenCode: otherAgent() !== null,
+    sendTo: recipientKind(),
   };
 }
 

@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
+import { isTauriRuntime } from "@client/tauri/runtime.js";
 import { requestUpdateCheck, wirePendingUpdateHint } from "@client/utils/pending-update-hint.js";
 
 /**

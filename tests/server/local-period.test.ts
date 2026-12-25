@@ -98,6 +98,7 @@ import {
   isLocalPeriodChat,
   loadLocalPeriodRecord,
   localPeriodRecordFor,
+  localPeriodSince,
   recordBootSelections,
   subscribeLocalPeriod,
 } from "../../src/server/models/local-period.js";
@@ -293,7 +294,7 @@ const CHAT_OWNERS_SCHEMA_CHANGES: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "an open or create of yours (tandem_open, tandem_scratchpad) made it yours",
-    "an open or create of yours (tandem_open, tandem_scratchpad, or tandem_convertToMarkdown where Tandem offers it) made it yours",
+    "an open or create of yours (tandem_open or tandem_scratchpad) made it yours",
   ],
   [
     "to which documents this session held, since the last poll that returned them.",
@@ -1251,6 +1252,26 @@ for (const ownership of ["", "1"] as const) {
         bootLocalPeriod();
         expect(__localPeriodOpenForTests()).toBe(true);
       });
+
+      it("the same boot drops the recorded start: it cannot say what waits (#2461)", () => {
+        loadLocalPeriodRecord({ v: 1, open: true, owed: [], local: [], since: 5 });
+        __resetChatAnswererForTests(dir);
+        bootLocalPeriod();
+        expect(localPeriodSince()).toBeNull();
+        expect(localPeriodRecordFor(new Set())).not.toHaveProperty("since");
+      });
+
+      it("a period recorded without a usable start gets one at boot, and keeps it (#2461)", async () => {
+        await toLocal();
+        for (const stored of [undefined, "5", null, Number.POSITIVE_INFINITY]) {
+          loadLocalPeriodRecord({ v: 1, open: true, owed: [], local: [], since: stored });
+          expect(localPeriodSince(), String(stored)).toBeNull();
+          const before = Date.now();
+          bootLocalPeriod();
+          expect(localPeriodSince(), String(stored)).toBeGreaterThanOrEqual(before);
+          expect(localPeriodRecordFor(new Set())?.since).toBe(localPeriodSince());
+        }
+      });
     });
 
     describe("persistence through the real CTRL session file", () => {
@@ -1327,16 +1348,24 @@ for (const ownership of ["", "1"] as const) {
           owed: ["pre"],
           local: ["during"],
           chat: true,
+          // #2461: when the period began, so the editor can say what waits.
+          since: expect.any(Number),
         });
+        const since = localPeriodSince();
+        expect(since).toBe((record() as { since: number }).since);
         await restartServer();
+        expect(localPeriodSince(), "a restart keeps the start").toBe(since);
         expect(chatAnswerer()).toBe("local");
         expect(__localPeriodOpenForTests()).toBe(true);
         expect(isLocalPeriodChat("during")).toBe(true);
         expect((await poll()).summary).toBe(LOCAL_PERIOD_STATUS_LINE);
         await toClaude();
+        expect(localPeriodSince()).toBeNull();
         const inbox = await poll();
         expect(chatIds(inbox)).toEqual(["pre"]);
         expect(inbox.summary).toContain(owedAtSwitchSentence(["pre"]));
+        await saveCtrlSession(getOrCreateDocument(CTRL_ROOM));
+        expect(record(), "the start goes with the period").not.toHaveProperty("since");
       });
 
       it("R11: a restart mid-period keeps the 'chat was sent' fact: the own switch back writes the line", async () => {

@@ -141,6 +141,7 @@ vi.stubEnv("TANDEM_STDIO_BRIDGE_DIST", script);
 vi.stubEnv("TANDEM_TAURI_SIDECAR", "1");
 
 const apply = await import("../../src/server/integrations/apply.js");
+const claudeCodeNode = await import("../../src/server/integrations/claude-code-node.js");
 const nodeBinary = await import("../../src/server/integrations/node-binary.js");
 const { PS_BIN } = await import("../../src/server/annotations/process-identity.js");
 const { systemBin } = await import("../../src/server/platform.js");
@@ -376,12 +377,12 @@ describe.skipIf(process.platform === "win32")("durableRunningNode (the npm fallb
     symlinkSync("../Cellar/node/23.1.0", join(prefix, "opt", "node"));
     // `process.execPath` names the real Cellar path, as Homebrew's Node reports it.
     mocks.runningNode = join(cellarBin, "node");
-    expect(apply.durableRunningNode()).toBe(join(prefix, "opt", "node", "bin", "node"));
+    expect(claudeCodeNode.durableRunningNode()).toBe(join(prefix, "opt", "node", "bin", "node"));
   });
 
   it("refuses a running Node below the 22.12 floor, as the PATH walk does", () => {
     mocks.runningNode = fakeNode;
-    expect(apply.durableRunningNode(process.env, "v22.13.0")).toBe(fakeNode);
-    expect(apply.durableRunningNode(process.env, "v22.11.0")).toBeNull();
+    expect(claudeCodeNode.durableRunningNode(process.env, "v22.13.0")).toBe(fakeNode);
+    expect(claudeCodeNode.durableRunningNode(process.env, "v22.11.0")).toBeNull();
   });
 });

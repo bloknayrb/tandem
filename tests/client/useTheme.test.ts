@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as coworkHelpers from "../../src/client/cowork/cowork-helpers.js";
 import { applyTheme, resolveTheme, systemTheme } from "../../src/client/hooks/useTheme.svelte.js";
+import * as tauriRuntime from "../../src/client/tauri/runtime.js";
 
-vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("../../src/client/tauri/runtime.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 
 describe("systemTheme", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   it("returns 'light' when window is undefined (SSR/Node)", () => {
@@ -37,26 +37,26 @@ describe("systemTheme", () => {
   });
 
   it("in Tauri with __TANDEM_INITIAL_THEME__='dark', returns 'dark' without matchMedia", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     vi.stubGlobal("window", { __TANDEM_INITIAL_THEME__: "dark" });
     expect(systemTheme()).toBe("dark");
   });
 
   it("in Tauri with __TANDEM_INITIAL_THEME__='light', returns 'light' without matchMedia", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     vi.stubGlobal("window", { __TANDEM_INITIAL_THEME__: "light" });
     expect(systemTheme()).toBe("light");
   });
 
   it("in Tauri without __TANDEM_INITIAL_THEME__, falls through to matchMedia", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     // No __TANDEM_INITIAL_THEME__ — matchMedia reports dark
     vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
     expect(systemTheme()).toBe("dark");
   });
 
   it("in Tauri without __TANDEM_INITIAL_THEME__, falls through to matchMedia (light)", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
     expect(systemTheme()).toBe("light");
   });
@@ -69,7 +69,7 @@ describe("resolveTheme", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   it("passes 'light' through", () => {
@@ -97,7 +97,7 @@ describe("resolveTheme", () => {
 describe("systemTheme / resolveTheme — systemLightVariant (#993)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   it("system + OS light + variant 'warm' → 'warm' (browser/matchMedia)", () => {
@@ -130,13 +130,13 @@ describe("systemTheme / resolveTheme — systemLightVariant (#993)", () => {
   });
 
   it("in Tauri, OS light + variant 'warm' resolves to 'warm' via __TANDEM_INITIAL_THEME__", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     vi.stubGlobal("window", { __TANDEM_INITIAL_THEME__: "light" });
     expect(systemTheme("warm")).toBe("warm");
   });
 
   it("in Tauri, OS dark stays 'dark' even with variant 'warm'", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     vi.stubGlobal("window", { __TANDEM_INITIAL_THEME__: "dark" });
     expect(systemTheme("warm")).toBe("dark");
   });
@@ -194,7 +194,7 @@ describe("useTheme — DOM side effects (via applyTheme)", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   it("sets data-theme='light' when pref is 'light'", () => {
@@ -265,7 +265,7 @@ describe("useTheme — DOM side effects (via applyTheme)", () => {
   });
 
   it("in Tauri with pref='system', skips matchMedia subscription", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { attrs, listeners } = installDomStubs(false);
     // Patch the window stub with the initial theme value
     vi.stubGlobal("window", {
@@ -281,7 +281,7 @@ describe("useTheme — DOM side effects (via applyTheme)", () => {
   });
 
   it("in Tauri with pref='system', cleanup still removes data-theme", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { attrs } = installDomStubs(false);
     vi.stubGlobal("window", {
       ...(globalThis as any).window,

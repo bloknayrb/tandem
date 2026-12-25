@@ -48,7 +48,7 @@
  *
  * - The governing groups — the DECISION (`status`, `resolvedBy`,
  *   `dismissReason`, `acceptedReplyId`, `priorSuggestedText`) and the IDENTITY (`type`,
- *   `audience`, `promotedFrom`, `author`, `color`) — decide who owns the
+ *   `audience`, `promotedFrom`, `promotedAt`, `author`, `color`) — decide who owns the
  *   CONTENT (`content`,
  *   `suggestedText`, `editedAt`). If exactly one side changed a governing
  *   group, that side's governing groups AND content win: an Accept applied the

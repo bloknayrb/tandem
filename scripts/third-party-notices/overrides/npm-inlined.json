@@ -1,8 +1,9 @@
 {
-  "$comment": "Packages a dependency inlined into its own build and that are not installed anywhere, mapped to the host package that inlined them. Version, licence and text are read from the host's THIRD-PARTY-LICENSES file. When the host ships no such file, version and licence are written here, and the text goes in overrides/npm/. An entry with publishedIn instead names an unpublished workspace package of the same project, shipped only inside that host: it takes the host's own version, licence and text. See scripts/third-party-notices/generate.mjs inlinedComponent().",
+  "$comment": "Packages a dependency inlined into its own build and that are not installed anywhere, or not in that version, mapped to the host package that inlined them. Version, licence and text are read from the host's THIRD-PARTY-LICENSES file. When the host ships no such file, version and licence are written here, and the text goes in overrides/npm/. An entry with publishedIn instead names an unpublished workspace package of the same project, shipped only inside that host: it takes the host's own version, licence and text. See scripts/third-party-notices/generate.mjs inlinedComponent().",
   "@apm-js-collab/code-transformer": { "inlinedBy": "@sentry/server-runtime-injection" },
   "@apm-js-collab/tracing-hooks": { "inlinedBy": "@sentry/server-runtime-injection" },
   "@modelcontextprotocol/core-internal": { "publishedIn": "@modelcontextprotocol/server" },
+  "ajv": { "inlinedBy": "@modelcontextprotocol/server", "version": "8.18.0", "license": "MIT" },
   "ajv-formats": { "inlinedBy": "@modelcontextprotocol/server", "version": "3.0.1", "license": "MIT" },
   "content-type": { "inlinedBy": "@modelcontextprotocol/server", "version": "1.0.5", "license": "MIT" },
   "module-details-from-path": { "inlinedBy": "@sentry/server-runtime-injection" },

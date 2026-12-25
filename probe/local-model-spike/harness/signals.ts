@@ -11,8 +11,9 @@
  * `<thinking>` or `<reasoning>`), so a reply shows reasoning only through the
  * other two, or a `<think>` left open after visible text at a clean end. Known
  * misses: untagged reasoning ("Okay, the user wants…"). A closing `</think>`
- * with no opening one stays visible; it is counted (`orphanCloseThink`), so a
- * real measurement can show whether any model emits one.
+ * with no opening one ends the reasoning before it where it reads as the
+ * model's own tag, and is text where it reads as a quote (#2471). Either way it
+ * is counted (`orphanCloseThink`), so a measurement shows which models emit one.
  */
 import { shownText } from "../../../src/server/local-model/think-filter.js";
 import type { TapRecord } from "./fetch-tap.js";
@@ -69,14 +70,14 @@ export function stalePreamble(input: { reply: string; turns: TurnText[] }): bool
 /**
  * How many `</think>` (any case) the model wrote with no `<think>` block open
  * before it in the same turn (#1123 part C, R5.3) — including a second close
- * after a block already closed, which the product also leaves visible. The product leaves such a tag
- * visible; this is the measurement that says whether any model needs more.
+ * after a block already closed, which the product leaves visible. Counted from
+ * the raw text, whether or not the product cut at the tag (#2471).
  */
 export function orphanCloseThink(turns: TurnText[]): number {
   let n = 0;
   for (const t of turns) {
-    // Walk the tags in order: a close with no block open is an orphan, as the
-    // product sees it (it stays visible); blocks do not nest.
+    // Walk the tags in order: a close with no block open is an orphan; blocks
+    // do not nest.
     let open = false;
     for (const m of t.text.matchAll(/<\/?think>/gi)) {
       const isClose = m[0][1] === "/";

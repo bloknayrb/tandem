@@ -52,7 +52,7 @@ describe("browseNativeFile (Tauri native picker)", () => {
         filters: [
           expect.objectContaining({
             name: "Documents",
-            // Exact, so the absence of docx (ADR-053: .docx ships dark) is asserted.
+            // Exact, so the absence of docx (ADR-061) is asserted.
             extensions: ["htm", "html", "markdown", "md", "pmd", "txt"],
           }),
         ],

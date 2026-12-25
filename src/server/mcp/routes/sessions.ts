@@ -3,15 +3,23 @@ import path from "node:path";
 import type { Request, Response } from "express";
 
 import { API_SESSIONS_CLEAR, API_SESSIONS_DELETE } from "../../../shared/api-paths.js";
+import { SUPPORTED_EXTENSIONS } from "../../../shared/constants.js";
 import { isStoreReadOnly } from "../../annotations/store.js";
 import { isLoopback } from "../../auth/middleware.js";
-import { isDarkDocx } from "../../file-io/docx-flag.js";
+import { countClosed, forgetAllClosed, forgetClosed } from "../../documents/closed-attribution.js";
 import {
   assertLoopbackForMutation,
   assertOriginAllowlisted,
 } from "../../integrations/api-routes.js";
 import { clearAllSessions, deleteSession, listSessionsMetadata } from "../../session/manager.js";
 import { sendApiError } from "./_shared.js";
+
+/** The count is extra: failing to read it must not hide the sessions. */
+const closedCount = (): Promise<number> =>
+  countClosed().catch((err: unknown) => {
+    console.error("[Tandem] Could not count what is kept of closed files:", err);
+    return 0;
+  });
 
 /**
  * GET /api/sessions — list persisted document sessions with metadata
@@ -23,16 +31,17 @@ import { sendApiError } from "./_shared.js";
  */
 export async function handleListSessions(req: Request, res: Response): Promise<void> {
   try {
-    // A `.docx` session can't reopen while `.docx` ships dark (ADR-053); an
-    // HTTP start normally deletes them, and this covers the starts that don't.
-    const sessions = (await listSessionsMetadata()).filter(
-      (s) => !isDarkDocx(path.extname(s.filePath).toLowerCase()),
+    // A session whose format Tandem no longer opens (`.docx`, ADR-061) can't reopen; an HTTP
+    // start normally deletes them, and this covers the starts that don't.
+    const sessions = (await listSessionsMetadata()).filter((s) =>
+      SUPPORTED_EXTENSIONS.has(path.extname(s.filePath).toLowerCase()),
     );
     const loopback = isLoopback(req.socket.remoteAddress);
     const data = loopback
       ? sessions
       : sessions.map((s) => ({ ...s, filePath: path.basename(s.filePath) }));
-    res.json({ data: { sessions: data } });
+    // Files with no session, whose AI colours or waiting edits "Clear all" would drop.
+    res.json({ data: { sessions: data, closedFiles: loopback ? await closedCount() : 0 } });
   } catch (err: unknown) {
     sendApiError(res, err);
   }
@@ -58,6 +67,7 @@ export async function handleDeleteSession(req: Request, res: Response): Promise<
   }
   try {
     await deleteSession(filePath);
+    await forgetClosed(filePath);
     res.json({ data: { deleted: true } });
   } catch (err: unknown) {
     sendApiError(res, err);
@@ -80,6 +90,7 @@ export async function handleClearSessions(req: Request, res: Response): Promise<
 
   try {
     const cleared = await clearAllSessions();
+    await forgetAllClosed();
     res.json({ data: { cleared } });
   } catch (err: unknown) {
     sendApiError(res, err);

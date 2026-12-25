@@ -2,7 +2,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { licenseRefusalError, withoutReconnectHint } from "../../src/cli/mcp-stdio.js";
+import { licenseRefusalError, withoutReconnectHint } from "../../src/cli/mcp-stdio-messages.js";
 import { AI_REFUSAL_RECONNECT_HINT } from "../../src/shared/license-copy.js";
 
 /**

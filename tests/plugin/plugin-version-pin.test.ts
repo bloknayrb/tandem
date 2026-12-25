@@ -8,8 +8,8 @@
  * WILL silently rot if left unguarded:
  *   - `.claude-plugin/plugin.json` — static JSON shipped from this repo to the
  *     marketplace (its own top-level `version` field was already 5 minors stale).
- *   - `src-tauri/Cargo.toml` — the Cowork installer pins via `env!("CARGO_PKG_VERSION")`,
- *     which is only correct while the Rust crate version equals the npm version.
+ *   - `src-tauri/Cargo.toml` — the desktop crate's own version, which
+ *     `env!("CARGO_PKG_VERSION")` bakes into its update windows.
  *   - `src-tauri/tauri.conf.json` — drives the desktop bundle artifact names
  *     (`Tandem_<version>_x64.dmg`, …). A stale value here builds
  *     correctly-coded installers under the WRONG version. It used to also
@@ -151,8 +151,8 @@ describe("plugin/version pin drift guard", () => {
   });
 
   it("src-tauri/Cargo.toml [package] version matches package.json", () => {
-    // The Cowork installer pins tandem-editor via env!("CARGO_PKG_VERSION"),
-    // so a divergent crate version would pin the WRONG npm package version.
+    // `env!("CARGO_PKG_VERSION")` bakes this into the update windows, so a
+    // divergent crate version would show the WRONG version.
     expect(cargoPackageVersion(cargoToml)).toBe(expected);
   });
 

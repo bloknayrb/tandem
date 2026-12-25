@@ -15,9 +15,12 @@ interface Props {
   isEditing: boolean;
   canEdit: boolean;
   onEnterEdit: () => void;
+  /** Forwarded to the header's "Waiting" pill (#2461). */
+  waiting: boolean;
 }
 
-let { annotation, isPending, isReviewTarget, isEditing, canEdit, onEnterEdit }: Props = $props();
+let { annotation, isPending, isReviewTarget, isEditing, canEdit, onEnterEdit, waiting }: Props =
+  $props();
 
 // Word-level diff (B1): only the changed words are highlighted instead of
 // striking the whole snapshot + inserting the whole suggestion. `null` means
@@ -43,6 +46,7 @@ const originalTruncated = $derived(isSnapshotTruncated(annotation));
   {isEditing}
   {canEdit}
   {onEnterEdit}
+  {waiting}
 />
 
 <AnnotationSnippet annotationId={annotation.id} text={annotation.textSnapshot} />

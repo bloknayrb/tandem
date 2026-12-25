@@ -4,8 +4,8 @@
  * and other get no more than the source gives them.
  *
  * Driven end to end through the two writers that apply it — the
- * `tandem_exportAnnotations` sidecar (live) and `convertToMarkdown` (dark under
- * `DOCX_ENABLED`, kept consistent) — rather than through
+ * `tandem_exportAnnotations` sidecar and `convertToMarkdown` (a .pmd's
+ * Save As) — rather than through
  * `derivedFileModeCeiling` alone, because a ceiling computed and then not
  * passed to `atomicWrite` is exactly the regression worth catching. The unit
  * table for the helper is in `tests/server/file-io/atomic-write-mode.test.ts`.
@@ -57,7 +57,7 @@ describe.skipIf(process.platform === "win32")("derived files take the source's c
 
   /** A real source file at `mode`, registered as an open document. */
   async function openSource(
-    ext: "md" | "docx",
+    ext: "md" | "pmd",
     mode: number,
   ): Promise<{ id: string; file: string }> {
     const id = `derived-${ext}-${counter}-${mode.toString(8)}`;
@@ -90,7 +90,7 @@ describe.skipIf(process.platform === "win32")("derived files take the source's c
   });
 
   it.each(CASES)("the convert output of a $source source is $expected", async (c) => {
-    const { id } = await openSource("docx", c.source);
+    const { id } = await openSource("pmd", c.source);
     const result = await convertToMarkdown(id);
     expect(modeOf(result.outputPath)).toBe(c.expected);
   });

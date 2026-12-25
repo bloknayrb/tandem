@@ -76,13 +76,11 @@ describe("takeWakeAdvisory", () => {
     expect(takeWakeAdvisory(0)).toBeNull();
   });
 
-  it("is currently silent when mode is indeterminate (not a fail-closed guarantee, #1953)", () => {
-    // Pins today's behaviour, not a settled policy: an indeterminate read is
-    // silent here, unlike the push gates' fail-closed rule. Whether it should
-    // speak is an open decision (#1953). If that flips, this test flips with it.
-    // `null` is this helper's "indeterminate": it DELETES the mode key, which is
-    // the lost/not-yet-broadcast state the comment above describes.
+  // `null` is this helper's "indeterminate": it DELETES the mode key, the state
+  // of a first run before any editor window has synced.
+  it("speaks once while the mode is unknown (#1953)", () => {
     setCtrlMode(null);
+    expect(takeWakeAdvisory(0)).toBe(WAKE_ADVISORY_TEXT);
     expect(takeWakeAdvisory(0)).toBeNull();
   });
 
@@ -124,7 +122,7 @@ describe("takeWakeAdvisory", () => {
     it("carries no executable command", () => {
       // Emitting a shell command into the same `content` array as document text
       // teaches Claude that Tandem tool output legitimately carries commands to
-      // run — which a malicious .docx or an imported Word comment can imitate.
+      // run — which a malicious document or an imported comment can imitate.
       // The command lives in SKILL.md, one place.
       for (const fragment of ["curl", "grep", "npx", "|", "&&", "ws://", "http://"]) {
         expect(WAKE_ADVISORY_TEXT).not.toContain(fragment);

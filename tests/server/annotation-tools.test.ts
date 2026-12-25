@@ -4,7 +4,7 @@ import { unified } from "unified";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { acceptPending, dismissPending } from "../../src/server/annotations/lifecycle.js";
-import { exportAnnotations } from "../../src/server/file-io/docx.js";
+import { exportAnnotations } from "../../src/server/file-io/annotation-report.js";
 import {
   collectAnnotations,
   refreshRange,

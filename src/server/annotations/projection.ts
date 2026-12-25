@@ -15,8 +15,7 @@
  *   user-authored note/highlight/flag and never demotes a comment, and stale-tab
  *   CRDT merges and legacy envelopes both produce records nobody sanitized on
  *   the way in. Before this module, such a record reached Claude over the
- *   channel. `file-io/docx-comment-export.ts` already treated type and
- *   audience as two separately-required gates; the channel path now agrees.
+ *   channel. Type and audience are two separately-required gates.
  *
  *   **Both halves are now closed (#1619).** The MCP reads —
  *   `tandem_getAnnotations`, `tandem_exportAnnotations`, `tandem_checkInbox`
@@ -305,7 +304,7 @@ export function isClaudeFacing(ann: Pick<Annotation, "type" | "audience">): bool
 /**
  * The privacy half of ADR-027's reply rule, shared by the push gate
  * ({@link narrowReplyForChannel}) and every pull restatement
- * (`channelVisibleReplies`, `file-io/docx.ts`'s export filter and
+ * (`channelVisibleReplies`, `file-io/annotation-report.ts`'s export filter and
  * `mcp/inbox-selection.ts`'s `replyWaits`) so the two sides cannot disagree
  * again (#2460). It says nothing about the author; each caller owns that half.
  *

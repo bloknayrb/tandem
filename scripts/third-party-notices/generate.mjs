@@ -30,6 +30,8 @@
  *   - tsup bundles (server, channel, monitor, stdio-bridge, cli): the `sources`
  *     of the sourcemap tsup writes beside each bundle in the same pass, so the
  *     list cannot describe a different build than the file it sits next to.
+ *   - codex-acp: a finished bundle that is copied in. It names each file it
+ *     holds in a comment, and must be the installed package's, byte for byte.
  *   - client (Vite): dist/.third-party/client.json, written by the
  *     `thirdPartyTrace` plugin in vite.config.ts, with a SHA-256 per chunk that
  *     is checked against the files on disk here.
@@ -329,6 +331,10 @@ function collectBundleModules() {
       bundles.set(name, collectClientModules(dir));
       continue;
     }
+    if (name === "codex-acp") {
+      bundles.set(name, collectCodexAcpModules(dir));
+      continue;
+    }
     // Every script file in the directory, not just index.js: a second entry or
     // a split chunk ships too. Each must carry the sourcemap tsup writes in the
     // same pass, which is what lists its inputs.
@@ -361,6 +367,21 @@ function collectBundleModules() {
     bundles.set(name, modules);
   }
   return bundles;
+}
+
+/** esbuild, unminified, writes `// <path>` above each file it bundles. */
+function collectCodexAcpModules(dir) {
+  const host = join(REPO, "node_modules", "@agentclientprotocol", "codex-acp");
+  const files = walkFiles(dir).map((f) => relative(dir, f));
+  const text = readFileSync(join(host, "dist", "index.js"), "utf8");
+  if (files.join() !== "index.js" || readFileSync(join(dir, "index.js"), "utf8") !== text) {
+    fail("dist/codex-acp/ is not the installed codex-acp's one file — run the build again");
+  }
+  const bundled = [...text.matchAll(/^\/\/ (node_modules\/\S+)$/gm)].map((m) => join(host, m[1]));
+  if (!bundled.some((m) => m.includes(join("node_modules", "vscode-jsonrpc")))) {
+    fail("codex-acp no longer names the files it holds — nothing records what it contains");
+  }
+  return [join(host, "package.json"), ...bundled];
 }
 
 function collectClientModules(dir) {
@@ -456,12 +477,20 @@ const inlinedTable = (() => {
   return { table, used: new Set() };
 })();
 
+/** The version in a pnpm store path (`.pnpm/ajv@8.18.0/…`), or undefined for a path without one. */
+function inlinedVersion(name, mod) {
+  const store = `/.pnpm/${name.replace("/", "+")}@`;
+  const path = mod.split("\\").join("/");
+  const at = path.lastIndexOf(store);
+  return at < 0 ? undefined : /^[^/_(]+/.exec(path.slice(at + store.length))?.[0];
+}
+
 function inlinedComponent(name, bundle, mod) {
   const entry = inlinedTable.table[name];
   if (!entry) {
     fail(
       `bundle ${bundle} contains ${name} (via ${relative(REPO, mod)}), which is not installed — a dependency ` +
-        "inlined it. Add it to scripts/third-party-notices/overrides/npm-inlined.json with the host package.",
+        "inlined it, or inlined another version than the installed one. Add it to scripts/third-party-notices/overrides/npm-inlined.json with the host package.",
     );
   }
   inlinedTable.used.add(name);
@@ -480,11 +509,7 @@ function inlinedComponent(name, bundle, mod) {
     };
   }
   if (entry.version) {
-    const traced = mod
-      .split("\\")
-      .join("/")
-      .includes(`/${name.replace("/", "+")}@${entry.version}`);
-    if (!traced) {
+    if (inlinedVersion(name, mod) !== entry.version) {
       fail(
         `${name} is listed as ${entry.version} in npm-inlined.json, but ${relative(REPO, mod)} does not ` +
           "name that version. Check what the host inlined now, and its licence text.",
@@ -554,9 +579,14 @@ function collectNpm() {
         // Same chaining: a dependency that inlined ANOTHER package into its own
         // dist reports it under a path that only existed in its build tree
         // (@hocuspocus/server → .../node_modules/node_modules/lib0). That code
-        // ships too, so attribute it to the installed package of that name.
+        // ships too, so attribute it to the installed package of that name,
+        // unless the path names a version that is not the installed one.
         root = join(REPO, "node_modules", hit.name);
-        if (!existsSync(join(root, "package.json"))) {
+        const inlined = inlinedVersion(hit.name, mod);
+        if (
+          !existsSync(join(root, "package.json")) ||
+          (inlined && inlined !== readNpmPackage(root).version)
+        ) {
           const c = inlinedComponent(hit.name, bundle, mod);
           const key = `${c.name}@${c.version}`;
           if (!byKey.has(key)) byKey.set(key, c);

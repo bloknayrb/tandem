@@ -27,7 +27,7 @@
  *      whose only candidate is Y.
  *   3. A row with no candidate falls back to its own id only when nothing is
  *      there, or when the record there was re-created deterministically at
- *      that id (a tutorial seed, a `.docx` re-import). A different live record
+ *      that id (a tutorial seed, a re-import). A different live record
  *      at its id is evidence the row is another record.
  *   4. Everything else goes to a deterministic fresh key. Duplicating a record
  *      is accepted; overwriting or losing one is not.
@@ -42,10 +42,25 @@ import type * as Y from "yjs";
 import { TUTORIAL_ANNOTATION_PREFIX } from "../../shared/constants.js";
 import { type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation } from "../../shared/types.js";
-import { keysDriftIndex } from "../file-io/docx-comments.js";
 import type { AliasLedgerEntry } from "./alias-ledger.js";
 import { pickWinner } from "./pick-winner.js";
 import { type AnnotationDocV1, type AnnotationRecordV1, KEY_IDENTITY_FORMAT } from "./schema.js";
+
+/**
+ * Length cap for the foreign comment id an importer stores in
+ * `importSource.commentId` (#1068). It only bounds a hostile value.
+ */
+export const IMPORT_COMMENT_ID_MAX = 32;
+
+/**
+ * Whether a stored import id is short enough to have survived the
+ * `IMPORT_COMMENT_ID_MAX` slice un-truncated, and so names one comment (#1693).
+ * An id at the cap may be two different ids cut to the same prefix, so it is
+ * treated as ambiguous and the records are kept apart.
+ */
+export function keysDriftIndex(id: string | undefined): id is string {
+  return !!id && id.length < IMPORT_COMMENT_ID_MAX;
+}
 
 /** The prefix of a fresh key. No minting path uses it. */
 const FRESH_KEY_PREFIX = "ann_rk_";
@@ -189,8 +204,8 @@ function strictlyCompatible(row: Fingerprint, cand: Fingerprint): boolean {
 
 /**
  * The record at `id` was re-created deterministically at that same id, with a
- * new timestamp: a tutorial seed (same type and target text) or a `.docx`
- * re-import (never a promoted record; `commentId` strict).
+ * new timestamp: a tutorial seed (same type and target text) or a
+ * re-import of a file's own comments (never a promoted record; `commentId` strict).
  */
 function recreatedDeterministically(id: string, row: Fingerprint, live: Fingerprint): boolean {
   if (id.startsWith(TUTORIAL_ANNOTATION_PREFIX)) {

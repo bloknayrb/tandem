@@ -58,18 +58,13 @@ export function relativeTime(timestamp: number, now: number = Date.now()): strin
  * `"UNKNOWN"` (document-service.ts's fallback when the underlying error
  * carried no `code`) is equally uninformative and is also suppressed.
  *
- * `"VERIFY_BLOCKED"` (`SaveVerificationError`, document-service.ts) gets the
- * same exemption for a different reason: its `message` is built by
- * `blockReasonMessage` specifically to be a complete, content-free sentence —
- * including the #1123-0e "your original file was left unchanged"
- * reassurance — so a jargon code tacked onto the end would undercut the
- * reassurance rather than add a diagnostic detail. The `.pmd` refusals
- * (`documents/pmd-save.ts`) are complete sentences too, a busy parse queue's
- * (`PARSE_BUSY`, "try again in a moment") included.
+ * The `.pmd` refusals (`documents/pmd-save.ts`) are exempt for a different
+ * reason: each message is a complete sentence that says what to do, a busy
+ * parse queue's (`PARSE_BUSY`, "try again in a moment") included, so a code
+ * tacked onto the end would only undercut it.
  */
 export const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set([
   "UNKNOWN",
-  "VERIFY_BLOCKED",
   "PMD_SAVE_REFUSED",
   "PMD_DISK_INVALID",
   "PARSE_BUSY",

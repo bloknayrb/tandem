@@ -1,10 +1,11 @@
-//! Native editor context menus (#923).
+//! The right-click menus: their specs, the native menus built from them (#923),
+//! and the same entries handed to the client to draw in Tandem's theme (#1370).
 //!
 //! **Extracted from `lib.rs` (Unit 11b).** A pure move: the security contract
 //! below, the fixed id set, the runtime OS branches and the window-scoped emit
-//! are reproduced verbatim. The four items `lib.rs` still calls are
-//! `pub(crate)` -- the three `#[tauri::command]`s named in `generate_handler!`
-//! and `forward_context_menu_event` passed to `.on_menu_event(...)`. Their
+//! are reproduced verbatim. The items `lib.rs` still calls are
+//! `pub(crate)` -- the `#[tauri::command]`s named in `generate_handler!` (three
+//! `show_*`, three `*_context_menu_items`) and `forward_context_menu_event` passed to `.on_menu_event(...)`. Their
 //! three request structs are `pub(crate)` for the same reason and no other:
 //! `#[tauri::command]` refuses to generate a wrapper whose argument type is
 //! less visible than the command itself, so this is a widening the move
@@ -23,7 +24,7 @@
 //!
 //! This cluster is the one in the Unit 11 epic with **no external guard test**
 //! -- nothing in the repo reads `lib.rs` as text for a context-menu construct,
-//! unlike the pending-update, native-theme, Cowork and startup clusters. That
+//! unlike the pending-update, native-theme and startup clusters. That
 //! is why `context_menu_id_space_tests` below exists: the `ctx:` prefix is what
 //! separates these ids from the tray's `MENU_*` ids, and until now that
 //! separation was convention with nothing asserting it -- convention that was
@@ -278,6 +279,83 @@ fn build_context_menu(
     build_menu_from_spec(window, &build_context_menu_spec(req))
 }
 
+// ---- Themed menus (#1370) --------------------------------------------------
+//
+// The OS draws a native menu light or dark, never in Tandem's own colors, so
+// the webview draws the menu itself wherever it can. These commands hand it the
+// SAME spec the native menu is built from, so what a menu offers is decided in
+// one place whoever paints it. They take the same boolean-only requests and
+// return labels and `ctx:` ids; a pick then runs in the webview, through the
+// same handler a native pick reaches. The `show_*` commands stay for High
+// Contrast and for the editor menu off Windows (`usesThemedMenu`).
+
+/// A [`CtxItem`] as the webview receives it.
+#[derive(serde::Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub(crate) enum MenuEntry {
+    /// What the native item does to the focused webview; the webview's own
+    /// equivalent is in `edit-commands.ts`. Never a `ctx:` id.
+    Edit { command: &'static str },
+    Separator,
+    Item {
+        id: &'static str,
+        label: &'static str,
+        enabled: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        accelerator: Option<&'static str>,
+    },
+    Submenu {
+        label: &'static str,
+        items: Vec<MenuEntry>,
+    },
+}
+
+fn menu_entries(spec: &[CtxItem]) -> Vec<MenuEntry> {
+    let edit = |command| MenuEntry::Edit { command };
+    spec.iter()
+        .map(|item| match item {
+            CtxItem::Undo => edit("undo"),
+            CtxItem::Redo => edit("redo"),
+            CtxItem::Cut => edit("cut"),
+            CtxItem::Copy => edit("copy"),
+            CtxItem::Paste => edit("paste"),
+            CtxItem::SelectAll => edit("selectAll"),
+            CtxItem::Separator => MenuEntry::Separator,
+            CtxItem::Custom(id, label, enabled) => MenuEntry::Item {
+                id,
+                label,
+                enabled: *enabled,
+                accelerator: None,
+            },
+            CtxItem::Accelerated(id, label, enabled, accelerator) => MenuEntry::Item {
+                id,
+                label,
+                enabled: *enabled,
+                accelerator: Some(accelerator),
+            },
+            CtxItem::Submenu(label, children) => MenuEntry::Submenu {
+                label,
+                items: menu_entries(children),
+            },
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub(crate) fn context_menu_items(req: ContextMenuRequest) -> Vec<MenuEntry> {
+    menu_entries(&build_context_menu_spec(&req))
+}
+
+#[tauri::command]
+pub(crate) fn tab_context_menu_items(req: TabContextMenuRequest) -> Vec<MenuEntry> {
+    menu_entries(&build_tab_context_menu_spec(&req, std::env::consts::OS))
+}
+
+#[tauri::command]
+pub(crate) fn annotation_context_menu_items(req: AnnotationContextMenuRequest) -> Vec<MenuEntry> {
+    menu_entries(&build_annotation_context_menu_spec(&req))
+}
+
 #[tauri::command]
 pub(crate) fn show_context_menu(window: tauri::WebviewWindow, req: ContextMenuRequest) -> Result<(), String> {
     let menu = build_context_menu(&window, &req).map_err(|e| e.to_string())?;
@@ -324,20 +402,32 @@ pub(crate) struct TabContextMenuRequest {
     /// Selects Release's fixed "back to Tandem's Claude" label.
     #[serde(default)]
     owner_release_to_tandem: bool,
-    /// Tandem runs OpenCode, so that label names it instead.
+    /// The agent Tandem runs, which that label names.
     #[serde(default)]
-    tandem_runs_open_code: bool,
+    tandem_agent: TandemAgent,
     /// The Assign leaf is present; it opens the owner badge's popover.
     #[serde(default)]
     owner_assign: bool,
 }
 
+/// Which agent Tandem runs for the user (ADR-060). Claude for a webview that
+/// predates the field.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TandemAgent {
+    #[default]
+    Claude,
+    Opencode,
+    Codex,
+}
+
 /// Release's fixed labels: where the document goes (ownership design §10.2).
 /// The popover carries the longer "unassigned" sentence.
-fn owner_release_label(to_tandem: bool, open_code: bool) -> &'static str {
-    match (to_tandem, open_code) {
-        (true, true) => "Release — Back to OpenCode",
-        (true, false) => "Release — Back to Tandem's Claude",
+fn owner_release_label(to_tandem: bool, agent: TandemAgent) -> &'static str {
+    match (to_tandem, agent) {
+        (true, TandemAgent::Claude) => "Release — Back to Tandem's Claude",
+        (true, TandemAgent::Opencode) => "Release — Back to OpenCode",
+        (true, TandemAgent::Codex) => "Release — Back to Codex",
         (false, _) => "Release — Unassigned",
     }
 }
@@ -401,7 +491,7 @@ fn build_tab_context_menu_spec(req: &TabContextMenuRequest, target_os: &str) -> 
     if req.owner_release {
         owner.push(CtxItem::Custom(
             "ctx:tab:release",
-            owner_release_label(req.owner_release_to_tandem, req.tandem_runs_open_code),
+            owner_release_label(req.owner_release_to_tandem, req.tandem_agent),
             true,
         ));
     }
@@ -451,10 +541,23 @@ pub(crate) struct AnnotationContextMenuRequest {
     can_remove: bool,
     /// Remove item label: note → "Archive", else → "Remove".
     is_note: bool,
-    /// Send item label: OpenCode while Tandem runs it, else Claude. `default` for
-    /// a webview that predates the field, as `can_resolve` above.
+    /// Send item label: who the comment goes to. `default` for a webview that
+    /// predates the field, as `can_resolve` above.
     #[serde(default)]
-    to_open_code: bool,
+    send_to: SendTo,
+}
+
+/// Whom the Send item names (#2455), the webview's `ClientAttribution`.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SendTo {
+    #[default]
+    Claude,
+    Opencode,
+    Codex,
+    /// Some other AI, and any value this build does not know.
+    #[serde(other)]
+    Other,
 }
 
 fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec<CtxItem> {
@@ -475,10 +578,11 @@ fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec
         (
             req.can_send_to_claude,
             "ctx:annotation:sendToClaude",
-            if req.to_open_code {
-                "Send to OpenCode"
-            } else {
-                "Send to Claude"
+            match req.send_to {
+                SendTo::Claude => "Send to Claude",
+                SendTo::Opencode => "Send to OpenCode",
+                SendTo::Codex => "Send to Codex",
+                SendTo::Other => "Send to Assistant",
             },
         ),
     ]
@@ -811,7 +915,7 @@ mod tab_context_menu_tests {
             source_view_active: false,
             owner_release: false,
             owner_release_to_tandem: false,
-            tandem_runs_open_code: false,
+            tandem_agent: TandemAgent::Claude,
             owner_assign: false,
         }
     }
@@ -861,11 +965,16 @@ mod tab_context_menu_tests {
         );
         assert_eq!(enabled_of(&spec, "ctx:tab:assign"), Some(true));
 
-        r.tandem_runs_open_code = true;
-        assert_eq!(
-            label_of(&build_tab_context_menu_spec(&r, "linux"), "ctx:tab:release"),
-            Some("Release — Back to OpenCode")
-        );
+        for (agent, label) in [
+            (TandemAgent::Opencode, "Release — Back to OpenCode"),
+            (TandemAgent::Codex, "Release — Back to Codex"),
+        ] {
+            r.tandem_agent = agent;
+            assert_eq!(
+                label_of(&build_tab_context_menu_spec(&r, "linux"), "ctx:tab:release"),
+                Some(label)
+            );
+        }
 
         r.owner_release_to_tandem = false;
         r.owner_assign = false;
@@ -990,7 +1099,7 @@ mod annotation_context_menu_tests {
             can_copy: false,
             can_remove: false,
             is_note: false,
-            to_open_code: false,
+            send_to: SendTo::Claude,
         }
     }
 
@@ -1178,7 +1287,7 @@ mod annotation_context_menu_tests {
     }
 
     #[test]
-    fn send_item_names_the_agent_tandem_runs() {
+    fn send_item_names_who_the_comment_goes_to() {
         let mut r = none();
         r.can_send_to_claude = true;
         let label = |r: &AnnotationContextMenuRequest| {
@@ -1190,8 +1299,16 @@ mod annotation_context_menu_tests {
                 })
         };
         assert_eq!(label(&r), Some("Send to Claude"));
-        r.to_open_code = true;
-        assert_eq!(label(&r), Some("Send to OpenCode"));
+        for (agent, name) in [
+            ("opencode", "Send to OpenCode"),
+            ("codex", "Send to Codex"),
+            ("other", "Send to Assistant"),
+            ("a-later-agent", "Send to Assistant"),
+        ] {
+            r.send_to = serde_json::from_value(serde_json::json!(agent))
+                .expect("every agent the webview can name");
+            assert_eq!(label(&r), Some(name));
+        }
     }
 
     /// `#[serde(default)]` pin (#2360): a request without `canResolve` must still
@@ -1210,7 +1327,7 @@ mod annotation_context_menu_tests {
         }))
         .expect("a request without canResolve should deserialize");
         assert!(!r.can_resolve);
-        assert!(!r.to_open_code);
+        assert!(matches!(r.send_to, SendTo::Claude));
     }
 
     #[test]
@@ -1296,7 +1413,7 @@ mod context_menu_id_space_tests {
         }
 
         for target_os in ["macos", "windows", "linux"] {
-            for flags in 0u16..16384 {
+            for flags in 0u16..8192 {
                 walk(
                     &build_tab_context_menu_spec(
                         &TabContextMenuRequest {
@@ -1313,7 +1430,7 @@ mod context_menu_id_space_tests {
                             owner_release: flags & 1024 != 0,
                             owner_release_to_tandem: flags & 2048 != 0,
                             owner_assign: flags & 4096 != 0,
-                            tandem_runs_open_code: flags & 8192 != 0,
+                            tandem_agent: TandemAgent::default(),
                         },
                         target_os,
                     ),
@@ -1322,7 +1439,7 @@ mod context_menu_id_space_tests {
             }
         }
 
-        for flags in 0u16..1024 {
+        for flags in 0u16..512 {
             walk(
                 &build_annotation_context_menu_spec(&AnnotationContextMenuRequest {
                     can_resolve: flags & 256 != 0,
@@ -1334,7 +1451,7 @@ mod context_menu_id_space_tests {
                     can_copy: flags & 32 != 0,
                     can_remove: flags & 64 != 0,
                     is_note: flags & 128 != 0,
-                    to_open_code: flags & 512 != 0,
+                    send_to: SendTo::default(),
                 }),
                 &mut ids,
             );
@@ -1420,5 +1537,73 @@ mod context_menu_id_space_tests {
                 "tray id `{id}` collides with the context-menu id space"
             );
         }
+    }
+}
+
+/// The themed menus (#1370) draw what these commands return. The fixture is
+/// what the client's own tests draw, so a spec change that would alter a menu
+/// fails here until the fixture is updated by hand. It is compared, never
+/// rewritten.
+#[cfg(test)]
+mod themed_menu_tests {
+    use super::*;
+
+    #[test]
+    fn the_client_fixture_is_what_the_editor_menu_command_returns() {
+        let req: ContextMenuRequest = serde_json::from_value(serde_json::json!({
+            "kind": "editorText",
+            "hasSelection": true,
+            "isEditable": true,
+            "overLink": false,
+            "canMergeCells": false,
+            "canSplitCell": false,
+            "aiDisabled": false,
+            "canRemoveHighlight": false,
+        }))
+        .unwrap();
+        let actual = serde_json::to_value(context_menu_items(req)).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/editor-context-menu.json");
+        let expected: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+                .unwrap_or_default();
+        assert_eq!(
+            actual,
+            expected,
+            "update {} to:\n{}",
+            path.display(),
+            serde_json::to_string_pretty(&actual).unwrap()
+        );
+    }
+
+    #[test]
+    fn every_spec_item_reaches_the_webview() {
+        let spec = [
+            CtxItem::Undo,
+            CtxItem::Redo,
+            CtxItem::Cut,
+            CtxItem::Copy,
+            CtxItem::Paste,
+            CtxItem::SelectAll,
+            CtxItem::Separator,
+            CtxItem::Submenu("More", vec![CtxItem::Custom("ctx:x", "X", false)]),
+        ];
+        assert_eq!(
+            serde_json::to_value(menu_entries(&spec)).unwrap(),
+            serde_json::json!([
+                { "type": "edit", "command": "undo" },
+                { "type": "edit", "command": "redo" },
+                { "type": "edit", "command": "cut" },
+                { "type": "edit", "command": "copy" },
+                { "type": "edit", "command": "paste" },
+                { "type": "edit", "command": "selectAll" },
+                { "type": "separator" },
+                {
+                    "type": "submenu",
+                    "label": "More",
+                    "items": [{ "type": "item", "id": "ctx:x", "label": "X", "enabled": false }],
+                },
+            ])
+        );
     }
 }

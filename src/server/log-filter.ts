@@ -29,8 +29,8 @@
 
 import { format } from "node:util";
 
-/** Known noisy warnings from dependencies (mammoth, Y.js), dropped in the sidecar build. */
-export const SUPPRESSED_PATTERNS = [/^\[mammoth\]/, /Invalid access/i, /^\s*add yjs type/i];
+/** Known noisy warnings from Y.js, dropped in the sidecar build. */
+export const SUPPRESSED_PATTERNS = [/Invalid access/i, /^\s*add yjs type/i];
 
 /**
  * Render one console call for the sidecar log, or `null` when it is suppressed.

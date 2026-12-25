@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as cowork from "../../src/client/cowork/cowork-invoke";
 import * as keychain from "../../src/client/keychain/keychain-invoke";
+import * as tauri from "../../src/client/tauri/invoke";
 
 /**
  * `loadInvoke`'s fallback (#2631): when `@tauri-apps/api/core` cannot be
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe.each([
-  ["cowork", cowork],
+  ["tauri", tauri],
   ["keychain", keychain],
 ])("%s loadInvoke when the Tauri API cannot be loaded", (label, mod) => {
   it.each([

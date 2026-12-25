@@ -1,0 +1,99 @@
+[
+  {
+    "type": "edit",
+    "command": "undo"
+  },
+  {
+    "type": "edit",
+    "command": "redo"
+  },
+  {
+    "type": "separator"
+  },
+  {
+    "type": "edit",
+    "command": "cut"
+  },
+  {
+    "type": "edit",
+    "command": "copy"
+  },
+  {
+    "type": "edit",
+    "command": "paste"
+  },
+  {
+    "type": "item",
+    "id": "ctx:pastePlain",
+    "label": "Paste as Raw Text",
+    "enabled": true,
+    "accelerator": "CmdOrCtrl+Shift+V"
+  },
+  {
+    "type": "separator"
+  },
+  {
+    "type": "edit",
+    "command": "selectAll"
+  },
+  {
+    "type": "separator"
+  },
+  {
+    "type": "item",
+    "id": "ctx:selection:askAi",
+    "label": "Ask AI about selection…",
+    "enabled": true
+  },
+  {
+    "type": "item",
+    "id": "ctx:selection:comment",
+    "label": "Comment to AI…",
+    "enabled": true
+  },
+  {
+    "type": "item",
+    "id": "ctx:selection:privateNote",
+    "label": "Private Note…",
+    "enabled": true
+  },
+  {
+    "type": "submenu",
+    "label": "Highlight",
+    "items": [
+      {
+        "type": "item",
+        "id": "ctx:highlight:yellow",
+        "label": "Yellow",
+        "enabled": true
+      },
+      {
+        "type": "item",
+        "id": "ctx:highlight:green",
+        "label": "Green",
+        "enabled": true
+      },
+      {
+        "type": "item",
+        "id": "ctx:highlight:blue",
+        "label": "Blue",
+        "enabled": true
+      },
+      {
+        "type": "item",
+        "id": "ctx:highlight:pink",
+        "label": "Pink",
+        "enabled": true
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "id": "ctx:highlight:none",
+        "label": "Remove Highlight",
+        "enabled": false
+      }
+    ]
+  }
+]

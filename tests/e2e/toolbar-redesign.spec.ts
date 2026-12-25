@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import path from "path";
 import { SELECTION_POPUP_HEIGHT_RESERVE } from "../../src/client/editor/toolbar/selection-toolbar";
 import { TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
@@ -542,6 +542,67 @@ test("floating selection toolbar dismisses with Escape", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(toolbar).toBeHidden({ timeout: 3_000 });
 });
+
+// Until the composer has the caret, a key replaces the selected document text.
+// Late frames stand in for a busy machine, where that gap was long enough to hit.
+// Callbacks still run in order and together, as a real late frame runs them.
+async function makeFramesLate(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let queue = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    window.requestAnimationFrame = (cb) => {
+      if (queue.size === 0) {
+        setTimeout(() => {
+          const due = queue;
+          queue = new Map();
+          for (const run of due.values()) run(performance.now());
+        }, 300);
+      }
+      queue.set(nextId, cb);
+      return nextId++;
+    };
+    window.cancelAnimationFrame = (id) => {
+      queue.delete(id);
+    };
+  });
+}
+
+for (const route of ["the Annotate button", "the shortcut", "Bold and the shortcut"] as const) {
+  test(`typing right after ${route} goes to the composer, not over the selection`, async ({
+    page,
+  }) => {
+    await makeFramesLate(page);
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+    await page.goto("/");
+    const editor = page.locator(".tiptap");
+    const paragraph = editor.locator("p").first();
+    await expect(paragraph).toContainText("first paragraph", { timeout: 10_000 });
+    const before = await paragraph.textContent();
+    await editor.click();
+    await selectTextStable(paragraph);
+    const annotate = page.getByTestId("popup-annotate-btn");
+    await expect(annotate).toBeVisible({ timeout: 5_000 });
+
+    if (route === "the Annotate button") {
+      await annotate.click();
+    } else {
+      // Bold run from the popup by keyboard leaves Tiptap's own deferred focus
+      // pending, which must not take the caret back from the composer.
+      if (route === "Bold and the shortcut") {
+        await page
+          .getByRole("toolbar", { name: "Selection tools" })
+          .getByRole("button", { name: /^Bold/ })
+          .press("Enter");
+      }
+      await page.keyboard.press("ControlOrMeta+Alt+m");
+    }
+    // Slow enough to still be typing when the late frame lands.
+    await page.keyboard.type("quick thought", { delay: 50 });
+
+    await expect(page.getByTestId("popup-annotation-input")).toHaveValue("quick thought");
+    await expect(paragraph).toHaveText(before ?? "");
+  });
+}
 
 test("Comment flow creates a comment annotation", async ({ page }) => {
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
