@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Installing a new version while Tandem is open no longer loses your last words.** On Windows, the downloaded installer closed Tandem without letting it save, so what you typed in the last seconds was gone. It now asks, saves your documents, and then closes Tandem. Updating from inside Tandem always saved first.
 - **Typing right after you click Annotate no longer replaces the selected text.** On a busy computer the comment box could take a moment to be ready, and the first keys went into the document instead.
 - **Saving a `.pmd` no longer rewrites touching links, bold or italic you didn't edit.** Two links by name side by side, each in its own bold or italics, such as `_[a]_*[b]*`, were respelled as one run, and a heading underlined with `---` or `===` whose two lines were each a link to the same page, or each in italics, was joined onto one line. Now an unedited file is saved exactly as it was, and an edit leaves the rest of the file alone.
 - **Saving a `.pmd` no longer rewrites touching HTML tags you didn't edit (#2788).** Two HTML tags side by side, such as `</div><script>`, at the start of an indented line or after a checklist box were saved as visible text, along with changes to the spelling of the rest of the paragraph. An unedited paragraph now keeps its bytes. When you do edit such a paragraph, only the tag that can't stay is written as text, and an edit is no longer refused because of HTML that runs over an indented line.
