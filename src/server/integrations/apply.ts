@@ -109,21 +109,18 @@ import {
   prepareBridgeCopy,
   pruneBridgeCopies,
 } from "./bridge-copy.js";
+import { durableRunningNode, hasGitAncestor, mayKeepClaudeCodeNode } from "./claude-code-node.js";
 import { devClientConfigHome } from "./client-config-home.js";
 import {
   BARE_NODE,
   findSystemNodeAsync,
   isAppImageMountPath,
-  isDurableNodeRealPath,
   isRecordedPathAbsolute,
   isRecordedPathGone,
   isScratchPath,
-  meetsSystemNodeFloor,
   peekSystemNode,
   probeNodeBinary,
   resolveNodeBinary,
-  screenedRealPath,
-  stableManagerPath,
 } from "./node-binary.js";
 import { detectOtherClients, removeOtherClientEntry, rotateOtherClient } from "./other-clients.js";
 import {
@@ -622,36 +619,6 @@ export function durableBridgeScript(): string | null {
   if (kind === "installed") return STDIO_BRIDGE_DIST;
   if (kind === "appimage") return appImageBridgeCopy;
   return null;
-}
-
-/**
- * The running Node, if it may be recorded: not the bare name, not a
- * translocated `.app` or an AppImage mount, and — for the desktop sidecar — not
- * a checkout build; for any other process, the same durability rules as a
- * system Node, on its screened real path.
- */
-export function durableRunningNode(
-  env: NodeJS.ProcessEnv = process.env,
-  runningVersion: string = process.version,
-): string | null {
-  // The same 22.12 floor a PATH Node must meet. This one needs no probe: the
-  // running Node is this process.
-  if (!meetsSystemNodeFloor(runningVersion)) return null;
-  const exec = resolveNodeBinary();
-  if (exec === BARE_NODE) return null;
-  if (isAppTranslocatedPath(exec) || isAppImageMountPath(exec, env)) return null;
-  if (isTauriSidecar() && isBundledSidecarNode(exec)) {
-    // The same scratch / removable-volume refusal as every other recorded path:
-    // a desktop app run from a mounted disk image or an extracted copy under
-    // /tmp has a Node that disappears with it.
-    if (isScratchPath(exec)) return null;
-    return hasGitAncestor(dirname(exec), existsSync) ? null : exec;
-  }
-  const real = screenedRealPath(exec);
-  if (real === null || !isDurableNodeRealPath(real, { env })) return null;
-  // Homebrew's and Scoop's stable link where one fronts this Node: their
-  // upgrades delete the versioned directory `process.execPath` names.
-  return stableManagerPath(real, { env });
 }
 
 /**
@@ -1936,7 +1903,15 @@ type EntryRepairResult =
   | { status: "converged" }
   /** `from`/`to` are null when only the SCRIPT path needed repair — the two are
    *  checked independently, so either can move without the other. */
-  | { status: "rewritten"; from: string | null; to: string | null; scriptRefreshed: boolean };
+  | {
+      status: "rewritten";
+      from: string | null;
+      to: string | null;
+      scriptRefreshed: boolean;
+      /** The recorded Node is not known to be gone, but does not pass the rules a
+       *  new one must (#2480), so it was replaced. */
+      nodeRefused?: true;
+    };
 
 export type RefreshNodeBinaryResult = ConfigReadRefusal | EntryRepairResult;
 
@@ -2167,23 +2142,6 @@ export function isDurableInstallLayout(
     return !hasGitAncestor(dirname(script), exists);
   }
   return false;
-}
-
-/**
- * Does `dir` or any ancestor contain a `.git`?
- *
- * `exists`, not `isDirectory`: in a git worktree or submodule `.git` is a FILE
- * holding a `gitdir:` pointer, and this repo uses worktrees — an `isDirectory`
- * test would wave a worktree through as an installed bundle.
- */
-function hasGitAncestor(from: string, exists: (p: string) => boolean): boolean {
-  let dir = from;
-  for (;;) {
-    if (exists(join(dir, ".git"))) return true;
-    const parent = dirname(dir);
-    if (parent === dir) return false;
-    dir = parent;
-  }
 }
 
 /**
@@ -2436,6 +2394,32 @@ function repairEntryInPlace(
   };
 }
 
+/** Which Node a repaired bridge entry names: the recorded one, or this
+ *  install's (`current`). The rules are {@link repairClaudeCodeBridgeEntry}'s. */
+function pickBridgeNode(
+  recorded: string,
+  current: string,
+  entry: { gone: boolean; movedForward: boolean; scriptRefreshed: boolean },
+): { to: string; nodeRefused: boolean } {
+  if (recorded === current) return { to: recorded, nodeRefused: false };
+  const recordedBundled = isBundledSidecarNode(recorded);
+  const currentBundled = isBundledSidecarNode(current);
+  // A forward move also takes this install's Node — except that a live system
+  // Node is never traded for the bundled one. The move is one-directional, so
+  // the Node it brings cannot flip back either.
+  const keepsLiveSystemNode = currentBundled && !recordedBundled;
+  if (
+    entry.gone ||
+    (entry.movedForward && !keepsLiveSystemNode) ||
+    (recordedBundled && !currentBundled)
+  ) {
+    return { to: current, nodeRefused: false };
+  }
+  // Written back beside a new script, so screened like a new one (#2480).
+  const nodeRefused = entry.scriptRefreshed && !mayKeepClaudeCodeNode(recorded);
+  return { to: nodeRefused ? current : recorded, nodeRefused };
+}
+
 /**
  * Repair a Tandem-written Claude Code bridge entry (the `tandem` key, already
  * classified `ours-node`). The rules, from §3.6 "Re-picking Node":
@@ -2455,6 +2439,10 @@ function repairEntryInPlace(
  *   the bundled one (a desktop started from the dock usually sees no system
  *   Node on its PATH; taking its pick would put every terminal on the Node a
  *   desktop update replaces).
+ * - A recorded Node that would be written back beside a new script is screened
+ *   again (#2480, `mayKeepClaudeCodeNode`): one that no longer passes moves to
+ *   this install's Node, the bundled one included. An entry nothing else makes
+ *   Tandem rewrite is not touched for this.
  */
 function repairClaudeCodeBridgeEntry(
   record: Record<string, unknown>,
@@ -2488,17 +2476,12 @@ function repairClaudeCodeBridgeEntry(
   }
 
   const gone = isRecordedPathGone(command, deps.probe);
-  // A forward move also takes this install's Node — except that a live system
-  // Node is never traded for the bundled one (`keepsLiveSystemNode`). The move
-  // is one-directional, so the Node it brings cannot flip back either.
-  const keepsLiveSystemNode =
-    isBundledSidecarNode(bridge.command) && !isBundledSidecarNode(command);
-  const wantsRewrite =
-    gone ||
-    (movedForward && !keepsLiveSystemNode) ||
-    (isBundledSidecarNode(command) && !isBundledSidecarNode(bridge.command));
-  const commandRewrite =
-    wantsRewrite && bridge.command !== command ? { from: command, to: bridge.command } : null;
+  const { to, nodeRefused } = pickBridgeNode(command, bridge.command, {
+    gone,
+    movedForward,
+    scriptRefreshed,
+  });
+  const commandRewrite = to !== command ? { from: command, to } : null;
   const noValidReplacement = gone && commandRewrite === null;
 
   if (commandRewrite === null && !scriptRefreshed) {
@@ -2514,6 +2497,7 @@ function repairClaudeCodeBridgeEntry(
       from: commandRewrite?.from ?? null,
       to: commandRewrite?.to ?? null,
       scriptRefreshed,
+      ...(nodeRefused ? { nodeRefused: true as const } : {}),
     },
   };
 }
@@ -2545,7 +2529,17 @@ function keepWorkingClaudeCodeBridge(
   const shape = classifyClaudeCodeTandemEntry(existing.mcpServers?.tandem, MCP_URL);
   if (shape.kind !== "bridge") return ops;
   const { command, script } = shape;
-  if (!isRecordedPathAbsolute(command) || probeNodeBinary(command) !== true) return ops;
+  // Screened first: `probeNodeBinary` follows links, `mayKeepClaudeCodeNode`
+  // refuses one whose target it has not judged.
+  if (!mayKeepClaudeCodeNode(command) || probeNodeBinary(command) !== true) {
+    console.error(
+      "[Tandem] Not keeping the Node path in Claude Code's tandem entry: it is missing, could not " +
+        "be checked, or is in a place Tandem does not record (such as a temporary folder or one " +
+        "other users can change). Writing a direct connection instead, which works; an installed " +
+        "Tandem sets the entry up again the next time it starts, if it finds a Node it can record.",
+    );
+    return ops;
+  }
   if (rejectUnsafeWindowsPrefix(script) !== null || probeNodeBinary(script) !== true) return ops;
   const token = bearerTokenOf(planned.headers?.Authorization) ?? undefined;
   console.error(
@@ -2850,7 +2844,11 @@ export async function refreshAllMcpEntryBinaries(
           result.from === null
             ? "script path refreshed"
             : `${result.from} → ${result.to}` +
-              (result.scriptRefreshed ? ", script path also refreshed" : "");
+              (result.scriptRefreshed ? ", script path also refreshed" : "") +
+              (result.nodeRefused
+                ? "; the old Node could not be checked, or is in a place Tandem does not record, " +
+                  "such as a temporary folder or one other users can change"
+                : "");
         changeLines.push(`[Tandem] Repaired the ${entryKey} entry in ${target.label} (${what}).`);
       } else if (result.status === "skipped") {
         skipLines.push(

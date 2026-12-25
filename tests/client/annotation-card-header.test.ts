@@ -4,6 +4,7 @@ import { render } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import AnnotationCardHeader from "../../src/client/panels/AnnotationCardHeader.svelte";
 import { ANNOTATION_TYPE_GLYPHS } from "../../src/client/panels/annotation-type-icon";
+import { setConnectedRecipientSource } from "../../src/client/status/tandem-agent.svelte";
 import type { Annotation } from "../../src/shared/types";
 
 function makeAnnotation(overrides: Partial<Annotation> = {}): Annotation {
@@ -52,6 +53,35 @@ function dotStyle(container: HTMLElement): string {
   expect(dot).toBeTruthy();
   return dot?.getAttribute("style") ?? "";
 }
+
+describe("the Waiting pill (#2461)", () => {
+  const pill = (container: HTMLElement) =>
+    container.querySelector("[data-testid='annotation-waiting-pill-annotation-1']");
+
+  it("shows only when the card says so, and says who it waits for", () => {
+    const annotation = makeAnnotation({ author: "user" });
+    expect(pill(renderHeader(annotation).container)).toBeNull();
+    const { container } = render(AnnotationCardHeader, {
+      props: { ...headerProps(annotation), waiting: true },
+    });
+    expect(pill(container)?.textContent?.trim()).toBe("Waiting");
+    expect(pill(container)?.getAttribute("title")).toBe(
+      "Chat is set to your local model, so this comment waits for Claude.",
+    );
+  });
+
+  it("does not put the bare control label in the sentence", () => {
+    const undo = setConnectedRecipientSource(() => "other");
+    try {
+      const { container } = render(AnnotationCardHeader, {
+        props: { ...headerProps(makeAnnotation({ author: "user" })), waiting: true },
+      });
+      expect(pill(container)?.getAttribute("title")).toMatch(/waits for your assistant\.$/);
+    } finally {
+      undo();
+    }
+  });
+});
 
 describe("AnnotationCardHeader author dot color (#1123 M4)", () => {
   it("a claude annotation with NO agentIdentity uses the exact claude token (dark == today)", () => {

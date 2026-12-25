@@ -27,6 +27,8 @@ function readBody(body: unknown) {
   return { id: open.id, filePath: open.filePath, answer, name: name.trim() || "Reviewer" } as const;
 }
 
+export const PMD_COMMENTS_OWN_WINDOW_MESSAGE = "This can only be changed from Tandem's own window.";
+
 /**
  * POST /api/pmd/comments `{ documentId, answer: "in" | "out", name }`: do the
  * comments made in Tandem go into this `.pmd`? The answer is stored for the
@@ -40,7 +42,7 @@ function readBody(body: unknown) {
 export function makePmdCommentsHandler(ownWindow?: OwnWindowPolicy) {
   return async (req: Request, res: Response): Promise<void> => {
     if (!ownWindow || ownWindow.classify(req) === null) {
-      refuseNotOwnWindow(res, "This can only be changed from Tandem's own window.");
+      refuseNotOwnWindow(res, PMD_COMMENTS_OWN_WINDOW_MESSAGE);
       return;
     }
     if (assertLoopbackForMutation(req, res)) return;

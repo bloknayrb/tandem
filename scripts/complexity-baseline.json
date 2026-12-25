@@ -20,7 +20,7 @@
     "src/client/actions/builtin.svelte.ts|Async function 'triggerSave'": 17,
     "src/client/components/integration-wizard-helpers.ts|Function 'tandemClaudeDoneCopy'": 18,
     "src/client/components/toast-focus.ts|Function 'toastFocusTarget'": 18,
-    "src/client/editor/context-menu/dispatch.ts|Async function 'dispatchContextAction'": 27,
+    "src/client/editor/context-menu/dispatch.ts|Async function 'dispatchContextAction'": 18,
     "src/client/editor/extensions/annotation.ts|Arrow function": 21,
     "src/client/editor/extensions/annotation.ts|Method 'apply'": 18,
     "src/client/editor/extensions/authorship.ts|Arrow function": 16,
@@ -90,7 +90,7 @@
     "src/server/integrations/apply.ts|Async function 'refreshExistingSkillIfStale'": 22,
     "src/server/integrations/apply.ts|Function 'bridgeScriptVersion'": 18,
     "src/server/integrations/apply.ts|Function 'detectWith'": 25,
-    "src/server/integrations/apply.ts|Function 'repairClaudeCodeBridgeEntry'": 25,
+    "src/server/integrations/apply.ts|Function 'repairClaudeCodeBridgeEntry'": 20,
     "src/server/integrations/apply.ts|Function 'repairEntryInPlace'": 28,
     "src/server/integrations/install-claude-cli.ts|Async function 'installClaudeCli'": 20,
     "src/server/integrations/node-binary.ts|Function 'screenedRealPath'": 21,
@@ -104,7 +104,6 @@
     "src/server/launcher/supervisor.ts|Async arrow function#2": 16,
     "src/server/launcher/supervisor.ts|Async arrow function#3": 18,
     "src/server/launcher/supervisor.ts|Async function 'planAndSpawn'": 34,
-    "src/server/launcher/supervisor.ts|Async function 'prepareRun'": 17,
     "src/server/launcher/supervisor.ts|Async function 'spawnOnce'": 42,
     "src/server/launcher/supervisor.ts|Async function 'stopAndSpawnSteps'": 35,
     "src/server/launcher/supervisor.ts|Function 'createSupervisor'": 29,
@@ -134,7 +133,7 @@
     "src/server/mcp/document-service.ts|Async function 'renameDocument'": 29,
     "src/server/mcp/document-service.ts|Async function 'saveDocumentAsToDisk'": 16,
     "src/server/mcp/document-service.ts|Async function 'saveDocumentToDisk'": 31,
-    "src/server/mcp/document.ts|Async arrow function": 27,
+    "src/server/mcp/document.ts|Async arrow function": 21,
     "src/server/mcp/document.ts|Async arrow function#2": 18,
     "src/server/mcp/document.ts|Async arrow function#3": 16,
     "src/server/mcp/restore-backup.ts|Async function 'restoreBackupBody'": 16,
@@ -166,7 +165,7 @@
     "src/shared/events/types.ts|Function 'formatEventContent'": 22,
     "src/shared/integrations/claude-code-entry.ts|Function 'classifyClaudeCodeTandemEntry'": 24,
     "src/shared/integrations/detect-claude-cli.ts|Function 'resolveClaudeLaunchUnguarded'": 36,
-    "src/shared/sanitize.ts|Function 'sanitizeAnnotation'": 38,
+    "src/shared/sanitize.ts|Function 'sanitizeAnnotation'": 37,
     "src/shared/sse-consumer.ts|Async function 'connectAndStreamOnce'": 41
   }
 }

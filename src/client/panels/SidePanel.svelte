@@ -562,10 +562,10 @@ async function handleAnnotationContextMenu(e: MouseEvent) {
   if (!id) return; // right-click on rail chrome / empty space → native menu
   const ann = liveAnnotation(id);
   if (!ann) return;
-
   e.preventDefault();
   e.stopPropagation();
   await openAnnotationContextMenu(
+    e,
     ann,
     dispatchAnnotationAction(id),
     aiDisabled,

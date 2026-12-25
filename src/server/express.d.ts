@@ -45,12 +45,14 @@ declare module "express" {
 
   type Express = Application;
 
-  // A mountable router (`app.use(router)`). `post` takes a path array as well
-  // as a single path (#1981's pre-parse router registers several at once).
+  // A mountable router (`app.use(router)`).
   interface Router {
     (req: Request, res: Response, next: NextFunction): void;
     use(...args: RouteHandler[]): Router;
-    post(path: string | string[], ...handlers: RouteHandler[]): Router;
+    use(path: string, ...args: RouteHandler[]): Router;
+    get(path: string, ...handlers: RouteHandler[]): Router;
+    post(path: string, ...handlers: RouteHandler[]): Router;
+    delete(path: string, ...handlers: RouteHandler[]): Router;
   }
 
   function express(): Application;
@@ -58,6 +60,7 @@ declare module "express" {
   namespace express {
     function json(options?: {
       limit?: string;
+      inflate?: boolean;
     }): (req: Request, res: Response, next: NextFunction) => void;
     function raw(options?: {
       type?: string;

@@ -25,7 +25,7 @@ On first run, Tandem opens `sample/welcome.md` automatically. Four tutorial anno
 A **Getting started** checklist sits at the top of the window, above the document, with three things to try. Each one ticks itself off when you do it, in any order — there is no Next button:
 
 1. **Accept or dismiss a comment from Claude** — one of the two tutorial comments, from the side panel or the margin view (`Ctrl+Enter` accepts the selected comment, `Ctrl+Shift+Enter` dismisses it). The highlight and the note are yours, so they have no Accept or Dismiss.
-2. **Ask Claude something** (or OpenCode, when that is what Tandem runs) — select text, click Annotate and send it, or type in the Chat panel. A private note doesn't count: Claude never sees it.
+2. **Ask Claude something** (or whichever AI you use: the item names it) — select text, click Annotate and send it, or type in the Chat panel. A private note doesn't count: Claude never sees it.
 3. **Make an edit** — click in the document and type. Edits Claude makes, and suggestions you accept, don't count.
 
 When all three are ticked the strip says "You're ready!" and closes itself a few seconds later (or click **Done**). The **×** dismisses it at any time. Either way it won't appear again (saved to localStorage); **Settings → Help & about → Replay tutorial** brings it back. Items you've ticked stay ticked if you reload or restart before finishing.
@@ -70,7 +70,7 @@ When text is selected, a floating popup appears with two parts:
 - **Highlight swatches** — One-click highlighting in 4 colors (yellow, green, blue, pink), plus a "no highlight" swatch that clears an existing highlight.
 - **Annotate** — Opens a small composer anchored to the selection. Type your text, then choose the audience:
   - **Note to self** (`Alt+Enter`) — A private note. Never sent to the AI. `Alt+Enter` always files a note, whichever button is primary.
-  - **Send to your AI** (`Ctrl+Enter`) — An outbound comment. The AI sees the selected passage and your text, and can respond with annotations, chat messages, or both. The outbound choice reads **Claude** (the commit button reads **Add**). `Ctrl+Enter` sends the *primary* action, which is the outbound comment by default.
+  - **Send to your AI** (`Ctrl+Enter`) — An outbound comment. The AI sees the selected passage and your text, and can respond with annotations, chat messages, or both. The outbound choice names your AI, normally **Claude** (the commit button reads **Add**). `Ctrl+Enter` sends the *primary* action, which is the outbound comment by default.
 
 The popup also includes a toggle to show or hide the formatting bar, and mirrors the bar's **Decorations** and **Display** menus so both stay reachable while the bar is hidden.
 
@@ -127,11 +127,11 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 
 ### Right-Click Menus
 
-**Desktop app only** — these are real OS menus. The browser build shows its browser's own menu in the document and nothing in the app chrome.
+**Desktop app only.** The menus on tabs and annotation cards, and on Windows the one in the document, wear Tandem's theme; with Windows High Contrast on, and in the document on macOS and Linux, they are the system's own. The first time you use **Paste** in the menu on Windows, it may ask whether Tandem can read the clipboard. If you choose **Block**, **Paste** in the menu stays off, and `Ctrl+V` still works. The browser build shows its browser's own menu in the document and nothing in the app chrome.
 
 - **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, four more items appear: **Ask AI about selection…**, **Comment to AI…**, **Private Note…**, and a **Highlight** submenu with the four colors and **Remove Highlight**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
-- **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode, all three say **OpenCode** instead.
+- **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode or Codex, all three name that instead. They also follow what you connect yourself: with only Codex connected they say **Codex**, and with an app Tandem doesn't know, **Assistant**. If Claude is connected too, or Tandem's own Claude is on, they say **Claude**.
 
 Right-clicking empty app chrome — rails, panel padding, the status bar — deliberately does nothing.
 
@@ -458,6 +458,33 @@ A comment you wrote has no Accept or Dismiss, because there is nothing to apply.
 
 After accepting or dismissing, the resolved card briefly offers an **Undo** action. For accepted comments with replacement text, undo atomically reverts both the text change and the annotation status.
 
+### The AI's Direct Edits
+
+A suggestion waits for your answer. An edit the AI makes in the text by itself, because you asked it to
+change something, appears at once in the AI's color. If you want to go over those too, turn on
+**Settings → Panels & annotations → Review the AI's direct edits**. It is off by default, and edits
+made while it is off are not listed.
+
+Each edit is then marked in the text, and a bar at the bottom of the document shows what was there
+before:
+
+- The arrows go to the previous and the next edit.
+- **Keep** leaves the text as it is and takes the edit off the list. **Keep all** does that for every edit.
+- **Put back** restores the earlier text. **Put all back** restores all of them. Either one is a single
+  step for `Ctrl+Z`, which also brings the edits back on the list.
+
+If you rewrite the AI's words, the edit can no longer be put back automatically, because that would
+delete your text. The bar still shows the earlier text, so you can copy it. An edit of more than about
+256 KB is listed without its earlier text.
+
+The same goes when the document holds another passage that reads exactly the same and Tandem can no longer
+tell which one is the AI's.
+
+You can close the document halfway through and go on later, for up to 30 days. If another program
+changes the text of an edit meanwhile, that edit leaves the list. Not listed: a whole document the AI
+creates, a version it restores (see [Version history](#saving)), changes made to the file outside
+Tandem, and new edits once 500 are waiting.
+
 ### Keyboard Review
 
 Annotations can be reviewed without leaving the keyboard:
@@ -594,7 +621,7 @@ Clicking a notification brings Tandem forward and opens chat on the document of 
 
 On macOS, clicking opens chat for the first notification each time you step away; later notifications from the same time away may only bring Tandem forward. When you come back to Tandem, it clears its notifications from Notification Centre.
 
-The "working on it" message your AI sends before starting longer work doesn't notify. The answer that follows does.
+The "working on it" message your AI sends before starting longer work doesn't notify. The answer that follows does. A local model's reply notifies when it is complete, not when its first words appear.
 
 ![Settings open on the Notifications page: the browser's permission status, Show a notification, the notification content, the tab-title count, the sound and volume, and Send a test notification](screenshots/22-settings-notifications.png)
 
@@ -629,7 +656,7 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 
 *The title-bar chip shows which local model is answering your chat.*
 
-**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
+**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs, and its card shows **Waiting** until you switch back: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
 
 **Comments and suggestions (experimental).** By default a local model only chats. Turn on **Let local models comment and suggest changes** to let it add comments (its card shows the model's name), reply in comment threads that Claude or a local model started (and, on a build with multi-session ownership on, in your shared comments, never in a private note or private comment; with it off, a reply in a comment you wrote is refused), and suggest replacements, which change your text only when you accept them. It does this in Tandem mode only. Review every suggestion.
 
@@ -640,6 +667,8 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 **LM Studio.** Tandem sends no API token, so an LM Studio server set to require one cannot be used.
 
 **When a reply fails,** Tandem says why it thinks it did: the server is not running, the model name is wrong, or the model may not support tools. You can also set chat back to **Connected assistant** and send the message again: a message the local model failed to answer is never handed to Claude.
+
+**Reasoning.** Some models write out their reasoning before the answer. Tandem hides reasoning marked with `<think>` tags. If the server drops the opening tag, you see the reasoning while it is written, and the answer replaces it.
 
 **Licence.** From v1.0 a local model counts as an AI feature under Tandem's licence, so after the free trial it needs a licence key, as Claude does; without one, Tandem stays a full editor with no AI.
 

@@ -154,11 +154,11 @@ describe("the orphan closing tag (R5.3)", () => {
     ).toBe(4);
   });
 
-  it("is recorded on a new record, and stays visible in the reply", async () => {
+  it("is recorded on a new record, and the reasoning before it is not in the reply (#2471)", async () => {
     const { obs } = await runScripted(s(), [
       { content: ["thinking</think>Revenue was $4.82 million."] },
     ]);
-    expect(obs.reply).toBe("thinking</think>Revenue was $4.82 million.");
+    expect(obs.reply).toBe("Revenue was $4.82 million.");
     expect(evaluate(obs).signals.orphanCloseThink).toBe(1);
   });
 });

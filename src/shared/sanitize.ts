@@ -131,6 +131,20 @@ function dismissReasonField(ann: RawAnnotation): { dismissReason?: "text-deleted
     : {};
 }
 
+/** What a sent-on note records of its promotion. `promotedAt` (#2461, the
+ *  card's "Waiting" pill) is in no Claude-facing output schema, and the export
+ *  drops it. */
+function promotionFields(
+  ann: Pick<Annotation, "promotedFrom" | "promotedAt">,
+): Pick<Annotation, "promotedFrom" | "promotedAt"> {
+  return {
+    ...(ann.promotedFrom !== undefined ? { promotedFrom: ann.promotedFrom } : {}),
+    ...(typeof ann.promotedAt === "number" && Number.isFinite(ann.promotedAt)
+      ? { promotedAt: ann.promotedAt }
+      : {}),
+  };
+}
+
 /**
  * Normalize a legacy annotation into the unified shape.
  * - `suggestion` → `comment` with `suggestedText` + `content` (parsed from JSON)
@@ -268,7 +282,7 @@ export function sanitizeAnnotation(
     ...(ann.agentIdentity !== undefined ? { agentIdentity: ann.agentIdentity } : {}),
     ...attributionField(ann.clientAttribution),
     audience: derivedAudience,
-    ...(ann.promotedFrom !== undefined ? { promotedFrom: ann.promotedFrom } : {}),
+    ...promotionFields(ann),
     ...(ann.importSource !== undefined ? { importSource: ann.importSource } : {}),
   };
 

@@ -42,6 +42,7 @@ import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { isWatched, selfWroteSince, watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
+import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
@@ -53,7 +54,6 @@ import {
   revokeOverwriteApproval,
 } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
-import { applyRemap, captureRemapInput } from "./reload-remap.js";
 import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
 
 /** Per-document concurrent-reload guard -- see the module header. */
@@ -190,9 +190,9 @@ export function swapContent(
     // While the OLD fragment is still live — after the swap its relRanges
     // resolve to nothing. Its own catch, like the apply below: an annotation
     // the capture cannot read must not block the content from landing.
-    let remapInput: ReturnType<typeof captureRemapInput> | undefined;
+    let remapInput: ReturnType<typeof captureForSwap> | undefined;
     try {
-      remapInput = captureRemapInput(doc, filePath);
+      remapInput = captureForSwap(doc, filePath);
     } catch (err) {
       console.error("[FileWatcher] reloadFromDisk: annotation capture failed for %s:", id, err);
     }
@@ -236,7 +236,7 @@ export function swapContent(
     // the reload. The records then keep dead relRanges, which `refreshRange`
     // strips and reports `degraded`.
     try {
-      if (remapInput) applyRemap(doc, remapInput);
+      if (remapInput) applyAfterSwap(doc, remapInput);
     } catch (err) {
       console.error("[FileWatcher] reloadFromDisk: annotation remap failed for %s:", id, err);
     }

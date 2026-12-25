@@ -348,7 +348,14 @@ export async function runTrial(input: TrialInput): Promise<TrialObservation> {
       ...opts,
       onContentDelta: (delta) => {
         if (firstTextAt === null && delta.length > 0) firstTextAt = Date.now();
-        if (firstShownAt === null && !isShownTextEmpty(shown.push(delta))) firstShownAt = Date.now();
+        let visible = shown.push(delta);
+        const cut = shown.takeCut();
+        if (cut !== null) {
+          // What was shown so far was leaked reasoning, not the answer (#2471).
+          firstShownAt = null;
+          visible = visible.slice(cut.at);
+        }
+        if (firstShownAt === null && !isShownTextEmpty(visible)) firstShownAt = Date.now();
         currentText += delta;
         opts.onContentDelta?.(delta);
       },

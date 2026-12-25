@@ -56,7 +56,7 @@ Inside either directory:
 
 | Entry | What it holds |
 | --- | --- |
-| `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. A session not used for 30 days is deleted, unless it holds unsaved edits you haven't been told about; an empty `.told` file beside a session records when you were. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text. The control room's file (open tabs and chat) is written within a few seconds of a change, and at shutdown. |
+| `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. A session not used for 30 days is deleted, unless it holds unsaved edits you haven't been told about; an empty `.told` file beside a session records when you were. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text. The control room's file (open tabs and chat) is written within a few seconds of a change, and at shutdown. Its `closed/` folder holds one small file per file you closed that still has text in the AI's color or edits you have not finished reviewing: which lines had the color, as hashes and never as text, and, for up to 30 days, the text before and after each waiting edit. The colors go after a year. Old text and colors are removed when Tandem starts. To remove them yourself, use **Clear all…** under Saved sessions in the Open file dialog, or delete the folder while Tandem is closed. |
 | `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock`. A file nobody has written for 30 days is deleted at start-up, unless it records that you deleted a tutorial annotation or an imported Word comment: then it is cut down to that record and kept (#2009). |
 | `doc-backups/` | Pre-overwrite snapshots of your documents — verbatim byte copies taken before Tandem's first write to a file each run (and before every restore Claude or the Version history makes, and before the next save after the conflict banner's Keep) — plus copies of unsaved edits a Claude reload, restore or close, a Version history restore or the conflict banner's Reload, discarded, or that belong to a document Tandem could not reopen (`-unsaved` in the name), and a `kept-unseen.json` listing the kept edits Claude's actions left that you have not been shown yet; restorable with any file manager (see [troubleshooting → Recovering a previous version](troubleshooting.md#recovering-a-previous-version-of-a-document)) |
 | `integrations.json` | Integration config; secrets are keychain references, not plaintext |
@@ -69,7 +69,7 @@ Inside either directory:
 | `pmd-comments.json` | For each `.pmd` file you answered for: whether the comments you make in Tandem go into the file, the name you gave them, and the ids Tandem wrote them under (that is how one you delete here later comes out of the file, and none of yours is taken for someone else's; deleting this file loses that). It holds a hash of the file's path, not the path, and no comment text. Missing or unreadable means Tandem asks again and puts nothing in meanwhile. |
 | `managed-agent.json` | Which assistant Tandem runs itself: Claude Code or OpenCode (Settings → AI Assistant → Assistant Tandem runs). Missing or unreadable means Claude. |
 | `acp-settings.json` | How the OpenCode that Tandem runs starts: automatically, when you click Start, or off, and after how long idle it stops. Missing or unreadable means automatically. |
-| `acp-settings-codex.json` | The same for Codex, once Tandem can run it (switched off in this version). |
+| `acp-settings-codex.json` | The same for Codex. |
 | `acp-workdir/` | The empty folder that agent runs in. Tandem puts nothing there. OpenCode keeps its own history in its own data folder, including the text it read from your documents. |
 | `launcher-settings.json` | How Tandem's own Claude starts and how long it runs (Settings → AI Assistant → Tandem's Claude, #2195). Deleting it restores the defaults: start automatically, keep running. |
 | `v1-walkthrough.json` | **From the next release.** Whether you have been through the setup wizard on v1.0 (#2198). Not written before v1.0, unless `TANDEM_FORCE_V1_WALKTHROUGH=1` is set for release-candidate testing. Written once, when you click **Keep this setup** or an Apply succeeds. Until it exists, every launch of a v1.0 release opens the wizard and holds Tandem's Claude until you confirm. Deleting it brings the walkthrough back on the next launch; an unreadable one is treated as done. |
@@ -92,7 +92,7 @@ Inside either directory:
 | `client-config-home/` | **Development and tests only**: when Tandem runs without a build (tsx, vitest), it treats this folder as your home for Claude client configs and the skill, so a development run never touches your real `~/.claude.json`. A release build never creates it. `TANDEM_CLIENT_CONFIG_HOME` points this at another folder instead. `npm run doctor` from a checkout still reads the real one, so it can disagree with what a development setup just wrote |
 | `models.json` | Your local models (Settings → Models & chat), from v0.32.0. An older version may have written it from settings saved in the browser |
 
-You may also see `.tandem-tmp-*` files inside `sessions/` and `annotations/`. These are
+You may also see `.tandem-tmp-*` files inside `sessions/`, `sessions/closed/` and `annotations/`. These are
 half-finished atomic writes orphaned when the process was killed between writing and renaming
 (a force-quit, a dev restart). Tandem sweeps ones older than an hour at boot, and they are safe to
 delete.
@@ -105,7 +105,7 @@ remove that file for you; it is safe to delete.
 ### Who can read these folders
 
 `sessions/`, `annotations/` and `doc-backups/` hold copies of your documents' content (a session
-is the whole open document; an annotation file quotes the text each comment is anchored to; a
+is the whole open document; its `closed/` folder can hold passages the AI changed; an annotation file quotes the text each comment is anchored to; a
 backup is a byte copy). They are private to your account (on Windows, within the limits below):
 
 - **macOS and Linux:** the three folders are `0700` (only you can list or open anything inside),

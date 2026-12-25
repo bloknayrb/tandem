@@ -436,6 +436,56 @@
   }
 }
 
+/* The AI's direct edits that wait in the review bar (extensions/direct-edit-marks.ts).
+ * Inset shadows, like the flash above and for the same reason: the class merges
+ * onto spans that carry their own background. */
+.ProseMirror .tandem-direct-edit {
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tandem-accent) 60%, transparent);
+}
+.ProseMirror .tandem-direct-edit-current {
+  box-shadow:
+    inset 0 -2px 0 var(--tandem-accent),
+    inset 0 0 0 100vmax color-mix(in srgb, var(--tandem-accent) 16%, transparent);
+}
+/* Where the AI only removed something. No width of its own, so lines don't move. */
+.ProseMirror .tandem-direct-edit-gap {
+  position: relative;
+  box-shadow: none;
+}
+.ProseMirror .tandem-direct-edit-gap::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  bottom: -0.2em;
+  width: 3px;
+  height: 1.2em;
+  border-radius: var(--tandem-r-1);
+  background: color-mix(in srgb, var(--tandem-accent) 60%, transparent);
+}
+.ProseMirror .tandem-direct-edit-gap.tandem-direct-edit-current::after {
+  background: var(--tandem-accent);
+}
+/* Between blocks the gap is a short bar where the block was, in no one's flow. */
+.ProseMirror :is(ul, ol, blockquote) > .tandem-direct-edit-gap,
+.ProseMirror > .tandem-direct-edit-gap {
+  display: block;
+  height: 0;
+}
+.ProseMirror :is(ul, ol, blockquote) > .tandem-direct-edit-gap::after,
+.ProseMirror > .tandem-direct-edit-gap::after {
+  bottom: -2px;
+  width: 48px;
+  height: 3px;
+}
+@media (forced-colors: active) {
+  .ProseMirror .tandem-direct-edit {
+    outline: 1px dashed Highlight;
+  }
+  .ProseMirror .tandem-direct-edit-current {
+    outline: 2px solid Highlight;
+  }
+}
+
 /* A4 (#798) — gutter ping when an annotation arrives at a paragraph. Ephemeral:
  * the `.tandem-annotation-ping` node decoration is added on arrival and removed
  * ~700ms later by the annotationPing plugin, so this is a one-shot intro. The

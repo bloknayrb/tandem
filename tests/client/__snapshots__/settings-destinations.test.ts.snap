@@ -84,6 +84,7 @@ exports[`where each control is > every control on collaboration, in order 1`] = 
   "appearance-show-comments",
   "appearance-show-highlights",
   "appearance-show-notes",
+  "settings-review-direct-edits",
   "settings-link-annotation-patterns",
   "settings-link-replies",
   "settings-link-display-name",

@@ -383,6 +383,7 @@ async function handleAnnotationContextMenu(e: MouseEvent) {
   e.preventDefault();
   e.stopPropagation();
   await openAnnotationContextMenu(
+    e,
     ann,
     dispatchAnnotationAction(id),
     aiDisabled,

@@ -126,6 +126,15 @@ describe("AR1: promotedFrom pass-through", () => {
     expect(result.promotedFrom).toBe("note");
   });
 
+  it("passes a finite promotedAt through, and drops anything else (#2461)", () => {
+    const at = (promotedAt: unknown) =>
+      collect({ ...baseAnn, type: "comment", promotedFrom: "note", promotedAt }).result;
+    expect(at(1_700_000_000_000).promotedAt).toBe(1_700_000_000_000);
+    for (const junk of ["1", null, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+      expect(at(junk)).not.toHaveProperty("promotedAt");
+    }
+  });
+
   it("omits promotedFrom when absent", () => {
     const { result } = collect({ ...baseAnn, type: "comment" });
     expect(result.promotedFrom).toBeUndefined();

@@ -2,7 +2,9 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import { toPmPos } from "../../shared/positions/types";
 import { SNAPSHOT_CAP } from "../../shared/snapshot";
 import type { Annotation, CapturedAnchor } from "../../shared/types";
+import { isInThemedMenu } from "../context-menu/themed-menu.svelte";
 import { pmSelectionToFlat } from "../positions";
+import { escapeIsClaimed } from "../utils/escape-owner";
 import type { RailTab } from "./model.svelte";
 
 /**
@@ -162,10 +164,13 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       // A margin dot still in reach is about to show its card in this reveal
       // (#928); closing first would make the panel blink.
       if (target instanceof Element && target.closest('[data-density="stub"]')) return;
+      // The menu of a card in this reveal (#1370): Reply… opens in that card.
+      if (isInThemedMenu(target)) return;
       closeReveal();
     };
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (escapeIsClaimed(event.target)) return;
       // A reply or edit box in a card cancels itself on Escape; closing the
       // panel around it would throw away the comment being read as well.
       const target = event.target;

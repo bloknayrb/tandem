@@ -11,7 +11,7 @@ owns the detail; when the two disagree, the linked doc wins. Back to the [docs h
 **By theme**
 
 - **Working with the AI:** [Solo mode](#solo-mode) · [Tandem mode](#tandem-mode) ·
-  [annotation](#annotation) · [comment](#comment) · [suggestion](#suggestion) · [note](#note) ·
+  [annotation](#annotation) · [comment](#comment) · [suggestion](#suggestion) · [direct edit](#direct-edit) · [note](#note) ·
   [highlight](#highlight) · [pending, accepted, dismissed](#pending-accepted-dismissed) ·
   [inbox](#inbox) · [chat](#chat) · [local-model collaborator](#local-model-collaborator)
 - **Documents:** [scratchpad](#scratchpad) · [read-only document](#read-only-document) ·
@@ -63,6 +63,12 @@ See [Comment](user-guide.md#comment).
 An AI comment that carries replacement text. Its card shows the change as a diff, and accepting it
 rewrites the passage; Undo reverts both the text and the card. Only the AI makes suggestions; to
 get one, ask in a comment. See [Comment](user-guide.md#comment).
+
+## Direct edit
+
+A change the AI makes in the text by itself, without waiting for you, usually because you asked for it.
+It appears at once, in the AI's color. With a setting on, a bar lets you step through them and keep each
+one or put the earlier text back. See [The AI's direct edits](user-guide.md#the-ais-direct-edits).
 
 ## Note
 

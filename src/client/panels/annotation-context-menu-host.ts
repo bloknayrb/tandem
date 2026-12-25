@@ -18,7 +18,7 @@
 // The annotation id never crosses the Tauri IPC boundary — it stays captured in `run`.
 
 import type { Annotation } from "../../shared/types";
-import { loadInvoke } from "../tauri/invoke";
+import { showContextMenu } from "../context-menu/show-menu";
 import { isTauriRuntime } from "../tauri/runtime";
 import {
   type AnnotationContextMenuActionId,
@@ -120,12 +120,13 @@ export function runAnnotationAction(
 }
 
 /**
- * Record the gesture for `ann` and pop the native menu. The `run` closure must capture the
+ * Record the gesture for `ann` and open its menu, themed or native. The `run` closure must capture the
  * annotation ID only (never the object) and re-resolve live state — see
  * `runAnnotationAction`. No-op-safe: a Tauri/command error leaves the already-suppressed
  * native menu and nothing more to do this gesture.
  */
 export async function openAnnotationContextMenu(
+  event: MouseEvent,
   ann: Annotation,
   run: (action: AnnotationContextMenuActionId) => void,
   aiDisabled: boolean,
@@ -133,14 +134,13 @@ export async function openAnnotationContextMenu(
   replyCount = 0,
 ): Promise<void> {
   setAnnotationGesture({ run });
-  try {
-    const invoke = await loadInvoke();
-    await invoke("show_annotation_context_menu", {
-      req: buildAnnotationMenuContext(ann, aiDisabled, targetLost, replyCount),
-    });
-  } catch {
-    /* Tauri unavailable or command error — native menu already suppressed. */
-  }
+  const req = buildAnnotationMenuContext(ann, aiDisabled, targetLost, replyCount);
+  await showContextMenu("annotation", req, {
+    event,
+    run: (action) => {
+      if (isAnnotationContextMenuActionId(action)) run(action);
+    },
+  });
 }
 
 let refCount = 0;

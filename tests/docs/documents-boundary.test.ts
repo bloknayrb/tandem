@@ -283,6 +283,13 @@ const FAN_IN = [
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
   "server/events/queue.ts -> server/documents/dirty.ts (value) x1",
+  // The direct-edits review: its setting is saved when it changes, the edit tools
+  // record what they change, and a closed file's colours outlive its session (#1517).
+  "server/events/queue.ts -> server/documents/review-choice.ts (value) x1",
+  "server/index.ts -> server/documents/closed-attribution.ts (value) x1",
+  "server/mcp/direct-edit-recording.ts -> server/documents/direct-edits.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/closed-attribution.ts (value) x1",
+  "server/mcp/routes/sessions.ts -> server/documents/closed-attribution.ts (value) x1",
   // #2610: the md adapter's parse skips the (bounded but costly) parse when the
   // pre-parse block count already refuses the document, by the same function
   // `assertPreparedFits` runs, so the two can never disagree.
@@ -626,6 +633,38 @@ const FAN_OUT = [
   "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/origins.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/types.ts (type) x1",
+  // The direct-edits review and #1517: the recorded edits, the colours carried
+  // over a content swap, and the record a closed file leaves beside the sessions.
+  "server/documents/attribution.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/attribution.ts -> shared/constants.ts (value) x1",
+  "server/documents/attribution.ts -> shared/direct-edits/locate.ts (value) x1",
+  "server/documents/attribution.ts -> shared/direct-edits/record.ts (value) x1",
+  "server/documents/attribution.ts -> shared/positions/types.ts (value) x1",
+  "server/documents/attribution.ts -> shared/positions/ydoc.ts (value) x1",
+  "server/documents/attribution.ts -> shared/types.ts (value) x1",
+  "server/documents/attribution.ts -> shared/utils.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/file-io/private-dir.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/file-io/reaper.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/platform.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/session/manager.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/constants.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/direct-edits/record.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/origins.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/types.ts (type) x1",
+  "server/documents/direct-edits.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/constants.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/direct-edits/locate.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/direct-edits/record.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/origins.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/positions/ydoc.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/utils.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/yjs-state-size.ts (value) x1",
+  "server/documents/review-choice.ts -> server/session/manager.ts (value) x1",
+  "server/documents/review-choice.ts -> shared/constants.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
   // #2610: the parse refusals' reasons join the FILE_TOO_LARGE reason union.
   "server/documents/sync-state-cap.ts -> server/file-io/md-parse.ts (type) x1",
