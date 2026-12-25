@@ -5,8 +5,8 @@
  *
  * **1. Effect run counts, not collection contents.** The four collections are
  * plain `$state(new Set()/new Map())`, which boxes the *reference*: only
- * `svelte/reactivity`'s `SvelteSet`/`SvelteMap` proxy mutations, and nothing in
- * `src/client/` imports those. A mutator rewritten to `.add(...)` would update
+ * `svelte/reactivity`'s `SvelteSet`/`SvelteMap` proxy mutations, and only
+ * `unsent-changes.svelte.ts` imports those. A mutator rewritten to `.add(...)` would update
  * the data and notify nobody, so `expect(ws.sourceViewTabs.has(id)).toBe(true)`
  * passes with the bug present — a `Set` is a mutable reference and the test
  * holds the same one. Counting how many times an `$effect` re-ran is the only
@@ -1336,7 +1336,7 @@ describe("createDocumentWorkspace — the beforeunload guard", () => {
     flushSync();
     const { prevented, returnValue } = fireBeforeUnload();
     expect(prevented).toBe(true);
-    expect(returnValue).toBe("You have unsaved markdown-source edits.");
+    expect(returnValue).toBe("You have unsaved changes.");
     h.dispose();
   });
 

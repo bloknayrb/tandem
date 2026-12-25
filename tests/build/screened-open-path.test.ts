@@ -201,11 +201,16 @@ describe("the carriers between the screener and POST /api/open keep the newtype"
     // #1416 replaced `post_drained_paths` with a generic poster; the batch it
     // takes is the carrier that matters.
     ["post_paths_and_surface", /paths: Vec<ScreenedOpenPath>,/],
-    ["cold_start_file", /cold_start_file: Option<ScreenedOpenPath>/],
+    ["cold_start_file", /let cold_start_file: Option<ScreenedOpenPath>/],
+    // #630: `start_sidecar` takes it by value and hands it to `ColdStartFile`,
+    // which queues it when the attempt carrying it fails.
+    ["start_sidecar", /fn start_sidecar\([^)]*cold_start_file: Option<ScreenedOpenPath>/],
+    ["ColdStartFile", /struct ColdStartFile<'a> \{[^}]*path: Option<ScreenedOpenPath>/],
+    ["route_opens", /fn route_opens\([^)]*\)\s*->\s*Vec<ScreenedOpenPath>/],
   ];
 
   // Each carrier is located by its own declaration rather than read out of a
-  // hardcoded `lib.rs`. All six still live there today, but Unit 11 is moving
+  // hardcoded `lib.rs`. Most still live there today, but Unit 11 is moving
   // clusters out one PR at a time and **across that split a hardcoded path does
   // not go red, it goes quiet** (epic rows 11a, 11c, 11d). `rustSourceDefining`
   // asserts exactly one Rust source declares each, so a carrier that moves is

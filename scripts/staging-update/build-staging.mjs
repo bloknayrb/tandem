@@ -11,8 +11,8 @@
  * that redirects the updater is attack surface on the one path that replaces
  * Tandem's own binaries. So the redirect here is a Tauri `--config` overlay
  * (JSON Merge Patch, RFC 7396) applied at `cargo tauri build` time and baked
- * into that one binary. The release workflow passes no `--config` and sets no
- * `TAURI_CONFIG`, so a release build cannot pick it up, and nothing in a
+ * into that one binary. The release workflow passes no `--config` but the
+ * AppImage's own (which cannot reach the updater) and sets no `TAURI_CONFIG`, so a release build cannot pick it up, and nothing in a
  * built binary can change it afterwards.
  * `tests/scripts/staging-update-channel.test.ts` pins both halves.
  *

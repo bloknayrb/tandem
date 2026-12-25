@@ -4,7 +4,6 @@
     "binaries|scripts/build-reaper.mjs|rustc",
     "binaries|scripts/download-node-sidecar.mjs|rustc",
     "binaries|scripts/third-party-notices/generate.mjs|rustc",
-    "binaries|src/server/platform.ts|ss",
     "binaries|tests/server/launcher/resolver-flavour.test.ts|subst",
     "binaries|tests/server/short-name-documents.win.test.ts|subst",
     "dependencies|package.json|@napi-rs/keyring",

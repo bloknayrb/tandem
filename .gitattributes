@@ -28,4 +28,5 @@ LICENSE text eol=lf
 *.ttf   binary
 *.wav   binary
 *.pdf   binary
+src-tauri/appimage/runtime-x86_64 binary
 *.zip   binary

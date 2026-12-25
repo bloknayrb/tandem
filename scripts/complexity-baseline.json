@@ -81,7 +81,7 @@
     "src/server/file-io/mdast-ydoc.ts|Function 'processInline'": 19,
     "src/server/file-io/mdast-ydoc.ts|Function 'yxmlToMdast'": 44,
     "src/server/file-io/short-names.ts|Function 'expandShortNames'": 22,
-    "src/server/index.ts|Async function 'main'": 65,
+    "src/server/index.ts|Async function 'main'": 62,
     "src/server/integrations/api-routes.ts|Async arrow function": 40,
     "src/server/integrations/api-routes.ts|Function 'validateApplyBody'": 19,
     "src/server/integrations/apply.ts|Async function 'applyConfig'": 25,

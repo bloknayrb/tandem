@@ -26,7 +26,7 @@
  * it.** `sourceViewTabs`, `sourceDrafts`, `sourceDirtyTabs` and
  * `sourceViewCommands` are plain `$state(new Set()/new Map())`. Svelte 5 boxes
  * the *reference*, not the contents — only `svelte/reactivity`'s `SvelteSet` /
- * `SvelteMap` proxy mutations, and nothing in `src/client/` imports those (see
+ * `SvelteMap` proxy mutations, and only `unsent-changes.svelte.ts` imports those (see
  * `panels/MarginColumn.svelte`'s note on the same rule). So **every mutator here
  * builds a new collection and assigns it.** A `.add(...)` on the existing
  * instance would compile, run, update the data, and never notify a single
@@ -67,7 +67,9 @@ import {
 } from "../tabs/tab-context-menu";
 import { saveExactTarget, type TargetSaveRefusal } from "../tabs/target-save.js";
 import type { OpenTab } from "../types.js";
+import { warnBeforeUnload } from "../utils/warn-before-unload.js";
 import { closeAndDrop, closeQuietFirst, confirmCloseWithUnsavedEdits } from "./close-confirm";
+import { hasUnsentChanges } from "./unsent-changes.svelte.js";
 import type { ClosedTabRecord } from "./useClosedTabStack.svelte";
 import type { NotificationsState } from "./useNotifications.svelte";
 
@@ -403,16 +405,9 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
   }
 
   // Warn before unloading the page (reload / quit) while any source view holds
-  // uncommitted edits — mirrors the scratchpad #864 beforeunload guard.
-  $effect(() => {
-    const onBeforeUnload = (ev: BeforeUnloadEvent): void => {
-      if (sourceDirtyTabs.size === 0) return;
-      ev.preventDefault();
-      ev.returnValue = "You have unsaved markdown-source edits.";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  });
+  // uncommitted edits, or the server is out of reach and hasn't received
+  // everything (#1134) — mirrors the scratchpad #864 beforeunload guard.
+  $effect(() => warnBeforeUnload(() => sourceDirtyTabs.size > 0 || hasUnsentChanges()));
 
   // ---- close / reopen ------------------------------------------------------
 

@@ -120,7 +120,6 @@ export const OMITTED_FAMILIES = [
  */
 export const SUSPENDED_TIMING_SITES = [
   "tests/cli/mcp-stdio.test.ts",
-  "tests/server/platform.test.ts",
   "tests/server/file-io/populate-scale.test.ts",
   "tests/server/file-io/md-parse.test.ts",
   "tests/server/indexed-walk-scale.test.ts",

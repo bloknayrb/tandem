@@ -53,7 +53,13 @@ const WORKFLOW_DIR = path.join(ROOT, ".github/workflows");
 
 // ADR-051 rule 3. A new workflow file fails this until it is added here, which
 // is what stops one arriving unpinned.
-const WORKFLOW_FILES = ["ci.yml", "claude-code-review.yml", "publish.yml", "tauri-release.yml"];
+const WORKFLOW_FILES = [
+  "ci.yml",
+  "claude-code-review.yml",
+  "publish.yml",
+  "release-trial.yml",
+  "tauri-release.yml",
+];
 
 // The complete inventory of third-party actions this repo executes. Editing it
 // means adding or removing a dependency that runs with repository secrets, which
@@ -73,7 +79,7 @@ const ALLOWED_ACTIONS = [
 ];
 
 const RUST_TOOLCHAIN = "dtolnay/rust-toolchain";
-const RUST_TOOLCHAIN_SITES = 6;
+const RUST_TOOLCHAIN_SITES = 7;
 
 const SHA_PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 
