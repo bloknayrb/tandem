@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-25
+
+### What's New
+
+Codex can now answer you in Tandem as Claude does, and a Portable Markdown file shows its real pages, which you can save as a PDF. **On a Mac, this version needs macOS 13.5 or later.** If yours is older and you are on Tandem 1.0 or older, don't install it.
+
+- Codex can answer your comments, replies and chat: Tandem can run it for you, or wake one you opened yourself
+- A `.pmd` shows its laid-out pages beside the text, with thumbnails, and exports as a PDF
+- A `.pmd` shows the comments it carries, and can keep yours too if you say yes
+- LaTeX math in a Markdown file is drawn, and saving no longer damages it
+- A note's properties are a list you can edit
+- Copying and pasting keeps formatting and spacing, to and from Word, Google Docs and other programs
+- Text, comments, chat and scratchpads come back after a restart or a crash
+- You can review the AI's direct edits one by one, and export a document's comments
+- Settings has 12 clearer pages and a search
+- Opening a Markdown file no longer changes it, and saving adds far fewer backslashes
+- The Claude Code plugin wakes Claude by itself, and needs neither git nor npm
+- Word support, switched off since 0.28, is gone for good: save a copy as `.txt` or `.html` to open it here
+
 ### Added
 
 - **The Claude Code plugin wakes Claude by itself (#2015).** When you comment, reply or write to Claude in Tandem, a waiting session picks it up, on Claude Code 2.1.333 or later, once Claude has used a Tandem tool in that session. It needs no flag, no Monitor tool and no Git Bash. It sends one fixed sentence and never your text, at most 60 times an hour, and it stops 12 hours after you last wrote. The plugin monitor it replaces is gone from the plugin; plugins you have not updated keep theirs.
@@ -66,7 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Setting up only Codex, OpenCode or Claude Desktop no longer ends with a warning about Claude Code.** The setup screen said it couldn't find the Claude Code setup it had just saved, though nobody had chosen it.
 - **Installing a new version by hand keeps "Start Tandem at login" on.** On Windows, the downloaded installer removes the old version first unless you choose otherwise, and that switched the setting off. Updating from inside Tandem always kept it.
 - **Lists inside a checklist item sit below it.** Bullets, a second paragraph or code under a checkbox were drawn in a column to its right. The saved file was always correct.
-- **Installing a new version while Tandem is open no longer loses your last words.** On Windows, the downloaded installer closed Tandem without letting it save, so what you typed in the last seconds was gone. It now asks, saves your documents, and then closes Tandem. Updating from inside Tandem always saved first.
+- **Installing a new version while Tandem is open no longer loses your last words.** On Windows, the downloaded installer closed Tandem without letting it save, so what you typed in the last seconds was gone. It now asks, saves your documents, and then closes Tandem. Updating from inside Tandem already saved first.
 - **Pasting from other programs keeps the right formatting and spacing.** Lists from Word arrive as lists instead of paragraphs starting with a dot, and Google Docs, Gmail and Outlook no longer leave empty paragraphs or stray `\` lines in the file. Checklists stay checklists, tables get their header row and column alignment, code blocks lose the "Copy" button's text, and a formula from a web page arrives as its LaTeX once instead of as doubled symbols.
 - **Pasted Markdown keeps its line ends, checkboxes, blank lines between list items and column alignment.** `2*3*4` in ordinary text no longer turns into italics.
 - **Copying from one Markdown document to another in Tandem no longer loses anything.** Footnotes, HTML blocks and images within a line used to be escaped or dropped.
@@ -109,6 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The desktop app no longer replaces its sign-in token because it couldn't read it (#2570).** A keychain that was locked for a moment, or an `auth-token` file that another program was holding, made the app create a new token over the one your other apps were set up with. It now leaves both alone, uses a stand-in token meanwhile, says so in the log, and tries the real one again next time. It also waits for a token file the npm install is still writing, and reads one saved with a byte-order mark as the npm install does.
 - **Tandem from npm starts even when its token file is locked for a moment.** A virus scanner holding `auth-token` just as the server started could stop it with an error. It now looks again for a quarter of a second before giving up, and never replaces a file it couldn't read.
 - **Comments say who they go to when Tandem runs OpenCode.** The comment box, the "Send to" buttons, the desktop right-click menus, the Getting started list and the notices after you send a comment said "Claude" even then. The banner about a message that is still waiting now says "Your AI", since the message may be waiting for any connected assistant.
+- **Opening a file you picked says what went wrong.** When the file couldn't be read, or Tandem's server couldn't be reached, the Open window could give the wrong reason.
+- **The Tab key stays inside an open window such as Settings.** From a heading, or beside an option that wasn't selected, it could move to the page behind.
 - **Choosing a shortcut's new keys no longer catches typing elsewhere.** Moving to another field cancels the recording.
 - **A word made bold by double-clicking it saves cleanly.** On Windows a double-click also selects the space after the word, and bold, italic or strikethrough then put codes such as `&#x20;` in the Markdown file. The space is now written outside the formatting. Strikethrough ending in a space also came back as plain text with `~~` around it; it no longer does.
 - **Settings in a small window no longer has a grey band down its left edge.**
