@@ -147,8 +147,8 @@ It comes back when Tandem restarts, and is gone once you close its tab.
 ## Read-only document
 
 A document Tandem opens for reading and annotating but never writes back. The status bar shows
-**Review Only**. Uploaded files, every HTML file and the changelog opened from Settings are
-read-only. See [Supported formats](user-guide.md#supported-formats).
+**Review Only**, with a button to edit it, or a copy of it, where that is possible. Uploaded files,
+every HTML file and the changelog opened from Settings are read-only. See [Supported formats](user-guide.md#supported-formats).
 
 ## Upload
 

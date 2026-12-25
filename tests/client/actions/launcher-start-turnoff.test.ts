@@ -13,7 +13,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  OFF_NOT_SAVED_MESSAGE,
   startTandemClaude,
   turnOffTandemClaude,
 } from "../../../src/client/actions/builtin.svelte.js";
@@ -26,6 +25,7 @@ import {
   API_LAUNCHER_START,
   API_LAUNCHER_STATUS,
 } from "../../../src/shared/api-paths.js";
+import { OFF_NOT_SAVED_MESSAGE } from "../../../src/shared/launcher/applied-unsaved.js";
 import { LAUNCHER_ERROR_OFF_NOT_SAVED } from "../../../src/shared/launcher/contract.js";
 import { makeActionDeps } from "./deps-bag.js";
 

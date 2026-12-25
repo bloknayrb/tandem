@@ -89,11 +89,8 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-
-import {
-  CLAUDE_STREAM_JSON_FLAGS,
-  SUPERVISOR_INITIAL_PROMPT,
-} from "../../src/shared/launcher/contract.js";
+import { CLAUDE_STREAM_JSON_FLAGS } from "../../src/shared/launcher/claude-flags.js";
+import { SUPERVISOR_INITIAL_PROMPT } from "../../src/shared/launcher/contract.js";
 // Since #2627 this turn carries `isSynthetic: true`, which Claude Code 2.1.300+ shows the model as
 // "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]". Results recorded before then used unmarked turns.
 import { serializeUserTurn } from "../../src/shared/launcher/stream-json-turn.js";

@@ -32,12 +32,14 @@ import {
 } from "../../../src/server/launcher/supervisor.js";
 import {
   CLAUDE_STREAM_JSON_FLAGS,
+  TANDEM_MCP_ALLOW_RULES,
+} from "../../../src/shared/launcher/claude-flags.js";
+import {
   SUPERVISOR_GREETING_PROMPT,
   SUPERVISOR_INITIAL_PROMPT,
   SUPERVISOR_NO_ARM_CLAUSE,
   SUPERVISOR_NO_UNASKED_WORK_CLAUSE,
   SUPERVISOR_WAKE_PROMPT,
-  TANDEM_MCP_ALLOW_RULES,
 } from "../../../src/shared/launcher/contract.js";
 
 /**

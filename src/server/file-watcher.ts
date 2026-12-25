@@ -497,6 +497,11 @@ export function rearmWatch(filePath: string): void {
   entry.sawRename = false;
 }
 
+/** An event for this path arrived and is waiting out its debounce. */
+export function hasPendingDelivery(filePath: string): boolean {
+  return (watched.get(filePath)?.timer ?? null) !== null;
+}
+
 /**
  * Suppress the next detected change for a file path (arrival-time layer 1; see
  * module header). Increments the per-path suppress counter and refreshes the

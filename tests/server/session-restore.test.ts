@@ -76,7 +76,6 @@ import {
   relPosToFlatOffset,
 } from "../../src/server/positions.js";
 import {
-  cleanupSessions,
   deleteSession,
   legacySessionKey,
   listSessionFilePaths,
@@ -87,6 +86,7 @@ import {
   saveSession,
   sessionKey,
 } from "../../src/server/session/manager";
+import { cleanupSessions } from "../../src/server/session/session-sweep";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   SESSION_MAX_AGE,
@@ -885,6 +885,90 @@ describe("corrupt ydocState quarantine (#1800)", () => {
     it("but not when the comments were placed in some other text", async () => {
       const { resolved } = await setup("other-formula.md", () => "something else");
       expect((await openAndRead(resolved)).marked).not.toBe("target");
+    });
+  });
+
+  describe("comments follow their words when a table's short rows are filled up (#2362)", () => {
+    // Revision 7 adds the missing cells, and each is a line of the flat text.
+    const TABLE = "| a | b | c |\n|---|---|---|\n| 1 |\n| 2 |\n";
+    const UNEVEN = "a\nb\nc\n1\n2";
+
+    async function setup(name: string, head: string, old: string) {
+      const { resolved } = await writeDocFile(name, `${head}${TABLE}\nThe target word.\n`);
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      return resolved;
+    }
+
+    async function marked(resolved: string): Promise<string> {
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const text = extractText(doc);
+      expect(text).toContain("1\n\n\n2\n\n\nThe target");
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(["ok", "attached"]).toContain(refreshRange(ann, doc).kind);
+      return text.slice(ann.range.from, ann.range.to);
+    }
+
+    it("in a closed file", async () => {
+      const old = `${UNEVEN}\nThe target word.`;
+      expect(await marked(await setup("table.md", "", old))).toBe("target");
+    });
+
+    it("in a closed file that an editor had shown, so its rows were already even", async () => {
+      const old = "a\nb\nc\n1\n\n\n2\n\n\nThe target word.";
+      expect(await marked(await setup("shown.md", "", old))).toBe("target");
+    });
+
+    it("in a closed file with math, last opened before revision 6", async () => {
+      const old = `Let \${x}$ be.\n${UNEVEN}\nThe target word.`;
+      expect(await marked(await setup("math.md", "Let $\\{x\\}$ be.\n\n", old))).toBe("target");
+    });
+
+    it("in a closed file with math, last opened at revision 6", async () => {
+      const old = `Let $\\{x\\}$ be.\n${UNEVEN}\nThe target word.`;
+      expect(await marked(await setup("math6.md", "Let $\\{x\\}$ be.\n\n", old))).toBe("target");
+    });
+
+    it("between tables that gain thousands of cells", async () => {
+      // More added lines than a line diff is given (`MAX_EDIT_LINES`).
+      const columns = 100;
+      const header = `|${" h |".repeat(columns)}\n|${"---|".repeat(columns)}\n`;
+      const wide = `${header}${"| 1 |\n".repeat(30)}`;
+      const { resolved } = await writeDocFile("wide.md", `${wide}\nThe target word.\n\n${wide}`);
+      const flat = `${"h\n".repeat(columns)}${"1\n".repeat(30)}`;
+      const old = `${flat}The target word.\n${flat}`.slice(0, -1);
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(extractText(doc).slice(ann.range.from, ann.range.to)).toBe("target");
+    });
+
+    it("in a file that was renamed while it was closed", async () => {
+      const resolved = await setup("before.md", "", `${UNEVEN}\nThe target word.`);
+      const renamed = path.join(path.dirname(resolved), "after.md");
+      await fs.rename(resolved, renamed);
+      expect(await marked(renamed)).toBe("target");
     });
   });
 

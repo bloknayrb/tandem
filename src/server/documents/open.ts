@@ -119,6 +119,7 @@ import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./ann
 import { ensureAutoSave } from "./autosave.js";
 import { flagExternalConflict } from "./conflict.js";
 import { markDirty, registerDirtyObserver } from "./dirty.js";
+import { isInstalledFile } from "./editable-tier.js";
 import {
   captureAtSwap,
   type KeptBackup,
@@ -135,6 +136,7 @@ import {
   evictPartialDocStateAndAuthorship,
   loadSessionWithinStateCap,
 } from "./open-state-cap.js";
+import { pathsEqual } from "./paths-equal.js";
 import { clearAndReload, populateDocFromContent } from "./populate.js";
 import {
   activateDocument,
@@ -146,6 +148,7 @@ import {
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
 import { moveStaleAnchors, type StaleAnchors } from "./stale-session-anchors.js";
+import { rescueStrandedEdits, withdrawStrandedNotice } from "./stranded-edits.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
@@ -346,16 +349,6 @@ interface ResolvedPath {
 }
 
 /**
- * Compare two filesystem paths for identity. Case-insensitive on Windows, to
- * match `docIdFromPath`'s lowercasing and the OS's case-insensitive semantics.
- */
-function pathsEqual(a: string, b: string): boolean {
-  const ra = path.resolve(a);
-  const rb = path.resolve(b);
-  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
-}
-
-/**
  * Open a file by its absolute path on disk.
  * Throws on errors (ENOENT, EACCES, EBUSY, etc.) — caller maps to MCP or HTTP responses.
  * Pass `force: true` to reload from disk even if already open (discards unsaved edits;
@@ -435,8 +428,10 @@ interface OpenOptions {
 }
 
 async function openValidated(filePath: string, options?: OpenOptions): Promise<OpenSuccess> {
-  const target = await resolveAndValidatePath(filePath);
-  return serialisedPerId(target.id, () => openResolved(target, options));
+  const target = await resolveAndValidatePath(filePath, options?.fromRestore);
+  const opened = await serialisedPerId(target.id, () => openResolved(target, options));
+  withdrawStrandedNotice(target.resolved);
+  return opened;
 }
 
 async function openResolved(target: ResolvedPath, options?: OpenOptions): Promise<OpenSuccess> {
@@ -459,13 +454,13 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
 
   // Already open — force-reload or switch to existing
   if (existing) {
-    // A short-spelled open of an already-open file (#2400): the open document is the document, and
-    // records still stored under the short spelling's key are left where they are. A replayed
-    // restore entry for that spelling carries the STORED flag of a session that is not this
-    // document, so it must not turn the open document read-only.
+    // A short-spelled open of an already-open file (#2400): records stored under the short
+    // spelling's key are left where they are, and a replayed restore entry for that spelling
+    // carries another session's flag, so it must not turn the open document read-only.
     const explicitReadOnly =
       options?.readOnly === true && !(legacyPath !== undefined && options.fromRestore === true);
-    if (!explicitReadOnly) readOnly = derivedReadOnly;
+    const staysReadOnly = () => existing.readOnly || explicitReadOnly; // Never cleared here (#1590).
+    readOnly = staysReadOnly();
     const forceReload = options?.force === true;
     if (forceReload) {
       // Force-reload stays inline. The fs.readFile sink sits here, where
@@ -520,7 +515,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           format,
           existing,
           reloadBuffer,
-          { readOnly, prepared: checked, conflictGuard, ...(swap ? { atSwap: swap.capture } : {}) },
+          { readOnly: explicitReadOnly, prepared: checked, conflictGuard, atSwap: swap?.capture },
         );
         if (keepHolder) {
           const keptAtSwap = swap
@@ -534,6 +529,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
             keptNotified = true;
           }
         }
+        readOnly = staysReadOnly(); // Asked again: the user may have just cleared it.
         await openDocumentWhenReady(
           { id: existingId, filePath: resolved, format, readOnly, source: "file" },
           async () => {
@@ -965,14 +961,19 @@ export function findOpenTarget(resolved: string): { id: string; existing: OpenDo
  * extension check, size limit), derive format / readOnly / doc ID.
  * stat is used only for the size check and is not returned.
  */
-async function resolveAndValidatePath(filePath: string): Promise<ResolvedPath> {
+async function resolveAndValidatePath(filePath: string, restoring = false): Promise<ResolvedPath> {
   const { resolved, legacyPath } = resolveOpenTarget(filePath);
 
   const ext = path.extname(resolved).toLowerCase();
   assertSupportedExtension(ext);
 
   const stat = await fs.stat(resolved);
-  if (stat.size > MAX_FILE_SIZE) throw fileTooLargeError();
+  if (stat.size > MAX_FILE_SIZE) {
+    const err = fileTooLargeError();
+    // Its session may hold unsaved edits (#2619). A restore collects its own, for after startup.
+    if (!restoring) rescueStrandedEdits(resolved, err);
+    throw err;
+  }
 
   const format = detectFormat(resolved);
   // A format with no path back to disk opens read-only (#1798). `.html` is the
@@ -986,10 +987,9 @@ async function resolveAndValidatePath(filePath: string): Promise<ResolvedPath> {
   // and nothing should. NOT the annotation store's own module-level `readOnly`
   // (`annotations/store.ts`), which is lock-acquisition state.
   //
-  // Keyed on the save sets rather than `format === "html"` because the set
-  // membership is the reason: a future extension added to SUPPORTED_EXTENSIONS
-  // without a save-set entry would otherwise reintroduce #1798 silently.
-  const readOnly = !SAVEABLE_FORMATS.has(format);
+  // Keyed on the save sets, not `format === "html"`: a future SUPPORTED_EXTENSIONS
+  // entry with no save set would otherwise reintroduce #1798 silently.
+  const readOnly = !SAVEABLE_FORMATS.has(format) || isInstalledFile(resolved); // #1590
   const id = docIdFromPath(resolved);
 
   return { resolved, format, readOnly, id, ...(legacyPath !== undefined ? { legacyPath } : {}) };

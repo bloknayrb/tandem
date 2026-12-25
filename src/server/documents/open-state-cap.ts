@@ -16,13 +16,9 @@ import type * as Y from "yjs";
 import { keepsUnsavedEditsOnDiscard, Y_MAP_AUTHORSHIP } from "../../shared/constants.js";
 import { withFileSync } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
+import { readSessionTextInWorker } from "../file-io/md-parse.js";
 import { pushNotification } from "../notifications.js";
-import {
-  decodeSessionToScratchDoc,
-  type LoadedSession,
-  loadSessionWithPath,
-  narrowConflict,
-} from "../session/manager.js";
+import { holdsUnsavedWork, type LoadedSession, loadSessionWithPath } from "../session/manager.js";
 import {
   getDocument,
   getOrCreateDocument,
@@ -164,7 +160,11 @@ export async function admitFileContent<R extends AdmittedRestore>(
     if (!restore.restored) await loadContentIntoDoc(doc, format, resolved, id);
     let bytes = syncStateBytes(doc);
     const over = bytes > MAX_DOCUMENT_STATE_BYTES && restore.restored;
-    if (over && (isCleanRestore(restore) || (await keepSessionEdits(input, doc)))) {
+    if (
+      over &&
+      (isCleanRestore(restore) ||
+        (await keepSessionEdits(input, () => unsavedEditsText(doc, input.format))))
+    ) {
       console.error(
         "[Tandem] Session for %s is over the sync-state limit; re-reading the file",
         fileName,
@@ -193,10 +193,6 @@ export function sessionStateBytes(session: LoadedSession["session"]): number {
   return typeof session.ydocState === "string" ? Buffer.byteLength(session.ydocState, "base64") : 0;
 }
 
-function holdsUnsavedWork(session: LoadedSession["session"]): boolean {
-  return session.dirty === true || narrowConflict(session.conflict) !== undefined;
-}
-
 /**
  * `loadSessionWithPath`, refusing a session whose state is over the limit
  * before it is applied. A clean one is skipped (the file opens instead); so is
@@ -214,9 +210,13 @@ export async function loadSessionWithinStateCap(
   if (!loaded) return null;
   const bytes = sessionStateBytes(loaded.session);
   if (bytes > MAX_DOCUMENT_STATE_BYTES) {
+    const { ydocState, format } = loaded.session;
     if (
       holdsUnsavedWork(loaded.session) &&
-      !(await keepDecodedSessionEdits({ id, resolved, format: loaded.session.format }, loaded))
+      !(await keepSessionEdits({ id, resolved, format }, () =>
+        // Not here: decoding a state this large can take more memory than the server has.
+        readSessionTextInWorker(ydocState, format, {}, { blocksRestore: true }),
+      ))
     ) {
       throw documentTooLargeError(fileName, bytes, "session");
     }
@@ -254,41 +254,29 @@ interface KeepTarget {
  *
  * Returns false when they cannot be kept: a format Tandem does not save, edits
  * that will not serialize, or a failed or capped backup write. The caller then
- * refuses the open, and the session file stays where it is.
+ * refuses the open, and the session file stays where it is. Throws `PARSE_BUSY`
+ * when the read had to give way (boot restore's budget, a shutdown).
  */
-async function keepSessionEdits(target: KeepTarget, doc: Y.Doc): Promise<boolean> {
+async function keepSessionEdits(
+  target: KeepTarget,
+  read: () => string | null | Promise<string>,
+): Promise<boolean> {
   if (!keepsUnsavedEditsOnDiscard({ format: target.format, source: "file" })) return false;
   try {
-    const text = unsavedEditsText(doc, target.format);
+    const text = await read();
     if (text === null) return false;
     const kept = await keepUnsavedEdits(target.resolved, text, undefined, undefined, "user");
     if (kept) notifySessionEditsKept(target, kept);
     return true;
   } catch (err) {
+    // Not a refusal of this session: nothing was read yet, and a later try can.
+    if ((err as { code?: unknown } | null)?.code === "PARSE_BUSY") throw err;
     console.error(
       "[Tandem] Could not keep the over-limit session's edits for %s:",
       path.basename(target.resolved),
       err,
     );
     return false;
-  }
-}
-
-/** `keepSessionEdits` for a session not yet applied: decoded into a scratch doc. */
-async function keepDecodedSessionEdits(
-  target: KeepTarget,
-  loaded: LoadedSession,
-): Promise<boolean> {
-  let scratch: Y.Doc;
-  try {
-    scratch = decodeSessionToScratchDoc(loaded.session);
-  } catch {
-    return false; // A corrupt session: refuse, and leave it for the user.
-  }
-  try {
-    return await keepSessionEdits(target, scratch);
-  } finally {
-    scratch.destroy();
   }
 }
 

@@ -1374,10 +1374,9 @@ export async function startMcpServerHttp(
   });
 
   // --- Auto-launcher endpoints (#477 PR 4b) ---
-  // Status, single-use nonce, relaunch, start-fresh, and a narrow
-  // working-directory POST that bypasses the integrations apply-nonce
-  // rotation. `launcher` is optional — if omitted (tests, future stdio
-  // hardening), the routes are not registered and clients get 404.
+  // Status, nonce, relaunch, start-fresh, settings, and a narrow
+  // working-directory POST that bypasses the integrations apply-nonce rotation.
+  // `launcher` is optional: omitted, the routes don't exist and clients get 404.
   if (launcher) {
     const [{ registerLauncherRoutes }, { getSkillRefreshError }] = await Promise.all([
       import("../launcher/api-routes.js"),
@@ -1387,6 +1386,7 @@ export async function startMcpServerHttp(
       getSupervisor: launcher.getSupervisor,
       unavailableReason: launcher.unavailableReason,
       startSupervisor: launcher.startSupervisor,
+      ownWindow: modelsOwnWindow,
       store: createIntegrationsStore(appData),
       settingsBase: resolveAppDataDir(),
       getSkillRefreshError,

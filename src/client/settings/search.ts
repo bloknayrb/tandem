@@ -250,7 +250,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   },
   "tandem-claude": {
     words:
-      "Claude Code startup, start automatically, idle timeout, inactivity, background, stop Claude",
+      "Claude Code startup, start automatically, idle timeout, inactivity, background, stop Claude, account switch, safety check, auto mode, permission, can't edit",
     note: CLAUDE_CODE,
   },
   "real-time-updates": {

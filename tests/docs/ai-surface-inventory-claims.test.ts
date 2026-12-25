@@ -373,6 +373,9 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
         "requestWakeOnSpawn:",
         "requestWakeOnSpawn:",
         "sendTurn:",
+        // Re-owes a wake this process already admitted, when the start that was
+        // handed it was refused; only the next spawn writes it, past the licence.
+        "takeBackUnreadTurn:",
       ].sort(),
     );
   });
@@ -408,7 +411,7 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
         "armGapWatch:", // the gap watch's callback
         "onLocalPeriodChange:",
         "onLocalPeriodChange:",
-        "sendTurn:", // a failed write after teardown
+        "oweWakeAfterTeardown:", // a failed write, or a refused start's turn, after teardown
         "setStandby:", // the standby watch's callback
         "startForMessage:",
         "startOrWakeStep:", // a pending restart timer is owed the wake

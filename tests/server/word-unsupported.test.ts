@@ -153,7 +153,7 @@ describe("session restore drops .docx sessions", () => {
     const cleanOld = await writeSession("archived.docx", { ageMs: 2 * HOUR });
     const markdown = await writeSession("notes.md", { ageMs: 2 * HOUR, format: "md" });
 
-    await restoreOpenDocuments(null, { dropWordSessions: true });
+    await restoreOpenDocuments(null, { canTellUser: true });
 
     expect(await exists(sessionFile(inWindow))).toBe(false);
     expect(await exists(sessionFile(dirtyOld))).toBe(false);
@@ -178,7 +178,7 @@ describe("session restore drops .docx sessions", () => {
   it("says nothing about discarded edits when none were unsaved", async () => {
     await writeSession("current.docx", { ageMs: 0 });
 
-    await restoreOpenDocuments(null, { dropWordSessions: true });
+    await restoreOpenDocuments(null, { canTellUser: true });
 
     const [notice] = getStartupNotices();
     expect(notice.message).toContain("1 document wasn't reopened: current.docx.");
@@ -187,20 +187,20 @@ describe("session restore drops .docx sessions", () => {
 
   it("a second boot has nothing left to name", async () => {
     await writeSession("current.docx", { ageMs: 0 });
-    await restoreOpenDocuments(null, { dropWordSessions: true });
+    await restoreOpenDocuments(null, { canTellUser: true });
     expect(getStartupNotices()).toHaveLength(1);
 
     clearStartupNotices();
-    await restoreOpenDocuments(null, { dropWordSessions: true });
+    await restoreOpenDocuments(null, { canTellUser: true });
     expect(getStartupNotices()).toHaveLength(0);
   });
 
   it("leaves .docx sessions alone when the caller does not ask for the drop", async () => {
-    // stdio starts and read-only stores pass dropWordSessions: false.
+    // stdio starts and read-only stores pass canTellUser: false.
     const old = await writeSession("archived.docx", { ageMs: 2 * HOUR });
     await writeSession("newer.md", { ageMs: 0, format: "md" });
 
-    await restoreOpenDocuments(null, { dropWordSessions: false });
+    await restoreOpenDocuments(null, { canTellUser: false });
 
     expect(await exists(sessionFile(old))).toBe(true);
     expect(getStartupNotices()).toHaveLength(0);
@@ -229,7 +229,7 @@ describe("the startup notice reaches every notify-stream subscriber", () => {
 
   it("a tab that connects, a tab that drops, and a later tab each get it once", async () => {
     await writeSession("current.docx", { ageMs: 0 });
-    await restoreOpenDocuments(null, { dropWordSessions: true });
+    await restoreOpenDocuments(null, { canTellUser: true });
 
     const first = connect();
     first.disconnect();

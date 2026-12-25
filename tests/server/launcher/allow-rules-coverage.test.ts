@@ -10,9 +10,10 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  TANDEM_CHECK_SKIPPED_TOOLS,
   TANDEM_CLASSIFIER_GATED_TOOLS,
   TANDEM_PREAPPROVED_TOOLS,
-} from "../../../src/shared/launcher/contract.js";
+} from "../../../src/shared/launcher/claude-flags.js";
 import { allMcpSource, registeredToolNames } from "../../helpers/mcp-source.js";
 
 describe("launched-session allow rules cover every Tandem tool (#2286)", () => {
@@ -55,5 +56,17 @@ describe("launched-session allow rules cover every Tandem tool (#2286)", () => {
     ]) {
       expect(preapproved.has(tool)).toBe(false);
     }
+  });
+
+  // Written out here for the same reason: adding a tool to what the setting
+  // unlocks (#2387) has to be a visible edit, above all `tandem_open`, which
+  // reaches any text file on the computer.
+  it("lets the skip-the-check setting unlock four document tools and nothing else", () => {
+    expect([...TANDEM_CHECK_SKIPPED_TOOLS].sort()).toEqual([
+      "tandem_appendContent",
+      "tandem_edit",
+      "tandem_editList",
+      "tandem_save",
+    ]);
   });
 });

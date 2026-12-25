@@ -24,8 +24,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Importing the module registers the actions as a top-level side effect.
 // `mountActionExecutor` is the documented seam for binding the dependency bag.
 import {
+  carryOnAfterAccountSwitch,
   relaunchClaudeCode,
   relaunchClaudeHere,
+  retryTandemClaude,
   startFreshClaudeCode,
 } from "../../../src/client/actions/builtin.svelte.js";
 import { type ActionExecutor, mountActionExecutor } from "../../../src/client/actions/executor.js";
@@ -614,5 +616,34 @@ describe("launcher actions while the AI is off", () => {
       expect(fetchSpy.mock.calls.some(([url]) => String(url) === RELAUNCH_URL)).toBe(true),
     );
     await new Promise((r) => setTimeout(r, 0));
+  });
+});
+
+describe("the answers to a Claude that Claude Code stopped (#2727, #2339)", () => {
+  async function relaunchBody(run: (onDone: () => void) => void): Promise<unknown> {
+    const fetchSpy = installFetchStub();
+    const done = vi.fn();
+    run(done);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+    const post = fetchSpy.mock.calls.find(([url]) => String(url) === RELAUNCH_URL);
+    return post && JSON.parse(post[1]?.body as string);
+  }
+
+  // The open document's folder would begin a new conversation, so neither
+  // sends one; and neither asks a second question.
+  it("carry on sends the choice and no folder; try again sends neither", async () => {
+    expect(await relaunchBody(carryOnAfterAccountSwitch)).toEqual({
+      allowAccountSwitch: true,
+      nonce: TEST_NONCE,
+    });
+    expect(await relaunchBody(retryTandemClaude)).toEqual({ nonce: TEST_NONCE });
+    expect(globalThis.confirm).not.toHaveBeenCalled();
+  });
+
+  it("tells its caller when the attempt is over, also when the launcher is unavailable", async () => {
+    installFetchStub({ available: false });
+    const done = vi.fn();
+    carryOnAfterAccountSwitch(done);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
   });
 });

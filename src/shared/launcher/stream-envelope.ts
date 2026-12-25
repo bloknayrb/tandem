@@ -33,6 +33,8 @@ export interface StreamEnvelope {
   result?: unknown;
   api_error_status?: unknown;
   permission_denials?: unknown;
+  terminal_reason?: unknown;
+  startup_failure_reason?: unknown;
 }
 
 /**

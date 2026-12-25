@@ -23,7 +23,6 @@ import { tick, untrack } from "svelte";
 import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import type { ApplyItemResult, ExistingMcpInstall } from "../../shared/integrations/contract.js";
 import { picksSomethingNew } from "../hooks/integration-wizard-merge.js";
-import type { AiRemedy } from "../hooks/useAiReadiness.svelte.js";
 import {
   autostartWizardDefault,
   createAutostart,
@@ -41,6 +40,7 @@ import {
   type ReachabilityStatus,
   type ReachabilityTarget,
 } from "../hooks/useReachabilityCheck.svelte.js";
+import type { AiRemedy } from "../status/ai-cta.js";
 import { isTauriRuntime } from "../tauri/runtime.js";
 import { resultErrorText } from "../utils/apply-result-text.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";

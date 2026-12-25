@@ -759,10 +759,8 @@ const DOCUMENT_MARKS = [
   "<noDocumentError>",
   "INVALID_RANGE",
   "INVALID_ARGUMENT",
-  "<refused>",
   "<noDocumentError>",
   "<refused>",
-  "INVALID_ARGUMENT",
   "INVALID_ARGUMENT",
   "<noDocumentError>",
   "READ_ONLY",
@@ -780,6 +778,10 @@ const DOCUMENT_MARKS = [
   // `insertRefusal`: tandem_editList's insert markdown, missing or over the cap (#2610).
   "INVALID_ARGUMENT",
   "FILE_TOO_LARGE",
+  // `refusedRange`: a tandem_edit range its own arguments rule out.
+  "<refused>",
+  // `itemsRefusal`: that markdown, parsed to no items.
+  "INVALID_ARGUMENT",
   // `refusalBefore`: a Markdown argument the bounded parser refuses as too large,
   // slow or deep (#2610). `PARSE_BUSY`, decided by the server's state, claims.
   "<parsed>",

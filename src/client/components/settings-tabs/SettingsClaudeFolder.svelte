@@ -9,7 +9,7 @@ import {
   LAUNCHER_ERROR_PATH_REJECTED,
   type WorkingDirectoryIgnored,
 } from "../../../shared/launcher/contract";
-import { fetchLauncherStatus } from "../../actions/builtin.svelte.js";
+import { fetchLauncherStatus } from "../../actions/launcher-requests.js";
 import { sectionHeadingId } from "../../settings/destinations";
 import type { SettingsTabContext } from "../../settings/ids";
 import { settingsNav } from "../../settings/nav";

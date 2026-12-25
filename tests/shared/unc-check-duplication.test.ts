@@ -146,7 +146,7 @@ describe("UNC prefix checks are not duplicated (#1417, invariant §3)", () => {
     // guards against the delegation being quietly unwound back into a local
     // copy, which is the drift that produced #1417 in the first place.
     for (const file of [
-      "src/server/launcher/supervisor.ts",
+      "src/server/launcher/safe-cwd.ts",
       "src/server/session/manager.ts",
       "src/server/integrations/apply.ts",
       "src/server/integrations/node-binary.ts",
