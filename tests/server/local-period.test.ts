@@ -132,6 +132,7 @@ import {
 } from "../../src/shared/constants.js";
 import { withBrowser, withInternal, withMcp } from "../../src/shared/origins.js";
 import { selectionFingerprint } from "../../src/shared/selection-fingerprint.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
@@ -920,7 +921,7 @@ for (const ownership of ["", "1"] as const) {
 
       if (ownership === "1") {
         // #2433's carried Low: a chat row written by the editor itself — a
-        // Hocuspocus connection's update, `{ socketId }` as its origin — with
+        // Hocuspocus connection's update, `clientOrigin()` as its origin — with
         // the client-write undo wired as `src/server/index.ts` wires it.
         describe("a client-origin chat write in the local period", () => {
           beforeEach(() => setChatClientWritesUndone(undoClientChatWrites));
@@ -933,7 +934,7 @@ for (const ownership of ["", "1"] as const) {
             Y.applyUpdate(scratch, Y.encodeStateAsUpdate(ctrl));
             const sv = Y.encodeStateVector(scratch);
             for (const row of rows) scratch.getMap(Y_MAP_CHAT).set(row.id as string, row);
-            Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), { socketId: "a-tab" });
+            Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), clientOrigin("a-tab"));
             scratch.destroy();
           }
 

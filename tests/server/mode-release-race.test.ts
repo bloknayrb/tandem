@@ -8,8 +8,7 @@
  * to Claude while the UI still promised they were held. The route now VERIFIES
  * instead of writing: 409 `MODE_NOT_TANDEM` when the room does not read Tandem.
  *
- * Window writes go in as REMOTE origins (`{ socketId }`, the Hocuspocus
- * `Connection` shape) applied from a scratch doc that is synced FIRST — without
+ * Window writes go in as REMOTE origins (`clientOrigin()`) applied from a scratch doc that is synced FIRST — without
  * the sync each write is concurrent with `beforeEach`'s delete and the row
  * passes or fails by clientID coin flip. Assertions are `toBe("solo")` rather
  * than `not.toBe("tandem")` for the same reason: "indeterminate" must not read
@@ -34,6 +33,7 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 
 function mockReq(): Request {
   return {
@@ -69,7 +69,7 @@ function windowWritesMode(socketId: string, mode: string): void {
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(ctrl));
   const before = Y.encodeStateVector(scratch);
   scratch.getMap(Y_MAP_USER_AWARENESS).set(Y_MAP_MODE, mode);
-  Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, before), { socketId });
+  Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, before), clientOrigin(socketId));
 }
 
 function clearMode(): void {

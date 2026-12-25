@@ -1,8 +1,7 @@
 /**
  * Hocuspocus inbound frame cap (#1822 item 2).
  *
- * `hocuspocusInstance.listen()` used to take no websocket options, so `ws` kept
- * its 100 MiB default: an UNAUTHENTICATED peer's 90 MiB frame moved the process
+ * Without a cap `ws` keeps its 100 MiB default: an UNAUTHENTICATED peer's 90 MiB frame moved the process
  * RSS from 179 MB to 331 MB. Hocuspocus always binds 127.0.0.1, so this is
  * loopback-only — the cap is a resource bound, not a network control.
  *
@@ -14,19 +13,20 @@
  * around 130 MB while it runs. Both frame specs carry a 60s timeout for the
  * same reason.
  *
- * TEARDOWN ORDER IS LOAD-BEARING. `startHocuspocus` writes a module singleton
- * and exports no stop helper: terminate every ws client FIRST, then
- * `await instance.destroy()`. An un-terminated ~64 MB socket keeps `destroy()`
- * from settling and hangs the worker.
+ * TEARDOWN: terminate every ws client first, so a ~64 MB send is not left
+ * running, then `await instance.destroy()`.
  */
 
-import type { Hocuspocus } from "@hocuspocus/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { MAX_SYNC_PAYLOAD_BYTES, startHocuspocus } from "../../src/server/yjs/provider.js";
+import {
+  type HocuspocusServer,
+  MAX_SYNC_PAYLOAD_BYTES,
+  startHocuspocus,
+} from "../../src/server/yjs/provider.js";
 import { allocPort } from "../helpers/alloc-port.js";
 
-let instance: Hocuspocus | null = null;
+let instance: HocuspocusServer | null = null;
 let port = 0;
 const clients: WebSocket[] = [];
 
@@ -50,9 +50,7 @@ async function start(): Promise<void> {
 }
 
 /**
- * `assertAllowedOrigin` throws from `onConnect` when the Origin header is
- * missing, and Hocuspocus's Forbidden close would then race the 1009 this spec
- * is asserting. Sending a loopback Origin removes the race.
+ * The handshake is refused without an allowed Origin.
  */
 function connect(): WebSocket {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/max-payload-spec`, {
@@ -67,14 +65,7 @@ describe("#1822 item 2 — Hocuspocus caps inbound WebSocket frames", () => {
     timeout: 60_000,
   }, async () => {
     await start();
-    // Discriminating on purpose: the options are `listen`'s THIRD positional
-    // argument, and a maxPayload placed on the constructor config or in the
-    // wrong position is accepted and silently ignored. Reading it back off the
-    // real server is the only thing that tells those apart.
-    // biome-ignore lint/suspicious/noExplicitAny: reaching into Hocuspocus internals is the point
-    const wss = (instance as any).server?.webSocketServer;
-    expect(wss, "Hocuspocus did not expose server.webSocketServer").toBeTruthy();
-    expect(wss.options.maxPayload).toBe(MAX_SYNC_PAYLOAD_BYTES);
+    expect(instance?.webSocketServer.options.maxPayload).toBe(MAX_SYNC_PAYLOAD_BYTES);
   });
 
   it("(b) an over-cap frame is closed with code 1009, and SAYS SO", {
@@ -83,9 +74,7 @@ describe("#1822 item 2 — Hocuspocus caps inbound WebSocket frames", () => {
     await start();
     // The server-side half runs in this process, so the operator log is
     // observable here. `logOversizedFrame`'s own unit specs live in
-    // `provider.test.ts`; this is what pins the WIRING — Hocuspocus attaches
-    // its own swallowing `error` listener inside `listen()`, so the listener
-    // has to be added after that and against the live WebSocketServer.
+    // `provider.test.ts`; this is what pins the WIRING.
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const ws = connect();
     const closeCode = await new Promise<number>((resolve, reject) => {

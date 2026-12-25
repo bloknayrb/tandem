@@ -287,7 +287,7 @@ A secondary issue: `saveCtrlSession` persists the entire `__tandem_ctrl__` Y.Doc
 
 **Solution:** All MCP-initiated Y.Map writes wrap mutations in `doc.transact(() => { ... }, 'mcp')`. Y.Map observers in the event queue check `txn.origin === MCP_ORIGIN` and skip events from [MCP-tagged](glossary.md#origin-tags) transactions. The `MCP_ORIGIN` constant is exported from `events/queue.ts` and imported at all 10 callsites across 6 files.
 
-**Impact:** Critical for channel correctness. Browser-originated changes use Hocuspocus Connection objects as the transaction origin, which are always distinct from the `'mcp'` string.
+**Impact:** Critical for channel correctness. Browser-originated changes carry an object naming their Hocuspocus connection as the transaction origin, which are always distinct from the `'mcp'` string.
 
 ## 21. Hocuspocus Session Restore Creates "add" Not "update" Events
 
@@ -329,7 +329,7 @@ hp.loadingDocuments.delete(docName);
 
 The orphaned Hocuspocus `Document`'s close handlers become no-ops when they look up the document name in `hp.documents` and find nothing. This is deterministic — no timing races.
 
-**Key internals** (Hocuspocus v2.15.3, `@hocuspocus/server`):
+**Key internals** (as of Hocuspocus v2.15.3; in v4 a room is listed in `documents` only once its load is done, and in `loadingDocuments` until then):
 
 | Property/Method | Type | Notes |
 |----------------|------|-------|
@@ -800,7 +800,7 @@ Mirror the identical step already present in `tauri-release.yml`.
 
 ## 72. Narrowing CORS / Host Allowlists Requires a Three-Surface Audit
 
-**Problem:** PR #637 narrowed the server's HTTP CORS / Host allowlist and the Hocuspocus WebSocket `onConnect` origin check in lockstep — `localhost` was dropped, only `127.0.0.1` and `tauri.localhost` accepted. Server-side unit tests (`tests/server/api-middleware.test.ts`) were updated to assert the rejection. CI ran and 98 of 106 E2E tests failed.
+**Problem:** PR #637 narrowed the server's HTTP CORS / Host allowlist and the Hocuspocus WebSocket origin check in lockstep — `localhost` was dropped, only `127.0.0.1` and `tauri.localhost` accepted. Server-side unit tests (`tests/server/api-middleware.test.ts`) were updated to assert the rejection. CI ran and 98 of 106 E2E tests failed.
 
 The change appears to have moved only the validator boundary, but three independent call-site surfaces also hard-coded `localhost`:
 

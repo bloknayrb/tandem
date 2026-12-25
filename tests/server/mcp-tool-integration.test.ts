@@ -75,6 +75,7 @@ import { MCP_ORIGIN, withInternal } from "../../src/shared/origins.js";
 import { selectionFingerprint } from "../../src/shared/selection-fingerprint.js";
 import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
 import type { Annotation, ChatMessage } from "../../src/shared/types.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { observeMainThread } from "../helpers/main-thread-witness.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch, registerTestCallerRecord } from "../helpers/ownership-caller.js";
@@ -303,7 +304,7 @@ describe("MCP tool integration — document tools", () => {
       Y.applyUpdate(scratch, Y.encodeStateAsUpdate(ctrl));
       const sv = Y.encodeStateVector(scratch);
       scratch.getMap(Y_MAP_USER_AWARENESS).set(Y_MAP_MODE, "tandem");
-      Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), { socketId: "abcdef0123456789" });
+      Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), clientOrigin("abcdef0123456789"));
 
       const status = parseResult(await client.callTool({ name: "tandem_status", arguments: {} }));
       expect(status.data.modeProvenance).toMatchObject({

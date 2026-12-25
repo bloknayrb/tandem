@@ -112,6 +112,12 @@ const ALLOWED: readonly { file: string; rule: Rule; line: string; reason: string
     reason: "the word inside an error message, not code",
   },
   {
+    file: "src/server/yjs/sync-socket.ts",
+    rule: "http-import",
+    line: 'import http, { type IncomingMessage } from "node:http";',
+    reason: "createServer for the editor's WebSocket; it listens and makes no request",
+  },
+  {
     file: "src/server/launcher/api-routes.ts",
     rule: "bare-fetch",
     line: 'message: "nonce mismatch (single-use; fetch a fresh one from GET /api/launcher/nonce)",',
