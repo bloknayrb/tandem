@@ -184,7 +184,7 @@
   border-radius: 0;
 }
 :root[data-theme="console"] .activity-shell .toast-row.warning {
-  --event-fill: var(--tandem-lcars-orange);
+  --event-fill: var(--tandem-lcars-warning);
 }
 :root[data-theme="console"] .activity-shell .toast-row.error {
   --event-fill: var(--tandem-lcars-red);
@@ -687,7 +687,7 @@
   order: 1;
   z-index: var(--tandem-z-titlebar);
 }
-/* The red band is already a drag surface. Let the title bar's gap
+/* The trim band is already a drag surface. Let the title bar's gap
    separate the menu key from both it and the window controls. */
 :root[data-theme="console"] .title-bar-spacer:not(.title-bar-spacer-fixed),
 :root[data-theme="console"] .title-bar-spacer-sm {
@@ -1219,7 +1219,7 @@
   background: var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .activity-anchor .activity-shell.has-warning .led {
-  background: var(--tandem-lcars-orange);
+  background: var(--tandem-lcars-warning);
 }
 :root[data-theme="console"] .activity-anchor .pill-row .count {
   border: 0;
@@ -1422,7 +1422,7 @@
   outline: 2px solid var(--tandem-lcars-orange);
   outline-offset: 2px;
 }
-/* The red block fills whatever height the headings leave in the column. */
+/* The trim block fills whatever height the headings leave in the column. */
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y {
   padding: 0 !important;
   background: var(--tandem-lcars-trim);
@@ -2477,7 +2477,7 @@
   box-shadow: none;
 }
 :root[data-theme="console"] .toast-card.warning {
-  --alert-band: var(--tandem-lcars-orange);
+  --alert-band: var(--tandem-lcars-warning);
 }
 :root[data-theme="console"] .toast-card.error {
   --alert-band: var(--tandem-lcars-red);

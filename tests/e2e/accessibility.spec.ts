@@ -829,7 +829,9 @@ for (const surface of SURFACES.filter((s) => SLATE_SURFACES.includes(s.name))) {
     });
     try {
       await surface.open(page);
-      await expect(page.locator("html")).toHaveAttribute("data-console-colors", "slate");
+      await expect(
+        page.locator('html[data-theme="console"][data-console-colors="slate"]'),
+      ).toHaveCount(1);
       await settle(page);
       const { violations } = await scan(page);
       expect(violations).toEqual([]);

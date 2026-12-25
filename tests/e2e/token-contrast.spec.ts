@@ -154,6 +154,7 @@ async function measure(page: Page, theme: string): Promise<Array<Pair & { ratio:
           "blue",
           "red",
           "trim",
+          "warning",
         ]) {
           const bg = `--tandem-lcars-${fill}`;
           if (!resolve(bg) || !resolve("--tandem-lcars-ink"))
@@ -270,9 +271,9 @@ for (const theme of THEMES) {
     // `add` skips undefined tokens) + 52 ladder rows (4 tiers × 13 surfaces)
     // + 12 agent rows (2 local tokens × 6 surfaces) = 75.
     expect(results.length).toBeGreaterThan(50);
-    // 10 fills and 5 text colors on 3 grounds, or the Console palette went unmeasured.
+    // 11 fills and 5 text colors on 3 grounds, or the Console palette went unmeasured.
     expect(results.filter((r) => r.name.startsWith("Console ")).length).toBe(
-      theme.startsWith("console") ? 25 : 0,
+      theme.startsWith("console") ? 26 : 0,
     );
     // The two sets must not measure the same colors: that is what a selector
     // that stopped matching looks like.
