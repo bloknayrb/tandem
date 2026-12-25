@@ -1,7 +1,7 @@
 import envPaths from "env-paths";
 import fs from "fs";
 import path from "path";
-import { TOKEN_FILE_NAME } from "../shared/constants.js";
+import { TOKEN_FILE_NAME, TOKEN_TEMP_PREFIX } from "../shared/constants.js";
 import { ATOMIC_TEMP_PREFIX, atomicWrite } from "./file-io/index.js";
 import { hardenPrivateDir } from "./file-io/private-dir.js";
 
@@ -82,8 +82,6 @@ const TOKEN_FILES = new Set([
   `${TOKEN_FILE_NAME}.stand-in`,
   `${TOKEN_FILE_NAME}.in-keychain`,
 ]);
-/** Shared by `src/cli/rotate-token.ts` and `token_store.rs`. */
-const TOKEN_TEMP_PREFIX = `.${TOKEN_FILE_NAME}-tmp-`;
 
 /**
  * The five things the one-time migration must NOT copy.

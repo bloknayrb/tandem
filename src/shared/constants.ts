@@ -253,7 +253,8 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *   5 — PMD spec aad68c6: `.pmd` struck text (`~~x~~`), task boxes (`- [ ]`),
  *       GitHub tables without edge pipes; an older one holds escaped text.
  *   6 — `.md` math kept verbatim; an older session holds it stripped of backslashes.
- *   7 — #2362: a `.md` table's short rows are filled up with empty cells.
+ *   7 — #2362: a `.md` table's short rows are filled up with empty cells. Also
+ *       fewer backslashes in footnotes, definitions and images kept as source.
  */
 export const DOCUMENT_MODEL_REVISION = 7;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
@@ -603,6 +604,8 @@ export const CHANNEL_MAX_SSE_BUFFER_BYTES = 1_000_000;
 
 /** Auth token filename inside the app-data directory. */
 export const TOKEN_FILE_NAME = "auth-token";
+/** A half-written token file; `src-tauri/src/token_store.rs` spells it for itself. */
+export const TOKEN_TEMP_PREFIX = `.${TOKEN_FILE_NAME}-tmp-`;
 
 /** Default MCP bind host — loopback only by default. */
 export const DEFAULT_BIND_HOST = "127.0.0.1";

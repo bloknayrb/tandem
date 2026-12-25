@@ -33,9 +33,12 @@ import { playConsoleSound } from "../shell/console-sounds";
     reply plays a Console sound, at this volume, instead of the reply sound above. If the reply
     sound is None or its volume is 0, replies stay silent.
   </div>
-  {#if !consoleSoundSettings.remembered}
-    <span role="status">This window can't save that choice. It lasts until you close the window.</span>
-  {/if}
+  <!-- Always there: screen readers announce a change inside a status, not a new one. -->
+  <span role="status">
+    {#if !consoleSoundSettings.remembered}
+      This window can't save that choice. It lasts until you close the window.
+    {/if}
+  </span>
 </div>
 
 <style>

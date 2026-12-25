@@ -8,7 +8,13 @@
 
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { loadMarkdown, saveMarkdown } from "../../../src/server/file-io/markdown.js";
+import {
+  loadMarkdown,
+  loadMarkdownTree,
+  type MarkdownRoot,
+  mdParser,
+  saveMarkdown,
+} from "../../../src/server/file-io/markdown.js";
 
 const open = (source: string): Y.Doc => {
   const doc = new Y.Doc();
@@ -39,6 +45,7 @@ describe("a save adds no backslash that changes nothing", () => {
     "the tandem_* tools, snake_case and mcp__name\n",
     "_shared.ts is next to it\n",
     "the .claude* files\n",
+    "x[^1]\n\n[^1]: see [REAL] ok\n\n[a]: /u\n",
   ])("%j", (source) => {
     expect(save(source)).toBe(source);
   });
@@ -54,6 +61,13 @@ describe("a backslash that is needed stays", () => {
     "[a]\\[ x\n\n[a]: /u\n",
     "[a \\[ b](u)\n",
     "\\[b][a]\n\n[a]: /u\n",
+    // After a reference, `[b]` would be read as its label.
+    "[a]\\[b] x\n\n[a]: /u\n",
+    "[^1]\\[b] x\n\n[^1]: n\n",
+    // A footnote's text, kept as source: the definition is elsewhere in the file.
+    "x[^1]\n\n[^1]: see \\[a]\n\n[a]: /u\n",
+    "x[^1]\n\n[^1]: see \\[^2]\n\n[^2]: b\n",
+    "x[^1]\n\n[^1]: see [a]\\[b]\n\n[a]: /u\n",
     // Task boxes: the first four lost their backslash before this module.
     "- \\[x] foo\n",
     "- \\[X] foo\n",
@@ -80,6 +94,11 @@ describe("a backslash that is needed stays", () => {
   it("a run of underscores inside a word is freed whole or not at all", () => {
     // `a\__b` leaves the second one behind punctuation, where it can open emphasis.
     expect(save("mcp\\_\\_tandem and tandem_ x\n")).toBe("mcp__tandem and tandem_ x\n");
+  });
+
+  it("one file's definitions are forgotten when the next is opened", () => {
+    save("[a] x\n\n[a]: /u\n");
+    expect(save("x[^1]\n\n[^1]: see [a]\n")).toBe("x[^1]\n\n[^1]: see [a]\n");
   });
 
   it("a definition nested in a footnote still counts", () => {
@@ -113,3 +132,20 @@ it.each(["[", "*", "_", "&", "#", "a_ ", "] ", "\\\\"])(
   },
   20_000,
 );
+
+it("a file's labels are not gone through again for every footnote", () => {
+  const source = Array.from({ length: 6_000 }, (_, i) => `x[^${i}]\n\n[^${i}]: note\n`).join("\n");
+  const tree = mdParser.parse(source) as MarkdownRoot;
+  // The best of three, so one pause of a busy machine does not decide it.
+  const time = (olderSource: boolean): number =>
+    Math.min(
+      ...[1, 2, 3].map(() => {
+        const from = performance.now();
+        loadMarkdownTree(new Y.Doc(), source, tree, { olderSource });
+        return performance.now() - from;
+      }),
+    );
+  // The older source knows no labels, so it is this machine's own yardstick. When
+  // each footnote copied them all the load took about ten times as long.
+  expect(time(false)).toBeLessThan(5 * time(true));
+}, 60_000);

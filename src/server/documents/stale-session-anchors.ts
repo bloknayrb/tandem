@@ -14,11 +14,6 @@
  * and used only if it is the very text the envelope was written against. The
  * records are then moved by the same line diff every content-replacing reload
  * uses (`reload-remap.ts`).
- *
- * Not covered: a closed file with a formula inside a footnote or a link
- * definition that the older version stored with extra backslashes. Those are
- * held as re-written source, which this reading writes as today's save does, so
- * the hashes differ and the comments keep their stored positions.
  */
 
 import { readFile } from "node:fs/promises";
@@ -148,7 +143,7 @@ export async function moveStaleAnchors(
   // if a renamed file's are looked for.
   let old: OldText | undefined;
   const olderHash: OlderHash = async (wanted) => {
-    for await (const reading of olderReadings(filePath, extractText(doc))) {
+    for await (const reading of olderReadings(filePath)) {
       const hash = contentHash(reading.oldText);
       if (!(await wanted(hash))) continue;
       old = reading;
@@ -186,33 +181,32 @@ async function storedContentHash(filePath: string): Promise<string | undefined> 
 // screened (`resolveAndValidatePath`: UNC, extension, size) and has just read to
 // open this document, so the read below reaches nothing the open did not.
 /**
- * The file as the versions before revisions 6 (math) and 7 (short table rows)
- * read it, newest first, or nothing where it holds neither. Before 7 a table was
- * stored even or not, depending on whether an editor had shown it, so math is
- * tried with both, unless the first reading shows (it gives `current`, the text
- * of today) that no row is short.
+ * The file as the versions before revisions 6 (math) and 7 (short table rows,
+ * fewer backslashes in what is kept as source) read it, newest first, or nothing
+ * where it holds none of them. Before 7 a table was stored even or not, depending
+ * on whether an editor had shown it, so math is tried with both. Every reading
+ * keeps source as 1.2.1 did: 6 and 7 came out together.
  */
-async function* olderReadings(filePath: string, current: string): AsyncGenerator<OldText> {
+async function* olderReadings(filePath: string): AsyncGenerator<OldText> {
   try {
     const source = await readFile(filePath, "utf-8");
     const text = stripBom(toLf(source));
     // An escaped dollar can read differently too, so those count.
     const math = /\$\$|\\\$/.test(text) || DOLLAR_REFERENCE.test(text) || scanMath(text).length > 0;
     const table = mayHoldTable(text);
+    // A definition, or an image in a sentence, was kept with other backslashes.
+    const keptAsSource = text.includes("]:") || text.includes("![");
     const readings = [
+      ...(keptAsSource ? [{ math: true, evenTables: true }] : []),
       ...(table ? [{ math: true, evenTables: false }] : []),
       ...(math ? [{ math: false, evenTables: true }] : []),
       ...(math && table ? [{ math: false, evenTables: false }] : []),
     ];
-    let allEven = false;
     for (const reading of readings) {
-      if (allEven && !reading.evenTables) continue;
       const tree = await parseMarkdownTree(text, reading);
       const scratch = new Y.Doc();
-      withInternal(scratch, () => loadMarkdownTree(scratch, source, tree));
-      const old = capture(scratch, filePath);
-      if (reading.math) allEven = old.oldText === current;
-      yield old;
+      withInternal(scratch, () => loadMarkdownTree(scratch, source, tree, { olderSource: true }));
+      yield capture(scratch, filePath);
     }
   } catch (err) {
     console.error(

@@ -972,6 +972,58 @@ describe("corrupt ydocState quarantine (#1800)", () => {
     });
   });
 
+  describe("comments follow their words when what is kept as source has other backslashes", () => {
+    // As 1.2.1 stored each file: footnotes, definitions and images in a sentence
+    // are source written by its own rules.
+    it.each([
+      ["a badge", "A ![b](u?a=1&b=2) c.", "A ![b](u?a=1\\&b=2) c."],
+      ["a lone bracket", "x[^1]\n\n[^1]: Alt+[ b", "x[^1]\n[^1]: Alt+\\[ b"],
+      [
+        "an escaped label",
+        "x[^1]\n\n[^1]: see \\[a] b\n\n[a]: /u",
+        "x[^1]\n[^1]: see [a] b\n[a]: /u",
+      ],
+      [
+        "math against a table",
+        "| a | b |\n|---|---|\n| 1 | 2 |\n$$\nx\n$$",
+        "a\nb\n1\n2\n$$\nx\n$$",
+      ],
+      [
+        "a label in a comment",
+        "x[^1]\n\n[^1]: n [a] <!-- [a]: -->",
+        "x[^1]\n[^1]: n [a] <!-- [a]: -->",
+      ],
+      ["a formula", "x[^1]\n\n[^1]: so $a_{b}$ b", "x[^1]\n[^1]: so $a\\_{b}$ b"],
+      [
+        "a table too",
+        "A ![b](u?a=1&b=2&c=3) c.\n\n| a | b |\n|---|---|\n| 1 |",
+        "A ![b](u?a=1\\&b=2\\&c=3) c.\na\nb\n1",
+      ],
+    ])("in a closed file with %s", async (name, source, before) => {
+      const { resolved } = await writeDocFile(
+        `${name.replaceAll(" ", "-")}.md`,
+        `${source}\n\nThe target word.\n`,
+      );
+      const old = `${before}\nThe target word.`;
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(extractText(doc).indexOf("target")).not.toBe(from);
+      expect(extractText(doc).slice(ann.range.from, ann.range.to)).toBe("target");
+    });
+  });
+
   // ------------------------------------------------------------------
   // Post-A2 dual-name cases: legacy + hashed records for one document.
   // ------------------------------------------------------------------
