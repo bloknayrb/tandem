@@ -49,13 +49,17 @@ describe("a backslash that is needed stays", () => {
     // Links, references and definitions.
     "\\[a `b`]: c\n",
     "\\[a **b**] c\n\n[a **b**]: /u\n",
+    "\\[ $a]: b$\n",
+    "- > \\[b: $a]: b$\n",
     "[a]\\[ x\n\n[a]: /u\n",
     "[a \\[ b](u)\n",
+    "\\[b][a]\n\n[a]: /u\n",
     // Task boxes: the first four lost their backslash before this module.
     "- \\[x] foo\n",
     "- \\[X] foo\n",
     "- \\[ ] foo\n",
     "1. \\[x] foo\n",
+    "- [a]: /u\n  \\[x] foo\n",
     // Headings, bullets and rules.
     "\\# foo\n",
     "\\#\tfoo\n",
@@ -97,12 +101,12 @@ it("a backslash in a web address is not doubled on every save", () => {
   expect(save(once)).toBe(once);
 });
 
-it.each(["[", "*", "_", "&", "#", "a_ ", "] "])(
+it.each(["[", "*", "_", "&", "#", "a_ ", "] ", "\\\\"])(
   "stays quick on 16K of %j",
   (piece) => {
     const doc = open("start\n");
     const text = (doc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
-    text.insert(5, ` ${piece.repeat(16_000)}`);
+    text.insert(5, ` a${piece.repeat(16_000)}b`);
     const from = performance.now();
     saveMarkdown(doc);
     expect(performance.now() - from).toBeLessThan(5_000);

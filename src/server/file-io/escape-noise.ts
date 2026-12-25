@@ -17,6 +17,11 @@ interface TextFacts {
   closesLater: boolean;
   /** A later `]` is followed by `(` or `:`, which make a link or a definition. */
   linksLater: boolean;
+  /**
+   * What the next node in the block starts with, when that is text or raw
+   * source. The library's `info.after` says `<` for every raw node, `[a]` too.
+   */
+  next: string;
   /** `_` runs in the whole block that could open or close emphasis. */
   underscores: number;
   /** The same for `*`, those that emphasis and strong are written with included. */
@@ -64,7 +69,8 @@ export function noiseContext(tree: Root, whole: boolean): NoiseContext {
       if (open !== -1 && node.value.includes("]:", open)) definitions = true;
     }
     if (node.type === "listItem" && node.checked == null) {
-      const first = node.children[0];
+      // A definition above it is raw text, which the reader takes out of the way.
+      const first = node.children.find((child) => child.type !== "html");
       if (first?.type === "paragraph" && first.children[0]) itemStarts.add(first.children[0]);
     }
     if (node.type === "paragraph" || node.type === "heading" || node.type === "tableCell") {
@@ -94,7 +100,7 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
   // The separator keeps runs in neighbouring nodes apart, which counts too many
   // rather than too few.
   const all = leaves.map((l) => l.value).join("\0");
-  const underscores = count(all, /(?<![\w])_+|(?<=\w)_+(?!\w)/g);
+  const underscores = count(all, /(?<!\w)_+|(?<=[^\W_])_+(?!\w)/g);
   const asterisks = count(all, /\*+/g) + marks;
   let closesLater = false;
   let linksLater = false;
@@ -105,7 +111,14 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
     if (mail) closesLater = linksLater = true;
     if (node.type === "text") {
       const startsItem = itemStarts.has(node);
-      facts.set(node, { closesLater, linksLater, underscores, asterisks, startsItem });
+      facts.set(node, {
+        closesLater,
+        linksLater,
+        next: next.slice(0, 1),
+        underscores,
+        asterisks,
+        startsItem,
+      });
     }
     // A link's own brackets pair up: whatever its text holds stays inside them.
     if (!inLink && !(node.type === "html" && bracketsPaired(value)) && value.includes("]")) {
@@ -117,8 +130,10 @@ function addBlockFacts(block: Nodes, itemStarts: Set<Nodes>, facts: Map<Nodes, T
   }
 }
 
-/** `[ ]` or `[x]` where a list item's text begins: a task box, escaped or not. */
-const TASK_BOX = /^\\\[(?:[xX]|\s+)\]/;
+/** Does this text, still escaped, begin with what would be a live task box if it were not? */
+export function opensTaskBox(escaped: string, facts: TextFacts | undefined): boolean {
+  return facts?.startsItem === true && /^\\\[(?:[xX]|\s+)\]/.test(escaped);
+}
 
 /**
  * `escaped` (from `state.safe`) without the backslashes that change nothing.
@@ -139,18 +154,7 @@ export function freeNoise(
 
   // A bare `[` inside a link's own text would take the `]` that ends it.
   if (s.includes("\\[") && !state.stack.includes("label")) {
-    const lastClose = shielded && s.includes("]") ? s.length : s.lastIndexOf("]");
-    const lastColon = Math.max(s.lastIndexOf("]:"), s.lastIndexOf("]\\:"));
-    const joinsNext = s.endsWith("]") && /^[(:]/.test(info.after);
-    s = s.replace(/\\([\s\S])/g, (pair, char: string, at: number) => {
-      if (char !== "[") return pair;
-      // `[a][`: a bare one would stop `[a]` before it from being a reference.
-      if (at === 0 && info.before === "]" && context.definitions) return pair;
-      if (lastClose < at && !shielded && !facts.closesLater) return "[";
-      if (context.definitions || facts.linksLater || joinsNext || lastColon > at) return pair;
-      if (at === 0 && facts.startsItem && (shielded || TASK_BOX.test(s))) return pair;
-      return "[";
-    });
+    s = freeBrackets(s, info, facts, context.definitions, shielded);
   }
 
   // Between two spaces neither can open or close anything. The first on a line
@@ -162,6 +166,28 @@ export function freeNoise(
   if (facts.underscores === 1) s = freeRun(s, "_", info);
   if (facts.asterisks === 1) s = freeRun(s, "*", info);
   return s;
+}
+
+function freeBrackets(
+  s: string,
+  info: Info,
+  facts: TextFacts,
+  definitions: boolean,
+  shielded: boolean,
+): string {
+  // A formula taken out of `s` may hold either, so assume the last thing in it does.
+  const lastClose = shielded ? s.length : s.lastIndexOf("]");
+  const lastColon = shielded ? s.length : Math.max(s.lastIndexOf("]:"), s.lastIndexOf("]\\:"));
+  const joinsNext = s.endsWith("]") && /[(:]/.test(info.after.slice(0, 1) + facts.next);
+  const mayLink = definitions || facts.linksLater || joinsNext;
+  return s.replace(/\\([\s\S])/g, (pair, char: string, at: number) => {
+    if (char !== "[") return pair;
+    // `[a][`: a bare one would stop `[a]` before it from being a reference.
+    if (at === 0 && info.before === "]" && definitions) return pair;
+    if (lastClose < at && !facts.closesLater) return "[";
+    if (mayLink || lastColon > at) return pair;
+    return at === 0 && opensTaskBox(s, facts) ? pair : "[";
+  });
 }
 
 function freeRun(s: string, char: "_" | "*", info: Info): string {

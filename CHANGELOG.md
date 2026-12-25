@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Saving a Markdown file adds far fewer backslashes.** Text such as `Alt+[`, `#123` at the start of a line, `2 * 3`, `tandem_*` or an address with `&` in it was saved with a backslash that changed nothing. Tandem now leaves it out wherever the file reads the same without it. A backslash of your own that changed nothing can go too.
+- **Saving a Markdown file adds far fewer backslashes.** Text such as `Alt+[`, `#123` at the start of a line, `2 * 3`, `tandem_*` or an address with `&` in it was saved with a backslash that changed nothing. Tandem now leaves it out in most places where the file reads the same without it. A backslash of your own that changed nothing can go too.
 - **An escaped task box stays text.** A list item starting `\[x]` was saved without its backslash and came back as a ticked box.
 - **A web address with a backslash in it no longer gains another on every save.**
 - **Unsaved edits are no longer lost when their document can't be reopened (#2619).** If a file grew past 16 MB, was moved or was deleted while Tandem still held edits you hadn't saved, those edits were deleted, at once or after 30 days, and nothing said so. Tandem now keeps them in a copy, tells you once where it is, and brings them back by itself if the file can be opened again within 30 days.

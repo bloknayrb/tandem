@@ -9,7 +9,13 @@ import * as Y from "yjs";
 import { startsWithFrontmatter } from "../../shared/frontmatter.js";
 import { mathBlockSource } from "../../shared/math/scan.js";
 import { joinTightItemBlocks } from "./block-join.js";
-import { freeNoise, NO_NOISE_CONTEXT, narrowUnsafe, noiseContext } from "./escape-noise.js";
+import {
+  freeNoise,
+  NO_NOISE_CONTEXT,
+  narrowUnsafe,
+  noiseContext,
+  opensTaskBox,
+} from "./escape-noise.js";
 import {
   normalizeAndRecordLineEnding,
   restoreBom,
@@ -207,12 +213,11 @@ const mdStringifier = unified()
         const shielded = math.text !== node.value;
         let s = state.safe(math.text, info);
 
-        const startsItem = activeNoise.facts.get(node)?.startsItem ?? false;
-
         // Will the next sibling's serialized output start with `[`? If yes,
         // a `\[label]` at the end of our text node must stay escaped — the
         // un-escaped `[label][...]` would be parsed as a full reference link.
-        const nextStartsBracket = typeof info.after === "string" && info.after.startsWith("[");
+        const nextStartsBracket =
+          info.after.startsWith("[") || activeNoise.facts.get(node)?.next === "[";
 
         // 1. `\[label]`: un-escape only when `label` does NOT match any
         //    `definition` identifier in this tree (otherwise the un-escaped
@@ -227,7 +232,7 @@ const mdStringifier = unified()
           const atEnd = offset + match.length === s.length;
           if (atEnd && nextStartsBracket) return match;
           // A task box the author escaped would become a live one.
-          if (offset === 0 && startsItem && /^(?:[xX]|\s+)$/.test(label)) return match;
+          if (offset === 0 && opensTaskBox(match, activeNoise.facts.get(node))) return match;
           return activeRefDefs.has(normalizeLabel(math.restore(label))) ? match : `[${label}]`;
         });
 
@@ -338,9 +343,8 @@ const mdStringifier = unified()
  * Serialize an mdast Root tree to markdown using the project's configured
  * serializer. Exposed for tests and any future code path that has an mdast
  * tree but no Y.Doc. Reuses the frozen `mdStringifier`; the per-tree ref-def
- * set is published to `activeRefDefs` before stringify (already lowercase +
- * whitespace-collapsed by mdast/from-markdown; labels pulled from text nodes
- * are re-normalized before comparison in the handler). `whole: false` says the
+ * set is published to `activeRefDefs` before stringify (definition labels and
+ * the labels of text nodes both go through `normalizeLabel`). `whole: false` says the
  * tree is a piece of a file, whose definitions it cannot see.
  */
 export function serializeMdast(tree: Root, { math = true, whole = true } = {}): string {
