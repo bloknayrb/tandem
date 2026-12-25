@@ -147,7 +147,7 @@ describe("the redirect invariant (Unit 6)", () => {
     // Since Unit 7c these live in `documents/reload-family.ts`; the four
     // consumers and their entitlements are unchanged by that move.
     "server/mcp/routes/backups.ts": ["restoreDocumentFromBackup"],
-    "server/mcp/docx-apply.ts": ["restoreDocumentFromBackup"],
+    "server/mcp/restore-backup.ts": ["restoreDocumentFromBackup"],
     "server/mcp/routes/document-reload.ts": ["reloadDocumentFromMarkdown"],
     "server/mcp/routes/external-conflict.ts": ["resolveExternalConflict"],
     // Settings > Replay tutorial (#2605): restores welcome.md's original text.

@@ -11,11 +11,11 @@
  * through an unbroken promise chain rooted in the awaited
  * `transport.handleRequest(...)` call in the `/mcp` route:
  *
- *   handleRequest (streamableHttp.js)
- *     → onmessage(...)                  (webStandardStreamableHttp.js, sync call)
- *     → Protocol._onrequest             (shared/protocol.js)
- *     → Promise.resolve().then(handler) (shared/protocol.js)
- *     → McpServer's CallToolRequestSchema handler (server/mcp.js)
+ *   the transport's handleRequest
+ *     → onmessage(...)                  (a sync call)
+ *     → Protocol._onrequest
+ *     → Promise.resolve().then(handler)
+ *     → McpServer's `tools/call` handler
  *     → the registered tool callback
  *
  * Every hop is a `.then()`/`await` continuation of the original call — there is

@@ -7,6 +7,7 @@ import {
   type ContextMenuActionId,
   isContextMenuActionId,
 } from "../../src/client/editor/context-menu/types";
+import { HIGHLIGHT_COLORS } from "../../src/shared/constants";
 
 // ---- detectContext --------------------------------------------------------
 
@@ -146,6 +147,7 @@ function makeEditor(options: EditorOptions = {}) {
   const chain = makeChainSpy();
   const dispatch = vi.fn();
   const focus = vi.fn();
+  const pasteText = vi.fn();
   const tr = {
     replaceSelection: () => tr,
     scrollIntoView: () => tr,
@@ -160,12 +162,12 @@ function makeEditor(options: EditorOptions = {}) {
     chain: () => chain.proxy,
     state: {
       schema,
-      selection: { empty: false, from: 1, to: 2, $from: { marks: () => [] } },
+      selection: { empty: false, from: 1, to: 2, $from: { marks: () => [] }, eq: () => true },
       tr,
     },
-    view: { dispatch, focus },
+    view: { dispatch, focus, pasteText },
   };
-  return { editor: editor as never, chainCalls: chain.calls, dispatch, focus };
+  return { editor: editor as never, chainCalls: chain.calls, dispatch, focus, pasteText };
 }
 
 function baseDeps(editor: never) {
@@ -178,6 +180,7 @@ function baseDeps(editor: never) {
     focusChat: vi.fn(),
     composeAnnotation: vi.fn(),
     editLink: vi.fn(),
+    applyHighlight: vi.fn(),
     isAiDisabled: vi.fn(() => false),
   };
 }
@@ -187,13 +190,19 @@ async function run(
   overrides: Partial<ReturnType<typeof baseDeps>> = {},
   editorOptions: EditorOptions = {},
 ) {
-  const { editor, chainCalls, dispatch, focus } = makeEditor(editorOptions);
+  const { editor, chainCalls, dispatch, focus, pasteText } = makeEditor(editorOptions);
   const deps = { ...baseDeps(editor), ...overrides };
   await dispatchContextAction(id, deps);
-  return { chainCalls, dispatch, focus, deps };
+  return { chainCalls, dispatch, focus, pasteText, deps };
 }
 
 describe("dispatchContextAction", () => {
+  it("leaves the table alone once the document is read-only or closed (#1370)", async () => {
+    for (const editorOptions of [{ editable: false }, { destroyed: true }]) {
+      expect((await run("ctx:table:deleteTable", {}, editorOptions)).chainCalls).toEqual([]);
+    }
+  });
+
   it("maps each table id to the correct Tiptap command", async () => {
     const cases: [ContextMenuActionId, string][] = [
       ["ctx:table:insertRowAbove", "addRowBefore"],
@@ -208,6 +217,28 @@ describe("dispatchContextAction", () => {
     ];
     for (const [id, cmd] of cases) {
       expect((await run(id)).chainCalls).toContain(cmd);
+    }
+  });
+
+  it("maps each highlight id to its color, in a read-only document too", async () => {
+    const cases: [ContextMenuActionId, string | null][] = [
+      ["ctx:highlight:yellow", "yellow"],
+      ["ctx:highlight:green", "green"],
+      ["ctx:highlight:blue", "blue"],
+      ["ctx:highlight:pink", "pink"],
+      ["ctx:highlight:none", null],
+    ];
+    // A color added to the picker must get a menu item.
+    expect(cases.flatMap(([, color]) => color ?? []).sort()).toEqual(
+      Object.keys(HIGHLIGHT_COLORS).sort(),
+    );
+    for (const [id, color] of cases) {
+      const { deps } = await run(id, {}, { editable: false });
+      expect(deps.applyHighlight).toHaveBeenCalledExactlyOnceWith(color);
+      const destroyed = await run(id, {}, { destroyed: true });
+      expect(destroyed.deps.applyHighlight).not.toHaveBeenCalled();
+      const moved = await run(id, { isTargetCurrent: vi.fn(() => false) });
+      expect(moved.deps.applyHighlight).not.toHaveBeenCalled();
     }
   });
 
@@ -307,16 +338,20 @@ describe("dispatchContextAction", () => {
     expect(readOnly.deps.editLink).not.toHaveBeenCalled();
   });
 
-  it("pastePlain reads the clipboard and dispatches an insertion", async () => {
-    const { dispatch, deps } = await run("ctx:pastePlain");
+  it("pastePlain reads the clipboard and pastes it the way Ctrl+Shift+V does", async () => {
+    const { pasteText, deps } = await run("ctx:pastePlain");
     expect(deps.readClipboardText).toHaveBeenCalled();
-    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(pasteText).toHaveBeenCalledExactlyOnceWith(
+      "pasted text",
+      // With the text on it, or `handlePaste` never sees it.
+      expect.objectContaining({ clipboardData: expect.anything() }),
+    );
   });
 
   it("pastePlain is a no-op on empty/denied clipboard", async () => {
-    const { dispatch } = await run("ctx:pastePlain", {
+    const { pasteText } = await run("ctx:pastePlain", {
       readClipboardText: vi.fn(async () => null),
     });
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(pasteText).not.toHaveBeenCalled();
   });
 });

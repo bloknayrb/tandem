@@ -116,7 +116,7 @@ jobs:
       - name: Create stubs for tauri_build resource checks
         shell: bash
         run: |
-          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/desktop
+          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/codex-acp dist/desktop
           # A bundle resource since the third-party notices work; generated for
           # real by tauri.conf.json's beforeBuildCommand.
           touch dist/desktop/THIRD_PARTY_NOTICES.txt
@@ -221,7 +221,7 @@ jobs:
       - name: Create stubs for tauri_build resource checks
         shell: bash
         run: |
-          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/desktop
+          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/codex-acp dist/desktop
           # A bundle resource since the third-party notices work; generated for
           # real by tauri.conf.json's beforeBuildCommand.
           touch dist/desktop/THIRD_PARTY_NOTICES.txt
@@ -702,6 +702,27 @@ jobs:
       # The probe starts the server with the Node that runs the probe.
       - name: The server runs on the bundled Node
         run: src-tauri/binaries/node-sidecar-${{ matrix.triple }} scripts/ci/ownership-bundle-probe.mjs --expect on
+
+  # Does the committed page-layout engine (vendor/pmd-web/pmd.wasm) come from
+  # the pmd-rs commit its pin names? Rebuilds it from source, reproducibly, and
+  # fails unless the module's SHA-256 and the crate licence list
+  # (vendor/pmd-web/notices.json) match what is committed. pmd-rs is outside
+  # code whose build runs proc-macros, so this job holds no secret, never runs
+  # in a release workflow (#1949), and a pin bump is a reviewed PR.
+  pmd-wasm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Rebuild the layout engine and compare
+        run: node scripts/build-pmd-wasm.mjs --check
+        timeout-minutes: 20
 
   # Does the v1.0 perf harness still run? (#1825)
   #

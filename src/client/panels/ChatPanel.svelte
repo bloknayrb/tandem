@@ -11,8 +11,8 @@ import { SR_ONLY_STYLE } from "../components/live-region.js";
 import { revealFlatRange } from "../editor/reveal-range";
 import type { AcpChatControlsData } from "../hooks/useAcpAppBridge.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
-import { AI_CTA } from "../hooks/useAiReadiness.svelte";
 import { type ComposerLine, messageControlView } from "../ownership/owner-view";
+import { AI_CTA } from "../status/ai-cta";
 import { tandemAgentName } from "../status/tandem-agent.svelte";
 import { agentColor } from "../utils/agent-color";
 import { agentBylineLabel } from "../utils/agentLabel";
@@ -135,7 +135,7 @@ interface Props {
    * always null while ownership is off.
    */
   ownerLineTakeBack: string | null;
-  onOwnerLineRemedy: (remedy: "start" | "settings") => void;
+  onOwnerLineRemedy: (remedy: NonNullable<ComposerLine["remedy"]>) => void;
   /**
    * #2358 PR 5e: each unanswered message's published pickup clock (its
    * `since`, ownership design §6.5), which the pickup row counts from; empty
@@ -269,7 +269,7 @@ $effect(() => {
 let now = $state(Date.now());
 // Either row replaces the pickup row (one answer to "what is happening with my
 // message"); the template and the live region put the resume row first.
-const acpActive = $derived(acpControls?.active === true);
+const acpName = $derived(localPeriod ? null : (acpControls?.agentName ?? null));
 const pickup = $derived(
   tandemClaudeResume || tandemClaudeGreetingLate
     ? null
@@ -284,7 +284,7 @@ const pickup = $derived(
 const pickupKind = $derived(pickup?.kind ?? null);
 // Beside the pickup row, not instead of it: "still waiting" stays true.
 const claudeCodeOffer = $derived(
-  showClaudeCodeOffer(claudeCodeOfferEligible, messages.length, pickup, localPeriod || acpActive),
+  showClaudeCodeOffer(claudeCodeOfferEligible, messages.length, pickup, localPeriod || !!acpName),
 );
 // The primitive, for the scroll effect: `chatResume` returns a new object on
 // every recompute, and an effect reading the object would scroll a reader who
@@ -845,7 +845,7 @@ async function exportChat() {
           ? GREETING_LATE_TEXT
           : claudeCodeOffer
             ? CLAUDE_CODE_OFFER_TEXT
-            : chatPickupAnnouncement(pickupKind)}
+            : chatPickupAnnouncement(pickup)}
       data-testid="chat-pickup-live"
     />
     <!-- A notice row arriving live (#1123 part B, R6.2): its own announcer,
@@ -910,7 +910,7 @@ async function exportChat() {
       {/if}
     </div>
   {/if}
-  <AcpChatControls controls={acpControls} {aiDisabled} />
+  <AcpChatControls controls={acpControls} {aiDisabled} {localPeriod} />
   <div class="chat-input-area">
     <textarea
       bind:this={internalInputEl}
@@ -918,8 +918,8 @@ async function exportChat() {
       oninput={(e) => (inputText = (e.target as HTMLTextAreaElement).value)}
       onkeydown={handleKeyDown}
       disabled={aiDisabled}
-      placeholder={aiDisabled ? AI_OFF_TITLE : acpActive ? "Message OpenCode…" : "Message your AI…"}
-      aria-label={aiDisabled ? AI_OFF_TITLE : acpActive ? "Message OpenCode" : "Message your AI"}
+      placeholder={aiDisabled ? AI_OFF_TITLE : `Message ${acpName ?? "your AI"}…`}
+      aria-label={aiDisabled ? AI_OFF_TITLE : `Message ${acpName ?? "your AI"}`}
       rows={1}
       class="chat-textarea"
       data-multiline={composerMultiline}
@@ -929,8 +929,8 @@ async function exportChat() {
       onclick={sendMessage}
       disabled={!inputText.trim() || aiDisabled}
       class="chat-send-btn"
-      aria-label={acpActive ? "Send to OpenCode" : "Send message"}
-      title={acpActive ? "Send to OpenCode · Enter" : "Send · Enter"}
+      aria-label={acpName ? `Send to ${acpName}` : "Send message"}
+      title={acpName ? `Send to ${acpName} · Enter` : "Send · Enter"}
       data-testid="chat-send-btn"
     >
       <span class="console-send-label" aria-hidden="true" hidden>Send</span>

@@ -186,7 +186,7 @@ describe("#1492 — the E2E harness runs on its own reserved ports", () => {
     // BLOCKER-class collision (#1492 review, FINDING 1): the "Port already in
     // use" remedy there tells users to move their REAL Tandem to specific
     // ports. The old candidate pair (4478/4479) was exactly that remedy — a
-    // harness there would freePort()-SIGKILL the desktop app of anyone who
+    // harness there would collide with the Tandem of anyone who
     // followed the product's own docs. No harness port may ever appear in
     // that file, remedy block or otherwise.
     const doc = readFileSync(path.join(ROOT, "docs/troubleshooting.md"), "utf8");

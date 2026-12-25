@@ -7,7 +7,7 @@
  * thin MCP-aware adapter that owns the delivery callback.
  */
 
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import type { Server } from "@modelcontextprotocol/server";
 import {
   formatEventContent,
   formatEventMeta,

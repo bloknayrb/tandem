@@ -1,26 +1,24 @@
 /**
- * #1796 — real-`icacls` proof that `tandem_convertToMarkdown` reports a
- * permission failure on the output directory as `PERMISSION_DENIED`, from
+ * #1796 — real-`icacls` proof that `/api/convert` (a .pmd's Save As) reports a
+ * permission failure on the output directory, which is the source's own folder, as `PERMISSION_DENIED`, from
  * whichever syscall trips on it.
  *
  * Why this has to be a Windows spec, and a real-ACL one:
  *
- * `convert.ts` first classified only `fs.realpath`'s errno. But `realpath`,
- * `findAvailablePath`'s `fs.access` probe and `atomicWrite`'s write are three
+ * `findAvailablePath`'s `fs.access` probe and `atomicWrite`'s write are two
  * mouths of ONE funnel — no write permission on the output directory — and
  * which of them fails first is a function of the ACL's SHAPE, not of the
  * cause. Measured on Windows 11 (26200), unprivileged:
  *
- *   /deny (W)      → `fs.realpath` fails EPERM.
- *   /deny (WD,AD)  → realpath OK, `fs.stat` OK, `fs.access` ENOENT, and
- *                    `atomicWrite`'s writeFile fails EPERM.
+ *   /deny (WD,AD)  → `fs.stat` OK, `fs.access` ENOENT, and `atomicWrite`'s
+ *                    writeFile fails EPERM.
  *
- * The second is the ORDINARY read-but-not-write directory. Unclassified it
- * surfaced over MCP as `INTERNAL_ERROR` and over `/api` as a 423 whose body
- * `sendApiError` overrides with "File is locked by another program." — so the
- * user closes Word, retries, and fails forever.
+ * That is the ORDINARY read-but-not-write directory. Unclassified it surfaced
+ * over `/api` as a 423 whose body `sendApiError` overrides with "File is locked
+ * by another program." — so the user closes the other program, retries, and
+ * fails forever.
  *
- * POSIX cannot stand in for either half. It reports `EACCES` where Windows
+ * POSIX cannot stand in for it. It reports `EACCES` where Windows
  * reports `EPERM`, so the `EPERM` arm in `convert.ts` is reachable on Windows
  * ONLY — it is not a defensive extra alongside `EACCES`, it is the whole of the
  * Windows path, and a future reader who deletes it as dead code breaks
@@ -53,6 +51,7 @@ import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { systemBin } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { pmdText } from "../helpers/pmd-fixture.js";
 
 const WIN = process.platform === "win32";
 const execFileAsync = promisify(execFile);
@@ -90,45 +89,25 @@ describe.runIf(WIN)("convert output permissions — Windows ACL proof (#1796)", 
     }
   });
 
-  /** An open .docx whose conversion will target `outDir`. */
-  function openDocxDoc(dir: string): string {
-    const id = `convert-acl-doc-${counter}`;
-    populateYDoc(getOrCreateDocument(id), "Hello world");
-    addDoc(id, {
-      id,
-      filePath: path.join(dir, `${id}.docx`),
-      format: "docx",
-      readOnly: false,
-      source: "file",
-    });
-    setActiveDocId(id);
-    return id;
-  }
-
   /**
-   * A fresh output directory carrying `denySpec` against the current user.
-   *
-   * `denySpec` is an `icacls` rights string: `(W)` denies write broadly and
-   * `(WD,AD)` denies only "create files" / "create folders", leaving traversal
-   * and read intact. The difference between them is the entire point of this
-   * suite — it decides WHICH syscall reports the failure.
+   * An open .pmd whose own folder denies "create files" / "create folders" to
+   * the current user while leaving traversal and read intact.
    */
-  async function deniedOutputDir(
-    denySpec: string,
-  ): Promise<{ id: string; outDir: string; canonicalOutDir: string }> {
+  async function openPmdInDeniedDir(): Promise<{ id: string; dir: string }> {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "tandem-convert-acl-"));
     roots.push(root);
-    const id = openDocxDoc(root);
-    const outDir = path.join(root, "out");
-    await fsp.mkdir(outDir);
-    // Captured BEFORE the deny goes on, so it does not depend on the ACL shape
-    // leaving `realpath` reachable. See the note on the write spec for why the
-    // canonical form is what the write-path message names.
-    const canonicalOutDir = await fsp.realpath(outDir);
+    const dir = path.join(root, "docs");
+    await fsp.mkdir(dir);
+    const id = `convert-acl-doc-${counter}`;
+    const filePath = path.join(dir, `${id}.pmd`);
+    await fsp.writeFile(filePath, pmdText("Hello world"));
+    populateYDoc(getOrCreateDocument(id), "Hello world");
+    addDoc(id, { id, filePath, format: "pmd", readOnly: false, source: "file" });
+    setActiveDocId(id);
     const sid = await currentUserSid();
-    await icacls([outDir, "/deny", `*${sid}:${denySpec}`]);
-    denied.push([outDir, sid]);
-    return { id, outDir, canonicalOutDir };
+    await icacls([dir, "/deny", `*${sid}:(WD,AD)`]);
+    denied.push([dir, sid]);
+    return { id, dir };
   }
 
   /**
@@ -138,9 +117,9 @@ describe.runIf(WIN)("convert output permissions — Windows ACL proof (#1796)", 
    * `windows-acl-proof` job exists to close. The DACL goes in the message
    * because the cause is always a host difference in how `icacls` computed it.
    */
-  async function assertDenyTook(outDir: string, expectFailingCall: () => Promise<unknown>) {
+  async function assertDenyTook(outDir: string, failingCall: () => Promise<unknown>) {
     try {
-      await expectFailingCall();
+      await failingCall();
     } catch {
       return; // Denied, as intended.
     }
@@ -152,60 +131,20 @@ describe.runIf(WIN)("convert output permissions — Windows ACL proof (#1796)", 
     );
   }
 
-  it("deny (W): realpath itself fails EPERM and is reported as PERMISSION_DENIED", async () => {
-    const { id, outDir } = await deniedOutputDir("(W)");
-    // Precondition AND the measurement this spec pins: on Windows the errno is
-    // EPERM, so `convert.ts`'s EACCES/EPERM arm is load-bearing here and the
-    // EACCES half alone (all POSIX can prove) would let this through unmapped.
-    await assertDenyTook(outDir, () => fsp.realpath(outDir));
-    await expect(fsp.realpath(outDir)).rejects.toMatchObject({ code: "EPERM" });
+  it("deny (WD,AD): stat succeeds and the WRITE fails as PERMISSION_DENIED", async () => {
+    const { id, dir } = await openPmdInDeniedDir();
+    // Every check before the write passes cleanly, so only the write path's
+    // catch can classify this.
+    await expect(fsp.stat(dir).then((s) => s.isDirectory())).resolves.toBe(true);
+    await assertDenyTook(dir, () => fsp.writeFile(path.join(dir, "probe.tmp"), "x"));
 
-    // The RAW path, deliberately, and this asymmetry with the write spec below
-    // is the contract rather than an oversight: this arm fires because
-    // `realpath` FAILED, so there is no canonical form to name and `convert.ts`
-    // echoes what the caller supplied (`resolvedOutput`, pre-realpath).
-    await expect(convertToMarkdown(id, outDir)).rejects.toMatchObject({
+    await expect(convertToMarkdown(id)).rejects.toMatchObject({
       code: "PERMISSION_DENIED",
-      message: expect.stringContaining(outDir),
+      message: expect.stringContaining(dir),
     });
-    // Which arm fired: the resolver's, not the writer's.
-    await expect(convertToMarkdown(id, outDir)).rejects.toMatchObject({
-      message: expect.stringContaining("resolving output directory"),
-    });
-  });
-
-  it("deny (WD,AD): realpath/stat/access all succeed and the WRITE fails as PERMISSION_DENIED", async () => {
-    const { id, outDir, canonicalOutDir } = await deniedOutputDir("(WD,AD)");
-    // The shape that was reported wrongly. Every check `convert.ts` performs
-    // BEFORE the write passes cleanly, which is why classifying `realpath`
-    // alone could not catch it — pinned here so a "realpath already covers
-    // this" simplification of the write-path catch fails loudly.
-    await expect(fsp.realpath(outDir)).resolves.toBeTypeOf("string");
-    await expect(fsp.stat(outDir).then((s) => s.isDirectory())).resolves.toBe(true);
-    await assertDenyTook(outDir, () => fsp.writeFile(path.join(outDir, "probe.tmp"), "x"));
-
-    // The CANONICAL path, not the raw one. `convert.ts` rebuilds `resolvedOutput`
-    // on top of `realpath`'s answer before writing, so the write-path message
-    // names the canonical directory — and on Windows `realpath` EXPANDS an 8.3
-    // short name. CI failed here on exactly that: the runner user is
-    // `runneradmin` (>8 chars), so `mkdtemp` handed the fixture
-    // `C:\Users\RUNNER~1\…` while the message said `C:\Users\runneradmin\…`.
-    // Measured both ways — `path.resolve` does NOT expand 8.3, `fs.realpath`
-    // does — so a raw `stringContaining(outDir)` here is a silent function of
-    // how long the host's username is, and passes on any box without an 8.3
-    // alias. The macOS twin of the same trap is `/var/folders` being a symlink.
-    //
-    // Comparing against the canonical form keeps the assertion (the message
-    // must still name the output directory, which is the user-facing half of
-    // this fix) instead of loosening it to a basename.
-    await expect(convertToMarkdown(id, outDir)).rejects.toMatchObject({
-      code: "PERMISSION_DENIED",
-      message: expect.stringContaining(canonicalOutDir),
-    });
-    // Which arm fired: the writer's, not the resolver's. Without this the spec
-    // above would pass on a build where only `realpath` is classified.
-    await expect(convertToMarkdown(id, outDir)).rejects.toMatchObject({
-      message: expect.stringContaining("writing to output directory"),
+    // Nothing was written, and the errno was Windows' own.
+    await expect(fsp.writeFile(path.join(dir, "probe.tmp"), "x")).rejects.toMatchObject({
+      code: "EPERM",
     });
   });
 });

@@ -19,11 +19,27 @@ import { render } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import AnnotationCardActions from "../../src/client/panels/AnnotationCardActions.svelte";
 import BulkActions from "../../src/client/panels/BulkActions.svelte";
+import type { ReviewSelection } from "../../src/client/panels/review-selection.svelte";
+
+/** Select mode off, with nothing to offer. */
+const NO_SELECTION: ReviewSelection = {
+  active: false,
+  selected: [],
+  selectionKey: "",
+  selectableCount: 0,
+  offers: () => false,
+  has: () => false,
+  start: () => {},
+  stop: () => {},
+  toggle: () => {},
+  toggleAll: () => {},
+};
 
 describe("BulkActions dismiss copy (#1824 item D)", () => {
   it("says Dismiss All on the request row, never Reject", () => {
     const { container, unmount } = render(BulkActions, {
       props: {
+        selection: NO_SELECTION,
         bulkConfirm: null,
         pendingCount: 3,
         allPendingCount: 5,
@@ -43,6 +59,7 @@ describe("BulkActions dismiss copy (#1824 item D)", () => {
   it("says Dismiss (not Reject) on the confirm row", () => {
     const { container, unmount } = render(BulkActions, {
       props: {
+        selection: NO_SELECTION,
         bulkConfirm: "dismiss",
         pendingCount: 3,
         allPendingCount: 5,

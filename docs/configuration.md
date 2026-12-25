@@ -22,7 +22,7 @@ A copy-paste template lives at [.env.example](../.env.example) in the repo root.
 
 | Variable | Default | Description |
 |---|---|---|
-| `TANDEM_NO_SAMPLE` | unset | Set to `1` to skip auto-opening `sample/welcome.md` on first run. |
+| `TANDEM_NO_SAMPLE` | unset | Set to `1` to skip auto-opening `sample/welcome.md` on first run. The desktop app sets it for a start after which it opens files that were waiting. |
 | `TANDEM_CLAUDE_CMD` | `claude` | The Claude Code executable the auto-launcher spawns. A bare name is resolved against `PATH` (absolute entries only; on Windows only `<name>.exe`); a full path also works (it is quoted, so spaces are fine). A **relative** path is refused, because it would resolve against Tandem's Claude's working folder. Unset, the launcher also looks in the native installer's `~/.local/bin` after `PATH` (#2199). Set it if Claude Code is installed under a non-standard name, or on Windows to point past an npm wrapper the launcher can't start — see [troubleshooting](troubleshooting.md#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal). |
 | `TANDEM_DISABLE_LAUNCHER` | unset | Set to `1` to disable the auto-launcher, which otherwise spawns and supervises Claude Code as a managed child process (HTTP mode only, when a `claude-code` integration is configured). Useful for running the server in isolation. |
 | `TANDEM_DISABLE_FIRST_RUN_WIZARD` | unset | Set to `1` to suppress the integration setup wizard's first-run auto-open. Useful for scripted/CI setups where the wizard would otherwise appear on a fresh profile. From the next release it also suppresses the one-time v1.0 setup walkthrough, and it wins over `TANDEM_FORCE_V1_WALKTHROUGH`. |
@@ -67,7 +67,6 @@ None of these is for everyday use. The first three do nothing in a release build
 
 | Variable | Default | Description |
 |---|---|---|
-| `TANDEM_DOCX` | unset | Set to `1` to turn `.docx` support on in `tsx`/`vitest` runs. A release build ignores it: `.docx` [ships dark](glossary.md#ships-dark), fixed by the `DOCX_ENABLED` build define. |
 | `TANDEM_OWNERSHIP` | unset | Only in `tsx`/`vitest` runs: `1` turns multi-session document ownership on and any other value turns it off; unset, it follows the release literal, which is on since the flip (ADR-054). A release build ignores it. |
 | `TANDEM_CLIENT_CONFIG_HOME` | a scratch folder | A stand-in home folder for the Claude Code and Claude Desktop configs a server run from source reads and writes, so development never touches your real `~/.claude.json`. Ignored by a release build, which always uses your real home. Replaces the `client-config-home/` folder in [app data](data-locations.md#app-data-directory). |
 | `TANDEM_FORCE_V1_WALKTHROUGH` | unset | **From the next release.** Set to `1` to show the one-time v1.0 setup walkthrough on a build that is not v1.0, so a release candidate can be smoke-tested. Unlike the three above, a release build honours it. It can only switch the walkthrough on; `TANDEM_DISABLE_FIRST_RUN_WIZARD=1` wins. |
@@ -109,10 +108,10 @@ The main entries ([data-locations.md](data-locations.md#app-data-directory) list
 
 | Path | Purpose |
 |---|---|
-| `sessions/` | One file per opened document, named by a 64-character hash of the file path (URL-encoded path only for `upload://` scratchpads). Holds the Y.Doc snapshot and ephemeral state. |
+| `sessions/` | One file per opened document, named by a 64-character hash of the file path (URL-encoded path only for `upload://` scratchpads). Holds the Y.Doc snapshot and ephemeral state; for a scratchpad it is the only copy on disk, deleted when its tab is closed. |
 | `sessions/__tandem_ctrl__.json` | Cross-document state — chat history, Solo/Tandem mode, multi-doc UI state. |
 | `annotations/` | Durable annotation store. One `.json` file per document. Corrupt files are renamed to `<name>.json.corrupt.<timestamp>` and quarantined instead of deleted. |
-| `auth-token` | npm install only: the auto-generated auth token, mode `0o600`. It always lives in the npm folder above, even when `TANDEM_APP_DATA_DIR` points elsewhere. The desktop app keeps its token in the OS keychain instead, but falls back to this file both ways: it reads it when the keychain has no entry (adopting a token an npm install already created) and writes it when the keychain is unavailable. |
+| `auth-token` | npm install only: the auto-generated auth token, mode `0o600`. It always lives in the npm folder above, even when `TANDEM_APP_DATA_DIR` points elsewhere. The desktop app keeps its token in the OS keychain instead, but falls back to this file both ways: it reads it when the keychain has no entry (adopting a token an npm install already created) and writes it when the keychain can't store it. While neither gives it a token it can trust, it uses the one in `auth-token.stand-in` beside this file. |
 | `annotations/store.lock` | PID file for the annotation writer, used for cross-process safety. Lives inside `annotations/`, not at the app-data root. |
 | `last-seen-version` | Tracks the last Tandem version to launch — drives the CHANGELOG auto-open on upgrade. |
 | `autostart-seen` | Linux only, and only when start-at-login is on. Marks that at least one login launch has happened, so the first one always shows a window even if the tray icon turns out to be invisible. |
@@ -146,7 +145,7 @@ Where the registration lives:
 
 The toggle reads the OS on every Settings open rather than caching a value, so changes you make in Task Manager → Startup, System Settings → Login Items, or `~/.config/autostart` show up correctly. If your system blocks the write, the toggle stays where it was and reports the failure instead of pretending it worked.
 
-**Developer note:** leave this off on a machine where you run Tandem from source. The danger runs from the desktop app to your dev server, not the other way: the desktop app's server, including one started at login, runs the same check for a running Tandem but proceeds whatever it finds (`decideStartupAction` returns `proceed` for the desktop sidecar), and clears `:3478`/`:3479` by stopping whatever holds them, which kills a `npm run dev:server` you left running. The other direction is safe. `tandem start` and `npm run dev:server` check for a live Tandem first and exit with an error instead of stopping it, and `npm run test:e2e` runs on its own reserved ports (listed in `scripts/test-ports.ts`), never these two. Set `TANDEM_DISABLE_AUTOSTART=1` to neutralize a login launch without removing the registration.
+**Developer note:** leave this off on a machine where you run Tandem from source. The danger runs from the desktop app to your dev server, not the other way: the desktop app's server, including one started at login, runs the same check for a running Tandem but proceeds whatever it finds (`decideStartupAction` returns `proceed` for the desktop sidecar), and ends any Tandem on `:3478`/`:3479`, which includes a `npm run dev:server` you left running. (It never ends another program: see [Port already in use](troubleshooting.md#port-already-in-use).) The other direction is safe. `tandem start` and `npm run dev:server` check for a live Tandem first and exit with an error instead of stopping it, and `npm run test:e2e` runs on its own reserved ports (listed in `scripts/test-ports.ts`), never these two. Set `TANDEM_DISABLE_AUTOSTART=1` to neutralize a login launch without removing the registration.
 
 ## Related
 

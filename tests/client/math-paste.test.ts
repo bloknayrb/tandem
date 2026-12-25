@@ -129,10 +129,8 @@ describe("pasting math", () => {
   });
 
   it("a format without math keeps the dollars as text", () => {
-    for (const format of ["pmd", "txt"]) {
-      const slice = markdownToSlice("# H\n\n$$\nx\n$$", editor.state.schema, format);
-      expect(slice?.content.textBetween(0, slice.content.size, "|")).toBe("H|$$ x $$");
-    }
+    const slice = markdownToSlice("# H\n\n$$\nx\n$$", editor.state.schema, { format: "pmd" });
+    expect(slice?.content.textBetween(0, slice.content.size, "|")).toBe("H|$$\nx\n$$");
   });
 
   it("two `$$` that make no block leave ordinary text alone", () => {

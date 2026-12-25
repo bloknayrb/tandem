@@ -5,6 +5,7 @@ import { applyConfigWithToken, type TargetKind } from "../server/integrations/ap
 import { API_ROTATE_TOKEN } from "../shared/api-paths.js";
 import { getTokenFilePath, readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate, resolveTandemUrl } from "../shared/cli-runtime.js";
+import { TOKEN_TEMP_PREFIX } from "../shared/constants.js";
 import { loopbackFetch } from "../shared/loopback-fetch.js";
 
 /**
@@ -16,9 +17,15 @@ import { loopbackFetch } from "../shared/loopback-fetch.js";
  * imply the clients were re-pointed.
  *
  * An OpenCode install that was never connected is not that state: it was found,
- * and it holds no token to replace.
+ * and it holds no token to replace. Codex's entry never holds one.
  */
-function warnNothingUpdated(unconnected: readonly string[]): void {
+function warnNothingUpdated(unconnected: readonly string[], tokenless: readonly string[]): void {
+  if (tokenless.length > 0 && unconnected.length === 0) {
+    console.error(
+      `  ${tokenless.join(", ")} connects without a token, so there was no config file to update.`,
+    );
+    return;
+  }
   console.error(
     unconnected.length > 0
       ? `  Found ${unconnected.join(", ")}, which isn't connected to Tandem, so there was\n` +
@@ -74,7 +81,7 @@ export async function rotateToken(): Promise<void> {
   const newToken = generateToken();
   const tokenPath = getTokenFilePath();
   const dir = path.dirname(tokenPath);
-  const tmpPath = path.join(dir, `.auth-token-tmp-${randomBytes(4).toString("hex")}`);
+  const tmpPath = path.join(dir, `${TOKEN_TEMP_PREFIX}${randomBytes(4).toString("hex")}`);
   try {
     await fsPromises.writeFile(tmpPath, newToken, { encoding: "utf8", mode: 0o600 });
     await fsPromises.rename(tmpPath, tokenPath);
@@ -173,35 +180,26 @@ export async function rotateToken(): Promise<void> {
   let configErrors: string[] = [];
   let staleTokenTargets: { label: string; kind: TargetKind }[] = [];
   let unconnected: string[] = [];
+  let tokenless: string[] = [];
   try {
     const result = await applyConfigWithToken(newToken);
     updatedCount = result.updated;
     configErrors = result.errors;
     staleTokenTargets = result.staleTokenTargets;
     unconnected = result.unconnected;
+    tokenless = result.tokenless;
   } catch (err) {
     console.error(
       `[tandem] Warning: failed to update MCP configs: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 
-  // TODO(v0.8.1): After rotation, re-walk Cowork workspaces to rewrite
-  // env.TANDEM_AUTH_TOKEN so post-rotation Cowork sessions don't 401
-  // — a rotation that does not reach them strands every Cowork session on a
-  // token the server no longer accepts, and nothing says so until the user next
-  // tries to use Cowork. The Tauri IPC dynamic import
-  // approach is inert here: this CLI runs as a Node subprocess with no WebView,
-  // so `@tauri-apps/api/core`'s `invoke()` has no bridge to Rust. The fix is
-  // an HTTP bridge — add a POST /api/cowork-apply-token endpoint in the server
-  // (guarded by the auth middleware) and call it from here after the server
-  // accepts the rotation.
-
   console.error("[tandem] Rotated auth token.");
   console.error(`  Old fingerprint: ${fingerprint(oldToken)}`);
   console.error(`  New fingerprint: ${fingerprint(newToken)}`);
   console.error(`  Updated ${updatedCount} config file(s).`);
 
-  if (updatedCount === 0 && configErrors.length === 0) warnNothingUpdated(unconnected);
+  if (updatedCount === 0 && configErrors.length === 0) warnNothingUpdated(unconnected, tokenless);
 
   for (const e of configErrors) {
     console.error(`  Warning: could not update config — ${e}`);

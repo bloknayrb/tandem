@@ -31,6 +31,8 @@ exports[`where each control is > every control on appearance, in order 1`] = `
   "theme-system-btn",
   "theme-console-btn",
   "settings-link-console-sounds",
+  "console-colors-classic-btn",
+  "console-colors-slate-btn",
   "accent-hue-slider",
   "settings-link-contrast",
   "density-compact-btn",
@@ -54,6 +56,7 @@ exports[`where each control is > every control on claude-code, in order 1`] = `
   "settings-link-real-time-updates",
   "managed-agent-option-claude",
   "managed-agent-option-opencode",
+  "managed-agent-option-codex",
   "settings-modal-tandem-claude-start-auto",
   "settings-modal-tandem-claude-start-on-click",
   "settings-modal-tandem-claude-start-off",
@@ -67,6 +70,7 @@ exports[`where each control is > every control on claude-code, in order 1`] = `
   "settings-modal-dwell-time-slider",
   "settings-link-toolbars",
   "integration-wizard-plugin-copy",
+  "settings-modal-codex-wake",
 ]
 `;
 
@@ -82,6 +86,7 @@ exports[`where each control is > every control on collaboration, in order 1`] = 
   "appearance-show-comments",
   "appearance-show-highlights",
   "appearance-show-notes",
+  "settings-review-direct-edits",
   "settings-link-annotation-patterns",
   "settings-link-replies",
   "settings-link-display-name",

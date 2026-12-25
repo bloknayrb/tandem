@@ -1,12 +1,10 @@
-import { BASE_EXTENSIONS } from "../../../shared/constants.js";
+import { SUPPORTED_EXTENSIONS } from "../../../shared/constants.js";
 import { rejectUnsafeWindowsPrefix } from "../../../shared/windows-path-safety.js";
 
 /**
  * File extensions that open as new Tandem tabs when clicked as relative links.
- * `.docx` excluded (it is not in `BASE_EXTENSIONS`) — not navigable as a link
- * target, whether or not `.docx` support is enabled.
  */
-const INTERNAL_LINK_EXTS: ReadonlySet<string> = BASE_EXTENSIONS;
+const INTERNAL_LINK_EXTS: ReadonlySet<string> = SUPPORTED_EXTENSIONS;
 
 /**
  * The same set as prose, for error copy. Derived rather than written out so a
@@ -29,6 +27,34 @@ const TRAILING_EXT_RE = /\.[^./\\]+$/;
 const PATH_SEP_RE = /[/\\]/;
 
 /**
+ * An escaped separator, and an escaped control character or DEL. Tested on the RAW path: after
+ * decoding, `%2F` is already a `/`, while `%252F` is only the text `%2F`. A
+ * browser never reads `%2F` as a separator, so walking it as one would make the
+ * link mean two different things.
+ */
+const ENCODED_SEPARATOR_RE = /%(?:2f|5c)/i;
+const ENCODED_CONTROL_RE = /%(?:[01][0-9a-f]|7f)/i;
+
+function encodedUnsafe(rawPath: string): "encoded-separator" | "encoded-control" | null {
+  if (ENCODED_SEPARATOR_RE.test(rawPath)) return "encoded-separator";
+  return ENCODED_CONTROL_RE.test(rawPath) ? "encoded-control" : null;
+}
+
+/**
+ * Percent-decode once, one run of escapes at a time, so a stray `%` (`100%.md`)
+ * or an invalid sequence stays as written, as a browser leaves it.
+ */
+function percentDecode(path: string): string {
+  return path.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
+
+/**
  * Why a href was refused.
  *
  * These are NOT interchangeable, which is the whole reason this is a union
@@ -43,6 +69,10 @@ export type LinkRejectReason =
   | "fragment"
   /** The href itself is UNC- or device-namespace-shaped. */
   | "unsafe-prefix"
+  /** A percent-encoded `/` or `\`. */
+  | "encoded-separator"
+  /** A percent-encoded control character. */
+  | "encoded-control"
   /** Not a format Tandem opens in a tab. */
   | "unsupported-ext"
   /** `currentFilePath` has no separator, so there is no directory to resolve against. */
@@ -58,6 +88,20 @@ export const SECURITY_REJECT_REASONS: ReadonlySet<LinkRejectReason> = new Set([
   "escapes-root",
   "joined-unc",
 ] satisfies LinkRejectReason[]);
+
+/** What the user is told when a link is refused. */
+export function linkRefusalMessage(href: string, reason: LinkRejectReason): string {
+  if (SECURITY_REJECT_REASONS.has(reason)) {
+    return `Blocked a link pointing outside this document's folder: "${href}"`;
+  }
+  if (reason === "encoded-separator") {
+    return `Can't open "${href}" — write the slashes in the link as plain / characters.`;
+  }
+  if (reason === "encoded-control") {
+    return `Can't open "${href}" — the link has a hidden character in it, such as a tab. Remove it and try again.`;
+  }
+  return `Can't open "${href}" — Tandem follows links to ${LINKABLE_EXTS_LABEL} files relative to this document.`;
+}
 
 export type LinkResolution = { ok: true; path: string } | { ok: false; reason: LinkRejectReason };
 
@@ -107,8 +151,15 @@ export function resolveRelativeLink(href: string, currentFilePath: string): Link
   // looking for a scheme) while `TRAILING_EXT_RE` then saw `.md?x=1`, matched
   // nothing, and refused it. Cross-file in-page anchors are not supported.
   const stops = [href.indexOf("#"), href.indexOf("?")].filter((i) => i >= 0);
-  const hrefPath = stops.length ? href.slice(0, Math.min(...stops)) : href;
-  if (!hrefPath) return { ok: false, reason: "fragment" };
+  const rawPath = stops.length ? href.slice(0, Math.min(...stops)) : href;
+  if (!rawPath) return { ok: false, reason: "fragment" };
+
+  // `my%20file.md` names "my file.md" (#1421). Decoded after the `#`/`?` cut, so
+  // `%23` is a `#` in the name, and before every guard below, so each one judges
+  // the path that will be opened.
+  const unsafe = encodedUnsafe(rawPath);
+  if (unsafe) return { ok: false, reason: unsafe };
+  const hrefPath = percentDecode(rawPath);
 
   // A protocol-relative (`//host/x`), UNC-shaped (`\\host\x`) or
   // device-namespace (`\\?\…`) href is an EXTERNAL navigation, never a path

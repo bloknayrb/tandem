@@ -67,17 +67,17 @@ The server must be running before Claude Code probes the MCP URL. Start it first
 - npm global install: run `tandem`.
 - From source: run `npm run dev:standalone`.
 
-If you restart the server while Claude Code is open, run `/mcp` inside Claude Code to reconnect.
+If you restart Tandem while Claude Code is open, there is normally nothing to do: Claude Code reconnects the next time it uses a Tandem tool. That first call can take up to half a minute, or fail once, so ask again before running `/mcp`. One exception: after a Windows desktop update, run `/mcp` or restart Claude Code in terminals that were open, because the update can end the program that connects them ([details](#claude-codes-tandem-entry-and-node-since-2358)). If Claude was watching for your comments and chat, ask it to watch again, because a restart ends the watch.
 
 ## MCP shows connected but Tandem tools fail
 
-`/mcp` showing `tandem ✔ connected` proves the config entry resolved at session start — a tool call is the first *real* round-trip, so it's the call that surfaces a dead or stale server. In likelihood order:
+`/mcp` showing `tandem ✔ connected` proves the config entry resolved when Claude Code last connected — a tool call is the first *real* round-trip, so it's the call that surfaces a dead or stale server. In likelihood order:
 
-1. **The server isn't running anymore.** The connection state is cached from session start. Launch Tandem (or `tandem` in a terminal), then `/mcp` to reconnect.
+1. **The server isn't running anymore.** Launch Tandem (or `tandem` in a terminal), then ask again: the next call normally reconnects. If it still fails, run `/mcp`. An older Claude Code with a direct HTTP entry can need that after a longer outage (seen on 2.1.310), and so can a terminal that was open during a Windows desktop update.
 2. **Stale URL or port.** If you've set `TANDEM_MCP_PORT` (or an old install used a different port), `~/.claude.json`'s `tandem` entry points at the wrong place: `mcpServers.tandem.url` in a direct HTTP entry, or `mcpServers.tandem.env.TANDEM_URL` in the bridge entry Tandem has written since v0.31.0. Re-run the in-app integration wizard or `tandem setup --apply`.
 3. **Stale [auth token](glossary.md#auth-token).** A rotated token with an old `Authorization` header in a non-Claude client config rejects every call (Claude configs are updated automatically by `tandem rotate-token`).
 4. **Orphaned entry from an old install.** You uninstalled (or reinstalled differently) and the old `mcpServers.tandem` entry survived. Re-run the wizard, or remove the entry — see [data-locations.md](data-locations.md) for every place Tandem writes config and the `tandem --uninstall-scrub` command that cleans them (with only the desktop app installed, run it as `npx tandem-editor --uninstall-scrub`).
-5. **The session was open across a Tandem update, and only `tandem_checkInbox` or `tandem_status` fails**, with an error that the result does not match the tool's output schema. Your client checks results against the tool list it read when it connected, and the update added a field (the multi-session ownership release added `ownership` and `owner`). Restart the session, or reconnect: `/mcp` in Claude Code, or restart Claude Desktop. Nothing on Tandem's side needs fixing.
+5. **The session was open across a Tandem update, and only `tandem_checkInbox` or `tandem_status` fails**, with an error that the result does not match the tool's output schema. This can happen in a client that checks results against the tool list it read when it connected, when the update added a field (the multi-session ownership release added `ownership` and `owner`). The Claude Code versions tested (2.1.250 to 2.1.358) accept such results. Restart the session, or reconnect: `/mcp` in Claude Code, or restart Claude Desktop. Nothing on Tandem's side needs fixing.
 
 `tandem doctor` (or **Settings → Help & about → Copy diagnostics**) distinguishes 1 from 2–4: if the health checks pass but tool calls still fail, the problem is on the config side.
 
@@ -100,9 +100,11 @@ somewhere you would think to look — the symptom reads as Claude not knowing wh
 1. Start Tandem — launch the desktop app, or run `tandem start`.
 2. Run `/mcp` inside Claude Code.
 
-**Launching Tandem does not repair a session that is already running.** Connection state is fixed
-at session start, so the natural recovery — open Tandem, ask again — still fails without step 2.
-That second failure is the part most likely to read as "Tandem is broken".
+**Launching Tandem does not repair a session that started without it.** The natural recovery — open
+Tandem, ask again — usually still fails without step 2. (Some setups, such as a recent Claude Code
+with a direct HTTP entry, do recover.) That second failure is the part most likely to read as
+"Tandem is broken". A session that had its Tandem tools and lost Tandem partway is different: it
+normally reconnects on its next Tandem call, as described above.
 
 To stop hitting this, turn on **Start Tandem at login** (Settings → General, or the
 checkbox on the setup wizard's final screen). The wizard turns it on for you the first time, but
@@ -179,17 +181,17 @@ The other common cause looks like any other crash, so it still gets the generic 
 
 ## Port already in use
 
-At startup an npm `tandem` first asks the MCP port's `/health` whether a live Tandem is already
-there. If one is, it **refuses to start** — naming the running version and PID — and kills nothing.
-If nothing answers as a Tandem, the old behaviour stands: it looks up the listening PID and
-terminates it, so a leftover Tandem, a wedged process or an unrelated program on those ports is
-killed rather than worked around (#1758).
+Tandem never ends another program to get its ports. If one is in the way, Tandem says which program
+and which port, leaves it running, and does not start. Close that program and start Tandem again.
 
-Two things that follow. **The desktop app is deliberately exempt from the refusal** — the Tauri
-shell delegates port reclamation to the sidecar it spawns and has no other self-heal, so its own
-child still frees the ports and the app recovers from a stale holder by itself. And **moving only
-one port still exposes the other**: the probe asks about the MCP port, while the kill is keyed on
-the port number alone, so a `TANDEM_MCP_PORT` set on its own leaves `:3478` reachable by the kill.
+What it does end is a Tandem that was left behind, for example after a crash or a force-quit. (Through version 1.2.1, a start ended whatever held the ports.)
+
+- **The npm `tandem`** does not close a running Tandem. It says that one is running, with the version
+  and process number, and exits. The one exception is a Tandem that got stuck while closing: it is
+  ended after a few seconds. An earlier `tandem` that hangs is named like any other program.
+- **The desktop app** ends its own leftover server. A `tandem` you started in a terminal may have your
+  documents open, so it is named as "another Tandem" and left running, like any other program.
+
 If something else owns those ports and you would rather move Tandem, set alternate ports —
 all three:
 
@@ -200,16 +202,30 @@ export TANDEM_URL=http://127.0.0.1:4479
 tandem
 ```
 
-All three need to match — `TANDEM_URL` is what the channel shim and MCP clients connect to. (If you are developing Tandem itself, avoid the port pairs reserved by the repo's test harnesses — listed in `scripts/test-ports.ts` — because the test runners kill whatever holds them.)
+All three need to match — `TANDEM_URL` is what the channel shim and MCP clients connect to. (If you are developing Tandem itself, avoid the port pairs reserved by the repo's test harnesses — listed in `scripts/test-ports.ts` — because a test run needs them free.)
 
-If the port is still held after the wait (15s), the server logs `Port {port} still not available after {timeoutMs}ms`, tries once more, and then stops with a message that starts `Tandem could not start: port {port} is still in use`. (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that. Identify the holding process with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows).
+The message starts `Tandem could not start:` and names the program and its process number (PID), when the system says which one it is. If it does not, find it with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows). (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that.
 
-**In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and on Windows it first tells you what is going on:
+**In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and first tells you what is going on when a port is the reason:
 
-- *"Port 3479 appears to be held by …"* — another program owns the port. Retrying ends that process and starts the server again.
-- *"Port 3479 is still tied up by a connection from a previous run"* — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
+- *"Port 3479 is in use by another program"* — close that program, then retry. The system did not say which program it is.
+- *"Port 3479 appears to be held by …"* — another program owns the port. Tandem leaves it running, because it may hold unsaved work. Close it, then retry. The window comes back with the same choice for as long as a program is in the way.
+- *"Port 3479 is still tied up by a connection from a previous run"* (Windows) — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
 
 If you close that dialog, Settings → Server → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.
+
+## OpenCode says a usage limit is reached, but the model works in OpenCode
+
+OpenCode's own free models can refuse to answer when Tandem runs OpenCode. The refusal says "Free usage limit reached" even when you have not used them up. OpenCode says that its free models only work inside OpenCode, and it decides which requests count. Tandem can't change that. Choose a model from a provider you have set up in OpenCode, or a local model, then press Start in Settings.
+
+## OpenCode's npm install did not finish
+
+npm 12 does not run a package's install script unless you allow it, and OpenCode's npm packages need theirs to put the program in place. Until it has run, `opencode` fails in a terminal too: Windows says it is not a valid application, and macOS and Linux print that the postinstall script was not run. Tandem says so in Settings → AI Assistant, in the setup wizard and in `tandem doctor`. Run the command for the package you installed, then try again:
+
+```bash
+npm install -g @opencode/cli@latest --ignore-scripts=false --allow-scripts=@opencode/cli   # OpenCode 2
+npm install -g opencode-ai@latest --ignore-scripts=false --allow-scripts=opencode-ai       # OpenCode 1
+```
 
 ## I sent a chat message (or left a comment) and nothing happened
 
@@ -244,7 +260,7 @@ Either way, look for the push line. `No real-time push consumer attached` means 
 
 **Fix it** — three setup routes; choose one setup route where possible.
 
-*The quickest, where it is available:* **ask Claude to watch for updates.** It needs nothing installed, but it does need a Claude Code that offers a `Monitor` tool — enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; on Windows it also wants Git Bash. The plugin monitor shares the same per-account feature gate (and the same version floor on those setups), so it cannot help when that gate is off. But the plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, so it may help when Git Bash is the missing precondition. The [channel shim](glossary.md#channel-shim) further down avoids both requirements. Tandem's bundled skill tells Claude how to open a watch on Tandem's [wake stream](glossary.md#wake-watch), which wakes it whenever you comment or send a message. No install, no flag, and it lasts only for that session. If Claude says it cannot, check that the session actually has Tandem's MCP tools (`/mcp` lists them), that your Claude Code offers a `Monitor` tool, and that Tandem reports a `wakeUrl` — `tandem_status`, `tandem_open` and `tandem_scratchpad` all return one, the watch has nothing to attach to without it, and stdio-mode Tandem reports none. The current bundled skill tells a hand-started session to try once on the first response carrying one, and to re-arm that same watch when Claude Code ends it at its 30-minute deadline. Asking directly is recovery if that attempt was skipped or the watch ended, for example after Tandem restarted. It is not a subscriber-count override.
+*The quickest, where it is available:* **ask Claude to watch for updates.** It needs nothing installed, but it does need a Claude Code that offers a `Monitor` tool — enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; on Windows it also wants Git Bash. Your own permission rules count too: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (until you answer, Claude isn't woken); `/permissions` in Claude Code lists them. The plugin monitor shares the same per-account feature gate (and the same version floor on those setups), so it cannot help when that gate is off. But the plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, and those Bash rules don't affect it, so it may help when either of those is what's in the way. The [channel shim](glossary.md#channel-shim) further down needs none of this. Tandem's bundled skill tells Claude how to open a watch on Tandem's [wake stream](glossary.md#wake-watch), which wakes it whenever you comment or send a message. No install, no flag, and it lasts only for that session. If Claude says it cannot, check that the session actually has Tandem's MCP tools (`/mcp` lists them), that your Claude Code offers a `Monitor` tool, and that Tandem reports a `wakeUrl` — `tandem_status`, `tandem_open` and `tandem_scratchpad` all return one, the watch has nothing to attach to without it, and stdio-mode Tandem reports none. The current bundled skill tells a hand-started session to try once on the first response carrying one, and to re-arm that same watch when Claude Code ends it at its 30-minute deadline. Asking directly is recovery if that attempt was skipped or the watch ended, for example after Tandem restarted. It is not a subscriber-count override.
 
 *Or* install the Tandem plugin, which registers a [plugin monitor](glossary.md#plugin-monitor) that needs no flag — every `claude` you start afterwards picks it up (`claude plugin list` to check whether you already have it). It starts watching when Claude first uses Tandem's skill in a session, so ask for Tandem by name; if you have been chatting about something else, it is not listening yet. Start `claude` from a terminal window: the monitor runs with whatever program path that session was given, and a Claude Code launched from a desktop icon may have no usable Node on it. That failure shows up as [`exit 127`](#plugin-monitor-reports-script-failed-exit-127).
 
@@ -277,11 +293,46 @@ Related: [Channel shim fails to start](#channel-shim-fails-to-start), [`claude p
 On a first run (and once on the first run of v1.0) [Tandem's own Claude](glossary.md#tandems-claude) greets you in the chat panel after setup. If nothing arrives within about a minute, the chat panel says **Tandem's Claude hasn't said hello**. The usual causes:
 
 - **Claude Code isn't signed in.** Tandem's Claude is Claude Code running in the background, and it can't answer until you sign in. Open a terminal, run `claude` and sign in, then click the note's button (**Check Claude sign-in** or **Restart Tandem's Claude**).
-- **It isn't allowed to use Tandem's tools.** It runs without a window, so it cannot ask you to approve a tool the way an interactive session does. Tandem pre-approves its reading, commenting and chat tools and starts it in Claude Code's auto mode, so this should be rare; a tool it still isn't allowed to use is refused. Open a terminal in the same folder, run `claude`, ask it to use one of Tandem's tools (for example "check the Tandem inbox"), and choose to always allow Tandem's tools. Then click **Restart Tandem's Claude**.
+- **It isn't allowed to use Tandem's tools.** It runs without a window, so it cannot ask you to approve a tool the way an interactive session does. Tandem pre-approves its reading, commenting and chat tools and starts it in Claude Code's auto mode, so this should be rare; a tool it still isn't allowed to use is refused. If it can chat but not edit, see [Claude can comment but not edit](#claude-can-comment-but-not-edit). Otherwise, open a terminal in the same folder, run `claude`, ask it to use one of Tandem's tools (for example "check the Tandem inbox"), and choose to always allow Tandem's tools. Then click **Restart Tandem's Claude**.
 - **Chat is set to a local model.** While it is, Tandem does not start its own Claude, so there is no hello. Set **Who answers your chat** back to **Connected assistant** in Settings → Models & chat.
 - **Your Claude Code is older than auto mode.** Tandem starts its Claude with `--permission-mode auto`, which a Claude Code release from before auto mode existed refuses, so Tandem's Claude never starts. Update Claude Code (`claude update`), then click **Restart Tandem's Claude**. A Claude you start yourself in a terminal is unaffected.
 
 If Claude wasn't signed in, the hello is tried again on the start after you sign in. Otherwise it is sent once and not repeated: after a tool-permission fix Claude works normally but does not say hello again, which is expected. In Solo mode it waits: Tandem's Claude only speaks when spoken to there, so the hello comes on the first start after you switch to Tandem mode.
+
+## Claude can comment but not edit
+
+Tandem's Claude reads, comments and chats, but asked to open, edit or save something it says it couldn't. **Settings → AI Assistant → Tandem's Claude** then says that Claude Code's safety check isn't available.
+
+Nobody is there to approve what Tandem's Claude does, so Claude Code checks those actions itself. When it has no check to run, it refuses them. The usual causes:
+
+- **Telemetry or feature flags are turned off**, for example with `DISABLE_TELEMETRY` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in your environment or Claude Code's settings.
+- **Claude Code goes through a gateway** that doesn't pass the check on.
+
+What you can do, safest first:
+
+1. **Remove the cause**, then restart Tandem's Claude.
+2. **Leave it.** Claude can still suggest replacement text in a comment, and you accept it.
+3. **Turn on Let it edit and save without the check**, in the same place in Settings. Claude then changes and saves documents that are open in Tandem without asking, and hidden instructions in a document could make it do that too. It still can't open files, so open them yourself. The option appears once the check has been missing.
+4. **Set `CLAUDE_CODE_AUTO_MODE_SERVER=0`** for Claude Code, which brings back its older check. Claude Code's documentation says that versions 2.1.345 and later stop reading it on 2027-02-16. Tandem doesn't set it for you.
+
+If Settings says instead that the check **gave no answer**, that was one moment and not a setting. Ask Claude again.
+
+A Claude you start yourself in a terminal asks you instead, so none of this applies to it.
+
+## Tandem's Claude stopped because of a different account
+
+Claude Code notices when the account or API key it uses is not the one a conversation began with, and sends nothing. Tandem's Claude then stays stopped until you choose, under **Settings → AI Assistant → Tandem's Claude** or, with no document open, on the start screen:
+
+- **Carry on with this conversation** sends the earlier conversation to the account Claude Code uses now.
+- **Start a fresh conversation** leaves the earlier one behind. Your documents, comments and chat stay.
+
+Tandem asks at each switch. To avoid the question, switch Claude Code back to the first account, then carry on.
+
+## Claude Code wouldn't start
+
+Tandem says this when Claude Code itself refused, several times in a row. Your conversation is kept. Settings, and the start screen when no document is open, say what they can about the cause: an old version, a sign-in, a setting that isn't valid, your organization's rules, or another Claude Code holding the conversation.
+
+Open a terminal, run `claude`, and follow what it says. Then click **Try again**. In the desktop app, `tandem.log` has the reason Claude Code gave, on a line starting `[Launcher] Claude Code refused to start`.
 
 ## A local model doesn't answer
 
@@ -307,6 +358,36 @@ Local models are set up in **Settings → Models & chat**; the [user guide](user
 | "Local-model settings can only be changed in Tandem's own window." | Settings → Models & chat was opened from a page Tandem doesn't count as its own window (for example `localhost` instead of `127.0.0.1`). | Open Tandem at the `http://127.0.0.1` address it printed, or use the desktop app. |
 
 Where a run failed partway, any comments the local model already added stay. A chat message sent while chat was set to a local model is never handed to Claude afterwards, so after switching back to **Connected assistant**, send it again.
+
+## Codex doesn't react to my comments
+
+Tandem can wake an OpenAI Codex session you opened in a terminal, once that session is connected to Tandem. Check these in order:
+
+1. **The switch.** Settings → AI Assistant → Codex → **Wake Codex when I comment, reply or chat**. Each wake starts a Codex turn, which uses your OpenAI plan.
+2. **Codex has used Tandem since Tandem started.** Tandem learns which session to wake from its first tool call. Ask Codex to check Tandem once. When it can be woken, the Codex section says "One Codex session can be woken now."
+3. **The comment is Codex's to answer.** In Solo only chat wakes it. A document another session holds, Tandem's own Claude included, goes to that session.
+4. **Codex asks before it replies.** Add this to `~/.codex/config.toml`, after the Tandem entry, so a wake is not left waiting for your approval. Codex still asks before it changes your text:
+
+   ```toml
+   [mcp_servers.tandem.tools.tandem_comment]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_annotationReply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_reply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_resolveAnnotation]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_editAnnotation]
+   approval_mode = "approve"
+   ```
+
+5. **Tandem can find Codex.** It looks on `PATH`, in `~/.local/bin`, and on macOS and Linux in Homebrew's folder and `/usr/local/bin`. If Codex is anywhere else (installed through nvm, for example), the desktop app may not see it: link it into `~/.local/bin`. Codex inside WSL can't be woken by Tandem on Windows. After three failed tries Tandem stops, and tries once more each time Codex uses a Tandem tool.
+
+After `/new`, or after you close a Codex terminal, Codex keeps the old session running for about a minute. A comment in that minute can wake the old one.
 
 ## Channel shim fails to start
 
@@ -512,7 +593,7 @@ your Applications folder and reopen it. `tandem doctor` names this explicitly.
 manifest cannot carry a path that only makes sense on one machine:
 
 - the **Tandem plugin**'s two MCP servers and two monitors (see the previous section),
-- the **Cowork** guest registry, where a host path would be meaningless anyway. (Only a version that offered Cowork setup wrote entries there; it [ships dark](glossary.md#cowork-setup) since ADR-055.)
+- the **Cowork** guest registry, where a host path would be meaningless anyway. (Only v0.28.0 and earlier wrote entries there; that [setup is removed](glossary.md#cowork-setup).)
 
 For those, the remedies are the same as the exit-127 section: start the client from a
 terminal, or put Node on the PATH the GUI launcher provides.
@@ -604,7 +685,7 @@ A link Tandem will not treat as safe also no longer *looks* clickable: it stays 
 
 If Tandem is your registered handler and you open a file it can't accept — an unsupported type, a path that no longer exists, or a folder — it now tells you so. Older builds sat on the welcome document with no message and recorded the reason only in the log.
 
-Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (`.pmd`). The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` or `.pmd` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. (`.pmd` is not registered because other programs use the same extension.) Word (`.docx`) files aren't supported in this version and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
+Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (`.pmd`). The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` or `.pmd` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. (`.pmd` is not registered because other programs use the same extension.) Word (`.docx`) files aren't supported and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
 
 ## Settings say they are read-only
 
@@ -724,6 +805,10 @@ It prints nothing when the file is valid. If it prints an error, fix the file or
 If a saved session file is corrupt, Tandem quarantines it instead of failing the open: the file is renamed to `<name>.json.corrupt.<timestamp>` in the sessions directory (per-OS paths above) and the document opens from disk (or from the surviving pre-upgrade session record when one exists). A warning toast appears only when the app was already running — tabs restored during startup have nothing connected yet to receive it, so a tab that comes back with disk content and no toast was most likely a quarantined session. The `.corrupt.<timestamp>` files are reclaimed automatically after 30 days; delete one sooner only if you are sure you do not need to inspect it.
 
 **"… is too large to open: it would take … MB to keep in sync"** means the file is under the 16 MB file limit but its content would be too large for the editor to keep in sync (#1982). Files made of a very large number of short lines, list items or table cells take far more room than their size on disk. Split the file into smaller ones. **"The new version of … is too large to load"** means the file changed on disk (or you restored a backup, or reloaded) to something too large; the document keeps showing the previous version, and your next save is refused while the file on disk is newer. If the message says most of it is the document's editing history, close the tab and open the file again. A small file whose **unsaved session** has grown too large with editing history opens as saved on disk, and its unsaved edits are kept as a backup you can restore from Version history (#2621). **"… was not opened: Tandem's saved session for it holds unsaved edits …"** means that backup could not be written (usually a full or unwritable backup folder); the session is left in place, so free space and open the file again, or remove its session file (see [data locations](data-locations.md#app-data-directory), `sessions/`) to open the file as saved.
+
+**"… so its last session was not reopened. Its unsaved edits were kept in a copy …"** means Tandem still held edits you never saved to a file that has since grown over 16 MB, been moved or deleted, or can't be read (#2619). The message gives the full path of the copy, an ordinary text file you can open in any editor. You are told once, and the copy is kept for 30 days. If the file can be opened again within that time, Tandem brings the edits back by itself.
+
+**"This document came close to the largest size Tandem can keep in sync"** is a warning while you edit (#2618). That size counts editing history as well as text. Split the document into smaller files; if the file itself is under 16 MB, saving it, closing its tab and opening it again also helps, because that drops the history. Past the limit, a large paste, Replace all or AI edit is refused, and nothing is changed; typing still works, but changes may stop being saved. **"… was saved, but it is now over the 16 MB Tandem can open"** means the file is safe on disk, but split it before you close its tab, because Tandem won't open it again.
 
 ## Recovering a previous version of a document
 

@@ -9,11 +9,11 @@ import {
   LAUNCHER_ERROR_PATH_REJECTED,
   type WorkingDirectoryIgnored,
 } from "../../../shared/launcher/contract";
-import { fetchLauncherStatus } from "../../actions/builtin.svelte.js";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
+import { fetchLauncherStatus } from "../../actions/launcher-requests.js";
 import { sectionHeadingId } from "../../settings/destinations";
 import type { SettingsTabContext } from "../../settings/ids";
 import { settingsNav } from "../../settings/nav";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { API_BASE } from "../../utils/fileUpload";
 import LiveRegion from "../LiveRegion.svelte";
 import "../warning-box.css";

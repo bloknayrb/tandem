@@ -26,6 +26,7 @@ import {
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_MODE, Y_MAP_USER_AWARENESS } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 
 const SOCKET_A = "0123456789abcdef";
 const SOCKET_B = "fedcba9876543210";
@@ -53,7 +54,7 @@ function clientWritesMode(socketId: string, mode: string): void {
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc));
   const before = Y.encodeStateVector(scratch);
   scratch.getMap(Y_MAP_USER_AWARENESS).set(Y_MAP_MODE, mode);
-  Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch, before), { socketId });
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch, before), clientOrigin(socketId));
 }
 
 let cleanup: (() => void) | undefined;

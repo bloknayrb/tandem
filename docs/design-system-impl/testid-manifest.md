@@ -127,6 +127,15 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `editor/extensions/heading-collapse.ts`; backs 7 Playwright locators in
   `tests/e2e/heading-collapse.spec.ts`
 
+### Properties list (front matter)
+
+- `properties-panel`, `properties-toggle`, `properties-as-text`, `properties-why-text`
+- `property-row`, `property-name`, `property-value`, `property-problem`, `property-remove`
+- `property-item`, `property-item-add`, `property-item-remove` (chips of a list)
+- `property-add`, and its form: `property-add-form`, `property-add-kind`, `property-add-name`,
+  `property-add-problem`, `property-add-submit`, `property-add-cancel`
+  (`src/client/editor/properties/`)
+
 ### Selection popup (audience-first, ADR-027)
 - `popup-{annotate-btn,annotation-input,note-submit,comment-submit,highlight-{*},show-formatbar-btn}`
 - `popup-annotation-submit` — the composer's primary submit (note or comment,
@@ -136,6 +145,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `popup-{format-row,annotate-row}` (A8 two-pill — the two `.pill-row` capsule containers)
 
 ### Find/Replace
+- `direct-edits-bar`, `direct-edits-{previous,next,position,keep-all,put-back-all,label,before,blocked,outcome,undo,put-back,keep}`,
+  `settings-review-direct-edits` (its switch in Settings)
 - `find-replace-bar`, `find-{input,prev-btn,next-btn,close-btn,match-count}`,
   `find-replace-expand-btn` (opens the replace row)
 - `find-scope-{pills,doc,tabs}`, `find-cross-doc-results`
@@ -204,6 +215,9 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `annotation-private-pill`, `annotation-author-dot-{*}` (the author dot in
   the shared card header; absent on imported records),
   `annotation-held-pill-{*}` (per-card "Held" pill while held in Solo mode),
+  `annotation-waiting-pill-{*}` (per-card "Waiting" pill while chat is set to the
+  local model),
+  `annotation-unsaved-pill-{*}` (per-card "Not saved yet" pill until the server has it),
   `claude-typing-indicator-{*}` (#651 — three-dot presence while Claude's tool
   targets this card)
 - Actions: `accept-btn-{*}`, `dismiss-btn-{*}`, `archive-btn-{*}`,
@@ -217,20 +231,23 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   for an unseen Claude answer on a user's comment, #2360), `comment-thread`, `reply-{*}`,
   `reply-import-byline-{*}` (Word reviewer byline on imported note replies, #1000),
   `reply-suggestion-{*}` and `accept-reply-btn-{*}` (a reply's suggested text
-  on a comment thread, and its Accept button while the parent is pending).
+  on a comment thread, and its Accept button while the parent is pending),
+  `reply-suggestion-view-{*}` (switches that text to its word-by-word changes, #2062).
   (`reply-thread-expand-{*}` + `reply-thread-overlay*` retired with the
   portaled overlay — A13 #798, Bryan decision 2026-06-01.)
 - Suggestion + import variants: `suggestion-diff-{*}`,
   `suggestion-original-truncated-{*}` (the original was stored cut at 200
   characters, so the comparison is partial),
-  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`
+  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`, `annotation-pick-checkbox-{*}`
 - Margin column: `margin-column-{*}`, `margin-bubble-{*}`, `margin-anchor-dot`
   (the leader line's anchor dot),
   `margin-leaders-{*}`, `margin-pin-btn-{*}` (pin a crowd-minimized card open;
   lives on the bubble wrapper, not in the card header, so it never appears in
   the side rail)
 - Batch + bulk: `batch-promote-{bar,count,clear,confirm,commit,cancel}`,
-  `bulk-{confirm,cancel,accept,dismiss}-btn`. Since #1444 the batch promote is
+  `bulk-{confirm,cancel,accept,dismiss}-btn`, and select mode (#989)
+  `bulk-{select,select-done,accept-selected,dismiss-selected}-btn`,
+  `bulk-select-all`, `bulk-selected-count`. Since #1444 the batch promote is
   two-step, and `batch-promote-confirm` names the button that **requests** the
   confirm while `batch-promote-commit` is the one that performs it — the name
   drifted from the meaning, and it was kept anyway because this set may gain a
@@ -253,6 +270,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `store-readonly-dismiss`. The `held-banner` this list used to name does not
   ship; held items surface as `status-held-count` and the per-card
   `annotation-held-pill-{*}`.
+- `context-menu`, `context-submenu`, `context-menu-edit-{*}`,
+  `context-menu-item-{*}` (the themed right-click menus, #1370)
 - `peek-strip-{*}`, `peek-dot-{*}` (one dot per annotation in the collapsed
   rail's peek strip), `panel-edge-collapse-{*}` (resize-handle selectors
   synthesized — see Known gaps)
@@ -312,22 +331,18 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   and is present even when the banner is not: a live region created in the same
   commit as its content is commonly never announced (#1431). Do not fold it inside
   the `{#if}`; `tests/client/pending-update-banner.test.ts` pins that.
-- `review-only-banner`, `review-only-dismiss`,
-  `convert-to-markdown-btn`
-- `fidelity-report-banner`, `fidelity-report-details-toggle`,
-  `fidelity-report-details`, `fidelity-report-import-losses`,
-  `fidelity-report-export-downgrades`, `fidelity-report-integrity-warnings`,
-  `fidelity-report-save-anyway` (save a document whose pictures could not be
-  imported, after the loss is stated) (#1145 — `.docx` honesty notice; `.docx`
-  ships dark, ADR-053)
 - `external-conflict-banner`, `external-conflict-keep-btn`,
   `external-conflict-reload-btn` (#1069 — keep-vs-reload after an external
   write; every format since #1238), `external-conflict-reload-anyway-btn`
   (ADR-057 PR 3 — shown only after Reload was refused because the unsaved
   edits could not be kept)
+- `make-editable-btn` (#1590 — beside the "Review Only" pill; absent when there is no way to edit)
 - `read-only-file-banner`, `read-only-file-overwrite-btn` (absent on Windows),
   `read-only-file-dismiss-btn`, `read-only-file-live` (#2273 — ask before
   overwriting a file that is read-only on disk)
+- `pmd-comments-banner`, `pmd-comments-name`, `pmd-comments-in-btn`,
+  `pmd-comments-out-btn`, `pmd-comments-later-btn`, `pmd-comments-live` (asked
+  once for each `.pmd`: do the comments made here go into the file)
 - `kept-edits-banner`, `kept-edits-banner-view`, `kept-edits-banner-dismiss`,
   `kept-edits-live` (ADR-057 PR 2 — Claude kept this document's unsaved edits)
 - `version-history-modal`, `version-history-close`, `version-history-row`,
@@ -337,11 +352,16 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `version-history-live` (ADR-057 PR 2 — every backup of a document, restorable by name),
   `version-history-compare`, `version-history-compare-view`, `version-history-compare-back`
   (PR 4 — compare a backup with the document now)
+- `comments-export-open` (annotations panel header), `comments-export-modal`,
+  `comments-export-close`, `comments-export-notes`, `comments-export-highlights`,
+  `comments-export-resolved`, `comments-export-preview`, `comments-export-empty`,
+  `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
+  `comments-export-status`, `comments-export-live` (Export comments)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
 - `wake-stall-banner` (Track D-5 — "Your AI hasn't picked this up for N
-  minutes"). No dismiss selector, deliberately: like `fidelity-report-banner`
+  minutes"). No dismiss selector, deliberately:
   it is a projection of live state rather than an event, so it erases itself
   when `/health` reports a poll and has nothing to acknowledge.
 
@@ -358,7 +378,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `settings-mcp-status`, `settings-display-name`, `settings-shortcuts-list`
 - `default-mode-{tandem,solo}-btn`, `solo-rail-hidden-toggle`,
   `dwell-time-slider`, `selection-toolbar-toggle`,
-  `margin-view-toggle`, `cowork-settings-suspense-fallback`
+  `margin-view-toggle`
 - `view-{changelog,documentation}-btn`, `changelog-error`,
   `report-bug-link`, `app-info-footer`
 
@@ -394,7 +414,6 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   Panels & annotations, inside `settings-margin-annotations`),
   `settings-modal-margin-hide-with-panel-{toggle,hint}` (hide both margins while the
   right panel is pinned open; greyed while margin view is off),
-  `settings-modal-cowork-suspense-fallback`,
   `settings-modal-open-integration-wizard`,
   `settings-modal-working-directory-ignored` (#1822 item 4a — the last launch
   could not use the saved folder, outside home or no longer there, so it ran in
@@ -446,7 +465,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 ### Settings — Appearance, Editor and Panels & annotations
 Several ids keep an `appearance-` prefix from the page their control used to be
 on. Ids never change when a control moves (Critical Rule 7).
-- `theme-{*}-btn`, `default-tab-{chat,annotations}-btn`,
+- `theme-{*}-btn`, `console-colors-{*}-btn`, `default-tab-{chat,annotations}-btn`,
   `text-size-{*}-btn`, `accent-hue-slider`, `accent-hue-console-note`,
   `density-{*}-btn`, `reduce-motion-toggle`, `appearance-formatting-bar` (1.11),
   `appearance-uniform-tab-width`, `appearance-scroll-pill`,
@@ -503,8 +522,7 @@ the Models & chat page is filtered out of Settings entirely.
 - First-run picker: `first-run-{model-modal,providers,provider-{*},displayname,modelid,modelid-hint,apikey,endpoint,endpoint-hint,endpoint-lan-notice,error,save,save-reason,skip,skip-secondary}`
 
 ### Integration wizard (unified onboarding wizard)
-The wizard shipped as a detection-led single screen (MAIN view) + a Cowork
-opt-in sub-view, NOT the 6-step `pick→secrets→review→saving` flow the original
+The wizard shipped as a detection-led single screen (no sub-views), NOT the 6-step `pick→secrets→review→saving` flow the original
 manifest anticipated. The phantom step/continue/save testids below never
 shipped and were removed:
 - `integration-wizard{,-close,-keychain-fallback,-advanced}`
@@ -544,13 +562,7 @@ shipped and were removed:
   every other row; no line promises delivery.
 - CLI honesty: `integration-wizard-shim-warning` — renders in the connect step
   for ALL detection outcomes, unlike the empty-state-only install testids
-- More integrations + Cowork sub-view: `integration-wizard-more`,
-  `integration-wizard-cowork-{setup,step,back,error,explainer}`, plus the reused
-  `cowork-enable-confirm-btn` / `cowork-vethernet-cidr`
-- Subnet pre-flight (#1298): `integration-wizard-cowork-preflight-{blocked,retry-btn}`.
-  This sub-view has no confirm step — its footer button fires the real enable —
-  so the probe runs on entry to the view, and the retry button *replaces*
-  `cowork-enable-confirm-btn` while blocked rather than sitting beside it.
+- More integrations: `integration-wizard-more`
 - `integration-wizard-models-setup` — the "More integrations" row for a local
   model; rendered only when `BYO_MODELS_ENABLED` is true, so every release from
   v0.32.0 renders it; with the flag false a disabled "coming soon" row with no
@@ -572,7 +584,7 @@ shipped and were removed:
   — both branches carry it because neither one can omit it.
 
 ### Live regions (#1431)
-Eleven regions that used to be written on the node their own `{#if}` created —
+Eight regions that used to be written on the node their own `{#if}` created —
 inserted together with their text, and so announced by nothing. Each selector
 below names a region that is now mounted BEFORE its content and outlives it, so
 the content's arrival is a mutation an AT can read. They are asserted in
@@ -581,62 +593,16 @@ node* — an assertion that the attribute merely exists proves nothing here.
 
 - Host shape (wraps the `{#if}`, parent has no `gap`): `connection-banner-live`,
   `updater-banner-live`, `license-banner-live`, `wake-stall-live`,
-  `review-only-live`, `find-replace-live`.
+  `find-replace-live`.
 - Announcer shape (out-of-flow sr-only sibling, paired with `aria-hidden` on the
   visible message node): `external-conflict-live`, `source-view-live`,
   `integration-wizard-progress-live` (one region covering all three
-  `loadingDots` call sites), and `fidelity-report-live-polite` /
-  `fidelity-report-live-assertive` — two fixed-politeness regions replacing one
-  node whose `role` was computed from state.
+  `loadingDots` call sites).
 
 Deliberately NOT swept, with reasons in the #1431 PR: `panels/AnnotationCard`
 and `status/StatusBar` (chattiness), `panels/SidePanel` (a `display: none`
 ancestor takes any region there out of the a11y tree), and every `role="alert"`
 site.
-
-### Cowork modals & settings
-- `cowork-onboarding-{step,confirm,error,enable-btn,enable-confirm-btn,enable-cancel-btn,skip-btn,learn-more-btn,learn-more-link}`
-- Subnet pre-flight (#1298), on both surfaces that have a confirm step:
-  `cowork-onboarding-preflight-{blocked,retry-btn}` and
-  `cowork-preflight-{blocked,retry-btn}`. The retry button **replaces** the
-  enable-confirm button while detection is known-failing, so a spec asserting
-  `*-enable-confirm-btn` visible must first establish the probe did not block.
-- Broken-probe line (#1436): `cowork-preflight-failed`,
-  `cowork-onboarding-preflight-failed` and
-  `integration-wizard-cowork-preflight-failed`. Distinct from `-blocked`
-  because the two say opposite things: `-blocked` reports a detection failure
-  we watched happen and so **replaces** Enable with a retry, while `-failed`
-  reports that the check never ran and therefore leaves Enable exactly where it
-  was — a spec asserting `*-preflight-failed` must find no `*-retry-btn`. The
-  no-probe case renders neither — but note every surface that probes is already
-  gated on `isTauriRuntime()` and `osSupported`, so in the shipped app that case
-  is effectively unreachable and `-failed` is the arm a real session lands on.
-  Absence of all three is still not evidence the probe passed.
-- Pre-flight live regions (#1376): `cowork-preflight-live`,
-  `cowork-onboarding-preflight-live` and `integration-wizard-cowork-preflight-live`.
-  The `role="status"` wrapper, mounted for the life of the confirm (the wizard's
-  for the life of the sub-view) so a hint arriving later is announced rather than
-  inserted silently with its region. The `-blocked` testids sit INSIDE it, which
-  is why they still come and go; the wrapper never does — `-failed` sits there
-  for the same reason. The wizard's carries
-  `display: contents` — its parent is a gapped flex column, so an empty box
-  there would be a permanent gap; the other two parents are plain blocks.
-  The remaining live regions that still had the pre-#1376 shape were swept in
-  #1431 — see "Live regions (#1431)" below, which lists both the regions added
-  and the sites deliberately left alone. Counts are deliberately not repeated
-  here: sites and regions are not 1:1 (the wizard's three collapse to one,
-  FidelityReportBanner's one expands to two), so a number in two places drifts.
-- `cowork-admin-declined-{backdrop,modal,confirm-disable,error,status-error,disable-btn,disable-confirm-btn,disable-cancel-btn,retry-btn,learn-more-link}`
-- `cowork-settings{,-loading,-unsupported,-undetected,-error}`,
-  `cowork-toggle`, `cowork-toggle-checkbox`, `cowork-inline-toast`,
-  `cowork-toggle-warnings` (degraded-success caveats from the last toggle — a
-  `role="status"` block, deliberately not the `role="alert"` error banner, #1438),
-  `cowork-explainer`,
-  `cowork-enable-{confirm,confirm-btn,cancel-btn}`,
-  `cowork-vethernet-cidr`,
-  `cowork-reachability` (post-enable stdio-channel reachability verdict, #1174 gap #3),
-  `cowork-lan-ip-override{,-checkbox}`,
-  `cowork-{workspace-table,workspace-row-{*}-{*},workspace-report-{*}-{*},rescan-btn}`
 
 ### Outline & navigation
 - `outline-panel`, `outline-search-input`, `outline-heading-{*}-{*}`
@@ -652,7 +618,8 @@ site.
 - `activity-row-{*}`, `activity-dismiss-{*}`, `activity-action-{*}`
 
 ### Apply & collapsible primitives
-- `apply-changes-btn`
+- `apply-changes-btn`, `convert-to-markdown-btn`, `fidelity-report-*` and `review-only-*` removed with Word support (ADR-061). A deliberate Rule 7 contract change.
+- `cowork-*`, `integration-wizard-cowork-*` and `settings-modal-cowork-suspense-fallback` removed with the Cowork setup (ADR-062). A deliberate Rule 7 contract change.
 - Collapsible passthrough: `testid ? \`{*}-toggle\` : undefined` (CollapsibleSection wrapper — actual selectors live at call sites)
 
 ### Empty states (3.11 D5)

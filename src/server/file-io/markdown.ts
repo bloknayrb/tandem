@@ -6,7 +6,17 @@ import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import * as Y from "yjs";
+import { startsWithFrontmatter } from "../../shared/frontmatter.js";
 import { mathBlockSource } from "../../shared/math/scan.js";
+import { joinTightItemBlocks } from "./block-join.js";
+import {
+  followsReference,
+  freeNoise,
+  NO_NOISE_CONTEXT,
+  narrowUnsafe,
+  noiseContext,
+  opensTaskBox,
+} from "./escape-noise.js";
 import {
   normalizeAndRecordLineEnding,
   restoreBom,
@@ -17,20 +27,19 @@ import {
 } from "./line-endings.js";
 import { crossNodeDollars, settleMaybeBlocks, shieldMath } from "./math-save.js";
 import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
-import { mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
+import { FRONTMATTER_ATTR, mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
 
 /**
- * Normalize a reference label to mdast's canonical form (whitespace collapsed,
- * trimmed, lowercased). Matches what `mdast-util-from-markdown` stores in
- * `definition.identifier`. We don't use `micromark-util-normalize-identifier`
- * because that utility ends in `.toUpperCase()` while mdast's stored
- * `identifier` is lowercase.
+ * Normalize a reference label the way micromark compares labels: whitespace
+ * collapsed, trimmed, lowercased and then uppercased, which also makes `ß` match
+ * `SS`. An mdast `identifier` is only lowercase, so it goes through here too.
  */
 function normalizeLabel(s: string): string {
-  return s
+  const lower = s
     .replace(/[\t\n\r ]+/g, " ")
     .trim()
     .toLowerCase();
+  return writeAsOlder ? lower : lower.toUpperCase();
 }
 
 /**
@@ -82,10 +91,24 @@ export function loadMarkdown(doc: Y.Doc, markdown: string): void {
  * BOM exactly as `loadMarkdown` does; `tree` must be the parse of
  * `stripBom(toLf(markdown))`. `mdastToYDoc` does not mutate it, so one tree
  * can be applied more than once (a reload measures, then swaps).
+ * `olderSource` keeps footnotes, references and images in a sentence as the
+ * versions up to 1.2.1 wrote them (`stale-session-anchors.ts`).
  */
-export function loadMarkdownTree(doc: Y.Doc, markdown: string, tree: Root): void {
+export function loadMarkdownTree(
+  doc: Y.Doc,
+  markdown: string,
+  tree: Root,
+  { olderSource = false } = {},
+): void {
   stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown));
-  mdastToYDoc(doc, tree);
+  fileRefDefs = olderSource ? NO_LABELS : treeRefDefs(tree);
+  writeAsOlder = olderSource;
+  try {
+    mdastToYDoc(doc, tree);
+  } finally {
+    fileRefDefs = NO_LABELS;
+    writeAsOlder = false;
+  }
 }
 
 /**
@@ -94,7 +117,28 @@ export function loadMarkdownTree(doc: Y.Doc, markdown: string, tree: Root): void
  * escaped there like any other text.
  */
 export function saveMarkdown(doc: Y.Doc, options?: { math?: boolean }): string {
-  return restoreBom(doc, restoreLineEndings(doc, serializeMdast(yDocToMdast(doc), options)));
+  const tree = yDocToMdast(doc);
+  const markdown = guardFirstLine(doc, tree, serializeMdast(tree, options));
+  return restoreBom(doc, restoreLineEndings(doc, markdown));
+}
+
+/**
+ * Saved Markdown whose first block only looks like the start of front matter: a
+ * rule spelled `---` with another one further down, a paragraph `+++`, or a raw
+ * block that is not marked as front matter. The next open would read everything
+ * between as properties, so the first line is spelled another way, or, in a raw
+ * block, moved down one. Any other file keeps its bytes.
+ */
+function guardFirstLine(doc: Y.Doc, tree: Root, markdown: string): string {
+  if (!startsWithFrontmatter(markdown)) return markdown;
+  const first = tree.children[0]?.type;
+  if (first === "thematicBreak") return `***${markdown.slice(3)}`;
+  if (first === "paragraph") return `\\${markdown}`;
+  const top = doc.getXmlFragment("default").get(0);
+  if (first === "html" && top instanceof Y.XmlElement && !top.getAttribute(FRONTMATTER_ATTR)) {
+    return `\n${markdown}`;
+  }
+  return markdown;
 }
 
 /**
@@ -105,21 +149,36 @@ export function saveMarkdown(doc: Y.Doc, options?: { math?: boolean }): string {
  * stringify is synchronous, single-threaded, and never re-entrant.
  */
 let activeRefDefs = new Set<string>();
+/**
+ * The labels defined in the Markdown file being loaded, set and safe on the same
+ * terms. A construct kept as its source (a footnote's text) is serialized by
+ * itself on load, and `\[a]` in it is a link if `[a]:` stands elsewhere in the
+ * file. Empty outside a load: what is appended, and a `.pmd`, sees only its own.
+ */
+const NO_LABELS: ReadonlySet<string> = new Set();
+let fileRefDefs = NO_LABELS;
+/** Write as 1.2.1 did, for `olderSource` only: no math, and none of the rules added since. */
+let writeAsOlder = false;
 /** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
 let activeDollars: ReadonlyMap<Nodes, readonly number[]> = new Map();
+/** What surrounds each text in that tree, on the same terms (`escape-noise.ts`). */
+let activeNoise = NO_NOISE_CONTEXT;
 /** Takes the formulas out of a text, or nothing out of it where there is no math. */
 let shield: typeof shieldMath = shieldMath;
 
 /**
- * A reference/footnote definition line inside a raw-carrier `html` node's value
- * (#1753). Multiline + global so one pass over the node covers every line.
+ * A reference/footnote definition inside a raw-carrier `html` node's value
+ * (#1753), anywhere in it: one nested in a footnote sits behind an indent, a `>`
+ * or a bullet.
  *
  * Bounded quantifier and a class excluding `\`, `[`, `]` — the same linearity
  * posture rule 1's own label class documents. Footnote labels (`[^1]`) match and
  * are added; that is strictly conservative, since an extra member can only KEEP
  * an escape, never strip one.
  */
-const RAW_REF_DEF_LINE = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
+const RAW_REF_DEF = /\[([^\\[\]\n]{1,999})\]:/g;
+/** Where 1.2.1 looked for one: at the start of a line (`writeAsOlder`). */
+const OLDER_RAW_REF_DEF = /^ {0,3}\[([^\\[\]\n]{1,999})\]:/gm;
 
 /**
  * The project's configured markdown stringifier, frozen once (mirrors the
@@ -146,7 +205,15 @@ const mdStringifier = unified()
   .use(remarkGfm, { tablePipeAlign: false })
   .use(remarkStringify, {
     ...stringifyOptions,
+    join: [
+      (left, right, parent) =>
+        writeAsOlder ? undefined : joinTightItemBlocks(left, right, parent),
+    ],
     handlers: {
+      root(node, parent, state, info) {
+        if (!writeAsOlder) state.unsafe = narrowUnsafe(state.unsafe);
+        return defaultHandlers.root(node, parent, state, info);
+      },
       // Call state.safe() first (mirroring the default text handler) so
       // block-context escapes (line-leading `# `, `- `, `> `, fence runs,
       // table pipes, setext underlines) remain intact, then selectively
@@ -158,6 +225,9 @@ const mdStringifier = unified()
       // un-escaped below — `~` because GFM strikethrough requires `~~`, and
       // `@` only when the following text cannot re-form an email autolink.
       text(node, parent, state, info) {
+        // Nothing is an escape between `<` and `>`: a doubled backslash there
+        // would be part of the address, and double again on every save.
+        if (state.stack.includes("autolink") && !writeAsOlder) return node.value;
         // A formula is taken out first and put back verbatim last: every rule
         // below, and `safe` itself, would rewrite the LaTeX inside it.
         const math = shield(
@@ -170,12 +240,14 @@ const mdStringifier = unified()
           },
           activeDollars.get(node),
         );
+        const shielded = math.text !== node.value;
         let s = state.safe(math.text, info);
 
         // Will the next sibling's serialized output start with `[`? If yes,
         // a `\[label]` at the end of our text node must stay escaped — the
         // un-escaped `[label][...]` would be parsed as a full reference link.
-        const nextStartsBracket = typeof info.after === "string" && info.after.startsWith("[");
+        const nextStartsBracket =
+          info.after.startsWith("[") || activeNoise.facts.get(node)?.next === "[";
 
         // 1. `\[label]`: un-escape only when `label` does NOT match any
         //    `definition` identifier in this tree (otherwise the un-escaped
@@ -189,13 +261,20 @@ const mdStringifier = unified()
         s = s.replace(/\\\[([^\\\]\n`]+)\](?!\s*[:([])/g, (match, label, offset) => {
           const atEnd = offset + match.length === s.length;
           if (atEnd && nextStartsBracket) return match;
-          return activeRefDefs.has(normalizeLabel(math.restore(label))) ? match : `[${label}]`;
+          // `[a][b]`: a bare one would stop `[a]` before it from being a reference.
+          if (offset === 0 && followsReference(info, activeNoise)) return match;
+          // A task box the author escaped would become a live one.
+          if (offset === 0 && opensTaskBox(match, activeNoise.facts.get(node))) return match;
+          const target = normalizeLabel(math.restore(label));
+          const defined = activeRefDefs.has(target) || fileRefDefs.has(target);
+          return defined ? match : `[${label}]`;
         });
 
-        // 2. `\_` strictly between word chars: intra-word underscores never
+        // 2. `\_` runs strictly between word chars: intra-word underscores never
         //    open emphasis in CommonMark/GFM. Punctuation-flanked `_` (e.g.
         //    `(\_foo\_)`) stays escaped — those flanks CAN form emphasis.
-        s = s.replace(/(?<=\w)\\_(?=\w)/g, "_");
+        const inWord = writeAsOlder ? /(?<=\w)\\_(?=\w)/g : /(?<=\w)(?:\\_)+(?=\w)/g;
+        s = s.replace(inWord, (run) => run.replaceAll("\\", ""));
 
         // 3. NO backtick un-escaping. There used to be a rule here that
         //    stripped `\` from a backtick judged "standalone"; it was removed in
@@ -279,6 +358,9 @@ const mdStringifier = unified()
           HOST_AFTER_AT.test(s.slice(offset + match.length)) ? match : "@",
         );
 
+        // 6. What the rest of the block shows to be harmless: `escape-noise.ts`.
+        s = freeNoise(s, node, state, info, activeNoise, shielded);
+
         return math.restore(s);
       },
       // A `$$` block keeps the layout it was read with. Text that could not be
@@ -296,16 +378,28 @@ const mdStringifier = unified()
  * Serialize an mdast Root tree to markdown using the project's configured
  * serializer. Exposed for tests and any future code path that has an mdast
  * tree but no Y.Doc. Reuses the frozen `mdStringifier`; the per-tree ref-def
- * set is published to `activeRefDefs` before stringify (already lowercase +
- * whitespace-collapsed by mdast/from-markdown; labels pulled from text nodes
- * are re-normalized before comparison in the handler).
+ * set is published to `activeRefDefs` before stringify (definition labels and
+ * the labels of text nodes both go through `normalizeLabel`). `whole: false` says the
+ * tree is a piece of a file, whose definitions it cannot see.
  */
-export function serializeMdast(tree: Root, { math = true } = {}): string {
-  activeRefDefs = new Set<string>();
+export function serializeMdast(tree: Root, { math = true, whole = true } = {}): string {
+  if (writeAsOlder) math = false;
+  activeNoise = writeAsOlder
+    ? { ...NO_NOISE_CONTEXT, definitions: false }
+    : noiseContext(tree, whole);
+  activeRefDefs = treeRefDefs(tree);
   activeDollars = math ? crossNodeDollars(tree) : new Map();
   shield = math ? shieldMath : (text) => ({ text, restore: (s) => s });
-  visit(tree, "definition", (node) => {
-    activeRefDefs.add(node.identifier);
+  return settleMaybeBlocks(mdStringifier.stringify(tree));
+}
+
+/** The labels this tree defines, normalized, a footnote's with its `^`. */
+function treeRefDefs(tree: Root): Set<string> {
+  const labels = new Set<string>();
+  visit(tree, (node) => {
+    if (node.type === "definition") labels.add(normalizeLabel(node.identifier));
+    if (node.type === "footnoteDefinition" && !writeAsOlder)
+      labels.add(normalizeLabel(`^${node.identifier}`));
   });
   // Reference and footnote definitions do NOT reach a Y.Doc-derived tree as
   // `definition` nodes: they are raw-carrier paragraphs (#981 / ADR-042)
@@ -316,11 +410,11 @@ export function serializeMdast(tree: Root, { math = true } = {}): string {
   // suite is green on it. The `definition` visit stays: a tree built by
   // `appendMdast` from pasted markdown can still carry real definition nodes.
   visit(tree, "html", (node) => {
-    for (const m of node.value.matchAll(RAW_REF_DEF_LINE)) {
-      activeRefDefs.add(normalizeLabel(m[1]));
+    for (const m of node.value.matchAll(writeAsOlder ? OLDER_RAW_REF_DEF : RAW_REF_DEF)) {
+      labels.add(normalizeLabel(m[1]));
     }
   });
-  return settleMaybeBlocks(mdStringifier.stringify(tree));
+  return labels;
 }
 
 /**
@@ -334,7 +428,7 @@ export function serializeMdast(tree: Root, { math = true } = {}): string {
  * Y.XmlText (which would desync flat offsets).
  */
 export function serializeMdastBlock(node: RootContent): string {
-  return serializeMdast({ type: "root", children: [node] }).trimEnd();
+  return serializeMdast({ type: "root", children: [node] }, { whole: false }).trimEnd();
 }
 
 /**
@@ -345,8 +439,8 @@ export function serializeMdastBlock(node: RootContent): string {
  * `referenceType` (full `[t][ref]`, collapsed `[ref][]`, shortcut `[ref]`).
  */
 export function serializeMdastInline(node: PhrasingContent): string {
-  return serializeMdast({
-    type: "root",
-    children: [{ type: "paragraph", children: [node] }],
-  }).trim();
+  return serializeMdast(
+    { type: "root", children: [{ type: "paragraph", children: [node] }] },
+    { whole: false },
+  ).trim();
 }

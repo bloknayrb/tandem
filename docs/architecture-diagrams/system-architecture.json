@@ -21,7 +21,7 @@
     { "id": "hocuspocus", "type": "backend", "label": "Hocuspocus", "sublabel": "WebSocket :3478, Y.Doc CRDT sync", "pos": [320, 40], "size": [200, 64], "sources": [{ "path": "src/server/yjs/provider.ts" }] },
     { "id": "mcpserver", "type": "backend", "label": "MCP Server", "sublabel": "HTTP :3479, tools + /api routes", "pos": [320, 150], "size": [200, 64], "sources": [{ "path": "src/server/mcp/api-routes.ts" }] },
     { "id": "filewatcher", "type": "backend", "label": "File Watcher", "sublabel": "watches disk, reloads Y.Doc", "pos": [320, 250], "size": [200, 64], "sources": [{ "path": "src/server/file-watcher.ts" }] },
-    { "id": "localfiles", "type": "database", "label": "Local Files", "sublabel": ".md .txt .html (.docx dark)", "pos": [320, 350], "size": [200, 64] },
+    { "id": "localfiles", "type": "database", "label": "Local Files", "sublabel": ".md .txt .html .pmd", "pos": [320, 350], "size": [200, 64] },
     { "id": "eventqueue", "type": "messagebus", "label": "Event Queue + SSE", "sublabel": "Y.Map observers, fan-out", "pos": [700, 40], "size": [200, 64], "sources": [{ "path": "src/server/events/queue.ts" }] },
     { "id": "wakesocket", "type": "backend", "label": "Wake Socket", "sublabel": "/api/wake ws, self-armed", "tag": "default", "pos": [620, 250], "size": [170, 64], "sources": [{ "path": "src/server/events/wake-socket.ts" }] },
     { "id": "pluginmonitor", "type": "backend", "label": "Plugin Monitor", "sublabel": "on-skill-invoke, flagless", "pos": [800, 250], "size": [170, 64], "sources": [{ "path": "src/monitor/index.ts" }] },

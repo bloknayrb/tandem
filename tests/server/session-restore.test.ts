@@ -76,7 +76,6 @@ import {
   relPosToFlatOffset,
 } from "../../src/server/positions.js";
 import {
-  cleanupSessions,
   deleteSession,
   legacySessionKey,
   listSessionFilePaths,
@@ -87,6 +86,7 @@ import {
   saveSession,
   sessionKey,
 } from "../../src/server/session/manager";
+import { cleanupSessions } from "../../src/server/session/session-sweep";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   SESSION_MAX_AGE,
@@ -94,9 +94,8 @@ import {
   Y_MAP_ANNOTATIONS,
   Y_MAP_AUTHORSHIP,
   Y_MAP_AWARENESS,
+  Y_MAP_BOM,
   Y_MAP_DOCUMENT_META,
-  Y_MAP_FIDELITY_REPORT,
-  Y_MAP_FOOTNOTE_BODIES,
   Y_MAP_LINE_ENDING,
   Y_MAP_SAVED_AT_VERSION,
   Y_MAP_USER_AWARENESS,
@@ -104,7 +103,6 @@ import {
 import { toFlatOffset } from "../../src/shared/positions/types.js";
 import type { Annotation, AuthorshipRange } from "../../src/shared/types.js";
 import { useTmpAnnotationsEnvWithFlag } from "../helpers/annotation-store-env.js";
-import { buildDocxWithComments } from "../helpers/docx-fixtures.js";
 
 // Unique paths to avoid collisions with other tests
 const TEST_FILES = [
@@ -890,6 +888,142 @@ describe("corrupt ydocState quarantine (#1800)", () => {
     });
   });
 
+  describe("comments follow their words when a table's short rows are filled up (#2362)", () => {
+    // Revision 7 adds the missing cells, and each is a line of the flat text.
+    const TABLE = "| a | b | c |\n|---|---|---|\n| 1 |\n| 2 |\n";
+    const UNEVEN = "a\nb\nc\n1\n2";
+
+    async function setup(name: string, head: string, old: string) {
+      const { resolved } = await writeDocFile(name, `${head}${TABLE}\nThe target word.\n`);
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      return resolved;
+    }
+
+    async function marked(resolved: string): Promise<string> {
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const text = extractText(doc);
+      expect(text).toContain("1\n\n\n2\n\n\nThe target");
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(["ok", "attached"]).toContain(refreshRange(ann, doc).kind);
+      return text.slice(ann.range.from, ann.range.to);
+    }
+
+    it("in a closed file", async () => {
+      const old = `${UNEVEN}\nThe target word.`;
+      expect(await marked(await setup("table.md", "", old))).toBe("target");
+    });
+
+    it("in a closed file that an editor had shown, so its rows were already even", async () => {
+      const old = "a\nb\nc\n1\n\n\n2\n\n\nThe target word.";
+      expect(await marked(await setup("shown.md", "", old))).toBe("target");
+    });
+
+    it("in a closed file with math, last opened before revision 6", async () => {
+      const old = `Let \${x}$ be.\n${UNEVEN}\nThe target word.`;
+      expect(await marked(await setup("math.md", "Let $\\{x\\}$ be.\n\n", old))).toBe("target");
+    });
+
+    it("in a closed file with math, last opened at revision 6", async () => {
+      const old = `Let $\\{x\\}$ be.\n${UNEVEN}\nThe target word.`;
+      expect(await marked(await setup("math6.md", "Let $\\{x\\}$ be.\n\n", old))).toBe("target");
+    });
+
+    it("between tables that gain thousands of cells", async () => {
+      // More added lines than a line diff is given (`MAX_EDIT_LINES`).
+      const columns = 100;
+      const header = `|${" h |".repeat(columns)}\n|${"---|".repeat(columns)}\n`;
+      const wide = `${header}${"| 1 |\n".repeat(30)}`;
+      const { resolved } = await writeDocFile("wide.md", `${wide}\nThe target word.\n\n${wide}`);
+      const flat = `${"h\n".repeat(columns)}${"1\n".repeat(30)}`;
+      const old = `${flat}The target word.\n${flat}`.slice(0, -1);
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(extractText(doc).slice(ann.range.from, ann.range.to)).toBe("target");
+    });
+
+    it("in a file that was renamed while it was closed", async () => {
+      const resolved = await setup("before.md", "", `${UNEVEN}\nThe target word.`);
+      const renamed = path.join(path.dirname(resolved), "after.md");
+      await fs.rename(resolved, renamed);
+      expect(await marked(renamed)).toBe("target");
+    });
+  });
+
+  describe("comments follow their words when what is kept as source has other backslashes", () => {
+    // As 1.2.1 stored each file: footnotes, definitions and images in a sentence
+    // are source written by its own rules.
+    it.each([
+      ["a badge", "A ![b](u?a=1&b=2) c.", "A ![b](u?a=1\\&b=2) c."],
+      ["a lone bracket", "x[^1]\n\n[^1]: Alt+[ b", "x[^1]\n[^1]: Alt+\\[ b"],
+      [
+        "an escaped label",
+        "x[^1]\n\n[^1]: see \\[a] b\n\n[a]: /u",
+        "x[^1]\n[^1]: see [a] b\n[a]: /u",
+      ],
+      [
+        "math against a table",
+        "| a | b |\n|---|---|\n| 1 | 2 |\n$$\nx\n$$",
+        "a\nb\n1\n2\n$$\nx\n$$",
+      ],
+      [
+        "a label in a comment",
+        "x[^1]\n\n[^1]: n [a] <!-- [a]: -->",
+        "x[^1]\n[^1]: n [a] <!-- [a]: -->",
+      ],
+      ["a formula", "x[^1]\n\n[^1]: so $a_{b}$ b", "x[^1]\n[^1]: so $a\\_{b}$ b"],
+      [
+        "a table too",
+        "A ![b](u?a=1&b=2&c=3) c.\n\n| a | b |\n|---|---|\n| 1 |",
+        "A ![b](u?a=1\\&b=2\\&c=3) c.\na\nb\n1",
+      ],
+    ])("in a closed file with %s", async (name, source, before) => {
+      const { resolved } = await writeDocFile(
+        `${name.replaceAll(" ", "-")}.md`,
+        `${source}\n\nThe target word.\n`,
+      );
+      const old = `${before}\nThe target word.`;
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(extractText(doc).indexOf("target")).not.toBe(from);
+      expect(extractText(doc).slice(ann.range.from, ann.range.to)).toBe("target");
+    });
+  });
+
   // ------------------------------------------------------------------
   // Post-A2 dual-name cases: legacy + hashed records for one document.
   // ------------------------------------------------------------------
@@ -1030,14 +1164,13 @@ describe("corrupt ydocState quarantine (#1800)", () => {
       });
       const meta = older.getMap(Y_MAP_DOCUMENT_META);
       meta.set(Y_MAP_LINE_ENDING, "\r\n");
-      meta.set(Y_MAP_FOOTNOTE_BODIES, { v: "old" });
-      // No fidelityReport on the fallback: exercises the mirror's delete half.
+      // No BOM key on the fallback (the loader wrote `false`): exercises the mirror's delete half.
+      meta.delete(Y_MAP_BOM);
     }, "internal");
     newer.transact(() => {
       const meta = newer.getMap(Y_MAP_DOCUMENT_META);
       meta.set(Y_MAP_LINE_ENDING, "\r");
-      meta.set(Y_MAP_FOOTNOTE_BODIES, { v: "new" });
-      meta.set(Y_MAP_FIDELITY_REPORT, { r: "new" });
+      meta.set(Y_MAP_BOM, true);
     }, "internal");
 
     const { winnerPath } = await writeDualSessions({
@@ -1079,12 +1212,11 @@ describe("corrupt ydocState quarantine (#1800)", () => {
     const authAfter = doc.getMap(Y_MAP_AUTHORSHIP).get("claude-old") as unknown as AuthorshipRange;
     expect(relPosToFlatOffset(doc, authAfter.relRange!.fromRel)).toBe((r0 as number) + 5);
 
-    // documentMeta mirror: set-path on both differing keys, delete-path on
+    // documentMeta mirror: set-path on the differing key, delete-path on
     // the winner-only key.
     const meta = doc.getMap(Y_MAP_DOCUMENT_META);
     expect(meta.get(Y_MAP_LINE_ENDING)).toBe("\r\n");
-    expect(meta.get(Y_MAP_FOOTNOTE_BODIES)).toEqual({ v: "old" });
-    expect(meta.has(Y_MAP_FIDELITY_REPORT)).toBe(false);
+    expect(meta.has(Y_MAP_BOM)).toBe(false);
 
     // Quarantine pinned against the WINNER's key — "a .corrupt sibling
     // exists" would be satisfied by quarantining the loser instead.
@@ -1374,45 +1506,6 @@ describe("corrupt ydocState quarantine (#1800)", () => {
     } finally {
       warnSpy.mockRestore();
     }
-  });
-
-  it("docx fallback restores the mirror keys from the fallback branch", async () => {
-    const buf = await buildDocxWithComments(1);
-    const docPath = path.join(docRoot, "note.docx");
-    await fs.writeFile(docPath, buf);
-    const resolved = await fs.realpath(docPath);
-    // The disk bytes are never parsed on the taken path (the clone replaces
-    // the fragment with no adapter import running); they only need to exist
-    // and stat. Both branches seed DIFFERENT footnote bodies and fidelity
-    // reports so the assertions exercise the mirror, not a copy-when-present.
-    const older = textDoc("Docx fallback body.\n");
-    const newer = textDoc("Docx winner body.\n");
-    older.transact(() => {
-      const meta = older.getMap(Y_MAP_DOCUMENT_META);
-      meta.set(Y_MAP_FOOTNOTE_BODIES, { fb: "old" });
-      meta.set(Y_MAP_FIDELITY_REPORT, { r: "old" });
-    }, "internal");
-    newer.transact(() => {
-      const meta = newer.getMap(Y_MAP_DOCUMENT_META);
-      meta.set(Y_MAP_FOOTNOTE_BODIES, { fb: "new" });
-      meta.set(Y_MAP_FIDELITY_REPORT, { r: "new" });
-    }, "internal");
-    await writeDualSessions({
-      resolved,
-      format: "docx",
-      older,
-      newer,
-      olderDirty: false,
-      newerDirty: false,
-      corruptWinner: "half",
-      corruptFallback: null,
-    });
-
-    const res = await openFromDisk(resolved);
-    const doc = getOrCreateDocument(res.documentId);
-    const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-    expect(meta.get(Y_MAP_FOOTNOTE_BODIES)).toEqual({ fb: "old" });
-    expect(meta.get(Y_MAP_FIDELITY_REPORT)).toEqual({ r: "old" });
   });
 
   it("fallback annotations re-anchor after an edit (session-only and merged)", async () => {

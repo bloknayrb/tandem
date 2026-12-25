@@ -39,6 +39,7 @@ import {
   Y_MAP_SAVED_AT_VERSION,
 } from "../../src/shared/constants.js";
 import type { ExternalConflictState } from "../../src/shared/types.js";
+import { pmdText } from "../helpers/pmd-fixture.js";
 
 /** Interleaving record for the five ordering assertions. vitest ships no
  *  `toHaveBeenCalledBefore`, and this repo's one mention of
@@ -60,8 +61,6 @@ const hooks = vi.hoisted(() => ({
   atomicWrite: null as null | ((filePath: string) => Promise<void> | void),
   sessionAttempts: [] as string[],
   backupPath: "",
-  /** Verdict the mocked docx post-write verifier returns. */
-  verifyVerdict: { kind: "ok" } as { kind: "ok" | "blocked"; reason?: string },
 }));
 
 // PARTIAL mock. `document-service.ts` and `autosave.ts` import `saveSession` as
@@ -87,40 +86,14 @@ vi.mock(import("../../src/server/session/manager.js"), async (importOriginal) =>
   };
 });
 
-// The binary/.docx arm, stubbed at its two expensive edges so the branch is
-// reachable without a real ZIP round-trip. Only the write triple's ORDERING is
-// under test here; a genuine mammoth export/re-import proves nothing extra
-// about it and costs seconds.
-vi.mock(import("../../src/server/file-io/docx-verify.js"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  verifyDocxRoundtrips: vi.fn(async () => {
-    order.push("verifyDocxRoundtrips");
-    return { ...hooks.verifyVerdict, metrics: {} } as unknown as Awaited<
-      ReturnType<typeof import("../../src/server/file-io/docx-verify.js").verifyDocxRoundtrips>
-    >;
-  }),
-}));
-
 vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/server/file-io/index.js")>();
   return {
     ...actual,
-    getAdapter: vi.fn((format: string) =>
-      format === "docx"
-        ? ({ saveBinary: async () => Buffer.from("not a real docx") } as unknown as ReturnType<
-            typeof actual.getAdapter
-          >)
-        : actual.getAdapter(format),
-    ),
     atomicWrite: vi.fn(async (...args: Parameters<typeof actual.atomicWrite>) => {
       order.push("atomicWrite");
       if (hooks.atomicWrite) return hooks.atomicWrite(args[0]);
       return actual.atomicWrite(...args);
-    }),
-    atomicWriteBuffer: vi.fn(async (...args: Parameters<typeof actual.atomicWriteBuffer>) => {
-      order.push("atomicWriteBuffer");
-      if (hooks.atomicWrite) return hooks.atomicWrite(args[0]);
-      return actual.atomicWriteBuffer(...args);
     }),
   };
 });
@@ -219,12 +192,12 @@ function openMd(
   return { id, filePath, doc };
 }
 
-/** `openMd`'s binary twin — the `.docx` arm of `saveDocumentToDisk`. */
-function openDocx(name: string): { id: string; filePath: string; doc: Y.Doc } {
+/** `openMd`'s `.pmd` twin: the explicit-save arm of `saveDocumentToDisk`. */
+function openPmd(name: string): { id: string; filePath: string; doc: Y.Doc } {
   const filePath = path.join(tmpDir, name);
-  fsSync.writeFileSync(filePath, "PK original bytes");
+  fsSync.writeFileSync(filePath, pmdText("original"));
   const id = docIdFromPath(filePath);
-  addDoc(id, { id, filePath, format: "docx", readOnly: false, source: "file" });
+  addDoc(id, { id, filePath, format: "pmd", readOnly: false, source: "file" });
   const doc = getOrCreateDocument(id);
   const frag = doc.getXmlFragment("default");
   if (frag.length === 0) {
@@ -250,7 +223,6 @@ beforeEach(() => {
   hooks.atomicWrite = null;
   hooks.sessionAttempts.length = 0;
   hooks.backupPath = "";
-  hooks.verifyVerdict = { kind: "ok" };
   resetNotifications();
   tmpDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "tandem-save-order-docs-"));
   fsSync.mkdirSync(sessionDir, { recursive: true });
@@ -553,13 +525,13 @@ describe("#1749 — the re-arm is unconditional, per required function", () => {
     expect(order.indexOf("atomicWrite")).toBeLessThan(order.indexOf("rearmWatch"));
   });
 
-  it("saveDocumentToDisk (.docx): rearmWatch runs from the finally and precedes saveSession", async () => {
-    // The binary arm's own row. `document-write-rearm.test.ts` pins its
+  it("saveDocumentToDisk (.pmd): rearmWatch runs from the finally and precedes saveSession", async () => {
+    // The .pmd arm's own row. `document-write-rearm.test.ts` pins its
     // `finally` structurally by AST census, and its header enumerates what a
     // census cannot see; before this pair the branch had ZERO behavioural
     // cases, unlike the other three `required` rows which have two each.
     stubLinux();
-    const { id } = track(openDocx("bin1.docx"));
+    const { id } = track(openPmd("p1.pmd"));
 
     const result = await saveDocumentToDisk(id, "manual");
 
@@ -567,7 +539,7 @@ describe("#1749 — the re-arm is unconditional, per required function", () => {
     expect(order).toEqual(
       expect.arrayContaining([
         "suppressNextChange",
-        "atomicWriteBuffer",
+        "atomicWrite",
         "recordSelfWrite",
         "rearmWatch",
       ]),
@@ -576,12 +548,12 @@ describe("#1749 — the re-arm is unconditional, per required function", () => {
     expect(order.indexOf("rearmWatch")).toBeLessThan(order.indexOf("saveSession"));
   });
 
-  it("saveDocumentToDisk (.docx): a throwing write still re-arms", async () => {
+  it("saveDocumentToDisk (.pmd): a throwing write still re-arms", async () => {
     // The twin of the `.md` case above, and the discriminating half: dropping
-    // `rearmWatch` from the binary branch — or moving it out of the `finally`
+    // `rearmWatch` from the .pmd branch — or moving it out of the `finally`
     // into the try body — leaves the success case green.
     stubLinux();
-    const { id } = track(openDocx("bin2.docx"));
+    const { id } = track(openPmd("p2.pmd"));
     hooks.atomicWrite = async () => {
       throw new Error("EIO");
     };
@@ -590,34 +562,8 @@ describe("#1749 — the re-arm is unconditional, per required function", () => {
 
     expect(result.status).toBe("error");
     expect(order).toContain("rearmWatch");
-    expect(order.indexOf("atomicWriteBuffer")).toBeLessThan(order.indexOf("rearmWatch"));
+    expect(order.indexOf("atomicWrite")).toBeLessThan(order.indexOf("rearmWatch"));
     expect(order).not.toContain("saveSession");
-  });
-
-  it("saveDocumentToDisk (.docx): a BLOCKED verify arms nothing and writes nothing", async () => {
-    // The other two .docx cases hard-stub the verdict to `ok`, which makes the
-    // post-write verifier invisible to them: a mutant hoisting
-    // `suppressNextChange` above the `verifyDocxRoundtrips` call stays green in
-    // both, while arming the arrival counter for 2 s on a save that then aborts
-    // — so the next genuine external change to that file is swallowed with no
-    // write ever having happened.
-    //
-    // The verify is deliberately ordered AFTER the pre-overwrite snapshot (the
-    // original stays recoverable) and BEFORE the write and the suppressor, so a
-    // blocking verdict aborts with the file untouched and the watcher un-armed.
-    // That is the whole proposition here.
-    stubLinux();
-    const { id, filePath } = track(openDocx("bin3.docx"));
-    hooks.verifyVerdict = { kind: "blocked", reason: "gross-text-loss" };
-
-    const result = await saveDocumentToDisk(id, "manual");
-
-    expect(result.status).toBe("error");
-    expect(order).toContain("verifyDocxRoundtrips");
-    expect(order).not.toContain("suppressNextChange");
-    expect(order).not.toContain("atomicWriteBuffer");
-    // The original bytes are still on disk, untouched.
-    expect(fsSync.readFileSync(filePath, "utf-8")).toBe("PK original bytes");
   });
 
   it("saveDocumentAsToDisk: rearmWatch runs from the finally, and the watcher is wired AFTER it", async () => {

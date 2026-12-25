@@ -201,11 +201,16 @@ describe("the carriers between the screener and POST /api/open keep the newtype"
     // #1416 replaced `post_drained_paths` with a generic poster; the batch it
     // takes is the carrier that matters.
     ["post_paths_and_surface", /paths: Vec<ScreenedOpenPath>,/],
-    ["cold_start_file", /cold_start_file: Option<ScreenedOpenPath>/],
+    ["cold_start_file", /let cold_start_file: Option<ScreenedOpenPath>/],
+    // #630: `start_sidecar` takes it by value and hands it to `ColdStartFile`,
+    // which queues it when the attempt carrying it fails.
+    ["start_sidecar", /fn start_sidecar\([^)]*cold_start_file: Option<ScreenedOpenPath>/],
+    ["ColdStartFile", /struct ColdStartFile<'a> \{[^}]*path: Option<ScreenedOpenPath>/],
+    ["route_opens", /fn route_opens\([^)]*\)\s*->\s*Vec<ScreenedOpenPath>/],
   ];
 
   // Each carrier is located by its own declaration rather than read out of a
-  // hardcoded `lib.rs`. All six still live there today, but Unit 11 is moving
+  // hardcoded `lib.rs`. Most still live there today, but Unit 11 is moving
   // clusters out one PR at a time and **across that split a hardcoded path does
   // not go red, it goes quiet** (epic rows 11a, 11c, 11d). `rustSourceDefining`
   // asserts exactly one Rust source declares each, so a carrier that moves is
@@ -326,14 +331,9 @@ describe("validate_open_candidate keeps its load-bearing check order", () => {
   });
 
   it("checks the extension allowlist and is_file after the UNC refusal", () => {
-    const extAt = body.indexOf("extension_supported(&ext)");
+    const extAt = body.search(/SUPPORTED_FILE_ASSOC_EXTS\.contains\(/);
     const fileAt = body.indexOf(".is_file()");
     expect(extAt).toBeGreaterThan(uncAt);
     expect(fileAt).toBeGreaterThan(uncAt);
-    // The allowlist check moved into a helper when .docx went behind DOCX_ENABLED
-    // (ADR-053); pin that the helper still consults the allowlist.
-    expect(fnBody(OPEN_CANDIDATE, "extension_supported")).toMatch(
-      /SUPPORTED_FILE_ASSOC_EXTS\.contains\(&ext\)/,
-    );
   });
 });

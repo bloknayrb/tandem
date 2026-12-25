@@ -39,7 +39,9 @@ import {
   resolveAnnotationSubmission,
 } from "./annotation-composer-intent";
 import FormattingToolbar from "./FormattingToolbar.svelte";
-import { clearHighlight, type RemoveHighlights, toggleHighlight } from "./highlight-toggle";
+import { focusComposer } from "./focus-composer";
+import { highlightRange } from "./highlight-range";
+import type { RemoveHighlights } from "./highlight-toggle";
 import { createSelectionProximityFade } from "./selection-proximity.svelte";
 import {
   attachSelectionToolbarListener,
@@ -740,7 +742,7 @@ function openRequestedComposer(kind: "comment" | "note"): void {
   forcedComposer = true;
   dwellSatisfied = true;
   beginEntrance();
-  requestAnimationFrame(() => textareaEl?.focus());
+  void focusComposer(() => textareaEl, popupHasFocus);
 }
 
 $effect(() => {
@@ -767,9 +769,8 @@ $effect(() => {
 // Selection visibility while focus is elsewhere is handled by
 // SelectionDecorationExtension (#652).
 //
-// requestCommentFocus (Ctrl+Alt+M shortcut, lines 175–183) still focuses the
-// textarea — that's an explicit "give me a comment input now" intent, not a
-// passive selection.
+// requestCommentFocus (Ctrl+Alt+M) still focuses the textarea: that is an
+// explicit "give me a comment input now" intent, not a passive selection.
 
 // Re-capture the selection range whenever it changes while the popup is open,
 // so a user who drag-extends past the initial selection ends up annotating the
@@ -915,10 +916,7 @@ function handleHighlight(color: HighlightColor) {
   const range = capturedRange ?? editor.state.selection;
   const { from, to } = range;
   if (from === to) return;
-  const flatFrom = pmPosToFlatOffset(editor.state.doc, toPmPos(from));
-  const flatTo = pmPosToFlatOffset(editor.state.doc, toPmPos(to));
-
-  toggleHighlight(ydoc, { from: flatFrom, to: flatTo }, color, removeHighlights);
+  highlightRange(editor, ydoc, range, color, removeHighlights);
   capturedRange = null;
 
   // #768 Bug 1: collapse the ProseMirror selection to its end so the newly
@@ -937,19 +935,13 @@ function handleHighlight(color: HighlightColor) {
 }
 
 // A8 "none"/eraser swatch — clear any user highlight on the selection, any
-// color. Mirrors handleHighlight's coordinate handling exactly: capturedRange
-// holds *PM* positions, but stored highlights use *flat* offsets, so we must
-// convert via pmPosToFlatOffset before matching (a raw capturedRange would
-// silently no-op). Same collapse-after so the cleared range is visible.
+// color. Same collapse-after as handleHighlight so the cleared range is visible.
 function handleClearHighlight() {
   if (!editor || !ydoc || !removeHighlights) return;
   const range = capturedRange ?? editor.state.selection;
   const { from, to } = range;
   if (from === to) return;
-  const flatFrom = pmPosToFlatOffset(editor.state.doc, toPmPos(from));
-  const flatTo = pmPosToFlatOffset(editor.state.doc, toPmPos(to));
-
-  clearHighlight(ydoc, { from: flatFrom, to: flatTo }, removeHighlights);
+  highlightRange(editor, ydoc, range, null, removeHighlights);
   capturedRange = null;
   editor.chain().setTextSelection(to).run(); // selection-ok: collapsed caret
 }
@@ -982,7 +974,7 @@ function openAnnotateMode(intent: AnnotationComposerIntent = null) {
   // prior native-menu Private Note / Comment intent.
   annotationIntent = intent;
   annotateMode = true;
-  requestAnimationFrame(() => textareaEl?.focus());
+  void focusComposer(() => textareaEl, popupHasFocus);
 }
 
 // Shared copy for the collapsed-range arm of both submit paths (#1777 item 4a).

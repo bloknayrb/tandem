@@ -11,7 +11,7 @@ owns the detail; when the two disagree, the linked doc wins. Back to the [docs h
 **By theme**
 
 - **Working with the AI:** [Solo mode](#solo-mode) · [Tandem mode](#tandem-mode) ·
-  [annotation](#annotation) · [comment](#comment) · [suggestion](#suggestion) · [note](#note) ·
+  [annotation](#annotation) · [comment](#comment) · [suggestion](#suggestion) · [direct edit](#direct-edit) · [note](#note) ·
   [highlight](#highlight) · [pending, accepted, dismissed](#pending-accepted-dismissed) ·
   [inbox](#inbox) · [chat](#chat) · [local-model collaborator](#local-model-collaborator)
 - **Documents:** [scratchpad](#scratchpad) · [read-only document](#read-only-document) ·
@@ -63,6 +63,12 @@ See [Comment](user-guide.md#comment).
 An AI comment that carries replacement text. Its card shows the change as a diff, and accepting it
 rewrites the passage; Undo reverts both the text and the card. Only the AI makes suggestions; to
 get one, ask in a comment. See [Comment](user-guide.md#comment).
+
+## Direct edit
+
+A change the AI makes in the text by itself, without waiting for you, usually because you asked for it.
+It appears at once, in the AI's color. With a setting on, a bar lets you step through them and keep each
+one or put the earlier text back. See [The AI's direct edits](user-guide.md#the-ais-direct-edits).
 
 ## Note
 
@@ -139,6 +145,7 @@ is switched back. See [Awareness tools](mcp-tools.md#awareness-tools).
 ## Scratchpad
 
 A Markdown document not tied to any file, for drafting before you decide where the text belongs.
+It comes back when Tandem restarts, and is gone once you close its tab.
 **Save As** turns it into an ordinary file. The AI can create one with `tandem_scratchpad`. See
 [Scratchpads](user-guide.md#scratchpads) and
 [Using scratchpads for drafting](workflows.md#using-scratchpads-for-drafting).
@@ -146,8 +153,8 @@ A Markdown document not tied to any file, for drafting before you decide where t
 ## Read-only document
 
 A document Tandem opens for reading and annotating but never writes back. The status bar shows
-**Review Only**. Uploaded files, every HTML file and the changelog opened from Settings are
-read-only. See [Supported formats](user-guide.md#supported-formats).
+**Review Only**, with a button to edit it, or a copy of it, where that is possible. Uploaded files,
+every HTML file and the changelog opened from Settings are read-only. See [Supported formats](user-guide.md#supported-formats).
 
 ## Upload
 
@@ -208,17 +215,20 @@ Code ends a watch after at most 30 minutes, and the skill re-arms it.
 
 It works only where Claude Code offers a Monitor tool. That tool is enabled per account, and on
 Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off, it also needs
-Claude Code 2.1.310 or later; on Windows it also needs Git Bash; the stream answers only on this computer. Where
+Claude Code 2.1.310 or later; on Windows it also needs Git Bash. A Claude Code permission
+rule that denies every Bash command removes the tool, and one that asks about every Bash command
+prompts you each time the watch starts. The stream answers only on this computer. Where
 Claude Code offers no Monitor tool, the [channel shim](#channel-shim) is the fallback.
 
 ## Plugin monitor
 
 A watcher shipped in Tandem's Claude Code plugin. It starts the first time Claude uses Tandem's
 skill in a session, not before, so ask for Tandem by name. It shares the wake watch's per-account
-Monitor gate (and its 2.1.310 floor on those setups) but does not need Git Bash on Windows. It needs Claude Code 2.1.212 or newer; on an
+Monitor gate (and its 2.1.310 floor on those setups) but does not need Git Bash on Windows, and
+permission rules about Bash don't affect it. It needs Claude Code 2.1.212 or newer; on an
 older version the plugin installs but the monitor never runs. Like the rest of the plugin it starts
 through `npx`, so it needs Node.js 22.12.0 or newer installed (the desktop app's own Node does not
-count); start `claude` from a terminal so it can find it. Where Claude Code offers no Monitor tool, the [channel shim](#channel-shim) is the
+count); start `claude` from a terminal so it can find it. Where the account gate is off, the [channel shim](#channel-shim) is the
 fallback. See [Plugin install](../README.md#plugin-install) and
 [Plugin monitor](architecture.md#plugin-monitor).
 
@@ -247,26 +257,25 @@ pushed. See [Real-time push](user-guide.md#real-time-push-recommended).
 
 Built, merged and tested, but switched off in release builds by a constant in the source, so users
 cannot reach it. Docs that describe a dark feature describe the code, not something you can use
-today, and turning one on follows its ADR's checklist. These features ship dark:
-[.docx support](#docx-support), [Cowork setup](#cowork-setup) and the [LAN bind](#lan-bind). The
+today, and turning one on follows its ADR's checklist. The
+[LAN bind](#lan-bind) ships dark. The
 [licensing gate](#licensing-gate) and [multi-session document ownership](#multi-session-document-ownership)
-shipped dark and are now on. The `.docx` and Cowork switches still clean up after earlier versions. Each one's ADR is listed under
+shipped dark and are now on. [Cowork setup](#cowork-setup) shipped dark and was then removed. Each one's ADR is listed under
 [Internals → Decisions by topic](maps/internals.md#decisions-by-topic).
 
 ## .docx support
 
-Opening and saving Word documents. It ships dark: a release refuses `.docx` files with a message,
-and the `.docx`-only MCP tools are not offered. To work on a Word document, save a copy from Word
-as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it; an HTML file opens
-read-only. See [Supported formats](user-guide.md#supported-formats) and
-[ADR-053](decisions.md#adr-053-docx-ships-dark).
+Tandem does not open or save Word documents, and no work towards it is planned. It once did, and
+[ADR-061](decisions.md#adr-061-word-support-is-dropped) records why that ended. To work on a Word
+document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to
+review it; an HTML file opens read-only. See [Supported formats](user-guide.md#supported-formats).
 
 ## Cowork setup
 
-Tandem's setup for Cowork, Claude Desktop's agent mode. It ships dark and Cowork is not part
-of v1.0. What an earlier version wrote stays until you uninstall. See [Cowork](../README.md#cowork),
-[data-locations](data-locations.md#if-you-enabled-cowork-in-an-earlier-version) and
-[ADR-055](decisions.md#adr-055-cowork-setup-ships-dark).
+Versions up to v0.28.0 could set Tandem up inside Cowork, Claude Desktop's separate agent mode, on
+Windows. That setup has been removed ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)).
+What an earlier version wrote stays until you uninstall. See [Cowork](../README.md#cowork) and
+[data-locations](data-locations.md#if-you-enabled-cowork-in-an-earlier-version).
 
 ## Licensing gate
 

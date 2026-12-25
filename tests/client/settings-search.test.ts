@@ -27,12 +27,12 @@ import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
 const env = vi.hoisted(() => ({ desktop: false }));
 
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => ({
   ...(await importOriginal()),
   isTauriRuntime: () => env.desktop,
 }));
 const invoked = vi.hoisted(() => vi.fn());
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/invoke"), async (importOriginal) => ({
   ...(await importOriginal()),
   loadInvoke: (async () => async (cmd: string) => {
     invoked(cmd);
@@ -49,6 +49,7 @@ const DESKTOP: SettingsSearchFacts = {
   desktop: true,
   consoleTheme: false,
   managedAgents: true,
+  codexAgent: true,
   readOnly: false,
   marginCardsOff: false,
   replySoundOff: false,
@@ -229,10 +230,12 @@ describe("what is not offered, and what says why", () => {
   it.each<[string, SettingsSectionId, Partial<SettingsSearchFacts>]>([
     ["autostart", "startup", { desktop: false }],
     ["console sounds", "console-sounds", {}],
+    ["console colors", "console-colors", {}],
     ["managed agent", "managed-agent", { managedAgents: false }],
     ["opencode startup", "opencode-startup", { managedAgents: false }],
+    ["codex startup", "codex-startup", { codexAgent: false }],
   ])("%s, only while it exists", (query, section, without) => {
-    const having = { desktop: true, consoleTheme: true, managedAgents: true };
+    const having = { desktop: true, consoleTheme: true, managedAgents: true, codexAgent: true };
     expect(find(query, having).map((r) => r.section)).toContain(section);
     expect(find(query, { ...DESKTOP, ...without }).map((r) => r.section)).not.toContain(section);
   });
@@ -276,6 +279,7 @@ const settle = async () => {
 
 const ANSWERS: Record<string, unknown> = {
   "/api/integrations": { integrations: [{ kind: "claude-code" }] },
+  "/api/codex/wake": { enabled: true, sessions: 0 },
   "/api/info": { version: "0.0.0", welcomePath: "/welcome.md" },
 };
 const fetched = vi.fn((url: string, _init?: RequestInit) => {

@@ -12,7 +12,6 @@ import {
   marginViewActive,
   narrowThresholdPx,
   nextMarginMode,
-  nextNarrowSticky,
   resolveBaseMode,
   resolveSideMode,
   stageLayerStyle,
@@ -158,25 +157,6 @@ describe("nextMarginMode — continuum bands + hysteresis + multi-band clamp", (
     expect(nextMarginMode("full", T.t1, T, H)).toBe("full");
     expect(nextMarginMode("narrow", T.t1, T, H)).toBe("narrow");
   });
-
-  // docx equivalence: docx margins are on iff `widthMode === "full"`, and that
-  // must flip at the SAME width (and hysteresis) the legacy `nextNarrowSticky`
-  // flipped on↔off. This locks the byte-identical-docx-behavior claim directly,
-  // rather than relying on walking the algebra by hand. `prev` maps:
-  // full ⇄ !narrow(false); any narrower mode ⇄ narrow(true).
-  it.each([
-    { w: T.t1 - 1, why: "below t1: docx off / narrowSticky narrow" },
-    { w: T.t1, why: "at t1 (strict-< entry): both hold prev" },
-    { w: T.t1 + 5, why: "in deadband: both hold prev" },
-    { w: T.t1 + H + 1, why: "cleared t1+H: docx full / narrowSticky wide" },
-  ])("docx on === !narrowSticky at w=$w ($why)", ({ w }) => {
-    for (const startFull of [true, false]) {
-      const modePrev: MarginMode = startFull ? "full" : "narrow";
-      const docxOn = nextMarginMode(modePrev, w, T, H) === "full";
-      const narrowWide = !nextNarrowSticky(!startFull, w, T.t1, H);
-      expect(docxOn).toBe(narrowWide);
-    }
-  });
 });
 
 describe("marginViewActive — the pinned right panel hides both margins", () => {
@@ -197,117 +177,42 @@ describe("marginViewActive — the pinned right panel hides both margins", () =>
   );
 });
 
-describe("resolveBaseMode — docx full|off cliff vs non-docx continuum", () => {
+describe("resolveBaseMode", () => {
   it.each<{ widthMode: MarginMode }>([
     { widthMode: "full" },
     { widthMode: "narrow" },
     { widthMode: "stub" },
     { widthMode: "off" },
-  ])("non-docx passes widthMode=$widthMode through when margin view on", ({ widthMode }) => {
-    expect(resolveBaseMode(false, true, widthMode)).toBe(widthMode);
+  ])("passes widthMode=$widthMode through when margin view is on", ({ widthMode }) => {
+    expect(resolveBaseMode(true, widthMode)).toBe(widthMode);
   });
 
-  it("non-docx → off when margin view is off, regardless of widthMode", () => {
-    expect(resolveBaseMode(false, false, "full")).toBe("off");
-  });
-
-  it("docx is full only when widthMode permits full margins, else off", () => {
-    expect(resolveBaseMode(true, true, "full")).toBe("full");
-    expect(resolveBaseMode(true, true, "narrow")).toBe("off"); // never narrow/stub
-    expect(resolveBaseMode(true, true, "stub")).toBe("off");
-    expect(resolveBaseMode(true, true, "off")).toBe("off");
-    expect(resolveBaseMode(true, false, "full")).toBe("off"); // margin view off
+  it("is off when margin view is off, regardless of widthMode", () => {
+    expect(resolveBaseMode(false, "full")).toBe("off");
   });
 });
 
-describe("resolveSideMode — presence-collapse (non-docx) vs docx exemption", () => {
+describe("resolveSideMode — presence-collapse", () => {
   // why: presence asymmetry is the ONE sanctioned per-side divergence.
-  it.each<{
-    base: MarginMode;
-    isDocx: boolean;
-    hasPending: boolean;
-    expected: MarginMode;
-    why: string;
-  }>([
-    {
-      base: "full",
-      isDocx: false,
-      hasPending: true,
-      expected: "full",
-      why: "non-docx, has pending → keep",
-    },
-    {
-      base: "full",
-      isDocx: false,
-      hasPending: false,
-      expected: "off",
-      why: "non-docx, empty → collapse",
-    },
-    {
-      base: "narrow",
-      isDocx: false,
-      hasPending: false,
-      expected: "off",
-      why: "collapse from any base",
-    },
-    { base: "off", isDocx: false, hasPending: true, expected: "off", why: "base off stays off" },
-    {
-      base: "full",
-      isDocx: true,
-      hasPending: false,
-      expected: "full",
-      why: "docx exempt — no collapse",
-    },
-    { base: "off", isDocx: true, hasPending: true, expected: "off", why: "docx follows base only" },
-  ])(
-    "base=$base docx=$isDocx pending=$hasPending → $expected ($why)",
-    ({ base, isDocx, hasPending, expected }) => {
-      expect(resolveSideMode(base, isDocx, hasPending)).toBe(expected);
-    },
-  );
-});
-
-describe("stageLayerStyle — docx keeps its legacy path", () => {
-  it("docx + margins on → position: relative (not a grid)", () => {
-    const s = stageLayerStyle({
-      isDocx: true,
-      effectivelyOn: true,
-      leftReservePx: MARGIN_VIEW_RESERVE_PER_SIDE_PX,
-      rightReservePx: MARGIN_VIEW_RESERVE_PER_SIDE_PX,
-      // Unread by the docx branch (it returns before touching these), but the
-      // input type requires them.
-      leftReserveMaxPx: 0,
-      rightReserveMaxPx: 0,
-      measure: "100%",
-    });
-    expect(s).toBe("position: relative;");
-  });
-
-  it("docx + margins off → display: contents", () => {
-    const s = stageLayerStyle({
-      isDocx: true,
-      effectivelyOn: false,
-      leftReservePx: 0,
-      rightReservePx: 0,
-      leftReserveMaxPx: 0,
-      rightReserveMaxPx: 0,
-      measure: "100%",
-    });
-    expect(s).toBe("display: contents;");
+  it.each<{ base: MarginMode; hasPending: boolean; expected: MarginMode; why: string }>([
+    { base: "full", hasPending: true, expected: "full", why: "has pending → keep" },
+    { base: "full", hasPending: false, expected: "off", why: "empty → collapse" },
+    { base: "narrow", hasPending: false, expected: "off", why: "collapse from any base" },
+    { base: "off", hasPending: true, expected: "off", why: "base off stays off" },
+  ])("base=$base pending=$hasPending → $expected ($why)", ({ base, hasPending, expected }) => {
+    expect(resolveSideMode(base, hasPending)).toBe(expected);
   });
 });
 
-describe("stageLayerStyle — non-docx grid reserves per side (defect #1 + continuum)", () => {
+describe("stageLayerStyle — grid reserves per side (defect #1 + continuum)", () => {
   const full = MARGIN_VIEW_RESERVE_PER_SIDE_PX; // 272
   const fullMax = marginReserveMaxPx(MARGIN_TRACK_GEOMETRY.full); // 432
   const narrow = marginReservePx(MARGIN_TRACK_GEOMETRY.narrow); // 192
   const narrowMax = marginReserveMaxPx(MARGIN_TRACK_GEOMETRY.narrow); // 272
 
-  /** Non-docx stage style with sensible defaults, so each test states only what it varies. */
+  /** Stage style with sensible defaults, so each test states only what it varies. */
   const grid = (over: Partial<Parameters<typeof stageLayerStyle>[0]> = {}) =>
     stageLayerStyle({
-      isDocx: false,
-      effectivelyOn: true,
       leftReservePx: 0,
       rightReservePx: 0,
       leftReserveMaxPx: 0,
@@ -317,7 +222,7 @@ describe("stageLayerStyle — non-docx grid reserves per side (defect #1 + conti
     });
 
   it("both tracks 0 → no phantom reserve (both sides off / empty)", () => {
-    const s = grid({ effectivelyOn: false });
+    const s = grid({});
     expect(s).toContain("display: grid;");
     expect(s).toContain("--margin-left-track: 0px;");
     expect(s).toContain("--margin-right-track: 0px;");
@@ -407,28 +312,6 @@ describe("stageLayerStyle — non-docx grid reserves per side (defect #1 + conti
     expect(iLeft).toBeLessThan(iContent);
     expect(iContent).toBeLessThan(iRight);
     expect(iRight).toBeLessThan(iGutter2);
-  });
-});
-
-describe("nextNarrowSticky — retained 2-way reference / regression anchor", () => {
-  const T = 1000;
-  const H = 32;
-
-  it("below threshold → narrow (true) regardless of prior", () => {
-    expect(nextNarrowSticky(false, T - 1, T, H)).toBe(true);
-    expect(nextNarrowSticky(true, T - 1, T, H)).toBe(true);
-  });
-
-  it("above threshold + hysteresis → wide (false) regardless of prior", () => {
-    expect(nextNarrowSticky(true, T + H + 1, T, H)).toBe(false);
-    expect(nextNarrowSticky(false, T + H + 1, T, H)).toBe(false);
-  });
-
-  it("inside the deadband → holds the prior value (no flicker)", () => {
-    expect(nextNarrowSticky(true, T + 10, T, H)).toBe(true);
-    expect(nextNarrowSticky(false, T + 10, T, H)).toBe(false);
-    expect(nextNarrowSticky(true, T, T, H)).toBe(true);
-    expect(nextNarrowSticky(false, T, T, H)).toBe(false);
   });
 });
 

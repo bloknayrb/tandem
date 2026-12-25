@@ -30,7 +30,6 @@ import type {
 import { _resetClientLog, readClientLog } from "../../src/client/utils/client-log";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../../src/shared/constants.js";
 import type { ApplyItemResult } from "../../src/shared/integrations/contract.js";
-import { coworkStatusFixture } from "../helpers/cowork-status-fixture";
 import { wizardStepCell } from "../helpers/wizard-step-cell.svelte";
 
 // Mutable stubs the mocked hooks return; each test sets them BEFORE render.
@@ -157,45 +156,14 @@ vi.mock(import("../../src/client/hooks/useClaudeCliStatus.svelte"), () => ({
   }),
 }));
 
-// Mutable, defaulting to `null` (no Cowork row) so the push-mode assertions
-// below see the layout they were written against. One test flips it to reach
-// the Cowork sub-view, which is the only way to unmount and remount the
-// push-routes block.
-const coworkStub: {
-  status: import("../../src/client/hooks/useCoworkStatus.svelte").CoworkStatusState["status"];
-} = { status: null };
+// #1817: lets a test force either `isTauriRuntime()` arm.
+let tauriOverride = false;
 
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    get status() {
-      return coworkStub.status;
-    },
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
-// #1817: tri-state override so a test can force either `isTauriRuntime()` arm
-// without disturbing `:509`/`:531` below, which set `coworkStub.status` and
-// then click `data-testid="integration-wizard-cowork-setup"` — gated on
-// `isTauriRuntime()` alone — and would break under an independent cell
-// defaulting to `false`. `afterEach` resets this to `null` so those two keep
-// their `coworkStub.status`-derived behavior.
-let tauriOverride: boolean | null = null;
-
-// Cowork ships dark as a literal `false` (ADR-055). Two cases below click the
-// Cowork row, which exists only on the lit path, so the flip is deliberate.
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  COWORK_ENABLED: true as false,
-}));
-
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return {
     ...actual,
-    isTauriRuntime: () => tauriOverride ?? coworkStub.status !== null,
+    isTauriRuntime: () => tauriOverride,
   };
 });
 
@@ -221,13 +189,10 @@ vi.mock(import("../../src/client/hooks/useAutostart.svelte.js"), async (importOr
   };
 });
 
-// Spread, not re-declare — see `cowork-settings-mounted.test.ts` for the
-// subset-drift this avoids.
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/cowork/cowork-invoke")>()),
+// Spread, not re-declare, so this mock can't drift to a subset of the module.
+vi.mock(import("../../src/client/tauri/invoke"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/tauri/invoke")>()),
   loadInvoke: vi.fn(async () => vi.fn()),
-  coworkToggleIntegration: vi.fn(async () => ({ message: "Cowork enabled" })),
-  coworkPreflightSubnet: vi.fn(async () => ({ status: "unavailable" as const })),
 }));
 
 import IntegrationWizardModal from "../../src/client/components/IntegrationWizardModal.svelte";
@@ -255,6 +220,22 @@ function pickedCode(id = "claude-code-1"): PickedIntegration {
       id,
       label: "Claude Code",
       configPath: "/home/u/.claude.json",
+      transport: "http",
+      url: "http://127.0.0.1:3479/mcp",
+    },
+    hasStoredSecret: false,
+    keychainUnavailable: false,
+  };
+}
+
+function pickedCodex(id = "codex-1"): PickedIntegration {
+  return {
+    id,
+    config: {
+      kind: "codex",
+      id,
+      label: "Codex",
+      configPath: "/home/u/.codex/config.toml",
       transport: "http",
       url: "http://127.0.0.1:3479/mcp",
     },
@@ -352,6 +333,35 @@ describe("IntegrationWizardModal — per-target push support (#1299)", () => {
     expect(text).not.toContain("open in another program");
   });
 
+  it("speaks of Codex, never Claude, when only Codex was set up", () => {
+    wizardStub.channelRegistered = false;
+    const { container, getByTestId } = mountDone(
+      [pickedCodex()],
+      [{ id: "codex-1", status: "applied", repliesHeld: true }],
+    );
+    const row = getByTestId("integration-wizard-apply-result-codex-1").textContent ?? "";
+    expect(row).toContain("keep it from replying to you without asking first");
+    expect(row).toContain("Tandem can wake it there");
+    const next = getByTestId("integration-wizard-whats-next").textContent ?? "";
+    expect(next).toContain("Restart Codex");
+    expect(next).not.toContain("Claude");
+    expect(container.querySelector(".iw-done-title")?.textContent).toContain("Codex");
+    expect(q(container, "integration-wizard-push-mode")).toBeNull();
+  });
+
+  it("offers no access token for Codex, whose entry never holds one", () => {
+    wizardStub.step = "connect";
+    wizardStub.existing = [
+      {
+        target: { kind: "codex", label: "Codex", configPath: "/home/u/.codex/config.toml" },
+        status: "ok",
+      },
+    ];
+    const { getByTestId, queryByTestId } = mountDone([pickedCodex()], []);
+    expect(getByTestId("integration-wizard-card-home-u-codex-config-toml")).toBeTruthy();
+    expect(queryByTestId("integration-wizard-advanced")).toBeNull();
+  });
+
   it("tells a refused OpenCode removal to delete the entry, never to run setup", async () => {
     const { container } = mountDone(
       [pickedCode()],
@@ -400,8 +410,7 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
     wizardStub.tandemClaude = null;
     wizardStub.channelRegistered = null;
     wizardStepCell.reset();
-    coworkStub.status = null;
-    tauriOverride = null;
+    tauriOverride = false;
     vi.clearAllMocks();
     // Here rather than at the end of each clipboard test: `navigator` is a
     // global and the stub replaces it wholesale (no `userAgent`, no
@@ -431,6 +440,10 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
       // …and, on Bedrock/Vertex/Foundry or with telemetry off, a version floor
       // (#2302): there, upgrading is what adds it.
       expect(text).toMatch(/2\.1\.310/);
+      // Permission rules covering every Bash command, both halves (#2388).
+      const flat = text.replace(/\s+/g, " ");
+      expect(flat).toMatch(/permission rule that denies every Bash command removes the tool/i);
+      expect(flat).toMatch(/asks about every Bash command prompts you/i);
       expect(text).not.toMatch(/upgrading (?:will not|won't|may not) add it/i);
     });
 
@@ -502,9 +515,9 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
     await tick();
     const text = q(container, "integration-wizard-push-mode")?.textContent ?? "";
     expect(text).toMatch(/channel shim/i);
-    // Not merely mentioned — offered as the answer to both Monitor gates being
-    // shut, which is the only thing that makes it worth a flag on every session.
-    expect(text).toMatch(/neither gate|no Monitor tool/i);
+    // Not merely mentioned — offered as the route that needs none of the
+    // Monitor preconditions, which is the only thing that makes it worth a flag on every session.
+    expect(text).toMatch(/depends on none of these/i);
   });
 
   /** Click Copy and wait for the live region to settle on `expected`. */
@@ -602,66 +615,6 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
         detail: "Error: denied",
       }),
     ]);
-  });
-
-  it("does not carry a copy status back from the Cowork sub-view", async () => {
-    // The push-routes block unmounts with the main view. A surviving status
-    // remounts CREATED WITH its content, which is a live region announced by
-    // nothing — #1376's defect, reintroduced inside the fix for it.
-    coworkStub.status = coworkStatusFixture();
-    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => {}) } });
-    const { container } = mountPushMode(false);
-    await tick();
-
-    await clickCopy(container, /Copied/);
-
-    (q(container, "integration-wizard-cowork-setup") as HTMLButtonElement).click();
-    await tick();
-    expect(q(container, "integration-wizard-plugin-copy-status")).toBeNull();
-
-    (q(container, "integration-wizard-cowork-back") as HTMLButtonElement).click();
-    await waitFor(() => {
-      expect(q(container, "integration-wizard-plugin-copy-status")).toBeTruthy();
-    });
-    expect(q(container, "integration-wizard-plugin-copy-status")?.textContent?.trim()).toBe("");
-  });
-
-  it("drops a copy result that lands after the user has left for the sub-view", async () => {
-    // The clear is synchronous and the write is two awaits later, so a clear
-    // alone cannot dominate an in-flight copy. Click Copy, click the Cowork row
-    // before the clipboard settles, and without the token the continuation
-    // writes "Copied" into an unmounted region — which then remounts holding
-    // it, which is the very thing the clear exists to prevent.
-    coworkStub.status = coworkStatusFixture();
-    let release: (() => void) | undefined;
-    vi.stubGlobal("navigator", {
-      clipboard: {
-        writeText: vi.fn(
-          () =>
-            new Promise<void>((resolve) => {
-              release = resolve;
-            }),
-        ),
-      },
-    });
-    const { container } = mountPushMode(false);
-    await tick();
-
-    (q(container, "integration-wizard-plugin-copy") as HTMLButtonElement).click();
-    await tick();
-    (q(container, "integration-wizard-cowork-setup") as HTMLButtonElement).click();
-    await tick();
-
-    // The clipboard answers only now, with the block unmounted.
-    release?.();
-    await tick();
-    await tick();
-
-    (q(container, "integration-wizard-cowork-back") as HTMLButtonElement).click();
-    await waitFor(() => {
-      expect(q(container, "integration-wizard-plugin-copy-status")).toBeTruthy();
-    });
-    expect(q(container, "integration-wizard-plugin-copy-status")?.textContent?.trim()).toBe("");
   });
 
   /**
@@ -780,11 +733,9 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
   });
 
   it("does not carry a copy status through a retry either", async () => {
-    // `retryDetection` resets the status for the same reason `openCoworkView`
-    // does — `wizard.reset()` takes `step` out of "done", which is what the
+    // `retryDetection` resets the status: `wizard.reset()` takes `step` out of "done", which is what the
     // push-routes block gates on, so the block unmounts and would remount
-    // holding "Copied". Its comment claimed parity with `openCoworkView`; the
-    // tests did not, and deleting both lines here left the suite green.
+    // holding "Copied".
     vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => {}) } });
     wizardStub.channelRegistered = false;
     // One error alongside the applied target, so the done step offers "Try

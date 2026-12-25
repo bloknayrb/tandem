@@ -118,8 +118,8 @@ outcome is keep, replace or retire.
 | Date | Issue | Checkpoint |
 |---|---|---|
 | monthly — next 2026-10-29 (**overdue**) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no. An interim, Claude Code-only check on 2026-10-22 also said no |
-| 2026-11-30 (**passed, outcome owed**) | #1687 | Converge the lifecycle result families. No keep, replace or retire recorded |
-| 2026-12-01 (**passed, outcome owed**) | #1712 | Verify the app.css citations in the design-spec docs. No keep, replace or retire recorded |
+| 2026-11-30 (**done 2026-12-25: replaced, half retired**) | #1687 | Converge the lifecycle result families. Refusals shared by several families are now declared once; the shared describer was retired, with the reason at `EditResult` in `annotations/lifecycle.ts` |
+| 2026-12-01 (**done 2026-12-24: kept**) | #1712 | Verify the app.css citations in the design-spec docs. All 24 are right for the 2026-05-21 export they were written against, and the docs now name that export as their source |
 | 2026-12-15 | #2015 | Claude Code function hooks as a fifth push path |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
@@ -177,7 +177,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 **Soak gates**
 - **Observer soak.** UNMET, with no recorded run. Six docs open, rapid tab switching, Y.Doc swaps, and network drop and reconnect, with zero leaks and zero broken observers. Then a one-hour session with 50+ annotations, 20+ tab opens and closes, and 5+ network blips.
 - **Claude config JSON shapes corpus.** PARTIAL. It is automated in `tests/server/integrations/apply-malformed.test.ts` (#645). The named-pipe transport, 5 MB+ and concurrent Claude Desktop write shapes have not been confirmed individually.
-- **AR5 `.docx` batch-promote soak.** Suspended while `.docx` ships dark. Restore it with ADR-053's re-enable checklist (#2110), which un-skips the automated `batch-promote` E2E specs but does not mention this manual row.
+- **AR5 `.docx` batch-promote soak.** Dropped with Word support ([ADR-061](decisions.md#adr-061-word-support-is-dropped)).
 
 **Security gate.** The threshold is **zero unresolved HIGH findings**, self-graded by the `security-reviewer` agent.
 - The last full run, on 2026-08-05, failed with two HIGHs. Both are now fixed: #1291 by PR #1296, and #1292 through the #1340 work. The threshold has been met since #1292 closed on 2026-09-08.

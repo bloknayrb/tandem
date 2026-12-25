@@ -58,6 +58,7 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 
 let forwarded: string[] = [];
 let errSpy: MockInstance;
@@ -73,7 +74,7 @@ function clientWritesMode(mode: "solo" | "tandem"): void {
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc));
   const before = Y.encodeStateVector(scratch);
   scratch.getMap(Y_MAP_USER_AWARENESS).set(Y_MAP_MODE, mode);
-  Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch, before), { socketId: "0123456789abcdef" });
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch, before), clientOrigin("0123456789abcdef"));
 }
 
 /** The mode a restored ctrl session carries, written before the boot attach. */

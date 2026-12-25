@@ -63,7 +63,7 @@ import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import * as currency from "./doctor-entry-currency.js";
-import * as opencode from "./doctor-opencode.js";
+import { checkOtherClients } from "./doctor-other-clients.js";
 import {
   evaluateNodeSecurity,
   isOlderTriplet,
@@ -3259,8 +3259,8 @@ export function evaluateAbsentChannelEntry(label: string): string {
   return (
     `${label} has no tandem-channel entry, which is expected — the channel shim is opt-in. ` +
     "Real-time delivery comes from a self-armed watch (nothing to install, on a Claude Code " +
-    "that offers a Monitor tool) or the plugin monitor. Both need that tool; the shim does " +
-    "not, so it is the fallback when Claude has none — `tandem setup --apply --with-channel-shim` " +
+    "that offers a Monitor tool) or the plugin monitor. Both depend on the same per-account " +
+    "gate; the shim does not, so it is the fallback when Claude has no Monitor tool — `tandem setup --apply --with-channel-shim` " +
     "(that flag is the only way to register the shim: there is deliberately no wizard " +
     "checkbox, so it needs the npm package, which the desktop app does not install)"
   );
@@ -3316,21 +3316,21 @@ export function evaluatePushPath(push: unknown): EvalOutcome | null {
         "the address). That one needs a Monitor tool, which not every Claude Code has — it " +
         "is enabled per account, and on Bedrock, Vertex or Foundry, or with telemetry or " +
         "nonessential traffic turned off, it also needs Claude Code 2.1.310 or later; " +
-        "on Windows it also needs Git Bash. If Claude says it has none, the channel shim " +
+        "on Windows it also needs Git Bash. A Claude Code permission rule that denies every " +
+        "Bash command removes the tool too, and one that asks about every Bash command " +
+        "prompts you each time the watch starts. If Claude says it has none, the channel shim " +
         "below is the option that always avoids Monitor. The plugin monitor shares that " +
-        "per-account feature gate (and the same version floor on those setups), so it will " +
-        "not help if the gate is off; however, the " +
-        "plugin monitor does not require Git Bash on Windows and can fall back to PowerShell, " +
-        "so it can help when Git Bash is the missing precondition. You can install the " +
-        "Tandem plugin, which registers a monitor " +
-        "needing no flag (`claude plugin list` to check) — start `claude` from a terminal " +
-        "if you do, since the monitor inherits that shell's PATH and cannot find Node " +
-        "without it — or register the channel shim with " +
-        "`tandem setup --apply --with-channel-shim` and start Claude Code with " +
-        "`--dangerously-load-development-channels server:tandem-channel` (that flag is the " +
-        "shim's only opt-in — there is no wizard equivalent — so it needs the npm package, " +
-        "which the desktop app does not install). Choose one setup " +
-        "route where possible. When the plugin and built-in Monitor are both available, " +
+        "per-account feature gate (and the same version floor on those setups), so it will not " +
+        "help if the gate is off; however, the plugin monitor does not require Git Bash on " +
+        "Windows and can fall back to PowerShell, and Bash permission rules do not affect it, " +
+        "so it can help when one of those is the cause. You can install the Tandem plugin, " +
+        "which registers a monitor needing no flag (`claude plugin list` to check) — start " +
+        "`claude` from a terminal if you do, since the monitor inherits that shell's PATH and " +
+        "cannot find Node without it — or register the channel shim with `tandem setup --apply " +
+        "--with-channel-shim` and start Claude Code with `--dangerously-load-development-channels " +
+        "server:tandem-channel` (that flag is the shim's only opt-in — there is no wizard " +
+        "equivalent — so it needs the npm package, which the desktop app does not install). " +
+        "Choose one setup route where possible. When the plugin and built-in Monitor are both available, " +
         "invoking Tandem's skill can start both automatically; doubled wakes carry no " +
         "content and the inbox de-duplicates, but they can waste a turn. Ask Claude to stop " +
         "its built-in watch with `TaskStop` if that happens.",
@@ -3932,14 +3932,10 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   await r.check("claude-cli", () =>
     recordEvaluation(r, evaluateClaudeCli(detectClaudeCli(), isBareNameLaunchable())),
   );
-  await r.check("opencode-cli", () =>
-    recordEvaluation(r, opencode.checkOpencodeCliOutcome(opts.homeOverride)),
-  );
-  await r.check("opencode-mcp-config", () =>
-    recordEvaluation(r, opencode.checkOpencodeMcpConfigOutcome(opts.homeOverride)),
-  );
-  await r.check("opencode-plugin", () =>
-    recordEvaluation(r, opencode.checkOpencodePluginOutcome(mcpPort, opts.homeOverride)),
+  await checkOtherClients(
+    (name, check) => r.check(name, () => recordEvaluation(r, check())),
+    mcpPort,
+    opts.homeOverride,
   );
   await r.check("tandem-plugin", () => checkTandemPlugin(r));
   await r.check("annotation-store", () => checkAnnotationStore(r, opts.listArchivePaths ?? false));

@@ -9,7 +9,7 @@
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
@@ -75,6 +75,7 @@ import { MCP_ORIGIN, withInternal } from "../../src/shared/origins.js";
 import { selectionFingerprint } from "../../src/shared/selection-fingerprint.js";
 import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
 import type { Annotation, ChatMessage } from "../../src/shared/types.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { observeMainThread } from "../helpers/main-thread-witness.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch, registerTestCallerRecord } from "../helpers/ownership-caller.js";
@@ -241,6 +242,7 @@ describe("MCP tool integration — document tools", () => {
     const parsed = parseResult(result);
     expect(parsed.error).toBe(true);
     expect(parsed.code).toBe("NO_DOCUMENT");
+    expect(parsed.message).toBe(NO_DOCUMENT_MESSAGE);
   });
 
   // Critical Rule #5: tandem_getTextContent must use extractText, not
@@ -302,7 +304,7 @@ describe("MCP tool integration — document tools", () => {
       Y.applyUpdate(scratch, Y.encodeStateAsUpdate(ctrl));
       const sv = Y.encodeStateVector(scratch);
       scratch.getMap(Y_MAP_USER_AWARENESS).set(Y_MAP_MODE, "tandem");
-      Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), { socketId: "abcdef0123456789" });
+      Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), clientOrigin("abcdef0123456789"));
 
       const status = parseResult(await client.callTool({ name: "tandem_status", arguments: {} }));
       expect(status.data.modeProvenance).toMatchObject({
@@ -319,165 +321,6 @@ describe("MCP tool integration — document tools", () => {
       _resetModeProvenanceForTests();
     }
   });
-});
-
-// #1796: tandem_convertToMarkdown's handler catch mapped every FILE_NOT_FOUND
-// (both "no document" and "missing output directory") onto noDocumentError(),
-// and flattened INVALID_PATH/EMPTY_CONVERSION/OPEN_FAILED to FORMAT_ERROR.
-// These pin the fixed 1:1 code mapping, and the over-fold negatives below
-// pin that UNSUPPORTED_FORMAT and upload INVALID_PATH did NOT get swept onto
-// NO_DOCUMENT by too-broad a fix.
-describe("MCP tool integration — tandem_convertToMarkdown error mapping (#1796)", () => {
-  const convertTempDirs: string[] = [];
-
-  afterEach(async () => {
-    for (const dir of convertTempDirs.splice(0)) {
-      await fs.rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  /** Register a .docx doc at an explicit filePath (the docx twin of setupDocAtPath). */
-  function setupDocxDoc(id: string, filePath: string, source: "file" | "upload" = "file") {
-    const ydoc = getOrCreateDocument(id);
-    populateYDoc(ydoc, "Hello world");
-    addDoc(id, { id, filePath, format: "docx", readOnly: false, source });
-    setActiveDocId(id);
-  }
-
-  it("missing outputPath directory: code FILE_NOT_FOUND, message names the directory, not the NO_DOCUMENT text", async () => {
-    const base = await fs.mkdtemp(join(tmpdir(), "tandem-convert-"));
-    convertTempDirs.push(base);
-    setupDocxDoc("convert-missing-dir", join(base, "convert-missing-dir.docx"));
-    const missingDir = join(base, "does-not-exist");
-
-    const result = await client.callTool({
-      name: "tandem_convertToMarkdown",
-      arguments: { outputPath: missingDir },
-    });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("FILE_NOT_FOUND");
-    expect(parsed.message).toContain(missingDir);
-    expect(parsed.message).not.toContain("No document is open");
-  });
-
-  it("no document open: the shared noDocumentError() text", async () => {
-    const result = await client.callTool({ name: "tandem_convertToMarkdown", arguments: {} });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("NO_DOCUMENT");
-    expect(parsed.message).toBe(NO_DOCUMENT_MESSAGE);
-  });
-
-  it("documentId naming a closed document: code NO_DOCUMENT, message names the id itself", async () => {
-    const result = await client.callTool({
-      name: "tandem_convertToMarkdown",
-      arguments: { documentId: "not-open-anywhere" },
-    });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("NO_DOCUMENT");
-    // Tightened from a bare `toContain("documentId")`: that passed against the
-    // fixed generic sentence ("...or documentId names a document that is not
-    // open"), which never echoes the id that was actually looked up. Require
-    // the id itself, the way tandem_switchDocument's equivalent message does.
-    expect(parsed.message).toContain("not-open-anywhere");
-    expect(parsed.message).not.toContain("or documentId names");
-  });
-
-  // Pins the `??` (not `||`) reason in getCurrentDoc: a defined-but-empty
-  // documentId must NOT fall back to the active document.
-  it('documentId: "" does not fall back to the active document', async () => {
-    setupDoc("convert-active-fallback-check", "some content");
-
-    const result = await client.callTool({
-      name: "tandem_convertToMarkdown",
-      arguments: { documentId: "" },
-    });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("NO_DOCUMENT");
-    // The MESSAGE half, which the code assertion above cannot see. A
-    // `safeDocId !== undefined` branch treats "" as a NAMED id and emits
-    // `"Document  is not open."` — a sentence with a hole in it and a double
-    // space, naming an id `getCurrentDoc` never looked up (it returns null
-    // from `if (!id)` before touching the open-document map). "" belongs on
-    // the shared no-document text.
-    expect(parsed.message).toBe(NO_DOCUMENT_MESSAGE);
-    expect(parsed.message, "a hole where the id should be").not.toMatch(/ {2}/);
-  });
-
-  it("a .md document open: FORMAT_ERROR, not the NO_DOCUMENT text (over-fold negative)", async () => {
-    setupDoc("convert-md-doc", "Just markdown");
-
-    const result = await client.callTool({ name: "tandem_convertToMarkdown", arguments: {} });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("FORMAT_ERROR");
-    expect(parsed.message).toContain("Only .docx");
-    expect(parsed.message).not.toContain("No document is open");
-  });
-
-  it("an uploaded .docx: INVALID_PATH (over-fold negative)", async () => {
-    setupDocxDoc("convert-upload-docx", "upload://convert-upload-docx.docx", "upload");
-
-    const result = await client.callTool({ name: "tandem_convertToMarkdown", arguments: {} });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("INVALID_PATH");
-    expect(parsed.message).toContain("Uploaded");
-  });
-
-  it("outputPath naming an existing file: INVALID_PATH (over-fold negative)", async () => {
-    const base = await fs.mkdtemp(join(tmpdir(), "tandem-convert-"));
-    convertTempDirs.push(base);
-    setupDocxDoc("convert-existing-file", join(base, "convert-existing-file.docx"));
-    const decoy = join(base, "decoy.md");
-    await fs.writeFile(decoy, "x");
-
-    const result = await client.callTool({
-      name: "tandem_convertToMarkdown",
-      arguments: { outputPath: decoy },
-    });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("INVALID_PATH");
-  });
-
-  // The ENOTDIR/ELOOP/EACCES real-fs cases for convert.ts's realpath errno
-  // classification live in export-path-canonicalization.test.ts, POSIX-gated
-  // (`fs.realpath` reports plain ENOENT rather than ENOTDIR for a
-  // non-directory path component on Windows, so a Windows real-fs case here
-  // would assert a code the platform cannot produce).
-
-  // Real-fs case for the CONFLICT arm and its now-correct budget: this pins
-  // that MAX_ATTEMPTS candidates are actually exhausted (findAvailablePath's
-  // loop bound was off by one from its own error message before this PR).
-  it("findAvailablePath exhausted: CONFLICT, not the default NO_DOCUMENT/INTERNAL fold", async () => {
-    const base = await fs.mkdtemp(join(tmpdir(), "tandem-convert-"));
-    convertTempDirs.push(base);
-    const docPath = join(base, "convert-conflict.docx");
-    setupDocxDoc("convert-conflict", docPath);
-    // Pre-create base + every numbered candidate findAvailablePath will try
-    // (1000 total, matching MAX_ATTEMPTS), so it exhausts its budget.
-    // Batched rather than one Promise.all(1000) (risks EMFILE) or a
-    // sequential loop (timed out well past 60s on this box).
-    const names = [
-      "convert-conflict.md",
-      ...Array.from({ length: 999 }, (_, i) => `convert-conflict-${i + 1}.md`),
-    ];
-    const BATCH = 50;
-    for (let i = 0; i < names.length; i += BATCH) {
-      await Promise.all(
-        names.slice(i, i + BATCH).map((name) => fs.writeFile(join(base, name), "x")),
-      );
-    }
-
-    const result = await client.callTool({ name: "tandem_convertToMarkdown", arguments: {} });
-    const parsed = parseResult(result);
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("CONFLICT");
-  }, 120_000);
 });
 
 describe("MCP tool integration — annotation tools", () => {
@@ -652,10 +495,9 @@ describe("MCP tool integration — annotation tools", () => {
     // **The other half of the spec above, and the hole #1766 left open.** #1766
     // read `rejectHeadingInterior` as `tandem_edit`'s alone because "annotation
     // creation writes no text". True of the immediate call, false of the
-    // eventual effect: `suggestedText` is a rewrite DEFERRED to Accept, and both
-    // consumers replace the stored flat span verbatim — `useAnnotationReview`'s
-    // `deleteRange({from, to})` + insert, and `docx-apply`'s
-    // `flatText.slice(from, to)` replacement. `snapshotContradicts` cannot stop
+    // eventual effect: `suggestedText` is a rewrite DEFERRED to Accept, and its
+    // consumer replaces the stored flat span verbatim — `useAnnotationReview`'s
+    // `deleteRange({from, to})` + insert. `snapshotContradicts` cannot stop
     // it: the snapshot was captured over that exact span and still matches.
     //
     // So before this fix `tandem_edit(0, 25, "X")` was refused while
@@ -757,9 +599,9 @@ describe("MCP tool integration — annotation tools", () => {
     })) as { isError?: boolean; content: { type: string; text: string }[] };
 
     expect(result.isError).toBe(true);
-    // Loose on the CODE only: matching Zod's wording pins a dependency's prose,
-    // and matching `/text/` is satisfied by the envelope's own `type: "text"`.
-    expect(result.content[0].text).toMatch(/-32602/);
+    // Loose on the SDK's prefix only: matching Zod's wording pins a dependency's
+    // prose, and matching `/text/` is satisfied by the envelope's own `type: "text"`.
+    expect(result.content[0].text).toMatch(/^Input validation error/);
     // And the other half — a rejection that still wrote is not a rejection.
     expect(map.size).toBe(0);
   });
@@ -934,13 +776,13 @@ describe("MCP tool integration — annotation tools", () => {
       arguments: { type: "note" },
     });
     // `isError` alone is any failure (a missing document, a thrown handler).
-    // The refusal is the input schema's: JSON-RPC InvalidParams (-32602) on the
+    // The refusal is the input schema's, on the
     // `type` argument, before the handler can read a note.
     expect(result.isError).toBe(true);
     const text = (result.content as Array<{ type: string; text?: string }>)[0]?.text ?? "";
-    // Loose on the code and the argument's name, never Zod's or the SDK's
-    // wording, which can change shape (one line or many) on an upgrade.
-    expect(text).toContain("-32602");
+    // Loose on the SDK's prefix and the argument's name, never Zod's wording,
+    // which can change shape (one line or many) on an upgrade.
+    expect(text).toMatch(/^Input validation error/);
     expect(text).toMatch(/\btype\b/);
   });
 
@@ -1179,7 +1021,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
     const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
 
     // A Claude comment (should appear) and a user-private note (must NOT appear).
-    createAnnotation(map, ydoc, "comment", rangeOf(0, 5, ydoc), "A public comment");
+    createAnnotation(map, ydoc, "comment", rangeOf(0, 5, ydoc), "A **public** comment");
     createAnnotation(map, ydoc, "note", rangeOf(6, 11, ydoc), "A private reminder");
 
     const result = await client.callTool({
@@ -1195,7 +1037,8 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
     const raw = await fs.readFile(sidecarPath, "utf-8");
     // The note content must be entirely absent from the on-disk sidecar.
     expect(raw).not.toContain("A private reminder");
-    expect(raw).toContain("A public comment");
+    // #2053: the JSON carries the stored source, neither converted nor stripped.
+    expect(raw).toContain("A **public** comment");
 
     const onDisk = JSON.parse(raw);
     expect(onDisk.count).toBe(1);
@@ -1300,7 +1143,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
   });
 
   // For Zod schema rejections (refine failures), the MCP server returns a
-  // content payload whose `text` starts with "MCP error -32602: ...". This is
+  // content payload whose `text` starts with "Input validation error: ...". This is
   // a separate response shape from handler-level mcpError() (which returns
   // structured JSON). Tests that expect Zod rejection use rawErrorText().
   function rawErrorText(result: CallToolResponse) {
@@ -1320,7 +1163,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       arguments: { format: "json", writeToDisk: true, outputPath: "subdir/foo.json" },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
     expect(errText).toMatch(/absolute path/i);
   });
 
@@ -1380,7 +1223,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
   });
 
   it("rejects outputPath with \\\\?\\UNC\\ extended UNC prefix", async () => {
@@ -1398,7 +1241,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
   });
 
   it("rejects outputPath with bare \\\\server\\share UNC", async () => {
@@ -1416,7 +1259,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
   });
 });
 
@@ -2700,8 +2543,8 @@ describe("MCP tool integration — tandem_appendContent (#979)", () => {
     populateYDoc(ydoc, "read only");
     addDoc("append-ro", {
       id: "append-ro",
-      filePath: "/tmp/append-ro.docx",
-      format: "docx",
+      filePath: "/tmp/append-ro.md",
+      format: "md",
       readOnly: true,
       source: "file",
     });
@@ -2955,7 +2798,7 @@ describe("tandem_edit — plaintext newline guard (#1460)", () => {
 
   it("covers every plaintext-routed format, not just .txt", async () => {
     // The defect lives in the LOADER, and `getAdapter` falls back to
-    // `plaintextAdapter` for anything that is not `md` or `docx` — so `html`,
+    // `plaintextAdapter` for anything that is not `md` or `pmd` — so `html`,
     // `log`, `csv` and unknown extensions are all exposed. A guard keyed on the
     // literal string "txt" would have looked correct and covered one of them.
     for (const format of ["html", "log", "csv", "conf"]) {
@@ -3328,7 +3171,8 @@ describe("MCP tool integration — anchor verdict on tandem_exportAnnotations (#
     sidecarTempFiles.push(`${docPath}.annotations.json`);
     const ydoc = setupDocAtPath("export-anchor-json", TEXT, docPath);
     seed(ydoc, "on-hello", 0, 5, {});
-    seed(ydoc, "on-world", 6, 11, {});
+    // `promotedAt` is the editor's own bookkeeping and never leaves it (#2461).
+    seed(ydoc, "on-world", 6, 11, { promotedFrom: "note", promotedAt: 1_700_000_000_000 });
     collapseWorld(ydoc);
 
     const data = await exportJson({ writeToDisk: true });
@@ -3341,6 +3185,7 @@ describe("MCP tool integration — anchor verdict on tandem_exportAnnotations (#
     for (const [where, list] of lists) {
       const byId = new Map(list.map((a) => [a.id, a]));
       expect(byId.get("on-world")?.anchor, where).toBe("degraded");
+      expect(byId.get("on-world"), where).not.toHaveProperty("promotedAt");
       expect(byId.get("on-world")?.range, where).toEqual({ from: 6, to: 11 });
       expect(byId.get("on-hello"), where).not.toHaveProperty("anchor");
     }
@@ -3568,6 +3413,31 @@ describe("MCP tool integration — cross-block tandem_edit re-anchors the tail (
     expect(extractText(ydoc).slice(17, 21)).toBe("zeta");
     // A live anchor, not a degraded one: the record is healthy afterwards.
     expect(anns[0].anchor).toBeUndefined();
+  });
+
+  it("re-anchors a user's NOTE in the destroyed element, changing nothing else", async () => {
+    // The position-only exception (ADR-035, 2026-12-25). Routed through the
+    // lifecycle's guards, the write would be refused and the note would lose its
+    // place because Claude edited the paragraph before it.
+    const ydoc = setupDoc("x-block-note", FIXTURE);
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    const id = createAnnotation(map, ydoc, "note", rangeOf(ZETA_FROM, ZETA_TO, ydoc), "mine", {
+      author: "user",
+    });
+    // As the editor stores a note; the test helper leaves it outbound.
+    const before = { ...(map.get(id) as Annotation), audience: "private" as const };
+    ydoc.transact(() => map.set(id, before));
+
+    await client.callTool({
+      name: "tandem_edit",
+      arguments: { from: 6, to: 23, newText: "XX" },
+    });
+
+    const { range, relRange, ...rest } = map.get(id) as Annotation;
+    const { range: _range, relRange: beforeRel, ...restBefore } = before;
+    expect(range).toEqual({ from: 17, to: 21 });
+    expect(relRange).not.toEqual(beforeRel);
+    expect(rest).toEqual(restBefore);
   });
 
   it("re-anchors a POINT annotation in the destroyed element", async () => {

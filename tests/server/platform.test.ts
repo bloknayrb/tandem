@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import http from "http";
-import net from "net";
 import path from "path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   decideStartupAction,
   isTauriSidecar,
@@ -16,9 +15,7 @@ import {
   resolveProbeHost,
   SESSION_DIR,
   TAURI_SIDECAR_ARGV_FLAG,
-  waitForPort,
 } from "../../src/server/platform";
-import { expectWithinMs } from "../helpers/timing.js";
 
 /**
  * A short probe schedule for the absence cases, which would otherwise pay the
@@ -118,7 +115,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
     });
   });
 
-  // These pin the process-selection half of freePort() on Windows. The old
+  // These pin the listener lookup behind `reclaimPorts` on Windows. The old
   // implementation piped netstat through `findstr ":${port}.*LISTENING"` — a
   // regex matched anywhere in the line — and then took the last whitespace
   // token of the whole blob, so it could kill a process that merely had a
@@ -143,7 +140,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
 
     it("does not match a longer port sharing the prefix", () => {
       // The regression the old findstr regex had: ":3479.*LISTENING" matched
-      // this row, so freePort killed an unrelated service.
+      // this row, so it killed an unrelated service.
       const out = "  TCP    127.0.0.1:34790        0.0.0.0:0              LISTENING       999\n";
       expect(parseNetstatListeningPids(out, 3479)).toEqual([]);
     });
@@ -157,7 +154,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
       // Mirrors `finds_a_lingering_connection_when_there_is_no_listener` in
       // src-tauri/src/sidecar.rs — same row, same claim: the old sidecar is gone
       // (no LISTENING row) but its connections sit in TIME_WAIT with owner PID
-      // 0, and freePortWindows must not try to taskkill PID 0. The Rust and TS
+      // 0, and nothing may try to taskkill PID 0. The Rust and TS
       // parsers must agree here or the dialog names one thing and the kill
       // targets another.
       const out = "  TCP    127.0.0.1:3479         127.0.0.1:52000        TIME_WAIT       0\n";
@@ -200,96 +197,6 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
     it("rejects a non-numeric PID column", () => {
       const out = "  TCP    127.0.0.1:3479         0.0.0.0:0              LISTENING       n/a\n";
       expect(parseNetstatListeningPids(out, 3479)).toEqual([]);
-    });
-  });
-
-  describe("waitForPort", () => {
-    let holdServer: net.Server | null = null;
-
-    afterEach(() => {
-      if (!holdServer?.listening) return;
-      const srv = holdServer;
-      holdServer = null;
-      return new Promise<void>((resolve) => srv.close(() => resolve()));
-    });
-
-    // Bind an OS-assigned ephemeral port (listen(0)), capture it, then release it.
-    // Hardcoded high ports (e.g. 49170-49172) collide with the Windows reserved
-    // ephemeral range (Hyper-V/WSL/Docker), throwing EACCES deterministically on
-    // such hosts. Port 0 always picks a guaranteed-bindable port. See #1014.
-    async function findFreePort(): Promise<number> {
-      const probe = net.createServer();
-      await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-      const port = (probe.address() as net.AddressInfo).port;
-      await new Promise<void>((resolve) => probe.close(() => resolve()));
-      return port;
-    }
-
-    it("resolves immediately when port is free", async () => {
-      const port = await findFreePort();
-      const start = Date.now();
-      await waitForPort(port);
-      expectWithinMs(Date.now() - start, 500, "waitForPort does not poll when the port is free");
-    });
-
-    it("resolves when occupied port is released mid-poll", async () => {
-      holdServer = net.createServer();
-      await new Promise<void>((resolve) => holdServer!.listen(0, "127.0.0.1", resolve));
-      const port = (holdServer.address() as net.AddressInfo).port;
-
-      // Release the port after 300ms
-      setTimeout(() => {
-        holdServer?.close();
-        holdServer = null;
-      }, 300);
-
-      const start = Date.now();
-      await waitForPort(port, 5000);
-      const elapsed = Date.now() - start;
-      expect(elapsed).toBeGreaterThanOrEqual(200);
-      expect(elapsed).toBeLessThan(3000);
-    });
-
-    // Pins the DEFAULT timeout (no explicit argument). Uses fake timers so the
-    // 15s ceiling costs no wall clock. The default is coupled to HEALTH_TIMEOUT
-    // in src-tauri/src/sidecar.rs — the Tauri shell times this wait from outside the
-    // process, so lowering one without the other resurrects the post-update
-    // "Server failed to start after 3 restart attempts" failure.
-    it("defaults to a 15s ceiling", async () => {
-      holdServer = net.createServer();
-      await new Promise<void>((resolve) => holdServer!.listen(0, "127.0.0.1", resolve));
-      const port = (holdServer.address() as net.AddressInfo).port;
-
-      vi.useFakeTimers();
-      try {
-        let settled: "pending" | "rejected" = "pending";
-        const pending = waitForPort(port).catch((err: Error) => {
-          settled = "rejected";
-          return err;
-        });
-
-        await vi.advanceTimersByTimeAsync(14_900);
-        expect(settled).toBe("pending");
-
-        await vi.advanceTimersByTimeAsync(400);
-        const err = await pending;
-        expect(settled).toBe("rejected");
-        expect((err as Error).message).toBe(`Port ${port} still not available after 15000ms`);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("throws when port stays occupied past timeout", async () => {
-      holdServer = net.createServer();
-      await new Promise<void>((resolve) => holdServer!.listen(0, "127.0.0.1", resolve));
-      const port = (holdServer.address() as net.AddressInfo).port;
-
-      const start = Date.now();
-      await expect(waitForPort(port, 500)).rejects.toThrow(
-        `Port ${port} still not available after 500ms`,
-      );
-      expect(Date.now() - start).toBeGreaterThanOrEqual(400);
     });
   });
 
@@ -469,10 +376,9 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
     });
 
     /**
-     * The LAN arm (#1758 review). `freePort` kills by PORT NUMBER irrespective
-     * of bind address, so with `TANDEM_BIND_HOST` on a LAN IP a loopback-only
-     * probe finds nothing and the live instance is SIGKILLed with its open
-     * documents — the very failure this probe exists to prevent.
+     * The LAN arm (#1758 review). With `TANDEM_BIND_HOST` on a LAN IP a
+     * loopback-only probe finds nothing, and a second Tandem starts beside the
+     * live one.
      *
      * `/health` withholds `pid` from non-loopback callers by design, so the arm
      * cannot require one. It takes `transport: "http"` as the Tandem signature
@@ -535,7 +441,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
     );
 
     // The finding itself: a LAN bind is not on 127.0.0.1 at all, so probing
-    // loopback returns ECONNREFUSED and `freePort` SIGKILLs the live instance.
+    // loopback returns ECONNREFUSED and the live instance goes unseen.
     it("returns a LAN bind host unchanged", () => {
       expect(resolveProbeHost("192.168.1.50")).toBe("192.168.1.50");
     });
@@ -549,7 +455,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
   describe("decideStartupAction", () => {
     const LIVE = { pid: 1, version: "1.0.0", host: "127.0.0.1" };
 
-    // No evidence → today's behaviour, `freePort` included.
+    // No evidence: the port check decides what to do with a holder.
     it("proceeds when nothing answered", () => {
       expect(decideStartupAction({ probe: null, mode: "http", isSidecar: false })).toBe("proceed");
     });
@@ -566,7 +472,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
 
     // Kills a stdio start that ends the running Tandem to take its port. The
     // stdio process itself exits, at the failed bind (`listen-failure.ts`).
-    it("skips freePort rather than exiting in stdio mode", () => {
+    it("skips the port check rather than exiting in stdio mode", () => {
       expect(decideStartupAction({ probe: LIVE, mode: "stdio", isSidecar: false })).toBe(
         "skip-freeport",
       );
@@ -608,7 +514,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
   // and assert by index.
   //
   // What it kills: landing both functions fully tested and never calling them,
-  // or calling them after `freePort`. Under that implementation every other
+  // or calling them after `reclaimPorts`. Under that implementation every other
   // case in this file is green and none of the behavioural clauses hold.
   describe("startup decision wiring (source shape)", () => {
     const source = readFileSync(
@@ -616,7 +522,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
       "utf-8",
     );
 
-    it("consults decideStartupAction before the store lock and before every freePort", () => {
+    it("consults decideStartupAction before the store lock and before every reclaimPorts", () => {
       const decide = source.indexOf("decideStartupAction(");
       expect(decide).toBeGreaterThan(-1);
 
@@ -624,9 +530,14 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
       expect(lock).toBeGreaterThan(-1);
       expect(decide).toBeLessThan(lock);
 
-      const freePorts = [...source.matchAll(/freePort\(/g)].map((m) => m.index ?? -1);
-      expect(freePorts.length).toBeGreaterThanOrEqual(2);
-      for (const at of freePorts) expect(decide).toBeLessThan(at);
+      const reclaims = [...source.matchAll(/reclaimPorts\(/g)].map((m) => m.index ?? -1);
+      expect(reclaims).toHaveLength(2);
+      for (const at of reclaims) expect(decide).toBeLessThan(at);
+      // A leftover Tandem can hold the lock, and a start that stops here must
+      // not have used up a notice that is shown once.
+      for (const later of ["sweepBackupsOnStartup", "ensureTrialStarted", "acquireStoreLock("]) {
+        expect(reclaims[0]).toBeLessThan(source.indexOf(later));
+      }
     });
 
     // #1787's two load-bearing wiring lines. Its own tests all drive

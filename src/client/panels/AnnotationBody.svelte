@@ -29,7 +29,7 @@ let { text, author, placeholder = "" }: Props = $props();
  *
  * It is emphatically NOT a security gate, and must not be read as one:
  * `renderMarkdown`'s escaping is what makes the `{@html}` safe, and it applies
- * to every author equally. Claude's output is shaped by document and `.docx`
+ * to every author equally. Claude's output is shaped by document
  * content that can come from outside the project, so this text is exactly as
  * untrusted as the user's.
  *

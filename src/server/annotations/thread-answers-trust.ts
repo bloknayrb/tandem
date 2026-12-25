@@ -173,6 +173,17 @@ export function settleThreadFieldsAtLoad(
   return stripped > 0 || fileTrusted;
 }
 
+/**
+ * Trust a scratchpad's Y.Doc (#2361). A scratchpad has no envelope, so no
+ * `settleThreadFieldsAtLoad` ever runs for it, and every attach would strip the
+ * `answers` the server itself wrote. Its rows are either new or came through
+ * `restoreYDoc`, which already strips an unmarked file's. By Y.Doc, never by
+ * `docHash`: all scratchpads share one hash. No effect flag off.
+ */
+export function trustScratchpadThreadFields(ydoc: Y.Doc): void {
+  if (clientWritesUndoneGrant()) trustedDocs.add(ydoc);
+}
+
 /** Forget every trust decision (tests). */
 export function resetThreadFieldsTrustForTests(): void {
   trusted.clear();

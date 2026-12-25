@@ -25,12 +25,12 @@ import {
  *     every later double-click queues into a queue with no consumer, logging at
  *     `info`, below the release `LevelFilter::Warn` floor.
  *
- *  2. **The gave-up arm in the macOS Apple-Event handler.**
- *     `OpenRoute::ServerUnavailable => rejected.record(...)` is the entire
- *     user-facing half of "an open arriving after the app gave up says so".
- *     `handle_opened_urls` is `#[cfg(target_os = "macos")]`, so CI's macOS
- *     `rust-test` leg **compiles** it and nothing anywhere **executes** it —
- *     replacing the arm with `{}` is green on every platform.
+ *  2. **Both OS entry points going through `file_open::open_from_os`.** That
+ *     function decides whether an open waits for the server, is posted, or is
+ *     refused out loud, and its own Rust tests cover all three. Its two callers
+ *     are executed by nothing: `handle_opened_urls` is macOS-only, and the
+ *     second-instance callback needs a second process. One that stopped calling
+ *     it would post at a server still starting (#630), or drop the refusal.
  *
  * Plus the cross-language half: every `CODE_*` wire constant must have an
  * explicit `case` in `messageForStartupRejection`. The client is total over
@@ -106,17 +106,38 @@ describe("#1416 open-failure wiring that only source-scanning can pin", () => {
     ).toBe(true);
   });
 
-  it("records a gave-up open into the Apple-Event batch", () => {
-    // macOS-only code: compiled by one CI leg, executed by none. The
-    // `#[cfg(target_os = "macos")]` gate does not hide it from the locator —
-    // only predicates naming `test` are stripped — so the construct is a valid
-    // anchor on every platform.
-    const opened = rustSourceDefining(/fn handle_opened_urls\s*\(/, "handle_opened_urls");
-    expect(
-      /OpenRoute::ServerUnavailable\s*=>\s*rejected\.record\(/.test(opened.code),
-      "handle_opened_urls must record ServerUnavailable into the batch, or an open " +
-        "arriving after the app gave up is refused silently — no tab, no toast.",
-    ).toBe(true);
+  it("routes both OS entry points through open_from_os, refusals included", () => {
+    // The `#[cfg(target_os = "macos")]` gate does not hide the first from the
+    // locator — only predicates naming `test` are stripped.
+    for (const [name, anchor] of [
+      ["handle_opened_urls", /fn handle_opened_urls\s*\(/],
+      ["the second-instance callback", /tauri_plugin_single_instance::init\(\|/],
+    ] as const) {
+      const { code } = rustSourceDefining(anchor, name);
+      const open = code.indexOf("{", code.search(anchor));
+      const body = code.slice(open, matchRustBrace(code, open) + 1);
+      expect(body, `${name} must open its files through open_from_os`).toMatch(
+        /file_open::open_from_os\(/,
+      );
+      expect(body, `${name} must not post around the queue`).not.toMatch(/post_batch_for_app\(/);
+    }
+    // The macOS batch's own refusals must travel with it, not be replaced.
+    const mac = rustSourceDefining(/fn handle_opened_urls\s*\(/, "handle_opened_urls").code;
+    expect(mac).toMatch(/open_from_os\(app, "Opened", screened, rejected\)/);
+    // And what route_opens records must reach the surface.
+    const shared = rustSourceDefining(/fn open_from_os\s*\(/, "open_from_os").code;
+    expect(shared).toMatch(/let direct = route_opens\([^;]*&mut rejected\);/);
+    expect(shared).toMatch(/post_batch_for_app\(what, app\.clone\(\), direct, rejected\)/);
+  });
+
+  it("never waits for the queued opens while a start holds the restart gate", () => {
+    // `start_sidecar`'s callers hold `RestartGate` until it returns. Awaiting
+    // the opens inside it means a document that takes the server down finds its
+    // own crash restart refused by that gate, and the app keeps no server.
+    const deliver = rustSourceDefining(/fn promote_and_deliver\s*\(/, "promote_and_deliver");
+    expect(deliver.code).toMatch(/async_runtime::spawn\(post_batch_for_app\(\s*"drain"/);
+    const start = rustSourceDefining(/fn start_sidecar\s*\(/, "start_sidecar");
+    expect(start.code).not.toMatch(/post_batch_for_app|promote_healthy_and_drain/);
   });
 
   it("scans every Rust source file, not a list written here", () => {
@@ -186,9 +207,8 @@ describe("#1416 open-failure wiring that only source-scanning can pin", () => {
     ).toContain("CODE_AFTER_THE_TEST_MODULE");
     expect(survivor, "the test module itself must still be stripped").not.toContain("not json");
 
-    // `#[cfg(test)]` is not the only spelling. The crate carries two
-    // `#[cfg(all(test, target_os = "windows"))]` modules — in `lib.rs` until
-    // Unit 11d moved them to `cowork_commands.rs` — and the substring scan this
+    // `#[cfg(test)]` is not the only spelling. The crate once carried two
+    // `#[cfg(all(test, target_os = "windows"))]` modules, and the substring scan this
     // stripper used until then matched NEITHER, so a scan reading that file saw
     // their bodies as production code. Both directions are asserted,
     // because a stripper that fixed the `all(...)` form by matching any cfg

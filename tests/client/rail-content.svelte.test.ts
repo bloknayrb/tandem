@@ -1,6 +1,7 @@
 import { Editor } from "@tiptap/core";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MENU_CLASS } from "../../src/client/context-menu/themed-menu.svelte.js";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions.js";
 import type { RailTab } from "../../src/client/layout/model.svelte.js";
 import {
@@ -8,6 +9,7 @@ import {
   type RailContentModel,
   type RailContentOptions,
 } from "../../src/client/layout/rail-content.svelte.js";
+import { ESCAPE_OWNER_ATTR } from "../../src/client/utils/escape-owner.js";
 import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { makeAnnotation } from "../helpers/ydoc-factory.js";
@@ -238,6 +240,67 @@ describe("createRailContentModel — reveal lifecycle", () => {
     // returns the caret, so the user can keep typing where they left off.
     expect(h.model.revealOpen).toBe(false);
     expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape goes back to what opened the reveal, once", () => {
+    const dot = document.createElement("button");
+    document.body.appendChild(dot);
+    const focusEditor = vi.fn();
+    const onEscapeClose = vi.fn();
+    const h = mount({
+      getEditor: () => ({ view: { focus: focusEditor } }) as unknown as Editor,
+      onEscapeClose,
+    });
+    const escape = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    h.model.openReveal(() => dot);
+    flushSync();
+    escape();
+    expect(document.activeElement).toBe(dot);
+    expect(focusEditor).not.toHaveBeenCalled();
+    flushSync();
+
+    // The next reveal is not the dot's, and a dot that is gone falls back too.
+    h.model.openReveal();
+    flushSync();
+    escape();
+    flushSync();
+    h.model.openReveal(() => null);
+    flushSync();
+    escape();
+    expect(focusEditor).toHaveBeenCalledTimes(2);
+    expect(onEscapeClose).toHaveBeenCalledTimes(3);
+    dot.remove();
+  });
+
+  it("Escape in a card's text box, and a press on a margin dot, leave the reveal open", () => {
+    const h = mount();
+    document.body.innerHTML =
+      '<div class="tandem-annotation-card"><textarea></textarea></div><div data-density="stub"></div>';
+    h.model.openReveal();
+    flushSync();
+    const press = { bubbles: true, cancelable: true };
+    document
+      .querySelector("textarea")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", ...press }));
+    document.querySelector("[data-density]")?.dispatchEvent(new PointerEvent("pointerdown", press));
+    expect(h.model.revealOpen).toBe(true);
+    document.body.replaceChildren();
+  });
+
+  it("a card's right-click menu, and an open popover's Escape, leave the reveal open", () => {
+    const h = mount();
+    document.body.innerHTML = `<div class="${MENU_CLASS}"><button></button></div><div ${ESCAPE_OWNER_ATTR}><input /></div>`;
+    h.model.openReveal();
+    flushSync();
+    const press = { bubbles: true, cancelable: true };
+    document.querySelector("button")?.dispatchEvent(new PointerEvent("pointerdown", press));
+    expect(h.model.revealOpen).toBe(true);
+    const escape = new KeyboardEvent("keydown", { key: "Escape", ...press });
+    document.querySelector("input")?.dispatchEvent(escape);
+    expect(h.model.revealOpen).toBe(true);
+    expect(escape.defaultPrevented).toBe(false);
+    document.body.replaceChildren();
   });
 
   it("revealOpen is reactive, not a frozen value", () => {

@@ -17,6 +17,7 @@
  * Copy is ownership design §10.2's, verbatim where the design gives it.
  */
 
+import { type ClientAttribution, isClientAttribution } from "../../shared/client-attribution";
 import {
   type NotPresentReason,
   type OwnershipSummary,
@@ -130,6 +131,7 @@ export function readOwnershipSummary(v: unknown): OwnershipSummary | null {
     tandemStartable,
     notPresentReason,
     otherAiAttached,
+    connectedClient,
     chatWaiting,
     chatStale,
   } = v;
@@ -155,6 +157,8 @@ export function readOwnershipSummary(v: unknown): OwnershipSummary | null {
     tandemStartable,
     notPresentReason: reason,
     otherAiAttached,
+    // Only a label reads it, so an unknown value costs the label, not the summary.
+    connectedClient: isClientAttribution(connectedClient) ? connectedClient : null,
     chatWaiting,
     chatStale,
   };
@@ -298,9 +302,21 @@ export function sameSummary(a: OwnershipSummary | null, b: OwnershipSummary | nu
     a.tandemStartable === b.tandemStartable &&
     a.notPresentReason === b.notPresentReason &&
     a.otherAiAttached === b.otherAiAttached &&
+    a.connectedClient === b.connectedClient &&
     a.chatWaiting === b.chatWaiting &&
     a.chatStale === b.chatStale
   );
+}
+
+/**
+ * Which AI a comment goes to while Tandem's own agent is Claude (#2455):
+ * Claude while Tandem's is up, or while nothing says otherwise. One that is
+ * running but never got its Tandem tools (`bind-failed`) answers nothing.
+ */
+export function connectedRecipient(summary: OwnershipSummary | null): ClientAttribution {
+  if (summary === null || summary.tandemPresent) return "claude";
+  if (summary.tandemRunning && summary.notPresentReason !== "bind-failed") return "claude";
+  return summary.connectedClient ?? "claude";
 }
 
 /**
@@ -535,6 +551,10 @@ export const noAiBindFailedText = () =>
   `No AI will answer — ${tandemAgentName()} couldn't connect its Tandem tools (see Settings)`;
 export const NO_AI_TEXT = "No AI will answer";
 
+/** What the line's button does: start Tandem's Claude, or open Settings at
+ *  "Connect an app" (`settings`) or "Who answers your chat" (`chat-answerer`). */
+type ComposerRemedy = "start" | "settings" | "chat-answerer";
+
 export type ComposerLine =
   /**
    * `remedy: "start"` (#2358 PR 5e): some chat message is stale and Start can
@@ -542,7 +562,7 @@ export type ComposerLine =
    * §10.2; Bryan, 2026-11-24, "Yes (Recommended)").
    */
   | { readonly kind: "to"; readonly text: string; readonly remedy?: "start" }
-  | { readonly kind: "none"; readonly text: string; readonly remedy: "start" | "settings" };
+  | { readonly kind: "none"; readonly text: string; readonly remedy?: ComposerRemedy };
 
 function tandemLine(summary: OwnershipSummary | null): ComposerLine | null {
   if (summary === null) return null;

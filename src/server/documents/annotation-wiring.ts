@@ -12,12 +12,13 @@ import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { docHash } from "../annotations/doc-hash.js";
-import { recoverRenamedEnvelope } from "../annotations/rename-recovery.js";
+import { type OlderHash, recoverRenamedEnvelope } from "../annotations/rename-recovery.js";
 import { createStore } from "../annotations/store.js";
 import { loadAndMerge, persistSnapshot } from "../annotations/sync.js";
 import { getFileSyncContext, setFileSyncContext } from "../events/queue.js";
 import { collectAnnotations, refreshAllRanges } from "../mcp/annotations.js";
 import { pushNotification } from "../notifications.js";
+import { syncFileComments } from "./pmd-comments-in.js";
 
 /**
  * Re-anchor every annotation whose relRange belongs to a destroyed lineage
@@ -139,7 +140,7 @@ export async function wireAnnotationStore(
     /** Passed through to `loadAndMerge` — see its docblock (#2269). */
     afterMerge?: (fileWonIds: ReadonlySet<string>) => boolean;
     /** Passed through to `recoverRenamedEnvelope`. */
-    olderHash?: () => Promise<string | undefined>;
+    olderHash?: OlderHash;
   },
 ): Promise<{ wired: boolean }> {
   try {
@@ -182,6 +183,8 @@ export async function wireAnnotationStore(
       { migrateTombstonesFrom: opts?.migrateTombstonesFrom, afterMerge: opts?.afterMerge },
     );
     setFileSyncContext(id, { ydoc: doc, store, docHash: hash, meta: { filePath } }, cleanup);
+    // After the merge, so the notes already here and the removals are known.
+    syncFileComments(id, filePath);
     return { wired: true };
   } catch (err) {
     // Annotations are additive durability — never block a doc open. But a

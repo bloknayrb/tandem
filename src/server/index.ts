@@ -22,11 +22,15 @@ import {
   isStoreReadOnly,
   releaseStoreLock,
 } from "./annotations/store.js";
-import { loadOrCreateToken, readTokenFromFile } from "./auth/token-store.js";
+import { dropAppImageMediaEnv } from "./appimage-env.js";
+import { loadOrCreateToken, readTokenAtStartup } from "./auth/token-store.js";
 import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check.js";
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
+import { lookForCodexWork } from "./codex-wake/index.js";
+import { sweepClosed } from "./documents/closed-attribution.js";
+import { startCrashSaves } from "./documents/crash-saves.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
@@ -35,12 +39,13 @@ import { requestOwnershipChangedEvent } from "./events/sse.js";
 import { requestOwnershipFrame } from "./events/wake-socket.js";
 import { sweepDocBackups } from "./file-io/doc-backup.js";
 import { shutdownMarkdownParser } from "./file-io/md-parse.js";
+import { shutdownPmdPages } from "./file-io/pmd-pages.js";
 import { reapOrphanedTemps } from "./file-io/reaper.js";
 import { unwatchAll } from "./file-watcher.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
 import { armFirstRunGreeting, isGreetingOwed, markGreeted } from "./launcher/greeting.js";
 import { resolveInitialLauncherReason } from "./launcher/initial-reason.js";
-import { exitOnStartupFailure } from "./listen-failure.js";
+import { exitOnHeldPorts, exitOnStartupFailure } from "./listen-failure.js";
 import {
   localModelResolvesNow,
   startLocalModelCollaborator,
@@ -86,23 +91,22 @@ import {
 } from "./ownership-publish.js";
 import {
   decideStartupAction,
-  freePort,
   isTauriSidecar,
   LAST_SEEN_VERSION_FILE,
   probeTandemInstance,
   resolveAppDataDir,
   resolveProbeHost,
   SESSION_DIR,
-  waitForPort,
 } from "./platform.js";
+import { reclaimPorts, systemReclaimDeps } from "./port-reclaim.js";
 import { resolveWelcomeSamplePath } from "./sample-path.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
-  cleanupSessions,
   cleanupStaleTombstones,
   ensureSessionDirPrivate,
   stopAutoSave,
 } from "./session/manager.js";
+import { cleanupSessions } from "./session/session-sweep.js";
 import {
   applyUserOpenDefaultToDocuments,
   forgetChatMessageOwners,
@@ -139,7 +143,7 @@ import { startHocuspocus } from "./yjs/provider.js";
 // In HTTP mode this is defense-in-depth; in stdio mode it's critical.
 
 // In production (Tauri sidecar, TANDEM_TAURI_SIDECAR=1), suppress known noisy
-// warnings from dependencies (mammoth, Y.js). In dev mode, show everything.
+// warnings from Y.js. In dev mode, show everything.
 // The pattern set and the formatting both live in `./log-filter.ts` — a pure
 // module, because this file cannot be imported by a test: importing it runs
 // `main()`, which frees the product ports and would kill a running dev server.
@@ -179,6 +183,7 @@ if (isProduction) {
   installLogRedaction(console, writeLogLine);
 }
 
+dropAppImageMediaEnv(process.env); // before anything below can start a child process
 const transportMode = (process.env.TANDEM_TRANSPORT || "http").toLowerCase();
 const wsPort = parseInt(process.env.TANDEM_PORT || String(DEFAULT_WS_PORT), 10);
 const mcpPort = parseInt(process.env.TANDEM_MCP_PORT || String(DEFAULT_MCP_PORT), 10);
@@ -325,9 +330,9 @@ let startupComplete = false;
 if (transportMode === "stdio") {
   process.stdin.on("end", () => {
     console.error("[Tandem] stdin ended (MCP transport closed)");
-    // `StdioServerTransport` never listens for `end`, so without this the server
-    // outlives its MCP client (#1823 item 3). Accepted: a stdio run whose stdin
-    // is already closed at spawn exits.
+    // The transport closes itself on `end`, but only this stops the process:
+    // without it the server outlives its MCP client (#1823 item 3). Accepted: a
+    // stdio run whose stdin is already closed at spawn exits.
     void shutdown("stdin EOF");
   });
 }
@@ -384,11 +389,10 @@ async function shutdown(signal: string) {
   //
   // Raced, for the same reason the disk flush above is. `process.exit(0)` at the
   // bottom is reached only if this settles, so a terminate that never settled
-  // would strand the store lockfile. Terminating a worker mid-exec was measured
-  // at 4.7-9.8 ms, so the ceiling should never be reached; a wedged terminate
-  // then costs a leaked handle at exit instead.
+  // would strand the store lockfile. A worker terminates in 4.7-9.8 ms, so the
+  // ceiling should never be reached; a wedged one costs a leaked handle instead.
   const workersStopped = settlesWithin(
-    Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]),
+    Promise.all([shutdownSearchWorker(), shutdownMarkdownParser(), shutdownPmdPages()]),
     2000,
   ).catch((err) => console.error("[Tandem] search worker shutdown failed:", err));
   // Annotations still debounced, or retrying a file another program holds. After
@@ -471,11 +475,9 @@ async function main() {
   await initSidecarCrashReporting();
 
   // #1758 — identify the holder of :<mcpPort> BEFORE anything mutates state.
-  // `freePort` (further down) looks up a listening PID and SIGKILLs it; it
-  // cannot ask whether that PID is a healthy Tandem serving a human. So an
-  // npm `tandem` from a terminal used to kill the desktop app's sidecar out
+  // An npm `tandem` from a terminal used to kill the desktop app's sidecar out
   // from under the user's open documents, leaving the read-only second
-  // instance as the survivor.
+  // instance as the survivor. Refusing here also says which version is running.
   //
   // Order across this whole preamble, stated once: probe (HTTP only) → claim →
   // sweep → trial → lock. Nothing has been written at this point — no lock
@@ -490,9 +492,8 @@ async function main() {
     if (action === "refuse" && probe) {
       // The message names ALL THREE variables deliberately. An either/or
       // invites the user to move only the MCP port; the probe then finds that
-      // port free, startup proceeds, and `freePort(wsPort)` SIGKILLs the
-      // desktop's Hocuspocus on the other one — `freePort` keys on the port,
-      // not the bind address.
+      // port free, startup proceeds, and the start then stops at the
+      // other one, which the desktop still holds.
       // `probe.host` is the address actually asked, which is the bind host when
       // `TANDEM_BIND_HOST` moved it off loopback (only while `LAN_BIND_ENABLED`
       // is lit) — naming 127.0.0.1 there would
@@ -528,6 +529,15 @@ async function main() {
       console.error(refusalMessage(appDataDir, claim.refused, flavor));
       process.exit(1);
     }
+  }
+
+  // Free the ports before anything else is written or locked. A leftover Tandem
+  // can still hold the store lock, and the lock wait below is as long as the
+  // desktop shell waits for a start; and a start that has to stop here must not
+  // have used up a notice that is shown once.
+  if (transportMode === "http") {
+    const held = await reclaimPorts([wsPort, mcpPort], systemReclaimDeps(mcpPort));
+    if (held.length > 0) return exitOnHeldPorts(held);
   }
 
   // Prune stale `.claude.json` backups left over from a previous run.
@@ -636,7 +646,8 @@ async function main() {
     }
   }
 
-  // Clean up sessions older than 30 days
+  // Clean up sessions, and what closed files left (#1517), older than 30 days
+  void sweepClosed();
   cleanupSessions()
     .then((n) => {
       if (n > 0) console.error(`[Tandem] Cleaned up ${n} stale session(s)`);
@@ -645,11 +656,9 @@ async function main() {
       console.error("[Tandem] Failed to clean up stale sessions:", err);
     });
 
-  // Sweep orphaned atomic-write temp files (`.tandem-tmp-*`) left behind when
-  // the process was SIGKILLed between writeFile and rename. Only the app-data
-  // dirs we own — never user document dirs. Skipped in read-only mode (another
-  // instance holds the store lock). Fire-and-forget with a belt-and-braces
-  // .catch(): an escaping rejection would hit the unhandledRejection handler.
+  // Sweep atomic-write temp files (`.tandem-tmp-*`) a SIGKILL orphaned. Only the
+  // app-data dirs we own, never user document dirs, and not in read-only mode
+  // (another instance holds the lock). An escaping rejection would exit.
   if (!isStoreReadOnly()) {
     // #2266: owner-only store dirs, tightened even if an older build made them
     // wider. Not awaited, for the reason in `ensurePrivateStoreDir`.
@@ -716,10 +725,9 @@ async function main() {
   // doc that loads before installation silently gets no server-side observers
   // for its lifetime. It must also precede `restoreOpenDocuments`, because until
   // it runs the dirty-mirror predicate is unset and `dirty.ts` defaults to
-  // mirroring everything. That default happens to agree with the real predicate
-  // for the only thing restore produces today (`source: "file"` docs), so the
-  // gap is currently unobservable — which is exactly why it would survive a
-  // future restore path that produced an upload-sourced doc.
+  // mirroring everything. That default agrees with the real predicate for
+  // `source: "file"` docs but not for a restored scratchpad (#2361), which
+  // would then be marked as having unsaved changes to a file it doesn't have.
   installTandemLifecycle();
 
   // The posts PR (R4.5): whether a client connection's changes to the chat
@@ -738,19 +746,18 @@ async function main() {
   });
 
   // Re-open documents from previous session before Hocuspocus starts.
-  // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
+  // `.docx` sessions are dropped (ADR-053, ADR-061) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
   await restoreOpenDocuments(previousTabs, {
-    dropDarkDocx: transportMode === "http" && !isStoreReadOnly(),
+    canTellUser: transportMode === "http" && !isStoreReadOnly(),
   }).catch((err) => {
     console.error("[Tandem] Failed to restore open documents:", err);
   });
 
-  // From here a stdin EOF may take the graceful shutdown path: the CTRL doc now
-  // holds the restored chat history, so saving it can no longer clobber it.
-  // Deliberately OUTSIDE the transport branch — see `startupComplete`.
+  // CTRL now holds the restored tabs and chat, so a save can't clobber them.
   startupComplete = true;
+  await startCrashSaves(previousTabs !== null);
 
   // Write a unique ID so clients can detect when the server process has restarted
   writeGenerationId();
@@ -843,7 +850,7 @@ async function main() {
   // Read the existing token (without generating) so the fail-closed check fires
   // when there is no pre-provisioned token. loadOrCreateToken() runs AFTER this
   // check passes — so a first-time LAN bind correctly refuses to auto-generate.
-  const existingToken = process.env.TANDEM_AUTH_TOKEN || (await readTokenFromFile());
+  const existingToken = process.env.TANDEM_AUTH_TOKEN || (await readTokenAtStartup());
 
   const bindCheck = checkBindConfig({
     bindHost,
@@ -898,13 +905,12 @@ async function main() {
   // licence when it writes. In stdio mode no wake socket is attached, so a
   // request does nothing. Only a flag-on change of owner calls it. The same
   // change nudges every `/api/events` stream with the payload-free
-  // `ownership-changed` event (#2358 PR 4a; ownership design §8.6, §9.1), so
-  // a session reached only by a push stream (the channel shim, the plugin
-  // monitor) polls too; its writer asks the licence when it writes, and with
-  // no stream open a request does nothing.
+  // `ownership-changed` event (#2358 PR 4a; §8.6, §9.1), for a session only a
+  // push stream reaches (its writer asks the licence too), and a user's Codex.
   setOwnershipFrameSink(() => {
     requestOwnershipFrame();
     requestOwnershipChangedEvent();
+    lookForCodexWork();
   });
   // The open documents, for the waiting decision's claimable work (#2358 PR
   // 3b-2b1b-claimable): an open document nobody holds counts for Tandem's
@@ -973,15 +979,6 @@ async function main() {
         ),
       );
 
-    // HTTP mode: no startup-order constraint — start both concurrently
-    freePort(wsPort);
-    freePort(mcpPort);
-    try {
-      await Promise.all([waitForPort(wsPort), waitForPort(mcpPort)]);
-    } catch (err) {
-      console.error(`[Tandem] ${err instanceof Error ? err.message : err} — proceeding anyway`);
-    }
-
     // Both blocks below must run BEFORE servers start — the browser auto-opens
     // when MCP binds, and a stale tab reconnecting can CRDT-merge an old
     // openDocuments list that lacks the new tab, closing it.
@@ -1023,17 +1020,10 @@ async function main() {
     // a .md/.txt/etc. file. Open it BEFORE bind so stale tabs don't CRDT-merge
     // a doc list missing the requested doc. Skipping welcome.md happens
     // naturally below via docCount() === 0.
-    const startupFileRequested = !!process.env.TANDEM_OPEN_FILE?.trim();
-    const startupFileOpened = await maybeOpenStartupFile(process.env.TANDEM_OPEN_FILE);
+    await maybeOpenStartupFile(process.env.TANDEM_OPEN_FILE);
 
-    // Auto-open sample/welcome.md when no documents are open (fresh install or empty restored session).
+    // Auto-open welcome.md when nothing is open. The desktop shell says no when files wait for this start.
     if (docCount() === 0 && !process.env.TANDEM_NO_SAMPLE) {
-      if (startupFileRequested && !startupFileOpened) {
-        // Correlate this fallback with the per-failure log line inside
-        // maybeOpenStartupFile so support investigations don't have to
-        // infer the link from two unrelated-looking error messages.
-        console.error("[Tandem] Falling back to welcome.md after TANDEM_OPEN_FILE failure");
-      }
       const samplePath = resolveWelcomeSamplePath(); // also Replay tutorial's target (#2605)
       try {
         await openFromDisk(samplePath);
@@ -1214,18 +1204,8 @@ async function main() {
         // process exits: see `exitOnStartupFailure` for why it must not live on.
         console.error(`[Tandem] Another Tandem is serving :${mcpPort} — leaving :${wsPort} alone`);
       } else {
-        freePort(wsPort);
-        // Only after a kill is there anything to wait FOR: `waitForPort` polls
-        // for the port to come free. On the `skip-freeport` arm we have just
-        // decided to leave it occupied, so the poll was guaranteed to burn its
-        // whole timeout and then proceed anyway (review round 2) — pure startup
-        // latency on every stdio launch alongside a running desktop, which is
-        // the exact case this branch exists to serve.
-        try {
-          await waitForPort(wsPort);
-        } catch (err) {
-          console.error(`[Tandem] ${err instanceof Error ? err.message : err} — proceeding anyway`);
-        }
+        const held = await reclaimPorts([wsPort], systemReclaimDeps(mcpPort));
+        if (held.length > 0) return exitOnHeldPorts(held);
       }
       // Decision 11's boot record point (#1123 A2), immediately before bind;
       // a no-op unless the flag's block wired the local period.

@@ -7,6 +7,7 @@ import {
 } from "../shared/constants.js";
 import { isHeldInSoloMarker } from "../shared/sanitize.js";
 import { TandemModeSchema } from "../shared/types.js";
+import { clientConnectionOf } from "./yjs/client-origin.js";
 import { getOrCreateDocument } from "./yjs/provider.js";
 
 /**
@@ -27,10 +28,12 @@ import { getOrCreateDocument } from "./yjs/provider.js";
  */
 
 /** The mode as stored, distinguishing genuine absence ("indeterminate") from
- * a present value. Absence happens when the CTRL_ROOM session was lost/corrupt
- * on restart — the fail-CLOSED case (WS-A2): we must NOT default an
- * indeterminate mode to "tandem" and surface previously-held items. A
- * present-but-garbage value still collapses to the default ("tandem"). */
+ * a present value. Absence happens on a first run before an editor window
+ * syncs, after a crash before the CTRL_ROOM session was first saved, and when
+ * that session was lost/corrupt on restart — the fail-CLOSED case (WS-A2): we
+ * must NOT default an indeterminate mode to "tandem" and surface
+ * previously-held items. A present-but-garbage value still collapses to the
+ * default ("tandem"). */
 export type ModeState = "solo" | "tandem" | "indeterminate";
 
 /** Hoisted so the per-call `.catch(...)` wrapper isn't re-allocated on every
@@ -105,9 +108,8 @@ export function hideFromAI(
  * The client-side detector (`useTandemModeBroadcast.svelte.ts`) compares the
  * room against its own last broadcast, so it sees only disagreements THIS client
  * is party to and can never say who wrote the other value. The server can: every
- * client write reaches CTRL_ROOM through Hocuspocus, which applies it with the
- * `Connection` as transaction origin (a `{ socketId: string }`-shaped object,
- * `socketId` being a `uuid.v4()`); server-side writes carry one of
+ * client write reaches CTRL_ROOM through Hocuspocus, which applies it with an
+ * origin naming the client's connection (`yjs/client-origin.ts`); server-side writes carry one of
  * `shared/origins.ts`'s tag strings; the ctrl-session restore applies with no
  * origin at all.
  *
@@ -191,16 +193,11 @@ export function installModeProvenanceObserver(ctrlDoc: Y.Doc): () => void {
       lastLeftTo = value;
     }
     const origin: unknown = txn.origin;
-    // The Hocuspocus `Connection` shape. `DirectConnection` is never opened by
-    // Tandem, so a `socketId` here is always a real client socket.
-    if (
-      typeof origin === "object" &&
-      origin !== null &&
-      typeof (origin as { socketId?: unknown }).socketId === "string"
-    ) {
+    const client = clientConnectionOf(origin);
+    if (client !== null) {
       lastModeWrite = {
         source: "client",
-        connection: (origin as { socketId: string }).socketId.slice(0, 8),
+        connection: client.socketId.slice(0, 8),
         at,
         value,
       };

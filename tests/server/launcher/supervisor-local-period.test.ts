@@ -198,7 +198,7 @@ beforeEach(async () => {
   errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
   const file: IntegrationsFile = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     integrations: [
       {
         kind: "claude-code",
@@ -311,7 +311,7 @@ function localPeriodSeam(initiallyHeld = false) {
 
 const settingsOf = (startMode: "auto" | "on-click" | "off") => async () => ({
   source: "default" as const,
-  settings: { startMode, lifetime: "always" as const, idleMinutes: 30 },
+  settings: { startMode, lifetime: "always" as const, idleMinutes: 30, skipSafetyCheck: false },
 });
 
 function chatEvent(): TandemEvent {
@@ -766,7 +766,12 @@ describe("#1123 A2 — review items 5, 13, 14", () => {
         }
         return {
           source: "default",
-          settings: { startMode: "auto", lifetime: "always", idleMinutes: 30 },
+          settings: {
+            startMode: "auto",
+            lifetime: "always",
+            idleMinutes: 30,
+            skipSafetyCheck: false,
+          },
         };
       },
     });
@@ -813,7 +818,7 @@ describe("#1123 A2 — the switch-back start paths (tests review)", () => {
       localPeriod: lp.seam,
       readSettings: async () => ({
         source: "default",
-        settings: { startMode: mode, lifetime: "always", idleMinutes: 30 },
+        settings: { startMode: mode, lifetime: "always", idleMinutes: 30, skipSafetyCheck: false },
       }),
     });
     await sup.start();
@@ -830,7 +835,7 @@ describe("#1123 A2 — the switch-back start paths (tests review)", () => {
       localPeriod: lp.seam,
       readSettings: async () => ({
         source: "default",
-        settings: { startMode: mode, lifetime: "always", idleMinutes: 30 },
+        settings: { startMode: mode, lifetime: "always", idleMinutes: 30, skipSafetyCheck: false },
       }),
     });
     await sup.start();
@@ -847,7 +852,7 @@ describe("#1123 A2 — the switch-back start paths (tests review)", () => {
       localPeriod: lp.seam,
       readSettings: async () => ({
         source: "default",
-        settings: { startMode: mode, lifetime: "always", idleMinutes: 30 },
+        settings: { startMode: mode, lifetime: "always", idleMinutes: 30, skipSafetyCheck: false },
       }),
     });
     await sup.start();
@@ -899,7 +904,12 @@ describe("#1123 A2 — the switch-back start paths (tests review)", () => {
         }
         return {
           source: "default",
-          settings: { startMode: "auto", lifetime: "always", idleMinutes: 30 },
+          settings: {
+            startMode: "auto",
+            lifetime: "always",
+            idleMinutes: 30,
+            skipSafetyCheck: false,
+          },
         };
       },
     });

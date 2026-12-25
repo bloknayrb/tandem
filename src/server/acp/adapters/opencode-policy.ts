@@ -1,7 +1,8 @@
 import {
   TANDEM_CLASSIFIER_GATED_TOOLS,
   TANDEM_PREAPPROVED_TOOLS,
-} from "../../../shared/launcher/contract.js";
+} from "../../../shared/launcher/claude-flags.js";
+import { agentEnv } from "./agent-env.js";
 import type { AcpSpawnContext } from "./types.js";
 
 /**
@@ -68,29 +69,15 @@ export function opencodeConfig(ctx: AcpSpawnContext): Record<string, unknown> {
  *  rest change config, permissions or the server. Windows ignores case. */
 const KEPT_OPENCODE_ENV = /^OPENCODE_(?:\w+_)?API_KEY$/i;
 
-function withLoopback(noProxy: string | undefined): string {
-  const hosts = (noProxy ?? "").split(",").map((h) => h.trim());
-  return [...new Set([...hosts, "127.0.0.1", "::1"])].filter(Boolean).join(",");
-}
-
 export function opencodeEnv(ctx: AcpSpawnContext, password: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(ctx.env)) {
-    if (/^OPENCODE_/i.test(key) && !KEPT_OPENCODE_ENV.test(key)) continue;
-    env[key] = value;
-  }
+  const drop = (name: string) => /^OPENCODE_/i.test(name) && !KEPT_OPENCODE_ENV.test(name);
   return {
-    ...env,
-    NO_COLOR: "1",
-    NO_PROXY: withLoopback(env.NO_PROXY),
-    no_proxy: withLoopback(env.no_proxy),
+    ...agentEnv(ctx.env, drop),
     OPENCODE_DISABLE_AUTOUPDATE: "1",
     OPENCODE_DISABLE_PROJECT_CONFIG: "1",
     OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(ctx)),
     // 1.x opens an HTTP server beside the pipe. Nobody is told this password.
     OPENCODE_SERVER_PASSWORD: password,
-    // Tells the wake plugin that setup installs to stay out: this one has its own wake.
-    TANDEM_MANAGED_AGENT: "1",
   };
 }
 

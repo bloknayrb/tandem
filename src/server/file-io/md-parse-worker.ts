@@ -2,7 +2,9 @@
  * Worker entry for `md-parse.ts` (#2610): parse one markdown string and post
  * the tree back as JSON, or a refusal when it nests too deeply. It also runs
  * the two Portable Markdown jobs whose cost an untrusted file controls:
- * reading a `.pmd` (`pmd-load`) and merging an edit back into one (`pmd-save`).
+ * reading a `.pmd` (`pmd-load`), listing its comments (`pmd-comments`) and
+ * merging an edit back into one (`pmd-save`), and `session-text`: writing a
+ * saved session's document out as text (#2619).
  *
  * Bundled as its own tsup entry, `dist/server/file-io/md-parse-worker.js`, so it
  * imports the parsers and nothing else: no server module with an import-time
@@ -13,14 +15,23 @@
 
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
+import * as Y from "yjs";
+import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import type { PmdViewData } from "../../shared/pmd/view-data.js";
+import { extractText } from "../mcp/document-model.js";
+import { restoreBom, restoreLineEndings } from "./line-endings.js";
+import { saveMarkdown } from "./markdown.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import { readImageAssets } from "./pmd/assets.js";
+import { listComments } from "./pmd/comment-list.js";
 import { countComments } from "./pmd/comments.js";
+import { type CommentsOut, writeComments } from "./pmd/comments-out.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
+import { saveBody } from "./pmd/locate.js";
 import { PmdSaveError } from "./pmd/save.js";
+import type { PmdSaveSpot } from "./pmd/save-error.js";
 import { pmdViewData } from "./pmd/view-data.js";
 
 export type LimitReason = "parse-depth" | "parse-memory" | "block-count";
@@ -34,7 +45,7 @@ export type WorkerReply =
   /** `pmd-load` / `pmd-save`: the file is not one Tandem can read or merge into. */
   | { ok: false; pmdFile: PmdFileError["detail"] }
   /** `pmd-save`: the edit could not be written without changing other text. */
-  | { ok: false; pmdSave: PmdSaveRefusalKind };
+  | { ok: false; pmdSave: PmdSaveRefusalKind; spot?: PmdSaveSpot };
 
 interface Limits {
   maxDepth: number;
@@ -43,10 +54,20 @@ interface Limits {
 }
 
 export type WorkerRequest =
-  | ({ kind: "md"; text: string; math: boolean } & Limits)
+  | ({ kind: "md"; text: string; math: boolean; evenTables: boolean } & Limits)
   | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
-  | ({ kind: "pmd-save"; diskText: string; editedJson: string; maxComments: number } & Limits);
+  | ({ kind: "pmd-comments"; text: string; editedJson: string } & Limits)
+  | ({
+      kind: "pmd-save";
+      diskText: string;
+      editedJson: string;
+      maxComments: number;
+      /** Tandem's own comments, when they go into this file. */
+      comments?: CommentsOut;
+    } & Limits)
+  /** `ydocState`: a session file's base64 state. The reply's `json` is the bare text. */
+  | ({ kind: "session-text"; ydocState: string; format: string } & Limits);
 
 /** What `pmd-load` answers with, as JSON. */
 export interface PmdLoadPayload {
@@ -69,6 +90,8 @@ export interface PmdSavePayload {
   text: string;
   changed: boolean;
   notices: ReturnType<typeof savePmd>["notices"];
+  /** Comments that could not be written, when there were any to write. */
+  commentsLeft?: number;
 }
 
 parentPort?.once("message", (message: WorkerRequest) => {
@@ -92,6 +115,12 @@ export function reply(message: WorkerRequest): WorkerReply {
       return pmdLoad(message);
     case "pmd-save":
       return pmdSave(message);
+    case "pmd-comments": {
+      const parsed = parseContainer(message.text);
+      if (!parsed.ok) return { ok: false, pmdFile: parsed.error };
+      const listed = listComments(parsed.container, JSON.parse(message.editedJson) as Root);
+      return capped(JSON.stringify(listed), message.maxReplyChars);
+    }
     case "pmd-view": {
       const parsed = parseContainer(message.text);
       if (!parsed.ok) return { ok: false, pmdFile: parsed.error };
@@ -102,7 +131,24 @@ export function reply(message: WorkerRequest): WorkerReply {
       };
       return capped(JSON.stringify(payload), message.maxReplyChars);
     }
+    case "session-text":
+      return capped(sessionText(message.ydocState, message.format), message.maxReplyChars);
   }
+}
+
+/**
+ * The text a saved session's document would be backed up as: what
+ * `unsavedEditsText` answers for an open one. Restated here because the format
+ * adapters pull in server modules this bundle must not reach;
+ * `tests/server/file-io/session-text-worker.test.ts` pins the two together.
+ */
+export function sessionText(ydocState: string, format: string): string {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Buffer.from(ydocState, "base64"));
+  if (format === "md") return saveMarkdown(doc);
+  if (format === "pmd") return saveMarkdown(doc, { math: false });
+  if (format === "txt") return restoreBom(doc, restoreLineEndings(doc, extractText(doc)));
+  throw new Error(`No backup text for a ${format} session`);
 }
 
 /**
@@ -158,6 +204,20 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
   }
 }
 
+/** The saved file with Tandem's comments in it. The text edit is safe whatever comes of them. */
+function withComments(saved: PmdSavePayload, edited: Root, want: CommentsOut): PmdSavePayload {
+  const { text, changed, left, notices } = writeComments(saved.text, edited, want);
+  if (!changed) return { ...saved, commentsLeft: left };
+  if (Buffer.byteLength(text) > MAX_FILE_SIZE) return { ...saved, commentsLeft: want.put.length };
+  const kinds = new Set(saved.notices.map((n) => n.kind));
+  return {
+    text,
+    changed: true,
+    notices: [...saved.notices, ...notices.filter((n) => !kinds.has(n.kind))],
+    commentsLeft: left,
+  };
+}
+
 function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerReply {
   try {
     // The remap's cost grows with comments × body, and a stranger's file sets
@@ -169,13 +229,15 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     if (comments && countComments(comments.lines, message.maxComments) > message.maxComments) {
       return { ok: false, pmdSave: "too-many-comments" };
     }
-    const saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root);
-    const payload: PmdSavePayload = saved;
+    const edited = JSON.parse(message.editedJson) as Root;
+    const saved = savePmd(message.diskText, edited, saveBody);
+    const payload = message.comments ? withComments(saved, edited, message.comments) : saved;
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
     if (err instanceof PmdSaveError) {
-      return { ok: false, pmdSave: err.removedDefinition ? "removed-definition" : "refused" };
+      const kind = err.removedDefinition ? "removed-definition" : "refused";
+      return { ok: false, pmdSave: kind, ...(err.spot ? { spot: err.spot } : {}) };
     }
     throw err;
   }

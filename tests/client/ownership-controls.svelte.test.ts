@@ -21,6 +21,7 @@ import * as Y from "yjs";
 import { registerAction, unregisterAction } from "../../src/client/actions/registry.svelte";
 import CommandPalette from "../../src/client/components/CommandPalette.svelte";
 import {
+  type ComposerLine,
   composerLine,
   ownerFieldsFromList,
   readOwnerFields,
@@ -73,6 +74,7 @@ const SUMMARY: OwnershipSummary = {
   tandemStartable: true,
   notPresentReason: null,
   otherAiAttached: true,
+  connectedClient: null,
   chatWaiting: false,
   chatStale: false,
 };
@@ -579,7 +581,7 @@ describe("the native menu's leaves", () => {
 
 function chatProps(
   ownerLine: ReturnType<typeof composerLine>,
-  onOwnerLineRemedy: (r: "start" | "settings") => void = () => {},
+  onOwnerLineRemedy: (r: NonNullable<ComposerLine["remedy"]>) => void = () => {},
   ownerLineTakeBack: string | null = null,
 ) {
   return {
@@ -654,6 +656,12 @@ describe("the composer line", () => {
     expect(settings.container.querySelector(".chat-owner-line-note")).toBeNull();
     await fireEvent.click(settings.getByTestId("chat-owner-line-action"));
     expect(onRemedy).toHaveBeenLastCalledWith("settings");
+    settings.unmount();
+
+    const noButton = render(ChatPanel, {
+      props: chatProps({ kind: "none", text: "Open a document first." }),
+    });
+    expect(noButton.queryByTestId("chat-owner-line-action")).toBeNull();
   });
 });
 
@@ -756,9 +764,12 @@ describe("every Start lists what it takes back", () => {
     aiLocalChat: null,
     aiLauncherRestarting: false,
     aiLauncherStarting: false,
+    aiLauncherActionsUnchecked: null,
     aiLauncherStandby: "off" as const,
     aiLauncherStandbyRecent: false,
     onStartClaude: () => {},
+    onRetryClaude: () => {},
+    onOpenClaudeSettings: () => {},
     aiSessionCount: null,
     aiNotice: null,
     onOpenLicenseSettings: () => {},

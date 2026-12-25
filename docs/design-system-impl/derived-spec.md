@@ -23,16 +23,17 @@ aliases: [Derived-surface spec, Derived spec]
 
 ## Bundle references (cited throughout)
 
-- **App stylesheet:** OD project "Tandem Design System" UUID
-  `019e2685-a2d8-7b24-8d55-864b738f47be`, file `ui_kits/app/app.css`. Cited
-  as `app.css:NNN` below.
-  > **The `app.css:NNN` line numbers below are UNVERIFIED against this project.**
-  > They were written against the superseded "Tandem Design System (1)" bundle
-  > (`2a0312b0-…`), and repointing the project header does not make them resolve
-  > here. The **selector names** are the reliable half; treat the line numbers as
-  > hints until checked. Tracked with a date in
-  > [#1712](https://github.com/bloknayrb/tandem/issues/1712).
-- **Root tokens:** `colors_and_type.css` (same project). Token names
+- **App stylesheet:** `ui_kits/app/app.css` as exported on 2026-05-21 from the
+  project "Tandem Design System (1)" (`2a0312b0-…`), 813 lines. Cited as
+  `app.css:NNN` below.
+  > **The line numbers belong to that export and to no other copy.** All 24
+  > citations here (26 line references) were checked against it on 2026-12-24 and
+  > name the right rule ([#1712](https://github.com/bloknayrb/tandem/issues/1712)).
+  > The export is not in this repository. The project that replaced it, the
+  > Claude Design project "Tandem Design System"
+  > (`019e2685-a2d8-7b24-8d55-864b738f47be`), is a different version, so look a
+  > rule up there by its **selector name**.
+- **Root tokens:** `colors_and_type.css` (same export). Token names
   reconciled against production in `token-audit.md`; the audit is the
   authority on which token wins when bundle and production differ.
 - **Motion vocabulary:** `animations/anims.css` defines 10 scenes
@@ -57,7 +58,7 @@ Each row:
 ### 3.1 Banner family — D2 Connection, D3 Updater, D4 Review-only
 
 - **Bundle ref.** No dedicated bundle banner component; share the bundle's
-  status-pill recipe (`app.css` `.a9 .pill` at L~480 in `animations/anims.css`
+  status-pill recipe (`app.css` `.a9 .pill` at L487 in `animations/anims.css`
   for the colored-dot affordance) wrapped in a 36px-tall full-width strip
   with the banner family's color from below.
 - **Tokens.** D2 → family `error` (lost connection is an error state).
@@ -255,10 +256,17 @@ Each row:
   a bottom-anchored motion for a top-pinned element; A24 is still **ADD**, so
   the canvas is the place to settle which one is right.
 
-- **Anti-patterns.** Do NOT show count = 0 (hide instead). Do NOT add a
-  third action button — the primary CTA is "Send N to Claude" (C7) or
-  "Accept N" / "Dismiss N" (C8); a third action invites accidental
-  destructive use. Do NOT block scroll under the bars — they sit above the
+- **Select mode (#989).** `BulkActions` also carries a neutral **Select…**
+  button. It swaps the row for a select-all checkbox, "N of M selected",
+  Accept, Dismiss and Done, and puts a checkbox on each pending card. Accept
+  and Dismiss go through the same confirm step, on the picked cards only.
+
+- **Anti-patterns.** Do NOT show count = 0 (hide instead); select mode is the
+  exception, where "0 of M selected" says that nothing is picked yet and both
+  actions are disabled. Do NOT add a third button that *resolves* anything —
+  the primary CTA is "Send N to Claude" (C7) or "Accept N" / "Dismiss N" (C8);
+  a third such action invites accidental destructive use (Select… and Done
+  change nothing). Do NOT block scroll under the bars — they sit above the
   annotation list inside the side panel's own scroller, and the list must
   still scroll beneath them. Do NOT make one bar
   suppress the other (see above) — that reads as a simplification and is a
@@ -323,12 +331,12 @@ Each row:
 
 ### 3.7 Integration wizard — F1 FirstRunModelPicker, F2 ModelEditModal, F3 IntegrationWizardModal, F4–F6 Cowork trio
 
-> **Superseded.** The wizard shipped as a detection-led single screen plus a
-> Cowork opt-in sub-view, not the stepped flow reciped below: there is no
+> **Superseded.** The wizard shipped as a detection-led single screen,
+> not the stepped flow reciped below: there is no
 > step-dot indicator, no Continue/Back pair and no secrets step (see the
 > Integration wizard section of `testid-manifest.md`). Two anti-patterns
 > below still hold and are kept: never log secret values, and never remove
-> the keychain-fallback banner. Cowork setup ships dark; the local-model
+> the keychain-fallback banner. Cowork setup is removed (ADR-062); the local-model
 > surfaces (F1, F2) are on from v0.32.0.
 
 - **Bundle ref.** Wizard shell follows the cluster-3.2 modal recipe
@@ -494,7 +502,7 @@ Delete or Promote card button.
 Note the first column on the imported row: imported Word comments land as
 `type: "note"`, `audience: "private"`, `author: "import"` (see the
 `injectCommentsAsAnnotations` docblock in
-`src/server/file-io/docx-comments.ts`; `.docx` import ships dark, ADR-053), and
+the removed `.docx` importer, ADR-061), and
 `BatchPromoteBar` is what flips all three at once. An earlier revision of this
 table gave that row the AI-visible audience, which read as though an import
 were visible to the AI on arrival. It is not. (The AI-visible audience value
@@ -585,8 +593,8 @@ chrome: see `docs/design-system-impl/preview/annotation-edge-colors.html`
 - It does not thread motion through every surface; Phase 4 is the
   follow-up that handles full motion-language adoption.
 - It does not enumerate per-state pixel measurements where the bundle's
-  CSS already encodes them — the sub-PR reads the cited `app.css` line
-  ranges directly.
+  CSS already encodes them — look the rule up in the `app.css` export
+  by its selector.
 
 ## Related
 

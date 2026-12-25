@@ -71,9 +71,9 @@ export type ColumnOp = "before" | "after" | "delete";
  * Parse the `align` attribute, returning `null` to mean **leave it alone**.
  *
  * Deliberately as tolerant as the server's reader
- * (`src/server/file-io/mdast-ydoc.ts:623-634`): a table with no alignment, a
- * `.docx`-imported table (the importer writes no `align`), and a `/table`
- * slash-command table all arrive here as absent or empty, and must come out the
+ * (`src/server/file-io/mdast-ydoc.ts:623-634`): a table with no alignment
+ * and a `/table`
+ * slash-command table both arrive here as absent or empty, and must come out the
  * other side with the attribute still absent. Minting `["null","null"]` on a
  * table that never had alignment would be a new attribute where there was none.
  */

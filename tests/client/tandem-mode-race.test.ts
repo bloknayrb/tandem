@@ -645,11 +645,12 @@ describe("#1621 reading the key back", () => {
     expect(new Set(origins)).toEqual(new Set([BROWSER_ORIGIN]));
   });
 
-  it("registers exactly one observer per ctrl doc and releases it on replace", async () => {
+  it("registers one observer per setting per ctrl doc and releases it on replace", async () => {
     // Without this the leak is invisible to every other spec here: an unguarded
     // `.observe()` in a value-reactive effect accumulates a listener per toggle,
     // and a missing `.unobserve()` keeps the old doc's listener alive across the
-    // rebuild that #1621's own reconnect path performs.
+    // rebuild that #1621's own reconnect path performs. Two: the mode's, and
+    // the "Review the AI's direct edits" setting's, which the same call follows.
     localStorage.setItem(TANDEM_MODE_KEY, "solo");
     const client = new Y.Doc();
     const awareness = client.getMap(Y_MAP_USER_AWARENESS);
@@ -665,7 +666,7 @@ describe("#1621 reading the key back", () => {
       view.component.setMode(mode);
       await waitFor(() => expect(modeOf(client)).toBe(mode));
     }
-    expect(observeSpy).toHaveBeenCalledTimes(1);
+    expect(observeSpy).toHaveBeenCalledTimes(2);
     expect(unobserveSpy).not.toHaveBeenCalled();
 
     // `synced: false` on the swap, matching production: `startBootstrap` sets
@@ -675,8 +676,8 @@ describe("#1621 reading the key back", () => {
     // the doc — but a spec that reaches a state the app cannot is one step from
     // a claim that only holds in the fixture.
     await view.rerender({ doc: new Y.Doc(), synced: false });
-    await waitFor(() => expect(unobserveSpy).toHaveBeenCalledTimes(1));
-    expect(observeSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(unobserveSpy).toHaveBeenCalledTimes(2));
+    expect(observeSpy).toHaveBeenCalledTimes(2);
   });
 
   it("does not touch the ctrl map while the doc is still null", async () => {

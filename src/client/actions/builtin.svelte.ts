@@ -15,35 +15,43 @@
  */
 
 import {
-  API_LAUNCHER_NONCE,
   API_LAUNCHER_RELAUNCH,
   API_LAUNCHER_SETTINGS,
   API_LAUNCHER_START,
   API_LAUNCHER_START_FRESH,
-  API_LAUNCHER_STATUS,
   API_SAVE,
   API_SCRATCHPAD,
 } from "../../shared/api-paths.js";
+import { OFF_NOT_SAVED_MESSAGE } from "../../shared/launcher/applied-unsaved.js";
 import {
   isTransientlyUnavailable,
   LAUNCHER_ERROR_IN_PROGRESS,
   LAUNCHER_ERROR_OFF_NOT_SAVED,
   LAUNCHER_ERROR_PATH_REJECTED,
+  type LauncherRelaunchBody,
   type LauncherSettings,
   type LauncherSettingsPatch,
-  type LauncherStatus,
   parseLauncherSettings,
 } from "../../shared/launcher/contract.js";
+import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
 import { confirmDialog } from "../utils/confirm.js";
 import { resolveDefaultDirectory } from "../utils/default-directory.js";
+import { downloadBlob } from "../utils/download-blob.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
+import { openCommentsExportOfActiveDoc, openVersionHistoryOfActiveDoc } from "./document-modals.js";
 import { type ActionDeps, notifyUser, runBoundAction } from "./executor.js";
-import { notifyPmdSave } from "./pmd-actions.js";
+import {
+  deriveCwdFromDocPath,
+  fetchLauncherNonce,
+  fetchLauncherStatus,
+  postLauncherMutation,
+} from "./launcher-requests.js";
+import { notifyPmdSave, reportSaveError } from "./pmd-actions.js";
 import { type Action, registerActions } from "./registry.svelte.js";
 
 /**
@@ -65,19 +73,7 @@ function refusedByLicence(d: ActionDeps, verb: "restarted" | "started" = "restar
 // #1816: both save failure paths below append the structured error code as a
 // `" (CODE)"` parenthetical rather than folding it into the (now-generic)
 // headline message. One formatter keeps that suffix shape identical.
-//
-// Two codes are exempt because their accompanying `reason`/`message` is
-// already a complete sentence, mirroring `formatRenameErrorMessage`
-// (yjsSync.svelte.ts) and `formatActivityMessage` (activityCenter.ts), which
-// suppress the same pair for the same reason: `"UNKNOWN"` is
-// `document-service.ts`'s catch-all fallback when the underlying error
-// carried no `.code`, and carries no information of its own; `"VERIFY_BLOCKED"`
-// (`SaveVerificationError`) pairs with a message built by `blockReasonMessage`
-// specifically to be content-free — including the #1123-0e "your original
-// file was left unchanged" reassurance — so a jargon code tacked on would
-// undercut it rather than add a diagnostic detail.
-const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set(["UNKNOWN", "VERIFY_BLOCKED"]);
-
+// The exempt codes, and why, are `formatActivityMessage`'s (activityCenter.ts).
 function errorCodeSuffix(code?: string): string {
   return code && !SAVE_ERROR_CODE_SUFFIX_EXEMPT.has(code) ? ` (${code})` : "";
 }
@@ -188,7 +184,7 @@ export async function createScratchpad({
 
 /**
  * Detect whether the page is running inside the Tauri WebView. Re-implemented
- * here (rather than imported from `cowork/cowork-helpers`) so this module
+ * here (rather than imported from `tauri/runtime`) so this module
  * stays free of UI-tree dependencies — registering builtins at import time
  * must not pull in Svelte component code.
  */
@@ -246,22 +242,6 @@ export function normalizeSaveAsExtension(targetPath: string, format: SaveAsForma
   // Trailing extension exists but doesn't match — strip and replace.
   const stem = targetPath.slice(0, targetPath.lastIndexOf("."));
   return `${stem}${expectedExt}`;
-}
-
-/** Trigger an anchor-based download for the given bytes. Browser save-as
- *  fallback — exported for unit-test stubbing of the anchor click path. */
-export function downloadBlob(content: string, fileName: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  // Some browsers require the anchor to be in the DOM before .click() fires.
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  // Release the object URL after a tick to let the download stream attach.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 interface SaveAsOptions {
@@ -460,10 +440,7 @@ async function runBrowserSaveAs(
  */
 export async function triggerSave(
   activeDocId: string | null,
-  {
-    announceBusy = false,
-    allowImageLoss = false,
-  }: { announceBusy?: boolean; allowImageLoss?: boolean } = {},
+  { announceBusy = false }: { announceBusy?: boolean } = {},
 ): Promise<boolean> {
   if (!activeDocId) return false;
   if (inflight) {
@@ -482,14 +459,7 @@ export async function triggerSave(
     const resp = await fetch(`${API_BASE}${API_SAVE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // `allowImageLoss` (#1941) is OMITTED unless asked for, rather than sent
-      // as `false`: the server tests `=== true`, so the two are identical on
-      // the wire, and an absent field keeps every ordinary save's body exactly
-      // what it was.
-      body: JSON.stringify({
-        documentId: activeDocId,
-        ...(allowImageLoss ? { allowImageLoss: true } : {}),
-      }),
+      body: JSON.stringify({ documentId: activeDocId }),
     });
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({}));
@@ -497,10 +467,6 @@ export async function triggerSave(
       console.warn("[Tandem] Save failed:", message);
       notifyUser("error", `Save failed: ${message}`);
     } else {
-      // Surface export-fidelity downgrades (#1145, 0c). The server already
-      // returns these on a .docx save (SaveResult.fidelityWarnings) but the
-      // success body was previously dropped here. The persistent fidelity
-      // notice carries the specifics; this is the immediate "it happened" nudge.
       // `notifyUser` covers two windows at once: before App has bound the bag, and
       // after it has released it (this fetch can settle long after an ErrorBoundary
       // recovery tore the old App down). In both it reports the drop, never swallows it.
@@ -510,10 +476,9 @@ export async function triggerSave(
           reason?: string;
           errorCode?: string;
           skipCode?: string;
-          fidelityWarnings?: string[];
-          integrityWarnings?: string[];
-          unpreservedImports?: number;
           pmdNotices?: string[];
+          noticeId?: string;
+          spot?: { from: number; to: number };
         };
       } | null;
       // A skipped or failed save is HTTP 200, so `resp.ok` alone would fire StatusBar's
@@ -536,10 +501,7 @@ export async function triggerSave(
         // fs error or its absolute path here, loopback or not); `errorCode`
         // is the one technical detail that does travel, appended as a
         // parenthetical rather than folded into the headline.
-        notifyUser(
-          "error",
-          `Save failed: ${result.reason ?? "The document could not be saved."}${errorCodeSuffix(result.errorCode)}`,
-        );
+        reportSaveError(activeDocId, result);
         return false;
       }
       if (result?.status !== "saved") {
@@ -547,47 +509,6 @@ export async function triggerSave(
         return false;
       }
       ok = true;
-      // Post-write verification advisory (#1123 0e) — louder + distinct from an
-      // announced downgrade: the save may have lost content UNEXPECTEDLY. Point
-      // at the restore on-ramp; the persistent notice carries the specifics.
-      // Deliberately NOT folded into the "N features simplified" line below.
-      const integrity = json?.data?.integrityWarnings?.length ?? 0;
-      if (integrity > 0) {
-        notifyUser(
-          "error",
-          'Saved, but some content may not have been preserved — your original is backed up. See the document notice, or run "Version history: restore a backup…" from the command palette.',
-        );
-      }
-      // Two distinct facts, ONE toast (#1142 G3). A third toast would fire on
-      // almost every .docx save — nearly any real Word file has an unrecognized
-      // style — and a three-toast stack trains people to dismiss it unread,
-      // destroying the signal G3 exists to send.
-      //
-      // Deliberately NO number on the unpreserved-imports half: it counts fidelity-report
-      // LINES (feature categories), and that list is capped, so "N Word features" would be
-      // a falsifiable claim on the one surface built for honesty; the notice has the counts.
-      //
-      // It repeats on every save, NOT because "the loss is re-incurred" (after the
-      // first save the file on disk already lacks those features) but because the
-      // comparison is against the BACKED-UP ORIGINAL, which the user can still get back.
-      const downgraded = json?.data?.fidelityWarnings?.length ?? 0;
-      const unpreserved = json?.data?.unpreservedImports ?? 0;
-      if (downgraded > 0 && unpreserved > 0) {
-        notifyUser(
-          "warning",
-          `Saved — ${downgraded} Word feature${downgraded === 1 ? " was" : "s were"} simplified on export, and the backed-up original has features this file doesn't. See the document notice for details.`,
-        );
-      } else if (downgraded > 0) {
-        notifyUser(
-          "warning",
-          `Saved — ${downgraded} Word feature${downgraded === 1 ? " was" : "s were"} simplified on export; see the document notice for details.`,
-        );
-      } else if (unpreserved > 0) {
-        notifyUser(
-          "warning",
-          "Saved — the backed-up original has Word features this file doesn't. Your original can still be restored; see the document notice for details.",
-        );
-      }
       notifyPmdSave(json);
     }
   } catch (err) {
@@ -639,136 +560,6 @@ export function saveSkippedMessage(skipCode?: string, reason?: string): string {
 // ---------------------------------------------------------------------------
 
 let launcherInflight = false;
-
-type FetchResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; kind: "not-built" | "network" | "server-error"; detail?: string };
-
-export async function fetchLauncherStatus(): Promise<FetchResult<LauncherStatus>> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${API_LAUNCHER_STATUS}`);
-  } catch (err) {
-    return { ok: false, kind: "network", detail: err instanceof Error ? err.message : String(err) };
-  }
-  if (res.status === 404) return { ok: false, kind: "not-built" };
-  if (!res.ok) return { ok: false, kind: "server-error", detail: `HTTP ${res.status}` };
-  // Outside the try above, so a malformed body used to reject past every
-  // caller's FetchResult handling and land in the generic funnel as a crash.
-  const body = (await res.json().catch(() => null)) as LauncherStatus | null;
-  if (!body) {
-    // Recorded, because moving this parse inside the FetchResult contract also
-    // removed the unhandled rejection that used to carry it to crash reporting.
-    // Trading a stack for a toast would be a net telemetry loss.
-    logClientWarning("launcher", "malformed-status-response");
-    return { ok: false, kind: "server-error", detail: "malformed status response" };
-  }
-  return { ok: true, value: body };
-}
-
-async function fetchLauncherNonce(): Promise<FetchResult<string>> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${API_LAUNCHER_NONCE}`, { method: "GET" });
-  } catch (err) {
-    return { ok: false, kind: "network", detail: err instanceof Error ? err.message : String(err) };
-  }
-  if (res.status === 404) return { ok: false, kind: "not-built" };
-  if (!res.ok) return { ok: false, kind: "server-error", detail: `HTTP ${res.status}` };
-  const body = (await res.json().catch(() => null)) as { nonce?: unknown } | null;
-  if (typeof body?.nonce !== "string") {
-    logClientWarning("launcher", "malformed-nonce-response");
-    return { ok: false, kind: "server-error", detail: "malformed nonce response" };
-  }
-  return { ok: true, value: body.nonce };
-}
-
-/**
- * The folder a "relaunch here" would target, from a document path.
- *
- * Exported so the #1282 drift preview asks about the SAME folder the relaunch
- * would use. A second dirname implementation on the query side is how you get a
- * nudge that offers a folder the action then declines to use — the split
- * between a client derivation and a server check being the defect #1282 itself
- * was filed for.
- */
-export function deriveCwdFromDocPath(docPath: string | null): string | null {
-  if (!docPath) return null;
-  // Reject upload:// and other non-filesystem URIs before they reach the API.
-  if (/^[a-z]+:\/\//.test(docPath)) return null;
-  // path.dirname equivalent that handles both separators.
-  const lastSlash = Math.max(docPath.lastIndexOf("/"), docPath.lastIndexOf("\\"));
-  return lastSlash > 0 ? docPath.slice(0, lastSlash) : null;
-}
-
-/** Convergent tail for both launcher palette actions: acquire a nonce,
- * POST to the endpoint, notify on success/failure. Diverges on the
- * preflight (status check, cwd derivation, confirm prompt) — that lives
- * in each caller. The `extraBody` carries action-specific fields (cwd
- * for relaunch; nothing for start-fresh).
- *
- * Returns the server's error `code` when it matches `opts.retryOnCode`, having
- * deliberately NOT notified — that combination means "the caller asked to
- * handle this failure itself", and a toast here would fire before the caller's
- * recovery attempt. Every other outcome notifies and returns null. */
-async function postLauncherMutation(
-  d: ActionDeps,
-  endpoint: string,
-  extraBody: Record<string, unknown>,
-  labels: {
-    failPrefix: string;
-    requestFailPrefix: string;
-    /** A function when the message depends on what the server decided — e.g. a
-     * relaunch that sent no cwd and can only learn where it landed from the
-     * response. A malformed body reaches it as `{}`, never as a throw. */
-    successMessage: string | ((body: Record<string, unknown>) => string);
-  },
-  opts: { retryOnCode?: string } = {},
-): Promise<string | null> {
-  const nonceResult = await fetchLauncherNonce();
-  if (!nonceResult.ok) {
-    d.notify(
-      "error",
-      `Failed to acquire launcher nonce: ${nonceResult.kind}${nonceResult.detail ? ` (${nonceResult.detail})` : ""}.`,
-    );
-    return null;
-  }
-  const nonce = nonceResult.value;
-  let success: string;
-  try {
-    const res = await fetch(`${API_BASE}${endpoint}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...extraBody, nonce }),
-    });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
-      if (opts.retryOnCode !== undefined && body.code === opts.retryOnCode) {
-        return body.code;
-      }
-      d.notify("error", `${labels.failPrefix}: ${body.message ?? res.statusText}`);
-      return null;
-    }
-    // Resolved inside the try (it is still a response read); DELIVERED outside.
-    success =
-      typeof labels.successMessage === "string"
-        ? labels.successMessage
-        : labels.successMessage((await res.json().catch(() => ({}))) as Record<string, unknown>);
-  } catch (err) {
-    d.notify("error", `${labels.requestFailPrefix}: ${err instanceof Error ? err.message : err}`);
-    return null;
-  }
-  // Outside the try, deliberately. The mutation has ALREADY happened by this
-  // point — Claude has been SIGTERMed and respawned — so a throw from `notify`
-  // caught by the block above would tell the user "Relaunch request failed"
-  // about a relaunch that succeeded. They click again, and Claude is killed a
-  // second time. A throw here is not hypothetical: neither launcher call site
-  // passes a toast `id`, and App mints `launcher-${Date.now()}`, so two toasts
-  // in the same millisecond collide on ToastContainer's `{#each}` key (the id,
-  // for a toast with no `dedupKey`; see `toastKey`).
-  d.notify("info", success);
-  return null;
-}
 
 /**
  * Claim the launcher for this gesture, or report that it is already claimed.
@@ -1013,8 +804,59 @@ export function relaunchClaudeHere(): void {
   runBoundAction("launcher-relaunch-here", (d) => relaunchHere(d, { cwdRequired: true }));
 }
 
-export function startFreshClaudeCode(): void {
-  runBoundAction("launcher-start-fresh", (d) => startFreshConversation(d));
+/** `onDone` runs when the attempt is over, however it ended. */
+export function startFreshClaudeCode(onDone?: () => void): void {
+  runBoundAction("launcher-start-fresh", (d) => startFreshConversation(d).finally(onDone));
+}
+
+/**
+ * A relaunch that sends no folder and asks nothing first: nothing is running,
+ * and the active document's folder would begin a new conversation.
+ */
+async function relaunchStopped(
+  d: ActionDeps,
+  body: Pick<LauncherRelaunchBody, "allowAccountSwitch">,
+  failPrefix: string,
+  successMessage: string,
+): Promise<void> {
+  if (refusedByLicence(d)) return;
+  await withLauncherClaim(d, async () => {
+    if (!(await checkLauncherAvailable(d))) return false;
+    await postLauncherMutation(d, API_LAUNCHER_RELAUNCH, body, {
+      failPrefix,
+      requestFailPrefix: "Relaunch request failed",
+      successMessage,
+    });
+    return true;
+  });
+}
+
+/** "Try again" after Claude Code refused to start (#2339). */
+export function retryTandemClaude(onDone?: () => void): void {
+  runBoundAction("launcher-retry", (d) =>
+    relaunchStopped(
+      d,
+      {},
+      "Couldn't start Tandem's Claude",
+      "Trying to start Tandem's Claude again.",
+    ).finally(onDone),
+  );
+}
+
+/**
+ * "Carry on with this conversation" after an account switch (#2727). Sends the
+ * saved conversation to the account Claude Code uses now, so only a button
+ * beside the sentence that says so may call it.
+ */
+export function carryOnAfterAccountSwitch(onDone?: () => void): void {
+  runBoundAction("launcher-carry-on", (d) =>
+    relaunchStopped(
+      d,
+      { allowAccountSwitch: true },
+      "Couldn't carry on",
+      "Carrying on with the conversation.",
+    ).finally(onDone),
+  );
 }
 
 async function startFreshConversation(d: ActionDeps): Promise<void> {
@@ -1068,11 +910,6 @@ export function startTandemClaude(): void {
         }),
   );
 }
-
-/** An Off that stopped Claude but could not be saved (#2195). Fixed copy,
- * shared with Settings: the server's own message is never rendered there. */
-export const OFF_NOT_SAVED_MESSAGE =
-  "Tandem's Claude is off now, but Tandem couldn't save that, so it may start again the next time Tandem starts.";
 
 /**
  * The off switch (#2195): save the start mode as `off`, which also stops
@@ -1146,24 +983,6 @@ export async function saveLauncherSettings(
   } finally {
     launcherInflight = false;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Version history of the active document (#1086, ADR-057 PR 2)
-// ---------------------------------------------------------------------------
-
-/**
- * Open the Version history for the active document: every backup, newest
- * first, each restorable by name (`VersionHistoryModal.svelte`). The MCP tool
- * (`tandem_restoreBackup`) remains Claude's surface (ADR-038).
- */
-function openVersionHistoryOfActiveDoc(d: ActionDeps): void {
-  const activeDocId = d.getActiveTabId();
-  if (!activeDocId) {
-    d.notify("warning", "No active document.");
-    return;
-  }
-  d.openVersionHistory(activeDocId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1422,7 +1241,16 @@ const BUILTINS: Action[] = [
     label: "Version history: restore a backup…",
     group: "document",
     run() {
-      runBoundAction("restore-backup", (d) => openVersionHistoryOfActiveDoc(d));
+      runBoundAction("restore-backup", openVersionHistoryOfActiveDoc);
+    },
+  },
+  {
+    // The way in when the annotations panel is hidden (margin view).
+    id: "export-comments",
+    label: "Export comments…",
+    group: "document",
+    run() {
+      runBoundAction("export-comments", openCommentsExportOfActiveDoc);
     },
   },
   {

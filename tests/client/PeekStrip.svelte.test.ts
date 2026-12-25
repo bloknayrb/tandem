@@ -49,17 +49,29 @@ describe("PeekStrip outline ticks (#832)", () => {
     expect(readTickClasses(container)).toEqual(["h1", "h3", "h3", "h3"]);
   });
 
-  it("caps at 12 ticks, taken from the start of the document", () => {
-    const levels = Array.from({ length: 30 }, (_, i) => (i % 3) + 1);
-    const { container } = render(PeekStrip, {
-      props: baseProps({ headingLevels: levels }),
-    });
+  it("covers a long outline with 12 ticks, each at its slice's highest level", () => {
+    // 24 headings, two to a tick; only the last pair holds an h1.
+    const levels = [...Array.from({ length: 22 }, (_, i) => (i % 2 ? 2 : 3)), 3, 1];
+    const { container } = render(PeekStrip, { props: baseProps({ headingLevels: levels }) });
 
-    const rendered = readTickClasses(container);
-    expect(rendered).toHaveLength(12);
-    expect(rendered).toEqual(
-      levels.slice(0, 12).map((l) => (l <= 1 ? "h1" : l === 2 ? "h2" : "h3")),
-    );
+    expect(readTickClasses(container)).toEqual([...Array(11).fill("h2"), "h1"]);
+  });
+
+  it("marks the tick whose slice holds the section being read", () => {
+    const props = baseProps({ headingLevels: Array(30).fill(2), activeHeading: 29 });
+    const { container } = render(PeekStrip, { props });
+
+    const ticks = [...container.querySelectorAll(".peek-tick")];
+    expect(ticks.map((el) => el.classList.contains("active"))).toEqual([
+      ...Array(11).fill(false),
+      true,
+    ]);
+  });
+
+  it("marks no tick above the first heading", () => {
+    const props = baseProps({ headingLevels: [1, 2], activeHeading: -1 });
+    const { container } = render(PeekStrip, { props });
+    expect(container.querySelector(".peek-tick.active")).toBeNull();
   });
 
   it("defaults to zero ticks when headingLevels is omitted entirely", () => {

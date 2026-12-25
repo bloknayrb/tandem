@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
@@ -98,6 +98,7 @@ import {
   isLocalPeriodChat,
   loadLocalPeriodRecord,
   localPeriodRecordFor,
+  localPeriodSince,
   recordBootSelections,
   subscribeLocalPeriod,
 } from "../../src/server/models/local-period.js";
@@ -131,6 +132,7 @@ import {
 } from "../../src/shared/constants.js";
 import { withBrowser, withInternal, withMcp } from "../../src/shared/origins.js";
 import { selectionFingerprint } from "../../src/shared/selection-fingerprint.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
@@ -293,7 +295,7 @@ const CHAT_OWNERS_SCHEMA_CHANGES: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "an open or create of yours (tandem_open, tandem_scratchpad) made it yours",
-    "an open or create of yours (tandem_open, tandem_scratchpad, or tandem_convertToMarkdown where Tandem offers it) made it yours",
+    "an open or create of yours (tandem_open or tandem_scratchpad) made it yours",
   ],
   [
     "to which documents this session held, since the last poll that returned them.",
@@ -919,7 +921,7 @@ for (const ownership of ["", "1"] as const) {
 
       if (ownership === "1") {
         // #2433's carried Low: a chat row written by the editor itself — a
-        // Hocuspocus connection's update, `{ socketId }` as its origin — with
+        // Hocuspocus connection's update, `clientOrigin()` as its origin — with
         // the client-write undo wired as `src/server/index.ts` wires it.
         describe("a client-origin chat write in the local period", () => {
           beforeEach(() => setChatClientWritesUndone(undoClientChatWrites));
@@ -932,7 +934,7 @@ for (const ownership of ["", "1"] as const) {
             Y.applyUpdate(scratch, Y.encodeStateAsUpdate(ctrl));
             const sv = Y.encodeStateVector(scratch);
             for (const row of rows) scratch.getMap(Y_MAP_CHAT).set(row.id as string, row);
-            Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), { socketId: "a-tab" });
+            Y.applyUpdate(ctrl, Y.encodeStateAsUpdate(scratch, sv), clientOrigin("a-tab"));
             scratch.destroy();
           }
 
@@ -1251,6 +1253,26 @@ for (const ownership of ["", "1"] as const) {
         bootLocalPeriod();
         expect(__localPeriodOpenForTests()).toBe(true);
       });
+
+      it("the same boot drops the recorded start: it cannot say what waits (#2461)", () => {
+        loadLocalPeriodRecord({ v: 1, open: true, owed: [], local: [], since: 5 });
+        __resetChatAnswererForTests(dir);
+        bootLocalPeriod();
+        expect(localPeriodSince()).toBeNull();
+        expect(localPeriodRecordFor(new Set())).not.toHaveProperty("since");
+      });
+
+      it("a period recorded without a usable start gets one at boot, and keeps it (#2461)", async () => {
+        await toLocal();
+        for (const stored of [undefined, "5", null, Number.POSITIVE_INFINITY]) {
+          loadLocalPeriodRecord({ v: 1, open: true, owed: [], local: [], since: stored });
+          expect(localPeriodSince(), String(stored)).toBeNull();
+          const before = Date.now();
+          bootLocalPeriod();
+          expect(localPeriodSince(), String(stored)).toBeGreaterThanOrEqual(before);
+          expect(localPeriodRecordFor(new Set())?.since).toBe(localPeriodSince());
+        }
+      });
     });
 
     describe("persistence through the real CTRL session file", () => {
@@ -1327,16 +1349,24 @@ for (const ownership of ["", "1"] as const) {
           owed: ["pre"],
           local: ["during"],
           chat: true,
+          // #2461: when the period began, so the editor can say what waits.
+          since: expect.any(Number),
         });
+        const since = localPeriodSince();
+        expect(since).toBe((record() as { since: number }).since);
         await restartServer();
+        expect(localPeriodSince(), "a restart keeps the start").toBe(since);
         expect(chatAnswerer()).toBe("local");
         expect(__localPeriodOpenForTests()).toBe(true);
         expect(isLocalPeriodChat("during")).toBe(true);
         expect((await poll()).summary).toBe(LOCAL_PERIOD_STATUS_LINE);
         await toClaude();
+        expect(localPeriodSince()).toBeNull();
         const inbox = await poll();
         expect(chatIds(inbox)).toEqual(["pre"]);
         expect(inbox.summary).toContain(owedAtSwitchSentence(["pre"]));
+        await saveCtrlSession(getOrCreateDocument(CTRL_ROOM));
+        expect(record(), "the start goes with the period").not.toHaveProperty("since");
       });
 
       it("R11: a restart mid-period keeps the 'chat was sent' fact: the own switch back writes the line", async () => {

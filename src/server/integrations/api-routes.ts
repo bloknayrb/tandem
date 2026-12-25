@@ -84,22 +84,25 @@ import {
   ERROR_CODE_WALKTHROUGH_VERSION_MISMATCH,
   ERROR_CODE_WRITE_FAILED,
   type InstallClaudeCodeResponse,
+  isOtherClient,
   type OpencodeCliStatusResponse,
   type WalkthroughConfirmRequest,
 } from "../../shared/integrations/contract.js";
 import {
   detectOpencodeCli,
-  isOpencodeBareNameLaunchable,
+  resolveOpencodeLaunch,
 } from "../../shared/integrations/detect-opencode-cli.js";
 import type { TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
 import { isLoopback } from "../auth/middleware.js";
 import { isLocalhostOrigin } from "../mcp/api-routes.js";
+import { smallBody } from "../mcp/body-parsers.js";
 import {
   type Handler,
   isLoopbackRequest,
   scrubPathForCaller,
   scrubUrlForCaller,
 } from "../mcp/routes/_shared.js";
+import type { OwnWindowPolicy } from "../models/own-window.js";
 import {
   type ApplyOps,
   applyConfig,
@@ -114,7 +117,7 @@ import {
   shouldRegisterChannelShim,
   warmClaudeCodeBridge,
 } from "./apply.js";
-import { applyFailure, applyOpencodeItem } from "./apply-item.js";
+import { applyFailure, applyOtherClientItem, tokenSecretRefFor } from "./apply-item.js";
 import { type readExistingTandemEntries } from "./existing-config.js";
 import {
   ClaudeInstallError,
@@ -144,6 +147,8 @@ export const API_INTEGRATIONS_SECRET = "/api/integrations/secrets/:ref";
 export interface IntegrationsRoutesDeps {
   store: IntegrationsStore;
   keychain: Keychain;
+  /** From any other page, Codex is refused (`applyOtherClientItem`). */
+  ownWindow: OwnWindowPolicy;
   /** Injected so tests can swap the detector without filesystem fixtures. */
   readExisting: typeof readExistingTandemEntries;
   /** Server `package.json` version — surfaced in first-run-needed responses. */
@@ -188,7 +193,7 @@ export interface IntegrationsRoutesDeps {
   isBareNameLaunchable?: typeof isBareNameLaunchable;
   /** Optional OpenCode CLI probe overrides (ADR-060 D4). */
   detectOpencodeCli?: typeof detectOpencodeCli;
-  isOpencodeBareNameLaunchable?: typeof isOpencodeBareNameLaunchable;
+  resolveOpencodeLaunch?: typeof resolveOpencodeLaunch;
   /**
    * Optional installer-runner override. Production leaves this undefined.
    * Tests inject a stub so the install route never downloads + executes the
@@ -327,7 +332,6 @@ export function _resetInstallGateForTests(): void {
 
 export function registerIntegrationsRoutes(
   app: Express,
-  largeBody: Handler,
   mw: Handler,
   deps: IntegrationsRoutesDeps,
 ): void {
@@ -336,22 +340,24 @@ export function registerIntegrationsRoutes(
 
   app.options(API_INTEGRATIONS, mw);
   app.get(API_INTEGRATIONS, mw, makeGetIntegrationsHandler(deps));
-  app.post(API_INTEGRATIONS, mw, largeBody, makePostIntegrationsHandler(deps));
+  app.post(API_INTEGRATIONS, mw, smallBody, makePostIntegrationsHandler(deps));
 
   app.options(API_INTEGRATIONS_FIRST_RUN, mw);
   app.get(API_INTEGRATIONS_FIRST_RUN, mw, makeFirstRunHandler(deps));
 
   app.options(API_INTEGRATIONS_APPLY, mw);
-  app.post(API_INTEGRATIONS_APPLY, mw, largeBody, makeApplyHandler(deps));
+  app.post(API_INTEGRATIONS_APPLY, mw, smallBody, makeApplyHandler(deps));
 
   app.options(API_INTEGRATIONS_WALKTHROUGH_CONFIRM, mw);
-  // No `largeBody`: the body is `{ serverVersion }`, which the app's global
-  // JSON parser already reads (the SDK sub-app's 100 kB one — this route has no
-  // `ROUTE_OWNED_BODY_PARSERS` row, #1981).
-  app.post(API_INTEGRATIONS_WALKTHROUGH_CONFIRM, mw, makeWalkthroughConfirmHandler(deps));
+  app.post(
+    API_INTEGRATIONS_WALKTHROUGH_CONFIRM,
+    mw,
+    smallBody,
+    makeWalkthroughConfirmHandler(deps),
+  );
 
   app.options(API_INTEGRATIONS_SECRET, mw);
-  app.post(API_INTEGRATIONS_SECRET, mw, largeBody, makePostSecretHandler(deps));
+  app.post(API_INTEGRATIONS_SECRET, mw, smallBody, makePostSecretHandler(deps));
   app.delete(API_INTEGRATIONS_SECRET, mw, makeDeleteSecretHandler(deps));
 
   app.options(API_INTEGRATIONS_CLAUDE_CLI_STATUS, mw);
@@ -361,8 +367,12 @@ export function registerIntegrationsRoutes(
   app.get(API_INTEGRATIONS_OPENCODE_CLI_STATUS, mw, makeGetOpencodeCliStatusHandler(deps));
 
   app.options(API_INTEGRATIONS_INSTALL_CLAUDE_CODE, mw);
-  // No body parser — the install route takes no request body.
-  app.post(API_INTEGRATIONS_INSTALL_CLAUDE_CODE, mw, makePostInstallClaudeCodeHandler(deps));
+  app.post(
+    API_INTEGRATIONS_INSTALL_CLAUDE_CODE,
+    mw,
+    smallBody,
+    makePostInstallClaudeCodeHandler(deps),
+  );
 }
 
 /**
@@ -478,18 +488,12 @@ export function assertOriginAllowlisted(
  * under a no-referrer policy it sends `"null"` rather than omitting it. An
  * absent Origin on a POST therefore means a non-browser caller.
  *
- * (c) This is NOT a CSRF control on its own. A caller must pair it with a
- * positive proof that the request passed a CORS preflight: a required field in
- * a parsed `application/json` body. `largeBody` and the SDK root parser are
- * `express.json` with no `type`, so text/plain, form-urlencoded, multipart and
- * a missing Content-Type all leave `req.body` undefined (docs/security.md).
- * That body proof does NOT cover DNS rebinding — there the attacker's request
- * is same-origin, so it may send `application/json` with no preflight. Two
- * other things stop rebinding: `isHostAllowed` in `apiMiddleware`
- * (`src/server/mcp/api-routes.ts`), which refuses a Host that is not
- * 127.0.0.1, `[::1]` or the Tauri WebView, and the Origin the rebinding page's browser
- * does send, which (a) refuses. Do not conclude from the JSON-body requirement
- * alone that an absent-Origin route is safe.
+ * (c) This is NOT a CSRF control on its own. A caller must pair it with proof
+ * that the request passed a CORS preflight: a required field in a parsed
+ * `application/json` body (no other type is parsed, docs/security.md). That
+ * does NOT cover DNS rebinding, whose request is same-origin and needs no
+ * preflight; `isHostAllowed` in `apiMiddleware` and the Origin that page's
+ * browser sends, which (a) refuses, stop that.
  *
  * (d) It mirrors the hand-rolled check in `routes/shutdown.ts` (which is left
  * as it is), except that a present non-string Origin is refused here rather
@@ -885,16 +889,17 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         // Resolve token via keychain. Missing secret → per-integration
         // error, doesn't fail the batch.
         let token: string | undefined;
-        if (entry.tokenSecretRef !== undefined) {
+        const tokenSecretRef = tokenSecretRefFor(entry);
+        if (tokenSecretRef !== undefined) {
           try {
-            const secret = await deps.keychain.getSecret(entry.tokenSecretRef);
+            const secret = await deps.keychain.getSecret(tokenSecretRef);
             if (secret === null) {
               // Static client-facing message: echoing the ref value back
               // would confirm to a wire observer which refs exist on the
               // host. The ref itself is opaque, but a leak still aids
               // cross-request correlation.
               console.error(
-                `[Tandem] apply: keychain has no secret for tokenSecretRef=${entry.tokenSecretRef}`,
+                `[Tandem] apply: keychain has no secret for tokenSecretRef=${tokenSecretRef}`,
               );
               results.push(
                 errorResult(
@@ -926,25 +931,16 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         }
 
         try {
-          if (entry.kind === "opencode") {
+          if (isOtherClient(entry)) {
+            const remove = (removals[entry.id] ?? []).includes("tandem");
+            const ownWindow = Boolean(deps.ownWindow.classify(req));
             results.push(
-              await applyOpencodeItem(
-                entry,
-                target.configPath,
-                token,
-                (removals[entry.id] ?? []).includes("tandem"),
-              ),
+              await applyOtherClientItem(entry, target.configPath, token, remove, ownWindow),
             );
           } else {
-            // No third argument, so this is always false since Track E made the
-            // shim opt-in — the wizard writes the tandem HTTP entry and nothing
-            // else. There is deliberately NO wizard checkbox: the CLI flag is the
-            // only opt-in, and any docs claiming otherwise are wrong (that claim
-            // was in three places until 2026-08-09).
-            //
-            // This route never REMOVES the shim either — `remove` below comes from
-            // the user's confirmed diff, not from `applyOpsForCli` — so an existing
-            // entry survives a wizard apply. That is the intended asymmetry.
+            // Always false: the shim is opt-in through the CLI flag alone, so there
+            // is deliberately NO wizard checkbox. Nor does this route remove one on
+            // its own: `remove` below comes only from the user's confirmed diff.
             const withChannelShim = (deps.shouldRegisterChannelShim ?? shouldRegisterChannelShim)(
               entry.kind,
               CHANNEL_DIST,
@@ -977,7 +973,7 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
       }
 
       // Skill install runs once if any Claude target applied (per-user side effect).
-      // Deliberately skipped for OpenCode-only applies so we never create ~/.claude/.
+      // Deliberately skipped when only OpenCode or Codex applied, so we never create ~/.claude/.
       if (anyClaudeApplied) {
         try {
           const skill = await (deps.installSkill ?? installSkill)();
@@ -1133,7 +1129,7 @@ function makePostSecretHandler(deps: IntegrationsRoutesDeps): Handler {
       return;
     }
     const ref = req.params.ref;
-    const secret = (req.body as { secret?: unknown }).secret;
+    const secret = (req.body as { secret?: unknown } | undefined)?.secret;
     if (typeof secret !== "string" || secret.length === 0 || secret.length > SECRET_MAX_LENGTH) {
       res.status(400).json({
         error: "BAD_REQUEST",
@@ -1199,12 +1195,12 @@ function makeGetClaudeCliStatusHandler(deps: IntegrationsRoutesDeps): Handler {
 function makeGetOpencodeCliStatusHandler(deps: IntegrationsRoutesDeps): Handler {
   return async (_req: Request, res: Response) => {
     try {
-      const presence = (deps.detectOpencodeCli ?? detectOpencodeCli)();
-      const body: OpencodeCliStatusResponse = {
-        presence,
-        bareNameLaunchable: (deps.isOpencodeBareNameLaunchable ?? isOpencodeBareNameLaunchable)(),
-      };
-      res.json(body);
+      const launch = (deps.resolveOpencodeLaunch ?? resolveOpencodeLaunch)();
+      res.json({
+        presence: (deps.detectOpencodeCli ?? detectOpencodeCli)(),
+        bareNameLaunchable: !launch.knownUnstartable,
+        unfinishedInstall: launch.unfinishedInstall,
+      } satisfies OpencodeCliStatusResponse);
     } catch (err) {
       sendInternal(res, err, "Failed to probe OpenCode CLI status");
     }

@@ -12,8 +12,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // NB: imported from its own module, NOT from `src/server/index.ts`. Importing
-// that file executes `main()`, which calls `freePort()` and would kill whatever
-// holds :3478/:3479 — i.e. the developer's running dev server.
+// that file executes `main()`, which calls `reclaimPorts()`, which can end a
+// Tandem that holds :3478/:3479, and then binds them.
 import { resolveInitialLauncherReason } from "../../src/server/launcher/initial-reason.js";
 import {
   isPromotableByStartRoute,

@@ -181,7 +181,7 @@ export interface TandemSettings {
   editorFont: EditorFont;
   /**
    * Per-format editor-font overrides (#811). Keyed by the normalized document
-   * `format` string (`md` / `docx` / `html` / `txt` — see `detectFormat`),
+   * `format` string (`md` / `html` / `txt` — see `detectFormat`),
    * NOT raw extensions. A present entry overrides the global `editorFont`;
    * absence falls through to the global setting (no seeded default). See
    * `resolveFont`.
@@ -461,7 +461,7 @@ const VALID_EDITOR_FONTS: readonly EditorFont[] = ["serif", "sans", "mono"];
 /**
  * Strip a corrupt or hand-edited `fontByExtension` map down to entries whose
  * value is a valid {@link EditorFont}. Keys are arbitrary format strings
- * (`md` / `docx` / etc.); an unknown key is harmless since `resolveFont` only
+ * (`md` / `html` / etc.); an unknown key is harmless since `resolveFont` only
  * ever looks up the active document's format. `__proto__`-style keys are
  * dropped via the explicit guard so a poked-at blob can't pollute the
  * resolved object's prototype.
@@ -1126,7 +1126,7 @@ export function mergeAndClampSettings(
 
 /**
  * Resolve the effective editor font for a document of the given normalized
- * `format` (`md` / `docx` / `html` / `txt` — see `detectFormat`).
+ * `format` (`md` / `html` / `txt` — see `detectFormat`).
  *
  * Resolution (post-#811 follow-up): two tiers only.
  *
@@ -1135,7 +1135,7 @@ export function mergeAndClampSettings(
  *
  * The previous third tier — `DEFAULT_FONT_BY_EXTENSION[format]` — was removed.
  * Seeded defaults silently overrode the user's global pick for un-customized
- * formats: changing the global font in Settings did nothing for `.docx` /
+ * formats: changing the global font in Settings did nothing for
  * `.html` / `.txt` until the user clicked through every per-format radio group. The new contract: the global
  * setting is the true default; per-format overrides exist only where
  * the user has explicitly chosen one.

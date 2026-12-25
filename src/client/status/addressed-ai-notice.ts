@@ -1,4 +1,5 @@
-import type { AiChip, PushDelivery } from "../hooks/useAiReadiness.svelte";
+import type { PushDelivery } from "../hooks/useAiReadiness.svelte";
+import type { AiChip } from "./ai-cta";
 
 /**
  * Which notice (if any) a `tandem:addressed-ai` event should raise.
@@ -97,7 +98,12 @@ export type AddressedAiNotice =
  * that the comment waits; never when or how it is delivered.
  */
 export const localCommentInfoText = (recipient: string): string =>
-  `Saved. Chat is set to your local model, so this comment waits for ${recipient}.`;
+  `Saved. ${localCommentWaitsText(recipient)}`;
+
+/** The same fact on the comment's own card, which stays after the toast has
+ *  gone (#2461): the "Waiting" pill's tooltip. */
+export const localCommentWaitsText = (recipient: string): string =>
+  `Chat is set to your local model, so this comment waits for ${recipient}.`;
 
 /**
  * W-past, warning: the composer's `no-agent` variant in the local period
@@ -107,6 +113,20 @@ export const localCommentInfoText = (recipient: string): string =>
  */
 export const localCommentKeptText = (recipient: string): string =>
   `Saved while chat was set to your local model, so this comment was kept for ${recipient}.`;
+
+/** What a `no-agent` warning says happens to the message, per chip. */
+function noAgentText(chip: Exclude<AiChip, null | "ai-off">, noun: string): string {
+  switch (chip) {
+    case "start":
+      return `${noun} saved. Tandem's Claude isn't running, so nothing will answer until you start it.`;
+    case "account-choice":
+      return `${noun} saved. Tandem's Claude was waiting for you to choose how it carries on, so nothing will answer until you do.`;
+    case "start-refused":
+      return `${noun} saved. Claude Code wouldn't start, so nothing will answer until it does.`;
+    default:
+      return `${noun} saved while no AI was connected. It'll be seen when one connects.`;
+  }
+}
 
 export function addressedAiNotice(input: {
   /** Must be re-read after any await — see the caller. */
@@ -237,7 +257,7 @@ export interface AddressedAiToast {
  * The toast for each notice kind. An exhaustive `switch` with a `never`
  * default, so a new kind is a compile error here rather than falling through to
  * the `no-push` toast in App (#1521).
- * `recipient` is who a comment goes to, "Claude" or "OpenCode" (ADR-060 D1).
+ * `recipient` is who a comment goes to, as a sentence names it (`recipientInProse`).
  */
 export function noticeAction(
   notice: AddressedAiNotice,
@@ -269,7 +289,7 @@ export function noticeAction(
       return {
         idPrefix: "ai-off",
         severity: "warning",
-        message: `${noun} saved. ${recipient} won't see it while AI features are off. See Settings → License.`,
+        message: `${noun} saved. ${recipient[0].toUpperCase()}${recipient.slice(1)} won't see it while AI features are off. See Settings → License.`,
         cta: "ai-off",
       };
     case "no-agent":
@@ -290,10 +310,7 @@ export function noticeAction(
         // The `start` chip (#2195) is Tandem's Claude stopped by choice:
         // "when one connects" would be wrong — nothing is going to connect
         // until the user starts it.
-        message:
-          notice.chip === "start"
-            ? `${noun} saved. Tandem's Claude isn't running, so nothing will answer until you start it.`
-            : `${noun} saved while no AI was connected. It'll be seen when one connects.`,
+        message: noAgentText(notice.chip, noun),
         cta: notice.chip,
       };
     case "no-push":

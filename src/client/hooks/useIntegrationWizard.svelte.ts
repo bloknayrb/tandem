@@ -208,8 +208,7 @@ function newPickedId(kindPrefix: string): string {
 
 /**
  * Map a detected install to a fresh `PickedIntegration`. Returns null for
- * target kinds the wizard can't auto-configure (none today — detection only
- * surfaces claude-code / claude-desktop — but the shape is future-proof).
+ * target kinds the wizard can't auto-configure (none today).
  */
 export function detectedToPicked(install: ExistingMcpInstall): PickedIntegration | null {
   if (install.target.kind === "claude-code") {
@@ -244,14 +243,16 @@ export function detectedToPicked(install: ExistingMcpInstall): PickedIntegration
       keychainUnavailable: false,
     };
   }
-  if (install.target.kind === "opencode") {
+  if (install.target.kind === "opencode" || install.target.kind === "codex") {
     const defaultUrl = MCP_BASE_URL.endsWith("/mcp") ? MCP_BASE_URL : `${MCP_BASE_URL}/mcp`;
-    const url = install.tandemEntry?.url ?? defaultUrl;
-    const id = newPickedId("opencode");
+    const kind = install.target.kind;
+    // The server writes its own address for Codex, so a hand-edited one is not kept.
+    const url = (kind === "opencode" ? install.tandemEntry?.url : undefined) ?? defaultUrl;
+    const id = newPickedId(kind);
     return {
       id,
       config: {
-        kind: "opencode",
+        kind,
         id,
         label: install.target.label,
         configPath: install.target.configPath,

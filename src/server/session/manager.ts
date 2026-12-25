@@ -17,11 +17,12 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
-import { isUploadPath } from "../../shared/paths.js";
+import { isScratchpadPath, isUploadPath, UPLOAD_PREFIX } from "../../shared/paths.js";
 import type { ChatMessage, ExternalConflictState, SessionData } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash, ENVELOPE_FILENAME_RE } from "../annotations/doc-hash.js";
+import { filesWithComments } from "../annotations/pmd-comment-store.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
   getAnnotationsDir,
@@ -35,7 +36,7 @@ import { clientWritesUndoneGrant } from "../chat-client-writes.js";
 import { noteChatRowsDeleted } from "../chat-row-deletions.js";
 import { reconcileStreamSidecars } from "../chat-stream-staleness.js";
 import { dropMessageDeliveryRounds } from "../events/delivery-state.js";
-import { atomicWrite } from "../file-io/index.js";
+import { atomicWrite, unlinkSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { dropRestoredModeLiveness } from "../mode-liveness.js";
 import {
@@ -45,6 +46,8 @@ import {
 } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
 import { SESSION_DIR } from "../platform.js";
+import { quarantineNaming } from "./scratchpad-file.js";
+import { stripWordFootnoteMarks } from "./word-footnote-marks.js";
 
 const AUTO_SAVE_INTERVAL = 60 * 1000; // 60 seconds
 let sessionDirReady = false;
@@ -190,12 +193,14 @@ function legacySessionPath(filePath: string): string | null {
  * loops over every open document — so a tenth call site that forgot to pass the
  * flag would not merely fail to set it, it would erase a correct value on a
  * timer.
+ * `opts.stillOpen` (#2361) keeps a document closed mid-save from getting its
+ * deleted session back.
  */
 export async function saveSession(
   filePath: string,
   format: string,
   doc: Y.Doc,
-  opts?: { dirty?: boolean; conflict?: ExternalConflictState },
+  opts?: { dirty?: boolean; conflict?: ExternalConflictState; stillOpen?: () => boolean },
 ): Promise<void> {
   let sourceFileMtime = 0;
   // Upload paths have no disk file — skip stat
@@ -210,8 +215,10 @@ export async function saveSession(
 
   await ensureSessionDirReady();
 
-  // No await between the snapshot and `atomicWrite`: its per-path queue orders
-  // renames by call, so call order must be snapshot order.
+  // No await between here and `atomicWrite`: its per-path queue orders renames
+  // by call, so call order must be snapshot order, and a close that lands after
+  // this check queues its delete behind the write.
+  if (opts?.stillOpen?.() === false) return;
   const state = Y.encodeStateAsUpdate(doc);
   const ydocState = Buffer.from(state).toString("base64");
 
@@ -231,6 +238,7 @@ export async function saveSession(
     ...(readOnly ? { readOnly: true } : {}),
     // #2360 (ownership on): only a lit build marks the file; see `restoreYDoc`.
     ...(clientWritesUndoneGrant() ? { threadFieldsTrusted: true as const } : {}),
+    ...(isScratchpadPath(filePath) ? { openAtSave: true as const } : {}),
   };
 
   await atomicWrite(sessionPathFor(filePath), JSON.stringify(data), SESSION_FILE_WRITE);
@@ -305,7 +313,7 @@ export async function loadSessionWithPath(filePath: string): Promise<LoadedSessi
       };
     }
     if (loser.reason === "unparseable") {
-      await quarantineSession(loserPath, { documentName: path.basename(filePath) });
+      await quarantineSession(loserPath, quarantineNaming(filePath));
     }
     return { session: winner.session, path: sessionPath };
   }
@@ -335,12 +343,12 @@ export async function loadSessionWithPath(filePath: string): Promise<LoadedSessi
   // vanished): a vanished winner is torn state, and disk is the safe answer.
   // Never a third candidate.
   if (winner.reason !== "unparseable") return null;
-  await quarantineSession(sessionPath, { documentName: path.basename(filePath) });
+  await quarantineSession(sessionPath, quarantineNaming(filePath));
   if (loserPath === null) return null;
   const loser = await readSessionFile(loserPath, filePath);
   if (loser.ok) return { session: loser.session, path: loserPath };
   if (loser.reason === "unparseable") {
-    await quarantineSession(loserPath, { documentName: path.basename(filePath) });
+    await quarantineSession(loserPath, quarantineNaming(filePath));
   }
   return null;
 }
@@ -458,7 +466,6 @@ async function readSessionFile(
  * `clearAllSessions` consequence: a file quarantined during its own listing
  * no longer ends in `.json`, so "Clear all" neither deletes nor counts it;
  * it is reclaimed by `cleanupSessions` 30 days from the refreshed mtime.
- * Acceptable (corrupt, invisible to every listing, eventually GC'd).
  *
  * `reportOnly` (open-path recovery when the eviction itself failed): the doc
  * may still hold partial state, so neither the fallback clone nor a rename
@@ -553,6 +560,7 @@ export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
   if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
     stripThreadFields(doc);
   }
+  stripWordFootnoteMarks(doc);
 }
 
 /**
@@ -561,22 +569,15 @@ export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
  * way `restoreYDoc` does — the caller catches and quarantines the fallback's
  * path too.
  *
- * Lives here (not in `documents/open.ts`) so `open.ts` keeps its type-only
- * yjs import and the `open.ts → session/manager.ts` boundary pin stays x1.
- * The caller wraps the clone in `try { … } finally { scratch.destroy(); }`
- * with the destroy in its OWN inner try/catch: a throw out of `finally`
- * would override the restore result and re-break the open.
+ * Lives here so `open.ts` keeps its type-only yjs import. The caller destroys
+ * the clone in a `finally`, in its OWN try/catch: a throw out of `finally` would
+ * override the restore result and re-break the open.
  */
 export function decodeSessionToScratchDoc(session: SessionData): Y.Doc {
   const scratch = new Y.Doc();
-  const state = Buffer.from(session.ydocState, "base64");
-  Y.applyUpdate(scratch, new Uint8Array(state));
-  // #2360 (#2574 review): the fallback clone copies these rows into the live
-  // doc, so it takes `restoreYDoc`'s rule: an unmarked (or, dark, any) file's
-  // `answers` / `inProgress` are stripped before they can be cloned in.
-  if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
-    stripThreadFields(scratch);
-  }
+  // Its thread-field strip included (#2574 review): the clone copies these rows
+  // into the live doc.
+  restoreYDoc(scratch, session);
   return scratch;
 }
 
@@ -640,7 +641,7 @@ export function sessionModelIsStale(session: SessionData): boolean {
 }
 
 /** Modification time of a file in ms, or null when it cannot be stat'd. */
-async function mtimeOf(p: string): Promise<number | null> {
+export async function mtimeOf(p: string): Promise<number | null> {
   try {
     return (await fs.stat(p)).mtimeMs;
   } catch {
@@ -721,7 +722,7 @@ export async function deleteSession(filePath: string): Promise<void> {
   for (const target of [sessionPathFor(filePath), legacySessionPath(filePath)]) {
     if (target === null) continue;
     try {
-      await fs.unlink(target);
+      await unlinkSerialized(target);
     } catch (err: unknown) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "ENOENT") {
@@ -766,7 +767,7 @@ export async function peekSessionReadOnly(filePath: string): Promise<boolean | n
  * {@link loadSessionWithPath} prefers them: the pre-#1750 name first only when
  * it is strictly newer by modification time than the current name.
  */
-async function sessionNamesNewestFirst(filePath: string): Promise<string[]> {
+export async function sessionNamesNewestFirst(filePath: string): Promise<string[]> {
   const currentPath = sessionPathFor(filePath);
   const legacyPath = legacySessionPath(filePath);
   const current = await mtimeOf(currentPath);
@@ -1245,10 +1246,33 @@ export interface SessionFileEntry {
   holdsUnsavedWork: boolean;
 }
 
+/**
+ * Does this record hold work that is nowhere else on disk (`SessionFileEntry.holdsUnsavedWork`)?
+ *
+ * Both halves are narrowed, never truthy: a bare `JSON.parse` value decides
+ * this, and a record that satisfies it is exempt from the restore window and
+ * reopened on every boot. `!= null` would hand that to `{}`, `0` or
+ * `"resolved"`, so `conflict` goes through `narrowConflict`, the predicate
+ * `sessionModelIsStale` uses, and `dirty` gets `=== true`.
+ */
+export function holdsUnsavedWork(session: Pick<SessionData, "dirty" | "conflict">): boolean {
+  return session.dirty === true || narrowConflict(session.conflict) !== undefined;
+}
+
 /** A `SessionFileEntry` still carrying the filename it came from, for the
  *  MTIME-keyed migration dedupe. Never leaves this module. */
 interface RawSessionFileEntry extends SessionFileEntry {
   file: string;
+}
+
+/**
+ * Is this name in `SESSION_DIR` a document's session? Not the ctrl session's,
+ * keyed on the LITERAL name `saveCtrlSession` writes (`CTRL_SESSION_KEY =
+ * CTRL_ROOM = "__tandem_ctrl__"`, encode-invariant): #1750 rehashed DOCUMENT
+ * keys only, so that name stays literal.
+ */
+export function isDocumentSessionFile(file: string): boolean {
+  return file.endsWith(".json") && file !== `${encodeURIComponent(CTRL_ROOM)}.json`;
 }
 
 export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
@@ -1260,12 +1284,9 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
     const results: RawSessionFileEntry[] = [];
 
     for (const file of files) {
-      if (!file.endsWith(".json")) continue;
-      // Skip ctrl session. Keyed on the LITERAL name `saveCtrlSession` writes
-      // (`CTRL_SESSION_KEY = CTRL_ROOM = "__tandem_ctrl__"`, encode-invariant).
-      // #1750 rehashed DOCUMENT keys only — the ctrl session deliberately keeps
-      // its literal name, so this stays literal too.
-      if (file === `${encodeURIComponent(CTRL_ROOM)}.json`) continue;
+      if (!isDocumentSessionFile(file)) continue;
+      // By name, unread: a garbled scratchpad is `restoreScratchpads`' to report.
+      if (file.startsWith(encodeURIComponent(UPLOAD_PREFIX))) continue;
 
       try {
         const raw = await fs.readFile(path.join(SESSION_DIR, file), "utf-8");
@@ -1308,16 +1329,7 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
           // Absent → false, which is every record written before this field
           // existed, and every writable document today.
           readOnly: data.readOnly === true,
-          // Both halves are narrowed, for the same don't-trust-a-bare-
-          // `JSON.parse` reason as `readOnly` above — and here the cost of
-          // being loose is specific: this flag is the ONE exemption from
-          // `restoreOpenDocuments`'s window, so a record that satisfies it
-          // is reopened and re-autosaved on every boot forever, which is the
-          // immortal-session cycle that bound exists to break. `!= null`
-          // would hand that exemption to `{}`, `0` or `"resolved"`, so
-          // `conflict` goes through `narrowConflict` — the same predicate
-          // `sessionModelIsStale` already uses — and `dirty` gets `=== true`.
-          holdsUnsavedWork: data.dirty === true || narrowConflict(data.conflict) !== undefined,
+          holdsUnsavedWork: holdsUnsavedWork(data),
         });
       } catch (err) {
         // The boot sweep never reaches loadSession for an unparseable file —
@@ -1328,8 +1340,7 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
         // SyntaxError-gated. NOTE the absolute path: `file` is a bare
         // `readdir` name, and passing it would resolve against cwd, ENOENT,
         // and be swallowed by the tolerance below into a silent no-quarantine.
-        // This list has three callers (restoreOpenDocuments,
-        // listSessionsMetadata, clearAllSessions), so a Recents refresh can
+        // This list has three callers, so a Recents refresh can
         // quarantine mid-session — a live, deliverable toast path, and why a
         // quarantine can originate from a listing, not only from an open.
         if (err instanceof SyntaxError) {
@@ -1460,12 +1471,12 @@ export async function clearAllSessions(): Promise<number> {
  * producer re-creates the SAME id on its next run (#2009): the onboarding
  * tutorial's seeds (`tutorial-*`, re-injected on every open of
  * `sample/welcome.md`) and imported Word comments and replies
- * (`import-<hash>` / `import-reply-<hash>`, re-created on every re-import).
+ * (`import-<hash>` / `import-reply-<hash>`, which the Word importer re-created on every re-import).
  *
  * Random ids can never match: `generateId` always joins its prefix with an
  * underscore (`ann_…`, `rpl_…`), and both prefixes here end in a hyphen. An
- * import id must also have the hash shape `importAnnotationId` and
- * `importReplyId` mint (12 hex characters), because the pre-#337 format
+ * import id must also have the hash shape the importer minted
+ * (12 hex characters), because the pre-#337 format
  * `import-{commentId}-{timestamp}` shares the prefix but was never
  * re-created, so exempting its tombstones would keep them forever for nothing.
  */
@@ -1488,9 +1499,9 @@ export function isDeterministicAnnotationId(id: string): boolean {
  * Safety contract:
  *   - Only CLOSED docs are swept. `openDocHashes` (the docHashes of currently
  *     open documents) is the guard: an open doc's in-memory `tombstonesByDoc`
- *     ledger is authoritative and MUST NOT be contradicted by a disk rewrite.
- *     (At the current pre-`restoreOpenDocuments` call site this set is empty,
- *     but the guard is load-bearing if the call site ever moves.)
+ *     ledger is authoritative and MUST NOT be contradicted by a disk rewrite
+ *     (empty at today's call site; it matters if that moves). So is that of
+ *     a `.pmd` whose file may still hold a comment deleted here.
  *   - Only tombstones with `deletedAt` older than `SESSION_MAX_AGE` are
  *     dropped. Annotations, replies, and fresh tombstones are preserved.
  *   - Tombstones of deterministic ids (`isDeterministicAnnotationId`) are
@@ -1526,14 +1537,13 @@ export async function cleanupStaleTombstones(
   }
 
   const now = Date.now();
+  const skip = new Set([...openDocHashes, ...filesWithComments()]);
   let compacted = 0;
 
   for (const file of files) {
     if (!ENVELOPE_FILENAME_RE.test(file)) continue;
     const fileHash = file.slice(0, -".json".length);
-    // Open-doc guard: never mutate an open doc's envelope from disk — its
-    // in-memory tombstone ledger is authoritative.
-    if (openDocHashes.has(fileHash)) continue;
+    if (skip.has(fileHash)) continue;
 
     let raw: string;
     try {
@@ -1574,34 +1584,6 @@ export async function cleanupStaleTombstones(
   }
 
   return compacted;
-}
-
-/** Delete sessions older than 30 days */
-export async function cleanupSessions(): Promise<number> {
-  let cleaned = 0;
-  let files: string[];
-  try {
-    files = await fs.readdir(SESSION_DIR);
-  } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    console.error("[Tandem] Failed to read session directory:", err);
-    return 0;
-  }
-
-  const now = Date.now();
-  for (const file of files) {
-    try {
-      const filePath = path.join(SESSION_DIR, file);
-      const stat = await fs.stat(filePath);
-      if (now - stat.mtimeMs > SESSION_MAX_AGE) {
-        await fs.unlink(filePath);
-        cleaned++;
-      }
-    } catch (err) {
-      console.error(`[Tandem] cleanupSessions: failed to process ${file}:`, err);
-    }
-  }
-  return cleaned;
 }
 
 // --- Auto-save ---

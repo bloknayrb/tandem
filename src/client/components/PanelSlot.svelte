@@ -30,12 +30,14 @@ type OutlineSlotProps = {
   editor: Editor | null;
   headings: HeadingEntry[];
   onSectionChange?: (index: number) => void;
+  showPositions?: boolean;
   annotations?: Annotation[];
   ydoc?: Y.Doc | null;
   focusTrigger?: number;
   activeFilterType?: FilterType;
   activeFilterAuthor?: FilterAuthor;
   activeFilterStatus?: FilterStatus;
+  showLabel?: boolean;
 };
 
 // biome-ignore lint/suspicious/noExplicitAny: discriminated union prop spread
@@ -67,12 +69,14 @@ const wrapStyle = $derived(
         editor={(rest as OutlineSlotProps).editor}
         headings={(rest as OutlineSlotProps).headings}
         onSectionChange={(rest as OutlineSlotProps).onSectionChange}
+        showPositions={(rest as OutlineSlotProps).showPositions}
         annotations={(rest as OutlineSlotProps).annotations}
         ydoc={(rest as OutlineSlotProps).ydoc}
         focusTrigger={(rest as OutlineSlotProps).focusTrigger}
         activeFilterType={(rest as OutlineSlotProps).activeFilterType}
         activeFilterAuthor={(rest as OutlineSlotProps).activeFilterAuthor}
         activeFilterStatus={(rest as OutlineSlotProps).activeFilterStatus}
+        showLabel={(rest as OutlineSlotProps).showLabel}
       />
     {:else}
       <SidePanel {...(rest as ComponentProps<typeof SidePanel>)} />
@@ -85,10 +89,12 @@ const wrapStyle = $derived(
     editor={(rest as OutlineSlotProps).editor}
     headings={(rest as OutlineSlotProps).headings}
     onSectionChange={(rest as OutlineSlotProps).onSectionChange}
+    showPositions={(rest as OutlineSlotProps).showPositions}
     annotations={(rest as OutlineSlotProps).annotations}
     ydoc={(rest as OutlineSlotProps).ydoc}
     focusTrigger={(rest as OutlineSlotProps).focusTrigger}
     activeFilterType={(rest as OutlineSlotProps).activeFilterType}
+    showLabel={(rest as OutlineSlotProps).showLabel}
   />
 {:else}
   <SidePanel {...(rest as ComponentProps<typeof SidePanel>)} />

@@ -1,5 +1,6 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { formatHasMath, NEW_MATH_BLOCK } from "../../../shared/math/scan";
+import { requestNewProperty } from "../properties/properties-commands";
 
 export type SlashCommandId =
   | "paragraph"
@@ -13,7 +14,8 @@ export type SlashCommandId =
   | "code-block"
   | "math-block"
   | "horizontal-rule"
-  | "table";
+  | "table"
+  | "property";
 
 // One SVG primitive inside an icon badge. `attrs` are applied verbatim via
 // setAttribute; the extension wraps these in a 16x16 stroke=currentColor svg.
@@ -65,6 +67,24 @@ function chain(editor: TiptapEditor): SlashCommandChain {
   return editor.chain().focus() as SlashCommandChain;
 }
 
+/**
+ * `/p`. On a block that is already a paragraph `setParagraph` has nothing to
+ * retype and falls back to `clearNodes()`, which lifts out of EVERY wrapper: in
+ * a nested list that took the outer list apart too (#1741). There it comes out
+ * one level instead. `lift` moves the block, not the item (its type name only
+ * has to be active), so later siblings keep their places and the outer list its
+ * items; `liftListItem` would add an item to the outer list and nest the later
+ * siblings under it. A quote inside the item is one level of its own.
+ */
+function runParagraph(editor: TiptapEditor): boolean {
+  const { $from } = editor.state.selection;
+  let listDepth = 0;
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === "listItem") listDepth++;
+  return $from.parent.type.name === "paragraph" && listDepth >= 2
+    ? chain(editor).lift("listItem").run()
+    : chain(editor).setParagraph().run();
+}
+
 // SVG primitives lifted verbatim from the B3 bundle mockup
 // (`B3 - Slash Menu.html`). All render at viewBox 0 0 16 16.
 const LIST_LINES: SvgIconElement = { tag: "path", attrs: { d: "M6 4.5h7M6 8h7M6 11.5h7" } };
@@ -93,7 +113,8 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   // with no query is an ambiguous input, and doing nothing beats inserting a
   // heading the user never asked for.
   //
-  // `setParagraph()` is the whole command. Tiptap's `setNode` falls back to
+  // `setParagraph()` is the whole command outside a nested list (see
+  // `runParagraph` for that one case, #1741). Tiptap's `setNode` falls back to
   // `clearNodes()` internally when `setBlockType` is not applicable, so the
   // "already a paragraph inside a list item or blockquote" case is covered.
   // Do NOT "harden" this to `.clearNodes().setParagraph()`: that form throws
@@ -112,7 +133,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ["normal", "body", "text", "plain", "reset"],
     hint: "p",
     icon: { kind: "glyph", glyph: "¶" },
-    run: (editor) => chain(editor).setParagraph().run(),
+    run: runParagraph,
   },
   {
     id: "heading-1",
@@ -263,6 +284,21 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     // Column alignment, row/column ops, header toggle, and cell merge are
     // deliberately out of scope for this command.
     run: (editor) => chain(editor).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+  },
+  {
+    id: "property",
+    label: "Property",
+    keywords: ["properties", "metadata", "front matter", "frontmatter", "yaml", "tags"],
+    hint: "prop",
+    icon: {
+      kind: "svg",
+      els: [
+        { tag: "path", attrs: { d: "M2.5 4.5h3M2.5 8h3M2.5 11.5h3M8 4.5h5.5M8 8h5.5M8 11.5h5.5" } },
+      ],
+    },
+    // The properties panel above the note, where the new one is named.
+    inFormat: (format) => format === "md",
+    run: requestNewProperty,
   },
 ];
 

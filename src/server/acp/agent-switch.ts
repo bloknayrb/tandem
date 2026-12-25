@@ -58,7 +58,7 @@ export function switchManagedAgent(
 }
 
 async function stopOutgoing(from: ManagedAgentKind, deps: AgentSwitchDeps): Promise<boolean> {
-  if (from === "opencode") return (await deps.acp()?.release()) ?? true;
+  if (from !== "claude") return (await deps.acp()?.release()) ?? true;
   await tellClaude();
   return !deps.claudeWouldNotStop();
 }
@@ -91,7 +91,7 @@ async function performSwitch(
     if (previous === "claude") await tellClaude();
     return { ok: false, stillRunning: previous };
   }
-  if (next === "opencode") {
+  if (next !== "claude") {
     deps.acp()?.gateOpened();
   } else {
     await tellClaude();

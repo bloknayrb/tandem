@@ -57,14 +57,9 @@ vi.mock(import("../../src/server/session/manager.js"), async (importOriginal) =>
 vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
   const actual = await importOriginal();
   const realAtomicWrite = actual.atomicWrite as (p: string, c: string) => Promise<void>;
-  const realAtomicWriteBuffer = actual.atomicWriteBuffer as (p: string, b: Buffer) => Promise<void>;
   return {
     ...actual,
     atomicWrite: vi.fn((p: string, c: string) => realAtomicWrite(p, c)),
-    // Spied so the .docx post-write-verify block test (#1123 0e) can assert the
-    // binary write NEVER happens when verification blocks. Delegates to real so
-    // any legitimate binary write still lands.
-    atomicWriteBuffer: vi.fn((p: string, b: Buffer) => realAtomicWriteBuffer(p, b)),
   };
 });
 
@@ -726,63 +721,6 @@ describe("saveDocumentToDisk", () => {
     const after = meta.get(Y_MAP_SAVED_AT_VERSION) as number;
     expect(after).toBeGreaterThan(before);
   });
-
-  it("aborts the binary write (never overwrites) when post-write verify BLOCKS (#1123 0e)", async () => {
-    addDoc("blk-doc", {
-      id: "blk-doc",
-      filePath: "/tmp/blk.docx",
-      format: "docx",
-      readOnly: false,
-      source: "file",
-    });
-    const doc = getOrCreateDocument("blk-doc");
-    const frag = doc.getXmlFragment("default");
-    const p = new Y.XmlElement("paragraph");
-    frag.insert(0, [p]);
-    p.insert(0, [new Y.XmlText("real body content the user typed")]);
-
-    const { getAdapter, atomicWriteBuffer } = await import("../../src/server/file-io/index.js");
-    const { suppressNextChange } = await import("../../src/server/file-watcher.js");
-    const { pushNotification } = await import("../../src/server/notifications.js");
-    // Force the export to emit garbage bytes → the verify reimport can't re-open
-    // them → a confirmed-broken (blocked) verdict.
-    const adapter = getAdapter("docx");
-    vi.spyOn(adapter, "saveBinary").mockResolvedValue(Buffer.from("not a real docx") as never);
-
-    // These spies are module-level singletons that accumulate across tests in
-    // this file — clear them so the assertions below reflect only THIS save.
-    vi.mocked(atomicWriteBuffer).mockClear();
-    vi.mocked(suppressNextChange).mockClear();
-
-    const result = await saveDocumentToDisk("blk-doc", "manual");
-
-    expect(result.status).toBe("error");
-    expect(result.errorCode).toBe("VERIFY_BLOCKED");
-    // The crown-jewel guarantee: corrupt bytes were NEVER written, and the
-    // watcher suppressor was never armed for a write that didn't happen.
-    expect(atomicWriteBuffer).not.toHaveBeenCalled();
-    expect(suppressNextChange).not.toHaveBeenCalled();
-    // #1816 follow-up (review round 2): `SaveVerificationError`'s message is
-    // deliberately content-free (`blockReasonMessage` — no path, no errno),
-    // so the #1816 scrub must not flatten it down to the generic
-    // "The document could not be saved." sentence used for raw FS errors
-    // (cr-3, round 3, renamed it from "The save failed." to stop a
-    // "Save failed: The save failed." stutter). Both the returned
-    // `reason` and the pushed notification carry the real, safe explanation
-    // — including the #1123-0e "your original file was left unchanged"
-    // reassurance — rather than a content-free reason going content-free
-    // twice over.
-    expect(result.reason).toBe(
-      "the regenerated file did not re-open cleanly — your original file was left unchanged",
-    );
-    expect(pushNotification).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "save-error",
-        errorCode: "VERIFY_BLOCKED",
-        message: expect.stringContaining("your original file was left unchanged"),
-      }),
-    );
-  });
 });
 
 describe("broadcastStoreReadOnly", () => {
@@ -1368,12 +1306,12 @@ describe("autoSaveAllToDisk", () => {
       .getMap(Y_MAP_DOCUMENT_META)
       .set(Y_MAP_SAVED_AT_VERSION, Date.now());
 
-    // Add one ineligible .docx doc
-    addDoc("auto-docx", {
-      id: "auto-docx",
-      filePath: "/tmp/auto.docx",
-      format: "docx",
-      readOnly: true,
+    // Add one ineligible .pmd doc: it saves only on an explicit save
+    addDoc("auto-pmd", {
+      id: "auto-pmd",
+      filePath: "/tmp/auto.pmd",
+      format: "pmd",
+      readOnly: false,
       source: "file",
     });
 

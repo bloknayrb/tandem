@@ -27,10 +27,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
-import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { TANDEM_DESKTOP_ACP_TOKEN_ENV } from "../../shared/acp/contract.js";
 import { DELIVERY_STALL_MS } from "../../shared/constants.js";
 
 import type { TandemEvent } from "../../shared/events/types.js";
@@ -40,32 +38,34 @@ import type {
   IntegrationConfig,
 } from "../../shared/integrations/contract.js";
 import { resolveClaudeLaunch } from "../../shared/integrations/detect-claude-cli.js";
+import { claudeStreamJsonFlags } from "../../shared/launcher/claude-flags.js";
 import {
-  CLAUDE_STREAM_JSON_FLAGS,
+  type ActionsUnchecked,
   GREETING_REPLY_WINDOW_MS,
   type LauncherErrorCode,
   type LauncherSettings,
   type LauncherSettingsPatch,
   type LauncherStandby,
   REAPER_NOT_FOUND_MARKER,
+  type StartRefusal,
   SUPERVISOR_GREETING_PROMPT,
   SUPERVISOR_INITIAL_PROMPT,
   SUPERVISOR_WAKE_PROMPT,
   type TandemClaudeAfterSetup,
   type WorkingDirectoryIgnored,
 } from "../../shared/launcher/contract.js";
-import { parseReceiptEnvelope } from "../../shared/launcher/stream-envelope.js";
+import {
+  parseReceiptEnvelope,
+  type StreamEnvelope,
+} from "../../shared/launcher/stream-envelope.js";
 import { serializeUserTurn } from "../../shared/launcher/stream-json-turn.js";
-import { OWNER_HANDLE_ENV, OWNER_HANDLE_URL_ENV } from "../../shared/owner-handle.js";
-import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { isStoreLockHeld } from "../annotations/store.js";
 import { subscribe, unsubscribe, wasForwardedExternally } from "../events/queue.js";
 import { STDIO_BRIDGE_DIST } from "../integrations/apply.js";
-import { createIntegrationsStore } from "../integrations/storage.js";
+import { createIntegrationsStore, IntegrationsMalformedError } from "../integrations/storage.js";
 import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import { sanitizeForLog } from "../log-sanitize.js";
 import { ownershipEnabled } from "../ownership-flag.js";
-import { isTauriSidecar } from "../platform.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
 import {
   endSpawn,
@@ -75,12 +75,26 @@ import {
 } from "../sessions/owner-handle-bind.js";
 import type { LauncherFacts } from "../sessions/ownership.js";
 import { type AcpPeriod, acpPeriodHeld, subscribeAcpPeriod } from "./acp-hold.js";
+import { childEnv, launchedClaudeEnv } from "./child-env.js";
+import {
+  ALLOW_ACCOUNT_SWITCH_FLAG,
+  cliPhraseAtStart,
+  describeOutputErrors,
+  describePermissionDenials,
+  errorTexts,
+  RESUME_TARGET_NOT_FOUND,
+  resultSaysAccountChanged,
+  saysAccountChanged,
+  startRefusalGroup,
+  startRefusalReasonOf,
+  turnErrored,
+  uncheckedActionsOf,
+} from "./cli-verdicts.js";
 import { createLineFramer } from "./line-framer.js";
 import { resolveLauncherReaperPath } from "./reaper-path.js";
+import { runFileContents } from "./run-file-contents.js";
 import {
   buildRunMcpConfig,
-  buildRunSettings,
-  collectTandemPluginKeys,
   deleteRunFile,
   ensureLauncherDir,
   launcherDirFor,
@@ -92,11 +106,10 @@ import {
   type RunFileReadBackReason,
   realRunFileAcl,
   runFileReadsBack,
-  runFileText,
   sweepRunFiles,
-  TANDEM_PLUGIN_KEY_MAX_LENGTH,
   writeRunFile,
 } from "./run-files.js";
+import { classifyRouteCwd, resolveSafeCwd, samePath } from "./safe-cwd.js";
 import {
   type LauncherSettingsRead,
   readLauncherSettings,
@@ -504,7 +517,13 @@ export class RunFileGuardError extends Error {
 }
 
 /** Why a spawn was torn down (#2358 PR 3b-1, Terms). The first set wins. */
-type TeardownCause = "deliberate" | "sign-in" | "fault" | "child-error";
+type TeardownCause =
+  | "deliberate"
+  | "sign-in"
+  | "account"
+  | "start-refused"
+  | "fault"
+  | "child-error";
 
 /** Why the latest spawn was judged failed to bind (R1.6). */
 export type FailedBindReason = "window-expired" | "no-run-files" | "torn-down-unbound";
@@ -732,6 +751,9 @@ interface SpawnPlan {
   /** The resumed session was left owing a sign-in re-check (#1780) by an
    * earlier supervisor — see `loginRecheckOwed`. Always false when fresh. */
   loginRecheckOwed: boolean;
+  /** The user chose to carry on under another sign-in (#2727). Set for the one
+   * spawn that choice starts, so the next switch asks again. */
+  allowAccountSwitch?: boolean;
 }
 
 /** The claude-code entry the supervisor will actually launch. `apply: "skip"`
@@ -743,33 +765,6 @@ interface SpawnPlan {
  * deliberately does NOT use this — see `persistWorkingDirectory`. */
 function isLaunchableClaudeCode(i: IntegrationConfig): i is ClaudeCodeIntegration {
   return i.kind === "claude-code" && i.apply !== "skip";
-}
-
-/** Most tool names one denial line names; the rest are counted, not listed. */
-const MAX_LOGGED_DENIALS = 5;
-
-/**
- * One stderr line for a `result` envelope's `permission_denials` (#2286), or
- * null when there is nothing to say.
- *
- * Only each denial's `tool_name` is read, through `sanitizeForLog`. NEVER
- * `tool_input`: it can hold document text, a path, or a chat message, and
- * stderr lands in `tandem.log`. Every field is `typeof`-guarded because the
- * envelope is the child's untyped JSON, and a throw from `handleStdoutLine`
- * would reach the process's fatal-error handler.
- */
-export function describePermissionDenials(value: unknown): string | null {
-  if (!Array.isArray(value) || value.length === 0) return null;
-  const names: string[] = [];
-  for (const entry of value.slice(0, MAX_LOGGED_DENIALS)) {
-    const name =
-      entry !== null && typeof entry === "object"
-        ? (entry as { tool_name?: unknown }).tool_name
-        : undefined;
-    names.push(typeof name === "string" ? sanitizeForLog(name) : "(unnamed)");
-  }
-  const more = value.length > names.length ? ` and ${value.length - names.length} more` : "";
-  return `Claude Code refused ${value.length} tool call(s) in this turn for want of permission: ${names.join(", ")}${more}. A launched session has no one to approve a prompt (ADR-047 §4).`;
 }
 
 /** The last-resort working directory, canonicalized.
@@ -835,6 +830,15 @@ const TRANSIENT_READ_CODES: ReadonlySet<string> = new Set([
   "EAGAIN",
   "EMFILE",
   "ENFILE",
+]);
+/** The stops a plain Start would only repeat (`launcherFacts`). */
+const START_CANNOT_HELP: ReadonlySet<LauncherErrorCode> = new Set([
+  "needs-login",
+  "unlicensed",
+  "cli-unusable",
+  "binary-not-found",
+  "account-changed",
+  "start-refused",
 ]);
 /** The only text `reportDeliveryTrip` is ever handed: no path, id, count or
  * content, so the opt-in report carries nothing about the user (#1868). */
@@ -983,6 +987,14 @@ export interface Supervisor {
    * the user chose that folder.
    */
   relaunch(newCwd?: string, opts?: RelocateOpts): Promise<RespawnResult>;
+  /**
+   * The user's "Carry on with this conversation" after an account switch
+   * (#2727): resume the saved conversation, in its own folder, letting Claude
+   * Code send it under the sign-in it uses now. Refuses, changing nothing,
+   * unless that question is open, and refuses rather than start a fresh
+   * conversation when the saved one can no longer be resumed.
+   */
+  carryOnAfterAccountSwitch(): Promise<RespawnResult>;
   /** Idempotent — safe to call when not running. */
   stop(): Promise<void>;
   /** Drop any persisted session and respawn fresh. Omit `cwdOverride` to use the
@@ -1033,6 +1045,9 @@ export interface Supervisor {
   /** The settings this supervisor last read or saved successfully, or null
    * before any. What it is acting on while the file cannot be read. */
   appliedSettings(): LauncherSettings | null;
+  /** The safety check was turned back on and that is not saved, so the file
+   * still says it is skipped. */
+  safetyCheckForcedOn(): boolean;
   /** Tandem's Claude's presence (#2358 PR 3b-1, R2.7), consumed by ownership
    * through `index.ts` (3b-2b4a). Ownership on only; flag off every read is false.
    * Optional so the test fakes of this interface need not implement it; the
@@ -1092,10 +1107,18 @@ export type RespawnResult =
   | { spawned: true }
   /** `shutting-down` (#2358 PR 3a, Ruling M): a relaunch whose run files were
    * being written when Tandem began shutting down. Ownership on only.
-   * `held-by-local-model` (#1123 A2): a message start held by the local period. */
+   * `held-by-local-model` (#1123 A2): a message start held by the local period.
+   * `no-account-question`, `conversation-unavailable` (#2727): only from
+   * `carryOnAfterAccountSwitch`. */
   | {
       spawned: false;
-      why: "no-integration" | "cli-unusable" | "shutting-down" | "held-by-local-model";
+      why:
+        | "no-integration"
+        | "cli-unusable"
+        | "shutting-down"
+        | "held-by-local-model"
+        | "no-account-question"
+        | "conversation-unavailable";
     };
 
 /** Discriminated union: when `running === false` the extra fields are the
@@ -1142,6 +1165,8 @@ export type SupervisorStatus =
       /** Tandem's Claude's latest run failed to bind (#2358 PR 3b-2e1,
        * ownership design §3.3, §8.7) — see `LauncherStatus`. Flag on only. */
       bindFailed?: true;
+      /** Why Claude Code refused the last start (#2339) — see `LauncherStatus`. */
+      startRefusal?: StartRefusal;
     }
   | {
       running: true;
@@ -1186,6 +1211,9 @@ export type SupervisorStatus =
       /** The last API error was a 403 and no turn has succeeded since — see
        * `LauncherStatus`. */
       accessDenied?: true;
+      /** Some actions could not be safety-checked (#2387, #2678) — see
+       * `LauncherStatus`. */
+      actionsUnchecked?: ActionsUnchecked;
       /** Never set: a running supervisor has, by construction, no pending
        * fatal error. Present as an explicit `undefined` so `status.lastError`
        * type-checks on the un-narrowed union. */
@@ -1231,13 +1259,7 @@ export function saysNoConversation(text: string, sessionId: string): boolean {
   const named = text.slice(phrase[0].length).replace(/^\s*:?\s*["'`]?/, "");
   return named.toLowerCase().startsWith(sessionId.toLowerCase());
 }
-/** Leading whitespace and SGR colour codes, then at most one label — a single
- * word and a colon (`Error:`) or a short bracketed tag (`[error]`) — then the
- * phrase. A single word, so a quoting sentence ("The log says: No
- * conversation…") is not a label. */
-const NO_CONVERSATION_AT_START =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: matches ANSI colour codes
-  /^(?:\s|\u001b\[[0-9;]*m)*(?:(?:[\w-]{1,16}:|\[[^\]\n]{1,16}\])\s*(?:\u001b\[[0-9;]*m)*)?no conversation found with session id/i;
+const NO_CONVERSATION_AT_START = cliPhraseAtStart("no conversation found with session id");
 
 /**
  * Pure decision: should the saved session be cleared after a spawn exits?
@@ -1280,6 +1302,13 @@ const NO_CONVERSATION_AT_START =
  *     window, so the backoff never resets and the breaker's window never fills.
  */
 export function shouldClearSession(opts: {
+  /**
+   * Claude Code said why it would not start, and it was not a missing
+   * conversation (#2339, #2727): a broken config file, a version too old, an
+   * organization's rule, another account. That is no evidence against the
+   * conversation however often it repeats, so it is always kept.
+   */
+  startRefused: boolean;
   resuming: boolean;
   code: number | null;
   resumeConfirmed: boolean;
@@ -1305,6 +1334,7 @@ export function shouldClearSession(opts: {
   if (!opts.resuming || opts.resumeConfirmed || opts.code === null || opts.code === 0) {
     return false;
   }
+  if (opts.startRefused) return false;
   if (opts.noConversationFound) return true;
   if (isOurKillExit(opts.code, opts.commandedKill)) return false;
   return opts.priorUncommandedDeaths >= 1;
@@ -1330,6 +1360,7 @@ function isOurKillExit(code: number | null, commandedKill: boolean): boolean {
  * from an intentional kill of ours (`isOurKillExit`). Our own kill never
  * spends the retry. */
 function isUncommandedResumeDeath(opts: {
+  startRefused: boolean;
   resuming: boolean;
   code: number | null;
   resumeConfirmed: boolean;
@@ -1338,6 +1369,7 @@ function isUncommandedResumeDeath(opts: {
 }): boolean {
   return (
     opts.resuming &&
+    !opts.startRefused &&
     !opts.resumeConfirmed &&
     opts.code !== null &&
     opts.code !== 0 &&
@@ -1533,10 +1565,11 @@ export function makeStdinGoneHandler(
  * a whole `SpawnPlan`.
  */
 export function buildClaudeArgs(
-  plan: { sessionId: string; resuming: boolean },
+  plan: { sessionId: string; resuming: boolean; allowAccountSwitch?: boolean },
   run?: { mcpConfigPath: string; settingsPath: string },
+  skipSafetyCheck = false,
 ): string[] {
-  const args = [...CLAUDE_STREAM_JSON_FLAGS];
+  const args = claudeStreamJsonFlags(skipSafetyCheck);
   // The run files (#2358 PR 3a, R1.7), only for a spawn whose files were
   // written (ownership on): always paths, never inline JSON, because argv is
   // visible to other users on the machine. The session flag stays last.
@@ -1544,140 +1577,12 @@ export function buildClaudeArgs(
   // --resume replays an existing conversation; --session-id names a new one.
   // Passing both is an error, so this is strictly either/or.
   if (plan.resuming) {
+    if (plan.allowAccountSwitch) args.push(ALLOW_ACCOUNT_SWITCH_FLAG);
     args.push("--resume", plan.sessionId);
   } else {
     args.push("--session-id", plan.sessionId);
   }
   return args;
-}
-
-/**
- * The desktop-only variables that must NOT reach the auto-launched session
- * (#1787 review).
- *
- * `sidecar.rs`'s `sidecar_env_pairs` sets both on the sidecar child, and
- * `tauri-plugin-shell` never calls `env_clear()`, so without this they reach
- * the launched Claude Code and every command run inside it. That is the same
- * inheritance that makes `TANDEM_TAURI_SIDECAR` unusable as a provenance
- * discriminant (see `isTauriSidecar` in `platform.ts`) — but where that was
- * fixed by deriving `flavor` from argv, the DIRECTORY the flavor is compared
- * against still came from the inherited variable, so an npm `tandem` in an
- * auto-launched session resolved the DESKTOP's app-data root, derived
- * `flavor: "npm"`, read a `"desktop"` stamp there and `process.exit(1)` — while
- * `refusalMessage` told the user to "Set TANDEM_APP_DATA_DIR", a variable they
- * never set and cannot see. `tandem doctor` and `tandem setup --apply` read and
- * wrote that root for the same reason.
- *
- * `TANDEM_DATA_DIR` (the resource/sample base) goes with it: it takes the same
- * value from the same call and has the same inheritance.
- *
- * **`TANDEM_TAURI_SIDECAR` is deliberately NOT in this list.** Its existing
- * consumers (`integrations/apply.ts`, `cli/doctor.ts`) read it as a soft "am I
- * under the desktop app" hint and nothing keys a destructive decision on it;
- * removing it here would be a behaviour change outside this fix, and the
- * provenance decisions that matter already use argv.
- */
-export const DESKTOP_ONLY_ENV_KEYS = ["TANDEM_APP_DATA_DIR", "TANDEM_DATA_DIR"] as const;
-
-/**
- * Tandem's own secrets, which must not reach the launched Claude Code or any
- * shell command it runs (#1822 item 4).
- *
- * **A denylist, never an allowlist.** An allowlist would silently drop what
- * Claude Code itself needs from the user's environment — `PATH`,
- * `HOME`/`USERPROFILE`, proxy variables, `ANTHROPIC_*`, `CLAUDE_*` — and break
- * launches in ways no Tandem test would see.
- *
- * - `TANDEM_AUTH_TOKEN` — the sidecar's bearer token (`sidecar.rs` sets it).
- * - `CLAUDE_PLUGIN_OPTION_AUTH_TOKEN` — the same token under the plugin-option
- *   name, which `resolveAuthTokenCandidate` ranks above `TANDEM_AUTH_TOKEN`.
- * - `TANDEM_SENTRY_DSN` — the operator's crash-reporting DSN.
- *
- * - `TANDEM_OWNER_HANDLE` — the owner handle (#2358 PR 3a, R5.1). Stripped
- *   unconditionally (Ruling I) so the child never inherits one from this
- *   server's environment; its bridge gets one only from the run MCP config.
- * - `TANDEM_OWNER_HANDLE_URL` — not a secret: stripped so that only the
- *   launcher's own `--mcp-config` entry can supply it (R2.2).
- *
- * Nothing the launched session starts needs the env copy on the desktop's
- * loopback bind: loopback requests skip bearer auth (`auth/middleware.ts`),
- * and every config-spawned bridge or shim carries the token in its OWN config
- * `env` (`integrations/apply.ts`, `cowork_installer.rs`), which is not this
- * inheritance.
- */
-export const TANDEM_SECRET_ENV_KEYS = [
-  "TANDEM_AUTH_TOKEN",
-  "CLAUDE_PLUGIN_OPTION_AUTH_TOKEN",
-  "TANDEM_SENTRY_DSN",
-  TANDEM_DESKTOP_ACP_TOKEN_ENV,
-  OWNER_HANDLE_ENV,
-  OWNER_HANDLE_URL_ENV,
-] as const;
-
-/**
- * One-shot start-up signals the desktop shell hands THIS server, which mean
- * nothing to the launched Claude Code (#2479).
- *
- * - `TANDEM_OPEN_FILE` — the document the user double-clicked to cold-start
- *   the app (`sidecar.rs`, first spawn only; an npm `tandem` honours a
- *   hand-exported one the same way, `.env.example`, and the strip covers
- *   that too). Inherited, a `tandem` started from the launched session's
- *   shell would open that document again, and every command the session runs
- *   could read a path the user never gave it.
- * - `TANDEM_DEFER_LAUNCHER` — the start-at-login deferral (#1236). It is
- *   honoured only beside `TANDEM_TAURI_SIDECAR=1`, which is deliberately
- *   still inherited (see {@link DESKTOP_ONLY_ENV_KEYS}), so a `tandem` started
- *   from the launched session's shell would read both and hold its own
- *   launcher for a Start its user has no reason to press.
- *
- * Both are read only by `src/server/index.ts` and
- * `launcher/initial-reason.ts`, at this server's own start. This is not the
- * fix for third-party variables in the user's environment: whether those
- * reach the launched session is #2479's open decision, and
- * `docs/spikes/launcher-child-env.md` holds its facts.
- */
-export const SIDECAR_SIGNAL_ENV_KEYS = ["TANDEM_OPEN_FILE", "TANDEM_DEFER_LAUNCHER"] as const;
-
-/**
- * The environment the launched Claude Code is spawned with: ours, minus
- * {@link DESKTOP_ONLY_ENV_KEYS}, {@link TANDEM_SECRET_ENV_KEYS} and
- * {@link SIDECAR_SIGNAL_ENV_KEYS} — and, for
- * the Tauri sidecar only, minus `NODE_ENV`.
- *
- * `NODE_ENV` is set to `production` on the packaged sidecar by `sidecar.rs`
- * (#1822 item 6) for the server's OWN sake. Inherited by the launched Claude,
- * it would make an `npm install` run in the user's project skip
- * devDependencies. The strip keys on argv ({@link isTauriSidecar}), never on
- * the inherited `TANDEM_TAURI_SIDECAR`, so an npm `tandem` keeps the user's
- * own `NODE_ENV` untouched.
- *
- * A copy, never a mutation of `process.env` — this server still needs the
- * data-dir variables for its own `resolveAppDataDir()`, and the token.
- *
- * On Windows the match ignores case. Win32 looks a variable up without regard
- * to case, so a `tandem_auth_token` set in the user's own environment is read
- * as `TANDEM_AUTH_TOKEN` (and a later set of that name may keep the existing
- * spelling), while `{ ...process.env }` copies each name as it was spelled. An
- * exact-case delete would leave that copy in the launched Claude's environment.
- * Elsewhere names are case-sensitive, so only the exact names are removed.
- */
-export function childEnv(
-  base: NodeJS.ProcessEnv = process.env,
-  argv: readonly string[] = process.argv,
-  platform: NodeJS.Platform = process.platform,
-): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...base };
-  const strip = new Set<string>([
-    ...DESKTOP_ONLY_ENV_KEYS,
-    ...TANDEM_SECRET_ENV_KEYS,
-    ...SIDECAR_SIGNAL_ENV_KEYS,
-  ]);
-  if (isTauriSidecar(argv)) strip.add("NODE_ENV");
-  const ignoreCase = platform === "win32";
-  for (const key of Object.keys(env)) {
-    if (strip.has(ignoreCase ? key.toUpperCase() : key)) delete env[key];
-  }
-  return env;
 }
 
 export { createLineFramer };
@@ -1767,6 +1672,23 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
    * nothing to fall back on — the first one, at boot — takes the fallback.
    */
   let lastGoodSettings: LauncherSettings | null = null;
+  /** Bumped by every save, so a read that began before one cannot put the
+   * older values back over it. */
+  let settingsGeneration = 0;
+  /** The user turned `skipSafetyCheck` off and it could not be saved. */
+  let safetyCheckForcedOn = false;
+  /** Was the current child started with the check skipped? */
+  let spawnedSkippingCheck = false;
+  function skipsSafetyCheck(): boolean {
+    return !safetyCheckForcedOn && lastGoodSettings?.skipSafetyCheck === true;
+  }
+  function noteSafetyCheckOfSpawn(skipped: boolean): void {
+    spawnedSkippingCheck = skipped;
+    if (!skipped) return;
+    console.error(
+      "[Launcher] Claude may edit and save open documents without Claude Code's safety check (Settings, AI Assistant)",
+    );
+  }
   /**
    * The licence refusal that left the launcher down, or null. Authoritative
    * on its own, even when `lastError` holds another code (see
@@ -2494,6 +2416,31 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
    * turn has succeeded since. Not a `lastError`: that is a stopped Claude's
    * diagnosis, and this one keeps running. Cleared by every spawn. */
   let accessDenied = false;
+  /** Some of the current child's actions could not be safety-checked (#2387,
+   * #2678) — see `noteUncheckedActions`. Cleared by every spawn. */
+  let actionsUnchecked: ActionsUnchecked | undefined;
+  /** Why Claude Code refused the latest start (#2339), or null once a start
+   * got further than that. Written by `settleStartRefusal`, and dropped by any
+   * stop (`stopInternal`), a relaunch's included. */
+  let startRefusal: StartRefusal | null = null;
+  /** Record the latest start's refusal, or that it was not refused. The exit
+   * and its explanation arrive in either order, so a breaker that has already
+   * tripped is renamed to match. */
+  function settleStartRefusal(next: StartRefusal | null): void {
+    startRefusal = next;
+    if (!breakerTripped) return;
+    if (next !== null && lastError === "circuit-open") setLastError("start-refused");
+    if (next === null && lastError === "start-refused") setLastError("circuit-open");
+  }
+  /** The refusal the status shows: while Tandem retries, and once it gave up. */
+  function shownStartRefusal(retrying: boolean): StartRefusal | undefined {
+    return retrying || lastError === "start-refused" ? (startRefusal ?? undefined) : undefined;
+  }
+  /** `no-check` is a fact about the session, so it holds until the next spawn;
+   * `no-verdict` holds until a turn whose actions were all checked. */
+  function noteUncheckedActions(found: ActionsUnchecked | null): void {
+    if (actionsUnchecked !== "no-check") actionsUnchecked = found ?? undefined;
+  }
   function withLock<T>(fn: () => Promise<T>): Promise<T> {
     const next = opLock.then(fn, fn);
     opLock = next.then(
@@ -2619,13 +2566,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     if (!ownershipEnabled()) return null;
     const failedBind = bindFailed();
     // Start cannot help these (ownership design §10.2, "Where Start can
-    // help"): a sign-in, licence or missing-CLI refusal. A tripped breaker
+    // help"): a sign-in, licence or missing-CLI refusal, an open account
+    // question, a start Claude Code keeps refusing. A tripped breaker
     // and Off still count: Start resets the one and leaves the other.
-    const blocked =
-      lastError === "needs-login" ||
-      lastError === "unlicensed" ||
-      lastError === "cli-unusable" ||
-      lastError === "binary-not-found";
+    const blocked = lastError !== undefined && START_CANNOT_HELP.has(lastError);
     return {
       running: child !== null && !child.killed,
       startPending:
@@ -2775,9 +2719,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     if (rec && !rec.tornDown && judgeable(rec)) failBind(rec, "torn-down-unbound");
   }
 
-  async function readIntegration(): Promise<ClaudeCodeIntegration | null> {
+  async function readIntegration(throwIfMalformed: boolean): Promise<ClaudeCodeIntegration | null> {
     const store = createIntegrationsStore(opts.integrationsBase);
-    const file = await store.read();
+    const file = await (throwIfMalformed ? store.readOrThrowIfMalformed() : store.read());
     const found = file.integrations.find(isLaunchableClaudeCode);
     return found ?? null;
   }
@@ -3079,8 +3023,15 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
 
   /** Read the settings for a start (#2195); see `lastGoodSettings`. */
   async function readSettingsNow(): Promise<LauncherSettings> {
+    const generation = settingsGeneration;
     const read = await readSettings();
-    if (read.source === "fallback") return lastGoodSettings ?? read.settings;
+    if (generation !== settingsGeneration && lastGoodSettings) return lastGoodSettings;
+    if (read.source === "fallback") {
+      // Kept for the start mode's sake, but never the safety-check grant.
+      if (!lastGoodSettings) return read.settings;
+      lastGoodSettings = { ...lastGoodSettings, skipSafetyCheck: false };
+      return lastGoodSettings;
+    }
     lastGoodSettings = read.settings;
     return read.settings;
   }
@@ -3283,8 +3234,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
    * The settings file's keys include every `tandem@…` key Claude Code itself
    * reports installed (`claudeBin plugin list --json`, smoke S1 on Windows: an
    * account-synced `tandem@synced` is in no settings file). The lookup runs
-   * beside the directory checks, before the settings reads and any write, and
-   * is bounded by `PLUGIN_LIST_DEADLINE_MS`. It falls back to S1's pre-fix
+   * beside the directory checks and the creation and ACL check of both run
+   * files (#2440), and is bounded by `PLUGIN_LIST_DEADLINE_MS`. Both files stay
+   * empty until it settles: the owner handle is on disk no longer than before. It falls back to S1's pre-fix
    * state, not to safety: no answer writes only the keys the settings files and
    * `ALWAYS_DISABLED_PLUGIN_KEY` give, after one line naming the reason, so an
    * account-synced key it would have found stays enabled for that run.
@@ -3335,32 +3287,18 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       });
       const dir = launcherDirFor(opts.integrationsBase);
       const env = childEnv();
-      // Started first, awaited after the directory checks: it never rejects,
-      // so leaving it in flight when a check throws loses nothing.
+      // Started first, awaited only once both files are created and checked: it
+      // never rejects, so leaving it in flight when a check throws loses nothing.
       const installedLookup = listInstalledPlugins({ claudeBin, env, cwd: plan.cwd }).catch(
         (): PluginListLookup => ({ ok: false, reason: "spawn" }),
       );
       await ensureLauncherDir(dir, { create: true, acl: runFileAcl });
-      const installed = await installedLookup;
-      if (!installed.ok) {
-        console.error(
-          `[Launcher] Could not list Claude Code's installed plugins (${installed.reason}) — disabling only the Tandem plugin keys its settings files name`,
-        );
-      } else if (installed.dropped > 0) {
-        // A count, never a key: the ids are Claude Code's, unscreened.
-        console.error(
-          `[Launcher] Claude Code listed ${installed.dropped} Tandem plugin id(s) over ${TANDEM_PLUGIN_KEY_MAX_LENGTH} characters — not disabling them`,
-        );
-      }
-      const keys = await collectTandemPluginKeys({
-        env,
-        cwd: plan.cwd,
-        ...(opts.claudeSettingsHome !== undefined ? { home: opts.claudeSettingsHome } : {}),
-        ...(installed.ok ? { installed: installed.keys } : {}),
-      });
       // #2440: the two files' per-file checks (on Windows each a PowerShell
       // `Get-Acl` read) run at the same time. Everything that could throw is
-      // evaluated first, so no write starts unless both start. `allSettled`,
+      // evaluated first, so no write starts unless both start. The contents are
+      // deferred: each file is created and checked while the plugin lookup is
+      // still running (about a second on Windows, longer than the checks), and
+      // written once it has settled. `allSettled`,
       // never `Promise.all`: both writes have settled before anything is
       // decided, so a file created by the one still in flight is always in
       // `written` for `discard`, and a second rejection is never unhandled.
@@ -3370,12 +3308,18 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         baseUrl,
         handle,
       });
-      const settingsValue = buildRunSettings(keys);
+      const contents = runFileContents({
+        installedLookup,
+        mcpValue,
+        env,
+        cwd: plan.cwd,
+        settingsHome: opts.claudeSettingsHome,
+      });
       const mcpSuffix = opts.runFileNameSuffix?.("mcp");
       const settingsSuffix = opts.runFileNameSuffix?.("settings");
       const [mcpResult, settingsResult] = await Promise.allSettled([
-        writeRunFile(dir, "mcp", mcpValue, runFileAcl, mcpSuffix),
-        writeRunFile(dir, "settings", settingsValue, runFileAcl, settingsSuffix),
+        writeRunFile(dir, "mcp", contents.mcp, runFileAcl, mcpSuffix),
+        writeRunFile(dir, "settings", contents.settings, runFileAcl, settingsSuffix),
       ]);
       if (mcpResult.status === "fulfilled") {
         mcpConfigPath = mcpResult.value;
@@ -3391,8 +3335,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         bind,
         mcpConfigPath,
         settingsPath,
-        mcpConfigText: runFileText(mcpValue),
-        settingsText: runFileText(settingsValue),
+        ...contents.texts(),
         args: ["--mcp-config", mcpConfigPath, "--settings", settingsPath],
         discard,
       };
@@ -3420,8 +3363,14 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     }
   }
 
-  async function buildPlan(cwdOverride?: string): Promise<SpawnPlan | null> {
-    const integration = await readIntegration();
+  /** `throwIfMalformed`: a start nobody is watching (a crash restart, a licence
+   * resume). A half-written `integrations.json` read as empty would say "no
+   * integration" and stay stopped with no error and no retry (#2145). */
+  async function buildPlan(
+    cwdOverride?: string,
+    throwIfMalformed = false,
+  ): Promise<SpawnPlan | null> {
+    const integration = await readIntegration(throwIfMalformed);
     setConfigured(integration !== null);
     if (!integration) return null;
 
@@ -3500,7 +3449,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       setLastError("binary-not-found");
       throw err;
     }
-    const claudeArgs = buildClaudeArgs(plan, run ?? undefined);
+    // Read here, with nothing awaited before `spawn`, not from the caller's
+    // settings: the user may have turned it off since that read.
+    const skipCheck = skipsSafetyCheck();
+    const claudeArgs = buildClaudeArgs(plan, run ?? undefined, skipCheck);
 
     const reaperArgs = [String(process.pid), claudeBin, ...claudeArgs];
 
@@ -3555,7 +3507,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         stdio: ["pipe", "pipe", "pipe"],
         // NOT `process.env` — see `childEnv`. The desktop's app-data root must
         // not reach a session whose own `tandem` would then claim it.
-        env: childEnv(),
+        env: launchedClaudeEnv(),
         windowsHide: true,
       });
     } catch (err) {
@@ -3564,6 +3516,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     }
     child = spawned;
     latestSpawned = spawned;
+    noteSafetyCheckOfSpawn(skipCheck);
     markFactsDirty();
     if (run) {
       // The child is started: this spawn is now the current one (Terms), and
@@ -3629,6 +3582,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // (see the note on SupervisorStatus).
     setLastError(undefined);
     accessDenied = false;
+    actionsUnchecked = undefined;
     lastRefusal = null;
     deliveryKillAt = undefined;
     setStandby(undefined);
@@ -3670,6 +3624,24 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
      * by the exit verdict, which waits for both streams to end when this could
      * still decide it (`exitStreamDrainMs`). */
     let noConversationFound = false;
+    /** Claude Code said why it would not start (#2339), or that this
+     * conversation belongs to another sign-in (#2727). */
+    let startRefused = false;
+    let accountChanged = false;
+    /** Its account text began on stderr: the rest is withheld from the log,
+     * because it names a sign-in or an organization. */
+    let withholdStderr = false;
+    /** This spawn has finished a turn, so Claude Code did run the conversation:
+     * account text after that is something Claude or an MCP server quoted. */
+    let turnFinished = false;
+    /** Set at the exit, for what is learned about this spawn afterwards. */
+    let exited: {
+      code: number | null;
+      epoch: number;
+      stopping: boolean;
+      /** Was it still `child`? Not, when a stop had already let go of it. */
+      current: boolean;
+    } | null = null;
     /** Whether each of the child's output streams has ended or closed. An
      * absent stream counts as ended. */
     let stdoutSettled = !spawned.stdout;
@@ -3700,6 +3672,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // `resumeConfirmed` and cannot touch the slot.
       const timer = setTimeout(() => {
         resumeConfirmed = true;
+        if (child === spawned) settleStartRefusal(null);
         if (confirmTimer === timer) confirmTimer = null;
         // This id loads: earlier unexplained deaths were one-offs. Only while this
         // spawn is current: a superseded spawn's leaked timer (above) proves
@@ -3742,6 +3715,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     let tornDown = false;
     /** This spawn wrote the greeting and has not seen its turn end (#2197). */
     let awaitingGreetingResult = false;
+    /** This spawn's teardown blamed its crash on the greeting. */
+    let blamedGreeting = false;
     /** Latched at the FIRST teardown: may a wake owed by this spawn cross to the
      * next one? False when the teardown came from a user `stop()`. Latched rather
      * than read live, because a callback can land after `start()` has already
@@ -3928,9 +3903,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
           // promote. Carry the wake across directly, unless a user stop ended
           // this spawn, or came after its teardown and already cleared what a
           // crash owed (#1866).
-          if (carryOwedWake && userStopCount === stopCountAtTeardown) {
-            wakeOwedAcrossSpawns = true;
-          }
+          oweWakeAfterTeardown();
         } else {
           pendingWake = true;
         }
@@ -3940,6 +3913,31 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         receiptTimer = setTimeout(onNoReceipt, turnReceiptMs);
       }
       return true;
+    }
+
+    function oweWakeAfterTeardown(): void {
+      if (carryOwedWake && userStopCount === stopCountAtTeardown) wakeOwedAcrossSpawns = true;
+    }
+
+    /**
+     * Claude Code never began this session, so nothing it was handed was read:
+     * the wake is owed to the next spawn and the greeting is unspent. Unlike a
+     * crash, a refusal cannot have been caused by the turn, so re-sending it is
+     * safe. Before or after the exit's teardown.
+     */
+    function takeBackUnreadTurn(): void {
+      const unread = pendingWake || unresolvedTurns > 0;
+      clearLatch();
+      unresolvedTurns = 0;
+      if (awaitingGreetingResult || blamedGreeting) {
+        if (blamedGreeting) greetingCrashedThisProcess = false;
+        awaitingGreetingResult = false;
+        blamedGreeting = false;
+        greeting = null;
+      }
+      if (!unread || localHeld()) return;
+      if (tornDown) oweWakeAfterTeardown();
+      else pendingWake = true;
     }
 
     /** Send the deferred wake, if one is owed and the session is idle.
@@ -4059,7 +4057,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       if (awaitingGreetingResult) {
         awaitingGreetingResult = false;
         if (greeting?.phase === "pending") greeting.phase = "unanswered";
-        if (!stopRequested) greetingCrashedThisProcess = true;
+        if (!stopRequested) {
+          greetingCrashedThisProcess = true;
+          blamedGreeting = true;
+        }
       }
       // Identity-guarded: only drop the shared handle if it still points at
       // THIS spawn. A late exit from a superseded process must not clear the
@@ -4169,6 +4170,88 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // it at that turn's `result`.
     armIdle();
 
+    /** Is this still the spawn whose fate decides what the launcher does next?
+     * After the exit: no other spawn, stop or relaunch since. */
+    function stillDecides(): boolean {
+      if (exited === null) return child === spawned && !stopRequested;
+      return (
+        exited.current &&
+        latestSpawned === spawned &&
+        child === null &&
+        !exited.stopping &&
+        exited.epoch === stopEpoch
+      );
+    }
+
+    /**
+     * The saved conversation belongs to another sign-in, so Claude Code sent
+     * nothing (#2727). Bryan, 2026-12-24, "Ask each time": stay stopped until
+     * the user carries on or starts fresh. The breaker is what keeps a message,
+     * a crash restart or a boot from starting it meanwhile. Idempotent: the
+     * text can be on stdout, on stderr, or both, before or after the exit.
+     */
+    function tripAccountChanged(): void {
+      if (!accountChanged) return;
+      takeBackUnreadTurn();
+      if (!stillDecides() || lastError === "account-changed") return;
+      setCause(record, "account");
+      if (ownershipEnabled()) tripAtOnce = true;
+      cancelRestartTimer();
+      startRefusal = null;
+      setLastError("account-changed");
+      setBreakerTripped(true);
+      console.error(
+        "[Launcher] Claude Code now uses a different account or API key than the saved conversation, and sent nothing — staying stopped until you carry on or start a fresh conversation (Settings, AI Assistant).",
+      );
+      run?.discard();
+      if (exited !== null) return;
+      try {
+        commandKill(spawned, "SIGTERM");
+      } catch {
+        // best-effort, same as stopInternal
+      }
+    }
+
+    function noteTurnFinished(errored: boolean): void {
+      if (errored) return;
+      turnFinished = true;
+      withholdStderr = false;
+    }
+
+    /** Claude Code asks only about a resume, before it has done anything. */
+    function accountQuestionPossible(): boolean {
+      return plan.resuming && !turnFinished;
+    }
+
+    /**
+     * A `result` that says Claude Code will not run this session at all: the
+     * account question, or a refused start (#2339). Neither is a finished turn.
+     * A refused Claude Code exits by itself, and the exit's restart ladder
+     * retries it, keeping the conversation.
+     */
+    function handleRefusedSession(parsed: StreamEnvelope): boolean {
+      if (accountQuestionPossible() && resultSaysAccountChanged(parsed, plan.allowAccountSwitch)) {
+        accountChanged = true;
+        tripAccountChanged();
+        return true;
+      }
+      const reason = startRefusalReasonOf(parsed);
+      if (reason === null) return false;
+      if (reason === RESUME_TARGET_NOT_FOUND) {
+        noConversationFound = true;
+        return false;
+      }
+      startRefused = true;
+      setCause(record, "start-refused");
+      takeBackUnreadTurn();
+      deliveryKillStreak = 0;
+      console.error(
+        `[Launcher] Claude Code refused to start (${reason}) — keeping the saved conversation. Run \`claude\` in a terminal to see why.`,
+      );
+      if (stillDecides()) settleStartRefusal(startRefusalGroup(reason));
+      return true;
+    }
+
     function handleStdoutLine(line: string): void {
       const trimmed = line.trim();
       if (!trimmed) return;
@@ -4201,21 +4284,16 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // binary (spike, 2026-08-04): `result` follows every turn, and `init` is
       // re-emitted per turn rather than per session.
       if (parsed.type === "result") {
+        if (handleRefusedSession(parsed)) return;
         // A doomed `--resume` reports itself here under stream-json, as an
         // `errors` entry (#2358 S2). `result` too, in case a build moves it.
         // Each checked for type: the envelope is the child's untyped JSON.
         // Errored envelopes only: a successful turn's `result` is Claude's
         // own reply, which can quote the message (a pasted launcher log), and
         // a false match clears a live conversation.
-        const resultErrored =
-          parsed.is_error === true ||
-          (typeof parsed.subtype === "string" && parsed.subtype.startsWith("error"));
-        if (resultErrored) {
-          if (Array.isArray(parsed.errors)) {
-            for (const e of parsed.errors) if (typeof e === "string") noteNoConversation(e);
-          }
-          if (typeof parsed.result === "string") noteNoConversation(parsed.result);
-        }
+        const errored = turnErrored(parsed);
+        if (errored) for (const text of errorTexts(parsed)) noteNoConversation(text);
+        noteTurnFinished(errored);
         clearLatch();
         // A completed turn is the proof of healthy delivery that ends a
         // wake-delivery kill streak (#1868). Deliberately `result` only: `init`
@@ -4237,11 +4315,6 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
           if (greeting?.phase === "pending") greeting.phase = "unanswered";
           // `error*` only: a subtype this build does not know must not leave
           // the greeting owed, or every later spawn would greet again.
-          // `typeof` first: the envelope is the child's untyped JSON, and a
-          // throw here would reach the process's fatal-error handler.
-          const errored =
-            parsed.is_error === true ||
-            (typeof parsed.subtype === "string" && parsed.subtype.startsWith("error"));
           if (!errored) spendGreeting();
         }
 
@@ -4260,7 +4333,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         // S3) is treated the same way (`signInFailureOf`): same code, same
         // trip, same not-present; only its one log line differs. A 403 is not
         // (`accessErrorOf`, below).
-        const signInFailure = signInFailureOf(parsed);
+        const signInFailure = errored ? signInFailureOf(parsed) : null;
         if (signInFailure !== null) {
           if (child === spawned) {
             // The sign-in trip (#2358 PR 3b-1, amendment 2): its cause first,
@@ -4301,7 +4374,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         // otherwise repeat it), and shown in Settings through the status's
         // `accessDenied`.
         if (child === spawned) {
-          const accessError = accessErrorOf(parsed);
+          settleStartRefusal(null);
+          noteUncheckedActions(uncheckedActionsOf(parsed.permission_denials));
+          const accessError = errored ? accessErrorOf(parsed) : null;
           if (accessError !== null) {
             if (!accessDenied) {
               console.error(
@@ -4309,12 +4384,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
               );
             }
             accessDenied = true;
-          } else if (
-            parsed.is_error !== true &&
-            !(typeof parsed.subtype === "string" && parsed.subtype.startsWith("error"))
-          ) {
-            // A turn that succeeded: the same "errored" test the greeting
-            // uses above, so an `error_*` subtype does not count as one.
+          } else if (!errored) {
             accessDenied = false;
           }
         }
@@ -4324,9 +4394,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         // this line, so the field exists at least on that failure. Note this is
         // logging only — it must not gate `clearLatch()` above, or an
         // unrecognised result shape would wedge wakes permanently.
-        if (parsed.is_error && Array.isArray(parsed.errors)) {
-          console.error(`[Claude] Output error: ${parsed.errors.join("; ")}`);
-        }
+        const outputErrors = describeOutputErrors(parsed);
+        if (outputErrors !== null) console.error(`[Claude] Output error: ${outputErrors}`);
 
         flushPendingWake();
         // After the flush: a wake it wrote is a new turn, and the clock starts
@@ -4367,7 +4436,17 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     spawned.stderr?.setEncoding("utf8");
     const stderrFramer = createLineFramer((line) => {
       const text = line.trimEnd();
-      if (!text) return;
+      if (!text || withholdStderr || accountChanged) return;
+      if (accountQuestionPossible() && saysAccountChanged(text, plan.allowAccountSwitch)) {
+        // Decides nothing for a Claude still running: its MCP servers print
+        // here too. The exit does, or this line itself if it came after.
+        withholdStderr = true;
+        console.error(
+          "[Launcher] Claude Code printed a message about the account this conversation belongs to. The rest of its error output is left out of this log, because it can name the account.",
+        );
+        judgeAccountText();
+        return;
+      }
       console.error(`[Claude] ${text}`);
       // Where a text-mode `--resume` prints its no-conversation message.
       noteNoConversation(text);
@@ -4379,6 +4458,22 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     };
     spawned.stderr?.on("end", stderrDone);
     spawned.stderr?.on("close", stderrDone);
+
+    /** Has Claude Code already said why this start came to nothing? */
+    function explained(): boolean {
+      return noConversationFound || startRefused || accountChanged;
+    }
+
+    /** An exit code that says so; null is a signal. */
+    function failed(code: number | null): boolean {
+      return code !== null && code !== 0;
+    }
+
+    /** The account text on stderr counts only with a failed exit. */
+    function judgeAccountText(): void {
+      if (withholdStderr && exited !== null && failed(exited.code)) accountChanged = true;
+      tripAccountChanged();
+    }
 
     spawned.on("error", (err: NodeJS.ErrnoException) => {
       // A child `error` is not a failed bind (#2358 PR 3b-1, Ruling O).
@@ -4441,6 +4536,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     });
 
     spawned.on("exit", (code, signal) => {
+      exited = { code, epoch: stopEpoch, stopping: stopRequested, current: child === spawned };
       teardownTurnDelivery();
       const ranFor = Date.now() - spawnedAt;
       console.error(`[Launcher] Reaper exited (code=${code} signal=${signal} after ${ranFor}ms)`);
@@ -4477,8 +4573,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // `pendingExitVerdict` before it reads the saved session, so no spawn —
       // the restart, or a user's Start in the window — can resume a session
       // this verdict is about to clear.
-      const messageCouldDecide =
-        plan.resuming && !confirmedAtExit && code !== null && code !== 0 && !noConversationFound;
+      const messageCouldDecide = plan.resuming && !confirmedAtExit && !explained() && failed(code);
       if (!messageCouldDecide || (stdoutSettled && stderrSettled)) {
         judgeExit();
       } else {
@@ -4523,6 +4618,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // one), and `respawn` then lowers `stopRequested` and the breaker, so this
       // late exit would otherwise schedule a restart behind the relaunch.
       if (stopRequested || !wasCurrent) return;
+      // Asked, not retried (#2727): nothing below may rename that stop.
+      if (lastError === "account-changed") return;
 
       // A child we ended because it stopped accepting turns (#1868). The
       // windowed breaker in `scheduleRestart` cannot see this loop at a human
@@ -4564,9 +4661,12 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         // wait as defence in depth, since `buildPlan` already holds the next
         // spawn back until this runs.
         const stillLatest = wasCurrent && latestSpawned === spawned;
+        judgeAccountText();
+        if (stillLatest && !startRefused) settleStartRefusal(null);
         // The verdict, computed once: the clear below and judging site (a) must
         // agree, and the counter it reads is updated in between.
         const exitShape = {
+          startRefused: startRefused || accountChanged,
           resuming: plan.resuming,
           code,
           resumeConfirmed: confirmedAtExit,
@@ -4677,6 +4777,13 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     }
   }
 
+  /** Nulls it too, so the handle never outlives the timer it named (#2180). */
+  function cancelRestartTimer(): void {
+    if (!restartTimer) return;
+    clearTimeout(restartTimer);
+    setRestartTimer(null);
+  }
+
   function scheduleRestart(): void {
     // Already given up — nothing to schedule, and re-entering would re-run the
     // trip branch's probe. One failed spawn can reach here TWICE: the "error"
@@ -4684,14 +4791,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // identity guard (the "error" handler's since #2145), so a superseded
     // spawn never reaches here; this return stays as defence in depth.
     if (breakerTripped) return;
-    if (restartTimer) {
-      clearTimeout(restartTimer);
-      // Null it too, so the handle never outlives the timer it named. The
-      // breaker branch below returns without setting a new one;
-      // `restartPending` already ignores the timer once the breaker trips, so
-      // this is hygiene, not a fix (#2180).
-      setRestartTimer(null);
-    }
+    cancelRestartTimer();
 
     // Circuit breaker: drop attempts older than the window, then check count.
     const now = Date.now();
@@ -4726,7 +4826,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // alarming and less recoverable of the two claims to make wrongly. This
       // is exactly the pre-change behaviour.
       const cliUsable = probeCliUsableFailOpen("a plain crash loop");
-      setLastError(cliUsable ? "circuit-open" : "cli-unusable");
+      const crashLoop = startRefusal === null ? "circuit-open" : "start-refused";
+      setLastError(cliUsable ? crashLoop : "cli-unusable");
       console.error(
         `[Launcher] Circuit breaker tripped: ${recentAttempts.length} restart attempts in ${CIRCUIT_BREAKER_WINDOW_MS}ms — giving up. ${
           cliUsable
@@ -4774,8 +4875,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       return;
     }
     const code = (err as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && TRANSIENT_READ_CODES.has(code)) {
-      // Antivirus or a sync client holding the file: usually gone in a moment,
+    const halfWritten = err instanceof IntegrationsMalformedError;
+    if (halfWritten || (typeof code === "string" && TRANSIENT_READ_CODES.has(code))) {
+      // Antivirus or a sync client holding the file, or another program halfway
+      // through writing it (#2145): usually over in a moment,
       // so it takes the crash loop's backoff and breaker. A lock that persists
       // usually trips the breaker, though a loop already at the longest backoff
       // can stay under its window and keep retrying, as any crash loop can.
@@ -4828,7 +4931,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // arming beside a live spawn would owe its successor a duplicate wake.
     armGapWatch();
     const settings = known ?? (await readSettingsNow());
-    const plan = await buildPlan();
+    const plan = await buildPlan(undefined, kind !== "boot");
     // `buildPlan` yields, and `scheduleRestart` calls this function WITHOUT the
     // op lock — so a user `stop()` can complete during that await. It takes the
     // lock, finds `child` already null, and resolves successfully. Without this
@@ -5075,6 +5178,29 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     });
   }
 
+  async function carryOnAfterAccountSwitch(): Promise<RespawnResult> {
+    return withLock(async () => {
+      // Not `child !== null`: the stopped one may still be on its way out.
+      if (lastError !== "account-changed" || isAlive()) {
+        return { spawned: false, why: "no-account-question" };
+      }
+      if (pendingExitVerdict !== null) await pendingExitVerdict;
+      const saved = readSavedSession();
+      if (saved === undefined) return { spawned: false, why: "conversation-unavailable" };
+      // Its own folder, because a conversation resumes only there and the
+      // configured one may have changed since. Screened like any other folder a
+      // route names: the file it comes from can be edited by hand.
+      let cwd: string | undefined;
+      if (saved.cwd !== undefined) {
+        const verdict = classifyRouteCwd(saved.cwd, { homeOverride: opts.homeOverride });
+        if (!verdict.ok) return { spawned: false, why: "conversation-unavailable" };
+        cwd = verdict.cwd;
+      }
+      resetCrashAllowance();
+      return respawn(cwd, undefined, { clearSession: false, carryOn: true });
+    });
+  }
+
   /** The stop+respawn sequence both public entry points perform. They differ by
    * exactly one statement — whether the saved session is dropped first — so the
    * flag is the API and everything else is shared.
@@ -5095,7 +5221,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       clearSession,
       byMessage = false,
       heldAs = "message",
-    }: { clearSession: boolean; byMessage?: boolean; heldAs?: HeldAs },
+      carryOn = false,
+    }: { clearSession: boolean; byMessage?: boolean; heldAs?: HeldAs; carryOn?: boolean },
   ): Promise<RespawnResult> {
     // Licence admission (#1521), at the very top — BEFORE `stopInternal`,
     // `clearSavedSession` and `persistRequestedCwd`, so a refused relaunch
@@ -5123,7 +5250,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // that is exactly the window that used to offer a Restart button.
     setLaunching(launching + 1);
     try {
-      return await stopAndSpawn(cwdOverride, opts, clearSession, byMessage, heldAs);
+      return await stopAndSpawn(cwdOverride, opts, clearSession, byMessage, heldAs, carryOn);
     } finally {
       setLaunching(launching - 1);
     }
@@ -5144,8 +5271,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     clearSession: boolean,
     byMessage: boolean,
     heldAs: HeldAs,
+    carryOn: boolean,
   ): Promise<RespawnResult> {
-    const steps = stopAndSpawnSteps(cwdOverride, opts, clearSession, byMessage, heldAs);
+    const steps = stopAndSpawnSteps(cwdOverride, opts, clearSession, byMessage, heldAs, carryOn);
     if (!ownershipEnabled()) return steps;
     return steps.catch((err: unknown) => {
       if (child === null && lastError === undefined && restartTimer === null) {
@@ -5161,6 +5289,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     clearSession: boolean,
     byMessage: boolean,
     heldAs: HeldAs,
+    carryOn: boolean,
   ): Promise<RespawnResult> {
     // What a held message start must leave as it found (review item 15).
     const userStoppedBefore = userStopped;
@@ -5168,6 +5297,16 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
      *  flag lowered, since the mode is no longer Off (re-review, item 15). */
     let wroteOnClick = false;
     const gapWatchBefore = gapUnsubscribe !== null;
+    /** Hold this message start. Off stays Off: the stop flag and the gap watch
+     *  go back to how it found them, so a held message start changes no state. */
+    const heldAgain = (): RespawnResult => {
+      holdForLocalPeriod(heldAs);
+      if (!wroteOnClick) {
+        userStopped = userStoppedBefore;
+        if (!gapWatchBefore) disarmGapWatch();
+      }
+      return { spawned: false, why: "held-by-local-model" };
+    };
     // A message start is automatic (#1123 A2, R4.1): held while a local model
     // answers chat, and run at the user's switch back. Held HERE, before
     // `stopInternal()` and before the gap watch is armed (round-2 item 9), so
@@ -5226,6 +5365,14 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // watch still stands, so a later message can try again.
       if ((plan === null || claudeBin === null) && standby === "off") disarmGapWatch();
     }
+    if (carryOn && plan) {
+      // Asked to continue THIS conversation: never a fresh one in its place.
+      if (!plan.resuming) {
+        setBreakerTripped(true);
+        return { spawned: false, why: "conversation-unavailable" };
+      }
+      plan.allowAccountSwitch = true;
+    }
     if (!plan || !settings) {
       if (clearSession && claudeBin === null) clearSavedSession();
       return { spawned: false, why: "no-integration" };
@@ -5238,14 +5385,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // during them (review N2). Nothing is owed to undo then: that switch
     // cleared `wakeOwedAcrossSpawns`, and the gap watch armed above acts only
     // on events forwarded externally, which no event of the period is.
-    if (byMessage && localHeld()) {
-      holdForLocalPeriod(heldAs);
-      // Off stays Off: the stop flag and the gap watch go back to how this
-      // start found them, so a held message start changes no state.
-      userStopped = userStoppedBefore;
-      if (!gapWatchBefore) disarmGapWatch();
-      return { spawned: false, why: "held-by-local-model" };
-    }
+    if (byMessage && localHeld()) return heldAgain();
     // A user start while the mode is `off` turns it back on as `on-click`
     // (#2195; Bryan's #2196 answer, applied to every user start). After the
     // plan, so a start that finds no integration changes nothing, and after
@@ -5263,16 +5403,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     await persistRequestedCwd(plan, cwdOverride, opts?.persistCwd);
     // And after that await (review N2), before the run files (#2358 PR 3a):
     // a held message start writes none and mints no owner handle.
-    if (byMessage && localHeld()) {
-      holdForLocalPeriod(heldAs);
-      // Off stays Off: the stop flag and the gap watch go back to how this
-      // start found them, so a held message start changes no state.
-      if (!wroteOnClick) {
-        userStopped = userStoppedBefore;
-        if (!gapWatchBefore) disarmGapWatch();
-      }
-      return { spawned: false, why: "held-by-local-model" };
-    }
+    if (byMessage && localHeld()) return heldAgain();
     // The run files (#2358 PR 3a), ownership on only. This path re-checks two
     // things after the write (Ruling M) — new behaviour here, which had no
     // re-check: every stop takes the lock, so only a shutdown (raised before
@@ -5297,12 +5428,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // write made is discarded first, so a held start leaves nothing behind.
       if (byMessage && localHeld()) {
         run?.discard();
-        holdForLocalPeriod(heldAs);
-        if (!wroteOnClick) {
-          userStopped = userStoppedBefore;
-          if (!gapWatchBefore) disarmGapWatch();
-        }
-        return { spawned: false, why: "held-by-local-model" };
+        return heldAgain();
       }
     }
     armBackoffReset(
@@ -5314,10 +5440,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   async function stopInternal(): Promise<void> {
     stopEpoch++;
     stopRequested = true;
-    if (restartTimer) {
-      clearTimeout(restartTimer);
-      setRestartTimer(null);
-    }
+    startRefusal = null;
+    cancelRestartTimer();
     if (confirmTimer) {
       clearTimeout(confirmTimer);
       confirmTimer = null;
@@ -5396,11 +5520,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // Over an unreadable file, the fields this does not touch come from the
       // last good read, as in `updateSettings`: a Start from Off must not also
       // save the default lifetime over the user's "stop when idle".
-      lastGoodSettings = await updateLauncherSettings(
-        opts.integrationsBase,
-        { startMode: mode },
-        lastGoodSettings,
-      );
+      await writeSettings({ startMode: mode });
     } catch (err) {
       console.error(`[Launcher] Could not save start mode "${mode}":`, err);
     }
@@ -5468,6 +5588,17 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     });
   }
 
+  /** Every settings write. One that lands also saves a safety check that was
+   * turned back on when nothing could be saved, or the file's older `true`
+   * would come back at the next start. */
+  async function writeSettings(patch: LauncherSettingsPatch): Promise<LauncherSettings> {
+    const owed = safetyCheckForcedOn ? { skipSafetyCheck: false, ...patch } : patch;
+    lastGoodSettings = await updateLauncherSettings(opts.integrationsBase, owed, lastGoodSettings);
+    settingsGeneration += 1;
+    if (owed.skipSafetyCheck !== undefined) safetyCheckForcedOn = false;
+    return lastGoodSettings;
+  }
+
   async function updateSettings(patch: LauncherSettingsPatch): Promise<LauncherSettings> {
     return withLock(async () => {
       let next: LauncherSettings;
@@ -5475,16 +5606,20 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         // An unreadable file merges onto what this supervisor last knew, not
         // onto the fallback: a lifetime change made while antivirus holds the
         // file must not also save `on-click` over the user's real start mode.
-        next = await updateLauncherSettings(opts.integrationsBase, patch, lastGoodSettings);
+        next = await writeSettings(patch);
       } catch (err) {
         // Turning Claude off is never refused. If the mode cannot be saved —
         // a file from a newer Tandem, a failed write — Claude still stops now;
         // the caller still gets the error, because the next launch will not
         // know it was turned off.
         if (patch.startMode === "off" && standby !== "off") await stopByChoice("off");
+        // Nor is turning the safety check back on.
+        if (patch.skipSafetyCheck === false) {
+          safetyCheckForcedOn = true;
+          await applySafetyCheckChange();
+        }
         throw err;
       }
-      lastGoodSettings = next;
       if (next.startMode === "off") {
         if (standby !== "off") await stopByChoice("off");
       } else if (standby === "off") {
@@ -5498,8 +5633,32 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       if ((patch.lifetime !== undefined || patch.idleMinutes !== undefined) && isAlive()) {
         activeTurnDelivery?.setIdlePolicy(idleMsFor(next));
       }
+      await applySafetyCheckChange();
       return next;
     });
+  }
+
+  /**
+   * Restart a running Claude whose safety-check grant differs from the setting
+   * (#2387), in its folder, so the conversation goes on. Compared with what the
+   * CHILD was started with, not with the old setting. Never throws: the setting
+   * is saved either way, and a failed restart shows in the status. Caller holds
+   * the op lock.
+   */
+  async function applySafetyCheckChange(): Promise<void> {
+    if (!isAlive() || spawnedSkippingCheck === skipsSafetyCheck()) return;
+    const cwd = currentCwd;
+    try {
+      // Taking the grant away comes first: `respawn` refuses before its stop
+      // when it could not start another (licence, missing CLI).
+      if (spawnedSkippingCheck) {
+        setCause(activeTurnDelivery?.record, "deliberate");
+        await stopInternal();
+      }
+      await respawn(cwd, undefined, { clearSession: false });
+    } catch (err) {
+      recordStartThrow(err, "Could not restart Claude after the safety-check setting changed");
+    }
   }
 
   /** The user turning Claude off. Carries no owed wake to a later spawn
@@ -5593,6 +5752,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
           : {}),
         ...(bindFailed() ? { bindFailed: true as const } : {}),
         ...(accessDenied ? { accessDenied: true as const } : {}),
+        actionsUnchecked,
       };
     }
     // A `cli-unusable` with no crash behind it (#2199) is a reading of the
@@ -5615,6 +5775,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     const stopped: Extract<SupervisorStatus, { running: false }> = { running: false };
     if (lastError) stopped.lastError = lastError;
     if (restartPending()) stopped.restartPending = true;
+    stopped.startRefusal = shownStartRefusal(stopped.restartPending === true);
     if (configured === false) stopped.configured = false;
     // Beside `restartPending` too: a pending restart with a standby is a START
     // from standby (`respawn` runs while `standby` is still set, until the
@@ -5875,6 +6036,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   return {
     start,
     relaunch,
+    carryOnAfterAccountSwitch,
     stop,
     startFresh,
     status,
@@ -5884,7 +6046,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     licenceRefusal,
     startByUser,
     updateSettings,
-    appliedSettings: () => (lastGoodSettings ? { ...lastGoodSettings } : null),
+    safetyCheckForcedOn: () => safetyCheckForcedOn,
+    appliedSettings: () =>
+      lastGoodSettings ? { ...lastGoodSettings, skipSafetyCheck: skipsSafetyCheck() } : null,
     tandemPresence: () => presenceSeam,
     requestWake,
     startOrWake,
@@ -5892,205 +6056,4 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     isOwnChildSession,
     wokenAt,
   };
-}
-
-/** Exported for unit testing. Resolves a cwd candidate to a canonical path,
- * rejecting UNC paths, Windows `\\?\` / `\\.\` device namespaces, relative
- * paths, and anything that does not canonicalize to a real directory.
- * Returns null on any rejection so callers can fall back to a safe default.
- *
- * This is the *permissive* half. Every cwd a spawn or a route acts on goes
- * through `resolveRouteCwd()` / `classifyRouteCwd()` below, which additionally
- * home-confine — the launcher's own `resolveCwd` included since #1822 item 4a,
- * so a hand-edited `integrations.json` no longer widens the scope. */
-export function resolveSafeCwd(candidate: string): string | null {
-  if (rejectedSyntactically(candidate)) return null;
-  try {
-    // This function IS the path validator: it canonicalizes via realpath,
-    // rejects non-directories, and returns null on any failure. Callers
-    // either gate the result further (resolveRouteCwd home-confines) or
-    // accept advanced users' explicit integrations.json scope.
-    //
-    // CodeQL flags these two lines as js/path-injection and is right that the
-    // taint reaches them — the confinement runs after, in resolveRouteCwd, not
-    // before. It is accepted, per alert #82 and the async twin's #162: realpath
-    // + stat + isDirectory on a syntactically pre-screened path is an existence
-    // check, not a read or a write, and the routes that reach here are loopback-
-    // and origin-gated. These lines carried `// lgtm[js/path-injection]` for a
-    // while; that syntax is LGTM's, code scanning does not honour it, and the
-    // alerts fired anyway. A comment that looks like a suppression and is not is
-    // worse than none, so it is gone — the record lives in the dismissals.
-    const real = fs.realpathSync(candidate);
-    const stat = fs.statSync(real);
-    if (!stat.isDirectory()) return null;
-    return real;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Async twin of `resolveSafeCwd`, for callers on a hot path.
- *
- * `resolveSafeCwd` is `realpathSync` + `statSync`. That is fine for the
- * spawn path (once per launch) and wrong for anything driven by tab switching:
- * a document on a disconnected mapped drive blocks the whole event loop for the
- * SMB timeout. UNC is rejected syntactically before any I/O, but a mapped drive
- * letter looks entirely ordinary.
- *
- * The two are held equivalent by sharing BOTH pure halves — `rejectedSyntactically`
- * here and `homeConfines` in `resolveRouteCwd` — and the same realpath FLAVOUR
- * (`realpathJs` below; the native one disagrees with `realpathSync` on Windows,
- * #2400), so only sync-versus-async differs, plus an equivalence test that runs
- * one case table through both. Two resolvers
- * that could disagree about which paths are acceptable is the split-predicate
- * bug this whole area already shipped once.
- */
-export async function resolveSafeCwdAsync(candidate: string): Promise<string | null> {
-  if (rejectedSyntactically(candidate)) return null;
-  try {
-    const real = await realpathJs(candidate);
-    const stat = await fsp.stat(real);
-    if (!stat.isDirectory()) return null;
-    return real;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Node's JS realpath, without blocking the event loop (#2400).
- *
- * `fs.promises.realpath` is the NATIVE implementation, and on Windows it does
- * not return what `fs.realpathSync` returns: it expands an 8.3 short name,
- * turns a mapped drive into a UNC string and a `subst` drive into its physical
- * path. So the async resolvers used to accept, refuse and spell folders
- * differently from the sync ones the launch path uses — the split predicate
- * this pair exists to prevent. The callback form `fs.realpath(path, cb)` is the
- * same JS algorithm as `realpathSync`, so the two halves now agree by
- * construction, on the behaviour the launch path has always had.
- *
- * `fs.realpath` is read at call time, not captured at module load, so a test
- * spy on it sees every call.
- */
-function realpathJs(p: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    fs.realpath(p, (err, real) => (err ? reject(err) : resolve(real)));
-  });
-}
-
-/** Pure, I/O-free rejections shared by both resolvers: non-strings, relative
- * paths, Windows UNC (`\\server\share` and `//server/share`) and the `\\?\` /
- * `\\.\` device namespaces. Checked before any fs call so a hostile path never
- * reaches the filesystem.
- *
- * **Delegates to `rejectUnsafeWindowsPrefix` rather than re-spelling the rule.**
- * The hand-rolled copy this replaced named `\\?\`, `\\.\` and `\\` but not the
- * forward-slash forms, and `path.win32.isAbsolute("//attacker/share")` is
- * `true` — so `//attacker/share` passed the screen and reached `realpath`. That
- * made this the one #1417 site needing no precondition at all: it is reachable
- * straight from an HTTP request body via `launcher/api-routes.ts` (`body.cwd`,
- * `workingDirectory`) and from `cwd-preview.ts` at tab-switch frequency.
- *
- * The prefix check runs on **every** platform, not just win32. The old
- * `process.platform === "win32"` gate meant a Linux or macOS server accepted a
- * UNC string, stored it, and handed it back to a Windows client later — the
- * cross-platform hole `windows-path-safety.ts` exists to close. `isAbsolute`
- * stays platform-native, since that is a real portability question rather than
- * a safety one. */
-function rejectedSyntactically(candidate: string): boolean {
-  if (typeof candidate !== "string" || !path.isAbsolute(candidate)) return true;
-  return rejectUnsafeWindowsPrefix(candidate) !== null;
-}
-
-/** Is `candidate` (already canonical) inside `homeReal`, or home itself?
- * Pure — shared by the sync and async home-confining resolvers. */
-function homeConfines(homeReal: string, candidate: string): boolean {
-  const rel = path.relative(homeReal, candidate);
-  // Outside home (`rel` starts with `..`), or a different drive on Windows
-  // (`rel` is absolute), or the empty string (home itself — allowed).
-  if (rel === "") return true;
-  return !(rel.startsWith("..") || path.isAbsolute(rel));
-}
-
-/** Home-confining variant of `resolveSafeCwd`. Adds: the canonical path must
- * be under `os.homedir()` (also canonicalized) so a malicious loopback page
- * can't pivot Claude into system directories via a junction/symlink the user
- * happens to have under their home tree. The launcher's spawn path uses it
- * too (#1822 item 4a), through `classifyRouteCwd`: a saved `workingDirectory`
- * outside home falls back to home with a log line and a Settings warning
- * rather than widening the scope.
- *
- * `opts.homeOverride` is a test-only seam: passing an explicit "home" lets
- * cross-platform unit tests stand up a tmpdir, treat it as $HOME, and
- * assert outside-home rejection deterministically on every platform.
- * Mirrors the `refreshExistingSkillIfStale(opts: { homeOverride? })` pattern in
- * `src/server/integrations/apply.ts`. Production callers leave it unset
- * and get `os.homedir()`. */
-export function resolveRouteCwd(
-  candidate: string,
-  opts: { homeOverride?: string } = {},
-): string | null {
-  const verdict = classifyRouteCwd(candidate, opts);
-  return verdict.ok ? verdict.cwd : null;
-}
-
-/**
- * `resolveRouteCwd` with the refusal's reason (#1822 item 4a), from ONE
- * resolution: `unresolvable` when `resolveSafeCwd` refuses (syntactically
- * rejected, missing, not a directory) or home itself cannot be canonicalized;
- * `outside-home` when it resolves to a directory home does not contain. The
- * reason only chooses Settings' warning text, but deriving it from a second
- * realpath would be the two-answers-must-agree shape `persistRequestedCwd`
- * documents, so it is not.
- */
-export function classifyRouteCwd(
-  candidate: string,
-  opts: { homeOverride?: string } = {},
-): { ok: true; cwd: string } | { ok: false; reason: WorkingDirectoryIgnored["reason"] } {
-  const safe = resolveSafeCwd(candidate);
-  if (safe === null) return { ok: false, reason: "unresolvable" };
-  let homeReal: string;
-  try {
-    homeReal = fs.realpathSync(opts.homeOverride ?? os.homedir());
-  } catch {
-    return { ok: false, reason: "unresolvable" };
-  }
-  return homeConfines(homeReal, safe)
-    ? { ok: true, cwd: safe }
-    : { ok: false, reason: "outside-home" };
-}
-
-/** Async twin of `resolveRouteCwd` — see `resolveSafeCwdAsync` for why the
- * async pair exists and how the two are kept from diverging. */
-export async function resolveRouteCwdAsync(
-  candidate: string,
-  opts: { homeOverride?: string } = {},
-): Promise<string | null> {
-  const safe = await resolveSafeCwdAsync(candidate);
-  if (safe === null) return null;
-  let homeReal: string;
-  try {
-    homeReal = await realpathJs(opts.homeOverride ?? os.homedir());
-  } catch {
-    return null;
-  }
-  return homeConfines(homeReal, safe) ? safe : null;
-}
-
-/**
- * Do two canonical paths name the same directory?
- *
- * Extracted from `sessionCwdMatches` so the case-fold rule has exactly one
- * home. Node's JS `realpathSync` does not case-normalize on Windows, so two
- * realpath'd strings for one directory can still differ by case — the fold is
- * load-bearing, not defensive. `platform` is injectable for the same reason it
- * is on `sessionCwdMatches`: CI's `check` runs ubuntu-only.
- */
-export function samePath(
-  a: string,
-  b: string,
-  platform: NodeJS.Platform = process.platform,
-): boolean {
-  return platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }

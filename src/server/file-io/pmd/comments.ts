@@ -106,7 +106,7 @@ interface TopLevel {
   k: number;
 }
 
-function attrsOf(line: string): AttrBlock | null {
+export function attrsOf(line: string): AttrBlock | null {
   const brace = line.indexOf("{");
   return brace === -1 ? null : parseAttrBlock(line, brace);
 }
@@ -662,7 +662,8 @@ function scanSection(lines: string[], ctx: LineContext): Scanned {
 }
 
 /**
- * The lines (1-based) of the comments that sit at the section's top level.
+ * The lines (1-based) of the comments that sit at the section's top level, each
+ * with the line its content ends before.
  * Lines are scanned in order, counting directive depth on opener and closer
  * lines, as a comment line names a block however the body reader takes it
  * (one whose attribute block the reader refuses, a space after `}`, is folded
@@ -671,8 +672,8 @@ function scanSection(lines: string[], ctx: LineContext): Scanned {
  * list or quote only a line at column 0 (a lazy line), since the reader ends
  * a directive opened inside an item or quote at that container's end.
  */
-function topLevelCommentLines(lines: string[]): Set<number> {
-  const out = new Set<number>();
+export function topLevelCommentLines(lines: string[]): Map<number, number> {
+  const out = new Map<number, number>();
   const skip = new Set<number>();
   for (const b of parseBody(lines.join("\n")).blocks) {
     codeLines(b, skip);
@@ -681,16 +682,26 @@ function topLevelCommentLines(lines: string[]): Set<number> {
     for (const l of b.lines) if (!lazy.has(l.abs)) skip.add(l.abs);
   }
   let depth = 0;
+  let open: number | undefined;
   lines.forEach((line, k) => {
     if (skip.has(k + 1)) return;
     // The reader takes a directive line indented up to three spaces.
     const t = line.replace(/^ {0,3}/, "");
-    if (depth === 0 && COMMENT_LINE.test(t)) out.add(k + 1);
+    if (depth === 0 && COMMENT_LINE.test(t)) {
+      out.set(k + 1, k + 2);
+      if (t.startsWith(":::")) open = k + 1;
+    }
     // The directive tests allow the indentation themselves: given `t` they
     // would take a line indented 4 to 6 spaces, which the reader reads as text.
     if (isDirectiveOpen(line) !== null || (t.startsWith(":::") && COMMENT_LINE.test(t))) depth++;
-    else if (isCloserLine(line)) depth = Math.max(0, depth - 1);
+    else if (isCloserLine(line)) {
+      depth = Math.max(0, depth - 1);
+      if (depth > 0 || open === undefined) return;
+      out.set(open, k + 1);
+      open = undefined;
+    }
   });
+  if (open !== undefined) out.set(open, lines.length + 1);
   return out;
 }
 

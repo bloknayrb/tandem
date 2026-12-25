@@ -26,7 +26,7 @@ import type {
   PublishedOwnerFields,
 } from "../../shared/ownership-published";
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize";
-import type { Annotation, ClaudeAwareness } from "../../shared/types";
+import type { Annotation, ClaudeAwareness, TandemMode } from "../../shared/types";
 import type { ReplyBaseline } from "../notifications/thread-answer-detector";
 import {
   ownerFieldsFromList,
@@ -40,9 +40,10 @@ import { installIdFromStoragePath } from "../utils/install-id.js";
 import { installUntaggedWriteWarning } from "../utils/untagged-write-warning.js";
 import { createRebuildScheduler } from "./rebuild-scheduler.js";
 import { captureReplyBaseline } from "./reply-baseline";
-import { resolveActiveTabId } from "./tab-reconcile.js";
+import { resolveActiveTabId, withServerMetadata } from "./tab-reconcile.js";
 import type { SidecarRetryStrategy } from "./useTandemSettings";
 import { deduplicateDocList } from "./useYjsSync";
+import { createWindowCopies, type WindowCopyReport } from "./window-copy";
 
 export type ConnectionStatus = "connected" | "connecting" | "disconnected";
 
@@ -96,10 +97,7 @@ export function formatRenameErrorMessage(
  * changes the backoff *timing*:
  *   - "exponential": mirrors the provider defaults (1s → 30s, factor 2, jitter).
  *   - "constant-2s": a flat 2s retry (factor 1, no jitter).
- * These are forwarded via the provider's `url` branch — at runtime the provider
- * passes its whole config to `new HocuspocusProviderWebsocket(configuration)`,
- * so these keys take effect even though the provider's `url`-branch *type* only
- * advertises `url`/`preserveTrailingSlash` (hence the cast at the call sites).
+ * The provider passes them on to the websocket it creates for its `url`.
  * NOTE: this assumes each provider owns its own socket (current design — a bare
  * `url` per provider). If a shared `websocketProvider` is ever introduced, this
  * per-construction config would be silently ignored.
@@ -220,16 +218,18 @@ export function createYjsSync(opts?: {
    * live by call time.
    */
   getRetryStrategy?: () => SidecarRetryStrategy;
+  /** This window's Solo/Tandem mode, lazy like `getRetryStrategy` (#2837). */
+  getMode?: () => TandemMode;
+  /** The server restarted and was missing something this window held (#2837). */
+  onWindowCopy?: (report: WindowCopyReport) => void;
 }): YjsSyncState {
-  // Merge the current reconnect-strategy backoff into a provider config. The cast
-  // is centralized here: the backoff keys forward to the internal websocket at
-  // runtime (the provider does `new HocuspocusProviderWebsocket(configuration)`),
-  // but the provider's `url`-branch type doesn't advertise them. See backoffOptionsFor.
-  const withBackoff = (base: HocuspocusProviderConfiguration): HocuspocusProviderConfiguration =>
-    ({
-      ...base,
-      ...backoffOptionsFor(opts?.getRetryStrategy?.() ?? "exponential"),
-    }) as HocuspocusProviderConfiguration;
+  // Merge the current reconnect-strategy backoff into a provider config.
+  const withBackoff = (
+    base: Extract<HocuspocusProviderConfiguration, { url: string }>,
+  ): HocuspocusProviderConfiguration => ({
+    ...base,
+    ...backoffOptionsFor(opts?.getRetryStrategy?.() ?? "exponential"),
+  });
   // ---------- Reactive UI state (mirrors React useState) ----------
   let tabsState = $state<OpenTab[]>([]);
   let activeTabIdState = $state<string | null>(null);
@@ -284,7 +284,7 @@ export function createYjsSync(opts?: {
   // genuine (re)activation (epoch advanced) from a stale re-broadcast of an
   // unchanged active id (epoch same), so the latter never clobbers a local tab
   // switch. Shared across the bootstrap + all per-tab observers (one closure).
-  let lastAppliedActiveEpoch: number | null = null;
+  let lastApplied: { id: string | null; epoch: number | null } = { id: null, epoch: null };
   // Synchronous dedup guards — prevent duplicate provider creation when multiple
   // Yjs observers fire before reactive state catches up.
   const pendingIds = new Set<string>();
@@ -292,6 +292,11 @@ export function createYjsSync(opts?: {
   const observers = new Map<string, { cleanup: () => void }>();
   const tabMetaCleanups = new Map<string, () => void>();
   let destroyed = false;
+  const windowCopies = createWindowCopies({
+    getInstallId: () => installId,
+    getMode: () => opts?.getMode?.() ?? "solo",
+    report: (report) => opts?.onWindowCopy?.(report),
+  });
 
   // ---------- setupTabObservers (annotation/awareness/documentMeta) ----------
   const setupTabObservers = (tab: OpenTab): (() => void) => {
@@ -462,7 +467,7 @@ export function createYjsSync(opts?: {
    * loop) lives in createRebuildScheduler so the branches are unit-testable.
    *
    * Note the rejected provider's websocket stays "connected" while denied (the server holds it
-   * until a 30s idle close) — provider status events are NOT a health signal here; this event is
+   * until it times out, within 30s) — provider status events are NOT a health signal here; this event is
    * the only reliable trigger.
    */
   const scheduleRebuild = createRebuildScheduler({
@@ -471,19 +476,20 @@ export function createYjsSync(opts?: {
     getPinnedGeneration: () => generationId,
     onGenerationUnchanged: () => {
       // Near-unreachable (/api/info and the gate disagreeing). Nothing to rebuild — and
-      // deliberately NO socket cycling here: in @hocuspocus/provider 3.x, disconnect() latches
+      // deliberately NO socket cycling here: in @hocuspocus/provider, disconnect() latches
       // shouldConnect=false and an immediate connect() early-returns while the denied socket still
-      // reports "connected", leaving the socket permanently down. Left alone, the server's ~30s
-      // idle close fires, the provider auto-reconnects and re-sends Auth — the state self-heals.
+      // reports "connected", leaving the socket permanently down. Left alone, the server closes the
+      // refused socket within 30s, the provider auto-reconnects and re-sends Auth — the state self-heals.
       console.warn("[Tandem] Provider auth failed without a generation change");
     },
     rebuild: (gen) => {
       console.warn("[Tandem] Server restarted — resyncing documents");
+      windowCopies.capture(tabsState);
       teardownAllTabs();
       bootstrapCleanup?.();
       // Banner state set AFTER cleanup (bootstrapCleanup clears restartTimer).
       serverRestarted = true;
-      lastAppliedActiveEpoch = null;
+      lastApplied.epoch = null; // the id stays: see resolveActiveTabId
       restartTimer = setTimeout(() => {
         serverRestarted = false;
       }, 5000);
@@ -551,6 +557,7 @@ export function createYjsSync(opts?: {
         const next = captureReplyBaseline(ydoc, replyBaselines, state, Date.now());
         if (next) replyBaselines = next;
       });
+      windowCopies.track(doc.id, ydoc, provider);
       pendingProviders.set(doc.id, { ydoc, provider });
 
       const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
@@ -591,40 +598,11 @@ export function createYjsSync(opts?: {
       t.ydoc.destroy();
     }
 
-    // Kept tabs reuse their live ydoc/provider, but refresh the server-owned
-    // metadata fields (fileName / filePath / format / readOnly). This matters
-    // for in-place promotion: Save As keeps the same documentId/room but
-    // rewrites filePath + fileName, so a kept tab must pick up the new basename
-    // or the tab title stays stale ("Scratchpad.md").
+    // Kept tabs reuse their live ydoc/provider, but refresh the fields the server owns.
     const docById = new Map(docList.map((d) => [d.id, d]));
     const kept = currentTabs
       .filter((t) => serverIds.has(t.id))
-      .map((t) => {
-        const entry = docById.get(t.id);
-        if (!entry) return t;
-        if (
-          entry.fileName === t.fileName &&
-          entry.filePath === t.filePath &&
-          entry.format === t.format &&
-          entry.readOnly === t.readOnly &&
-          entry.source === t.source
-        ) {
-          return t; // no metadata drift — preserve identity to avoid needless rerenders
-        }
-        return {
-          ...t,
-          fileName: entry.fileName,
-          filePath: entry.filePath,
-          format: entry.format,
-          readOnly: entry.readOnly,
-          // `source` must be refreshed too (#1017): a scratchpad Save-As-to-disk
-          // (#827) keeps the same documentId/room but flips source upload→file.
-          // Without this, the promoted tab keeps a stale `source: "upload"` and
-          // the rename affordance (gated on source === "file") stays disabled
-          // until a full reload.
-          source: entry.source,
-        };
-      });
+      .map((t) => withServerMetadata(t, docById.get(t.id)));
     tabsState = [...kept, ...newTabs];
 
     // Resolve the active tab. A stale re-broadcast of an unchanged active id
@@ -637,13 +615,13 @@ export function createYjsSync(opts?: {
         serverIds,
         removedCount: toRemove.length,
         serverEpoch: activeEpoch,
-        lastAppliedEpoch: lastAppliedActiveEpoch,
+        lastAppliedEpoch: lastApplied.epoch,
+        lastServerActiveId: lastApplied.id,
       });
-      lastAppliedActiveEpoch = activeEpoch;
+      lastApplied = { id: newActiveId, epoch: activeEpoch };
     }
-    // Note: when newActiveId === null (last tab closed) we leave
-    // lastAppliedActiveEpoch stale. Harmless: epoch is monotonic, so the next
-    // genuine reactivation still satisfies activeEpoch !== lastAppliedActiveEpoch.
+    // Left stale when newActiveId === null (last tab closed). Harmless: the epoch
+    // is monotonic, so the next genuine reactivation still differs from it.
   };
 
   // Forward-declared so startBootstrap (below) can assign and destroy() can call.
@@ -688,6 +666,7 @@ export function createYjsSync(opts?: {
       ctrlInitialSyncComplete = true;
     };
     provider.on("synced", onCtrlSynced);
+    windowCopies.trackControl(ydoc, provider);
     provider.on("status", ({ status }: { status: string }) => {
       connected = status === "connected";
       const known: ConnectionStatus[] = ["connected", "connecting", "disconnected"];
@@ -915,6 +894,7 @@ export function createYjsSync(opts?: {
     destroyed = true;
     // Stop the $effect.root scope (tears down both effects)
     stopEffects();
+    windowCopies.destroy();
     // Tear down every per-tab observer + provider/ydoc (also resets tabsState)
     teardownAllTabs();
     // Tear down bootstrap

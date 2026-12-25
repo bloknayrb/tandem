@@ -1,26 +1,24 @@
 /**
- * `/api` body limits and their ordering against the gates (#1981).
+ * `/api` body limits and their ordering against the gates (#1981, #2304).
  *
- * The bug: `createMcpExpressApp`'s root `express.json()` (100 kB) sits in the
- * SDK sub-app, mounted at the ROOT above every `/api` registrar, and
- * body-parser skips a stream already consumed — so every `/api` body was read
- * at 100 kB and every route-level parser (`largeBody` 70 MB, the scratchpad's
- * 1 MiB, the licence pre-check) was dead. The fix is the pre-parse router in
- * `src/server/mcp/api-body-preparse.ts`.
+ * The bug: the MCP SDK's Express app carries a root `express.json()` (100 kB),
+ * and Tandem mounted that app above every `/api` registrar for its Host and
+ * Origin checks. body-parser skips a stream already consumed, so every `/api`
+ * body was read at 100 kB and every route's own parser was dead. Now there is no
+ * global parser: the checks come from `src/server/mcp/sdk-request-gate.ts`, and
+ * each POST names one parser from `src/server/mcp/body-parsers.ts`.
  *
  * **Every request that sets a non-default `Host` (or a source address) goes
  * through raw `http.request`, never `fetch`.** `fetch` silently drops a
  * caller-set `Host` header, so a Host-negative case written with it would pass
  * for the wrong reason (it would arrive with the real `127.0.0.1:PORT`).
  *
- * Which specs discriminate this change: A (bodies over 100 kB now succeed),
- * the chunked licence case in B, and the `localhost` case in C (the per-route
- * Host check now answers BEFORE the body is read). D passed before the fix
- * too — auth and loopback already preceded the SDK parser — and guards against
- * a future reordering, not against this bug. E, F and G pin the shape.
+ * F walks the routes of the running app, so a registration in any shape
+ * (a literal path, a new registrar, `app.all`) is seen. It is what fails on a
+ * POST that forgets its parser or its gate.
  */
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import {
   createServer as createHttpServer,
   request as httpRequest,
@@ -28,27 +26,35 @@ import {
   type Server,
 } from "node:http";
 import { connect } from "node:net";
-import { fileURLToPath } from "node:url";
-import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { resetForTesting as resetAnnotationStoreForTesting } from "../../src/server/annotations/store.js";
 import { unwatchAll } from "../../src/server/file-watcher.js";
 import * as integrationsRoutes from "../../src/server/integrations/api-routes.js";
 import {
-  createApiBodyPreParser,
-  exitRouterOnPreflight,
-  licenseBodyParser,
-  ROUTE_OWNED_BODY_PARSERS,
-  reloadBodyParser,
-  sdkHostValidationFor,
-  smallBodyParser,
-} from "../../src/server/mcp/api-body-preparse.js";
-import { rejectOversizeLicenseBody, scratchpadJsonBody } from "../../src/server/mcp/api-routes.js";
+  apiMiddleware,
+  rejectOversizeLicenseBody,
+  scratchpadJsonBody,
+} from "../../src/server/mcp/api-routes.js";
+import {
+  licenseBody,
+  mcpBody,
+  reloadBody,
+  smallBody,
+  uploadBody,
+} from "../../src/server/mcp/body-parsers.js";
+import type { Handler } from "../../src/server/mcp/routes/_shared.js";
+import { windowCopyBody } from "../../src/server/mcp/routes/window-copy.js";
+import { sdkAppOptionsFor, sdkRequestGateFor } from "../../src/server/mcp/sdk-request-gate.js";
 import { startMcpServerHttp } from "../../src/server/mcp/server.js";
 import * as modelsRoutes from "../../src/server/models/api-routes.js";
 import * as acpContract from "../../src/shared/acp/contract.js";
 import * as apiPaths from "../../src/shared/api-paths.js";
+import * as codexContract from "../../src/shared/codex/contract.js";
 import { TAURI_HOSTNAME } from "../../src/shared/constants.js";
 import * as integrationsContract from "../../src/shared/integrations/contract.js";
 import { ERROR_CODE_BAD_ORIGIN } from "../../src/shared/integrations/contract.js";
@@ -136,6 +142,26 @@ function expectNoLeak(text: string): void {
   expect(text).not.toMatch(/\bat \S+:\d+:\d+/);
 }
 
+/** Every route a release registers, the launcher's and the shutdown one included. */
+function startWithEveryRoute(port: number, clientDir?: string): Promise<Server> {
+  const launcher = {
+    getSupervisor: () => null,
+    unavailableReason: () => null,
+    startSupervisor: async () => {},
+  } as unknown as Parameters<typeof startMcpServerHttp>[4];
+  const shutdown = { requestShutdown: () => {} };
+  return startMcpServerHttp(
+    port,
+    "127.0.0.1",
+    undefined,
+    undefined,
+    launcher,
+    undefined,
+    shutdown,
+    clientDir,
+  );
+}
+
 // ── A–C: one real server, loopback bind, no token ─────────────────────────────
 
 describe("#1981 — /api bodies are parsed at their route's limit, after the gates", () => {
@@ -143,11 +169,14 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
   let server: Server;
   let HOST: string;
   let ORIGIN: string;
+  let clientDir: string;
   const opened: string[] = [];
 
   beforeAll(async () => {
     port = await allocPort();
-    server = await startMcpServerHttp(port, "127.0.0.1");
+    clientDir = mkdtempSync(join(tmpdir(), "tandem-body-limit-"));
+    writeFileSync(join(clientDir, "index.html"), "<p>client</p>");
+    server = await startWithEveryRoute(port, clientDir);
     HOST = `127.0.0.1:${port}`;
     ORIGIN = `http://127.0.0.1:${port}`;
   });
@@ -157,6 +186,7 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
       await raw(port, apiPaths.API_CLOSE, { host: HOST, body: JSON.stringify({ documentId }) });
     }
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(clientDir, { recursive: true, force: true });
     unwatchAll();
     resetAnnotationStoreForTesting();
   });
@@ -177,8 +207,6 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
       expect(parsed.data.documentId).toEqual(expect.any(String));
       uploadedId = parsed.data.documentId;
       opened.push(uploadedId);
-      // The CORS middleware now runs twice on a listed route (pre-parse router,
-      // then the registration). `res.header` replaces, so each header is single.
       expect(res.headers["access-control-allow-origin"]).toBe(ORIGIN);
       expect(res.headers.vary).toBe("Origin");
     });
@@ -218,12 +246,12 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
     });
   });
 
-  // The router owns POST on these paths. Before the preflight exit, Express's
-  // router answered their OPTIONS itself (`Allow: POST`, no CORS headers), so a
-  // browser on an allowlisted origin could not send any of them (#2301 E2E).
-  describe("A2 — a CORS preflight on a listed route still gets its CORS answer", () => {
-    for (const path of Object.keys(ROUTE_OWNED_BODY_PARSERS)) {
-      it(`OPTIONS ${path} grants the allowlisted origin`, async () => {
+  // A browser on an allowlisted origin sends no JSON POST without this (#2301 E2E).
+  describe("A2 — a CORS preflight gets its CORS answer on every POST route", () => {
+    it("OPTIONS grants the allowlisted origin", async () => {
+      const paths = postRoutes(server).map((route) => route.path);
+      expect(paths.length).toBeGreaterThan(40);
+      for (const path of paths) {
         const res = await raw(port, path, {
           method: "OPTIONS",
           host: HOST,
@@ -233,11 +261,11 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
             "Access-Control-Request-Headers": "content-type",
           },
         });
-        expect(res.status).toBeLessThan(300);
-        expect(res.headers["access-control-allow-origin"]).toBe(ORIGIN);
-        expect(String(res.headers["access-control-allow-methods"])).toContain("POST");
-      });
-    }
+        expect(res.status, path).toBeLessThan(300);
+        expect(res.headers["access-control-allow-origin"], path).toBe(ORIGIN);
+        expect(String(res.headers["access-control-allow-methods"]), path).toContain("POST");
+      }
+    });
   });
 
   describe("B — ceilings that must not move", () => {
@@ -251,13 +279,42 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
       expectNoLeak(res.body);
     });
 
-    it("a 200 kB POST to a route with no row (walkthrough-confirm) is 413 JSON", async () => {
-      const res = await raw(port, integrationsContract.API_INTEGRATIONS_WALKTHROUGH_CONFIRM, {
+    // One each from the registrars that used to lean on the global parser.
+    for (const path of [
+      integrationsContract.API_INTEGRATIONS_WALKTHROUGH_CONFIRM,
+      apiPaths.API_CHANNEL_REPLY,
+      apiPaths.API_LAUNCHER_RELAUNCH,
+      apiPaths.API_SHUTDOWN,
+    ]) {
+      it(`a 200 kB POST ${path} is 413 JSON`, async () => {
+        const res = await raw(port, path, { host: HOST, body: OVER_100K });
+        expect(res.status).toBe(413);
+        expect(JSON.parse(res.body)).toMatchObject({ error: "PAYLOAD_TOO_LARGE" });
+      });
+    }
+
+    it("a 200 kB POST /mcp is a JSON-RPC 413, and a gzipped one a 415", async () => {
+      const large = await raw(port, "/mcp", { host: HOST, body: OVER_100K });
+      expect(large.status).toBe(413);
+      expect(JSON.parse(large.body)).toMatchObject({ jsonrpc: "2.0", error: { code: -32600 } });
+      const zipped = await raw(port, "/mcp", {
         host: HOST,
-        body: OVER_100K,
+        headers: { "Content-Encoding": "gzip" },
+        body: "{}",
+      });
+      expect(zipped.status).toBe(415);
+      expect(JSON.parse(zipped.body)).toMatchObject({ jsonrpc: "2.0" });
+    });
+
+    it("a gzipped body is measured inflated, so it cannot pass a route's limit", async () => {
+      const zipped = gzipSync(OVER_100K);
+      expect(zipped.length).toBeLessThan(10_000);
+      const res = await fetch(`http://${HOST}${apiPaths.API_CLOSE}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Content-Encoding": "gzip" },
+        body: zipped,
       });
       expect(res.status).toBe(413);
-      expect(JSON.parse(res.body)).toMatchObject({ error: "PAYLOAD_TOO_LARGE" });
     });
 
     it("a chunked ~80 kB POST /api/license/activate (no Content-Length) is 413 at 64 KB", async () => {
@@ -297,6 +354,78 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
       expect(JSON.parse(res.body)).toMatchObject({ error: "FORBIDDEN" });
     });
 
+    it("a foreign Origin on /api/upload → the SDK Origin check's 403", async () => {
+      const res = await raw(port, apiPaths.API_UPLOAD, {
+        host: HOST,
+        headers: { Origin: "https://evil.com" },
+        declaredButStalled: STALL,
+      });
+      expect(res.status).toBe(403);
+      expect(JSON.parse(res.body)).toMatchObject({
+        error: { message: "Invalid Origin: evil.com" },
+      });
+    });
+
+    // The root gate is the only Host and Origin check these have.
+    for (const [method, path] of [
+      ["GET", "/"],
+      ["GET", "/index.html"],
+      ["GET", "/no/such/path"],
+      ["POST", "/no/such/path"],
+      ["OPTIONS", apiPaths.API_UPLOAD],
+      ["POST", "/mcp"],
+      ["DELETE", "/mcp"],
+    ]) {
+      it(`${method} ${path} refuses a foreign Host and a foreign Origin`, async () => {
+        const host = await raw(port, path, { method, host: "evil.com" });
+        expect(host.status).toBe(403);
+        expect(host.body).toContain("Invalid Host: evil.com");
+        const origin = await raw(port, path, {
+          method,
+          host: HOST,
+          headers: { Origin: "https://evil.com" },
+        });
+        expect(origin.status).toBe(403);
+        expect(origin.body).toContain("Invalid Origin: evil.com");
+      });
+    }
+
+    it("the client itself is served to a local Host", async () => {
+      const res = await raw(port, "/", { method: "GET", host: HOST });
+      expect(res.status).toBe(200);
+      expect(res.body).toContain("client");
+    });
+
+    // The gate and the parser sit on the route itself, so a spelling Express
+    // routes there cannot reach one without the other.
+    for (const path of [modelsContract.API_MODELS, apiPaths.API_LICENSE_ACTIVATE]) {
+      for (const spelling of [path, `${path}/`, path.toUpperCase()]) {
+        it(`${spelling} from another local page is refused before its body is read`, async () => {
+          const res = await raw(port, spelling, {
+            host: HOST,
+            headers: { Origin: "http://127.0.0.1:1" },
+            declaredButStalled: STALL,
+          });
+          expect(res.status).toBe(403);
+          expect(JSON.parse(res.body)).toMatchObject({ code: "OWN_WINDOW_ONLY" });
+        });
+      }
+    }
+
+    // The Windows desktop window's origin. SDK v2's default list is localhost
+    // names only, and its check is in front of all of /api (#1505).
+    for (const origin of [`http://${TAURI_HOSTNAME}`, "tauri://localhost"]) {
+      it(`Origin ${origin} gets past the SDK check, and is granted CORS`, async () => {
+        const res = await raw(port, apiPaths.API_CLOSE, {
+          host: HOST,
+          headers: { Origin: origin },
+          body: "{}",
+        });
+        expect(res.status).toBe(400);
+        expect(res.headers["access-control-allow-origin"]).toBe(origin);
+      });
+    }
+
     for (const path of ["/api/models/secrets/%zz", "/api/integrations/secrets/%zz"]) {
       it(`${path} with Host: evil.com → the SDK 403, never a param-decode 400`, async () => {
         const res = await raw(port, path, { host: "evil.com", body: "{}" });
@@ -324,11 +453,9 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
 // ── D: auth and loopback still answer first (Linux: needs 127.0.0.2) ─────────
 
 describe.skipIf(process.platform !== "linux")(
-  "#1981 D — auth and enforceLoopbackMutation answer before the pre-parse router (Linux only — needs a bindable 127.0.0.2 source address)",
+  "#1981 D — auth and enforceLoopbackMutation answer before any body is read (Linux only — needs a bindable 127.0.0.2 source address)",
   () => {
-    // Not the regression proof: this held before #1981 too. It pins that the
-    // pre-parse router stays mounted below both, so a non-loopback peer never
-    // gets a 70 MB body read on its behalf.
+    // A non-loopback peer never gets a 70 MB body read on its behalf.
     const TOKEN = "test-token-1981-body-order";
     let port: number;
     let server: Server;
@@ -364,18 +491,30 @@ describe.skipIf(process.platform !== "linux")(
   },
 );
 
-// ── E: the copied Host check answers exactly as the SDK's ────────────────────
+// ── E: the copied Host and Origin checks answer exactly as the SDK's ─────────
 
-describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host check", () => {
-  type Config = { host: string; allowedHosts?: string[] };
+describe("#1981 E — sdkRequestGateFor matches createMcpExpressApp's Host and Origin checks", () => {
+  type Config = Parameters<typeof sdkRequestGateFor>[0];
+
+  // The parity rows give the SDK and the copy the same list, so they can't see
+  // a list that lost a local name. IPv6 must keep its brackets to match a Host.
+  it("a non-loopback bind still accepts every local Host name", () => {
+    expect(sdkAppOptionsFor("0.0.0.0", "192.168.1.50").allowedHosts?.slice().sort()).toEqual(
+      ["127.0.0.1", "192.168.1.50", "[::1]", "localhost", TAURI_HOSTNAME].sort(),
+    );
+    // An IPv6 one too: the SDK compares it with its brackets on.
+    const v6 = sdkAppOptionsFor("::", "fe80::1");
+    expect(v6.allowedHosts).toContain("[fe80::1]");
+    expect(v6.allowedOrigins).toContain("[fe80::1]");
+  });
+
   const CONFIGS: Config[] = [
+    // The shipped shape: the options server.ts really uses.
+    sdkAppOptionsFor("127.0.0.1"),
     { host: "127.0.0.1" },
     { host: "localhost" },
     { host: "::1" },
-    {
-      host: "0.0.0.0",
-      allowedHosts: ["127.0.0.1", "localhost", "[::1]", "192.168.1.50", TAURI_HOSTNAME],
-    },
+    sdkAppOptionsFor("0.0.0.0", "192.168.1.50"),
     { host: "0.0.0.0" },
     { host: "::" },
     // Unreachable in production while LAN_BIND_ENABLED is false; parity only.
@@ -389,6 +528,17 @@ describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host ch
     TAURI_HOSTNAME,
     "192.168.1.50:1",
     "not a host[",
+  ];
+  const ORIGINS = [
+    undefined,
+    "null",
+    "http://127.0.0.1:5173",
+    `http://${TAURI_HOSTNAME}`,
+    `https://${TAURI_HOSTNAME}`,
+    "tauri://localhost",
+    `http://${TAURI_HOSTNAME}.evil.com`,
+    "https://evil.com",
+    "not an origin",
   ];
 
   async function listen(app: ReturnType<typeof express>): Promise<{ port: number; srv: Server }> {
@@ -420,7 +570,7 @@ describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host ch
   }
 
   for (const cfg of CONFIGS) {
-    it(`host=${cfg.host}${cfg.allowedHosts ? " + allowedHosts" : ""}`, async () => {
+    it(`host=${cfg.host}${cfg.allowedHosts ? " + allowedHosts" : ""}${cfg.allowedOrigins ? " + allowedOrigins" : ""}`, async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
         const sdk = createMcpExpressApp(cfg) as unknown as ReturnType<typeof express>;
@@ -428,18 +578,26 @@ describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host ch
           res.status(200).json({ ok: true }),
         );
         const copy = express();
-        copy.use(sdkHostValidationFor(cfg.host, cfg.allowedHosts));
+        copy.use(sdkRequestGateFor(cfg));
         copy.post("/x", (_req: unknown, res: { status(n: number): { json(b: unknown): void } }) =>
           res.status(200).json({ ok: true }),
         );
         const a = await listen(sdk);
         const b = await listen(copy);
         try {
-          for (const host of HOSTS) {
-            const ra = await raw(a.port, "/x", { host, body: "{}" });
-            const rb = await raw(b.port, "/x", { host, body: "{}" });
-            expect({ host, status: rb.status, body: rb.body }).toEqual({
+          const cases = [
+            ...HOSTS.map((host) => ({ host, origin: undefined as string | undefined })),
+            ...ORIGINS.map((origin) => ({ host: "127.0.0.1:1", origin })),
+            // Both refused: the answer says which check ran first.
+            { host: "evil.com", origin: "https://evil.com" },
+          ];
+          for (const { host, origin } of cases) {
+            const opts: RawOpts = { host, body: "{}", headers: origin ? { Origin: origin } : {} };
+            const ra = await raw(a.port, "/x", opts);
+            const rb = await raw(b.port, "/x", opts);
+            expect({ host, origin, status: rb.status, body: rb.body }).toEqual({
               host,
+              origin,
               status: ra.status,
               body: ra.body,
             });
@@ -458,160 +616,184 @@ describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host ch
   }
 });
 
-// ── F: the table matches the registrations ────────────────────────────────────
+// ── F: every POST route, as the running app holds it ─────────────────────────
 
-describe("#1981 F — ROUTE_OWNED_BODY_PARSERS lists every route-level body parser", () => {
-  const VALUES = new Map<string, string>();
-  for (const mod of [
-    apiPaths,
-    acpContract,
-    integrationsContract,
-    modelsContract,
-    integrationsRoutes,
-    modelsRoutes,
-  ]) {
-    for (const [name, value] of Object.entries(mod)) {
-      if (name.startsWith("API_") && typeof value === "string") VALUES.set(name, value);
-    }
-  }
-  const DEAD =
-    "a route-level body parser not listed in ROUTE_OWNED_BODY_PARSERS is dead code (#1981)";
+type Layer = {
+  handle: { name: string; stack?: unknown };
+  route?: { path: string; methods: Record<string, boolean>; stack: Layer[] };
+};
 
-  it("every registration that names a parser has the matching row, and nothing else does", () => {
-    const expected = new Map<string, string>();
-    for (const reg of mutatingRegistrations()) {
-      let kinds: string[] | undefined;
-      if (/\brejectOversizeLicenseBody\b/.test(reg.call)) kinds = ["license"];
-      else if (/\bscratchpadJsonBody\b/.test(reg.call)) kinds = ["scratchpad"];
-      else if (/\blargeBody\b/.test(reg.call)) {
-        // "models-own-window" (#2404): the two local-model settings POSTs, whose
-        // pre-parse layer tests for Tandem's own window before the 100 kB parser.
-        // "license-remove" (#2707): deactivate, whose pre-parse layer tests for
-        // the own window before the 100 kB parser.
-        // "acp-own-window" (ADR-060): the managed ACP POST routes, whose
-        // pre-parse layer tests own-window + desktop token before the 100 kB parser.
-        kinds = [
-          "upload",
-          "reload",
-          "small",
-          "models-own-window",
-          "license-remove",
-          "acp-own-window",
-        ];
-      }
-      if (!kinds) continue;
-      expect(reg.method, `${reg.constant}: the pre-parse router registers POST only`).toBe("post");
-      const path = VALUES.get(reg.constant);
-      expect(path, `${reg.constant}: path constant not resolvable`).toBeDefined();
-      const kind = ROUTE_OWNED_BODY_PARSERS[path as string];
-      expect(kinds, `${reg.file} ${reg.constant}: ${DEAD}`).toContain(kind);
-      expected.set(path as string, kind);
-    }
-    expect(Object.keys(ROUTE_OWNED_BODY_PARSERS).sort()).toEqual([...expected.keys()].sort());
-  });
+function layersOf(server: Server): Layer[] {
+  const app = server.listeners("request")[0] as unknown as { router: { stack: Layer[] } };
+  return app.router.stack;
+}
 
-  it("the 70 MB parser has exactly one row, /api/upload", () => {
-    expect(ROUTE_OWNED_BODY_PARSERS[apiPaths.API_UPLOAD]).toBe("upload");
-    expect(Object.values(ROUTE_OWNED_BODY_PARSERS).filter((k) => k === "upload")).toHaveLength(1);
-  });
-});
-
-// ── G: the router's shape ─────────────────────────────────────────────────────
-
-describe("#1981 G — the pre-parse router never answers a success", () => {
-  const SRC_PATH = fileURLToPath(
-    new URL("../../src/server/mcp/api-body-preparse.ts", import.meta.url),
+/** Every `/api` route the app answers POST on, with its handlers in order. */
+function postRoutes(server: Server): Array<{ path: string; handlers: unknown[] }> {
+  return layersOf(server).flatMap(({ route }) =>
+    route?.path.startsWith("/api/") && (route.methods.post || route.methods._all)
+      ? [{ path: route.path, handlers: route.stack.map((l) => l.handle) }]
+      : [],
   );
-  const code = readFileSync(SRC_PATH, "utf-8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+}
 
-  it("source: no response writes, no app registrations, the Host gate first", () => {
-    expect(code).not.toMatch(/\bres\.(json|send|status|end)\b/);
-    expect(code).not.toMatch(/\bapp\./);
-    const gate = code.indexOf("router.use(sdkHostGate)");
-    expect(gate).toBeGreaterThan(-1);
-    expect(gate).toBeLessThan(code.indexOf("router.post("));
+describe("#2304 F — every /api POST names one body parser, after its gates", () => {
+  let port: number;
+  let server: Server;
+  let clientDir: string;
+
+  beforeAll(async () => {
+    port = await allocPort();
+    clientDir = mkdtempSync(join(tmpdir(), "tandem-routes-"));
+    server = await startWithEveryRoute(port, clientDir);
+  });
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(clientDir, { recursive: true, force: true });
   });
 
-  it("runtime: stack[0] lets a preflight out, stack[1] is the path-less gate; each route is POST-only, mw first, a parser last", () => {
-    const sdkHostGate = vi.fn();
-    const mw = vi.fn();
-    const largeBody = vi.fn();
-    const modelsOwnWindowGate = vi.fn();
-    const licenceActivateGate = vi.fn();
-    const licenceRemoveGate = vi.fn();
-    const acpOwnWindowGate = vi.fn();
-    const router = createApiBodyPreParser({
-      sdkHostGate,
-      mw,
-      largeBody,
-      modelsOwnWindowGate,
-      licenceActivateGate,
-      licenceRemoveGate,
-      acpOwnWindowGate,
-    }) as unknown as {
-      stack: Array<{
-        handle: unknown;
-        route?: {
-          path: string | string[];
-          methods: Record<string, boolean>;
-          stack: Array<{ handle: unknown }>;
-        };
-      }>;
-    };
-    expect(router.stack[0].handle).toBe(exitRouterOnPreflight);
-    expect(router.stack[0].route).toBeUndefined();
-    expect(router.stack[1].handle).toBe(sdkHostGate);
-    expect(router.stack[1].route).toBeUndefined();
-
-    const parsers = new Set<unknown>([
-      largeBody,
-      reloadBodyParser,
-      smallBodyParser,
-      licenseBodyParser,
-      scratchpadJsonBody,
-    ]);
-    const paths: string[] = [];
-    for (const layer of router.stack.slice(2)) {
-      const route = layer.route;
-      expect(route, "every layer after the gate is a route").toBeDefined();
-      if (!route) continue;
-      expect(route.methods).toEqual({ post: true });
-      expect(route.stack[0].handle).toBe(mw);
-      expect(parsers.has(route.stack[route.stack.length - 1].handle)).toBe(true);
-      // The only handlers allowed between `mw` and the parser: on the licence
-      // routes, their own-window test (#2707) then the declared-length check;
-      // on the local-model settings POSTs, their own-window test (#2404);
-      // on the managed ACP POSTs, their own-window + desktop-token gate (ADR-060).
-      const routePaths = Array.isArray(route.path) ? route.path : [route.path];
-      const ownWindowLayer = routePaths.every(
-        (p) => ROUTE_OWNED_BODY_PARSERS[p] === "models-own-window",
-      );
-      const kindOf = (k: string) => routePaths.every((p) => ROUTE_OWNED_BODY_PARSERS[p] === k);
-      if (kindOf("license")) {
-        expect(route.stack.map((l) => l.handle)).toEqual([
-          mw,
-          licenceActivateGate,
-          rejectOversizeLicenseBody,
-          licenseBodyParser,
-        ]);
-      } else if (kindOf("license-remove")) {
-        expect(route.stack.map((l) => l.handle)).toEqual([mw, licenceRemoveGate, smallBodyParser]);
-      } else if (kindOf("acp-own-window")) {
-        expect(route.stack.map((l) => l.handle)).toEqual([mw, acpOwnWindowGate, smallBodyParser]);
-      } else if (!ownWindowLayer) {
-        expect(route.stack.length).toBe(2);
-      }
-      if (ownWindowLayer) {
-        expect(route.stack.map((l) => l.handle)).toEqual([
-          mw,
-          modelsOwnWindowGate,
-          smallBodyParser,
-        ]);
-      }
-      paths.push(...(Array.isArray(route.path) ? route.path : [route.path]));
+  const PARSERS = new Set<unknown>([
+    uploadBody,
+    reloadBody,
+    licenseBody,
+    smallBody,
+    mcpBody,
+    scratchpadJsonBody,
+    windowCopyBody,
+  ]);
+  /** Not the 100 kB default. A new entry is a decision about what a caller may make Tandem hold. */
+  const OWN_LIMIT = new Map<string, unknown>([
+    [apiPaths.API_UPLOAD, uploadBody],
+    [apiPaths.API_DOCUMENT_RELOAD, reloadBody],
+    [apiPaths.API_SCRATCHPAD, scratchpadJsonBody],
+    [apiPaths.API_WINDOW_COPY, windowCopyBody],
+    [apiPaths.API_LICENSE_ACTIVATE, licenseBody],
+  ]);
+  it("each has exactly one parser, last before its handler and with the expected limit", () => {
+    const routes = postRoutes(server);
+    for (const { path, handlers } of routes) {
+      expect(handlers.filter((h) => PARSERS.has(h)).length, `${path}: body parsers`).toBe(1);
+      expect(handlers.at(-2), `${path}: its parser`).toBe(OWN_LIMIT.get(path) ?? smallBody);
+      // The Host and CORS check, always ahead of the parser.
+      expect(handlers.includes(apiMiddleware), `${path}: apiMiddleware`).toBe(true);
     }
-    expect(paths.sort()).toEqual(Object.keys(ROUTE_OWNED_BODY_PARSERS).sort());
+    for (const path of OWN_LIMIT.keys()) expect(routes.map((x) => x.path)).toContain(path);
+  });
+
+  it("a declared oversize licence is refused before the 64 KB parse", () => {
+    const activate = postRoutes(server).find((x) => x.path === apiPaths.API_LICENSE_ACTIVATE);
+    expect(activate?.handlers.at(-3)).toBe(rejectOversizeLicenseBody);
+  });
+
+  describe("a route only Tandem's own window may write", () => {
+    const OWN_WINDOW = [
+      "/api/models",
+      "/api/license/",
+      "/api/acp/",
+      apiPaths.API_DOCUMENT_MAKE_EDITABLE,
+      apiPaths.API_PMD_COMMENTS,
+      codexContract.API_CODEX_WAKE,
+    ];
+    const headers = { Origin: "http://127.0.0.1:1" };
+    const ownWindowRoutes = () => {
+      const routes = postRoutes(server).filter(({ path }) =>
+        OWN_WINDOW.some((prefix) => path.startsWith(prefix)),
+      );
+      for (const prefix of OWN_WINDOW) {
+        expect(routes.some(({ path }) => path.startsWith(prefix))).toBe(true);
+      }
+      return routes;
+    };
+
+    it("refuses another local page before the body is read", async () => {
+      for (const { path } of ownWindowRoutes()) {
+        const res = await raw(port, path.replace(/:\w+/g, "x"), {
+          host: `127.0.0.1:${port}`,
+          headers,
+          declaredButStalled: 80_000_000,
+        });
+        expect(res.status, path).toBe(403);
+        expect(JSON.parse(res.body), path).toMatchObject({ code: "OWN_WINDOW_ONLY" });
+      }
+    });
+
+    // docs/security.md relies on both: this is what is left if a registration
+    // ever loses its gate.
+    it("refuses it again in the handler, with no gate in front", async () => {
+      const app = express();
+      for (const { path, handlers } of ownWindowRoutes()) {
+        app.post(path, smallBody, handlers.at(-1) as Handler);
+      }
+      const barePort = await allocPort();
+      const bare = app.listen(barePort, "127.0.0.1");
+      try {
+        for (const { path } of ownWindowRoutes()) {
+          const res = await raw(barePort, path.replace(/:\w+/g, "x"), {
+            host: `127.0.0.1:${barePort}`,
+            headers,
+            body: "{}",
+          });
+          expect(res.status, path).toBe(403);
+          expect(JSON.parse(res.body), path).toMatchObject({ code: "OWN_WINDOW_ONLY" });
+        }
+      } finally {
+        await new Promise<void>((resolve) => bare.close(() => resolve()));
+      }
+    });
+  });
+
+  // The licence table and the other source-reading suites work from
+  // `mutatingRegistrations()`, which sees `app.post(API_X, …)` and nothing else.
+  it("the app holds no mutating /api route the source scan cannot see", () => {
+    const VALUES = new Map<string, string>();
+    for (const mod of [
+      apiPaths,
+      acpContract,
+      codexContract,
+      integrationsContract,
+      modelsContract,
+      integrationsRoutes,
+      modelsRoutes,
+    ]) {
+      for (const [name, value] of Object.entries(mod)) {
+        if (name.startsWith("API_") && typeof value === "string") VALUES.set(name, value);
+      }
+    }
+    const scanned = mutatingRegistrations().map((reg) => {
+      const path = VALUES.get(reg.constant);
+      expect(path, `${reg.file} ${reg.constant}: path constant not resolvable`).toBeDefined();
+      return `${reg.method} ${path}`;
+    });
+    const held = layersOf(server).flatMap(({ route }) =>
+      route?.path.startsWith("/api")
+        ? Object.keys(route.methods)
+            .filter((m) => !["get", "head", "options"].includes(m))
+            .map((m) => `${m} ${route.path}`)
+        : [],
+    );
+    expect(held.sort()).toEqual(scanned.sort());
+  });
+
+  it("there is one root gate, above /mcp, every /api route and the client, and no root parser", () => {
+    const layers = layersOf(server);
+    // Two routers and no more: the gate, then /mcp. A third, or a mounted app
+    // (`createMcpExpressApp` makes one, with a parser), would hide its routes
+    // from the tests above.
+    const routers = layers.flatMap((l, i) => (Array.isArray(l.handle.stack) ? [i] : []));
+    expect(routers).toHaveLength(2);
+    expect(layers.filter((l) => l.handle.name === "mounted_app")).toEqual([]);
+    const [gate, mcp] = routers;
+    expect(mcp).toBe(gate + 1);
+    const above = layers.slice(0, gate).flatMap((l) => (l.route ? [l.route.path] : []));
+    expect(above).toEqual([
+      apiPaths.API_HEALTH,
+      "/.well-known/oauth-protected-resource/mcp",
+      "/.well-known/oauth-protected-resource",
+    ]);
+    expect(layers.findIndex((l) => l.handle.name === "serveStatic")).toBeGreaterThan(mcp);
+    const mcpLayers = layers[mcp].handle.stack as Layer[];
+    expect(mcpLayers[0].handle).toBe(mcpBody);
+    expect(mcpLayers.slice(1).map((l) => l.route?.path)).toEqual(["/mcp", "/mcp", "/mcp"]);
+    expect(layers.filter((l) => l.handle.name === "jsonParser")).toEqual([]);
   });
 });

@@ -8,11 +8,12 @@
  * refuses with `PMD_DISK_INVALID` and leaves the file as it was.
  */
 
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as Y from "yjs";
 
 vi.mock(import("../../src/server/platform"), async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/server/platform")>();
@@ -198,14 +199,6 @@ describe(".pmd open, edit and Save", () => {
     expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(true);
   });
 
-  it("tandem_convertToMarkdown refuses a .pmd: its Markdown copy is the editor's Save As", async () => {
-    const p = await writeFixture("tool.pmd", FILE);
-    await openFromDisk(p);
-    const result = await call("tandem_convertToMarkdown");
-    expect(JSON.stringify(result)).toContain("Only .docx documents can be converted");
-    await expect(fs.access(path.join(tmpDir, "tool.md"))).rejects.toThrow();
-  });
-
   it("a save with nothing to write still clears the session's unsaved mark", async () => {
     const p = await writeFixture("undone.pmd", FILE);
     const opened = await openFromDisk(p);
@@ -272,6 +265,37 @@ describe(".pmd open, edit and Save", () => {
     );
     expect(JSON.stringify(saved)).not.toContain("Docs");
     expect(await fs.readFile(p, "utf-8")).toBe(body);
+  });
+
+  it("a save refused for formatting says what to change, and where, without quoting it", async () => {
+    const p = await writeFixture("touching.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const paragraph = getOrCreateDocument(opened.documentId)
+      .getXmlFragment("default")
+      .get(1) as Y.XmlElement;
+    const inner = paragraph.get(0) as Y.XmlText;
+    inner.insert(inner.length, " v2", {});
+    inner.insert(inner.length, "(draft)", { italic: {} });
+    const content = (await call("tandem_getTextContent")).data as { text: string };
+    const from = content.text.indexOf("(draft)");
+
+    const saved = await call("tandem_save");
+    expect(saved).toMatchObject({
+      error: true,
+      details: { errorCode: "PMD_SAVE_REFUSED", spot: { from, to: from + "(draft)".length } },
+    });
+    expect(JSON.stringify(saved)).toContain("Put a space before the italic text");
+    expect(JSON.stringify(saved)).not.toContain("(draft)");
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+
+    // The window that asked is told once: its answer names the notice it also gets.
+    const manual = await saveDocumentToDisk(opened.documentId, "manual");
+    expect(manual.noticeId).toBe(getBuffer().at(-1)?.id);
+    expect(getBuffer().at(-1)?.message).not.toContain("(draft)");
+
+    inner.insert(inner.length - "(draft)".length, " ", {});
+    expect((await saveDocumentToDisk(opened.documentId, "manual")).status).toBe("saved");
+    expect(await fs.readFile(p, "utf-8")).toContain("v2 *(draft)*");
   });
 
   it("a save whose file vanished before it was read is skipped, never an error", async () => {
@@ -368,18 +392,13 @@ describe(".pmd open, edit and Save", () => {
     expect(await fs.readFile(p, "utf-8")).toBe(FILE);
   });
 
-  it("the Markdown copy of a .pmd is always written beside it, never in a named directory", async () => {
+  it("the Markdown copy of a .pmd is written beside it", async () => {
     const p = await writeFixture("copy.pmd", FILE);
     const opened = await openFromDisk(p);
-    const elsewhere = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-pmd-elsewhere-"));
-    try {
-      await expect(convertToMarkdown(opened.documentId, elsewhere)).rejects.toMatchObject({
-        code: "INVALID_PATH",
-      });
-      expect(await fs.readdir(elsewhere)).toEqual([]);
-    } finally {
-      await fs.rm(elsewhere, { recursive: true, force: true });
-    }
+    const result = await convertToMarkdown(opened.documentId);
+    expect(path.dirname(result.outputPath)).toBe(path.dirname(p));
+    expect(path.basename(result.outputPath)).toBe("copy.md");
+    expect(await fs.readFile(result.outputPath, "utf-8")).toContain("A single paragraph.");
   });
 
   it("tandem_editList ticks a box on a .pmd, and the save writes `- [x]`", async () => {

@@ -2,22 +2,14 @@
 /**
  * Unified onboarding wizard modal (detection-led, progressive disclosure).
  *
- * MAIN view: the MCP connect machine driven by `createIntegrationWizard()`
+ * The MCP connect machine driven by `createIntegrationWizard()`
  * (detection → card selection → optional Advanced token → applying → done /
- * error), with a "More integrations" section below it surfacing Cowork
- * (opt-in, Windows-only) and an "AI models" row (Set up, which opens
- * Settings → Models & chat; a "coming soon" line only with `BYO_MODELS_ENABLED` false).
- *
- * COWORK sub-view (`view === "cowork"`): a minimal enable screen lifted from
- * CoworkSettings — the firewall/UAC warning renders first and
- * `cowork-enable-confirm-btn` is the SOLE trigger of enable. The `{#if view}`
- * swap lives INSIDE the stable dialog shell (the node carrying
- * `bind:this={dialogEl}`); header/footer/scrim never churn, so the focus
- * trap is preserved across the toggle.
+ * error), then a "More integrations" section whose "AI models" row opens
+ * Settings → Models & chat (a "coming soon" line with `BYO_MODELS_ENABLED` false).
  *
  * App.svelte mounts via `{#if shouldShowWizard}` so closing unmounts the
  * component — that unmount (not `reset()`) is what restores freshness on
- * reopen, including firing the Cowork poller's `onDestroy`.
+ * reopen.
  *
  * Chrome follows the onboarding-modal family (FirstRun/ModelEdit): a single
  * padded card with flowing content — header, body, and actions stack with no
@@ -28,19 +20,10 @@
  */
 
 import { tick, untrack } from "svelte";
-import { BYO_MODELS_ENABLED, COWORK_ENABLED } from "../../shared/constants.js";
+import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import type { ApplyItemResult, ExistingMcpInstall } from "../../shared/integrations/contract.js";
-import {
-  COWORK_PREFLIGHT_CHECKING,
-  COWORK_PREFLIGHT_FAILED,
-  coworkSettingsVariant,
-  formatCoworkError,
-  isTauriRuntime,
-  undetectedDetail,
-} from "../cowork/cowork-helpers.js";
-import { coworkToggleIntegration, type InvokeFn, loadInvoke } from "../cowork/cowork-invoke.js";
+import { isSelectableInstall } from "../../shared/integrations/record-match.js";
 import { picksSomethingNew } from "../hooks/integration-wizard-merge.js";
-import type { AiRemedy } from "../hooks/useAiReadiness.svelte.js";
 import {
   autostartWizardDefault,
   createAutostart,
@@ -48,11 +31,8 @@ import {
   writeAutostartDecided,
 } from "../hooks/useAutostart.svelte.js";
 import { createClaudeCliStatus } from "../hooks/useClaudeCliStatus.svelte.js";
-import { createSubnetPreflight } from "../hooks/useCoworkPreflight.svelte.js";
-import { createCoworkStatus } from "../hooks/useCoworkStatus.svelte.js";
 import {
   createIntegrationWizard,
-  isSelectable,
   type PickedIntegration,
 } from "../hooks/useIntegrationWizard.svelte.js";
 import {
@@ -60,15 +40,19 @@ import {
   type ReachabilityStatus,
   type ReachabilityTarget,
 } from "../hooks/useReachabilityCheck.svelte.js";
-import { resultErrorText } from "../utils/apply-result-text.js";
+import type { AiRemedy } from "../status/ai-cta.js";
+import { isTauriRuntime } from "../tauri/runtime.js";
+import { appliedText, resultErrorText } from "../utils/apply-result-text.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";
 import { closeReasonOf, type WizardCloseReason } from "../utils/model-first-run.js";
 import IntegrationTargetCard from "./IntegrationTargetCard.svelte";
 import {
   computeDoneHeaderState,
+  otherAssistantsOnly,
   type PushSupportNote,
   pushSupportNote,
+  reachabilityText,
   type TandemClaudeLive,
   tandemClaudeDoneCopy,
   tandemClaudeIsStartingOrRunning,
@@ -137,15 +121,6 @@ let {
 // same pattern of pointing directly at the backend port.
 const wizard = createIntegrationWizard({ baseUrl: MCP_BASE_URL });
 
-// Single Cowork source of truth (feeds both the "More integrations" row and
-// the Cowork sub-view). `getActive` is a PURE runtime check — it must never
-// read coworkStatus.status/.loading, or the hook's own $effect (which writes
-// them) would self-trigger `effect_update_depth_exceeded`. In the browser
-// getActive() is false → the hook's effect early-returns, no interval ever
-// starts; on Tauri the poller lives only while this component is mounted.
-// Same early return while Cowork ships dark (ADR-055).
-const coworkStatus = createCoworkStatus(() => COWORK_ENABLED && isTauriRuntime());
-
 /* Start at login (#1463 step 3). A MITIGATION, not a fix: it reduces how often
    a user reaches Claude Code with Tandem down, and closes nothing — it is
    desktop-only, and covers neither a crash, a deliberate quit, nor anyone who
@@ -207,8 +182,6 @@ async function toggleWizardAutostart(box: HTMLInputElement): Promise<void> {
   await wizardAutostart.toggle(box.checked);
   resyncCheckbox(box, wizardAutostart.status?.enabled ?? false);
 }
-// Render subscriptions (NOT effect reads) — safe.
-const coworkVariant = $derived(coworkSettingsVariant(coworkStatus.status));
 
 // Claude CLI binary probe for the empty state's one-click install. `getActive`
 // reads only externals (`open`, `wizard.step`) — never cliStatus' own state —
@@ -250,6 +223,10 @@ let offerPhase = $state<"idle" | "installed" | "not-detected">("idle");
 // `applied` rows are verified; the join to `config.transport` mirrors
 // `resultLabel`'s picked-lookup. `getActive` is PURE; the targets closure is
 // snapshotted inside the hook (never read reactively in its effect).
+const kindOf = (id: string) => wizard.picked.find((p) => p.id === id)?.config.kind;
+/** Set when no Claude was picked, so the copy names what was. */
+const others = $derived(otherAssistantsOnly(wizard.picked.map((p) => p.config.kind)));
+const doneName = $derived(others ?? "Claude");
 const reachabilityTargets = $derived(
   wizard.applyResults
     .filter((r) => r.status === "applied")
@@ -281,7 +258,8 @@ const installedHereAndApplied = $derived(
   offerPhase === "installed" && wizard.picked.some((p) => p.config.kind === "claude-code"),
 );
 const userClaudeConnected = $derived(
-  reachability.claudeConnected &&
+  others === null &&
+    reachability.claudeConnected &&
     wizard.tandemClaude !== "starting" &&
     wizard.tandemClaude !== "running" &&
     tandemClaudeLive?.running !== true &&
@@ -329,9 +307,6 @@ const whatsNext = $derived.by(
  */
 const pointsAtSettings = $derived(wizard.picked.some((p) => p.config.kind === "claude-code"));
 
-// MAIN ↔ COWORK sub-view toggle. Reset to "main" on (re)open below.
-let view = $state<"main" | "cowork">("main");
-
 /**
  * The one live region for all three `loadingDots` progress lines (#1431).
  *
@@ -351,22 +326,16 @@ let view = $state<"main" | "cowork">("main");
  * could verify.
  */
 const progressAnnouncement = $derived.by(() => {
-  if (view === "cowork") return "";
   if (wizard.step === "connect") {
     if (wizard.detecting) return "Looking for Claude on your computer…";
     return cliStatus.installing ? "Installing Claude Code…" : "";
   }
-  if (wizard.step === "applying") return "Connecting Claude…";
+  if (wizard.step === "applying") return `Connecting ${doneName}…`;
   if (wizard.step === "done" && reachability.phase === "verifying") {
-    return "Verifying Claude can reach Tandem…";
+    return `Verifying ${doneName} can reach Tandem…`;
   }
   return "";
 });
-// Per-mount Cowork enable state — component-local $state so unmount clears it
-// and reopen is clean (explicitly NOT a module-level singleton).
-let coworkBusy = $state(false);
-let coworkError = $state<string | null>(null);
-const coworkProbe = createSubnetPreflight();
 
 let dialogEl: HTMLElement | null = $state(null);
 let prevFocus: Element | null = null;
@@ -386,100 +355,9 @@ $effect(() => {
 
 $effect(() => {
   if (!open) return;
-  // Reset to the MAIN view on (re)open. Unconditional (not `if (view ===
-  // "cowork")`) so this effect never subscribes to `view` and can't re-fire
-  // on a MAIN↔COWORK toggle. Defensive — a fresh mount already inits "main".
-  view = "main";
   // Kick off detection on open. begin() is idempotent — calling on re-open
   // refreshes the existing-entries list.
   void wizard.begin();
-});
-
-/** Enter the Cowork sub-view and pre-flight subnet detection (#1298).
- *
- *  Unlike the other two Enable surfaces this one has no confirm step — the
- *  button in the footer fires the real enable directly — so the probe hangs off
- *  view entry instead. Same contract as the other two: only a structured
- *  firewall error swaps the button for a retry; a probe that could not run
- *  leaves the button alone rather than blocking an enable that would have
- *  worked — it only says so, and only when the failure was ours (#1436). */
-function openCoworkView(): void {
-  coworkError = null;
-  coworkBusy = false;
-  // #1432: no `pluginCopyResult` reset here any more. The copy state moved into
-  // `PushRoutesInfo`, and this assignment unmounts that component, so the
-  // remount IS the reset — see its declaration comment.
-  view = "cowork";
-  void coworkProbe.run();
-}
-
-/** Leave the sub-view, abandoning any probe still in flight.
- *
- *  Load-bearing, not hygiene: `run()` deliberately does NOT clear `preflight`
- *  (clearing it would unmount the retry button mid-re-probe), so `reset()` is
- *  the only thing that does. Every exit from the sub-view must come through
- *  here or a stale hint paints on re-entry. */
-function leaveCoworkView(): void {
-  coworkProbe.reset();
-  view = "main";
-}
-
-/** Enable Cowork. `cowork-enable-confirm-btn` is the SOLE caller — never the
- *  footer, never sub-view mount. On success (or UAC-declined, which the Rust
- *  side leaves fail-closed with enabled:false) we refetch and return to MAIN
- *  so the Cowork row reflects the committed outcome; a thrown firewall error
- *  (incl. adminDeclined) shows inline and keeps the user on the sub-view.
- *
- *  Same hazard as `CoworkSettings.svelte`'s `handleToggleOn`: `refetch()` can
- *  swallow its own failure and return without storing a fresh status. Leaving
- *  the sub-view on a failed read-back would paint `coworkRowDetail` from the
- *  stale pre-enable status on MAIN — "Let a teammate's Claude join…" over an
- *  integration that is actually now connected. Gate the return on the
- *  read-back succeeding; a failed one leaves the user on the sub-view, whose
- *  own copy is accurate, until a retry or the next poll catches up. */
-async function enableCowork(): Promise<void> {
-  coworkBusy = true;
-  coworkError = null;
-  try {
-    const invoke: InvokeFn = await loadInvoke();
-    // Degraded-success warnings (#1438) are not rendered here for the same
-    // reason as `CoworkOnboardingStep`: a successful enable leaves this
-    // sub-view, so a caveat shown now is discarded unread, and the per-workspace
-    // facts behind it return on every status read for the settings panel to
-    // show. Discarding the payload is a decision here, not an oversight.
-    await coworkToggleIntegration(invoke, true);
-    const readBack = await coworkStatus.refetch();
-    if (readBack) leaveCoworkView();
-  } catch (err) {
-    const raw = err instanceof Error ? err.message : String(err);
-    coworkError = formatCoworkError(raw);
-  } finally {
-    coworkBusy = false;
-  }
-}
-
-/** Human-readable state line for the Cowork row in "More integrations". */
-const coworkRowDetail = $derived.by(() => {
-  if (coworkVariant === "loading") return "Checking…";
-  if (coworkVariant === "unsupported") return "Coming soon to macOS & Linux";
-  if (coworkVariant === "undetected") {
-    // Three honest sub-states (see undetectedDetail): no Claude Desktop at
-    // all, Claude present but Cowork never run, or sessions found in a
-    // location the path guard rejects (network-redirected / synced AppData).
-    const s = coworkStatus.status;
-    const detail = s ? undetectedDetail(s) : "noClaude";
-    if (detail === "blocked") {
-      return "Found in a network-redirected or synced location Tandem can't safely configure";
-    }
-    if (detail === "noWorkspacesYet") {
-      return "Claude Desktop detected — run a Cowork session once, then set up here";
-    }
-    return "Not detected on this computer";
-  }
-  const s = coworkStatus.status;
-  if (s?.enabled) return "Connected — token provisioned";
-  if (s?.uacDeclined) return "Setup didn't complete last time — try again from here";
-  return "Let a teammate's Claude join from the Cowork VM";
 });
 
 $effect(() => {
@@ -517,14 +395,11 @@ function retryDetection(): void {
   void wizard.cleanupUnsavedSecrets().catch(() => {});
   wizard.reset({ keepSession: true });
   secretInputs = {};
-  // Same as `openCoworkView` (#1432): `wizard.reset()` sets `step = "connect"`,
+  // #1432: `wizard.reset()` sets `step = "connect"`,
   // and the push-routes block gates on `step === "done"` — so leaving "done"
   // unmounts `PushRoutesInfo`, which is what clears its copy state.
   void wizard.begin();
   void cliStatus.refetch();
-  // The Cowork poller only refreshes every 30s — "Check again" must reflect a
-  // Cowork session the user just started without the wait.
-  void coworkStatus.refetch();
 }
 
 /** One-click install from the empty state. Branch on the RETURNED presence
@@ -604,6 +479,9 @@ const connectLabel = $derived(
   wizard.picked.length === 1 ? `Connect ${wizard.picked[0].config.label}` : "Connect selected",
 );
 
+/** Codex's entry never holds a token. */
+const tokenPicks = $derived(wizard.picked.filter((p) => p.config.kind !== "codex"));
+
 // --- The v1.0 walkthrough (#2198) -------------------------------------------
 const walkthrough = $derived(walkthroughVersion !== null);
 const hasClaudeCodeInstall = $derived(wizard.existing.some((i) => i.target.kind === "claude-code"));
@@ -623,10 +501,11 @@ const keepLabel = $derived(
       ? "Keep this setup"
       : "Continue without connecting",
 );
+/** No card can be ticked: the user has to fix its own file first. */
+const nothingToConnect = $derived(!wizard.existing.some(isSelectableInstall));
 // Connect leads once the user ticks something new (#2199).
 const keepIsPrimary = $derived(
-  (wizard.hasSetupToKeep && !picksSomethingNew(wizard.picked, wizard.existing)) ||
-    !wizard.existing.some(isSelectable),
+  (wizard.hasSetupToKeep && !picksSomethingNew(wizard.picked, wizard.existing)) || nothingToConnect,
 );
 
 // --- The Claude Code offer for a Claude Desktop setup (#2199) ---------------
@@ -638,9 +517,11 @@ let offerBusy = $state(false);
 const hasClaudeDesktopInstall = $derived(
   wizard.existing.some((i) => i.target.kind === "claude-desktop"),
 );
+/** With nothing found at all, the empty state makes the offer. */
+const foundOtherThanClaudeCode = $derived(wizard.existing.length > 0 && !hasClaudeCodeInstall);
 /**
  * What the offer block shows, or null for no block:
- *   - `offer` — Claude Desktop, no Claude Code anywhere: the opt-in.
+ *   - `offer` — another assistant, no Claude Code anywhere: the opt-in.
  *   - `missing` — a Claude Code card, but no Claude Code program: Tandem's own
  *     Claude cannot start (the launcher's `cli-unusable`), so the same Install.
  *   - `installed` / `not-detected` — after an install from here.
@@ -648,18 +529,13 @@ const hasClaudeDesktopInstall = $derived(
  *     (no card): arriving from the chat panel's offer must not be a dead end.
  */
 const offerView = $derived.by((): "offer" | "missing" | "installed" | "not-detected" | null => {
-  if (view !== "main" || wizard.step !== "connect" || wizard.detecting) return null;
+  if (wizard.step !== "connect" || wizard.detecting) return null;
   if (offerPhase !== "idle") return offerPhase;
   const missing = cliStatus.presence === "NOT_INSTALLED" || offerBusy;
-  if (missing) return hasClaudeCodeInstall ? "missing" : hasClaudeDesktopInstall ? "offer" : null;
+  if (missing) return hasClaudeCodeInstall ? "missing" : foundOtherThanClaudeCode ? "offer" : null;
   // Only when asked for, from the chat panel's offer (#2199 review): unasked,
   // it would be an install prompt for something the user did not raise.
-  if (
-    focusClaudeCodeOffer &&
-    cliStatus.presence !== null &&
-    hasClaudeDesktopInstall &&
-    !hasClaudeCodeInstall
-  ) {
+  if (focusClaudeCodeOffer && cliStatus.presence !== null && foundOtherThanClaudeCode) {
     return "not-detected";
   }
   return null;
@@ -757,7 +633,7 @@ const tandemClaudeLine = $derived(tandemClaudeDoneCopy(wizard.tandemClaude, tand
  *  A fact of the kind and of what the apply did, so it needs no probe. */
 function pushSupportNoteFor(id: string): PushSupportNote | null {
   const result = wizard.applyResults?.find((r) => r.id === id);
-  return pushSupportNote(wizard.picked.find((p) => p.id === id)?.config.kind, result?.wakePlugin);
+  return pushSupportNote(kindOf(id), result?.wakePlugin);
 }
 </script>
 
@@ -844,18 +720,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
       data-testid="integration-wizard-reachability-{id}"
       data-reachability-status={status}
     >
-      {#if status === "verifying"}
-        Checking Tandem is reachable…
-      {:else if status === "reachable"}
-        {userClaudeConnected
-          ? "Claude connected just now"
-          : "Server's up — restart Claude and run /mcp to connect it"}
-      {:else if status === "unreachable"}
-        Config written, but the Tandem MCP server isn't responding — start Tandem, then restart
-        Claude.
-      {:else}
-        Tandem starts when Claude Desktop opens
-      {/if}
+      {reachabilityText(status, kindOf(id), userClaudeConnected)}
     </span>
   {/if}
 {/snippet}
@@ -910,17 +775,13 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
     >
       <header class="iw-header">
         <div class="iw-header-text">
-          <h2 class="iw-title">
-            {view === "cowork" ? "Set up Cowork" : "Connect Claude to Tandem"}
-          </h2>
-          {#if view === "main" && wizard.step === "connect" && walkthrough}
+          <h2 class="iw-title">Connect Claude to Tandem</h2>
+          {#if wizard.step === "connect" && walkthrough}
             <p class="iw-subtitle" data-testid="integration-wizard-walkthrough-intro">
               Tandem 1.0: check how Tandem connects to your AI, then keep it or change it.
             </p>
-          {:else if view === "main" && wizard.step === "connect"}
+          {:else if wizard.step === "connect"}
             <p class="iw-subtitle">Connect your AI assistant.</p>
-          {:else if view === "cowork"}
-            <p class="iw-subtitle">Let a teammate's Claude join from the Cowork VM.</p>
           {/if}
         </div>
         <button
@@ -936,7 +797,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
 
       <!-- Out of flow (`srOnly`), so it is not a flex item of `.iw-dialog` and
            costs none of its `gap`. Sibling of the body rather than inside it,
-           so the `{#if view}` swap below can never unmount it. -->
+           so no step change can unmount it. -->
       <LiveRegion
         srOnly
         message={progressAnnouncement}
@@ -944,126 +805,6 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
       />
 
       <div class="iw-body">
-        <!-- The {#if view} swap nests INSIDE the stable .iw-dialog shell (the
-             node carrying bind:this={dialogEl}); only the body content swaps,
-             so the focus trap never re-binds. -->
-        {#if view === "cowork"}
-          <section class="iw-step" data-testid="integration-wizard-cowork-step">
-            {#if coworkStatus.status?.enabled}
-              <div class="iw-whats-next">
-                {@render checkIcon()}
-                <span>
-                  Cowork is enabled. Manage workspaces in Settings&nbsp;→&nbsp;AI&nbsp;Assistant.
-                </span>
-              </div>
-            {:else}
-              <div class="iw-banner-warning">
-                {@render warningIcon()}
-                <span>
-                  Tandem registers itself as a plugin in every detected Cowork workspace so Claude
-                  in Cowork can reach your open documents. This adds a Windows firewall rule so the
-                  Cowork VM can connect back — admin is required once.
-                </span>
-              </div>
-              {#if coworkStatus.status?.vethernetCidr}
-                <p class="iw-hint-text" data-testid="cowork-vethernet-cidr">
-                  Detected Cowork environment:
-                  <code class="iw-code-inline">{coworkStatus.status.vethernetCidr}</code>
-                </p>
-              {/if}
-              {#if coworkStatus.status?.uacDeclined}
-                <p class="iw-hint-text">
-                  A previous attempt couldn't update Windows Firewall (that needs administrator
-                  rights). Enabling writes the workspace plugin entries either way.
-                </p>
-              {/if}
-              <details class="iw-advanced" data-testid="integration-wizard-cowork-explainer">
-                <summary>
-                  {@render chevronIcon()}
-                  What this does &amp; how to verify
-                </summary>
-                <div class="iw-advanced-body">
-                  <p class="iw-hint-text">
-                    You don't add a marketplace or run any commands inside Cowork — Tandem writes
-                    the plugin entry for you. After enabling, open a Cowork session and ask Claude
-                    to open or list your documents; Tandem's tools should appear. If they don't,
-                    re-run “Enable Cowork”.
-                  </p>
-                  <p class="iw-hint-text">
-                    Live updates (annotations and chat as they happen) need the Tandem desktop app
-                    running; the Cowork connection itself is request-and-response.
-                  </p>
-                </div>
-              </details>
-            {/if}
-            <!-- #1376: mounted-before-populated, and the two children are
-                 additive. `useCoworkPreflight.svelte.ts` explains both and is
-                 the one place that should.
-
-                 `display: contents` rather than a box: unlike the other two
-                 surfaces, this wrapper's parent (`.iw-step`) is a flex column
-                 with a `gap`, and a gap applies between items regardless of
-                 their size — so an always-mounted empty wrapper would sit there
-                 as a permanent `--tandem-space-4` of dead air.
-
-                 `:empty` and `display: none` are both wrong here. `:empty`
-                 because the two `{#if}` blocks compile to two `<!>` anchors on
-                 separate source lines, and the WHITESPACE between them is a
-                 text node — `:empty` ignores comments but not that, so the
-                 wrapper never matches. (Joining the source lines would fix the
-                 selector and is not worth the fragility.) `display: none`
-                 because it takes a live region back OUT of the accessibility
-                 tree, restoring the exact bug at the exact moment content
-                 arrives.
-
-                 `display: contents` has its own history of dropping elements
-                 from the a11y tree; Chromium has exposed them since 89 and
-                 this sub-view is WebView2-only (gated on `isTauriRuntime()`
-                 and an `osSupported` Cowork status), so the WebKit path never
-                 renders it. Re-check before reusing this on a surface macOS
-                 can reach. -->
-            <div
-              class="iw-preflight-live"
-              role="status"
-              data-testid="integration-wizard-cowork-preflight-live"
-            >
-              {#if coworkProbe.preflight?.status === "blocked"}
-                <!-- #1298: detection already failed once here; say why rather
-                     than leaving an Enable button that repeats it. -->
-                <div
-                  class="iw-banner-warning"
-                  data-testid="integration-wizard-cowork-preflight-blocked"
-                >
-                  {@render warningIcon()}
-                  <span>{coworkProbe.preflight.hint}</span>
-                </div>
-              {:else if coworkProbe.preflight?.status === "failed"}
-                <!-- #1436: see the note in CoworkSettings. `iw-hint-text`
-                     rather than `iw-banner-warning` on purpose — the claim is
-                     "we don't know", not "this will fail". -->
-                <p
-                  class="iw-hint-text"
-                  data-testid="integration-wizard-cowork-preflight-failed"
-                >
-                  {COWORK_PREFLIGHT_FAILED}
-                </p>
-              {/if}
-              {#if coworkProbe.probing}
-                <p class="iw-hint-text">{COWORK_PREFLIGHT_CHECKING}</p>
-              {/if}
-            </div>
-            {#if coworkError}
-              <div
-                class="iw-banner-warning"
-                role="alert"
-                data-testid="integration-wizard-cowork-error"
-              >
-                {@render warningIcon()}
-                <span>{coworkError}</span>
-              </div>
-            {/if}
-          </section>
-        {:else}
           {#if wizard.step === "connect"}
             <!-- Testid must stay on this wrapper (rendered for ALL connect
                  sub-states incl. loading/empty) — the E2E spec asserts it
@@ -1130,11 +871,11 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   </div>
                 {/if}
                 <p class="iw-hint-text">
-                  If you use Claude Code, Claude Desktop, or OpenCode, open it once, then check
+                  If you use Claude Code, Claude Desktop, OpenCode, or Codex, open it once, then check
                   again. To connect a different MCP-compatible app manually, point it at:
                 </p>
                 <code class="iw-code">{MCP_BASE_URL}/mcp</code>
-                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={async () => { await wizard.refreshDetected({ pickNewOfKind: "opencode" }); }} />
+                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={() => wizard.refreshDetected({ pickNewOfKind: "opencode" })} />
               </div>
             {:else}
               <p class="iw-intro">
@@ -1147,8 +888,8 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   <IntegrationTargetCard {install} selected={isPicked(install)} onToggle={() => togglePicked(install)} />
                 {/each}
               </div>
-
-              {#if wizard.picked.length > 0}
+              <OpencodeInstallHint problemsOnly active={open && wizard.step === "connect"} onRecheck={() => wizard.refreshDetected({ pickNewOfKind: "opencode" })} />
+              {#if tokenPicks.length > 0}
                 <details class="iw-advanced" data-testid="integration-wizard-advanced">
                   <summary>
                     {@render chevronIcon()}
@@ -1171,7 +912,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                         </span>
                       </div>
                     {/if}
-                    {#each wizard.picked as picked (picked.id)}
+                    {#each tokenPicks as picked (picked.id)}
                       <div class="iw-secret-row">
                         <span class="iw-secret-label">{picked.config.label}</span>
                         {#if picked.hasStoredSecret}
@@ -1256,10 +997,12 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   {:else}
                     <p class="iw-offer-title">Want answers right here in Tandem?</p>
                     <p class="iw-hint-text">
-                      Claude Desktop answers only when you ask it something in Claude Desktop.
+                      {#if hasClaudeDesktopInstall}
+                        Claude Desktop answers only when you ask it something in Claude Desktop.
+                      {/if}
                       To get answers here as you send them, Tandem can run its own Claude in the
                       background. That needs Claude Code, a separate app from Anthropic.
-                      Installing it doesn't change your Claude Desktop setup.
+                      Installing it doesn't change what is set up above.
                     </p>
                   {/if}
                   <div>
@@ -1310,8 +1053,8 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
           </section>
         {:else if wizard.step === "applying"}
           <section class="iw-step iw-center" data-testid="integration-wizard-step-applying">
-            {@render loadingDots("Connecting Claude…")}
-            <p class="iw-hint-text">Updating Claude's settings file. This takes a second.</p>
+            {@render loadingDots(`Connecting ${doneName}…`)}
+            <p class="iw-hint-text">Updating {doneName}'s settings file. This takes a second.</p>
           </section>
         {:else if wizard.step === "done"}
           <section class="iw-step" data-testid="integration-wizard-step-done">
@@ -1348,9 +1091,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
               {/if}
               <h3 class="iw-done-title">
                 {#if doneHeaderState === "connected"}
-                  Claude is connected to Tandem
+                  {doneName} is connected to Tandem
                 {:else if doneHeaderState === "waiting"}
-                  Config written — waiting for Claude to connect
+                  Config written — waiting for {doneName} to connect
                 {:else}
                   Partly connected
                 {/if}
@@ -1358,7 +1101,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
             </div>
             {#if reachability.phase === "verifying"}
               <div class="iw-verifying" data-testid="integration-wizard-step-verifying">
-                {@render loadingDots("Verifying Claude can reach Tandem…")}
+                {@render loadingDots(`Verifying ${doneName} can reach Tandem…`)}
               </div>
             {/if}
             {#if wizard.applyResults.length > 0}
@@ -1381,9 +1124,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                       <span class="iw-result-name">{resultLabel(result)}</span>
                       {#if result.status === "applied"}
                         <span class="iw-result-detail"
-                          >{result.switchedOff
-                            ? "Set up, but switched off in OpenCode's own settings"
-                            : "Connected"}</span
+                          >{appliedText(result, kindOf(result.id))}</span
                         >
                         {@render reachabilityLine(result.id)}
                         {@render pushSupportLine(result.id)}
@@ -1392,7 +1133,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                           Left unchanged (already set up, or couldn't be safely edited)
                         </span>
                       {:else}
-                        <span class="iw-result-detail">{resultErrorText(result)}</span>
+                        <span class="iw-result-detail">{resultErrorText(result, kindOf(result.id))}</span>
                       {/if}
                     </span>
                   </div>
@@ -1414,7 +1155,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 <path d="M12 8h.01" />
               </svg>
               <span>
-                {#if whatsNext === "connected"}
+                {#if others}
+                  Restart {others}, then ask it to open a document in Tandem.
+                {:else if whatsNext === "connected"}
                   Claude is connected and talking to Tandem. Ask it to open a document.
                 {:else if whatsNext === "unreachable"}
                   Tandem doesn't seem to be running. Start Tandem, then restart Claude and run
@@ -1479,7 +1222,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 </div>
               {/if}
             {/if}
-            {#if wizard.channelRegistered !== null && whatsNext !== "stdio-only"}
+            {#if wizard.channelRegistered !== null && whatsNext !== "stdio-only" && others === null}
               <div
                 class="iw-push-mode"
                 data-testid="integration-wizard-push-mode"
@@ -1507,7 +1250,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 {#if wizard.channelRegistered}
                   <p>
                     The channel shim is already registered for Claude Code, and it is the one
-                    route that depends on neither of those gates. Registration alone does not
+                    route that depends on none of these. Registration alone does not
                     switch it on: start the session with
                     <code class="iw-code-inline"
                       >claude --dangerously-load-development-channels server:tandem-channel</code
@@ -1521,7 +1264,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                        step first, in one line, before the command that needs it. -->
                   <p>
                     If Claude reports no Monitor tool at all, the channel shim is the one route
-                    that depends on neither gate. This wizard cannot register it, and the desktop
+                    that depends on none of these. This wizard cannot register it, and the desktop
                     app doesn't include the <code class="iw-code-inline">tandem</code> command needed
                     to — install it with
                     <code class="iw-code-inline">npm install -g tandem-editor@latest</code>, then run
@@ -1534,7 +1277,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 {:else}
                   <p>
                     If Claude reports no Monitor tool at all, the channel shim is the one route
-                    that depends on neither gate. This wizard cannot register it — run
+                    that depends on none of these. This wizard cannot register it — run
                     <code class="iw-code-inline">tandem setup --apply --with-channel-shim</code>
                     from a terminal (that flag is its only opt-in), then start each session with
                     <code class="iw-code-inline"
@@ -1572,30 +1315,6 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
           {#if wizard.step === "connect" || wizard.step === "done"}
             <section class="iw-more" data-testid="integration-wizard-more">
               <div class="iw-more-label">More integrations</div>
-              {#if COWORK_ENABLED && isTauriRuntime()}
-                <div class="iw-more-row">
-                  <div class="iw-more-row-text">
-                    <span class="iw-more-row-name">Cowork</span>
-                    <span class="iw-more-row-detail">{coworkRowDetail}</span>
-                  </div>
-                  {#if coworkStatus.status?.enabled}
-                    <span class="iw-more-badge">
-                      {@render checkIcon()}
-                      Enabled
-                    </span>
-                  {:else if coworkVariant === "normal"}
-                    <button
-                      type="button"
-                      class="iw-btn iw-btn-secondary iw-more-btn"
-                      onclick={openCoworkView}
-                      aria-label="Set up Cowork"
-                      data-testid="integration-wizard-cowork-setup"
-                    >
-                      Set up
-                    </button>
-                  {/if}
-                </div>
-              {/if}
               {#if !BYO_MODELS_ENABLED}
                 <div class="iw-more-row iw-more-row-disabled">
                   <div class="iw-more-row-text">
@@ -1625,57 +1344,21 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
               {/if}
             </section>
           {/if}
-        {/if}
       </div>
 
       <!-- Above the footer, on every step: Keep is offered on the done and
            error screens too, and a refusal there must not be silent. -->
-      {#if walkthrough && view === "main" && wizard.keepError}
+      {#if walkthrough && wizard.keepError}
         <p role="alert" class="iw-keep-error" data-testid="integration-wizard-keep-error">
           {wizard.keepError}
         </p>
       {/if}
 
       <footer class="iw-footer">
-        {#if view === "cowork"}
-          <button
-            type="button"
-            class="iw-btn iw-btn-secondary"
-            onclick={leaveCoworkView}
-            data-testid="integration-wizard-cowork-back"
-            disabled={coworkBusy}
-          >
-            Back
-          </button>
-          {#if coworkStatus.status?.enabled}
-            <button type="button" class="iw-btn iw-btn-primary" onclick={leaveCoworkView}>
-              Done
-            </button>
-          {:else if coworkProbe.preflight?.status === "blocked"}
-            <button
-              type="button"
-              class="iw-btn iw-btn-primary"
-              onclick={() => void coworkProbe.run()}
-              disabled={coworkBusy || coworkProbe.probing}
-              data-testid="integration-wizard-cowork-preflight-retry-btn"
-            >
-              {coworkProbe.probing ? "Checking…" : "Check again"}
-            </button>
-          {:else}
-            <button
-              type="button"
-              class="iw-btn iw-btn-primary"
-              onclick={enableCowork}
-              disabled={coworkBusy}
-              data-testid="cowork-enable-confirm-btn"
-            >
-              {coworkBusy ? "Enabling…" : "Enable Cowork"}
-            </button>
-          {/if}
-        {:else if wizard.step === "connect"}
+        {#if wizard.step === "connect"}
           {#if wizard.detecting}
             <button type="button" class="iw-btn iw-btn-secondary" onclick={close}>Cancel</button>
-          {:else if wizard.existing.length === 0}
+          {:else if nothingToConnect}
             <button type="button" class="iw-btn iw-btn-secondary" onclick={close}>Close</button>
             {@render keepButton(false)}
             <button
@@ -2322,18 +2005,12 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
     background: var(--tandem-surface-muted);
     color: var(--tandem-fg-muted);
   }
-  /* The block is now several paragraphs rather than one sentence; scoped so it
-     cannot reach the `<p>`s in the Cowork sub-view. */
+  /* The block is several paragraphs rather than one sentence. */
   .iw-push-mode p {
     margin: 0 0 var(--tandem-space-2);
   }
   .iw-push-mode p:last-child {
     margin-bottom: 0;
-  }
-  /* See the markup comment: the parent is a gapped flex column, so a box here
-     would cost a gap whenever the region is empty — which is most of the time. */
-  .iw-preflight-live {
-    display: contents;
   }
 
   /* --- More integrations --- */
@@ -2382,19 +2059,6 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
   .iw-more-btn {
     flex-shrink: 0;
     padding: var(--tandem-space-1) var(--tandem-space-3);
-  }
-  .iw-more-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--tandem-space-1);
-    flex-shrink: 0;
-    font-size: var(--tandem-text-sm);
-    font-weight: 600;
-    color: var(--tandem-success-fg-strong);
-  }
-  .iw-more-badge svg {
-    width: 14px;
-    height: 14px;
   }
 
   /* --- Error --- */

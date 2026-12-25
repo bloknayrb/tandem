@@ -70,25 +70,13 @@ updates:
     ignore:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # The two holds below have the TypeScript shape: a major that is known
-      # red and already tracked, which the update-types split would otherwise
-      # re-file every week as a PR nobody can merge. Each is a MIGRATION with
-      # its own issue; the PR doing that migration removes its entry. Held in
-      # this file rather than by `@dependabot ignore` comments, which live on
-      # GitHub and are invisible to anyone reading the repo.
+      # The hold below has the TypeScript shape: an update that is known red
+      # and already tracked, which the update-types split would otherwise
+      # re-file every week as a PR nobody can merge. It is a MIGRATION with its
+      # own issue; the PR doing that migration removes its entry. Held in this
+      # file rather than by `@dependabot ignore` comments, which live on GitHub
+      # and are invisible to anyone reading the repo.
       #
-      # REMOVE with #2099. Server and provider must move in ONE PR -- a lone
-      # provider major can typecheck and still break at runtime against the
-      # older server -- so the hold covers the whole scope.
-      - dependency-name: "@hocuspocus/*"
-        update-types: ["version-update:semver-major"]
-      # REMOVE with #2148. Not a major, but the same known-red shape: mammoth
-      # 1.13 imports Word move revisions that 1.12 dropped, so docx-walker's
-      # flat text no longer matches the import and the move warning becomes
-      # false. A minor rides in the npm group, so without this hold it would
-      # turn every weekly group PR red.
-      - dependency-name: "mammoth"
-        versions: [">=1.13.0"]
       # REMOVE when `engines.node` rises to >=22.19 (undici 8's own floor).
       # undici is bundled into the stdio bridge, the channel shim and the
       # monitor (#2422) and Tandem supports Node >=22.12.0, so a major whose

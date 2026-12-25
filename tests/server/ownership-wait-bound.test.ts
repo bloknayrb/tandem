@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
@@ -112,7 +112,7 @@ async function start(
 ): Promise<{ answer: Promise<Body> }> {
   callingAs = owner;
   const pending = client
-    .callTool({ name: tool, arguments: args }, undefined, options)
+    .callTool({ name: tool, arguments: args }, options)
     .then((r) => parseResult(r) as Body);
   // Observed below, so a rejection (an aborted call) is never unhandled.
   pending.catch(() => undefined);
@@ -483,8 +483,8 @@ describe("a call whose request was cancelled before its turn", () => {
     const plain = withErrorBoundary("tandem_test", handler);
     const structured = withStructuredErrors(withErrorBoundary("tandem_test", handler));
 
-    await asTestCaller(() => plain({}, { signal }), { ownerId: A });
-    await asTestCaller(() => structured({}, { signal }), { ownerId: A });
+    await asTestCaller(() => plain({}, { mcpReq: { signal } }), { ownerId: A });
+    await asTestCaller(() => structured({}, { mcpReq: { signal } }), { ownerId: A });
     expect(seen.map((c) => c.signal)).toEqual([signal, signal]);
     expect(seen[0].ownerId).toBe(A);
     // No `extra` (a handler called directly): no key at all.
@@ -493,8 +493,8 @@ describe("a call whose request was cancelled before its turn", () => {
 
     // Dark: the caller object is exactly what it was before this existed.
     vi.stubEnv("TANDEM_OWNERSHIP", "");
-    await asTestCaller(() => plain({}, { signal }), { ownerId: A });
-    await structured({}, { signal });
+    await asTestCaller(() => plain({}, { mcpReq: { signal } }), { ownerId: A });
+    await structured({}, { mcpReq: { signal } });
     expect(seen[3]).toEqual({});
     expect(seen[4]).toEqual({});
   });
@@ -502,8 +502,8 @@ describe("a call whose request was cancelled before its turn", () => {
 
 describe("the waits together stay under the stdio bridge's timeout", () => {
   it("a call that waits its full limit and then creates a document still answers before the bridge gives up", () => {
-    // `tandem_convertToMarkdown` and `tandem_scratchpad` can wait once for
-    // their own turn and once more, briefly, to take what they created.
+    // `tandem_scratchpad` can wait once for its own
+    // turn and once more, briefly, to take what it created.
     expect(DOC_OP_WAIT_MS + FRESH_TAKE_WAIT_MS).toBeLessThanOrEqual(
       (STDIO_BRIDGE_REQUEST_TIMEOUT_MS * 3) / 4,
     );

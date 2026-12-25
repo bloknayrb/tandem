@@ -344,15 +344,13 @@ describe("the destination rule's source (R2.2, R2.4)", () => {
   it("the bridge never passes redirectPolicy, so the SDK follows same-origin redirects only", () => {
     expect(bridgeSrc).not.toMatch(/redirectPolicy\s*:/);
     const sdk = readFileSync(
-      resolve(
-        __dirname,
-        "../../node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js",
-      ),
+      resolve(__dirname, "../../node_modules/@modelcontextprotocol/client/dist/index.mjs"),
       "utf8",
     );
     // At the lockfile's SDK version: follow only on an explicit 'follow'.
-    expect(sdk).toMatch(/_followRedirects = opts\?\.redirectPolicy === 'follow'/);
-    expect(sdk).toMatch(/redirect: 'manual'/);
+    expect(sdk).toMatch(
+      /_redirectPolicy === "follow" \? baseFetch : fetchWithinOrigin\(baseFetch\)/,
+    );
   });
 
   it("does not widen with LAN_BIND_ENABLED (it cannot be flipped in a test, so its source is pinned)", () => {

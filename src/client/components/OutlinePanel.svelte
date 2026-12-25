@@ -16,7 +16,10 @@ interface Props {
       and threaded down here (#832) — see that hook's doc comment for why
       OutlinePanel must not compute it independently. */
   headings: HeadingEntry[];
+  /** Reports the section being read as an index into `headings`, or -1. */
   onSectionChange?: (index: number) => void;
+  /** Print each heading's document position (the Console theme's readout). */
+  showPositions?: boolean;
   annotations?: Annotation[];
   /** The active tab's Y.Doc, so annotation positions resolve through the
       CRDT-anchored `relRange` rather than a possibly-stale flat offset (#2002).
@@ -28,18 +31,22 @@ interface Props {
   activeFilterType?: FilterType;
   activeFilterAuthor?: FilterAuthor;
   activeFilterStatus?: FilterStatus;
+  /** The "Outline" heading; off where a rail switch above names the panel (a `.pmd`). */
+  showLabel?: boolean;
 }
 
 let {
   editor,
   headings,
   onSectionChange,
+  showPositions = false,
   annotations = [],
   ydoc = null,
   focusTrigger = 0,
   activeFilterType = "all",
   activeFilterAuthor = "all",
   activeFilterStatus = "all",
+  showLabel = true,
 }: Props = $props();
 
 let focusedIndex = $state<number>(-1);
@@ -102,6 +109,9 @@ $effect(() => {
         // pos may be stale after a concurrent edit
       }
     }
+    // The page's top margin keeps a heading that opens the document below the
+    // threshold until you scroll, but there is nothing before it to be reading.
+    if (activeIdx === -1 && headings[0].pos === 0) activeIdx = 0;
     scrollSpyIndex = activeIdx;
     onSectionChange?.(activeIdx);
   }
@@ -275,7 +285,7 @@ function handleKeyDown(e: KeyboardEvent) {
   <!-- Sub-PR 1.3: static section label above the search pill. Strictly
        non-interactive (no tabindex, no click handler) so the nav-level
        keydown handler does not route through it. -->
-  <div class="outline-header-label tandem-ui">Outline</div>
+  {#if showLabel}<div class="outline-header-label tandem-ui">Outline</div>{/if}
   <!-- Search pill — no container border; surface-sunk background carries the
        shape per calm-v7 outline rail pattern. Inline magnifying-glass icon
        sits inside the input padding. -->
@@ -371,7 +381,7 @@ function handleKeyDown(e: KeyboardEvent) {
                   : ""}
               ></span>
               <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")}{#if onSectionChange}<span title="Document position">–{String(entry.pos).padStart(4, "0")}</span>{/if} </span>{entry.text || "(untitled)"}
+                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")}{#if showPositions}<span title="Document position">–{String(entry.pos).padStart(4, "0")}</span>{/if} </span>{entry.text || "(untitled)"}
               </span>
               {#if count > 0}
                 <span

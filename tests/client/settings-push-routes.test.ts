@@ -27,34 +27,15 @@ import { render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TandemSettings } from "../../src/client/hooks/useTandemSettings.svelte";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../../src/shared/constants.js";
-import { coworkStatusFixture } from "../helpers/cowork-status-fixture";
 
 // #1817: SettingsClaudeCodeTab's non-registered push-route arm splits on
-// `isTauriRuntime()`. Mock it with a mutable cell (this file's precedent is
-// `settings-claude-code-tab-cowork.test.ts:25-28`) so individual tests can
-// force either branch. With `COWORK_ENABLED` on, forcing Tauri-true also
-// lazy-mounts CoworkSettings, whose status hook holds a live `$effect` and a
-// real `invoke`; the two mocks below keep that off the network. While Cowork
-// ships dark (ADR-055) the mount does not happen and they are idle.
+// `isTauriRuntime()`. Mock it with a mutable cell so individual
+// tests can force either branch.
 let tauri = false;
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return { ...actual, isTauriRuntime: () => tauri };
 });
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: coworkStatusFixture({ vethernetCidr: null }),
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/cowork/cowork-invoke")>()),
-  loadInvoke: vi.fn(async () => vi.fn()),
-  coworkToggleIntegration: vi.fn(async () => ({ message: "Cowork enabled" })),
-  coworkPreflightSubnet: vi.fn(async () => ({ status: "unavailable" as const })),
-}));
 
 import SettingsClaudeCodeTab from "../../src/client/components/settings-tabs/SettingsClaudeCodeTab.svelte";
 

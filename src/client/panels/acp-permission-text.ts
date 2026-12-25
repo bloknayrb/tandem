@@ -1,11 +1,11 @@
 import type { AcpPermissionBlock, AcpPermissionRequestView } from "../../shared/acp/contract";
-import type { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../shared/launcher/contract";
+import type { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../shared/launcher/claude-flags";
 
 /** What a permission card says in Tandem's own words (ADR-060 D6). */
 
 type GatedTool = (typeof TANDEM_CLASSIFIER_GATED_TOOLS)[number];
 
-/** Read as "OpenCode wants to …", before the name of the target. */
+/** Read as "<agent> wants to …", before the name of the target. */
 const ACTION: Record<GatedTool, string> = {
   tandem_open: "open",
   tandem_edit: "change text in",
@@ -14,22 +14,21 @@ const ACTION: Record<GatedTool, string> = {
   tandem_save: "save",
   tandem_rename: "rename",
   tandem_close: "close",
-  tandem_convertToMarkdown: "convert to Markdown",
-  tandem_applyChanges: "apply the accepted changes in",
   tandem_exportAnnotations: "export the comments of",
   tandem_restoreBackup: "restore an earlier version of",
   tandem_removeAnnotation: "remove",
 };
 
-const BLOCKED: Record<AcpPermissionBlock, string> = {
-  "waiting-for-details": "OpenCode has not said yet what exactly it wants to do.",
-  "too-long": "There is more text here than can be checked on a card, so you can only deny it.",
-  "unknown-target":
+const BLOCKED: Record<AcpPermissionBlock, (agent: string) => string> = {
+  "waiting-for-details": (agent) => `${agent} has not said yet what exactly it wants to do.`,
+  "too-long": () =>
+    "There is more text here than can be checked on a card, so you can only deny it.",
+  "unknown-target": () =>
     "What this would act on is not open in Tandem or was not named, so you can only deny it.",
-  "unknown-argument":
-    "OpenCode sent something that this action does not have, so you can only deny it.",
-  "details-disagree":
-    "OpenCode described this request in two different ways, so you can only deny it.",
+  "unknown-argument": (agent) =>
+    `${agent} sent something that this action does not have, so you can only deny it.`,
+  "details-disagree": (agent) =>
+    `${agent} described this request in two different ways, so you can only deny it.`,
 };
 
 /** The action, or the tool's own name when a newer server asks about one this
@@ -42,6 +41,6 @@ export function permissionSummary(card: Pick<AcpPermissionRequestView, "tool" | 
   return `${permissionAction(card.tool)} ${card.target?.name ?? "something"}`;
 }
 
-export function blockedText(block: AcpPermissionBlock): string {
-  return Object.hasOwn(BLOCKED, block) ? BLOCKED[block] : "You can only deny this request.";
+export function blockedText(block: AcpPermissionBlock, agent: string): string {
+  return Object.hasOwn(BLOCKED, block) ? BLOCKED[block](agent) : "You can only deny this request.";
 }

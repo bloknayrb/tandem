@@ -7,21 +7,94 @@
 import type * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/constants.js";
 import { withMcp } from "../../shared/origins.js";
+import {
+  type CommentChoice,
+  commentChoice,
+  recordCommentIds,
+} from "../annotations/pmd-comment-store.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
+import { mirrorCommentChoice } from "../documents/pmd-comment-choice.js";
+import { syncFileComments } from "../documents/pmd-comments-in.js";
+import { countOutgoing, outgoingComments } from "../documents/pmd-comments-out.js";
 import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
 import { saveSession } from "../session/manager.js";
-import {
-  EXTERNAL_CONFLICT_SKIP_REASON,
-  type SaveResult,
-  SaveVerificationError,
-} from "./save-result.js";
+import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult } from "./save-result.js";
 
-/** A refusal whose message is content-free by construction, so it is surfaced verbatim. */
-export function contentFreeRefusal(err: unknown): SaveVerificationError | PmdSaveRefusal | null {
-  return err instanceof SaveVerificationError || err instanceof PmdSaveRefusal ? err : null;
+/** The `error` result of a save that threw, announced on the notify stream as `noticeId`. */
+export function failedSave(err: unknown, noticeId: string): SaveResult {
+  const { code, syscall } = err as NodeJS.ErrnoException;
+  return {
+    status: "error",
+    // cr-3 (#1816 follow-up): `triggerSave` (builtin.svelte.ts) always
+    // prefixes this reason with "Save failed: ". A generic reason that
+    // repeats the same phrase stutters — "Save failed: The save failed.
+    // (EACCES)". Match Save-As's non-repeating "The document could not
+    // be saved to that location." shape instead.
+    reason: err instanceof PmdSaveRefusal ? err.message : "The document could not be saved.",
+    errorCode: code,
+    errorSyscall: syscall,
+    noticeId,
+    ...(err instanceof PmdSaveRefusal && err.spot ? { spot: err.spot } : {}),
+  };
+}
+
+/**
+ * The ids of what goes into the file, noted as ours before it is written. A
+ * comment never costs an edit.
+ */
+async function noted(doc: Y.Doc, filePath: string, choice: CommentChoice) {
+  try {
+    const ids = outgoingComments(doc, choice).want.put.map((c) => c.id);
+    await recordCommentIds(filePath, ids);
+    return new Set(ids);
+  } catch (err) {
+    console.error("[Save] could not prepare a .pmd's comments:", errorKind(err));
+    return undefined;
+  }
+}
+
+const notedFor = (doc: Y.Doc, filePath: string, choice: CommentChoice | undefined) =>
+  choice ? noted(doc, filePath, choice) : Promise.resolve(undefined);
+
+/**
+ * What goes into the file, worked out again after the wait for `noted`: its
+ * places are of the tree `savePmdToDisk` snapshots, which the caller takes
+ * with no await in between. One made meanwhile was not noted, so it waits for
+ * the next save.
+ */
+function placed(doc: Y.Doc, choice: CommentChoice | undefined, ids: Set<string> | undefined) {
+  if (!choice || !ids) return undefined;
+  try {
+    const out = outgoingComments(doc, choice);
+    return { ...out, want: { ...out.want, put: out.want.put.filter((c) => ids.has(c.id)) } };
+  } catch (err) {
+    console.error("[Save] could not prepare a .pmd's comments:", errorKind(err));
+    return undefined;
+  }
+}
+
+/** How many comments wait for an answer; none when a damaged record keeps that from being told. */
+function waiting(doc: Y.Doc): number {
+  try {
+    return countOutgoing(doc);
+  } catch (err) {
+    console.error("[Save] could not count a .pmd's comments:", errorKind(err));
+    return 0;
+  }
+}
+
+/** What kind of error: a message could quote a comment. */
+const errorKind = (err: unknown) => (err instanceof Error ? err.name : "unknown");
+
+function heldNotice(held: number): string[] {
+  if (held === 0) return [];
+  const some = held === 1 ? "1 comment isn't" : `${held} comments aren't`;
+  return [
+    `${some} in the file, because Solo mode is on. Save again after you switch to Tandem mode.`,
+  ];
 }
 
 /**
@@ -32,10 +105,23 @@ export async function savePmdBranch(
   id: string,
   doc: Y.Doc,
   docState: OpenDoc,
-  rawConflict: unknown,
-  dirtySnapshot: ReturnType<typeof snapshotDirtyVersion>,
+  {
+    rawConflict,
+    dirtySnapshot,
+    source,
+  }: {
+    rawConflict: unknown;
+    dirtySnapshot: ReturnType<typeof snapshotDirtyVersion>;
+    source: "auto-save" | "manual" | "mcp";
+  },
 ): Promise<{ done: SaveResult } | { notices?: string[] }> {
-  const r = await savePmdToDisk({ id, doc, docState, rawConflict });
+  // Only the user's own save touches the file's comments, once they have said
+  // whether theirs go in (`pmd-comment-store.ts`). Claude's never does.
+  const choice = source === "manual" ? commentChoice(docState.filePath) : undefined;
+  const ids = await notedFor(doc, docState.filePath, choice);
+  // No await from here to `savePmdToDisk`'s own snapshot of the tree.
+  const out = placed(doc, choice, ids);
+  const r = await savePmdToDisk({ id, doc, docState, rawConflict, comments: out?.want });
   if (r.kind === "skipped") {
     const conflict = r.skipCode === "EXTERNAL_CONFLICT";
     const reason = conflict
@@ -43,6 +129,14 @@ export async function savePmdBranch(
       : (r.reason ?? "File modified externally");
     return { done: { status: "skipped", reason, skipCode: r.skipCode } };
   }
+  // A comment whose place was not known while the text differed from the file's
+  // has one again, and the save may have moved others.
+  syncFileComments(id, docState.filePath);
+  if (source === "manual") {
+    mirrorCommentChoice(doc, docState.filePath, choice ? undefined : waiting(doc));
+  }
+  if (out) r.notices.push(...heldNotice(out.held));
+  else if (choice) r.notices.push("The comments in the file were left as they are.");
   const notices = r.notices.length > 0 ? r.notices : undefined;
   if (r.kind === "unchanged") {
     // Nothing written: the file already holds this text, so the saved-at

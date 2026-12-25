@@ -148,6 +148,13 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
     const hash = key.indexOf("#");
     return hash > 0 && stampedBases.has(key.slice(0, hash));
   });
+  if (startIndex === 0) {
+    // The whole document is Claude's: colours kept from an earlier close (#1517)
+    // cover the same text, and would paint it twice.
+    authorshipMap.forEach((raw, key) => {
+      if ((raw as AuthorshipRange).author === "claude") staleSiblings.push(key);
+    });
+  }
 
   withMcp(doc, () => {
     for (const key of staleSiblings) authorshipMap.delete(key);

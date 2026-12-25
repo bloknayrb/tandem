@@ -168,14 +168,18 @@ describe("registry primitives stay out of production code", () => {
       "getOpenDocs",
       "hasDoc",
       "isDirtyMirrorEligible",
+      // #2361: whether a session save still describes an open document.
+      "isStillOpenAs",
       "requireDocument",
       "toDocListEntry",
       // The publish, and the composites that each end in exactly one.
       "activateDocument",
+      "allowEditing",
       "broadcastOpenDocs",
       "closeDocument",
       "openDocument",
       "openDocumentWhenReady",
+      "orderDocuments",
       "updateDocumentWhenReady",
       // #2358 PR 5a-3: the owner fields' republish and restore, which write only
       // `Y_MAP_OPEN_DOCUMENTS` from what the last broadcast published (never

@@ -9,12 +9,11 @@
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
-import { createMinimalDocx, seedAcceptedSuggestion } from "../helpers/wire-code-fixtures.js";
 
 // vi.mock factories are hoisted above module-level code. The app-data dir name
 // carries the literal `tandem` (platform.test.ts keys on it), and it keeps the
@@ -47,14 +46,11 @@ const { isFullyQualifiedPath, populateYDoc, registerDocumentTools } = await impo
   "../../src/server/mcp/document.js"
 );
 const { getOpenDocs } = await import("../../src/server/mcp/document-service.js");
-const { registerApplyTools } = await import("../../src/server/mcp/docx-apply.js");
+const { registerRestoreBackupTool } = await import("../../src/server/mcp/restore-backup.js");
 const { getOrCreateDocument } = await import("../../src/server/yjs/provider.js");
-const { timeoutMs } = await import("../helpers/timing.js");
-
-const REAL_APPLY_TIMEOUT_MS = timeoutMs(60_000, 300_000);
 
 type DocOpts = {
-  format?: "md" | "txt" | "html" | "docx";
+  format?: "md" | "txt" | "html";
   readOnly?: boolean;
   source?: "file" | "upload";
   filePath?: string;
@@ -82,7 +78,7 @@ beforeEach(async () => {
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   setActiveDocId(null);
   tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "tandem-wire-codes-"));
-  ({ client, close } = await setupMcpServer([registerDocumentTools, registerApplyTools], {
+  ({ client, close } = await setupMcpServer([registerDocumentTools, registerRestoreBackupTool], {
     dispatch: ownershipTestDispatch,
   }));
 });
@@ -132,23 +128,6 @@ describe("rejected or unusable path → INVALID_PATH (#1823 §D)", () => {
     expect(parsed.message).not.toContain("absolute");
   });
 
-  it("tandem_applyChanges with a UNC backupPath", async () => {
-    const parsed = await call("tandem_applyChanges", { backupPath: "//server/share/b.docx" });
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("INVALID_PATH");
-  });
-
-  it("tandem_applyChanges on an upload", async () => {
-    registerDoc("apply-upload", "Hello", {
-      format: "docx",
-      source: "upload",
-      filePath: "upload://abc/pasted.docx",
-    });
-    const parsed = await call("tandem_applyChanges", {});
-    expect(parsed.error).toBe(true);
-    expect(parsed.code).toBe("INVALID_PATH");
-  });
-
   it("tandem_restoreBackup restore mode on an upload", async () => {
     registerDoc("restore-upload", "Hello", { source: "upload", filePath: "upload://abc/p.md" });
     const parsed = await call("tandem_restoreBackup", { backup: "x" });
@@ -163,35 +142,6 @@ describe("rejected or unusable path → INVALID_PATH (#1823 §D)", () => {
     expect(parsed.error).toBe(true);
     expect(parsed.code).toBe("FORMAT_ERROR");
   });
-});
-
-describe("tandem_applyChanges missing backup directory → FILE_NOT_FOUND (#1823 §E)", () => {
-  it(
-    "answers FILE_NOT_FOUND, not INTERNAL_ERROR, and leaves the file alone",
-    async () => {
-      const docPath = path.join(tmpDir, "doc.docx");
-      await fsp.writeFile(docPath, await createMinimalDocx("Hello world"));
-      // The backup directory is the only thing that can stop the write.
-      seedAcceptedSuggestion(getOrCreateDocument("apply-missing-dir"));
-      addDoc("apply-missing-dir", {
-        id: "apply-missing-dir",
-        filePath: docPath,
-        format: "docx",
-        readOnly: false,
-        source: "file",
-      });
-      setActiveDocId("apply-missing-dir");
-      const before = await fsp.readFile(docPath);
-
-      const parsed = await call("tandem_applyChanges", {
-        backupPath: path.join(tmpDir, "no-such-dir", "b.docx"),
-      });
-      expect(parsed.error).toBe(true);
-      expect(parsed.code).toBe("FILE_NOT_FOUND");
-      expect(await fsp.readFile(docPath)).toEqual(before);
-    },
-    REAL_APPLY_TIMEOUT_MS,
-  );
 });
 
 describe("tandem_open refuses a relative path (#1823 §F)", () => {

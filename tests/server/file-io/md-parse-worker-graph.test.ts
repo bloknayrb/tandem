@@ -13,7 +13,9 @@ import { describe, expect, it } from "vitest";
 const ENTRY = "src/server/file-io/md-parse-worker.ts";
 
 const REACHABLE = [
+  "src/server/file-io/block-join.ts",
   "src/server/file-io/code-block.ts",
+  "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
   "src/server/file-io/line-endings.ts",
   "src/server/file-io/markdown.ts",
@@ -23,22 +25,28 @@ const REACHABLE = [
   "src/server/file-io/md-parser.ts",
   "src/server/file-io/md-tree.ts",
   "src/server/file-io/mdast-ydoc.ts",
+  "src/server/file-io/phrasing-tidy.ts",
   "src/server/file-io/pmd/anchor.ts",
   "src/server/file-io/pmd/assets.ts",
+  "src/server/file-io/pmd/block-like-runs.ts",
   "src/server/file-io/pmd/block-parse.ts",
   "src/server/file-io/pmd/blocks.ts",
   "src/server/file-io/pmd/canon.ts",
+  "src/server/file-io/pmd/comment-list.ts",
+  "src/server/file-io/pmd/comments-out.ts",
   "src/server/file-io/pmd/comments.ts",
   "src/server/file-io/pmd/container.ts",
   "src/server/file-io/pmd/disk-runs.ts",
   "src/server/file-io/pmd/file.ts",
   "src/server/file-io/pmd/gate.ts",
   "src/server/file-io/pmd/leading-label.ts",
+  "src/server/file-io/pmd/locate.ts",
   "src/server/file-io/pmd/normalize.ts",
   "src/server/file-io/pmd/pair.ts",
   "src/server/file-io/pmd/save-error.ts",
   "src/server/file-io/pmd/save-markers.ts",
   "src/server/file-io/pmd/save.ts",
+  "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/table.ts",
   "src/server/file-io/pmd/view-data.ts",
   "src/server/file-io/pmd/write-definitions.ts",
@@ -49,6 +57,7 @@ const REACHABLE = [
   "src/server/mcp/document-model.ts",
   "src/server/mcp/populate-lines.ts",
   "src/shared/constants.ts",
+  "src/shared/frontmatter.ts",
   "src/shared/image-src-safety.ts",
   "src/shared/math/scan.ts",
   "src/shared/offsets.ts",
@@ -92,6 +101,97 @@ function reachable(entry: string): string[] {
   }
   return [...seen].sort();
 }
+
+/**
+ * The `.pmd` pages worker (`pmd-pages-worker.ts`) is held to the same rule. It
+ * runs the save merge for live pages, so it reaches the save library; apart
+ * from its own engine, hit and PDF-check modules it reaches nothing the parse
+ * worker does not.
+ */
+const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
+const PAGES_REACHABLE = [
+  "src/server/file-io/block-join.ts",
+  "src/server/file-io/code-block.ts",
+  "src/server/file-io/escape-noise.ts",
+  "src/server/file-io/hardbreak-normalize.ts",
+  "src/server/file-io/line-endings.ts",
+  "src/server/file-io/markdown.ts",
+  "src/server/file-io/math-save.ts",
+  "src/server/file-io/md-math.ts",
+  "src/server/file-io/md-parser.ts",
+  "src/server/file-io/md-tree.ts",
+  "src/server/file-io/mdast-ydoc.ts",
+  "src/server/file-io/phrasing-tidy.ts",
+  "src/server/file-io/pmd-pages-worker.ts",
+  "src/server/file-io/pmd/anchor.ts",
+  "src/server/file-io/pmd/assets.ts",
+  "src/server/file-io/pmd/block-like-runs.ts",
+  "src/server/file-io/pmd/block-parse.ts",
+  "src/server/file-io/pmd/blocks.ts",
+  "src/server/file-io/pmd/canon.ts",
+  "src/server/file-io/pmd/comments.ts",
+  "src/server/file-io/pmd/container.ts",
+  "src/server/file-io/pmd/disk-runs.ts",
+  "src/server/file-io/pmd/file.ts",
+  "src/server/file-io/pmd/gate.ts",
+  "src/server/file-io/pmd/layout-engine.ts",
+  "src/server/file-io/pmd/layout-hits.ts",
+  "src/server/file-io/pmd/leading-label.ts",
+  "src/server/file-io/pmd/normalize.ts",
+  "src/server/file-io/pmd/pair.ts",
+  "src/server/file-io/pmd/pdf-check.ts",
+  "src/server/file-io/pmd/pdf-read.ts",
+  "src/server/file-io/pmd/record-layout.ts",
+  "src/server/file-io/pmd/save-error.ts",
+  "src/server/file-io/pmd/save-markers.ts",
+  "src/server/file-io/pmd/save.ts",
+  "src/server/file-io/pmd/signature.ts",
+  "src/server/file-io/pmd/table.ts",
+  "src/server/file-io/pmd/write-definitions.ts",
+  "src/server/file-io/pmd/write-items.ts",
+  "src/server/file-io/pmd/write-marks.ts",
+  "src/server/file-io/pmd/write-tables.ts",
+  "src/server/file-io/pmd/write.ts",
+  "src/server/mcp/document-model.ts",
+  "src/server/mcp/populate-lines.ts",
+  "src/shared/constants.ts",
+  "src/shared/frontmatter.ts",
+  "src/shared/image-src-safety.ts",
+  "src/shared/math/scan.ts",
+  "src/shared/offsets.ts",
+  "src/shared/origins.ts",
+  "src/shared/pmd/attrs.ts",
+  "src/shared/pmd/block-starts.ts",
+  "src/shared/pmd/columns.ts",
+  "src/shared/pmd/entities.ts",
+  "src/shared/pmd/html.ts",
+  "src/shared/pmd/inline-spans.ts",
+  "src/shared/pmd/inlines.ts",
+  "src/shared/pmd/refs.ts",
+  "src/shared/pmd/space.ts",
+  "src/shared/pmd/table.ts",
+  "src/shared/pmd/view-data.ts",
+  "src/shared/positions/types.ts",
+  "src/shared/positions/ydoc.ts",
+];
+
+describe("pages worker import graph", () => {
+  it("reaches only the pinned modules", () => {
+    expect(reachable(PAGES_ENTRY)).toEqual(PAGES_REACHABLE);
+  });
+
+  it("reaches nothing the parse worker does not, but its own modules", () => {
+    const parse = new Set(reachable(ENTRY));
+    expect(reachable(PAGES_ENTRY).filter((f) => !parse.has(f))).toEqual([
+      "src/server/file-io/pmd-pages-worker.ts",
+      "src/server/file-io/pmd/layout-engine.ts",
+      "src/server/file-io/pmd/layout-hits.ts",
+      "src/server/file-io/pmd/pdf-check.ts",
+      "src/server/file-io/pmd/pdf-read.ts",
+      "src/server/file-io/pmd/record-layout.ts",
+    ]);
+  });
+});
 
 describe("parse worker import graph", () => {
   it("reaches only the pinned modules", () => {

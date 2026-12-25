@@ -33,7 +33,6 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
   setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { flagExternalConflict } from "../../src/server/documents/conflict.js";
 import { markDirty } from "../../src/server/documents/dirty.js";
 import {
@@ -59,7 +58,8 @@ import { getAdapter } from "../../src/server/file-io/index.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -73,11 +73,11 @@ const pushNotificationMock = vi.mocked(pushNotification);
 type ToolResult = { content: Array<{ type: string; text: string }> };
 type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
 const toolHandlers = new Map<string, ToolHandler>();
-registerApplyTools({
+registerRestoreBackupTool({
   tool: (name: string, _desc: string, _schema: unknown, handler: ToolHandler) => {
     toolHandlers.set(name, (args) => asTestCaller(() => handler(args)));
   },
-} as unknown as McpServer);
+} as unknown as ToolHost);
 const restoreTool = toolHandlers.get("tandem_restoreBackup")!;
 
 /** `tandem_open` / `tandem_close` through a real in-memory MCP server and client. */
@@ -514,7 +514,6 @@ describe("what counts as unsaved edits", () => {
     expect(unsavedEditsOf(id, doc, { ...state, readOnly: true })).toBeNull();
     expect(unsavedEditsOf(id, doc, { ...state, source: "upload" })).toBeNull();
     expect(unsavedEditsOf(id, doc, { ...state, format: "html" })).toBeNull();
-    expect(unsavedEditsOf(id, doc, { ...state, format: "docx" })).toBeNull();
   });
 
   it("a serializer that throws refuses with BACKUP_FAILED rather than lose the edits", async () => {

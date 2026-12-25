@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * from source, for `src/cli`, `src/channel`, `src/monitor`, `src/shared` and
  * (since the #1123 follow-up) all of `src/server`, where the local-model client
  * carries the chat prompt and so the document's text, and the start-up instance
- * probe decides whether `freePort` may kill a running Tandem (#1758):
+ * checks decide whether a start goes ahead and which process it may end (#1758):
  *
  * - the bare identifier `fetch` appears nowhere but `typeof fetch` and an
  *   object key (`fetch: loopbackFetch`): a call, `= fetch`, `fetchImpl: fetch`,
@@ -110,6 +110,12 @@ const ALLOWED: readonly { file: string; rule: Rule; line: string; reason: string
     rule: "bare-fetch",
     line: "req.destroy(new Error(`Installer fetch timed out after ${FETCH_TIMEOUT_MS}ms`));",
     reason: "the word inside an error message, not code",
+  },
+  {
+    file: "src/server/yjs/sync-socket.ts",
+    rule: "http-import",
+    line: 'import http, { type IncomingMessage } from "node:http";',
+    reason: "createServer for the editor's WebSocket; it listens and makes no request",
   },
   {
     file: "src/server/launcher/api-routes.ts",

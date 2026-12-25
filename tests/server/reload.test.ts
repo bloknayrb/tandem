@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe("reload: content replacement preserves annotations", () => {
-  it("refreshAllRanges re-anchors annotations after plain text reload", () => {
+  it("refreshAllRanges keeps an annotation whose text moved, stripped of its dead anchor", () => {
     doc = makeDoc("Hello world");
     const map = getAnnotationsMap(doc);
 
@@ -53,16 +53,17 @@ describe("reload: content replacement preserves annotations", () => {
     const text = extractText(doc);
     expect(text).toBe("Hey world");
 
-    // refreshAllRanges should re-anchor via CRDT or lazy path
     const annotations = Array.from(map.values()) as Annotation[];
     const refreshed = refreshAllRanges(annotations, doc, map);
 
     expect(refreshed.length).toBe(1);
-    // The annotation should have moved to the new position of "world"
-    // After content replacement, CRDT positions may or may not resolve —
-    // either way, the annotation should still exist in the map
+    // It does NOT follow "world" to 4..9 (#2631: this test's title used to say
+    // it did). The stored offsets no longer hold the snapshot, so the dead
+    // anchor is stripped and the range is left alone; finding moved text is
+    // the snapshot relocation's job, tested below.
     const stored = map.get("ann_reload_1") as Annotation;
-    expect(stored).toBeDefined();
+    expect(stored.range).toEqual({ from: 6, to: 11 });
+    expect(stored.relRange).toBeUndefined();
   });
 
   it("textSnapshot-based relocation finds moved text after reload", () => {

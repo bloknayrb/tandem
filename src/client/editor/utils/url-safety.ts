@@ -9,8 +9,7 @@
 // Image-`src` sanitization (`SAFE_IMAGE_PREFIXES`, `sanitizeImageSrcForPaste`,
 // and the `hasSchemePrefix`/`URL_HOSTILE_CHARS` primitives this file and that
 // one both need) lives in `src/shared/image-src-safety.ts` and is imported
-// below rather than redefined here. File-IMPORT (`mdast-ydoc.ts`,
-// `docx-html.ts`) needs the identical allowlist server-side — a copy living
+// below rather than redefined here. File-IMPORT (`mdast-ydoc.ts`) needs the identical allowlist server-side — a copy living
 // only in this client-only file would leave that surface covered solely by
 // the `img-src` CSP in `index.html`, instead of by both layers the way paste
 // is (#1420).
@@ -113,7 +112,7 @@ export function isSchemelessPathHref(raw: string | null | undefined): boolean {
  * reused here.** That set includes U+0020 and the exotic-whitespace range, and
  * {@link isRenderableLinkHref} vetoes *every* href including allowlisted
  * external ones — so reusing it would blank `https://example.com/a b.md`, which
- * both `[x](<a b.md>)` and `.docx` hyperlink import legitimately produce
+ * `[x](<a b.md>)` legitimately produces
  * (measured). A space is hostile only as a PREFIX, never in the middle, and the
  * prefix case is handled by the `trimStart` comparison rather than by this set.
  */

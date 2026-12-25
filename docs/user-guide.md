@@ -25,7 +25,7 @@ On first run, Tandem opens `sample/welcome.md` automatically. Four tutorial anno
 A **Getting started** checklist sits at the top of the window, above the document, with three things to try. Each one ticks itself off when you do it, in any order — there is no Next button:
 
 1. **Accept or dismiss a comment from Claude** — one of the two tutorial comments, from the side panel or the margin view (`Ctrl+Enter` accepts the selected comment, `Ctrl+Shift+Enter` dismisses it). The highlight and the note are yours, so they have no Accept or Dismiss.
-2. **Ask Claude something** (or OpenCode, when that is what Tandem runs) — select text, click Annotate and send it, or type in the Chat panel. A private note doesn't count: Claude never sees it.
+2. **Ask Claude something** (or whichever AI you use: the item names it) — select text, click Annotate and send it, or type in the Chat panel. A private note doesn't count: Claude never sees it.
 3. **Make an edit** — click in the document and type. Edits Claude makes, and suggestions you accept, don't count.
 
 When all three are ticked the strip says "You're ready!" and closes itself a few seconds later (or click **Done**). The **×** dismisses it at any time. Either way it won't appear again (saved to localStorage); **Settings → Help & about → Replay tutorial** brings it back. Items you've ticked stay ticked if you reload or restart before finishing.
@@ -70,7 +70,7 @@ When text is selected, a floating popup appears with two parts:
 - **Highlight swatches** — One-click highlighting in 4 colors (yellow, green, blue, pink), plus a "no highlight" swatch that clears an existing highlight.
 - **Annotate** — Opens a small composer anchored to the selection. Type your text, then choose the audience:
   - **Note to self** (`Alt+Enter`) — A private note. Never sent to the AI. `Alt+Enter` always files a note, whichever button is primary.
-  - **Send to your AI** (`Ctrl+Enter`) — An outbound comment. The AI sees the selected passage and your text, and can respond with annotations, chat messages, or both. The outbound choice reads **Claude** (the commit button reads **Add**). `Ctrl+Enter` sends the *primary* action, which is the outbound comment by default.
+  - **Send to your AI** (`Ctrl+Enter`) — An outbound comment. The AI sees the selected passage and your text, and can respond with annotations, chat messages, or both. The outbound choice names your AI, normally **Claude** (the commit button reads **Add**). `Ctrl+Enter` sends the *primary* action, which is the outbound comment by default.
 
 The popup also includes a toggle to show or hide the formatting bar, and mirrors the bar's **Decorations** and **Display** menus so both stay reachable while the bar is hidden.
 
@@ -78,7 +78,7 @@ If you'd rather not see the popup at all, turn off **Settings → Editor → Sho
 
 ### Slash Menu
 
-Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, and a 3×3 Table with a header row. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block is offered in Markdown files only.
+Type `/` at the start of a line (or after a space) to open a block menu: Paragraph, Heading 1, Heading 2, Heading 3, Bullet list, Numbered list, Task list, Quote, Code block, Math block, Horizontal rule, a 3×3 Table with a header row, and Property. Keep typing to filter by name. The menu also shows each command's short alias (`p`, `h1`, `h2`, `h3`, `ul`, `ol`, `todo`, `q`, `code`, `$$`, `hr`, `3x3`, `prop`) beside it. Most aliases filter too, but `$$` and `3x3` do not: type "math" or "table". Math block and Property are offered in Markdown files only.
 
 **Paragraph** is a reset rather than an insert: it turns the current block back into plain body text, lifting it out of a list or a quote. It is first in the list, so `/p` reaches it directly and pressing `Enter` on the unfiltered menu does nothing rather than inserting a heading you didn't ask for.
 
@@ -101,11 +101,35 @@ Click a formula, or move the caret into it, to edit its source; it is drawn agai
 - The file keeps your LaTeX exactly as you wrote it, so it reads the same on GitHub, in Obsidian and elsewhere. Claude sees and edits the source.
 - `\( … \)` and `\[ … \]` are not read as math, and `.pmd`, `.txt` and `.html` files have none.
 
+### Properties
+
+A Markdown file can start with *front matter*: lines between two `---` that hold tags, aliases, dates and so on. Obsidian calls them properties. Tandem shows them as a list above the text.
+
+- Click a value to change it. Each valid change goes into the document as you type. A value that can't be used, such as a letter in a number, is marked and not saved.
+- Tags, aliases and other lists show as chips. Type and press `Enter` to add one, and select its × to remove it.
+- Click a property's name to rename it, and point at its row for the × that removes it.
+- **Add property** adds one. In a note that has none, type `/property`, or run **Add a property to this note** from the command palette.
+- **Properties**, the heading, folds the list. Tandem remembers that for every note.
+
+Only the lines you change are changed: comments, quotes and the order of the rest stay as they were. **Edit as text** shows the source between its `---` lines, and **Show as a list** goes back. To change what kind of value a property holds, or to edit a value that itself holds properties, a time with a time zone, or an unquoted `yes` or `no`, use the text.
+
+The source is shown on its own when the list can't show it: TOML front matter (`+++`), YAML that isn't valid, YAML with anchors, aliases or tags of its own, or more than the list has room for. Tandem edits the properties of the open file. It does not read an Obsidian vault, so it doesn't suggest tags or property names from other notes.
+
 ### Links
 
 Select some text and click **Link** on the selection popup or the formatting bar to open a small link editor: type or paste the address in the `https://` field and click **Apply** (or press `Enter`), or **Cancel** to back out. With the caret in an existing link, the same button opens the editor on that link; clear the field and apply to remove the link. In the desktop app, right-clicking a link also offers **Edit Link…** and **Remove Link**.
 
 Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder; a link that points outside that folder is refused, and so is a relative link in a document that hasn't been saved to disk yet.
+
+### Copy and Paste
+
+**Into a Markdown document.** Text copied from Word, Google Docs, Outlook, Gmail, Excel or a web page keeps its headings, bold and italic, links, lists, checklists, tables and code blocks. Colors, fonts and the blank paragraphs used as spacing are left out, because a Markdown file has no place for them. Text that is written in Markdown becomes formatting. In other text that has blank lines, a blank line starts a paragraph and a single line end is kept as a line break. Text with no blank line in it, such as a list of names, gets a paragraph for each line. Spaces before a bullet or at the start of a paragraph are left out; the indents of code and outlines are kept. Text that was wrapped at a fixed width, as in an old e-mail, becomes one paragraph.
+
+**Into a plain-text document.** The text goes in line for line, exactly as copied.
+
+**Paste as plain text** (`Ctrl+Shift+V`, or **Paste as Raw Text** in the right-click menu) leaves all formatting out, and shows Markdown as the characters it is.
+
+**Out of Tandem.** Programs that take formatting get it, including table lines and checkboxes. A plain-text program gets one line for each paragraph, with `-` or a number in front of list items and tabs between table cells. Between two Markdown documents in the same window nothing is lost, footnotes and HTML included.
 
 ### Collapsing Sections
 
@@ -113,11 +137,11 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 
 ### Right-Click Menus
 
-**Desktop app only** — these are real OS menus. The browser build shows its browser's own menu in the document and nothing in the app chrome.
+**Desktop app only.** The menus on tabs and annotation cards, and on Windows the one in the document, wear Tandem's theme; with Windows High Contrast on, and in the document on macOS and Linux, they are the system's own. The first time you use **Paste** in the menu on Windows, it may ask whether Tandem can read the clipboard. If you choose **Block**, **Paste** in the menu stays off, and `Ctrl+V` still works. The browser build shows its browser's own menu in the document and nothing in the app chrome.
 
-- **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, three more items appear: **Ask AI about selection…**, **Comment to AI…**, and **Private Note…**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
+- **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, four more items appear: **Ask AI about selection…**, **Comment to AI…**, **Private Note…**, and a **Highlight** submenu with the four colors and **Remove Highlight**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
-- **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode, all three say **OpenCode** instead.
+- **On an annotation card** (side panel or margin): Accept, Dismiss, **Resolve** (your own comments), Reply…, Edit…, **Send to Claude**, Copy text, and Remove (or Archive, for notes). Each item appears only where it applies: Accept is left out while a suggestion [can't be applied](#one-at-a-time), and Remove is left out for a comment of yours that has replies, so the card's **Delete thread?** two-step is the only way to delete a conversation (see [Your own comments](#your-own-comments)). The card's own button and this menu item read **Send to Claude**; the annotate popup's outbound choice reads **Claude**. While Tandem runs OpenCode or Codex, all three name that instead. They also follow what you connect yourself: with only Codex connected they say **Codex**, and with an app Tandem doesn't know, **Assistant**. If Claude is connected too, or Tandem's own Claude is on, they say **Claude**.
 
 Right-clicking empty app chrome — rails, panel padding, the status bar — deliberately does nothing.
 
@@ -127,7 +151,7 @@ The editor replaces the usual scrollbar with a slim pill in the right gutter. It
 
 ### Outline Panel (left)
 
-The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. Toggle it with `Alt+Shift+Left`.
+The left panel is the document outline: every heading in the active document, click to jump. A thin strip of tick marks beside it previews the document's shape even while the panel is collapsed. In a long document each tick stands for several headings, and the section you are reading is marked. The right panel's strip has a dot for each open comment, in document order, and a count when there are more than 12. Toggle it with `Alt+Shift+Left`.
 
 ![The outline rail listing every heading in the open document, with a search box above it](screenshots/12-outline-rail.png)
 
@@ -137,7 +161,7 @@ The right panel toggles between two views. Toggle the panel itself with `Alt+Shi
 
 Either rail can be resized by dragging the thin strip between it and the document. The strip is also keyboard-operable: tab to it and use the arrow keys.
 
-**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
+**Annotations** — Lists all annotations with filtering by type, author, and status. The author chips are **Anyone**, **AI** (Claude's annotations and a local model's), **You** and **Imported**; the status chips are **Any status**, **Pending**, **Accepted** and **Dismissed/resolved**. Each card shows a preview of the annotated text, the annotation content, author badge, and timestamp. Bulk **Accept All** / **Dismiss All** buttons, and **Select…** to pick just some, appear when multiple annotations are pending. When filters are active, bulk actions only affect the filtered subset.
 
 **Chat** — Freeform messaging with your AI. See the [Chat](#chat) section for details.
 
@@ -150,7 +174,7 @@ The floating pill at the bottom-left shows the following — it stays faint unti
 - **Connection state** — Green when connected, with reconnect attempt count and elapsed time during disconnects. A prominent banner appears once the connection has been down for 30 seconds (adjustable; see [Connection lost](#server-unavailable-or-weve-lost-the-connection-to-the-tandem-server)).
 - **Word count** — Click to cycle through words, characters, sentences, and paragraphs.
 - **Save state** — "Saving…" while a write is in flight, then "Saved HH:MM".
-- **Review Only badge** — Appears when the active document is read-only (an uploaded file, any HTML file, or the changelog opened from Help & about).
+- **Review Only badge** — Appears when the active document is read-only (an uploaded file, any HTML file, or the changelog opened from Help & about). Beside it, **Edit a copy** opens the text of a Markdown file you uploaded, or one that came with Tandem, in a new scratchpad, and leaves the original, with its comments, as it is. For a file of your own that is open read-only, the button is **Make editable**, which lets you and your AI change the file itself. Only you can press either. HTML files, and uploads that aren't Markdown, have no button.
 - **Held count** — In Solo mode, how many of your comments and replies are being withheld.
 - **AI connection** — Who is attached. **Tandem's Claude** means the Claude session Tandem started for you is running; Tandem wakes it when you send a message, and it shows "Tandem's Claude is working…" while it is mid-turn. **AI attached** means something else is connected — a Claude Code session you started, Claude Desktop, or another MCP client — which sees your messages only when it checks in, unless it set up notifications. **AI not connected** means nothing is. Beside **Tandem's Claude**, a **green dot** means Tandem has matched a live connection to its own Claude, and a **hollow ring** means it can't confirm which connection that is (with the plain config entry `tandem setup` writes, the ring is the normal look). Beside **AI attached**, a green dot means a live session is connected, and a hollow ring usually means a session that closed without disconnecting. **· 2 sessions** after the label counts the connections Tandem can see. It's an estimate: a session that just closed still counts for about a minute, one Claude connected two ways counts twice, and clients on the newest MCP protocol revision aren't counted. [Troubleshooting](troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) has the details. If Tandem's own Claude has stopped while something else is attached, a separate **Tandem's Claude** button says why (not running, needs sign-in, or can't start) and offers the fix (it leaves any Claude you started yourself alone).
 - **Tandem's Claude standby** — When Tandem's Claude isn't running by your choice, the pill says so instead of reporting a fault: **Tandem's Claude is off** (you turned it off, or chose **Off** in Settings), **Tandem's Claude hasn't started** (it is set to wait until you click Start), or **Tandem's Claude stopped (idle)** (it stopped after the idle time you chose; its conversation resumes when it starts again). In these states — unless you are in Solo or another AI is connected — the pill is a **Start Tandem's Claude** button: click it and the pill shows **Starting Claude…** until it is running. Sending a chat message also starts it — see [Tandem's Claude in chat](#tandems-claude-in-chat).
@@ -237,10 +261,11 @@ Tandem keeps a saved session for each file you have had open: its editing state 
 
 A [scratchpad](glossary.md#scratchpad) is a Markdown document that isn't tied to a file — somewhere to draft, paste or think before you decide where the text belongs. To keep one, use **Save As** (`Ctrl+Shift+S`): it becomes an ordinary file, in the same tab.
 
-Until then, a scratchpad lives only in this window, so Tandem guards it in two ways:
+Until then, there is no file to go back to, so Tandem guards it in three ways:
 
+- **Reopening** — the scratchpads that were open when Tandem stopped come back when it next starts, with their text and annotations, whether it was closed normally or crashed. After a crash, the last few seconds of typing can be missing; see Recovery.
 - **Close warning** — closing a scratchpad tab that has text in it asks "This scratchpad has unsaved content that will be lost. Close it anyway?". In the browser, closing or reloading the Tandem tab while a scratchpad has text in it triggers the browser's own leave-page warning.
-- **Recovery** — as you type, Tandem keeps a copy of a scratchpad's text in this browser's (or the desktop app's) local storage. If Tandem, the window or the computer goes away without the scratchpad being saved or closed, the next new scratchpad you open starts with that text. Only the text comes back; annotations on a scratchpad are not recovered. Closing a scratchpad and confirming the warning discards its copy.
+- **Recovery** — as you type, Tandem also keeps a copy of a scratchpad's text in this browser's (or the desktop app's) local storage. If it holds changes Tandem's server never received, for example ones made while it was restarting, that version opens in a separate scratchpad and a message says so. If a scratchpad could not be reopened at all, the next new scratchpad you open starts with its text. This copy holds only the text, not annotations. Closing a scratchpad and confirming the warning discards it everywhere.
 
 ### Supported Formats
 
@@ -250,7 +275,7 @@ Until then, a scratchpad lives only in this window, so Tandem guards it in two w
 - **Portable Markdown** (`.pmd`) — Read-write, saved only when you press Save or ask Claude to. See [Portable Markdown](#portable-markdown) below.
 - **HTML** (`.html`, `.htm`) — Read-only. It opens for reading and annotating, and the file is never written back: HTML is the one supported format with no save path at all, so it opens read-only rather than accepting edits it would silently drop on tab close.
 
-**Word (`.docx`) isn't supported in this version.** Word support wasn't reliable enough for serious work, so it has been [taken out of the app for now](glossary.md#docx-support), and a `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
+**Word (`.docx`) isn't supported**, and [there are no plans to add it](glossary.md#docx-support). A `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
 
 ### Portable Markdown
 
@@ -263,8 +288,8 @@ file. Tandem opens the document's text for editing; everything else stays in the
   its other sections. If another program changes the file while it is open, Tandem asks which
   version to keep, as for any document.
 - **What Save tells you.** After a save, Tandem lists anything it changed besides your text. A
-  file with a fixed page layout loses that layout once its text changes, because the layout no
-  longer fits. A signature is kept but no longer matches the edited text. The file's comments
+  file with a recorded page layout gets it made again to fit the new text; if Tandem can't, the
+  file is saved without it and the notice says why. A signature is kept but no longer matches the edited text. The file's comments
   follow the text they are on; a comment whose passage you deleted is kept on the whole document,
   and a highlight whose passage you deleted is removed.
 - **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document
@@ -275,6 +300,14 @@ file. Tandem opens the document's text for editing; everything else stays in the
   Version history, where you can bring them back after reopening the file. If Tandem was still
   asking whether to keep them or reload the file, or the file is read-only, they come back by
   themselves when you open the file again. The message after closing says which.
+- **Comments in the file.** A `.pmd` can hold comments from the people who worked on it. Each one shows
+  in the margin as a private note with its writer's name, on the passage it is about (or marked "On the
+  whole document"). Claude sees one only after you select it and send it. Tandem never rewrites these
+  comments: **Hide** only takes one out of your margin. An answer you write under one stays in Tandem
+  until you save with your comments put in (Tandem asks once per file): then it goes into the file
+  under that comment, where everyone who opens the file, Claude included, can read it, and the
+  comment it answers may be given an id (`{#…}`) so the answer can name it. When the file changes,
+  the notes follow it.
 - **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
   new tab; the `.pmd` is not changed. Use it when a file can't be saved into: Tandem refuses to
   save into a `.pmd` it can't write back exactly (one with Windows line endings, a byte-order mark,
@@ -331,7 +364,7 @@ things that do change:
   was opened first. Where the two cover different spans, the nesting is preserved.
 
 Everything else is written back as you left it: YAML and TOML frontmatter (fences and
-all), loose vs tight list spacing, ordered-list start numbers, footnote and reference
+all; text typed right before or after it goes to a paragraph below, so it stays frontmatter), loose vs tight list spacing, ordered-list start numbers, footnote and reference
 definitions, raw HTML blocks, and your file's line endings — a CRLF file stays CRLF, and a
 classic-Mac file with bare carriage returns stays that way too.
 
@@ -355,7 +388,7 @@ Press `Ctrl+S` to save the active document to disk. Your AI can also save via `t
 - a file whose [disk-change banner](#when-a-file-changes-on-disk) is waiting for your answer;
 - a file that is [read-only on disk](#read-only-files), until you choose to overwrite it.
 
-Separately from the file itself, Tandem saves each open document's editing state and annotations every 60 seconds, so a restart (or a crash) brings your tabs back where you left them. If that state held edits that never reached the file, the document reopens with a banner asking whether to keep them; see [When a file changes on disk](#when-a-file-changes-on-disk). Before Tandem first writes to a file in a session, it keeps a copy of the file as it was — see the note under [Markdown Formatting](#markdown-formatting).
+Separately from the file itself, Tandem saves each open document's editing state and annotations every 60 seconds (a scratchpad's within a few seconds of a change), so a restart (or a crash) brings your tabs back where you left them. If that state held edits that never reached the file, the document reopens with a banner asking whether to keep them; see [When a file changes on disk](#when-a-file-changes-on-disk). Before Tandem first writes to a file in a session, it keeps a copy of the file as it was — see the note under [Markdown Formatting](#markdown-formatting).
 
 ### When a File Changes on Disk
 
@@ -435,6 +468,33 @@ A comment you wrote has no Accept or Dismiss, because there is nothing to apply.
 
 After accepting or dismissing, the resolved card briefly offers an **Undo** action. For accepted comments with replacement text, undo atomically reverts both the text change and the annotation status.
 
+### The AI's Direct Edits
+
+A suggestion waits for your answer. An edit the AI makes in the text by itself, because you asked it to
+change something, appears at once in the AI's color. If you want to go over those too, turn on
+**Settings → Panels & annotations → Review the AI's direct edits**. It is off by default, and edits
+made while it is off are not listed.
+
+Each edit is then marked in the text, and a bar at the bottom of the document shows what was there
+before:
+
+- The arrows go to the previous and the next edit.
+- **Keep** leaves the text as it is and takes the edit off the list. **Keep all** does that for every edit.
+- **Put back** restores the earlier text. **Put all back** restores all of them. Either one is a single
+  step for `Ctrl+Z`, which also brings the edits back on the list.
+
+If you rewrite the AI's words, the edit can no longer be put back automatically, because that would
+delete your text. The bar still shows the earlier text, so you can copy it. An edit of more than about
+256 KB is listed without its earlier text.
+
+The same goes when the document holds another passage that reads exactly the same and Tandem can no longer
+tell which one is the AI's.
+
+You can close the document halfway through and go on later, for up to 30 days. If another program
+changes the text of an edit meanwhile, that edit leaves the list. Not listed: a whole document the AI
+creates, a version it restores (see [Version history](#saving)), changes made to the file outside
+Tandem, and new edits once 500 are waiting.
+
 ### Keyboard Review
 
 Annotations can be reviewed without leaving the keyboard:
@@ -449,13 +509,26 @@ Annotations can be reviewed without leaving the keyboard:
 
 You can also enable the **margin view** (Settings → Panels & annotations → **Show annotations in the margins**) to see annotation cards beside the text they reference. By default the margins step aside while the side panel is pinned open, so the cards show in one place at a time: close the panel to bring them back, or untick **Hide margin cards when the side panel is pinned open** to see both. A panel that slides out over the editor without being pinned (on hover, or when Tandem opens the chat for you) leaves the margins in place, and opening the outline on the left never hides them.
 
-The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a bare tick mark, to nothing at all. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
+The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a small dot, to nothing at all. A dot opens its comment in the side panel when you click it (or press `Enter` on it); `Esc` closes the panel again. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
 
 Either way, click a card to expand it while it's selected, or click its chevron to keep it expanded even after you select something else. Cards also widen to use empty margin space when you collapse or narrow a side rail.
 
 ### Bulk Actions
 
 **Accept All** and **Dismiss All** buttons appear in the side panel header when multiple annotations are pending. A confirmation step is required before executing. When filters are active, bulk actions only affect the filtered annotations (e.g., "Accept 3 of 12 pending?").
+
+To act on only some of them, click **Select…** beside those buttons. Each pending annotation gets a checkbox; tick the ones you want (the box at the top ticks them all), then click **Accept** or **Dismiss** and confirm. A suggestion that can't be applied because its text has changed stays in the list, still ticked. **Done** leaves select mode.
+
+### Exporting Comments
+
+**Export** at the top of the annotations panel turns the document's comments into Markdown for someone who doesn't use Tandem. It is also **Export comments…** in the command palette (`Ctrl+Shift+P`), which is the way in when your cards are in the margin and the panel is hidden. It works without a license, and nothing goes to the AI.
+
+The window shows exactly what will leave: each item in document order, with the text it is about, who wrote it, its replies and any suggested wording. It covers the whole document, whatever the panel's filter shows. **Copy** puts it on the clipboard. **Save as Markdown…** asks where to put the file, or downloads it in a browser.
+
+- **Private notes** and private replies stay out until you tick them. They start ticked when the document has only notes, or when the AI features are off, because then notes are all you can write.
+- **Highlights** stay out until you tick them. Items already accepted, declined or resolved are included until you untick them.
+- Your items are signed with your display name (**Settings → General**), or "Reviewer" if you haven't set one.
+- The saved file is an ordinary file. An AI that works in that folder can read it, private notes included.
 
 ### Solo / Tandem Mode
 
@@ -481,7 +554,7 @@ If you would rather not see the annotation list at all while you write, **Settin
 | `tandem_checkInbox` (what Claude is told) | Yes |
 | `tandem_getAnnotations` (Claude reading the annotation list) | Yes |
 | Real-time push — the built-in Monitor watch, the plugin monitor, the channel shim, and the wake-up Tandem sends its own Claude | Yes — annotation events only; chat messages always deliver |
-| `tandem_exportAnnotations` (generating a review report) | Yes — the export reports how many items it withheld, so the report never reads as complete when it isn't. (This was previously exempt, on the reasoning that an export is an explicit "give everything" action. It isn't: only the AI can invoke this tool, so the "explicit action" was always the AI's, not yours.) |
+| `tandem_exportAnnotations` (generating a review report) | Yes — the export reports how many items it withheld, so the report never reads as complete when it isn't. (This was previously exempt, on the reasoning that an export is an explicit "give everything" action. It isn't: only the AI can invoke this tool, so the "explicit action" was always the AI's, not yours. Your own export is [Exporting Comments](#exporting-comments), and it withholds nothing you tick.) |
 | `tandem_getTextContent`, `tandem_getContext`, `tandem_search` | Not applicable — these return document text only, never annotation records |
 
 Personal **notes** are private in both modes and are never surfaced to the AI through any tool ([ADR-027](decisions.md)).
@@ -517,7 +590,7 @@ When to start it, and whether it stops after a stretch of idle time, are set in 
 
 #### Using OpenCode instead
 
-The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
+The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer; if npm left the install unfinished, Tandem [gives you the command that finishes it](troubleshooting.md#opencodes-npm-install-did-not-finish)), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
 
 - It answers comments, replies and chat by itself, as Tandem's Claude does. Solo holds back your comments and replies, not chat.
 - It works only on documents that are open in Tandem. It can't run commands, browse the web or read other files.
@@ -558,7 +631,7 @@ Clicking a notification brings Tandem forward and opens chat on the document of 
 
 On macOS, clicking opens chat for the first notification each time you step away; later notifications from the same time away may only bring Tandem forward. When you come back to Tandem, it clears its notifications from Notification Centre.
 
-The "working on it" message your AI sends before starting longer work doesn't notify. The answer that follows does.
+The "working on it" message your AI sends before starting longer work doesn't notify. The answer that follows does. A local model's reply notifies when it is complete, not when its first words appear.
 
 ![Settings open on the Notifications page: the browser's permission status, Show a notification, the notification content, the tab-title count, the sound and volume, and Send a test notification](screenshots/22-settings-notifications.png)
 
@@ -593,7 +666,7 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 
 *The title-bar chip shows which local model is answering your chat.*
 
-**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
+**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs, and its card shows **Waiting** until you switch back: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
 
 **Comments and suggestions (experimental).** By default a local model only chats. Turn on **Let local models comment and suggest changes** to let it add comments (its card shows the model's name), reply in comment threads that Claude or a local model started (and, on a build with multi-session ownership on, in your shared comments, never in a private note or private comment; with it off, a reply in a comment you wrote is refused), and suggest replacements, which change your text only when you accept them. It does this in Tandem mode only. Review every suggestion.
 
@@ -604,6 +677,8 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 **LM Studio.** Tandem sends no API token, so an LM Studio server set to require one cannot be used.
 
 **When a reply fails,** Tandem says why it thinks it did: the server is not running, the model name is wrong, or the model may not support tools. You can also set chat back to **Connected assistant** and send the message again: a message the local model failed to answer is never handed to Claude.
+
+**Reasoning.** Some models write out their reasoning before the answer. Tandem hides reasoning marked with `<think>` tags. If the server drops the opening tag, you see the reasoning while it is written, and the answer replaces it.
 
 **Licence.** From v1.0 a local model counts as an AI feature under Tandem's licence, so after the free trial it needs a licence key, as Claude does; without one, Tandem stays a full editor with no AI.
 
@@ -668,11 +743,13 @@ Many sections end with a link to a related one on another page. The bottom of th
 
 ### AI Assistant settings
 
-- **Connect an app** — Sets up Claude Code, Claude Desktop or OpenCode with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
+- **Connect an app** — Sets up Claude Code, Claude Desktop, OpenCode or Codex with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
 - **Assistant Tandem runs** — Which assistant Tandem runs in the background: Claude Code (the default) or OpenCode. See [Using OpenCode instead](#using-opencode-instead). When OpenCode is chosen, **OpenCode startup** below it sets when it starts and stops.
 - **Tandem's Claude** — the Claude Code session Tandem runs in the background to answer your chat and comments (see [Tandem's Claude in chat](#tandems-claude-in-chat)):
   - *When should it start?* **Start automatically** (the default — when Tandem starts), **Wait until I click Start** (from the status bar or the chat panel), or **Off** (Tandem doesn't run its own Claude; choosing Off stops it now).
   - *How long should it run?* **Keep it running in the background** (the default), or **Stop it when it has been idle** for a number of minutes you choose (30 by default, 1 to 1440). The idle time counts from the end of its last turn, so it never stops in the middle of one, and an idle stop keeps its conversation for the next start.
+  - *What may it do without a safety check?* This appears only when Claude Code's own safety check isn't available, or while the choice is on. Without the check, Tandem's Claude can comment but not edit. **Let it edit and save without the check** lifts that for documents that are open in Tandem; read [the risk](troubleshooting.md#claude-can-comment-but-not-edit) first.
+  - If Claude Code has moved to a different account, this section asks whether to carry on or start fresh ([why](troubleshooting.md#tandems-claude-stopped-because-of-a-different-account)).
 
   ![Settings → AI Assistant scrolled to the Tandem's Claude section, set to Wait until I click Start and Keep it running in the background](screenshots/25-settings-tandems-claude.png)
 - **Claude working folder** — The folder Tandem's Claude starts in, from its next start. Empty means your home folder. Type a path and click **Save**, use **Choose folder…** in the desktop app, or **Reset to default**. If you go to another page with a path you haven't saved, Tandem asks whether to keep editing or discard it. Closing Settings discards it.
@@ -778,7 +855,7 @@ Claude can check the connection with `tandem_status`, which reports open documen
 
 Your chat messages, the comments and replies you write, and your accepts, dismisses and edits of annotations can push to Claude in real time rather than waiting for it to poll (in Solo, only chat messages are pushed — see [Solo / Tandem Mode](#solo--tandem-mode)). A text selection isn't pushed on its own; it travels with your next chat message. Sessions Tandem launches for you already get this and need no setup. In a session you start yourself, first Tandem use runs the bundled skill; on the first Tandem response that returns a wake-stream address — `tandem_open`, `tandem_scratchpad` or a read-mode `tandem_status` — the skill automatically arms one [built-in Monitor watch](glossary.md#wake-watch) using it. Claude Code ends each watch after at most 30 minutes, and the skill re-arms it when that happens, which costs one short turn every 30 minutes while the session is idle.
 
-The **built-in Monitor watch** needs no installation or flag and lasts only for that session. It requires a Claude Code account where Monitor is enabled and, on Windows, Git Bash. Asking Claude to watch is recovery if the automatic attempt was skipped or the watch ended (for example after Tandem restarted), not a required setup step.
+The **built-in Monitor watch** needs no installation or flag and lasts only for that session. It requires a Claude Code account where Monitor is enabled and, on Windows, Git Bash. It also follows your own permission rules: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (the plugin below isn't affected). Asking Claude to watch is recovery if the automatic attempt was skipped or the watch ended (for example after Tandem restarted), not a required setup step.
 
 The **Tandem plugin** also needs no flag — install it once and every `claude` you start afterwards picks it up, though it begins watching only when Claude first uses Tandem's skill in that session. Ask for Tandem by name and it starts; a session that has never heard of Tandem is not listening yet. Start `claude` from a terminal, since its [plugin monitor](glossary.md#plugin-monitor) uses that session's program path to find Node.
 
@@ -855,7 +932,7 @@ If the server was restarted, refresh the page.
 
 ### Annotations not appearing
 
-Check the connection indicator in the status bar. If it shows "Reconnecting...", the WebSocket connection dropped — it will auto-reconnect.
+Check the connection indicator in the status bar. If it shows "Reconnecting...", the WebSocket connection dropped — it will auto-reconnect. Comments you add or change until then are marked **Not saved yet**. Keep the window open: they are sent once it reconnects, and reloading the window, closing its browser tab or quitting the desktop app before that loses them. Tandem asks you first, except when you quit the desktop app.
 
 If connected but annotations still aren't showing, check your **mode** in the title bar. **Solo** does not hide anything Claude creates, but it does hide the right rail by default, and Claude is asked to hold off on new annotations while you are in it — so the usual symptom is "nothing new is arriving". Switch to **Tandem** and the comments you wrote in Solo are released to Claude at the same time.
 
@@ -869,7 +946,7 @@ Verify the file path exists and is readable. The server logs (terminal where you
 
 If you sent a chat message or left a comment and Claude did nothing, start with [I sent a chat message (or left a comment) and nothing happened](troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened): it explains what the status bar's AI label means and walks through the real-time routes.
 
-Make sure Claude Code is running and connected. Check `tandem_status` from Claude Code — if it returns an error, Claude can't reach the server. Run `/mcp` in Claude Code to reconnect.
+Make sure Claude Code is running and connected. Check `tandem_status` from Claude Code — if it returns an error, Claude can't reach the server. Start Tandem if it is closed, then ask again: Claude Code normally reconnects on its next Tandem call, which can take up to half a minute. If it still fails, or you just updated the desktop app on Windows, run `/mcp` in Claude Code. If Claude was watching for your comments and chat before Tandem restarted, ask it to watch again.
 
 If using channels, the server must be running before Claude Code starts. If you restarted the server, restart Claude Code or run `/mcp`. Channel timeout messages such as `/api/events timed out after 10000ms`, `SSE inactivity timeout`, or `/api/channel-reply timed out after 5000ms` mean the server accepted a connection but stopped responding; restart Tandem and reconnect Claude.
 

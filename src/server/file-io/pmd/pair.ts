@@ -203,8 +203,8 @@ function diffKeys(a: string[], b: string[]) {
   return diffArrays(a, b, { maxEditLength: DIFF_BUDGET }) ?? null;
 }
 
-/** Fallback when the diff is over budget: match common prefix and suffix. */
-function trimEnds(a: string[], b: string[]): { prefix: number; suffix: number } {
+/** The lengths of the common prefix and suffix: also the fallback when the diff is over budget. */
+export function trimEnds(a: string[], b: string[]): { prefix: number; suffix: number } {
   let prefix = 0;
   while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
   let suffix = 0;

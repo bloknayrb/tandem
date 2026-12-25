@@ -1,7 +1,7 @@
 /**
  * App's wiring of who answers chat (#1123 part B, review round 1 item 6; #2433
- * M1 and M2), pinned from source: nothing mounts App in tests (see
- * `cowork-ship-dark`; Ruling S-e). The store's triggers, the panel and the
+ * M1 and M2), pinned from source: nothing mounts App in tests (Ruling
+ * S-e). The store's triggers, the panel and the
  * pill are tested through their own entry points and props; this pins that
  * App calls each trigger with the store's values, so an App that never wired
  * one, or always passed `localPickup: null`, fails here.
@@ -175,6 +175,15 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
     expect(app).toMatch(
       /localChatSettingFor\(chatAnswerer, aiReadiness\.launcherHeldForLocalModel\)/,
     );
+  });
+
+  it("the line above the composer asks who answers chat (#2778)", () => {
+    expect(chatMount(app)).toMatch(/ownerLine=\{ownerComposerLine\}/);
+    const line = sliceFrom(app, "const ownerComposerLine = $derived(", "\n);");
+    expect(line).toMatch(
+      /^const ownerComposerLine = \$derived\(\s*withLocalModel\(\s*composerLine\([^)]*\),\s*chatAnswerer,\s*localChatSetting,\s*licenseStore\.ui\.aiOff,\s*yjsSync\.activeTabId !== null,?\s*\),?\s*\);$/,
+    );
+    expect(app).toMatch(/openSection\(REMEDY_SECTION\[remedy\]\)/);
   });
 
   it("the resume row and the send-time toast read the local period", () => {

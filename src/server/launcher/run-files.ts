@@ -48,6 +48,7 @@ import {
   assertOwnedByCurrentUser,
   setRestrictiveAcl,
 } from "../integrations/acl-win.js";
+import { DeferredRunFileValue, runFileText } from "./run-file-value.js";
 
 /** The directory under the app-data root that holds the run files. */
 export const LAUNCHER_DIR_NAME = "launcher";
@@ -767,7 +768,9 @@ export async function writeRunFile(
         throw new RunFileError(`${kind}-acl`);
       }
     }
-    await handle.writeFile(runFileText(value), "utf8");
+    // Created and checked: only now wait for a deferred value (#2440).
+    const content = value instanceof DeferredRunFileValue ? await value.ready() : value;
+    await handle.writeFile(runFileText(content), "utf8");
     await handle.close();
     handle = undefined;
     return file;
@@ -777,12 +780,6 @@ export async function writeRunFile(
     if (err instanceof RunFileError) throw err;
     throw new RunFileError(`${kind}-write`, errCode(err));
   }
-}
-
-/** A run file's whole text: what `writeRunFile` writes, and so what
- * {@link runFileReadsBack} expects to find. */
-export function runFileText(value: unknown): string {
-  return `${JSON.stringify(value, null, 2)}\n`;
 }
 
 /**

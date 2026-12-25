@@ -10,7 +10,7 @@
   font-size: var(--tandem-editor-font-size, 17px);
   line-height: 1.65;
   /* Default min-height so empty/short docs feel substantial. Overridden by
-   * `.tandem-paged .tandem-editor` (1056px) for .docx paged layout. Lives in
+   * `.tandem-paged .tandem-editor` (1056px) for .pmd paged layout. Lives in
    * CSS (not inline on the ProseMirror element) so the paged selector can win
    * via specificity.
    * Non-paged docs fill the editor vertically — only .tandem-paged constrains to page dimensions. Per Bryan, 2026-05-15. */
@@ -130,17 +130,19 @@
 
 /* GFM task lists (#982): a `listItem` with a non-null `checked` attribute
  * renders a checkbox widget (`.tandem-list-checkbox`, decoration — see
- * list-item-checkbox.ts) as its first child, before the paragraph. Lay the
- * item out as a row and drop the bullet marker; plain list items (no
- * `data-checked`) are unaffected. Tokens only. */
+ * list-item-checkbox.ts) as its first child, before the paragraph. Drop the
+ * bullet marker and use two columns: the box, then everything else stacked, so
+ * a nested list or second paragraph sits below the first line, not beside it.
+ * Plain list items (no `data-checked`) are unaffected. Tokens only. */
 .tandem-editor li[data-checked] {
   list-style: none;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--tandem-space-2);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--tandem-space-2);
 }
 .tandem-editor li[data-checked] > .tandem-list-checkbox {
-  flex: 0 0 auto;
+  grid-column: 1;
   /* Nudge the box onto the first text line. */
   margin-top: 0.25em;
   cursor: pointer;
@@ -152,7 +154,7 @@
   margin: 0;
 }
 .tandem-editor li[data-checked] > :not(.tandem-list-checkbox) {
-  flex: 1 1 auto;
+  grid-column: 2;
   min-width: 0;
 }
 .tandem-editor li[data-checked="true"] {
@@ -179,23 +181,47 @@
 .hide-raw-md .tandem-editor .tandem-raw-md {
   display: none;
 }
-.hide-raw-md .tandem-editor [data-markdown-raw] {
+.hide-raw-md
+  .tandem-editor
+  [data-markdown-raw]:not(.tandem-frontmatter-source, .tandem-frontmatter-collapsed) {
   display: none;
 }
 /* YAML/TOML frontmatter (#1457) rides the same raw-passthrough carrier, but it
-   is the one raw construct that is never part of the document's text — it is
-   metadata about the note. Given its own box so it reads as a header block
-   rather than as a dimmed first paragraph, which is what an Obsidian user
-   expects to see above their note. It still obeys the "Show raw markdown"
-   toggle above via the [data-markdown-raw] rule, and the source is always in
-   the Y.Doc either way, so nothing here can affect the saved file. */
+   is metadata about the note, not its text. A Markdown note shows it as the
+   list of properties above the editor (PropertiesPanel.svelte) and collapses
+   this block; "Edit as text" gives it its own box. Neither depends on the "Show
+   raw markdown" toggle above. The source is in the Y.Doc either way, so nothing
+   here can affect the saved file. */
 .tandem-editor [data-markdown-frontmatter] {
   border-left: 2px solid var(--tandem-border);
   padding: var(--tandem-space-2) var(--tandem-space-3);
   background: var(--tandem-surface-sunk);
   white-space: pre-wrap;
 }
-/* Inline/embedded images (issue #153): markdown `![alt](url)` + .docx images.
+/* No height rather than `display: none`: a position in it is still measured. */
+.tandem-editor .tandem-frontmatter-collapsed[data-markdown-frontmatter] {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+/* Nothing below it, so the caret is at its end: it looks like an empty line, with the
+   last fence's three dashes moved out of view. Text can't be typed where it is hidden. */
+.tandem-editor .tandem-frontmatter-caret[data-markdown-frontmatter] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 1lh;
+  margin-left: -3ch;
+  background: none;
+  color: transparent;
+  caret-color: var(--tandem-fg);
+  font-family: var(--tandem-font-mono);
+  visibility: visible;
+}
+/* Inline/embedded images (issue #153): markdown `![alt](url)`, data-URI images.
    Constrain to the content width so large embedded images don't overflow. */
 .tandem-editor img {
   max-width: 100%;
@@ -408,6 +434,56 @@
  * stayed visible there through Highlight, so keep an outline. */
 @media (forced-colors: active) {
   .ProseMirror .tandem-reveal-flash {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* The AI's direct edits that wait in the review bar (extensions/direct-edit-marks.ts).
+ * Inset shadows, like the flash above and for the same reason: the class merges
+ * onto spans that carry their own background. */
+.ProseMirror .tandem-direct-edit {
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tandem-accent) 60%, transparent);
+}
+.ProseMirror .tandem-direct-edit-current {
+  box-shadow:
+    inset 0 -2px 0 var(--tandem-accent),
+    inset 0 0 0 100vmax color-mix(in srgb, var(--tandem-accent) 16%, transparent);
+}
+/* Where the AI only removed something. No width of its own, so lines don't move. */
+.ProseMirror .tandem-direct-edit-gap {
+  position: relative;
+  box-shadow: none;
+}
+.ProseMirror .tandem-direct-edit-gap::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  bottom: -0.2em;
+  width: 3px;
+  height: 1.2em;
+  border-radius: var(--tandem-r-1);
+  background: color-mix(in srgb, var(--tandem-accent) 60%, transparent);
+}
+.ProseMirror .tandem-direct-edit-gap.tandem-direct-edit-current::after {
+  background: var(--tandem-accent);
+}
+/* Between blocks the gap is a short bar where the block was, in no one's flow. */
+.ProseMirror :is(ul, ol, blockquote) > .tandem-direct-edit-gap,
+.ProseMirror > .tandem-direct-edit-gap {
+  display: block;
+  height: 0;
+}
+.ProseMirror :is(ul, ol, blockquote) > .tandem-direct-edit-gap::after,
+.ProseMirror > .tandem-direct-edit-gap::after {
+  bottom: -2px;
+  width: 48px;
+  height: 3px;
+}
+@media (forced-colors: active) {
+  .ProseMirror .tandem-direct-edit {
+    outline: 1px dashed Highlight;
+  }
+  .ProseMirror .tandem-direct-edit-current {
     outline: 2px solid Highlight;
   }
 }
@@ -634,7 +710,7 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
 
 /* -------------------------------------------------------------------------
  * Paged layout — applied when the editor root carries `.tandem-paged`
- * (set conditionally for .docx files via `isPaged` $derived in Editor.svelte).
+ * (set conditionally for .pmd files via `isPaged` $derived in Editor.svelte).
  *
  * Layout model: the editor root becomes a gray canvas with vertical/horizontal
  * padding; the inner `.tandem-editor` (Tiptap's content DOM) renders as a

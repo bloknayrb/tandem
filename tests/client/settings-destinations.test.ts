@@ -18,16 +18,17 @@ import {
   sectionHeadingId,
 } from "../../src/client/settings/destinations";
 import { SETTINGS_TAB_IDS, type SettingsTabId } from "../../src/client/settings/ids";
-import { ACP_ENABLED } from "../../src/shared/acp/contract";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "../../src/shared/acp/contract";
+import { API_CODEX_WAKE } from "../../src/shared/codex/contract";
 import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
 const env = vi.hoisted(() => ({ desktop: false, startup: "ok" as "ok" | "fails" | "pending" }));
 
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => ({
   ...(await importOriginal()),
   isTauriRuntime: () => env.desktop,
 }));
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/invoke"), async (importOriginal) => ({
   ...(await importOriginal()),
   loadInvoke: (async () => async (cmd: string) => {
     if (cmd === "autostart_get_status") {
@@ -59,7 +60,9 @@ beforeEach(() => {
               JSON.stringify({ integrations: claudeCode ? [{ kind: "claude-code" }] : [] }),
             ),
           )
-        : new Promise(() => {}),
+        : String(url).endsWith(API_CODEX_WAKE)
+          ? Promise.resolve(new Response(JSON.stringify({ enabled: true, sessions: 0 })))
+          : new Promise(() => {}),
     ),
   );
 });
@@ -107,8 +110,8 @@ const NEEDS_CLAUDE_CODE: SettingsSectionId[] = [
   "real-time-updates",
 ];
 /** Shown only with a license to remove, checked on its own below, or once
- * OpenCode is the assistant Tandem runs. */
-const CONDITIONAL: SettingsSectionId[] = ["remove-license", "opencode-startup"];
+ * OpenCode or Codex is the assistant Tandem runs. */
+const CONDITIONAL: SettingsSectionId[] = ["remove-license", "opencode-startup", "codex-startup"];
 
 describe("settings destinations", () => {
   const environments = [
@@ -127,7 +130,13 @@ describe("settings destinations", () => {
         const absent = new Set<SettingsSectionId>([
           ...CONDITIONAL,
           ...rowsFor(page).filter(
-            (id) => !sectionExists(id, { desktop, consoleTheme, managedAgents: ACP_ENABLED }),
+            (id) =>
+              !sectionExists(id, {
+                desktop,
+                consoleTheme,
+                managedAgents: ACP_ENABLED,
+                codexAgent: CODEX_AGENT_ENABLED,
+              }),
           ),
           ...(withClaude ? [] : NEEDS_CLAUDE_CODE),
         ]);
@@ -373,7 +382,11 @@ describe("buttons outside Settings that open it", () => {
       2,
     ],
     ["the decorations menus", /onOpenSettings=\{\(\) => openSection\("text-marks"\)\}/g, 2],
-    ["the chat box's setup pointer", /startClaude\(\) : openSection\("connect-app"\)/g, 1],
+    [
+      "the chat box's setup pointer",
+      /openSection\(remedySection\(aiReadiness\.launcherRemedy\)\)\s*: openSection\(REMEDY_SECTION\[remedy\]\)/g,
+      1,
+    ],
     ["the wizard's models row", /onSetupModels=\{\(\) => openSection\("local-models"\)\}/g, 1],
     ["the empty state", /onOpenSettings=\{\(\) => openSection\("document-sync"\)\}/g, 1],
   ])("%s", (_name, call, times) => {

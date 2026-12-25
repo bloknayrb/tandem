@@ -52,6 +52,7 @@ import {
 import { withInternal } from "../../shared/origins.js";
 import { publishedOwnerFields } from "../sessions/ownership.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
+import { editableTier } from "./editable-tier.js";
 
 export interface OpenDoc {
   id: string;
@@ -100,6 +101,14 @@ export function isDirtyMirrorEligible(id: string): boolean {
 
 export function getOpenDocs(): ReadonlyMap<string, OpenDoc> {
   return openDocs;
+}
+
+/**
+ * Whether `id` is open and still at `filePath`: false once it is closed, and
+ * once Save As has moved it to another path. For `saveSession`'s `stillOpen`.
+ */
+export function isStillOpenAs(id: string, filePath: string): boolean {
+  return openDocs.get(id)?.filePath === filePath;
 }
 
 export function hasDoc(id: string): boolean {
@@ -246,11 +255,13 @@ function notifyOpenDocsWritten(): void {
  * An entry as the `Y_MAP_OPEN_DOCUMENTS` broadcast publishes it: the tool
  * shape ({@link toDocListEntry}, which `tandem_listDocuments` also returns and
  * which therefore never carries owner fields) plus, flag on, the owner fields
- * (`publishedOwnerFields`). Flag off it is exactly the tool shape.
+ * (`publishedOwnerFields`), and for a read-only document how it can be edited
+ * (`editable`, #1590). Otherwise it is exactly the tool shape.
  */
 function toPublishedEntry(d: OpenDoc) {
   const owner = publishedOwnerFields(d.id);
-  return owner === undefined ? toDocListEntry(d) : { ...toDocListEntry(d), ...owner };
+  const editable = editableTier(d);
+  return { ...toDocListEntry(d), ...(editable ? { editable } : {}), ...owner };
 }
 
 /** The ids of the rooms the last broadcast wrote: `CTRL_ROOM` and each published document still open. */
@@ -341,13 +352,18 @@ export function openDocument(entry: OpenDoc): void {
  *
  * A throw from `prepare` propagates and skips the broadcast, matching the
  * hand-rolled sequences this replaces: a failed open must not publish a tab.
+ *
+ * `activate: false` adds the tab without switching to it, for a document the
+ * user did not ask for: activating moves every window, and Claude's calls that
+ * name no document (#2837).
  */
 export async function openDocumentWhenReady(
   entry: OpenDoc,
   prepare: () => void | Promise<void>,
+  { activate = true }: { activate?: boolean } = {},
 ): Promise<void> {
   openDocs.set(entry.id, entry);
-  setActive(entry.id);
+  if (activate) setActive(entry.id);
   await prepare();
   broadcastOpenDocs();
 }
@@ -360,6 +376,19 @@ export async function openDocumentWhenReady(
  */
 export function activateDocument(id: string | null): void {
   setActive(id);
+  broadcastOpenDocs();
+}
+
+/**
+ * Put the open documents in the order of `paths`, those it doesn't name last,
+ * and publish it. For startup, which reopens files and scratchpads in two passes.
+ */
+export function orderDocuments(paths: readonly string[]): void {
+  const place = new Map(paths.map((filePath, i) => [filePath, i]));
+  const placeOf = (doc: OpenDoc) => place.get(doc.filePath) ?? paths.length;
+  const ordered = [...openDocs.values()].sort((a, b) => placeOf(a) - placeOf(b));
+  openDocs.clear();
+  for (const doc of ordered) openDocs.set(doc.id, doc);
   broadcastOpenDocs();
 }
 
@@ -414,6 +443,18 @@ export async function updateDocumentWhenReady(
 ): Promise<void> {
   openDocs.set(entry.id, entry);
   await prepare();
+  broadcastOpenDocs();
+}
+
+/**
+ * Clear a document's read-only flag and publish it, without activating. Only
+ * `make-editable.ts` calls this (#1590). The entry object is kept, because an
+ * operation in flight compares it to learn whether the tab was closed.
+ */
+export function allowEditing(id: string): void {
+  const entry = openDocs.get(id);
+  if (!entry) return;
+  entry.readOnly = false;
   broadcastOpenDocs();
 }
 

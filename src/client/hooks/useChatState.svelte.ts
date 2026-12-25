@@ -12,7 +12,10 @@ import { withBrowser } from "../../shared/origins";
 import type { CapturedAnchor, ChatMessage } from "../../shared/types";
 import { generateMessageId } from "../../shared/utils";
 import { createReplyDetector } from "../notifications/reply-detector";
+import { unfinishedReplies } from "../notifications/unfinished-replies";
 import { MCP_BASE_URL } from "../utils/backend-ports";
+import { safeFileName, writeUserChat } from "./chat-row.js";
+import { createChatAnswerer } from "./useChatAnswerer.svelte";
 
 const MAX_SEEN_MESSAGE_IDS = 400;
 
@@ -63,9 +66,17 @@ export function createChatState(options: {
   let streamingIds = $state<ReadonlySet<string>>(new Set());
   let seenIds = $state(new Set<string>());
   let documentFileNames = $state(new Map<string, string>());
+  const chatAnswerer = createChatAnswerer();
+  // #2499: the local model's row counts as a reply once its run has ended.
+  // Until then it is neither unread nor seen, so a user who saw its first words
+  // and left the chat is still told when the answer is there.
+  const unfinished = $derived(unfinishedReplies(messages, chatAnswerer.runGeneration));
+  const finishedReplies = $derived(
+    messages.filter((message) => message.author === "claude" && !unfinished.has(message.id)),
+  );
   const unreadCount = $derived(
     options.getInitialSyncComplete()
-      ? messages.filter((message) => message.author === "claude" && !seenIds.has(message.id)).length
+      ? finishedReplies.filter((message) => !seenIds.has(message.id)).length
       : 0,
   );
 
@@ -104,12 +115,6 @@ export function createChatState(options: {
     );
   }
 
-  function safeFileName(value: unknown): string | null {
-    if (typeof value !== "string") return null;
-    const fileName = value.split(/[\\/]/).pop()?.trim();
-    return fileName ? fileName : null;
-  }
-
   function pruneSeen(doc: Y.Doc): void {
     const seen = doc.getMap(Y_MAP_CHAT_SEEN);
     const keep = new Set(
@@ -137,7 +142,7 @@ export function createChatState(options: {
   function acknowledgeVisibleMessages(doc: Y.Doc): void {
     acknowledgeIds(
       doc,
-      messages.filter((message) => message.author === "claude").map((message) => message.id),
+      finishedReplies.map((message) => message.id),
     );
   }
 
@@ -183,7 +188,11 @@ export function createChatState(options: {
     if (!doc || !synced) return;
     const seen = doc.getMap(Y_MAP_CHAT_SEEN);
     if (seen.get(Y_MAP_CHAT_SEEN_INITIALIZED) !== true) {
-      acknowledgeIds(doc, initialClaudeIds, true);
+      acknowledgeIds(
+        doc,
+        initialClaudeIds.filter((id) => !unfinished.has(id)),
+        true,
+      );
       return;
     }
     if (options.getVisible()) acknowledgeVisibleMessages(doc);
@@ -208,6 +217,7 @@ export function createChatState(options: {
       baselineIds,
       messages: current,
       streamingIds: streaming,
+      unfinished,
     });
     if (fresh.length > 0) untrack(() => onClaudeReplies(fresh));
   });
@@ -281,23 +291,12 @@ export function createChatState(options: {
       const doc = options.getCtrlYdoc();
       const trimmed = text.trim();
       if (!doc || !trimmed) return false;
-      const message: ChatMessage = {
-        id: generateMessageId(),
-        author: "user",
-        text: trimmed,
-        timestamp: Date.now(),
-        ...(documentId ? { documentId } : {}),
-        ...(anchor ? { anchor } : {}),
-        read: false,
-      };
-      withBrowser(doc, () => {
-        if (documentId) {
-          const open = options.getOpenDocuments().find((candidate) => candidate.id === documentId);
-          const fileName = safeFileName(open?.fileName);
-          if (fileName) doc.getMap(Y_MAP_CHAT_DOCUMENT_NAMES).set(documentId, fileName);
-        }
-        doc.getMap(Y_MAP_CHAT).set(message.id, message);
-      });
+      const open = options.getOpenDocuments().find((candidate) => candidate.id === documentId);
+      const message = writeUserChat(
+        doc,
+        { id: generateMessageId(), text: trimmed, timestamp: Date.now(), documentId, anchor },
+        open?.fileName,
+      );
       options.onSent?.(message);
       return true;
     },

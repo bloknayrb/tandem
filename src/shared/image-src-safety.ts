@@ -1,9 +1,9 @@
 // Image-`src` allowlist shared between markdown-PASTE sanitization
 // (`src/client/editor/utils/url-safety.ts`) and file-IMPORT sanitization
-// (`src/server/file-io/mdast-ydoc.ts`, `src/server/file-io/docx-html.ts`).
+// (`src/server/file-io/mdast-ydoc.ts`).
 //
 // A hostile `src` reaches the exact same DOM sink whether it arrived by paste
-// or by opening a `.md`/`.docx`/`.html` file: an `<img>` fetches on render,
+// or by opening a file: an `<img>` fetches on render,
 // with no click, cross-host if the string names one. File-open is Tandem's
 // dominant "documents are untrusted content" surface (#1420) — a copy of
 // this allowlist living only in the client would leave that surface covered
@@ -47,7 +47,7 @@ export const SAFE_IMAGE_PREFIXES = ["http://", "https://", "ftp://"] as const;
 
 /**
  * `data:` image subtypes allowed: boundable raster formats commonly emitted
- * by `.docx` image embeds and web copy/paste. `svg+xml` is deliberately
+ * by web copy/paste. `svg+xml` is deliberately
  * excluded — inline SVG can carry a `<script>` tag or an event-handler
  * attribute (`onload=`, etc.) that executes in the editor's DOM, unlike the
  * raster formats below, which are inert pixel data.
@@ -64,8 +64,8 @@ const MAX_DATA_URI_LENGTH = 7_000_000;
 
 /**
  * Sanitize an image `src` before it is written into the Y.Doc, whether that
- * write comes from a markdown paste or from parsing an opened `.md`/`.docx`/
- * `.html` file. Returns the trimmed src when safe, or `null` when it should
+ * write comes from a markdown paste or from parsing an opened
+ * file. Returns the trimmed src when safe, or `null` when it should
  * be dropped (callers downgrade to plain alt text rather than rendering it).
  *
  * Safe inputs (returns trimmed src):

@@ -47,7 +47,6 @@ export const API_RENAME = "/api/rename";
 export const API_UPLOAD = "/api/upload";
 export const API_SCRATCHPAD = "/api/scratchpad";
 export const API_CONVERT = "/api/convert";
-export const API_APPLY_CHANGES = "/api/apply-changes";
 // Raw-markdown source view/edit (#1021). GET returns the document's literal
 // markdown; POST replaces the Y.Doc content from a user-supplied markdown string.
 export const API_DOCUMENT_RAW = "/api/document/raw";
@@ -56,7 +55,15 @@ export const API_DOCUMENT_COMPARE = "/api/document/compare";
 export const API_PMD_VIEW = "/api/pmd/view";
 // One checked image asset of an open .pmd, for the editor to draw.
 export const API_PMD_ASSET = "/api/pmd/asset";
+// An open .pmd laid out into real pages (LAYOUT.md), and one of those pages as SVG.
+export const API_PMD_PAGES = "/api/pmd/pages";
+export const API_PMD_PDF = "/api/pmd/pdf";
+export const API_PMD_PAGE = "/api/pmd/page";
+/** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
+export const API_PMD_COMMENTS = "/api/pmd/comments";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
+// What a window still held when the server restarted (#2837): its Y.Doc state, as bytes.
+export const API_WINDOW_COPY = "/api/document/window-copy";
 // Pre-overwrite document backups (#1086). GET lists a document's restorable
 // snapshots; POST restores one through the reload lifecycle.
 export const API_BACKUPS = "/api/backups";
@@ -71,6 +78,8 @@ export const API_EXTERNAL_CONFLICT_RESOLVE = "/api/external-conflict/resolve";
 // Answer the read-only-file prompt (#2273): overwrite the read-only file
 // anyway (POSIX only), or stop asking on autosave for this open document.
 export const API_READ_ONLY_FILE_RESOLVE = "/api/read-only-file/resolve";
+// The status bar's "Make editable" / "Edit a copy" (#1590). Tandem's own window only.
+export const API_DOCUMENT_MAKE_EDITABLE = "/api/document/make-editable";
 
 // --- Annotations ------------------------------------------------------------
 export const API_ANNOTATION_REPLY = "/api/annotation-reply";

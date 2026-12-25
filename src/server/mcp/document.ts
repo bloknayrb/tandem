@@ -1,4 +1,3 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Root } from "mdast";
 import path from "path";
 import * as Y from "yjs";
@@ -6,7 +5,6 @@ import { z } from "zod";
 import {
   CTRL_ROOM,
   TANDEM_MODE_DEFAULT,
-  Y_MAP_ANNOTATIONS,
   Y_MAP_AWARENESS,
   Y_MAP_CLAUDE,
   Y_MAP_MODE,
@@ -15,13 +13,10 @@ import {
 import { flattenHeadingText, headingPrefix } from "../../shared/offsets.js";
 import { withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
-import type { DocumentRange, RelativeRange } from "../../shared/positions/types.js";
 import { isTopLevel, sameTextblock } from "../../shared/positions/types.js";
 import { childrenOf, elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
-import { snapshotContradicts } from "../../shared/snapshot.js";
-import type { Annotation, ClaudeAwareness } from "../../shared/types.js";
+import type { ClaudeAwareness } from "../../shared/types.js";
 import { TandemModeSchema, ToolErrorCodeSchema, toFlatOffset } from "../../shared/types.js";
-import { docHash } from "../annotations/doc-hash.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import {
   findOpenTarget,
@@ -32,25 +27,24 @@ import {
   toWireResult,
   type UnsavedEditsHolder,
 } from "../documents/open.js";
-import { docxEnabled } from "../file-io/docx-flag.js";
-import { appendMdast, buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
+import {
+  appendMarkdownTree,
+  appendStart,
+  judgeFrontmatterEdit,
+  withoutFrontmatter,
+} from "../file-io/frontmatter-doc.js";
+import { buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
 import { readModeProvenance } from "../mode.js";
 // Position system
-import {
-  anchoredRange,
-  describeRangeFailure,
-  relPosToFlatOffset,
-  remapRangeAcrossReplacement,
-  validateRange,
-} from "../positions.js";
+import { validateRange } from "../positions.js";
 import { saveSession } from "../session/manager.js";
 import { presenceStamp } from "../sessions/ownership.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
-import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
-import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
+import { noRoomForBlocks, noRoomForItems, noRoomForText } from "./content-room.js";
+import { recordBlockEdit, recordItemRemoval, recordTextEdit } from "./direct-edit-recording.js";
 // Document model (pure logic)
 import {
   collectBlocks,
@@ -81,6 +75,8 @@ import {
   toDocListEntry,
 } from "./document-service.js";
 import { captureDeletionCandidates, dismissDeletedCandidates } from "./edit-deleted-annotations.js";
+import { editRangeRefusal, nestedRangeRefusal } from "./edit-range-refusal.js";
+import { captureLiveAnchors, reanchorOrphaned } from "./edit-reanchor.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
   type ParsedArgument,
@@ -88,6 +84,7 @@ import {
   parseWithinCap,
   scratchpadRefusal,
 } from "./md-argument.js";
+import type { ToolHost } from "./tool-host.js";
 import { wakeUrlField } from "./wake-url.js";
 
 /**
@@ -124,7 +121,7 @@ type SaveSkipReason = SkipCode | "upload" | "read-only";
  * `md` is perfectly writable, it is this particular document that is not.
  *
  * The unsaveable arm deliberately states the consequence rather than naming
- * `AUTO_SAVE_FORMATS`/`BINARY_SAVE_FORMATS` — a user-facing string that names a
+ * `AUTO_SAVE_FORMATS`/`EXPLICIT_SAVE_FORMATS` — a user-facing string that names a
  * symbol goes stale silently on a rename, and the test asserting it goes with
  * it. The wording is the client's own copy for the same condition, so the two
  * surfaces say the same thing about the same document.
@@ -177,7 +174,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from "./tool-annotations.js";
-import { noCheckboxes, saveErrorCode } from "./tool-refusals.js";
+import { saveFailed } from "./tool-refusals.js";
 import { withTypingPresence } from "./typing-presence.js";
 
 // ElementPosition re-exported as ResolvedOffset for backward compatibility — prefer ElementPosition.
@@ -373,11 +370,9 @@ function ownedDescription(note: string): string {
  * (ownership design §5.1); the body calls this too, so there is one copy.
  */
 function editEarlyRefusal(documentId: string | undefined, newText: string): McpToolResult | null {
-  const r = requireDocument(documentId);
-  if (!r) return noClaim(noDocumentError());
-
   const docState = getCurrentDoc(documentId);
-  if (docState?.readOnly) {
+  if (!docState) return noClaim(noDocumentError());
+  if (docState.readOnly) {
     return noClaim(
       mcpError("READ_ONLY", readOnlyToolMessage(docState.format, "Use annotations instead.")),
     );
@@ -398,11 +393,11 @@ function editEarlyRefusal(documentId: string | undefined, newText: string): McpT
   // contract, assume the inserted text stays inside one textblock. Silently promoting it to a
   // multi-block insert would change that contract for every caller to fix a case the caller can
   // trivially avoid, and the error names the fix.
-  if (isPlaintextFormat(docState?.format) && /[\r\n]/.test(newText)) {
+  if (isPlaintextFormat(docState.format) && /[\r\n]/.test(newText)) {
     return noClaim(
       mcpError(
         "INVALID_ARGUMENT",
-        `Cannot insert a newline into a '${docState?.format}' document: plaintext formats ` +
+        `Cannot insert a newline into a '${docState.format}' document: plaintext formats ` +
           "cannot represent a line break inside a paragraph, so it would reopen as " +
           "separate paragraphs. Issue one tandem_edit per line instead.",
       ),
@@ -416,14 +411,12 @@ function editEarlyRefusal(documentId: string | undefined, newText: string): McpT
  * answered them; see {@link editEarlyRefusal}.
  */
 function editListEarlyRefusal(documentId: string | undefined): McpToolResult | null {
-  const r = requireDocument(documentId);
-  if (!r) return noClaim(noDocumentError());
-
   const docState = getCurrentDoc(documentId);
-  if (docState?.readOnly) {
+  if (!docState) return noClaim(noDocumentError());
+  if (docState.readOnly) {
     return noClaim(mcpError("READ_ONLY", "Document is read-only — cannot edit lists."));
   }
-  const refusal = listFormatRefusal(docState?.format);
+  const refusal = listFormatRefusal(docState.format);
   if (refusal) return noClaim(mcpError("FORMAT_ERROR", refusal));
   return null;
 }
@@ -452,7 +445,7 @@ const SWITCH_OWNERSHIP_NOTE =
   "Refused (NOT_DOC_OWNER) on a document another session holds: ask the user to click its tab.";
 const CLOSE_OWNERSHIP_NOTE = "Refused (NOT_DOC_OWNER) on a document another session holds.";
 
-export function registerDocumentTools(server: McpServer): void {
+export function registerDocumentTools(server: ToolHost): void {
   const openDocs = getOpenDocs();
 
   server.tool(
@@ -583,7 +576,7 @@ export function registerDocumentTools(server: McpServer): void {
         const keptNote = (e as { keptBackupNote?: unknown }).keptBackupNote;
         return mcpError(
           "FILE_LOCKED",
-          `File is locked — another program (likely Microsoft Word) has it open. Close it and try again.` +
+          `File is locked — another program has it open. Close it and try again.` +
             (typeof keptNote === "string" ? ` ${keptNote}` : ""),
         );
       }
@@ -784,12 +777,9 @@ export function registerDocumentTools(server: McpServer): void {
               const from = toFlatOffset(rawFrom);
               const to = toFlatOffset(rawTo);
 
-              // POINT INSERTION IS SUPPORTED, and the `allowEmpty` below is what keeps
-              // it so. `replaceFlatRangeInElement` guards only its DELETE on
-              // `to > from` and always inserts, so `tandem_edit(n, n, "X")` has always inserted at
-              // n — and it is the only mid-document insert this server has (`tandem_appendContent`
-              // appends at the document END and is markdown-only). Refusing every `from === to`
-              // removed a working capability with no replacement.
+              // POINT INSERTION IS SUPPORTED, and the `allowEmpty` below keeps it so:
+              // `tandem_edit(n, n, "X")` is the only mid-document insert this server has
+              // (`tandem_appendContent` appends at the document END and is markdown-only).
               //
               // The one genuine no-op is a point range with nothing to insert. It is
               // answered HERE, ahead of `validateRange`, so the wire still carries
@@ -808,16 +798,9 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              // A point insertion collides with the standing "always pass textSnapshot" advice, and
-              // the collision is DESTRUCTIVE, so it is refused rather than papered over. A point
-              // range slices to `""`, which never equals a non-empty snapshot, so staleness fires
-              // and relocation answers RANGE_MOVED naming the span of the snapshot TEXT — and the
-              // documented retry ("use resolvedFrom/resolvedTo") then replaces those characters
-              // with `newText`. The agent asked to insert and got a deletion, having followed both
-              // documented rules.
-              //
-              // There is no coherent snapshot for a zero-length range to verify, so
-              // the fix is to omit it, and the message says so.
+              // A point insertion with a textSnapshot is refused because it would be DESTRUCTIVE: a
+              // point range slices to `""`, so staleness fires, RANGE_MOVED names the span of the
+              // snapshot TEXT, and the documented retry replaces it with `newText`.
               if (from === to && textSnapshot) {
                 return noClaim(
                   mcpError(
@@ -835,13 +818,9 @@ export function registerDocumentTools(server: McpServer): void {
               // an exact-only comparison answers RANGE_GONE for text that is present. The server's
               // own STORED-snapshot re-anchoring (the watcher's probe and anchor) stays byte-exact.
               //
-              // `rejectHeadingInterior` (#1766). The endpoint-only check let
-              // `tandem_edit(4, 13, "X")` on `"Para one\n## Head\nTail"` step straight over `"## "`
-              // and produce `"ParaXead\nTail"` — the heading deleted, which is exactly what
-              // Critical Rule 6 exists to prevent. The two annotation-creating callers carry the
-              // same term on their SUGGESTION arm only (a stored `suggestedText` is a rewrite
-              // deferred to Accept); their plain-comment arm keeps the endpoint-only rule, because
-              // a comment spanning a section is legal.
+              // `rejectHeadingInterior` (#1766): without it, `tandem_edit(4, 13, "X")` on
+              // `"Para one\n## Head\nTail"` stepped over `"## "` and deleted the heading
+              // (Critical Rule 6). A plain comment keeps the endpoint-only rule: it may span one.
               const v = validateRange(r.doc, from, to, {
                 textSnapshot,
                 rejectHeadingOverlap: true,
@@ -849,33 +828,10 @@ export function registerDocumentTools(server: McpServer): void {
                 allowEmpty: true,
                 normalizeSpaceClass: true,
               });
-              if (!v.ok) {
-                if (v.code === "RANGE_GONE") {
-                  return mcpError("RANGE_GONE", "Target text no longer exists in the document.");
-                }
-                if (v.code === "RANGE_MOVED") {
-                  return mcpError(
-                    "RANGE_MOVED",
-                    "Target text has moved. Use resolvedFrom/resolvedTo to retry.",
-                    { resolvedFrom: v.resolvedFrom, resolvedTo: v.resolvedTo },
-                  );
-                }
-                if (v.code === "HEADING_OVERLAP") {
-                  // `tandem_edit`'s OWN message, not `rangeFailureToError`'s — that one serves
-                  // `tandem_comment`, whose plain arm keeps the endpoint-only rule, and must stay
-                  // as it is. Since #1766 this range may overlap a heading in its INTERIOR, where
-                  // "target the text content only" is unfollowable: there is no sub-range of the
-                  // caller's span that both clears the prefix and covers what they asked to
-                  // replace. The split is the only real remedy, so the message names it.
-                  return mcpError(
-                    "INVALID_RANGE",
-                    'Edit range overlaps with heading markup (e.g., "## "). Target the text content only, ' +
-                      "or split the edit at the heading boundary and issue one call per block. " +
-                      "Use tandem_resolveRange to find the text position.",
-                  );
-                }
-                const refused = mcpError("INVALID_RANGE", v.message, { reason: v.reason });
-                return rangeDecidedByArguments(v.reason, from) ? noClaim(refused) : refused;
+              if (!v.ok) return refusedRange(v, from);
+              const front = judgeFrontmatterEdit(r.doc, from, to, newText);
+              if (front.kind === "refused") {
+                return mcpError("INVALID_RANGE", front.message, { reason: "frontmatter" });
               }
 
               const fragment = r.doc.getXmlFragment("default");
@@ -903,14 +859,28 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
+              const oneBlock = sameTextblock(startPos, endPos);
+              if (!oneBlock && (!isTopLevel(startPos) || !isTopLevel(endPos))) {
+                const startEnd = toFlatOffset(
+                  from + (getElementTextLength(startNode) - startPos.textOffset),
+                );
+                return nestedRangeRefusal(from, to, startEnd, toFlatOffset(to - endPos.textOffset));
+              }
+
+              const noRoom = noRoomForText(r.doc, newText, from, to);
+              if (noRoom) return noRoom;
+
               // Auto-dismiss (Claude's own records only): read before any write.
               const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
+              let recorded = () => {};
               // Every rejection below MUST precede the first `withMcp` — Y.js does not
               // roll back a transaction on throw, so a late bail is a partial commit.
-              if (sameTextblock(startPos, endPos)) {
-                // Same textblock at any depth: a list item, a nested item, a table
-                // cell, a blockquote paragraph. `replaceFlatRangeInElement` already
-                // handles multi-XmlText/hardBreak interiors, so depth costs nothing.
+              if (oneBlock) {
+                // At any depth: a list item, a table cell, a blockquote paragraph.
+                recorded =
+                  front.kind === "removes"
+                    ? recordBlockEdit(r.doc, fragment, [], 0, 1)
+                    : recordTextEdit(r.doc, startPos, startNode, endPos.textOffset, newText);
                 withMcp(r.doc, () => {
                   replaceFlatRangeInElement(
                     startNode,
@@ -918,67 +888,17 @@ export function registerDocumentTools(server: McpServer): void {
                     endPos.textOffset,
                     newText,
                   );
+                  front.finish();
                 });
-              } else if (!isTopLevel(startPos) || !isTopLevel(endPos)) {
-                // Cross-block where either end is nested. The top-level algorithm below
-                // is keyed on `fragment.delete` indices and cannot express "delete the
-                // middle items of this list", so refuse rather than corrupt — and name
-                // both retry ranges so the caller's next call is mechanical.
-                //
-                // NB: the test is `isTopLevel` on BOTH ends plus `sameTextblock` above, never
-                // top-level-index equality. Two different list items share a top-level
-                // index, so an index test reads a cross-item range as same-block and
-                // edits with offsets measured against two different elements.
-                const startEnd = toFlatOffset(
-                  from + (getElementTextLength(startNode) - startPos.textOffset),
-                );
-                const endStart = toFlatOffset(to - endPos.textOffset);
-                return mcpError(
-                  "INVALID_RANGE",
-                  `Range [${from}, ${to}] spans two blocks and at least one is nested (inside a list, ` +
-                    `blockquote or table). tandem_edit replaces text within a single block. Edit them ` +
-                    `separately — the first ends at ${startEnd}, the second starts at ${endStart} — or ` +
-                    `use tandem_appendContent for new block structure.`,
-                );
               } else {
                 const startIndex = startPos.path[0];
                 const endIndex = endPos.path[0];
 
-                // #1765: this branch merges the tail block into the start block and then DELETES
-                // the emptied original. Yjs cannot move items, so every RelativePosition anchored
-                // in that element dies the moment the delete lands — including annotations entirely
-                // AFTER the edited range, which the edit did not touch. Capture their LIVE
-                // positions now, while the anchors still resolve, and re-anchor the survivors after
-                // the edit.
-                //
-                // A live relRange is the only pre-edit position this pass can trust, so a record
-                // without one is not remappable and no `refreshRange` (and therefore no flat-text
-                // walk) happens here. A resolved range that has COLLAPSED is skipped too: that is
-                // #1764's spurious-collapse shape, and remapping it would re-mint exactly the
-                // confident anchor #1764 exists to refuse.
-                const preEdit: Array<{
-                  id: string;
-                  ann: Annotation;
-                  relRange: RelativeRange;
-                  range: DocumentRange;
-                }> = [];
-                for (const ann of collectAnnotations(
-                  r.doc.getMap(Y_MAP_ANNOTATIONS),
-                  docHash(r.filePath),
-                )) {
-                  if (!ann.relRange) continue;
-                  const liveFrom = relPosToFlatOffset(r.doc, ann.relRange.fromRel);
-                  const liveTo = relPosToFlatOffset(r.doc, ann.relRange.toRel);
-                  if (liveFrom === null || liveTo === null) continue;
-                  if (liveFrom === liveTo && ann.range.from !== ann.range.to) continue;
-                  preEdit.push({
-                    id: ann.id,
-                    ann,
-                    relRange: ann.relRange,
-                    range: { from: liveFrom, to: liveTo },
-                  });
-                }
+                // #1765: this branch deletes the tail block's element, which kills every
+                // anchor inside it. Read their live positions now, re-anchor after.
+                const anchored = captureLiveAnchors(r.doc, r.filePath);
 
+                recorded = recordBlockEdit(r.doc, fragment, [], startIndex, endIndex + 1);
                 withMcp(r.doc, () => {
                   replaceFlatRangeAcrossBlocks(
                     fragment,
@@ -988,80 +908,21 @@ export function registerDocumentTools(server: McpServer): void {
                     endPos.textOffset,
                     newText,
                   );
+                  front.finish();
                 });
 
-                // #1765, second half. The population is exactly the captured entries whose anchor
-                // no longer resolves — the ones the delete in step 5 killed. Its own transaction,
-                // as `stampClaudeRange` below is: `anchoredRange` must read POST-edit state.
-                const orphaned = preEdit.filter(
-                  (e) =>
-                    relPosToFlatOffset(r.doc, e.relRange.fromRel) === null ||
-                    relPosToFlatOffset(r.doc, e.relRange.toRel) === null,
-                );
-                if (orphaned.length > 0) {
-                  withMcp(r.doc, () => {
-                    const annotationMap = r.doc.getMap(Y_MAP_ANNOTATIONS);
-                    // Hoisted: this pass writes only annotation records, so the flat
-                    // text is identical on every iteration.
-                    const postText = extractText(r.doc);
-                    for (const entry of orphaned) {
-                      const next = remapRangeAcrossReplacement(
-                        entry.range,
-                        from,
-                        to,
-                        newText.length,
-                      );
-                      // Intersecting the replacement: no correct destination, so
-                      // leave it for #1764 to report as `degraded`.
-                      if (!next) continue;
-                      // `rejectHeadingOverlap` is deliberately omitted — this relocates an EXISTING
-                      // annotation rather than creating one, and refusing would drop exactly the
-                      // records the destroyed element held. Precedent: the reload remap
-                      // (`documents/reload-remap.ts`), which does the same.
-                      // `allowEmpty` because point annotations are a real population
-                      // (Word comment import emits them) and the remap preserves
-                      // `to - from`, so it can never turn a real span into one.
-                      // No `surrogates: "ignore"` — Critical Rule 4 enumerates three
-                      // callers and this must not be a fourth.
-                      const anchored = anchoredRange(r.doc, next.from, next.to, undefined, {
-                        allowEmpty: true,
-                      });
-                      if (!anchored.ok) {
-                        console.error(
-                          `[tandem_edit] cross-block re-anchor rejected for ${entry.id}: ` +
-                            describeRangeFailure(anchored),
-                        );
-                        continue;
-                      }
-                      if (!anchored.fullyAnchored) continue;
-                      // The arithmetic's fail-safe. With a correct remap this never
-                      // fires; a violated assumption leaves the record for #1764 to
-                      // report rather than pinning it to a confident wrong anchor.
-                      if (snapshotContradicts(entry.ann, postText.slice(next.from, next.to)))
-                        continue;
-                      annotationMap.set(entry.id, {
-                        ...entry.ann,
-                        range: anchored.range,
-                        relRange: anchored.relRange,
-                      });
-                    }
-                  });
-                }
+                reanchorOrphaned(r.doc, anchored, from, to, newText.length);
               }
 
-              // Record authorship for the inserted text (Y.Map overlay strategy).
-              // This runs in a separate transaction because anchoredRange() reads the
-              // Y.Doc state *after* the edit to compute RelativePositions for the new
-              // text. Combining it into the edit transaction would anchor against
-              // pre-edit state.
+              // Record authorship for the inserted text (Y.Map overlay strategy), in its own
+              // transaction: anchoredRange() must read the Y.Doc state *after* the edit.
               //
-              // The split opens no race: `anchoredRange` is synchronous and nothing
-              // between the two `withMcp` calls awaits, so Node cannot interleave a
-              // remote Y update into the gap. Adding an `await` in this span would
-              // create one.
+              // The split opens no race: nothing between the two `withMcp` calls awaits, so
+              // Node cannot interleave a remote Y update. An `await` in this span would.
               if (newText.length > 0) {
                 stampClaudeRange(r.doc, from, toFlatOffset(from + newText.length));
               }
+              recorded();
 
               const dismissed = dismissDeletedCandidates(
                 r.doc,
@@ -1088,7 +949,7 @@ export function registerDocumentTools(server: McpServer): void {
     "Change the SHAPE of a list: add an item, remove one, or tick a checkbox. Does not change " +
       "the wording of an item — use tandem_edit for that. Target an item by a flat offset " +
       "anywhere inside it; call tandem_getOutline({ includeBlocks: true }) to see the list's " +
-      `items and their offsets. ${docxEnabled() ? "Markdown and .docx documents only." : "Markdown documents only."}`,
+      "items and their offsets. Markdown documents only.",
     {
       at: z
         .number()
@@ -1120,7 +981,7 @@ export function registerDocumentTools(server: McpServer): void {
         .optional()
         .describe(
           "setChecked only. true ticks the box, false unticks it, null removes the checkbox and " +
-            `leaves an ordinary bullet. ${docxEnabled() ? "Markdown only — Word lists have no checkbox state." : "Markdown only."}`,
+            "leaves an ordinary bullet. Markdown only.",
         ),
       documentId: z
         .string()
@@ -1141,7 +1002,6 @@ export function registerDocumentTools(server: McpServer): void {
               if (early) return early;
               const r = requireDocument(documentId);
               if (!r) return noClaim(noDocumentError());
-              const docState = getCurrentDoc(documentId);
 
               const fragment = r.doc.getXmlFragment("default");
               if (fragment.length === 0) {
@@ -1187,19 +1047,22 @@ export function registerDocumentTools(server: McpServer): void {
                     ),
                   );
                 }
-                const noBoxes = noCheckboxes(docState?.format);
-                if (noBoxes) return noClaim(mcpError("FORMAT_ERROR", noBoxes));
+                const { list, listPath, index } = target;
+                const recorded = recordBlockEdit(r.doc, list, listPath, index, index + 1);
                 withMcp(r.doc, () => {
                   if (checked === null) target.item.removeAttribute("checked");
                   // Stored as a real boolean, matching what y-prosemirror writes when a
                   // user toggles the checkbox, so it round-trips byte-identically.
                   else target.item.setAttribute("checked", checked as any);
                 });
+                recorded();
                 return mcpSuccess({ edited: true, op, itemIndex: target.index + 1, checked });
               }
 
               if (op === "remove") {
+                const recorded = recordItemRemoval(r.doc, fragment, target);
                 withMcp(r.doc, () => removeItemAndCollapse(fragment, target));
+                recorded();
                 return mcpSuccess({ edited: true, op, removedItemIndex: target.index + 1 });
               }
 
@@ -1207,15 +1070,16 @@ export function registerDocumentTools(server: McpServer): void {
               const refused = insertRefusal(op, markdown, parsedInsert);
               if (refused) return refused;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
-              const { items, deferred } = buildListItemsFromTree(
-                (parsedInsert as { tree: Root }).tree,
-              );
-              if (items.length === 0) {
-                return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
-              }
+              const tree = withoutFrontmatter((parsedInsert as { tree: Root }).tree);
+              const { items, deferred } = buildListItemsFromTree(tree);
+              const unusable = itemsRefusal(r.doc, markdown as string, tree, items.length);
+              if (unusable) return unusable;
 
               const insertAt = op === "insertAfter" ? target.index + 1 : target.index;
-              withMcp(r.doc, () => attachItems(target.list, insertAt, items, deferred));
+              const { list, listPath } = target;
+              const recorded = recordBlockEdit(r.doc, list, listPath, insertAt, insertAt);
+              withMcp(r.doc, () => attachItems(list, insertAt, items, deferred));
+              recorded();
 
               // Stamp the inserted items as Claude's, using the per-range scheme
               // tandem_edit uses. `stampClaudeAuthorshipWholeDoc` is unusable here: it
@@ -1227,11 +1091,8 @@ export function registerDocumentTools(server: McpServer): void {
               // the user's existing item — `insertAfter` puts the new items after it,
               // so a span starting at the target covers text Claude did not write, and
               // claiming authorship over the user's prose is worse than claiming none.
-              // Scoped to the target list, not the document: the span is a question
-              // about `target.list`'s children, and enumerating every block in the
-              // file to answer it costs a full traversal plus an allocation per block
-              // (1041 of them on this repo's CHANGELOG) — on the long lists this tool
-              // exists for, that dominates the mutation itself.
+              // Scoped to the target list: enumerating every block in the file costs a
+              // full traversal, which on a long list dominates the mutation itself.
               const listStart =
                 at - pos.textOffset - flatOffsetWithinList(target.list, target.index);
               const insertedSpan = flatSpanOfChildren(
@@ -1276,16 +1137,14 @@ export function registerDocumentTools(server: McpServer): void {
       // Refusals decided by the arguments or by facts fixed at open are answered before the
       // queue; only PARSE_BUSY (server state) is answered inside it, and claims (#2610).
       const earlyRefusal = (documentId: string | undefined): McpToolResult | null => {
-        const r = requireDocument(documentId);
-        if (!r) return noClaim(noDocumentError());
-
         const docState = getCurrentDoc(documentId);
-        if (docState?.readOnly) {
+        if (!docState) return noClaim(noDocumentError());
+        if (docState.readOnly) {
           return noClaim(
             mcpError("READ_ONLY", readOnlyToolMessage(docState.format, "Cannot append content.")),
           );
         }
-        if (docState && docState.format !== "md") {
+        if (docState.format !== "md") {
           return noClaim(
             mcpError("FORMAT_ERROR", "tandem_appendContent supports markdown documents only."),
           );
@@ -1316,8 +1175,13 @@ export function registerDocumentTools(server: McpServer): void {
             const r = requireDocument(documentId);
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
-            const fragBefore = fragment.length;
-            withMcp(r.doc, () => appendMdast(r.doc, (parsed as { tree: Root }).tree));
+            const { tree } = parsed as { tree: Root };
+            const noRoom = noRoomForBlocks(r.doc, content, tree);
+            if (noRoom) return noRoom;
+            const fragBefore = appendStart(r.doc, tree);
+            const recorded = recordBlockEdit(r.doc, fragment, [], fragBefore, fragment.length);
+            withMcp(r.doc, () => appendMarkdownTree(r.doc, tree));
+            recorded();
             const fragAfter = fragment.length;
 
             // Stamp only the freshly-appended top-level blocks as Claude authorship,
@@ -1345,11 +1209,6 @@ export function registerDocumentTools(server: McpServer): void {
       "original bytes before its first write each server run, so a save is reversible via " +
       "tandem_restoreBackup. A Portable Markdown (.pmd) file saves only when you call this, so call it " +
       "on a .pmd only when the user asks; its `notices` say what the save changed besides the text. " +
-      (docxEnabled()
-        ? "On .docx this also writes shared comments back as native Word " +
-          "comments and returns `fidelityWarnings` when the export downgraded anything — report those " +
-          "rather than claiming a clean round-trip. "
-        : "") +
       "Check `saved` in the result: it is true only when the file on disk was written. When the " +
       "disk write is skipped the call still succeeds, with saved: false, a machine-readable " +
       "`reason` and only the session saved — for example upload (an uploaded document has no " +
@@ -1361,24 +1220,8 @@ export function registerDocumentTools(server: McpServer): void {
         .string()
         .optional()
         .describe("Target document ID (defaults to active document)"),
-      // `.docx`-only, so a build with `.docx` dark doesn't offer it (ADR-053).
-      ...(docxEnabled()
-        ? {
-            allowImageLoss: z
-              .boolean()
-              .optional()
-              .describe(
-                "DESTRUCTIVE. A .docx whose body pictures Tandem couldn't import refuses to save, " +
-                  "because the regenerated file would drop them. Pass true to save anyway, " +
-                  "permanently removing those pictures from the file on disk. Ask the user first — " +
-                  "tandem_convertToMarkdown keeps both the pictures and the edits. Ignored for " +
-                  "documents with no dropped pictures, and never overrides a failed post-write " +
-                  "verification.",
-              ),
-          }
-        : {}),
     },
-    withErrorBoundary("tandem_save", async ({ documentId: rawGiven, allowImageLoss }, caller) => {
+    withErrorBoundary("tandem_save", async ({ documentId: rawGiven }, caller) => {
       // The id the body acts on is the basename, so that is the id ownership
       // checks: a check on the raw string and a write on its basename could
       // name two different documents.
@@ -1421,8 +1264,7 @@ export function registerDocumentTools(server: McpServer): void {
           // while one that is read-only BECAUSE its format has no way back to disk
           // (#1798, `.html`) gets the cause. Saying "the document is read-only" to
           // the second names the mechanism instead of the reason, and the user
-          // never asked for read-only. `.docx` is not read-only at all (#576); it
-          // round-trips through the binary save branch below.
+          // never asked for read-only.
           if (readOnly) {
             await saveSession(r.filePath, format, r.doc);
             const unsaveable = !canSaveToDisk(format);
@@ -1438,32 +1280,11 @@ export function registerDocumentTools(server: McpServer): void {
             });
           }
 
-          // Delegate to shared save function (handles .docx body export back to disk)
-          const result = await saveDocumentToDisk(r.docId, "mcp", { allowImageLoss });
+          const result = await saveDocumentToDisk(r.docId, "mcp");
           if (result.status === "saved") {
-            // Surface .docx body-export fidelity warnings (#576) so the agent knows
-            // what the round-trip downgraded (e.g. unsupported blocks → plain text).
             return mcpSuccess({
               saved: true,
               filePath: r.filePath,
-              ...(result.fidelityWarnings && result.fidelityWarnings.length > 0
-                ? { fidelityWarnings: result.fidelityWarnings }
-                : {}),
-              // Post-write verification advisories (#1123 0e). Content-free strings;
-              // surfaced so the agent knows the save may have lost content
-              // unexpectedly (the user's original is backed up). A `blocked` verdict
-              // never reaches here — it aborts the save (result.status === "error").
-              ...(result.integrityWarnings && result.integrityWarnings.length > 0
-                ? { integrityWarnings: result.integrityWarnings }
-                : {}),
-              // How many KINDS of Word feature the import couldn't bring in (#1142
-              // G3) — so the agent knows this save overwrote an original that had
-              // things the model never held. A capped category count, NOT a feature
-              // count, and the lines themselves stay user-only (see the note in
-              // docx-lost-features.ts on why import losses don't cross to Claude).
-              ...(result.unpreservedImports
-                ? { unpreservedImports: result.unpreservedImports }
-                : {}),
               notices: result.pmdNotices, // only a `.pmd` save's, and absent when none
             });
           }
@@ -1516,14 +1337,10 @@ export function registerDocumentTools(server: McpServer): void {
             });
           }
           // result.status === "error"
-          // One code per condition, matching `tandem_open` and `tandem_applyChanges`
+          // One code per condition, matching `tandem_open`
           // (#1823): a permission refusal is not a lock, and on Windows the syscall
-          // is what tells them apart (`lockOrPermissionCode`). VERIFY_BLOCKED still
-          // falls through to FORMAT_ERROR, carried in `details.errorCode`; giving it
-          // its own wire code is #2004.
-          return mcpError(saveErrorCode(result), result.reason ?? "Save failed", {
-            errorCode: result.errorCode,
-          });
+          // is what tells them apart (`lockOrPermissionCode`).
+          return saveFailed(result);
         },
       );
     }),
@@ -1819,92 +1636,8 @@ export function registerDocumentTools(server: McpServer): void {
       });
     }),
   );
-
-  // `.docx`-only, so it is not registered while `.docx` ships dark (ADR-053).
-  // Its `/api/convert` twin stays mounted: the editor's Save As for a `.pmd`.
-  if (docxEnabled())
-    server.tool(
-      "tandem_convertToMarkdown",
-      "Convert a .docx document to an editable Markdown file. Writes the .md file to disk and opens it as a new tab.",
-      {
-        documentId: z
-          .string()
-          .optional()
-          .describe("Document ID of the .docx to convert (defaults to active document)"),
-        outputPath: z
-          .string()
-          .optional()
-          .describe(
-            "Custom output DIRECTORY for the .md file (must already exist; defaults to the .docx's own directory). The filename is always derived from the source document and cannot be chosen.",
-          ),
-      },
-      withErrorBoundary(
-        "tandem_convertToMarkdown",
-        async ({ documentId: rawGiven, outputPath }, caller) => {
-          // Checked on the basename, the id the body converts (see tandem_save).
-          const givenId = rawGiven !== undefined ? path.basename(rawGiven) : undefined;
-          return ownedWrite(
-            caller,
-            "tandem_convertToMarkdown",
-            { given: rawGiven, resolve: () => writeTarget(givenId) },
-            async (documentId) => {
-              // path.basename eliminates directory components so CodeQL does not trace
-              // user input through Map.get(id) to existing.filePath (js/path-injection).
-              const safeDocId = documentId !== undefined ? path.basename(documentId) : undefined;
-              try {
-                const result = await convertToMarkdown(safeDocId, outputPath, DOCX_ONLY);
-                // The Markdown document this call created is the caller's.
-                await takeFreshDocument(caller, result.documentId);
-                return mcpSuccess({
-                  converted: true,
-                  outputPath: result.outputPath,
-                  documentId: result.documentId,
-                  fileName: result.fileName,
-                  message: `Converted to Markdown: ${result.fileName}`,
-                });
-              } catch (err: unknown) {
-                const e = err as NodeJS.ErrnoException;
-                if (e.code === "NO_DOCUMENT") {
-                  // `safeDocId` is what `convertToMarkdown` actually received. A
-                  // named-but-closed id gets a message echoing the (possibly
-                  // basename-rewritten) id itself, like `tandem_switchDocument` above —
-                  // `convertToMarkdown`'s own thrown message is the generic "No
-                  // document is open, or..." sentence, which never names the id that
-                  // was actually looked up.
-                  //
-                  // TRUTHINESS, not `!== undefined`: `getCurrentDoc` (registry.ts)
-                  // resolves `"" ?? activeDocId` to `""`, then returns null from its
-                  // `if (!id)` guard WITHOUT consulting the open-document map — so an
-                  // empty id genuinely took the no-document-at-all path and belongs on
-                  // the shared text. Treating it as "named" printed
-                  // `"Document  is not open."`: a sentence with a hole and a double
-                  // space, naming an id the server never looked up.
-                  return noClaim(
-                    safeDocId
-                      ? mcpError("NO_DOCUMENT", `Document ${safeDocId} is not open.`)
-                      : noDocumentError(),
-                  );
-                }
-                if (e.code === "FILE_NOT_FOUND") return mcpError("FILE_NOT_FOUND", e.message);
-                // A path the caller must change, and a source that is not a .docx:
-                // decided by the arguments and the format, so they never claim.
-                if (e.code === "INVALID_PATH") return noClaim(mcpError("INVALID_PATH", e.message));
-                if (e.code === "PERMISSION_DENIED") return mcpError("PERMISSION_DENIED", e.message);
-                if (e.code === "EMPTY_CONVERSION") return mcpError("EMPTY_CONVERSION", e.message);
-                if (e.code === "CONFLICT") return mcpError("CONFLICT", e.message);
-                if (e.code === "OPEN_FAILED") return mcpError("OPEN_FAILED", e.message);
-                if (e.code === "UNSUPPORTED_FORMAT")
-                  return noClaim(mcpError("FORMAT_ERROR", e.message));
-                throw err; // Let withErrorBoundary handle unexpected errors
-              }
-            },
-          );
-        },
-      ),
-    );
 }
 
-/** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
 /**
  * `tandem_editList`'s insert markdown: missing, over the cap, then the parse's own refusal,
  * answered where the old inline parse ran, after every check on the list itself (#2610).
@@ -1927,6 +1660,26 @@ function insertRefusal(
   return refusalBefore(null, parsed);
 }
 
+function refusedRange(v: Parameters<typeof editRangeRefusal>[0], from: number): McpToolResult {
+  const refused = editRangeRefusal(v);
+  const decided = "reason" in v && rangeDecidedByArguments(v.reason, from);
+  return decided ? noClaim(refused) : refused;
+}
+
+/** The items it parsed to: none, or more than the document has room for (#2618). */
+function itemsRefusal(
+  doc: Y.Doc,
+  markdown: string,
+  tree: Root,
+  count: number,
+): McpToolResult | null {
+  if (count === 0) {
+    return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
+  }
+  return noRoomForItems(doc, markdown, tree);
+}
+
+/** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
 function refusalBefore(early: McpToolResult | null, parsed?: ParsedArgument): McpToolResult | null {
   if (early || !parsed || !("refusal" in parsed)) return early;
   return parsed.decidedByArgument ? noClaim(parsed.refusal) : parsed.refusal;

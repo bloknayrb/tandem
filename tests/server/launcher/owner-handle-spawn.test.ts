@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TandemEvent } from "../../../src/server/events/types.js";
 import type { IntegrationsFile } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
+import { childEnv } from "../../../src/server/launcher/child-env.js";
 import {
   deleteRunFile,
   listInstalledTandemPluginKeys,
@@ -29,7 +30,6 @@ import {
 } from "../../../src/server/launcher/run-files.js";
 import {
   buildClaudeArgs,
-  childEnv,
   createSupervisor as createRealSupervisor,
   LicenseRefusedError,
   RunFileGuardError,
@@ -41,10 +41,8 @@ import {
   ownerHandleBindSnapshotForTests,
   resetOwnerHandleBindForTests,
 } from "../../../src/server/sessions/owner-handle-bind.js";
-import {
-  CLAUDE_STREAM_JSON_FLAGS,
-  REAPER_NOT_FOUND_MARKER,
-} from "../../../src/shared/launcher/contract.js";
+import { CLAUDE_STREAM_JSON_FLAGS } from "../../../src/shared/launcher/claude-flags.js";
+import { REAPER_NOT_FOUND_MARKER } from "../../../src/shared/launcher/contract.js";
 
 /**
  * #2440: a barrier around each `writeRunFile` call, armed only inside the
@@ -114,6 +112,7 @@ const supervisors: Supervisor[] = [];
 interface SpawnRecord {
   pid: number;
   claudeArgs: string[];
+  startupFailureResults?: string;
 }
 interface RunFilesRecord {
   pid: number;
@@ -191,7 +190,7 @@ function makeSupervisor(extra: Partial<Opts> = {}): Supervisor {
 
 async function writeIntegration(): Promise<void> {
   const file: IntegrationsFile = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     integrations: [
       {
         kind: "claude-code",
@@ -388,6 +387,70 @@ describe("the installed-plugin lookup before the write (smoke S1, Windows)", () 
     ]);
   });
 
+  it("#2440: creates both run files while the plugin lookup runs, empty until it answers", async () => {
+    const gate = deferred();
+    const sup = makeSupervisor({
+      listInstalledPlugins: async () => {
+        await gate.promise;
+        return { ok: true, keys: ["tandem@synced"], dropped: 0 };
+      },
+    });
+    const started = sup.startFresh(spawnDir);
+    await waitFor(() => runFilesOnDisk().length === 2, "both files created");
+    await sleep(100);
+    // The MCP file holds the owner handle, so it waits like the other one.
+    for (const n of runFilesOnDisk()) {
+      expect(fs.statSync(path.join(launcherDir(), n)).size).toBe(0);
+    }
+    expect(records("runfiles-")).toEqual([]);
+    gate.resolve();
+    await started;
+    const { run } = await settingsOfFirstSpawn();
+    expect(run.settings?.value?.enabledPlugins["tandem@synced"]).toBe(false);
+    expect(run.mcp?.ok).toBe(true);
+  });
+
+  it("#2440: a stop during the lookup leaves no run file and starts nothing", async () => {
+    const gate = deferred();
+    const sup = makeSupervisor({
+      listInstalledPlugins: async () => {
+        await gate.promise;
+        return { ok: true, keys: [], dropped: 0 };
+      },
+    });
+    const started = sup.startFresh(spawnDir).catch(() => {});
+    await waitFor(() => runFilesOnDisk().length === 2, "both files created");
+    const stopped = sup.stop();
+    gate.resolve();
+    await Promise.all([started, stopped]);
+    expect(runFilesOnDisk()).toEqual([]);
+  });
+
+  it("#2440: both files refused while the lookup runs: nothing left, mcp's step named", async () => {
+    const errors = captureErrors();
+    const sup = makeSupervisor({
+      runFileNameSuffix: () => "nodir/x",
+      listInstalledPlugins: () => Promise.reject(new Error("boom")),
+    });
+    await sup.startFresh(spawnDir);
+    expect(runFilesOnDisk()).toEqual([]);
+    expect(errors().some((l) => l.includes("Not passing the run files: mcp-"))).toBe(true);
+  });
+
+  it("#2440: one refused file leaves nothing of the other, still waiting one", async () => {
+    const lines = captureErrors();
+    const sup = makeSupervisor({
+      runFileNameSuffix: (kind) => (kind === "settings" ? "nodir/x" : "0".repeat(32)),
+      listInstalledPlugins: async () => {
+        await sleep(150);
+        return { ok: true, keys: [], dropped: 0 };
+      },
+    });
+    await sup.start();
+    await waitFor(() => runFilesOnDisk().length === 0, "the tracked deletes", 3_000);
+    expect(lines().some((l) => l.includes("Not passing the run files: settings-"))).toBe(true);
+  });
+
   it("a lookup that rejects (a broken seam) falls back the same way", async () => {
     const errors = captureErrors();
     const sup = makeSupervisor({
@@ -447,6 +510,7 @@ describe("no usable bridge, no flags (R1.5)", () => {
       return r.length > 0 ? r : null;
     }, "the spawn");
     expect(flagsIn(rec.claudeArgs)).toEqual([]);
+    expect(rec.startupFailureResults).toBe("1"); // #2339
     expect(runFilesOnDisk()).toEqual([]);
     expect(ownerHandleBindSnapshotForTests().spawns).toEqual([]);
     return rec;
@@ -1364,7 +1428,9 @@ describe("flag off: master's spawn exactly (Ruling I, the dark requirement)", ()
     };
     for (const flag of ["", "1"]) {
       vi.stubEnv("TANDEM_OWNERSHIP", flag);
-      expect(childEnv(base, [])).toEqual({ PATH: "/bin" });
+      expect(childEnv(base, [])).toEqual({
+        PATH: "/bin",
+      });
     }
   });
 });

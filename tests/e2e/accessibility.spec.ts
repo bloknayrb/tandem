@@ -806,6 +806,41 @@ for (const theme of THEMES) {
   });
 }
 
+// Slate has Console's layout, which the sweep above covers, so this asks only
+// what a different palette can change, on the surfaces that dim or mix it.
+const SLATE_SURFACES = [
+  "app chrome",
+  "chat panel (with messages)",
+  "annotation card",
+  "settings appearance",
+  "brand menu",
+  "selection popup",
+];
+test("the Slate surfaces all exist", () => {
+  expect(SURFACES.map((s) => s.name)).toEqual(expect.arrayContaining(SLATE_SURFACES));
+});
+for (const surface of SURFACES.filter((s) => SLATE_SURFACES.includes(s.name))) {
+  test(`${surface.name} has no violations — console mode, Slate colors`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const key = "tandem:settings";
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
+      localStorage.setItem(key, JSON.stringify({ ...stored, theme: "console" }));
+      localStorage.setItem("tandem:console-colors", "slate");
+    });
+    try {
+      await surface.open(page);
+      await expect(
+        page.locator('html[data-theme="console"][data-console-colors="slate"]'),
+      ).toHaveCount(1);
+      await settle(page);
+      const { violations } = await scan(page);
+      expect(violations).toEqual([]);
+    } finally {
+      await surface.close?.(page);
+    }
+  });
+}
+
 // The two Settings surfaces above also decide what axe leaves incomplete. The
 // other pages get axe's own verdict, in one visit per theme.
 for (const theme of THEMES) {

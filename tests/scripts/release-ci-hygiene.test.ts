@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,12 +126,12 @@ function stepByMarker(job: Job, marker: string): { index: number; step: Step } {
  * tauri-webdriver.yml, which held one; `vitest-windows`, #2397, added a
  * seventh, and deleting the `ownership-flag-on` job after the ownership
  * flip, #2358, took one away; `perf-harness-smoke`, #1825, added one back. Splitting `check`,
- * `coverage` and `vitest-windows` into shards added four, and
- * `node-sidecar-macos`, #2742, added one.)
+ * `coverage` and `vitest-windows` into shards added four, release-trial.yml one,
+ * and `node-sidecar-macos`, #2742, one.)
  */
 describe("#1832 npm ci runs no dependency lifecycle scripts", () => {
   const EXPECTED = "npm ci --ignore-scripts";
-  const EXPECTED_SITES = 12;
+  const EXPECTED_SITES = 13;
 
   function installSteps() {
     return allSteps().filter(({ step }) => step.run?.includes("npm ci"));
@@ -418,6 +419,69 @@ describe("#1949 the accepted signing-job exposure keeps its tracked bound", () =
       })
       .map((step) => step.name ?? step.uses);
     expect(offenders).toEqual([]);
+  });
+
+  it("the release builds with the Tauri CLI the lockfile pins (bound item 7)", () => {
+    const steps = (jobOf("tauri-release.yml", "build-tauri").steps ?? []).filter((step) =>
+      step.uses?.startsWith("tauri-apps/tauri-action@"),
+    );
+    expect(steps).toHaveLength(1);
+    // With neither this nor the devDependency, the action installs the newest
+    // 2.x globally. --no-install is what refuses to fetch any other copy.
+    expect(steps[0]?.with?.tauriScript).toBe("npx --no-install tauri");
+
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    const version = pkg.devDependencies["@tauri-apps/cli"];
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    const lock = JSON.parse(readFileSync(path.join(ROOT, "package-lock.json"), "utf8"));
+    // The binary is a per-platform optional package: npm skips a missing one
+    // without an error, so each release leg's must be in the lockfile.
+    const legs = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "win32-x64-msvc"];
+    for (const name of ["cli", ...legs.map((leg) => `cli-${leg}`)]) {
+      const entry = lock.packages[`node_modules/@tauri-apps/${name}`];
+      expect(entry?.version, name).toBe(version);
+      expect(entry?.integrity, name).toMatch(/^sha512-/);
+    }
+
+    // The release runs this command only on a tag; run it here, on Windows too
+    // (`vitest-windows`). `shell` because npx is a .cmd file there.
+    const run = spawnSync("npx --no-install tauri --version", {
+      cwd: ROOT,
+      encoding: "utf8",
+      shell: true,
+    });
+    expect(run.stdout.trim(), run.stderr).toBe(`tauri-cli ${version}`);
+
+    // Local builds use the same copy. An older `cargo tauri` on the machine has an
+    // installer template without a hook that installer-hook.nsi needs.
+    for (const [name, script] of Object.entries<string>(pkg.scripts)) {
+      expect(script, name).not.toMatch(/cargo tauri/);
+    }
+    expect(pkg.scripts["build:tauri"]).toMatch(/&& tauri build$/);
+    expect(
+      readFileSync(path.join(ROOT, "scripts/staging-update/build-staging.mjs"), "utf8"),
+    ).not.toMatch(/run\("cargo"/);
+  });
+
+  it("the Apple credentials reach the build on the macOS legs only (bound item 8)", () => {
+    const action = (jobOf("tauri-release.yml", "build-tauri").steps ?? []).find((step) =>
+      step.uses?.startsWith("tauri-apps/tauri-action@"),
+    );
+    const apple = Object.entries(action?.env ?? {}).filter(([, value]) =>
+      String(value).includes("secrets.APPLE_"),
+    );
+    expect(apple.map(([name]) => name).sort()).toEqual([
+      "APPLE_API_ISSUER",
+      "APPLE_API_KEY",
+      "APPLE_CERTIFICATE",
+      "APPLE_CERTIFICATE_PASSWORD",
+      "APPLE_TEAM_ID",
+    ]);
+    for (const [name, value] of apple) {
+      expect(value, name).toMatch(
+        /^\$\{\{ matrix\.platform == 'macos-latest' && secrets\.APPLE_\w+ \|\| '' \}\}$/,
+      );
+    }
   });
 
   it("the Windows tag-only signing gate is pinned (backstop to the release environment)", () => {

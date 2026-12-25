@@ -20,13 +20,16 @@ import { installContextMenu } from "./context-menu/install";
 // Schema-defining extensions (nodes + marks + static plugins) live in one shared
 // module so the editor and tests register the same schema — see editor-extensions.ts.
 import { buildSchemaExtensions } from "./editor-extensions";
-import { makeEditorProps } from "./editor-props";
+import { makeEditorProps, PASTE_RULES } from "./editor-props";
 import { AnnotationExtension, annotationPluginKey } from "./extensions/annotation";
 import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
+import { DirectEditMarksExtension } from "./extensions/direct-edit-marks";
 import { FindReplaceExtension } from "./extensions/find-replace";
+import { FrontmatterGuardExtension } from "./extensions/frontmatter-guard";
+import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
@@ -41,16 +44,20 @@ import {
 } from "./extensions/pmd-view";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
+import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
+import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
+import { canClearRange, highlightRange } from "./toolbar/highlight-range";
+import type { RemoveHighlights } from "./toolbar/highlight-toggle";
 import LinkEditor from "./toolbar/LinkEditor.svelte";
 // resolveRelativeLink + INTERNAL_LINK_EXTS hoisted to ./utils/relative-link.ts:
 // module-private here, it had zero test coverage, and its fail-closed traversal
 // guards are exactly the kind of thing that has to be tested.
 import { interceptAnchorGesture } from "./utils/anchor-intercept";
 import {
-  LINKABLE_EXTS_LABEL,
+  linkRefusalMessage,
   resolveRelativeLink,
   SECURITY_REJECT_REASONS,
 } from "./utils/relative-link";
@@ -68,7 +75,7 @@ interface Props {
   readOnly: boolean;
   /** Absolute path of the currently open file — used to resolve relative links. */
   currentFilePath?: string | null;
-  /** Active document's file format (e.g. "docx", "md"). Drives the paged white-sheet layout for .docx. */
+  /** Active document's file format (e.g. "pmd", "md"). Drives the paged white-sheet layout for .pmd. */
   format?: string | null;
   activeAnnotationId?: string | null;
   onEditorReady?: (editor: TiptapEditor | null) => void;
@@ -86,6 +93,8 @@ interface Props {
    * duplicate the SSE subscription and the tray.
    */
   onNotify?: (n: TandemNotification) => void;
+  /** The tab's highlight remover, as both toolbars take it (null with no tab). */
+  removeHighlights?: RemoveHighlights | null;
   /** #2167: the document's published owner fields; Claude's focus marker shows only from its holder. */
   claudeFocusOwner?: PublishedOwnerFields;
 }
@@ -104,6 +113,7 @@ const {
   onFocusChat,
   onComposeAnnotation,
   onNotify,
+  removeHighlights = null,
   claudeFocusOwner,
 }: Props = $props();
 
@@ -113,11 +123,11 @@ let showContextLinkEditor = $state(false);
 let contextLinkHref = $state("");
 let contextLinkPosition = $state("position: fixed; left: 16px; top: 16px;");
 
-// Paged white-sheet-on-gray-canvas layout for .docx files. Must be `$derived`
+// Paged white-sheet-on-gray-canvas layout for .pmd files. Must be `$derived`
 // (not `const`) so it updates when the active document changes — see
 // feedback_svelte_const_vs_derived. CSS-driven: applies `.tandem-paged` to the
 // editor root; styles live in editor.css. No DOM injection.
-const isPaged = $derived(format === "docx" || format === "pmd");
+const isPaged = $derived(format === "pmd");
 
 // Singleton settings store (safe by design — see createTandemSettings'
 // doc-comment; StatusBar.svelte is the existing precedent for reaching it
@@ -169,6 +179,7 @@ $effect(() => {
       // HeadingCollapse stays after AnnotationExtension (#650).
       ...buildSchemaExtensions(),
       Collaboration.configure({ document: ydoc }),
+      SizeGuardExtension.configure({ ydoc, onNotify: (n) => untrack(() => onNotify?.(n)) }),
       CollaborationCursor.configure({
         provider,
         user: {
@@ -187,6 +198,8 @@ $effect(() => {
       // The transient tint a reveal (card click, next/prev, chat anchor) shows
       // instead of selecting the range — see reveal-range.ts.
       RevealFlashExtension,
+      // The AI's direct edits that wait for the user (direct-edits/DirectEditsBar).
+      DirectEditMarksExtension,
       // Registered AFTER AnnotationExtension so its chevron widgets render
       // above annotation decorations and its node-hide decorations win the
       // display: none vs annotation-class composition. Decoration ordering
@@ -232,6 +245,10 @@ $effect(() => {
       // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
+      // An edit at a note's front matter leaves it front matter, or removes it whole.
+      FrontmatterGuardExtension.configure({ getFormat: () => format ?? undefined }),
+      // Hides its source while the properties panel above the editor shows it as a list.
+      FrontmatterViewExtension.configure({ getFormat: () => format ?? undefined }),
       // Draws a .pmd body's directives, ids and inline directives over their
       // source; decorations only, so nothing it does reaches the document.
       PmdViewExtension.configure({ getFormat: () => format ?? undefined }),
@@ -241,6 +258,7 @@ $effect(() => {
       // Joins a Markdown file's hand-wrapped lines on screen; decorations only.
       SoftWrapExtension.configure({ getFormat: () => format ?? undefined }),
     ],
+    enablePasteRules: PASTE_RULES,
     editorProps: makeEditorProps(
       untrack(() => spellcheckOn),
       () => format ?? undefined,
@@ -263,6 +281,26 @@ $effect(() => {
     composeAnnotation: (kind) => onComposeAnnotation?.(kind),
     // #1521: a live read of the module singleton at gesture/action time.
     isAiDisabled: () => licenseStore.ui.aiOff,
+    // Props are read when the item fires, never in this effect's body: a new
+    // `removeHighlights` function (any tab rename) must not rebuild the editor.
+    applyHighlight: (color) => {
+      if (!removeHighlights) return;
+      const { selection } = next.state;
+      highlightRange(next, ydoc, selection, color, removeHighlights);
+      // As the selection popup does (#768): the blue selection hides the color.
+      next.commands.setTextSelection(selection.to); // selection-ok: collapsed caret
+    },
+    canRemoveHighlight: () => canClearRange(next, ydoc, next.state.selection),
+    onPasteBlocked: () =>
+      onNotify?.({
+        id: `paste-blocked-${Date.now()}`,
+        type: "general-error",
+        severity: "warning",
+        message:
+          "Tandem wasn't allowed to read the clipboard. Press Ctrl+V (⌘V on a Mac) to paste; that works even if you chose Block.",
+        dedupKey: "paste-blocked",
+        timestamp: Date.now(),
+      }),
     editLink: () => {
       // Re-read from the current PM selection; the href captured by the
       // right-click host remains private and is never round-tripped through Rust.
@@ -475,9 +513,7 @@ async function openHref(href: string) {
     // durable record, not a line in a console nobody can open.
     const hostile = SECURITY_REJECT_REASONS.has(resolved.reason);
     notifyLinkProblem(
-      hostile
-        ? `Blocked a link pointing outside this document's folder: "${href}"`
-        : `Can't open "${href}" — Tandem follows links to ${LINKABLE_EXTS_LABEL} files relative to this document.`,
+      linkRefusalMessage(href, resolved.reason),
       hostile ? "error" : "warning",
       `link-rejected:${resolved.reason}:${href}`,
     );
@@ -597,6 +633,9 @@ function handleEditorClick(e: MouseEvent) {
 }
 </script>
 
+{#if editor && format === "md"}
+  <PropertiesPanel {editor} {readOnly} />
+{/if}
 <div
   bind:this={editorRoot}
   onclick={handleEditorClick}

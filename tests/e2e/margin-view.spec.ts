@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import path from "path";
 import { estimateHeightPx } from "../../src/client/panels/marginPressure";
-import { DOCX_ENABLED, TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
+import { TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -1135,42 +1135,6 @@ test("C-1: narrowing the viewport steps the margin track full→narrow→stub→
 });
 
 /**
- * Stage C-1 docx carve-out (the CRDT-HIGH guard) — docx keeps its legacy
- * relative/contents path and NEVER enters the continuum grid, so it can never
- * receive narrow/stub track geometry. The stage element's computed display must
- * not be `grid` for a docx tab, at a wide width (margins on → position:relative)
- * and at an intermediate width where a non-docx doc would be `narrow` (docx →
- * display:contents, off cliff). Either way: never a grid.
- */
-test("C-1: docx keeps its legacy path — stage is never a grid", async ({ page }) => {
-  // `.docx` ships dark (ADR-053); see tests/scripts/e2e-docx-skip-wiring.test.ts.
-  test.skip(!DOCX_ENABLED, ".docx ships dark (ADR-053)");
-  const docxDir = createFixtureDir("single-paragraph.docx");
-  try {
-    await mcp.callTool("tandem_open", { filePath: path.join(docxDir, "single-paragraph.docx") });
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await page.goto("/");
-    const stage = page.locator("[data-testid='editor-stage']");
-    await expect(stage).toHaveCount(1, { timeout: 10_000 });
-
-    await setMarginView(page, true);
-
-    const stageDisplay = () => stage.evaluate((el) => getComputedStyle(el as HTMLElement).display);
-
-    // Wide: margins on → docx uses position:relative (display stays block), not grid.
-    expect(await stageDisplay()).not.toBe("grid");
-
-    // Intermediate width (a non-docx doc would be `narrow` here): docx falls to
-    // its off cliff (display:contents) — still never a grid, never narrow geometry.
-    await page.setViewportSize({ width: 950, height: 900 });
-    await nextFrames(page);
-    expect(await stageDisplay()).not.toBe("grid");
-  } finally {
-    cleanupFixtureDir(docxDir);
-  }
-});
-
-/**
  * Stage C-2 — density variants. The `MarginMode` continuum (C-1) drives a
  * per-card density (`cardDensity`): in the NARROW band an inactive card clamps
  * to a one-line teaser and the active (focused) card expands to full; in the
@@ -1314,11 +1278,8 @@ test("C-2: stub band collapses every card to a pip that fits the column and stay
   // A stub stays a pip even when it's the ACTIVE review target — the 28px stub
   // track has no room to expand in place. Selection no longer auto-loads (empty
   // is the resting state since the dedicated review mode was removed), so make a
-  // card active by clicking the comment's anchor span in the EDITOR. The
-  // overlapping stub pips can't be clicked directly (STUB-NON-PUSH — they'd
-  // intercept each other's click), but the editor anchor sits in the center
-  // column (not the margins) and routes through handleEditorClick → selects one
-  // of the two comments. The density code path is identical regardless of how the
+  // card active by clicking the comment's anchor span in the EDITOR: a click on
+  // the pip itself opens the Annotations panel over the column (#928, below). The density code path is identical regardless of how the
   // card became active.
   await page.locator(".tandem-editor [data-annotation-id]").first().click();
   const activeStub = page.locator(
@@ -1326,6 +1287,64 @@ test("C-2: stub band collapses every card to a pip that fits the column and stay
   );
   await expect(activeStub).toHaveAttribute("data-density", "stub", { timeout: 5_000 });
   await expect(activeStub.locator(".aca-body")).toBeHidden();
+});
+
+/**
+ * #928 — a dot has no room to open in place, so it opens its card in the
+ * Annotations panel. Every dot must be reachable, including several on one line.
+ */
+test("a margin dot opens its card in the panel, and Escape returns to the dot", async ({
+  page,
+}) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  // Three on the title's one line, "# Test Document".
+  for (const [from, to, text] of [
+    [2, 6, "First word"],
+    [7, 15, "Second word"],
+    [2, 15, "Whole title"],
+  ] as const) {
+    await mcp.callTool("tandem_comment", { from, to, text });
+  }
+  await page.setViewportSize({ width: 750, height: 900 }); // stub band
+  await page.goto("/");
+  await expect(page.locator(".tandem-editor")).toContainText(TITLE_TEXT, { timeout: 10_000 });
+  await setMarginView(page, true);
+
+  const dots = page.locator(
+    "[data-testid='margin-column-right'] .tandem-annotation-card[data-density='stub']",
+  );
+  await expect(dots).toHaveCount(3);
+  const panel = page.locator("[data-testid='rail-float-right']");
+  const seen = new Set<string>();
+  for (let i = 0; i < 3; i++) {
+    const dot = dots.nth(i);
+    const testId = (await dot.getAttribute("data-testid")) as string;
+    seen.add(testId);
+    // A real mouse click fails here if another dot covers this one's centre.
+    if (i < 2) await dot.click();
+    else {
+      await dot.focus();
+      await page.keyboard.press("Enter");
+    }
+    const card = panel.getByTestId(testId);
+    await expect(card).toBeFocused();
+    await expect(card).toBeInViewport({ ratio: 1 });
+    // Tiptap focuses the editor a frame late; the card must still have it.
+    await page.waitForTimeout(500);
+    await expect(card).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(dot).toBeFocused();
+  }
+  expect(seen.size).toBe(3);
+
+  // Escape in the reply box cancels the reply and leaves the panel open.
+  await dots.first().click();
+  await panel.getByRole("button", { name: "Reply" }).first().click();
+  await panel.locator("textarea").first().press("Escape");
+  await expect(panel.locator(".tandem-annotation-card textarea")).toHaveCount(0);
+  await expect(panel).toBeVisible();
 });
 
 /**

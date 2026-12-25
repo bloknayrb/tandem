@@ -29,7 +29,7 @@ function frontmatter(skill: string): string {
 
 function namedSection(skill: string, heading: string): string {
   const pattern = new RegExp(
-    `^## ${heading.replace(/\./g, "\\.")}\\r?\\n([\\s\\S]*?)(?=^## )`,
+    `^## ${heading.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\r?\\n([\\s\\S]*?)(?=^## )`,
     "m",
   );
   const section = pattern.exec(skill)?.[1];
@@ -209,7 +209,18 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // the wake section.
   // 49 adds Hard Rule 10 (math in a Markdown file is LaTeX between dollars). Outside the wake
   // section.
-  expect(skill).toMatch(/^version:\s*49$/m);
+  // 50 adds the `frontmatter` reason to `INVALID_RANGE`, outside the wake section, and #2388: the
+  // user's Bash permission rules can take away or prompt for the watch, and a declined prompt is
+  // a failed attempt. That is inside the wake section; pinned below.
+  // Also 50: #2782 adds the lost-connection bullet to Error Recovery (Claude Code
+  // reconnects after a Tandem restart, so `/mcp` is the last resort there) and scopes the
+  // absent-tools section to a session with no tools now. Outside the wake section.
+  // 51: Hard Rule 9 says comments made in Tandem go into a `.pmd` only when the user has said
+  // yes for that file in the editor and saves it there; `tandem_save` never adds them. Outside
+  // the wake section.
+  // 52 is Word support's removal (ADR-061): Hard Rule 8 drops "in this version" and
+  // `FORMAT_ERROR` drops `VERIFY_BLOCKED`. Outside the wake section.
+  expect(skill).toMatch(/^version:\s*52$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -337,6 +348,21 @@ function expectPerSessionAutoArmContract(skill: string): void {
   expect(wake).toMatch(
     /If the Monitor tool is absent or the attempt fails, say so once and stop trying/i,
   );
+  // #2388: the user's Bash permission rules, measured on Claude Code 2.1.358. Without the
+  // declined-prompt halves, a session under an "ask" rule prompts again at every expiry.
+  expect(wake).toMatch(
+    /a rule that denies every Bash command \(`Bash` or `Bash\(\*\)`\) removes the Monitor tool/i,
+  );
+  expect(wake).toMatch(/a rule that asks about every Bash command prompts the user each time/i);
+  expect(wake).toMatch(/The plugin monitor does not follow those rules/i);
+  expect(wake).toMatch(/offer them as possibilities, never as the reason/i);
+  expect(wake).toMatch(
+    /A prompt the user declines and a refused call both count as a failed attempt/i,
+  );
+  expect(wake).toMatch(/If the user declined the prompt, skip the causes and the setup advice/i);
+  expect(wake).toMatch(
+    /A re-arm prompt the user declines is a failed re-arm: do not put the same prompt in front of them again unless they ask you to watch/i,
+  );
   expect(wake).toMatch(/channel shim/i);
 }
 
@@ -427,6 +453,11 @@ describe("shipped Tandem skill instruction contract", () => {
       "the failed-attempt stop rule",
       "If the Monitor tool is absent or the attempt fails, say so once and stop trying.",
       "If the Monitor tool is absent or the attempt fails, retry it on every turn.",
+    ],
+    [
+      "the declined-prompt rule",
+      "A prompt the user declines and a refused call both count as a failed attempt.",
+      "A prompt the user declines is not a failure, so ask again.",
     ],
     [
       "the re-arm-on-expiry exception",
@@ -614,7 +645,30 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "49", bodyHash: "2bb8b32e34e7" });
+    ).toEqual({ version: "52", bodyHash: "33fa60ab3be0" });
+  });
+
+  // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310
+  // to 2.1.358 through the bridge), but not in a session that started while Tandem was down.
+  it("asks for /mcp last after a lost connection, and still asks for it when none was made (#2782)", () => {
+    const skill = readShippedSkill().replace(/\r\n/g, "\n");
+    const bullet = namedSection(skill, "Error Recovery")
+      .split(/\n(?=- )/)
+      .find((p) => p.includes("fails with `-32000`"));
+    expect(bullet).toBeDefined();
+    const text = bullet ?? "";
+    // A failed call may have been a write that landed, so the probe is a read.
+    expect(text).toMatch(/Make one read-mode `tandem_status`/);
+    expect(text).toMatch(/never resend it blind/);
+    // The absent-tools hard rule is worded for a missing toolset, so this branch carries its own.
+    expect(text).toMatch(/Do not edit the file another way, or offer to/);
+    const retry = text.indexOf("try `tandem_status` once more");
+    expect(retry).toBeGreaterThan(-1);
+    expect(text.indexOf("ask them to run `/mcp`")).toBeGreaterThan(retry);
+
+    const absent = namedSection(skill, "When the tandem_* Tools Are Absent");
+    expect(absent).toMatch(/what you have now, even if earlier turns/);
+    expect(absent).toMatch(/> Tandem server not running\.[\s\S]{0,80}then run `\/mcp`/);
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake

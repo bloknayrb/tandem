@@ -172,6 +172,8 @@ test.afterEach(async ({ page }) => {
 test("a chat is answered by the local model, labelled with its name; Claude's reply reads Claude", async ({
   page,
 }) => {
+  // The line above the message box names it, whoever owns the document (#2778).
+  await expect(page.locator("[data-testid='chat-owner-line']")).toHaveText("→ Your local model");
   await sendChat(page, "hello local model");
 
   // The positive anchor: the stub was asked, with the text and the model id.
@@ -207,7 +209,7 @@ test("while chat is set to the local model, Claude is handed nothing", async ({ 
   expect(data.userActions).toEqual([]);
 });
 
-test("a comment made while chat is set to the local model says it waits for Claude", async ({
+test("a comment made while chat is set to the local model says it waits for Claude, in a notice and on its card", async ({
   page,
 }) => {
   // The notice depends on a live MCP session (this spec's client): wait until
@@ -223,6 +225,15 @@ test("a comment made while chat is set to the local model says it waits for Clau
     .filter({ hasText: LOCAL_COMMENT_INFO_TEXT });
   await expect(toast).toHaveCount(1);
   await expect(toast.locator(".msg")).toHaveText(LOCAL_COMMENT_INFO_TEXT);
+  // The notice goes; the card's pill stays, a reload included (#2461).
+  // The margin can hold a second, collapsed copy of the card.
+  const pill = page.locator("[data-testid^='annotation-waiting-pill-']:visible").first();
+  await page.locator("[data-testid='annotations-tab']").click();
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveText("Waiting");
+  await page.reload();
+  await page.locator("[data-testid='annotations-tab']").click();
+  await expect(pill).toBeVisible();
 });
 
 test("after the switch back to Claude, comments reach Claude and the local period's chat does not", async ({

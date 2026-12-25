@@ -7,7 +7,7 @@ aliases: [Lessons learned, Lessons]
 
 [Home](README.md) › [Contributing](maps/contributing.md)
 
-> **Scope note:** Many lessons below reference Claude-specific behavior (channel push, plugin monitor, cowork, Claude Code skill, etc.). Cowork setup has shipped dark since 2026-10-02 ([ADR-055](decisions.md#adr-055-cowork-setup-ships-dark)), so the Cowork lessons describe code that is merged but not offered. Tandem's default integration is Claude per [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration), so lessons learned working ON that path are the deepest documented; lessons that generalize to any MCP client are noted as such inline. Other MCP clients are best-effort and not validated today.
+> **Scope note:** Many lessons below reference Claude-specific behavior (channel push, plugin monitor, cowork, Claude Code skill, etc.). Tandem's Cowork setup was removed on 2026-12-24 ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)), so the Cowork lessons describe code that is mostly gone; the files they name may be too. Tandem's default integration is Claude per [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration), so lessons learned working ON that path are the deepest documented; lessons that generalize to any MCP client are noted as such inline. Other MCP clients are best-effort and not validated today.
 
 > **A new lesson ends with `Enforced by: <check>`** (the test, script, lint or hook that fails
 > on a recurrence) **or `Prose-only: <reason>`** (why no check can be written), on a line of its
@@ -287,7 +287,7 @@ A secondary issue: `saveCtrlSession` persists the entire `__tandem_ctrl__` Y.Doc
 
 **Solution:** All MCP-initiated Y.Map writes wrap mutations in `doc.transact(() => { ... }, 'mcp')`. Y.Map observers in the event queue check `txn.origin === MCP_ORIGIN` and skip events from [MCP-tagged](glossary.md#origin-tags) transactions. The `MCP_ORIGIN` constant is exported from `events/queue.ts` and imported at all 10 callsites across 6 files.
 
-**Impact:** Critical for channel correctness. Browser-originated changes use Hocuspocus Connection objects as the transaction origin, which are always distinct from the `'mcp'` string.
+**Impact:** Critical for channel correctness. Browser-originated changes carry an object naming their Hocuspocus connection as the transaction origin, which are always distinct from the `'mcp'` string.
 
 ## 21. Hocuspocus Session Restore Creates "add" Not "update" Events
 
@@ -329,7 +329,7 @@ hp.loadingDocuments.delete(docName);
 
 The orphaned Hocuspocus `Document`'s close handlers become no-ops when they look up the document name in `hp.documents` and find nothing. This is deterministic — no timing races.
 
-**Key internals** (Hocuspocus v2.15.3, `@hocuspocus/server`):
+**Key internals** (as of Hocuspocus v2.15.3; in v4 a room is listed in `documents` only once its load is done, and in `loadingDocuments` until then):
 
 | Property/Method | Type | Notes |
 |----------------|------|-------|
@@ -431,7 +431,7 @@ Initial attempts to filter at the bridge and server levels had no effect because
 **Key findings:**
 - UNC path validation must be applied to *every* user-controlled path parameter, not just the primary file open/save paths. The `backupPath` parameter in `tandem_applyChanges` was missed because it wasn't part of the main file I/O flow.
 - WebSocket Origin header validation must reject *missing* headers, not just *invalid* ones. Connections from `file://` pages or browser extensions don't send Origin.
-- Imported `.docx` content can contain `javascript:` URLs in hyperlinks. What stops them is an **import-time** allowlist, not the editor: `src/server/file-io/docx-html.ts` blanks any `href` that is not `http:`, `https:` or `mailto:`, so the hostile URL never reaches the Y.Doc. `.md` import does the opposite — `mdast-ydoc.ts` writes `node.url` verbatim — so there the editor's render-time `isAllowedUri` guard is the only layer. Name the enforcement point rather than transcribing that guard's scheme list: it has moved in both directions (#1377 widening it for scheme-less relative paths, #1537 narrowing it to an explicit allowlist), and Tiptap's own default validator accepts far more than the ten schemes it advertises — `ms-msdt:` and `search-ms:` among them. See [docs/security.md#open-findings](security.md#open-findings) for the current safety assessment.
+- Imported Markdown can contain `javascript:` URLs in links. `mdast-ydoc.ts` writes `node.url` into the Y.Doc verbatim, so the editor's render-time `isAllowedUri` guard is the only layer. (The `.docx` importer, while it existed, blanked such an `href` before it reached the Y.Doc.) Name the enforcement point rather than transcribing that guard's scheme list: it has moved in both directions (#1377 widening it for scheme-less relative paths, #1537 narrowing it to an explicit allowlist), and Tiptap's own default validator accepts far more than the ten schemes it advertises — `ms-msdt:` and `search-ms:` among them. See [docs/security.md#open-findings](security.md#open-findings) for the current safety assessment.
 - User-supplied regex in `tandem_search` needs both a match count cap and a time-based bailout to prevent catastrophic backtracking from blocking the event loop.
 - Every `catch {}` block (bare catch) is a code smell. Distinguish expected errors (ENOENT) from corruption (SyntaxError) from system errors (EACCES). Session file corruption from a crash during save silently loses all annotations if you just `return null`.
 - A Svelte 5 `<svelte:boundary>` at the app root prevents any rendering error from producing an unrecoverable white screen. Without it, corrupted Y.Map data (realistic after CRDT merges) can crash the entire UI. The component-level `ErrorBoundary` wrapper additionally offers in-place recovery (capped at 3 attempts) before falling back to reload.
@@ -604,6 +604,8 @@ The `.finally()` alone is enough — `Set.delete` cannot throw, so no trailing `
 **Problem:** During v0.8.0 upgrade installs, the NSIS installer failed to replace `node-sidecar.exe` with "Error opening file for writing" because the sidecar process was locked. The initial fix proposal used `taskkill /F /IM` to kill both `Tandem.exe` and `node-sidecar.exe`, but code review revealed two problems: (1) the main binary name is `tandem-desktop.exe` not `Tandem.exe`, and (2) Tauri already runs `CheckIfAppIsRunning` immediately after `NSIS_HOOK_PREINSTALL` with a user-facing dialog and graceful shutdown.
 
 **Fix:** The `NSIS_HOOK_PREINSTALL` macro should ONLY kill the sidecar process. Use `nsis_tauri_utils::KillProcessCurrentUser` (not raw `taskkill`) for user-scoped kill that's consistent with how Tauri handles the main binary. Allow 2 seconds for file handles to release — the Rust side uses a 5-second polling loop for the same reason (`TerminateProcess` returns before Windows releases the exe file handle).
+
+**Amended for 1.3:** the hook does close the main binary now, after asking the server to save. A hard kill of the sidecar alone lost everything typed since the last autosave, and the open app started another server at once. Tauri's own check also comes too late on an upgrade: the page before it runs the old uninstaller, which force-closes the app. The hook's comment holds the rules; `tests/build/installer-hook-update-guard.test.ts` pins them.
 
 **Key insight:** Read the generated NSIS template (`src-tauri/target/release/nsis/x64/installer.nsi`) before writing installer hooks. It shows exactly which macros Tauri calls, in what order, and what utilities are available (`nsis_tauri_utils`). The binary name comes from `Cargo.toml [package].name`, not `tauri.conf.json productName`.
 
@@ -798,7 +800,7 @@ Mirror the identical step already present in `tauri-release.yml`.
 
 ## 72. Narrowing CORS / Host Allowlists Requires a Three-Surface Audit
 
-**Problem:** PR #637 narrowed the server's HTTP CORS / Host allowlist and the Hocuspocus WebSocket `onConnect` origin check in lockstep — `localhost` was dropped, only `127.0.0.1` and `tauri.localhost` accepted. Server-side unit tests (`tests/server/api-middleware.test.ts`) were updated to assert the rejection. CI ran and 98 of 106 E2E tests failed.
+**Problem:** PR #637 narrowed the server's HTTP CORS / Host allowlist and the Hocuspocus WebSocket origin check in lockstep — `localhost` was dropped, only `127.0.0.1` and `tauri.localhost` accepted. Server-side unit tests (`tests/server/api-middleware.test.ts`) were updated to assert the rejection. CI ran and 98 of 106 E2E tests failed.
 
 The change appears to have moved only the validator boundary, but three independent call-site surfaces also hard-coded `localhost`:
 

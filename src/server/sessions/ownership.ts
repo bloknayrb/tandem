@@ -69,6 +69,7 @@ import {
 } from "../../shared/ownership-published.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME, claudeIdKey } from "../mcp/transport-registry.js";
 import { ownershipEnabled } from "../ownership-flag.js";
+import { connectedClientOf } from "./connected-client.js";
 import { runOutsideMcpContext } from "./context.js";
 import {
   DocOpCancelled,
@@ -893,11 +894,10 @@ function repointTransports(
 }
 
 /**
- * Whether a record's lapse is Tandem's own child's leftovers going, which
- * starts nothing (Bryan, 2026-11-23, picked from options: "No, its own lapse
- * starts nothing (Recommended)"): a record its teardown re-pointed, or the
- * unbound-child record of a spawn that is no longer current. A `--resume`
- * terminal on the current spawn's record still counts and still re-asks.
+ * Whether a record's lapse is Tandem's own child's leftovers going, which starts nothing (Bryan,
+ * 2026-11-23, picked from options: "No, its own lapse starts nothing (Recommended)"): a record its
+ * teardown re-pointed, or the unbound-child record of a spawn that is no longer current. A
+ * `--resume` terminal on the current spawn's record still counts and still re-asks.
  */
 function isOwnChildLeftover(record: OwnerRecord): boolean {
   if (record.fromOwnTeardown === true) return true;
@@ -1748,6 +1748,7 @@ function enforceDetachedCap(): void {
 function lapse(record: OwnerRecord): void {
   clearGrace(record);
   record.lapsed = true;
+  requestPublish(); // `connectedClient` counted it until now (#2455).
   for (const [documentId, entry] of [...ownerByDoc]) {
     if (entry.ownerId !== record.ownerId) continue;
     // At its turn in the document's queue (ownership design §4.3): at once
@@ -5505,13 +5506,12 @@ export function publishedOwnerFields(
 }
 
 /**
- * The composer summary (#2358 PR 5a-3; ownership design §10.2), or undefined
- * when none is written: ownership off, stdio mode, or no launcher (its facts
- * unwired or null). `notPresentReason` takes the first that holds of `off`,
- * `not-set-up`, `staying-down`, `bind-failed`, `not-started` (Bryan's pick
- * "Add 'not set up'", 2026-11-23, with that order). `otherAiAttached`: some
- * record other than Tandem's Claude that can take a document now
- * ({@link canTakeNow}: attached and not lapsed). A reader; never throws.
+ * The composer summary (#2358 PR 5a-3; ownership design §10.2), or undefined when none is
+ * written: ownership off, stdio mode, or no launcher. `notPresentReason` takes the first that holds
+ * in the order below (Bryan's pick "Add 'not set up'", 2026-11-23). `otherAiAttached`: a record
+ * other than Tandem's Claude can take a document now ({@link canTakeNow}). `connectedClient` leaves
+ * out Tandem's own child while it runs: `tandemRunning` speaks for it, and one that never bound
+ * answers nothing. A reader; never throws.
  */
 export function ownershipSummary(): OwnershipSummary | undefined {
   if (!ownershipEnabled() || transportMode !== "http") return undefined;
@@ -5527,20 +5527,18 @@ export function ownershipSummary(): OwnershipSummary | undefined {
       else if (facts.bindFailed) reason = "bind-failed";
       else reason = "not-started";
     }
-    let otherAiAttached = false;
-    for (const record of records.values()) {
-      if (record.recordKind !== "tandem" && canTakeNow(record)) {
-        otherAiAttached = true;
-        break;
-      }
-    }
+    const others = [...records.values()].filter((r) => r.recordKind !== "tandem");
+    const own = (r: OwnerRecord) =>
+      isOwnChildLeftover(r) || (facts.running && isChildRecord(r.ownerId));
+    const connected = others.filter((r) => r.lapsed !== true && !own(r));
     const chat = chatPublishState(Date.now());
     return {
       tandemPresent: present,
       tandemRunning: facts.running,
       tandemStartable: facts.startable,
       notPresentReason: reason,
-      otherAiAttached,
+      otherAiAttached: others.some(canTakeNow),
+      connectedClient: connectedClientOf(connected, transportView()),
       chatWaiting: chat.chatWaiting,
       chatStale: chat.chatStale,
     };

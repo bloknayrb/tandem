@@ -1,4 +1,4 @@
-import { type AnyExtension, mergeAttributes, type RawCommands } from "@tiptap/core";
+import { type AnyExtension, mergeAttributes, PasteRule, type RawCommands } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
@@ -12,12 +12,13 @@ import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import TableRow from "@tiptap/extension-table-row";
 import Underline from "@tiptap/extension-underline";
+import type { Plugin, Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { CodeBlockFenceMeta } from "./extensions/code-block-meta";
-import { FootnoteRefMark } from "./extensions/footnote-ref";
 import { ListItemCheckbox } from "./extensions/list-item-checkbox";
 import { ListSpreadExtension } from "./extensions/list-spread";
-import { MarkdownHtmlExtension } from "./extensions/markdown-html";
+import { isRaw, MarkdownHtmlExtension } from "./extensions/markdown-html";
 import { RawJoinGuardExtension } from "./extensions/raw-join-guard";
 import { RawMarkdownMark } from "./extensions/raw-markdown";
 import { runColumnCommandWithReindex } from "./extensions/table-align-commands";
@@ -36,6 +37,36 @@ import {
 const V2_AUTOLINK_GUARD =
   /^(?:(?:http|https|ftp|ftps|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z0-9+.-]+(?:[^a-z+.-:]|$))/i;
 
+// `notes.md` is a file here far more often than a site in Moldova: typing or
+// pasting that name must not link it to http://notes.md. With a scheme it links.
+const BARE_MD_NAME = /^[^\s/:@]+\.md$/i;
+
+/** The key ProseMirror derives from Tiptap's `new PluginKey("autolink")`: `autolink$`, `autolink$1`… */
+const AUTOLINK_KEY = "autolink$";
+
+/**
+ * Tiptap's autolink reads every document change as typing, and a document
+ * arriving from the server is one: opening `# README.md` turned its title into a
+ * link, marked the file unsaved, and the autosave wrote the link into it (#2362).
+ * So it sees no change the Yjs sync brings in, nor what another plugin appended
+ * to one. An undo comes in the same way, and brings its own links back.
+ */
+function onlyOwnEdits(plugins: Plugin[]): Plugin[] {
+  const autolink = plugins.find((p) =>
+    (p as unknown as { key: string }).key.startsWith(AUTOLINK_KEY),
+  );
+  const append = autolink?.spec.appendTransaction;
+  if (!autolink || !append) throw new Error("Tiptap's autolink plugin was not found");
+  autolink.spec.appendTransaction = (trs, oldState, newState) =>
+    trs.some(cameFromSync) ? null : append.call(autolink, trs, oldState, newState);
+  return plugins;
+}
+
+function cameFromSync(tr: Transaction): boolean {
+  const root = (tr.getMeta("appendedTransaction") as Transaction | undefined) ?? tr;
+  return [tr, root].some((t) => t.getMeta(ySyncPluginKey)?.isChangeOrigin === true);
+}
+
 // Link mark that surfaces the destination URL on hover via a native `title`
 // tooltip (issue #996). The base `@tiptap/extension-link` renderHTML emits the
 // `href` (plus our configured rel/target) but no title, so links give no hover
@@ -43,7 +74,7 @@ const V2_AUTOLINK_GUARD =
 // `this.parent()` — which keeps its href-blanking security branch, emitting
 // `href: ""` for any URI its guard refuses — and then post-process: mirror the
 // href into `title` only when the BASE output's href survived (non-empty) and no
-// explicit title already exists (e.g. a .docx-imported title attr wins). Reading
+// explicit title already exists (e.g. a markdown link title wins). Reading
 // the base output rather than the raw HTMLAttributes means a disallowed scheme is
 // never given a title and never resurrected. Pointer-cursor styling lives in
 // editor.css (`.tandem-editor a[href]`), alongside the blocked-link styling keyed
@@ -57,7 +88,46 @@ const V2_AUTOLINK_GUARD =
 // It also strips the configured `target="_blank"` from non-external hrefs — see
 // the comment at that branch for why the attribute is a double-open on internal
 // links but a safety net on external ones.
+//
+// `addProseMirrorPlugins` keeps autolink to what the user types or pastes here
+// (`onlyOwnEdits`).
 const LinkWithHoverTitle = Link.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      // The tooltip below is not a title the document has: read back from a copy
+      // or a re-read, it was saved as `[text](url "url")`.
+      title: {
+        default: null,
+        parseHTML: (element: HTMLElement) => {
+          const title = element.getAttribute("title");
+          return title && title !== element.getAttribute("href") ? title : null;
+        },
+      },
+    };
+  },
+  // An address inside a run or block of Markdown source is part of that source:
+  // linked, `![pic](https://…)` saved as `![pic]([https://…](https://…))`.
+  addPasteRules() {
+    return (this.parent?.() ?? []).map(
+      (rule) =>
+        new PasteRule({
+          find: rule.find,
+          handler: (props) => {
+            const { doc, schema } = props.state;
+            const { from, to } = props.range;
+            const { rawMarkdown } = schema.marks;
+            const inSource =
+              isRaw(doc.resolve(from).parent) ||
+              (!!rawMarkdown && doc.rangeHasMark(from, to, rawMarkdown));
+            return inSource ? null : rule.handler(props);
+          },
+        }),
+    );
+  },
+  addProseMirrorPlugins() {
+    return onlyOwnEdits(this.parent?.() ?? []);
+  },
   renderHTML(props) {
     const out = this.parent?.(props) ?? [
       "a",
@@ -113,10 +183,10 @@ const LinkWithHoverTitle = Link.extend({
  * schema needs, plus the static (no-runtime-param) plugins. Shared between
  * `Editor.svelte` and the editor tests so the tested schema CANNOT drift from
  * production — that drift is exactly what hid the missing `underline`/
- * `superscript`/`subscript` marks (the `.docx` import emitted them, the editor
+ * `superscript`/`subscript` marks (an importer emitted them, the editor
  * never registered them, and y-prosemirror silently deleted the affected text on
  * sync). `tests/client/editor-schema-marks.test.ts` asserts this set covers
- * `DOCX_INLINE_MARKS`.
+ * the inline marks a document can hold.
  *
  * Returns FRESH instances on every call. Tiptap's `ExtensionManager` mutates and
  * owns each extension object (storage, the `editor` back-reference, per-editor
@@ -317,16 +387,13 @@ export function buildSchemaExtensions(): AnyExtension[] {
     ListItemCheckbox,
     ListSpreadExtension,
     CodeBlockFenceMeta,
-    // underline/superscript/subscript: marks the .docx import (mammoth) emits but
-    // StarterKit does not provide. Required client-side or y-prosemirror deletes
-    // the marked text on sync (see DOCX_INLINE_MARKS). Underline → Mod-u.
+    // underline/superscript/subscript: marks StarterKit does not provide.
+    // Required client-side or y-prosemirror deletes text already carrying them
+    // on sync. Underline → Mod-u.
     Underline,
     StrikeX,
     Superscript,
     SubscriptWithoutShortcut,
-    // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the
-    // marked `[N]` text on sync (see DOCX_INLINE_MARKS / #1123 Tier-A #3 PR 2).
-    FootnoteRefMark,
     Highlight.configure({ multicolor: true }),
     LinkWithHoverTitle.configure({
       openOnClick: false,
@@ -421,16 +488,17 @@ export function buildSchemaExtensions(): AnyExtension[] {
       // the substitution now answers differently on bare domains. The gate is
       // therefore pinned VERBATIM to v2's pattern
       // (`@tiptap/extension-link@2.27.2`, `isAllowedUri` core): measured
-      // example.com/path → false, notes.md → true, docs/spec.md → false,
-      // https/mailto///ftp → true. Do NOT "simplify" this back to the vendored
+      // example.com/path → false, docs/spec.md → false, https/mailto///ftp →
+      // true. (It says true to notes.md, which `BARE_MD_NAME` refuses.) Do NOT "simplify" this back to the vendored
       // guard — that re-opens #1377 silently. If a custom protocol is ever
       // configured above it must be threaded through here too, exactly as
       // before.
-      shouldAutoLink: (url) => V2_AUTOLINK_GUARD.test(url.replace(/\s/g, "")),
+      shouldAutoLink: (url) =>
+        V2_AUTOLINK_GUARD.test(url.replace(/\s/g, "")) && !BARE_MD_NAME.test(url),
     }),
     // Block-level image node (issue #153). Renders `![alt](url)` markdown
-    // (round-tripped through mdast-ydoc) and embedded .docx images (mammoth
-    // converts them to base64 data URIs). allowBase64 is required so those
+    // (round-tripped through mdast-ydoc) and pasted or embedded base64 data-URI images.
+    // allowBase64 is required so those
     // data-URI sources parse and render rather than being stripped.
     Image.configure({ allowBase64: true }),
     Placeholder.configure({

@@ -5,6 +5,7 @@ import { sanitizeImageSrc } from "../../shared/image-src-safety.js";
 import { cellBlockText, codeToMdast, codeToYxml } from "./code-block.js";
 import { normalizeHardBreaks } from "./hardbreak-normalize.js";
 import { serializeMdastBlock, serializeMdastInline } from "./markdown.js";
+import { coalescePhrasing, hoistEdgeWhitespace } from "./phrasing-tidy.js";
 
 /** A pass-2 text population op: attach the Y.XmlText first, then run these. */
 export type DeferredText = {
@@ -670,7 +671,7 @@ export function yDocToMdast(doc: Y.Doc): Root {
 }
 
 /** Convert a Y.XmlElement back to an MDAST block node */
-function yxmlToMdast(el: Y.XmlElement): RootContent | null {
+export function yxmlToMdast(el: Y.XmlElement): RootContent | null {
   switch (el.nodeName) {
     case "heading": {
       const depth = Number(el.getAttribute("level") ?? 1) as 1 | 2 | 3 | 4 | 5 | 6;
@@ -1118,7 +1119,7 @@ function buildPhrasingTree(segments: Segment[], applied: ReadonlySet<string>): P
  * Handles marks (bold, italic, strike, code, link) and hardBreaks in either
  * representation — an embed inside a Y.XmlText or a sibling hardBreak element.
  */
-function deltaToPhrasingContent(el: Y.XmlElement): PhrasingContent[] {
+function deltaToPhrasingContent(el: Y.XmlElement, inCell = false): PhrasingContent[] {
   const segments: Segment[] = [];
 
   for (const child of el.toArray()) {
@@ -1155,7 +1156,8 @@ function deltaToPhrasingContent(el: Y.XmlElement): PhrasingContent[] {
     }
   }
 
-  return coalescePhrasing(buildPhrasingTree(inheritBreakMarks(segments), new Set()));
+  const tree = coalescePhrasing(buildPhrasingTree(inheritBreakMarks(segments), new Set()));
+  return hoistEdgeWhitespace(tree, inCell);
 }
 
 /**
@@ -1194,47 +1196,6 @@ function inheritBreakMarks(segments: Segment[]): Segment[] {
   });
 }
 
-/**
- * Merge adjacent phrasing nodes that share the same wrapper (strong/emphasis/
- * delete, or a link with identical url+title) into one node, recursing into
- * children. Each delta segment is wrapped independently above, so a bold run
- * containing a code span produces a `strong > text` node adjacent to a
- * `strong > inlineCode` node. Left un-merged, remark-stringify pads the two
- * adjacent emphasis runs with `&#x20;` / doubled `**`, corrupting the file on
- * save. Y.js `toDelta()` already collapses runs with identical attributes, so
- * the only adjacent same-wrapper nodes here differ in some inner mark.
- */
-function coalescePhrasing(nodes: PhrasingContent[]): PhrasingContent[] {
-  const out: PhrasingContent[] = [];
-  for (const node of nodes) {
-    const prev = out[out.length - 1];
-    if (prev && sameWrapper(prev, node)) {
-      const merged = prev as Extract<PhrasingContent, { children: PhrasingContent[] }>;
-      merged.children = coalescePhrasing([...merged.children, ...(node as typeof merged).children]);
-    } else {
-      out.push(node);
-    }
-  }
-  return out;
-}
-
-function sameWrapper(a: PhrasingContent, b: PhrasingContent): boolean {
-  if (a.type !== b.type) return false;
-  switch (a.type) {
-    case "strong":
-    case "emphasis":
-    case "delete":
-      return true;
-    case "link": {
-      const al = a as Extract<PhrasingContent, { type: "link" }>;
-      const bl = b as Extract<PhrasingContent, { type: "link" }>;
-      return al.url === bl.url && al.title === bl.title;
-    }
-    default:
-      return false;
-  }
-}
-
 function cellToPhrasingContent(cell: Y.XmlElement): PhrasingContent[] {
   const chunks: PhrasingContent[][] = [];
 
@@ -1242,11 +1203,11 @@ function cellToPhrasingContent(cell: Y.XmlElement): PhrasingContent[] {
     if (child instanceof Y.XmlElement) {
       const chunk =
         child.nodeName === "paragraph"
-          ? deltaToPhrasingContent(child)
+          ? deltaToPhrasingContent(child, true)
           : plainTextToPhrasingContent(cellBlockText(child, plainTextFromElement(child)));
       if (isNonEmptyPhrasing(chunk)) chunks.push(chunk);
     } else if (child instanceof Y.XmlText) {
-      const direct = deltaToPhrasingContent(cell);
+      const direct = deltaToPhrasingContent(cell, true);
       if (isNonEmptyPhrasing(direct)) chunks.push(direct);
       break;
     }

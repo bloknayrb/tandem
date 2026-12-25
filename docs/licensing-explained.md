@@ -265,15 +265,16 @@ resend can be reconstructed from the ledger without storing the blob.
 
 **`expiresAt` is the single most misread field in this system.** It governs the
 update window and nothing else. The run gate deliberately calls
-`verifyLicenseSignature` (signature only) rather than `verifyLicense` (signature
-+ expiry) — and the type system enforces that: the run gate demands a
-`SignatureVerified` branded type that only the signature-only function can
-produce, so wiring in the stricter one is a **compile error**. Without that,
-someone "tidying up" the two near-identical verifiers would silently lock out
+`verifyLicenseSignature`, which checks the signature and never the date, and no
+verifier that rejects a past `expiresAt` exists any more (`verifyLicense` did, had
+no production caller, and was deleted in #2631). The type system backs that up: the
+run gate demands a `SignatureVerified` branded type that only the signature-only
+function produces, so wiring in a stricter one that returns plain metadata is a
+**compile error**. Without that, someone adding one would silently lock out
 every holder of a dated key the day its window ended. Since 2026-10-09 every
 issued key has `expiresAt: null` (all future updates included, ADR-040 decision
 A5), so a date appears only on a key hand-signed with `--expires`; the guard
-stays, because the field and the stricter verifier both still exist.
+stays, because the field still exists.
 
 ## On-device state resolution
 
@@ -283,7 +284,7 @@ caused two-writer staleness and mid-session-expiry bugs, so the cost (one small
 file read, at most one Ed25519 verify) is paid per dispatch instead.
 
 ```
-gate dark?                      -> { gateActive: false }              (today, always)
+gate dark?                      -> { gateActive: false }              (never in a release since v1.0)
 license.json verifies?          -> licensed          (runs forever; clears license-grace.json)
    ...doesn't verify?           -> record WHY, then:
       first failed < 14 days ago?  -> grace          (AI on, updates on; #2231)
@@ -439,9 +440,11 @@ Two more, of the same kind:
   of them while Tandem is running, because it goes through that route (#2205); with no Tandem
   running it writes the file directly, and the next launch reads it.
 - **A local-model run that started while licensed keeps streaming after expiry.** The collaborator is
-  checked per run, not per token, so one in-flight reply finishes. Reachable only once the licence gate
-  is armed too (local models are on from v0.32.0; the gate is still dark); revisit at the licence
-  flip.
+  checked per run and again at the reply's first chat write, not per token. If the licence lapses
+  after that first write, the one in-flight reply finishes. If it lapses before it, the run is aborted
+  and writes no chat; until then, a run that is still calling tools can go on adding comments and
+  suggestions, because tool calls carry no licence check. Either way the next message is refused.
+  `tests/server/local-model/collaborator-armed-licence.test.ts` runs both cases with the real gate on.
 
 ## AI surfaces — the #1346 inventory
 
@@ -461,9 +464,9 @@ changed. Seven exist:
 | 2 | MCP over stdio | `src/cli/mcp-stdio.ts` (bridge) | **inherits row 1**: relays the refusal, latches it mid-session |
 | 3 | `/api` mutating twins | Express registrars | **not an AI surface** — see below |
 | 4 | Chat | `appendClaudeChatMessage()`, plus `/api/channel-*`; also Tandem's switch-back line (#1123 part B, a Tandem notice, not a model's words) | yes |
-| 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, wake socket, supervisor) | yes; the launcher's spawn too |
+| 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, wake socket, supervisor); the wake of a Codex the user opened (`codex-wake/`) | yes; the launcher's spawn and each `codex queue` too |
 | 6 | Local-model collaborator | `onEvent`, per run | yes |
-| 7 | Managed ACP agent (OpenCode, ADR-060) | `src/server/acp/gates.ts`, wired in `server-wiring.ts`; the `start`, `relaunch` and allow routes in `api-routes.ts` | yes — read before every spawn and every prompt, and removing the licence stops the agent. Its tools reach Tandem through row 1, and it writes chat only through `tandem_reply` (row 4) |
+| 7 | Managed ACP agent (OpenCode; Codex, dark; ADR-060) | `src/server/acp/gates.ts`, wired in `server-wiring.ts`; the `start`, `relaunch` and allow routes in `api-routes.ts` | yes — read before every spawn and every prompt, and removing the licence stops the agent. Its tools reach Tandem through row 1, and it writes chat only through `tandem_reply` (row 4) |
 
 **Row 2 is free.** The bridge registers no handlers and forwards raw messages, so refusing at row 1
 also refuses Claude Desktop and Cowork. It only needed to stop calling a licence refusal "session

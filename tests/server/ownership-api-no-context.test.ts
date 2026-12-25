@@ -63,7 +63,6 @@ const DRIVEN: Array<{
     method: "post",
     body: (id) => ({ documentId: id, annotationId: "ann" }),
   },
-  { constant: "API_APPLY_CHANGES", method: "post", body: (id) => ({ documentId: id }) },
   { constant: "API_CONVERT", method: "post", body: (id) => ({ documentId: id }) },
   {
     constant: "API_DOCUMENT_RELOAD",
@@ -111,9 +110,15 @@ const DRIVEN: Array<{
 
 /** Routes not driven, each with the reason. */
 const EXCLUDED: Record<string, string> = {
+  "post API_PMD_COMMENTS":
+    "Tandem's own window and an open .pmd only; driven in pmd-comments-save.test.ts",
   "post API_OPEN": "driven as the setup step: it opens the document every other route acts on",
   "post API_UPLOAD":
     "opens a second document from a multipart body; the open path is covered by API_OPEN",
+  "post API_DOCUMENT_MAKE_EDITABLE":
+    "Tandem's own window only, and it clears a flag or opens a new document; driven in make-editable.test.ts",
+  "post API_WINDOW_COPY":
+    "what a window held when the server restarted (#2837), sent as a Y.Doc state rather than JSON; driven in window-copy.test.ts",
   "post API_SCRATCHPAD": "opens a new document; the open path is covered by API_OPEN",
   "post API_OWNERSHIP":
     "the ownership control itself (#2358 PR 5a): it changes ownership on purpose, at the document's turn in its queue, and is driven in ownership-control-route.test.ts",
@@ -142,6 +147,7 @@ const EXCLUDED: Record<string, string> = {
   "post API_MODELS_LOCAL_SETTINGS": "the local-model commenting opt-in; takes no document",
   "post API_MODELS_CHAT_ANSWERER": "who answers chat, Claude or the local model; takes no document",
   "post API_MODELS_SECRET": "keychain; takes no document",
+  "post API_CODEX_WAKE": "the wake-Codex setting; takes no document",
   "post API_REPLAY_TUTORIAL":
     "opens the welcome document itself and takes no documentId; the open path is covered by API_OPEN",
   "delete API_MODELS_SECRET": "keychain; takes no document",
@@ -309,7 +315,7 @@ describe("who may import the enforcement code", () => {
     expect(importersOf("src/server/mcp/owned-op.ts")).toEqual([
       "src/server/mcp/annotations.ts",
       "src/server/mcp/document.ts",
-      "src/server/mcp/docx-apply.ts",
+      "src/server/mcp/restore-backup.ts",
     ]);
   });
 

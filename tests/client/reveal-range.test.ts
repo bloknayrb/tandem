@@ -21,7 +21,7 @@ import {
   RevealFlashExtension,
   revealFlashPluginKey,
 } from "../../src/client/editor/extensions/reveal-flash";
-import { revealFlatRange, revealRange } from "../../src/client/editor/reveal-range";
+import { revealFlatRange, revealRange, revealSpot } from "../../src/client/editor/reveal-range";
 import { pmPosToFlatOffset } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { extractText } from "../../src/server/mcp/document-model";
@@ -162,6 +162,16 @@ describe("revealRange", () => {
     expect(flashes(editor)).toHaveLength(0);
   });
 
+  it("a point reveal scrolls to its own place, not to an earlier reveal's flash", () => {
+    const { editor } = boundEditor();
+    revealRange(editor, rangeOf(editor, "brown fox"), "auto");
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    const at = rangeOf(editor, "Second paragraph").from;
+    revealRange(editor, { from: at, to: at }, "auto");
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts;
+    expect(scrolled.map((el) => (el as Element).textContent)).toEqual(["Second paragraph here."]);
+  });
+
   it("the flash follows a local edit before it", () => {
     const { editor } = boundEditor();
     const target = rangeOf(editor, "brown fox");
@@ -285,5 +295,39 @@ describe("reveal flash CSS", () => {
       (r) => r.selector === `.ProseMirror .${REVEAL_FLASH_CLASS}.${REVEAL_FLASH_FADING_CLASS}`,
     );
     expect(fading?.body).toMatch(/transition\s*:\s*box-shadow/);
+  });
+});
+
+describe("revealSpot", () => {
+  it("tints and centres the range without moving the caret or taking focus", () => {
+    const { editor } = boundEditor();
+    const target = rangeOf(editor, "brown fox");
+    const caret = rangeOf(editor, "Second").from;
+    editor.commands.setTextSelection(caret);
+    const input = document.body.appendChild(document.createElement("input"));
+    input.focus();
+    const flat = {
+      from: pmPosToFlatOffset(editor.state.doc, toPmPos(target.from)),
+      to: pmPosToFlatOffset(editor.state.doc, toPmPos(target.to)),
+    };
+    revealSpot(editor, flat);
+    expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
+    expect(editor.state.selection.from).toBe(caret);
+    expect(editor.state.selection.empty).toBe(true);
+    expect(document.activeElement).toBe(input);
+    input.remove();
+    // The text itself, since its paragraph can be taller than the window.
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts;
+    expect(scrolled.map((el) => (el as Element).textContent)).toEqual(["brown fox"]);
+  });
+
+  it("is only for the document on screen", () => {
+    const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf-8");
+    expect(app.match(/revealSpot\(/g)).toHaveLength(1);
+    expect(app).toContain("id === yjsSync.activeTabId && revealSpot(editor, range)");
+  });
+
+  it("does nothing without an editor", () => {
+    expect(() => revealSpot(null, { from: 0, to: 3 })).not.toThrow();
   });
 });

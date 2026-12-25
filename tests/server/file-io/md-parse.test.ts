@@ -6,6 +6,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Table } from "mdast";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { getAdapter } from "../../../src/server/file-io/index.js";
@@ -203,6 +204,20 @@ describe("parseMarkdownTree (#2610)", () => {
     WORKER_TEST_TIMEOUT,
   );
 
+  it(
+    "reads an uneven table the same way in the worker, with and without filling it up",
+    async () => {
+      const text = "| a | b |\n|---|---|\n| 1 |\n";
+      for (const evenTables of [true, false]) {
+        const viaWorker = await parseMarkdownTree(text, { inlineMaxChars: 0, evenTables });
+        expect(viaWorker).toEqual(await parseMarkdownTree(text, { evenTables }));
+        const [table] = viaWorker.children as Table[];
+        expect(table.children[1].children).toHaveLength(evenTables ? 2 : 1);
+      }
+    },
+    WORKER_TEST_TIMEOUT,
+  );
+
   it("the reply cap is about three times the sync-state limit", () => {
     // Measured trees run 1 to 2 characters of JSON per byte of sync state, so
     // a reply over the cap belongs to a document that limit refuses anyway.
@@ -248,10 +263,10 @@ describe("parseMarkdownTree (#2610)", () => {
       fileURLToPath(new URL("../../../tsup.config.ts", import.meta.url)),
       "utf-8",
     );
-    // Two entries share the base `src/server`, so the worker lands at
+    // The entries share the base `src/server`, so the worker lands at
     // `dist/server/file-io/md-parse-worker.js`, the bundled URL below.
-    expect(config).toContain(
-      'entry: ["src/server/index.ts", "src/server/file-io/md-parse-worker.ts"]',
+    expect(config).toMatch(
+      /entry: \[\s*"src\/server\/index\.ts",\s*"src\/server\/file-io\/md-parse-worker\.ts",/,
     );
     const source = readFileSync(
       fileURLToPath(new URL("../../../src/server/file-io/md-parse.ts", import.meta.url)),

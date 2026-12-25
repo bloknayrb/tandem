@@ -145,6 +145,15 @@ const OpenCodeIntegration = BaseIntegrationFields.extend({
   workingDirectory: AbsolutePath.optional(),
 }).strict();
 
+/** Codex takes no token (`contract.ts`), so a `tokenSecretRef` here is unused. */
+const CodexIntegration = BaseIntegrationFields.extend({
+  kind: z.literal("codex"),
+  configPath: AbsolutePath,
+  transport: z.literal("http"),
+  url: LoopbackUrl,
+  apply: ApplyIntent.optional(),
+}).strict();
+
 /**
  * Generic MCP-capable client (Cursor, Continue.dev, LM Studio, Ollama, etc.).
  * Tandem doesn't auto-configure these — the user wires their client to
@@ -185,6 +194,7 @@ export const IntegrationConfigSchema = z
     ClaudeCodeIntegration,
     ClaudeDesktopIntegration,
     OpenCodeIntegration,
+    CodexIntegration,
     OtherMcpIntegration,
   ])
   .superRefine((val, ctx) => {
@@ -329,6 +339,22 @@ export const IntegrationsFileV3Schema = z
       z.discriminatedUnion("kind", [
         ClaudeCodeIntegration,
         ClaudeDesktopIntegration,
+        OtherMcpIntegration,
+      ]),
+    ),
+    defaultIntegrationId: z.string().min(1).optional(),
+  })
+  .strict();
+
+/** v4 input shape for the v4→v5 migration (adds the `codex` kind in v5). */
+export const IntegrationsFileV4Schema = z
+  .object({
+    schemaVersion: z.literal(4),
+    integrations: z.array(
+      z.discriminatedUnion("kind", [
+        ClaudeCodeIntegration,
+        ClaudeDesktopIntegration,
+        OpenCodeIntegration,
         OtherMcpIntegration,
       ]),
     ),

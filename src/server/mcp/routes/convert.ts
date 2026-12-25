@@ -32,25 +32,23 @@ export async function handleConvert(req: Request, res: Response): Promise<void> 
     res.status(400).json({ error: "BAD_REQUEST", message: "documentId must be a string" });
     return;
   }
-  if (outputPath !== undefined && typeof outputPath !== "string") {
-    res.status(400).json({ error: "BAD_REQUEST", message: "outputPath must be a string" });
+  // The copy is always written beside its source: a caller-named destination is
+  // refused, not ignored, so nobody believes it was honoured (#1654).
+  if (outputPath !== undefined) {
+    res.status(400).json({
+      error: "INVALID_PATH",
+      message: "outputPath is not accepted: the Markdown copy is written beside the document.",
+    });
     return;
   }
 
   try {
-    const result = await convertToMarkdown(
-      documentId as string | undefined,
-      outputPath as string | undefined,
-    );
+    const result = await convertToMarkdown(documentId as string | undefined);
     // The user's own convert opens its output: ownership's default rule, as
-    // for the other user-side opens (#2358). Here in the route, never in
-    // `convertToMarkdown`, which `tandem_convertToMarkdown` also runs.
+    // for the other user-side opens (#2358).
     applyUserOpenDefault(result.documentId);
-    // #1294: when the caller omits `outputPath`, `convertToMarkdown` derives it
-    // from the open document's directory — so the response returns an absolute
-    // path the caller never supplied. `findAvailablePath` can also rename it
-    // (`x-1.md`), so even a caller-supplied path comes back changed; basenaming
-    // keeps the part that changed and drops the part that discloses layout.
+    // #1294: the output path is derived from the open document's directory, so
+    // the response would return an absolute path the caller never supplied.
     res.json({ data: { ...result, outputPath: scrubPathForCaller(req, result.outputPath) } });
   } catch (err: unknown) {
     sendApiError(res, err);

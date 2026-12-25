@@ -57,6 +57,7 @@ import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { isSweepTrimmed } from "./orphan-sweep.js";
 import { preservePartialEnvelope } from "./partial-envelope.js";
 import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
+import { moveCommentChoice } from "./pmd-comment-store.js";
 import { privateStamp } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
@@ -236,21 +237,33 @@ async function findRenameSources(
 }
 
 /**
- * The sources stored against `wantHash`, else those stored against the older
- * reading of the file (`older` is then its hash): a file with math reads
- * differently since document model 6.
+ * The hash of the first older reading of the file that `wanted` accepts, if any.
+ * The versions of Tandem read a file in more than one way.
+ */
+export type OlderHash = (
+  wanted: (hash: string) => boolean | Promise<boolean>,
+) => Promise<string | undefined>;
+
+/**
+ * The sources stored against `wantHash`, else those stored against an older
+ * reading of the file (`older` is then its hash): a file with math or an uneven
+ * table reads differently since document models 6 and 7.
  */
 async function findCurrentOrOlderSources(
   scan: RenameScan,
   wantHash: string,
-  olderHash: (() => Promise<string | undefined>) | undefined,
+  olderHash: OlderHash | undefined,
 ): Promise<{ candidates: Awaited<ReturnType<typeof findRenameSources>>; older?: string }> {
   const candidates = await findRenameSources(scan, wantHash);
-  const others = [...scan.seen].some((hash) => hash !== wantHash);
-  if (candidates.length > 0 || !others) return { candidates };
-  const older = await olderHash?.();
-  if (!older || older === wantHash || !scan.seen.has(older)) return { candidates };
-  return { candidates: await findRenameSources(scan, older), older };
+  const others = new Set([...scan.seen].filter((hash) => hash !== wantHash));
+  if (candidates.length > 0 || others.size === 0) return { candidates };
+  let found = candidates;
+  // On to the next reading when this one's hash belongs only to files still there.
+  const older = await olderHash?.(async (hash) => {
+    if (others.has(hash)) found = await findRenameSources(scan, hash);
+    return found.length > 0;
+  });
+  return { candidates: found, older };
 }
 
 /**
@@ -270,7 +283,7 @@ async function findCurrentOrOlderSources(
  * Best-effort: any failure is swallowed (logged to stderr). Recovery never
  * blocks a doc open; annotations are additive durability.
  *
- * `olderHash` gives the content hash of the file as an older version read it,
+ * `olderHash` finds the content hash of the file as an older version read it,
  * asked for only when nothing matches the current one. A match on it is re-keyed
  * but NOT injected: its positions are in the older text, so the `loadAndMerge`
  * that follows has to take the rows from the file and hand them to `afterMerge`.
@@ -281,7 +294,7 @@ export async function recoverRenamedEnvelope(
   doc: Y.Doc,
   currentHash: string,
   currentFilePath: string,
-  olderHash?: () => Promise<string | undefined>,
+  olderHash?: OlderHash,
 ): Promise<boolean> {
   try {
     // Read-only mode OR the feature kill-switch (`TANDEM_ANNOTATION_STORE=off`):
@@ -422,6 +435,7 @@ export async function recoverRenamedEnvelope(
     for (const stone of rekeyed.tombstones) {
       recordTombstone(currentHash, stone.id, stone.rev - 1);
     }
+    await moveCommentChoice(sourceFile.slice(0, -".json".length), currentHash);
 
     // Unlink the old envelope now that the re-keyed copy is durably flushed.
     // Use the actual source FILENAME (path-safe, passed ENVELOPE_FILENAME_RE) — never

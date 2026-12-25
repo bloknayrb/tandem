@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setRestrictiveAcl } from "../../../src/server/integrations/acl-win.js";
 import {
   emptyIntegrationsFile,
   INTEGRATIONS_SCHEMA_VERSION,
@@ -9,8 +10,10 @@ import {
 } from "../../../src/server/integrations/schema.js";
 import {
   BROKEN_BACKUPS_DIR_NAME,
+  backupBrokenJsonFile,
   createIntegrationsStore,
   INTEGRATIONS_FILE_NAME,
+  IntegrationsMalformedError,
   MAX_BROKEN_BACKUPS,
   normalizeLocalhostUrls,
   sweepBrokenIntegrationsBackupsOnStartup,
@@ -64,6 +67,28 @@ describe("createIntegrationsStore", () => {
     const store = createIntegrationsStore(tmpDir);
     const result = await store.read();
     expect(result).toEqual(emptyIntegrationsFile());
+  });
+
+  // #2145: a restart that retries must not take a half-written file for "no
+  // integration", nor file it away as broken while it is being written.
+  it.each([
+    ["half-written", '{"schemaVersion": 4, "integr'],
+    ["empty", ""],
+    ["without a version", "{}"],
+  ])("readOrThrowIfMalformed() throws on a %s file, and leaves it alone", async (_what, raw) => {
+    const store = createIntegrationsStore(tmpDir);
+    await fs.promises.writeFile(store.filePath, raw);
+    await expect(store.readOrThrowIfMalformed()).rejects.toBeInstanceOf(IntegrationsMalformedError);
+    expect(await fs.promises.readdir(tmpDir)).toEqual([INTEGRATIONS_FILE_NAME]);
+    // Control: `read` still answers empty and keeps a copy.
+    expect(await store.read()).toEqual(emptyIntegrationsFile());
+    expect(await fs.promises.readdir(tmpDir)).toContain(BROKEN_BACKUPS_DIR_NAME);
+  });
+
+  it("readOrThrowIfMalformed() still answers empty when there is no file", async () => {
+    expect(await createIntegrationsStore(tmpDir).readOrThrowIfMalformed()).toEqual(
+      emptyIntegrationsFile(),
+    );
   });
 
   it("write() then read() round-trips a populated config", async () => {
@@ -359,24 +384,33 @@ describe("sweepBrokenIntegrationsBackupsOnStartup", () => {
     expect(backups.length).toBe(MAX_BROKEN_BACKUPS);
   });
 
-  it("never creates a per-file ACL call on the backup (TOCTOU regression guard)", async () => {
-    // The new design hardens the parent dir, not the file. Adding a per-file
-    // ACL call would reintroduce the TOCTOU window between copyFile and the
-    // ACL set. This test is a source-level grep to prevent regression.
-    const source = await fs.promises.readFile(
-      path.join(import.meta.dirname, "../../../src/server/integrations/storage.ts"),
-      "utf8",
-    );
-    // Find the backup function body; assert it does not call setRestrictiveAcl
-    // on backupPath. The ACL/copy logic lives in the prefix-parameterized
-    // `backupBrokenJsonFile` (the thin `backupBrokenFile` just delegates), which
-    // the Models store reuses — one copy of the TOCTOU-hardened path.
-    const fnMatch = source.match(/async function backupBrokenJsonFile[\s\S]+?^}/m);
-    expect(fnMatch).not.toBeNull();
-    const body = fnMatch![0];
-    expect(body).not.toMatch(/setRestrictiveAcl\(backupPath\)/);
-    // Sanity: the dir-level hardening call IS present.
-    expect(body).toMatch(/setRestrictiveAcl\(dir\)/);
+  it("restricts the backup folder and never the backup file (TOCTOU regression guard)", async () => {
+    // The parent dir is hardened before the copy and the file inherits it. A
+    // per-file ACL call would reopen the window between copyFile and the ACL
+    // set. Behavioural, not a source grep (#2631): a renamed variable or a
+    // wrapper got past the grep. `setRestrictiveAcl` is the suite-wide mock
+    // (tests/setup/acl-win-mock.ts), reached only on win32.
+    const acl = vi.mocked(setRestrictiveAcl);
+    acl.mockClear();
+    let inFolderWhenRestricted: string[] | null = null;
+    acl.mockImplementationOnce(async (target) => {
+      inFolderWhenRestricted = await fs.promises.readdir(target);
+    });
+    const file = path.join(tmpDir, "integrations.json");
+    await fs.promises.writeFile(file, "{ broken");
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...real, value: "win32" });
+    try {
+      await backupBrokenJsonFile(file, "integrations-");
+    } finally {
+      Object.defineProperty(process, "platform", real);
+    }
+    const dir = path.join(tmpDir, BROKEN_BACKUPS_DIR_NAME);
+    expect(acl.mock.calls).toEqual([[dir]]);
+    expect(inFolderWhenRestricted).toEqual([]);
+    expect(
+      (await fs.promises.readdir(dir)).filter((n) => n.startsWith("integrations-")),
+    ).toHaveLength(1);
   });
 });
 

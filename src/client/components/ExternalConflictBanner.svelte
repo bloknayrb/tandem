@@ -27,12 +27,11 @@ import "./tandem-banner.css";
  *
  * `tandem-banner--sticky` (review finding): this banner mounts inside
  * `.editor-scroll`, a normal-flow position like the rest of the document body.
- * Widened from `.docx`-only (#1069, rare external rewrites) to `.md`/`.txt`
- * (#1238, routinely rewritten by git/tooling/other editors while open) with
- * autosave now unconditionally blocked while a conflict is pending, a user
+ * A `.md` or `.txt` is routinely rewritten by git/tooling/other editors while
+ * open (#1238); with autosave unconditionally blocked while a conflict is pending, a user
  * scrolled into a long document would otherwise have no persistent signal that
  * saving has silently stopped. Sticky-positions just this banner, not the
- * shared `.tandem-banner--warning` family FidelityReportBanner also uses.
+ * shared `.tandem-banner--warning` family other banners also use.
  */
 
 interface Props {
@@ -65,7 +64,7 @@ const cannotSave = $derived(!SAVEABLE_FORMATS.has(format));
 /**
  * Whether Reload keeps the unsaved edits as a backup first: the same shared
  * predicate the server keeps them by, so the copy can never promise a backup
- * the server does not make (a read-only `.md`, `.docx`, an upload).
+ * the server does not make (a read-only `.md`, an upload).
  */
 const reloadKeepsEdits = $derived(keepsUnsavedEditsOnDiscard({ format, source, readOnly }));
 

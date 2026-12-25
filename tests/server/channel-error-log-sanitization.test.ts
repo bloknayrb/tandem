@@ -173,10 +173,8 @@ describe("#1822 item 1 — channel route logs are sanitized before they reach th
 
   it("(e) a body field that cannot be stringified logs a placeholder, not a 500", () => {
     // `String(JSON.parse('{"toString":1,"valueOf":2}'))` throws a TypeError.
-    // The throw would happen in an OUTER-app route handler, past every sub-app
-    // error handler, and land on Express's HTML error page with the install
-    // path in it — which is the very leak item 3 closes. The helper has to be
-    // total; item 3's handler cannot cover for it.
+    // The caller would get a 500 for a report it made correctly. The helper has
+    // to be total; the server's JSON error handler only hides the stack.
     const unstringifiable = JSON.parse('{"toString":1,"valueOf":2}');
     const res = call("POST /api/channel-error", {
       error: "CHANNEL_CONNECT_FAILED",

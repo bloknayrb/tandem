@@ -114,7 +114,6 @@ function makeApp(opts: AppOpts = {}): Express {
   }
   registerModelsRoutes(
     app,
-    passthrough,
     opts.mw ?? passthrough,
     deps(opts.live === undefined ? {} : { localModelSettingsEnabled: opts.live }),
   );

@@ -26,6 +26,7 @@ import {
   resetForTesting as dirtyResetForTesting,
   registerDirtyObserver,
 } from "../documents/dirty.js";
+import { installReviewChoiceSaver } from "../documents/review-choice.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import { installModeKnownObserver, installModeProvenanceObserver, readModeState } from "../mode.js";
 import { inLocalPeriod, withheldForLocalPeriod } from "../models/local-period.js";
@@ -78,10 +79,10 @@ const selectionBuffer = new Map<string, BufferedSelection>();
  * `trackedEvents` is what makes that hold — tracking is conditional on having a
  * subscriber, so eviction must be conditional on the same fact (see `pushEvent`).
  *
- * Keyed by the BARE id, process-wide. That matters because imported Word
- * annotation ids are deterministic across files: `importAnnotationId`
- * (file-io/docx-comments.ts) hashes only commentId + range + body text, by design,
- * so re-importing dedupes. The same Word comment living in two documents therefore
+ * Keyed by the BARE id, process-wide. That matters because imported
+ * annotation ids are deterministic across files: they hash only
+ * commentId + range + body text, by design,
+ * so re-importing dedupes. The same imported comment living in two documents therefore
  * yields the same id in both, and promoting it in each ("Send to Claude") emits two
  * `annotation:created` events sharing that id. Consequence: `wasEmittedViaChannel`
  * can be true in document A because of a push that happened in document B — which
@@ -867,13 +868,12 @@ export function attachCtrlObservers(): void {
   ctrlCleanups = [
     makeCtrlChatObserver({ ctrlDoc, pushEvent, selectionBuffer }),
     makeCtrlMetaObserver({ ctrlDoc, pushEvent }),
-    // #1733: record which connection last wrote the mode key. Pushed here so the
-    // Hocuspocus doc swap re-installs it.
+    // The rest are pushed here so the Hocuspocus doc swap re-installs them.
+    // #1733: record which connection last wrote the mode key.
     installModeProvenanceObserver(ctrlDoc),
-    // #2358, the restart question: the first Tandem mode after an unknown one
-    // asks the waiting decision again (ownership's; nothing flag off). Pushed
-    // here so the Hocuspocus doc swap re-installs it.
+    // #2358: the first Tandem mode after an unknown one asks the waiting decision again.
     installModeKnownObserver(ctrlDoc, noteModeObserved),
+    installReviewChoiceSaver(ctrlDoc),
   ];
 
   console.error("[EventQueue] Attached CTRL_ROOM observers (chat + documentMeta)");

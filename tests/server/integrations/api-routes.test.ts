@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   _resetApplyGateForTests,
   _resetInstallGateForTests,
@@ -13,6 +12,7 @@ import {
   API_INTEGRATIONS_EXISTING,
   API_INTEGRATIONS_FIRST_RUN,
   API_INTEGRATIONS_INSTALL_CLAUDE_CODE,
+  API_INTEGRATIONS_OPENCODE_CLI_STATUS,
   API_INTEGRATIONS_SECRET,
   API_INTEGRATIONS_WALKTHROUGH_CONFIRM,
   type IntegrationsRoutesDeps,
@@ -49,6 +49,7 @@ import {
   TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV,
   TAURI_HOSTNAME,
 } from "../../../src/shared/constants.js";
+import { codexEntryLines } from "../../../src/shared/integrations/codex-entry-lines.js";
 import {
   ERROR_CODE_APPLY_IN_PROGRESS,
   ERROR_CODE_BAD_ORIGIN,
@@ -72,9 +73,9 @@ const passthrough = (_req: Request, _res: Response, next: NextFunction) => next(
 function makeApp(deps: IntegrationsRoutesDeps): Express {
   const app = express();
   app.use(express.json());
-  // `largeBody` and `mw` are no-ops for unit tests — we test handler logic,
+  // `mw` is a no-op for unit tests — we test handler logic,
   // not the security middleware (covered in api-routes.spec for the main server).
-  registerIntegrationsRoutes(app, passthrough, passthrough, deps);
+  registerIntegrationsRoutes(app, passthrough, deps);
   return app;
 }
 
@@ -94,7 +95,7 @@ function makeAppWithRemoteAddress(deps: IntegrationsRoutesDeps, addr: string): E
     });
     next();
   });
-  registerIntegrationsRoutes(app, passthrough, passthrough, deps);
+  registerIntegrationsRoutes(app, passthrough, deps);
   return app;
 }
 
@@ -183,6 +184,7 @@ describe("integrations API routes", () => {
       installSkill: installSkillSpy,
       store: createIntegrationsStore(tmpDir),
       keychain: createKeychain(backend),
+      ownWindow: { classify: () => null },
       readExisting: async () =>
         [
           {
@@ -720,6 +722,13 @@ describe("integrations API routes", () => {
   });
 
   describe(`POST/DELETE ${API_INTEGRATIONS_SECRET}`, () => {
+    it("answers 400, not 500, when no JSON body arrives", async () => {
+      const app = makeApp(deps);
+      const res = await request(app, "POST", "/api/integrations/secrets/ref-1");
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_SECRET");
+    });
+
     it("stores a secret and returns 204", async () => {
       const app = makeApp(deps);
       const res = await request(app, "POST", "/api/integrations/secrets/ref-1", {
@@ -1660,6 +1669,59 @@ describe("integrations API routes", () => {
     });
 
     describe("apply: with stubbed detectTargets (real applyConfig)", () => {
+      it("connects Codex at this server's address, with no token and nothing of Claude's", async () => {
+        const configPath = path.join(tmpDir, "config.toml");
+        await deps.store.write({
+          schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+          integrations: [
+            {
+              kind: "codex",
+              id: "cx-1",
+              label: "Codex",
+              configPath: "/somewhere/else/config.toml",
+              transport: "http",
+              url: "http://127.0.0.1:9999/mcp",
+              tokenSecretRef: "never-stored",
+            },
+          ],
+        });
+        // Any local page passes the route's origin check; only Tandem's own
+        // window may write an entry that lets Codex act without asking.
+        let source: "own-window" | null = null;
+        const app = makeApp({
+          ...deps,
+          ownWindow: { classify: () => source },
+          detectTargets: () => [{ label: "Codex", configPath, kind: "codex" }],
+        });
+        const apply = async (removals: Record<string, string[]>) =>
+          (
+            await request(
+              app,
+              "POST",
+              API_INTEGRATIONS_APPLY,
+              { ids: ["cx-1"], confirmationNonce: await freshNonce(app), removals },
+              TAURI_ORIGIN,
+            )
+          ).body as { results: unknown[] };
+
+        expect((await apply({})).results).toEqual([
+          expect.objectContaining({ id: "cx-1", status: "error", code: "OWN_WINDOW_ONLY" }),
+        ]);
+        expect(fs.existsSync(configPath)).toBe(false);
+
+        source = "own-window";
+        expect((await apply({})).results).toEqual([{ id: "cx-1", status: "applied" }]);
+        expect(fs.readFileSync(configPath, "utf8")).toBe(
+          codexEntryLines("http://127.0.0.1:3479/mcp"),
+        );
+        expect(installSkillSpy).not.toHaveBeenCalled();
+
+        expect((await apply({ "cx-1": ["tandem"] })).results).toEqual([
+          { id: "cx-1", status: "applied" },
+        ]);
+        expect(fs.readFileSync(configPath, "utf8")).toBe("");
+      });
+
       it("removes tandem-channel from the target config when the shim is not being (re)created", async () => {
         const tmpClaudeJson = path.join(tmpDir, ".claude.json");
         fs.writeFileSync(
@@ -2493,6 +2555,36 @@ describe("integrations API routes", () => {
       });
       const res = await request(app, "GET", API_INTEGRATIONS_CLAUDE_CLI_STATUS);
       expect(Object.keys(res.body as object).sort()).toEqual(["bareNameLaunchable", "presence"]);
+    });
+  });
+
+  describe(`GET ${API_INTEGRATIONS_OPENCODE_CLI_STATUS}`, () => {
+    it("names the npm package whose install did not finish, and no path", async () => {
+      const app = makeApp({
+        ...deps,
+        detectOpencodeCli: () => "INSTALLED_ON_PATH",
+        resolveOpencodeLaunch: () => ({
+          command: null,
+          knownUnstartable: true,
+          unfinishedInstall: "@opencode/cli",
+        }),
+      });
+      const res = await request(app, "GET", API_INTEGRATIONS_OPENCODE_CLI_STATUS);
+      expect(res.body).toEqual({
+        presence: "INSTALLED_ON_PATH",
+        bareNameLaunchable: false,
+        unfinishedInstall: "@opencode/cli",
+      });
+    });
+
+    it("says only that a working one can start, never where it is", async () => {
+      const app = makeApp({
+        ...deps,
+        detectOpencodeCli: () => "INSTALLED_ON_PATH",
+        resolveOpencodeLaunch: () => ({ command: "/home/me/opencode", knownUnstartable: false }),
+      });
+      const res = await request(app, "GET", API_INTEGRATIONS_OPENCODE_CLI_STATUS);
+      expect(res.body).toEqual({ presence: "INSTALLED_ON_PATH", bareNameLaunchable: true });
     });
   });
 

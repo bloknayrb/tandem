@@ -36,6 +36,10 @@ One line per file, taken from its opening lines.
   documentation-grounded check that skill auto-loading in newer Claude Code needed no fix
   (2026-06-07).
 
+- [2026-12-22-codex-wake-probe.md](2026-12-22-codex-wake-probe.md): waking an open Codex terminal
+  with `codex queue`, measured on Codex 0.179.0, first against a stand-in and then against a real
+  Tandem server (2026-12-22).
+
 ## Claude Code sessions, identity and transport
 
 - [nested-claude-md-loading.md](nested-claude-md-loading.md): which actions load a per-directory
@@ -48,6 +52,8 @@ One line per file, taken from its opening lines.
 - [launcher-child-env.md](launcher-child-env.md): what the launched Claude Code inherits from
   Tandem's environment and what it reads, with the options for #2479; decision still owed
   (2026-11-24).
+- [launcher-cli-refusals.md](launcher-cli-refusals.md): what the launched Claude Code reports when it
+  refuses to start or can't safety-check a tool call, and what could not be seen (2026-12-24).
 - [per-client-identity-spec.md](per-client-identity-spec.md): a design spec for telling
   concurrent clients apart; its transport-multiplexing part shipped as ADR-045.
 - [session-identity-transport-probe.md](session-identity-transport-probe.md): a proposed probe

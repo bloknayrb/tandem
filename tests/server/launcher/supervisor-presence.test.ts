@@ -252,7 +252,7 @@ let standbySubscribeProbe: (() => void) | null;
 
 async function writeIntegration(present = true): Promise<void> {
   const file: IntegrationsFile = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     integrations: present
       ? [
           {
@@ -2545,7 +2545,9 @@ describe("3b-2a R2: startOrWake", () => {
       // A hold recorded as a literal "message" would send a held work start
       // through the chat rule at the switch back (piece 36).
       expect(src).not.toMatch(/holdForLocalPeriod\("message"\)/);
-      expect(src.match(/holdForLocalPeriod\(heldAs\)/g)).toHaveLength(4);
+      // The first hold, and `heldAgain`, which the three later checks share.
+      expect(src.match(/holdForLocalPeriod\(heldAs\)/g)).toHaveLength(2);
+      expect(src.match(/return heldAgain\(\);/g)).toHaveLength(3);
     });
 
     it("Off written to the settings file during the period (not through Turn off): the switch back's own read refuses", async () => {
@@ -2919,7 +2921,12 @@ describe("3b-2b1a R3: a chat's start is decided by its own pass", () => {
         }
         return {
           source: "default" as const,
-          settings: { startMode: "auto" as const, lifetime: "always" as const, idleMinutes: 30 },
+          settings: {
+            startMode: "auto" as const,
+            lifetime: "always" as const,
+            idleMinutes: 30,
+            skipSafetyCheck: false,
+          },
         };
       },
     });

@@ -14,8 +14,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const isTauriRuntimeMock = vi.hoisted(() => vi.fn(() => false));
 
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return { ...actual, isTauriRuntime: isTauriRuntimeMock };
 });
 
@@ -31,10 +31,7 @@ function mount(
       asked: false,
       edited: false,
       allDone: false,
-      showCowork: false,
-      coworkStatus: null,
       onDismiss,
-      onCoworkAdvance: vi.fn(),
       ...ticks,
     },
   });
@@ -117,7 +114,7 @@ describe("OnboardingTutorial checklist strip (#1711)", () => {
     );
   });
 
-  it("announces readiness when allDone turns true without an item ticking (Cowork last)", async () => {
+  it("announces readiness when allDone turns true without an item ticking", async () => {
     const ticked = { reviewed: true, asked: true, edited: true };
     const { container, rerender } = mount({ ...ticked, allDone: false });
     await rerender({ ...ticked, allDone: true });

@@ -3,9 +3,8 @@
  *
  * Claude Code's MCP client validates advertised output schemas as JSON Schema
  * 2020-12 only, and rejects a tool declaring any other dialect **client-side**,
- * before a call reaches this server. The SDK converts our zod shapes with
- * zod 4's `toJSONSchema` at its default target, which stamps draft-07 on every
- * one — so the seven `outputSchema` tools, `tandem_checkInbox` and
+ * before a call reaches this server. SDK v1 converted our zod shapes at zod
+ * 4's default target, which stamped draft-07 on every one — so the seven `outputSchema` tools, `tandem_checkInbox` and
  * `tandem_status` among them, silently vanished from live sessions while raw
  * JSON-RPC kept working.
  *
@@ -31,7 +30,7 @@
  */
 
 import type { Server } from "node:http";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -121,7 +120,7 @@ describe("advertised tool schemas declare no dialect (#1564)", () => {
     // A strip that replaced the schemas with `{}` would satisfy the test above,
     // and one that dropped a few tools would satisfy a `>=` floor.
     // `tests/docs/tool-count-drift.test.ts` pins this number independently.
-    expect(tools.length).toBe(30);
+    expect(tools.length).toBe(28);
     expect(
       tools
         .filter((t) => t.outputSchema)
@@ -154,7 +153,11 @@ describe("advertised tool schemas declare no dialect (#1564)", () => {
     const bare = new McpServer({ name: "bare", version: "0.0.1" });
     bare.registerTool(
       "probe",
-      { description: "d", inputSchema: { a: z.string() }, outputSchema: { b: z.string() } },
+      {
+        description: "d",
+        inputSchema: z.object({ a: z.string() }),
+        outputSchema: z.object({ b: z.string() }),
+      },
       async () => ({ content: [], structuredContent: { b: "x" } }),
     );
     const handlers = (
@@ -167,8 +170,12 @@ describe("advertised tool schemas declare no dialect (#1564)", () => {
     const listed = (await raw?.({ method: "tools/list", params: {} }, {})) as {
       tools: ListedTool[];
     };
-    expect(listed.tools[0].inputSchema?.$schema).toBe("http://json-schema.org/draft-07/schema#");
-    expect(listed.tools[0].outputSchema?.$schema).toBe("http://json-schema.org/draft-07/schema#");
+    expect(listed.tools[0].inputSchema?.$schema).toBe(
+      "https://json-schema.org/draft/2020-12/schema",
+    );
+    expect(listed.tools[0].outputSchema?.$schema).toBe(
+      "https://json-schema.org/draft/2020-12/schema",
+    );
 
     // And the strip, applied to that same raw output, removes exactly that.
     const stripped = stripToolSchemaDialects(listed);
@@ -286,7 +293,7 @@ describe("installSchemaDialectStrip reports drift instead of throwing", () => {
     const server = new McpServer({ name: "s", version: "0.0.1" });
     server.registerTool(
       "probe",
-      { description: "d", inputSchema: { a: z.string() } },
+      { description: "d", inputSchema: z.object({ a: z.string() }) },
       async () => ({ content: [] }),
     );
     expect(installSchemaDialectStrip(server)).toBe(true);

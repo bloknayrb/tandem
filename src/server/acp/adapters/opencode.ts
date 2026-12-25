@@ -3,8 +3,9 @@ import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { promisify } from "node:util";
 
-import { TANDEM_ACP_HANDLE_HEADER } from "../../../shared/acp/contract.js";
+import { opencodeFinishInstallCommand } from "../../../shared/integrations/contract.js";
 import { resolveOpencodeLaunch } from "../../../shared/integrations/detect-opencode-cli.js";
+import { isPlainArguments } from "../../sessions/acp-tool-gate.js";
 import { classifyOpencodeError, needsSignIn, opencodeRetry } from "./opencode-errors.js";
 import { opencodeArgs, opencodeEnv } from "./opencode-policy.js";
 import type { AcpAgentAdapter, AcpLaunchResolution, AcpSpawnContext } from "./types.js";
@@ -45,6 +46,13 @@ function environment(ctx: AcpSpawnContext): { env: NodeJS.ProcessEnv; secrets: s
 async function resolveLaunch(ctx: AcpSpawnContext): Promise<AcpLaunchResolution> {
   const found = resolveOpencodeLaunch({ opencodeCmdOverride: process.env.TANDEM_OPENCODE_CMD });
   if (found.command === null) {
+    if (found.unfinishedInstall) {
+      return {
+        ok: false,
+        code: "install-unfinished",
+        detail: `In a terminal, run: ${opencodeFinishInstallCommand(found.unfinishedInstall)}`,
+      };
+    }
     return found.knownUnstartable
       ? {
           ok: false,
@@ -76,37 +84,50 @@ async function resolveLaunch(ctx: AcpSpawnContext): Promise<AcpLaunchResolution>
   return { ok: true, command: found.command, args, env, secrets };
 }
 
+/** 1.x sends a tool's key as `title`, 2.x as `name` too. */
+function tandemTool(call: { title?: string; name?: string }, serverName: string): string | null {
+  const key = call.name ?? call.title ?? "";
+  const prefix = `${serverName}_`;
+  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
+}
+
+/** Arguments OpenCode has really sent. It announces a call with `{}` first. */
+function sentArguments(raw: unknown, running: boolean): Record<string, unknown> | undefined {
+  if (!isPlainArguments(raw)) return undefined;
+  return running || Object.keys(raw).length > 0 ? raw : undefined;
+}
+
+const readCall: AcpAgentAdapter["readCall"] = (update, before, serverName) => {
+  // 1.x puts a description where the tool's key was once the call has run.
+  const title = before?.title ?? update.title;
+  const name = before?.name ?? update.name;
+  return {
+    title,
+    name,
+    tool: tandemTool({ title, name }, serverName),
+    // Where OpenCode sends a call to a tool it does not offer.
+    harmless: (name ?? title) === "invalid",
+    args: sentArguments(update.rawInput, update.status === "in_progress") ?? before?.args,
+  };
+};
+
 export function createOpenCodeAdapter(opts: OpenCodeAdapterOptions = {}): AcpAgentAdapter {
   const override = opts.launchOverride;
   return {
     kind: "opencode",
-    displayName: "OpenCode",
     resolveLaunch: override
       ? async (ctx) => ({ ok: true, ...override, ...environment(ctx) })
       : resolveLaunch,
     projectFiles: [".opencode", "opencode.json", "opencode.jsonc"],
     // The limits are an agent profile with a name of this run's own, and
     // OpenCode reports the profile a session runs under as its mode.
-    limitsApply: ({ sessionUpdate, currentModeId, configOptions }, ctx) => {
-      const profile =
-        sessionUpdate === "current_mode_update"
-          ? currentModeId
-          : configOptions?.find((o) => o.id === "mode")?.currentValue;
-      return profile === undefined ? undefined : profile === ctx.agentName;
-    },
-    mcpServer: (ctx) => ({
-      type: "http",
-      name: ctx.serverName,
-      url: ctx.mcpUrl,
-      headers: [{ name: TANDEM_ACP_HANDLE_HEADER, value: ctx.acpHandle }],
+    limitedMode: (ctx) => ctx.agentName,
+    readCall,
+    // 1.x may ask before it has sent the arguments, and repeats none then.
+    readRequest: ({ toolCall }, _known, serverName) => ({
+      tool: tandemTool(toolCall, serverName),
+      args: sentArguments(toolCall.rawInput, false),
     }),
-    tandemTool: ({ title, name }, serverName) => {
-      const key = name ?? title ?? "";
-      const prefix = `${serverName}_`;
-      return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-    },
-    // Where OpenCode sends a call to a tool it does not offer.
-    isHarmlessTool: ({ title, name }) => (name ?? title) === "invalid",
     classifyExit: (stderrTail) => (needsSignIn(stderrTail) ? "auth-required" : "crashed"),
     classifyTurnError: classifyOpencodeError,
     modelRetry: opencodeRetry,

@@ -30,6 +30,8 @@
  *   - tsup bundles (server, channel, monitor, stdio-bridge, cli): the `sources`
  *     of the sourcemap tsup writes beside each bundle in the same pass, so the
  *     list cannot describe a different build than the file it sits next to.
+ *   - codex-acp: a finished bundle that is copied in. It names each file it
+ *     holds in a comment, and must be the installed package's, byte for byte.
  *   - client (Vite): dist/.third-party/client.json, written by the
  *     `thirdPartyTrace` plugin in vite.config.ts, with a SHA-256 per chunk that
  *     is checked against the files on disk here.
@@ -57,6 +59,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_NODE_VERSION } from "../node-sidecar-version.mjs";
+import { uncoveredOverlaySettings } from "./config-overlays.mjs";
 import {
   byCodeUnit,
   chimeLicenceProblems,
@@ -81,6 +84,18 @@ const DESKTOP_NOTICES = join(DIST, "desktop", "THIRD_PARTY_NOTICES.txt");
 const DESKTOP_PLACEHOLDER_MARKER = "DESKTOP-SECTIONS-NOT-GENERATED";
 const REVIEWED_LICENCES = join(REPO, "scripts", "third-party-notices", "reviewed-licences.json");
 const NATIVE_CODE = join(REPO, "scripts", "third-party-notices", "native-code.json");
+
+/**
+ * The page-layout engine (pmd-render page-layout plan, PR 2): a WebAssembly
+ * module tsup copies beside the server bundle, with its pin. No sourcemap
+ * lists what it contains; `vendor/pmd-web/notices.json`, written by
+ * `scripts/build-pmd-wasm.mjs` from the same build, does, and `pmdEngine()`
+ * holds that file to the module's hash.
+ */
+const ENGINE_FILES = new Set(["server/pmd-web/pmd.wasm", "server/pmd-web/pin.json"]);
+const ENGINE_NOTICES = join(REPO, "vendor", "pmd-web", "notices.json");
+const ENGINE_LABEL = "page-layout engine (server/pmd-web/pmd.wasm)";
+const ENGINE_TITLE = "Rust crates compiled into the page-layout engine (server/pmd-web/pmd.wasm)";
 
 /** dist/ subdirectories that are not shipped bundles. perf-client is excluded from `files`. */
 const NOT_BUNDLES = new Set([".third-party", "desktop", "perf-client"]);
@@ -316,11 +331,18 @@ function collectBundleModules() {
       bundles.set(name, collectClientModules(dir));
       continue;
     }
+    if (name === "codex-acp") {
+      bundles.set(name, collectCodexAcpModules(dir));
+      continue;
+    }
     // Every script file in the directory, not just index.js: a second entry or
     // a split chunk ships too. Each must carry the sourcemap tsup writes in the
     // same pass, which is what lists its inputs.
     const files = walkFiles(dir);
-    const strays = files.filter((f) => !/\.[cm]?js(\.map)?$/.test(f));
+    const strays = files.filter(
+      (f) =>
+        !/\.[cm]?js(\.map)?$/.test(f) && !ENGINE_FILES.has(relative(DIST, f).split("\\").join("/")),
+    );
     if (strays.length > 0) {
       fail(
         `dist/${name}/ holds files no sourcemap describes: ${strays.map((f) => relative(REPO, f)).join(", ")}`,
@@ -345,6 +367,21 @@ function collectBundleModules() {
     bundles.set(name, modules);
   }
   return bundles;
+}
+
+/** esbuild, unminified, writes `// <path>` above each file it bundles. */
+function collectCodexAcpModules(dir) {
+  const host = join(REPO, "node_modules", "@agentclientprotocol", "codex-acp");
+  const files = walkFiles(dir).map((f) => relative(dir, f));
+  const text = readFileSync(join(host, "dist", "index.js"), "utf8");
+  if (files.join() !== "index.js" || readFileSync(join(dir, "index.js"), "utf8") !== text) {
+    fail("dist/codex-acp/ is not the installed codex-acp's one file — run the build again");
+  }
+  const bundled = [...text.matchAll(/^\/\/ (node_modules\/\S+)$/gm)].map((m) => join(host, m[1]));
+  if (!bundled.some((m) => m.includes(join("node_modules", "vscode-jsonrpc")))) {
+    fail("codex-acp no longer names the files it holds — nothing records what it contains");
+  }
+  return [join(host, "package.json"), ...bundled];
 }
 
 function collectClientModules(dir) {
@@ -423,6 +460,15 @@ function collectClientModules(dir) {
  * version, licence and text are read from the host's own third-party notices
  * file, so the table holds only the attribution, which the sourcemap path
  * loses. An entry nothing used fails the build.
+ *
+ * A host with no notices file needs `version` and `license` in the entry, and
+ * the text in overrides/npm/. The version must match the one in the sourcemap
+ * path, so a host upgrade that inlines another version fails here.
+ *
+ * `publishedIn` is for a workspace package the same project never publishes by
+ * itself: the host's own licence covers it, and the host has no notices file
+ * for it. It must share the host's npm scope, so it can't be used to put a
+ * third party's code under the wrong licence.
  */
 const inlinedTable = (() => {
   const path = join(OVERRIDES_DIR, "npm-inlined.json");
@@ -431,15 +477,53 @@ const inlinedTable = (() => {
   return { table, used: new Set() };
 })();
 
+/** The version in a pnpm store path (`.pnpm/ajv@8.18.0/…`), or undefined for a path without one. */
+function inlinedVersion(name, mod) {
+  const store = `/.pnpm/${name.replace("/", "+")}@`;
+  const path = mod.split("\\").join("/");
+  const at = path.lastIndexOf(store);
+  return at < 0 ? undefined : /^[^/_(]+/.exec(path.slice(at + store.length))?.[0];
+}
+
 function inlinedComponent(name, bundle, mod) {
   const entry = inlinedTable.table[name];
   if (!entry) {
     fail(
       `bundle ${bundle} contains ${name} (via ${relative(REPO, mod)}), which is not installed — a dependency ` +
-        "inlined it. Add it to scripts/third-party-notices/overrides/npm-inlined.json with the host package.",
+        "inlined it, or inlined another version than the installed one. Add it to scripts/third-party-notices/overrides/npm-inlined.json with the host package.",
     );
   }
   inlinedTable.used.add(name);
+  if (entry.publishedIn) {
+    const scope = /^@[^/]+\//.exec(name)?.[0];
+    if (!scope || !entry.publishedIn.startsWith(scope)) {
+      fail(`${name} is mapped to ${entry.publishedIn} by publishedIn, but they share no npm scope`);
+    }
+    const host = join(REPO, "node_modules", entry.publishedIn);
+    if (!existsSync(join(host, "package.json"))) fail(`${entry.publishedIn} is not installed`);
+    return {
+      ...readNpmPackage(host),
+      name,
+      textSource: `${entry.publishedIn} (published only as part of it)`,
+      includedIn: [],
+    };
+  }
+  if (entry.version) {
+    if (inlinedVersion(name, mod) !== entry.version) {
+      fail(
+        `${name} is listed as ${entry.version} in npm-inlined.json, but ${relative(REPO, mod)} does not ` +
+          "name that version. Check what the host inlined now, and its licence text.",
+      );
+    }
+    return {
+      name,
+      version: entry.version,
+      license: entry.license,
+      repository: "",
+      texts: [],
+      includedIn: [],
+    };
+  }
   const hostRoot = join(REPO, "node_modules", entry.inlinedBy);
   const hostFiles = existsSync(hostRoot) ? findVendoredLicenceFiles(hostRoot) : [];
   const esc = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -495,9 +579,14 @@ function collectNpm() {
         // Same chaining: a dependency that inlined ANOTHER package into its own
         // dist reports it under a path that only existed in its build tree
         // (@hocuspocus/server → .../node_modules/node_modules/lib0). That code
-        // ships too, so attribute it to the installed package of that name.
+        // ships too, so attribute it to the installed package of that name,
+        // unless the path names a version that is not the installed one.
         root = join(REPO, "node_modules", hit.name);
-        if (!existsSync(join(root, "package.json"))) {
+        const inlined = inlinedVersion(hit.name, mod);
+        if (
+          !existsSync(join(root, "package.json")) ||
+          (inlined && inlined !== readNpmPackage(root).version)
+        ) {
           const c = inlinedComponent(hit.name, bundle, mod);
           const key = `${c.name}@${c.version}`;
           if (!byKey.has(key)) byKey.set(key, c);
@@ -544,19 +633,29 @@ function collectNpm() {
 }
 
 /**
- * Tauri merges tauri.<platform>.conf.json (and TAURI_CONFIG / --config) over
- * tauri.conf.json. This script reads only tauri.conf.json, so an overlay
- * could add resources or features it never sees. Refuse rather than guess.
+ * This script reads only tauri.conf.json, so refuse any overlay that could add
+ * resources or features it never sees (see config-overlays.mjs). A file named
+ * tauri.<platform>.conf.json is merged by its name, others through --config.
  */
 function refuseTauriConfigOverlays() {
-  const overlays = readdirSync(join(REPO, "src-tauri")).filter(
-    (f) => /^tauri\..+\.conf\.json5?$/.test(f) || /^Tauri(\..+)?\.toml$/.test(f),
-  );
-  if (overlays.length > 0 || process.env.TAURI_CONFIG) {
-    fail(
-      `Tauri config overlays present (${[...overlays, process.env.TAURI_CONFIG ? "TAURI_CONFIG" : ""].filter(Boolean).join(", ")}); ` +
-        "the notices read only tauri.conf.json. Teach desktopBundles and walkCrates to merge them first.",
-    );
+  const overlays = readdirSync(join(REPO, "src-tauri"))
+    .filter((f) => /^tauri\..+\.conf\.json5?$/.test(f) || /^Tauri(\..+)?\.toml$/.test(f))
+    .map((f) => [f, () => readFileSync(join(REPO, "src-tauri", f), "utf8")]);
+  const merged = process.env.TAURI_CONFIG;
+  if (merged) overlays.push(["TAURI_CONFIG", () => merged]);
+  for (const [name, read] of overlays) {
+    let uncovered;
+    try {
+      uncovered = uncoveredOverlaySettings(JSON.parse(read()));
+    } catch {
+      uncovered = ["(not readable as JSON)"];
+    }
+    if (uncovered.length > 0) {
+      fail(
+        `Tauri config overlay ${name} sets ${uncovered.join(", ")}; the notices read only ` +
+          "tauri.conf.json. Teach desktopBundles and walkCrates to merge it first.",
+      );
+    }
   }
 }
 
@@ -872,6 +971,45 @@ function nodeRuntime(triple) {
   };
 }
 
+/**
+ * The crates compiled into the page-layout engine, and the Rust standard
+ * library it links, from the notices its own build wrote. Refused unless they
+ * describe the module this build ships.
+ */
+function pmdEngine() {
+  const wasm = join(DIST, "server", "pmd-web", "pmd.wasm");
+  if (!existsSync(wasm))
+    fail("dist/server/pmd-web/pmd.wasm is missing — tsup did not copy the engine");
+  const doc = JSON.parse(readFileSync(ENGINE_NOTICES, "utf8"));
+  if (doc.wasmSha256 !== sha256(readFileSync(wasm))) {
+    fail(
+      `${relative(REPO, ENGINE_NOTICES)} describes a different pmd.wasm — rebuild with scripts/build-pmd-wasm.mjs`,
+    );
+  }
+  const crates = doc.crates.map((c) => ({ ...c, includedIn: [ENGINE_LABEL] }));
+  for (const c of crates) {
+    if (!licenceCovered(c.license, c.texts))
+      fail(`engine crate ${c.name} ships no full licence text`);
+  }
+  if (!crates.some((c) => c.name === "harfrust"))
+    fail("anchor crate harfrust not in the engine notices");
+  const std = loadOverrides("rust").get("std");
+  if (!std) fail("overrides/rust/std.txt is missing");
+  const version = /^rustc\s+(\S+)/.exec(doc.rustc ?? "")?.[1];
+  if (!version) fail(`${relative(REPO, ENGINE_NOTICES)} names no rustc version`);
+  crates.push({
+    name: "Rust standard library",
+    version,
+    license: "MIT OR Apache-2.0",
+    repository: "https://github.com/rust-lang/rust",
+    texts: [{ file: "overrides/rust/std.txt", text: std.text }],
+    textSource: std.source,
+    notes: std.note ? [std.note] : [],
+    includedIn: [ENGINE_LABEL],
+  });
+  return crates;
+}
+
 // ── Output ──────────────────────────────────────────────────────────────────
 
 function header(kind, extra = [], extraNotes = []) {
@@ -969,7 +1107,7 @@ function checkFlagged(mode, sections, onlyElsewhere = new Set()) {
   // crate entries only in desktop mode, and not for crates only another target links.
   const stale = Object.keys(reviewed).filter((key) => {
     if (used.has(key)) return false;
-    if (key.startsWith("npm:")) return mode === "npm";
+    if (key.startsWith("npm:") || key.startsWith("engine:")) return mode === "npm";
     return mode !== "npm" && !onlyElsewhere.has(key.slice("crate:".length));
   });
   if (stale.length > 0) {
@@ -999,8 +1137,15 @@ const NPM_TITLE = "JavaScript packages bundled into Tandem";
 function runNpm() {
   const npm = collectNpm();
   const desktop = npmForBundles(npm, desktopBundles(npm));
-  checkFlagged("npm", [["npm", npm.components]]);
-  writeFile(NPM_NOTICES, header("npm package") + renderSection("npm", NPM_TITLE, npm.components));
+  const engine = pmdEngine();
+  checkFlagged("npm", [
+    ["npm", npm.components],
+    ["engine", engine],
+  ]);
+  writeFile(
+    NPM_NOTICES,
+    `${header("npm package") + renderSection("npm", NPM_TITLE, npm.components)}\n${renderSection("engine", ENGINE_TITLE, engine)}`,
+  );
   // Placeholder so a plain `npm run build` leaves a desktop resource in place for
   // `cargo test`'s tauri_build check. It carries the marker that verify-desktop
   // refuses, so it can never pass for the real file in a release.
@@ -1009,7 +1154,10 @@ function runNpm() {
     header("desktop app — INCOMPLETE", [
       `${DESKTOP_PLACEHOLDER_MARKER}: written by \`npm run build\`. The desktop build's`,
       "beforeBuildCommand replaces this file with the complete notices.",
-    ]) + renderSection("npm", NPM_TITLE, desktop),
+    ]) +
+      renderSection("npm", NPM_TITLE, desktop) +
+      "\n" +
+      renderSection("engine", ENGINE_TITLE, engine),
   );
 }
 
@@ -1018,6 +1166,7 @@ function runDesktop() {
   const npm = collectNpm();
   const desktop = npmForBundles(npm, desktopBundles(npm));
   const { crates, elsewhere } = collectCrates(triple);
+  const engine = pmdEngine();
   const std = rustStd();
   const node = nodeRuntime(triple);
   checkFlagged(
@@ -1025,6 +1174,7 @@ function runDesktop() {
     [
       ["npm", desktop],
       ["crate", crates],
+      ["engine", engine],
     ],
     elsewhere,
   );
@@ -1043,7 +1193,8 @@ function runDesktop() {
           : []),
         ...(triple.includes("linux")
           ? [
-              "The Linux AppImage also bundles system libraries (GTK, WebKitGTK and their",
+              "The Linux AppImage also bundles system libraries (GTK, WebKitGTK, GStreamer with",
+              "the plugins that play sound, PulseAudio's client library, and their",
               "dependencies) taken from the build machine's distribution, under the licences of",
               "that distribution's packages.",
             ]
@@ -1060,6 +1211,8 @@ function runDesktop() {
       ],
     ) +
       renderSection("npm", NPM_TITLE, desktop) +
+      "\n" +
+      renderSection("engine", ENGINE_TITLE, engine) +
       "\n" +
       renderSection(
         "crate",

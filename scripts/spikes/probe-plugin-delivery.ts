@@ -28,7 +28,7 @@
  *       register the plugin with no clone, no marketplace, and no git.
  *       On success P1 also DUMPS the resulting registry files — that schema is
  *       what a direct-write installer would need (cf. `cowork_installer.rs`,
- *       which already does exactly this for Cowork workspaces).
+ *       which did exactly this for Cowork workspaces until it was removed).
  *
  *   P2 (--plugin-dir activation) — does `experimental.monitors[]` fire when the
  *       plugin is loaded via `--plugin-dir`?  `probe-monitor-viability.ts`
@@ -89,11 +89,8 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-
-import {
-  CLAUDE_STREAM_JSON_FLAGS,
-  SUPERVISOR_INITIAL_PROMPT,
-} from "../../src/shared/launcher/contract.js";
+import { CLAUDE_STREAM_JSON_FLAGS } from "../../src/shared/launcher/claude-flags.js";
+import { SUPERVISOR_INITIAL_PROMPT } from "../../src/shared/launcher/contract.js";
 // Since #2627 this turn carries `isSynthetic: true`, which Claude Code 2.1.300+ shows the model as
 // "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]". Results recorded before then used unmarked turns.
 import { serializeUserTurn } from "../../src/shared/launcher/stream-json-turn.js";
@@ -506,7 +503,7 @@ async function probeLocalMarketplace(): Promise<ProbeResult> {
   }
 
   // On success, the registry files ARE the deliverable: they are the schema a
-  // direct-write installer would have to produce (cf. cowork_installer.rs).
+  // direct-write installer would have to produce (cf. the removed cowork_installer.rs).
   const registryDump: Record<string, string> = {};
   if (accepted) {
     for (const dir of [join(ISOLATED_HOME, ".claude"), ISOLATED_HOME]) {

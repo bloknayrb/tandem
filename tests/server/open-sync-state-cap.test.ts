@@ -74,12 +74,14 @@ import {
   snapshotBeforeFirstWrite,
 } from "../../src/server/file-io/doc-backup.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
+import { RESTORE_PARSE_BUDGET_MS } from "../../src/server/file-io/md-parse.js";
 import { recordSelfWrite, selfWroteSince, watchFile } from "../../src/server/file-watcher.js";
 import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { saveSession, sessionKey } from "../../src/server/session/manager.js";
+import { beginStartupRestore, endStartupRestore } from "../../src/server/startup-notices.js";
 import {
   getDocument,
   getOrCreateDocument,
@@ -281,6 +283,24 @@ describe("a restored session over the limit", () => {
         backupName: backups[0].name,
       }),
     );
+  });
+
+  it("when dirty and boot restore has no time left to read it, answers busy, not too large", async () => {
+    const filePath = await writeFile("dirty-late.txt", "small");
+    const big = docWith(SHORT_LINES);
+    await saveSession(filePath, "txt", big, { dirty: true });
+    big.destroy();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now - RESTORE_PARSE_BUDGET_MS);
+    beginStartupRestore();
+    clock.mockRestore();
+    try {
+      await expect(openFromDisk(filePath)).rejects.toMatchObject({ code: "PARSE_BUSY" });
+      expect(await sessionExists(filePath)).toBe(true);
+    } finally {
+      endStartupRestore();
+    }
+    expect((await openFromDisk(filePath)).kind).toBe("fresh");
   });
 
   it("when dirty and the edits cannot be kept, refuses naming the session, and keeps it", async () => {

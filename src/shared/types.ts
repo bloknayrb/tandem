@@ -62,7 +62,7 @@ export const AgentIdentitySchema = z.object({
 });
 export const AnnotationActionSchema = z.enum(["accept", "dismiss"]);
 export const ExportFormatSchema = z.enum(["markdown", "json"]);
-export const DocumentFormatSchema = z.enum(["md", "txt", "html", "docx", "pmd"]);
+export const DocumentFormatSchema = z.enum(["md", "txt", "html", "pmd"]);
 /**
  * Every code an MCP tool puts on the wire through `mcpError` (#1851). `mcpError` takes
  * {@link ToolErrorCode}, so a new code is a compile error here first rather than an undocumented
@@ -81,12 +81,10 @@ export const ToolErrorCodeSchema = z.enum([
   "BAD_REQUEST",
   "CONFLICT",
   "DOCUMENT_BUSY",
-  "EMPTY_CONVERSION",
   "EMPTY_DOCUMENT",
   "EXTENSION_MISMATCH",
   "EXTERNAL_CONFLICT",
   "FILE_LOCKED",
-  "FILE_MODIFIED",
   "FILE_NOT_FOUND",
   "FILE_TOO_LARGE",
   "FORMAT_ERROR",
@@ -101,8 +99,6 @@ export const ToolErrorCodeSchema = z.enum([
   "NOT_OWNED",
   "NOT_RENAMABLE",
   "NO_DOCUMENT",
-  "NO_SUGGESTIONS",
-  "OPEN_FAILED",
   "PARSE_BUSY",
   "PATH_REJECTED",
   "PERMISSION_DENIED",
@@ -113,7 +109,6 @@ export const ToolErrorCodeSchema = z.enum([
   "RENAME_FAILED",
   "RENAME_IN_PROGRESS",
   "SEARCH_BUSY",
-  "SOURCE_MISSING",
 ]);
 export type ToolErrorCode = z.infer<typeof ToolErrorCodeSchema>;
 
@@ -214,8 +209,8 @@ export interface AnnotationReply {
    */
   answers?: string[];
   /**
-   * #2360 (ownership on only): an "I'm on it" Claude reply. It settles nothing, sets no
-   * answerer and is not written into a `.docx`. Server-only, like `answers`.
+   * #2360 (ownership on only): an "I'm on it" Claude reply. It settles nothing and sets no
+   * answerer. Server-only, like `answers`.
    */
   inProgress?: boolean;
 }
@@ -331,11 +326,11 @@ interface AnnotationBase {
   audience?: "private" | "outbound";
   /** Set when this annotation was promoted from a note via "Send to Claude". */
   promotedFrom?: "note";
+  /** When that promotion happened (epoch ms); `timestamp` stays the note's own. Never sent to Claude (#2461). */
+  promotedAt?: number;
   /**
-   * For import-author annotations: original Word author and source file.
-   * `commentId` is the original Word `w:id` from `comments.xml` (#1068) —
-   * reused on .docx export so a promoted Word comment keeps its identity
-   * across save → re-open (deterministic `importAnnotationId` dedup).
+   * For import-author annotations: the comment's original author and source
+   * file. `commentId` is its id in that file (#1068).
    */
   importSource?: { author: string; file: string; commentId?: string };
   /**
@@ -376,7 +371,7 @@ export type Annotation =
 /**
  * Returns true for annotations that should be reviewed (accepted/dismissed).
  * User-authored notes are personal and never review targets.
- * Import-authored (.docx Word comments) ARE review targets — the primary docx use case.
+ * Import-authored comments (a file's own) ARE review targets.
  */
 export function isReviewTarget(a: Annotation): boolean {
   return a.author !== "user";
@@ -391,7 +386,7 @@ export function isPendingReviewTarget(a: Annotation): boolean {
  * Narrow an untrusted value to the two-member authorship author union.
  *
  * Distinct from `Annotation.author`, which has a third member (`"import"`,
- * for .docx Word comments). Attribution has no import case: an imported
+ * for a file's own comments). Attribution has no import case: an imported
  * comment is a note ABOUT text, never a claim to have written it.
  *
  * Exists because the union's membership was being re-spelled at four sites —
@@ -528,16 +523,20 @@ export interface SessionData {
    * session-save time (#1069). Drives the restore-vs-reload prompt: a dirty
    * session is the ONLY copy of those edits, so restore keeps it even when the
    * source file changed, and the user is prompted to keep or reload. Since
-   * #1238 this applies to every format, not just `.docx`. Absent/false on
+   * #1238 this applies to every format. Absent/false on
    * sessions written before this field existed — treated as clean.
    */
   dirty?: boolean;
   /**
-   * #2360: written only by a build with ownership on, whose
-   * replies-map undo keeps client writes out. Absent, `restoreYDoc` strips the
-   * restored reply rows' server-only `answers` / `inProgress`.
+   * #2360: written only by a build with ownership on, whose replies-map undo keeps client
+   * writes out. Absent, `restoreYDoc` strips the reply rows' `answers` / `inProgress`.
    */
   threadFieldsTrusted?: true;
+  /**
+   * #2361: a scratchpad's session, from a build whose close deletes it. So it
+   * was open when Tandem stopped, and reopens however old it is.
+   */
+  openAtSave?: true;
   /**
    * The external-conflict flag pending when the session was written (#1238),
    * carried across the restart so the choice is not silently laundered away.
@@ -558,14 +557,10 @@ export interface SessionData {
    */
   modelRevision?: number;
   /**
-   * True when the document was open read-only at session-save time — the
-   * upgrade changelog and Settings → View Changelog / View Documentation paths.
-   * Without it a read-only tab comes back
-   * writable after a restart, because the restore path takes the derived default
-   * (`resolveAndValidatePath` hardcodes `false`) and `writeDocMeta` deliberately
-   * tombstones any session-persisted `readOnly` in `documentMeta` so a stale Y.Map
-   * value can never outvote the caller. The flag therefore has to travel as session
-   * metadata, not as CRDT state.
+   * True when the document was open read-only at session-save time (the changelog
+   * and documentation views). It travels as session metadata, not CRDT state:
+   * restore otherwise takes the hardcoded `false`, and `writeDocMeta` tombstones
+   * any `readOnly` persisted in `documentMeta` so it can't outvote the caller.
    *
    * Unlike `dirty` and `conflict` above, this is derived inside `saveSession`
    * rather than passed by callers; the reasoning for the asymmetry lives on
@@ -574,9 +569,8 @@ export interface SessionData {
    * Persisting this deliberately makes read-only sticky. Before it, restarting
    * silently downgraded a read-only tab to writable — which is the bug, since
    * the autosave gates stop protecting the file — but that accident was also
-   * the only way back to editable, and read-only is otherwise a one-way door
-   * (`openFromDisk` only upgrades; `handleAlreadyOpen` never downgrades).
-   * Accepted knowingly; an explicit downgrade affordance is #1590.
+   * the only way back to editable. No later open downgrades it: the way
+   * back is the status bar's "Make editable" (#1590, `make-editable.ts`).
    *
    * Absent means false — that is the shape of every record written before this
    * field existed, and of every writable document today.
@@ -617,8 +611,6 @@ export interface ReadOnlyFileState {
   /** False on Windows, where Tandem never clears the read-only attribute. */
   canOverwrite: boolean;
 }
-
-export type { FidelityReport, FootnoteBody } from "./docx-types.js";
 
 /** Text selection snapshot captured when opening chat, attached to the next outgoing ChatMessage as its anchor. */
 export interface CapturedAnchor extends DocumentRange {
@@ -794,9 +786,7 @@ export interface ChatMessage {
   superseded?: true;
   /**
    * The specific AI agent that authored this message (#1123 M3). Set only by the
-   * local-model collaborator's streamed reply; absent on user messages and real
-   * Claude (`tandem_reply`). Chat is read raw from the Y.Map (NOT allowlist-
-   * sanitized), so this needs no sanitize change to reach the byline.
+   * local-model collaborator's streamed reply; absent on user messages and real Claude.
    */
   agentIdentity?: AgentIdentity;
   /** Non-local MCP/ACP client attribution (#2115, #2455, ADR-060 D1). Server-only in CHAT_FIELD_CATEGORY. */
@@ -814,6 +804,7 @@ export interface TandemNotification {
     | "session-restored"
     | "general-error"
     | "file-reloaded"
+    | "made-editable"
     | "review-pending"
     | "external-conflict"
     | "read-only-file"
@@ -831,10 +822,10 @@ export interface TandemNotification {
    *  severities outlives the moment it describes and becomes a false claim
    *  about now — state the observation in past tense and reserve future tense
    *  for what remains true (a promise, a pending item, a consequence that has
-   *  not finished happening). Convention only: the lifetime half is enforced
-   *  (`isInfoExpired` in `useNotifications.svelte.ts`), the tense half has no
-   *  lint, test or hook behind it. */
+   *  not finished happening). Only the lifetime half is enforced (`isInfoExpired`). */
   severity: "info" | "warning" | "error";
+  /** The toast stays until the user closes it: it says something they must act on or copy. */
+  stay?: true;
   message: string;
   documentId?: string;
   dedupKey?: string;

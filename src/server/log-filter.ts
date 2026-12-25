@@ -3,10 +3,8 @@
  *
  * Lives here rather than in `src/server/index.ts` because importing that file
  * *runs the server*: `main()` is invoked at the bottom of it and calls
- * `freePort()`, which kills whatever holds the server's ports (:3478/:3479 by
- * default). A non-sidecar HTTP boot probes `/health` first and exits rather
- * than kill a live Tandem; the desktop sidecar runs the same probe but
- * `decideStartupAction` proceeds whatever it finds. `launcher/initial-reason.ts`
+ * `reclaimPorts()`, which can end a Tandem that holds the server's ports
+ * (:3478/:3479 by default). `launcher/initial-reason.ts`
  * is the same extraction for the same reason. Pure function, pure module, no
  * side effects on import.
  *
@@ -31,8 +29,8 @@
 
 import { format } from "node:util";
 
-/** Known noisy warnings from dependencies (mammoth, Y.js), dropped in the sidecar build. */
-export const SUPPRESSED_PATTERNS = [/^\[mammoth\]/, /Invalid access/i, /^\s*add yjs type/i];
+/** Known noisy warnings from Y.js, dropped in the sidecar build. */
+export const SUPPRESSED_PATTERNS = [/Invalid access/i, /^\s*add yjs type/i];
 
 /**
  * Render one console call for the sidecar log, or `null` when it is suppressed.

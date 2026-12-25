@@ -14,10 +14,16 @@ import AcpPermissionCard from "./AcpPermissionCard.svelte";
 interface Props {
   controls: AcpChatControlsData | null;
   aiDisabled: boolean;
+  /** Chat is set to the local model: the server refuses to run the agent. */
+  localPeriod: boolean;
   enabled?: boolean;
 }
 
-let { controls, aiDisabled, enabled = ACP_ENABLED }: Props = $props();
+let { controls, aiDisabled, localPeriod, enabled = ACP_ENABLED }: Props = $props();
+
+const localPeriodDetail = $derived(
+  `Chat is set to your local model, so ${controls?.agentName} does not get it.`,
+);
 
 const statusView = $derived(
   controls
@@ -28,16 +34,23 @@ const statusView = $derived(
       )
     : null,
 );
+
+// The stopped text says the agent starts when you write to it: not true here.
+const title = $derived.by(() => {
+  if (!localPeriod) return statusView?.detail;
+  if (statusView?.tone === "muted") return localPeriodDetail;
+  return `${statusView?.detail} ${localPeriodDetail}`;
+});
 </script>
 
-{#if statusView && controls}
+{#if statusView && controls?.agentName}
   <div
     class="acp-chat-bar"
     data-testid="acp-chat-bar"
     data-state={controls.status?.state}
     data-tone={statusView.tone}
   >
-    <span class="acp-chat-status" data-testid="acp-chat-status" title={statusView.detail}>
+    <span class="acp-chat-status" data-testid="acp-chat-status" {title}>
       {statusView.label}
     </span>
     <div class="acp-chat-actions">
@@ -57,21 +70,22 @@ const statusView = $derived(
           data-testid="acp-chat-stop"
           onclick={() => controls.onStop()}
         >
-          Stop OpenCode
+          Stop {controls.agentName}
         </button>
-      {:else if !aiDisabled}
+      {:else if !aiDisabled && !localPeriod}
         <button
           type="button"
           class="acp-chat-btn"
           data-testid="acp-chat-start"
           onclick={() => controls.onStart()}
         >
-          Start OpenCode
+          Start {controls.agentName}
         </button>
       {/if}
     </div>
   </div>
   <AcpPermissionCard
+    agentName={controls.agentName}
     card={controls.pendingPermissions[0] ?? null}
     waiting={controls.waitingPermissions}
     {aiDisabled}

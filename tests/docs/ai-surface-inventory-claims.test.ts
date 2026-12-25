@@ -158,6 +158,9 @@ describe("AI surface inventory (#1346 discovery)", () => {
       "src/server/events/sse.ts": /\baiRefusal\(\)/,
       "src/server/events/wake-socket.ts": /\baiRefusal\(\)/,
       "src/server/launcher/supervisor.ts": /\bdecideRefusal\(\)/,
+      // row 5: each wake of a Codex the user opened (an "internal" subscriber,
+      // so the scan above does not list it), right before its command
+      "src/server/codex-wake/index.ts": /\baiRefusal\(\)/,
       // row 6: the local-model loop, per run
       "src/server/local-model/collaborator.ts": /\bdecideRefusal\(\)/,
       // row 7: managed ACP agent (OpenCode, ADR-060). Its one gate, read at every spawn
@@ -218,7 +221,6 @@ describe("AI surface inventory (#1346 discovery)", () => {
     const ROUTE_CONSTS = [
       "API_ANNOTATION_REPLY",
       "API_REMOVE_ANNOTATION",
-      "API_APPLY_CHANGES",
       "API_SCRATCHPAD",
       "API_DOCUMENT_RELOAD",
       "API_BACKUPS_RESTORE",
@@ -374,6 +376,9 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
         "requestWakeOnSpawn:",
         "requestWakeOnSpawn:",
         "sendTurn:",
+        // Re-owes a wake this process already admitted, when the start that was
+        // handed it was refused; only the next spawn writes it, past the licence.
+        "takeBackUnreadTurn:",
       ].sort(),
     );
   });
@@ -409,7 +414,7 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
         "armGapWatch:", // the gap watch's callback
         "onLocalPeriodChange:",
         "onLocalPeriodChange:",
-        "sendTurn:", // a failed write after teardown
+        "oweWakeAfterTeardown:", // a failed write, or a refused start's turn, after teardown
         "setStandby:", // the standby watch's callback
         "startForMessage:",
         "startOrWakeStep:", // a pending restart timer is owed the wake

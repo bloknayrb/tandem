@@ -120,7 +120,10 @@ describe("YDocStore.editAnnotation parity (handler guard order)", () => {
   it("returns not-found for an absent ID", () => {
     const ydoc = setupDoc("edit-nf", "Hello world");
     const store = new YDocStore(ydoc, FILE_PATH, "edit-nf");
-    expect(store.editAnnotation("nope", { content: "x" })).toEqual({ kind: "not-found" });
+    expect(store.editAnnotation("nope", { content: "x" })).toEqual({
+      kind: "not-found",
+      id: "nope",
+    });
   });
 
   it("rejects editing a note (ADR-027) before any other guard", () => {
@@ -467,7 +470,6 @@ describe("getDocumentStore factory", () => {
     // silently succeed again.
     expect(store.dismissAnnotation(id)).toStrictEqual({
       kind: "not-pending",
-      id,
       currentStatus: "accepted",
     });
   });
