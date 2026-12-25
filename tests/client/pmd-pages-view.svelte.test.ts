@@ -90,4 +90,23 @@ describe("PmdPages", () => {
     expect(container.textContent).toContain("Pages include your unsaved edits");
     unmount();
   });
+
+  it("offers Export as PDF only for a file on this computer", async () => {
+    setPmdPagesMode("doc-pdf", "pages");
+    const ydoc = new Y.Doc();
+    const tab = { fileName: "r.pmd", filePath: "/d/r.pmd", source: "file" as const };
+    const file = render(PmdPages, { documentId: "doc-pdf", ydoc, editor: null, tab });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(file.container.querySelector('[data-testid="pmd-pdf-export"]')).not.toBeNull();
+    file.unmount();
+    const up = render(PmdPages, {
+      documentId: "doc-pdf",
+      ydoc,
+      editor: null,
+      tab: { ...tab, filePath: "upload://r.pmd", source: "upload" as const },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(up.container.querySelector('[data-testid="pmd-pdf-export"]')).toBeNull();
+    up.unmount();
+  });
 });

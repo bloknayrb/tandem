@@ -105,7 +105,8 @@ function reachable(entry: string): string[] {
 /**
  * The `.pmd` pages worker (`pmd-pages-worker.ts`) is held to the same rule. It
  * runs the save merge for live pages, so it reaches the save library; apart
- * from its own engine and hit modules it reaches nothing the parse worker does not.
+ * from its own engine, hit and PDF-check modules it reaches nothing the parse
+ * worker does not.
  */
 const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
 const PAGES_REACHABLE = [
@@ -138,6 +139,8 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/leading-label.ts",
   "src/server/file-io/pmd/normalize.ts",
   "src/server/file-io/pmd/pair.ts",
+  "src/server/file-io/pmd/pdf-check.ts",
+  "src/server/file-io/pmd/pdf-read.ts",
   "src/server/file-io/pmd/record-layout.ts",
   "src/server/file-io/pmd/save-error.ts",
   "src/server/file-io/pmd/save-markers.ts",
@@ -183,6 +186,8 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd-pages-worker.ts",
       "src/server/file-io/pmd/layout-engine.ts",
       "src/server/file-io/pmd/layout-hits.ts",
+      "src/server/file-io/pmd/pdf-check.ts",
+      "src/server/file-io/pmd/pdf-read.ts",
       "src/server/file-io/pmd/record-layout.ts",
     ]);
   });

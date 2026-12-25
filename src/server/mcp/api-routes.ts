@@ -32,6 +32,7 @@ import {
   API_PMD_COMMENTS,
   API_PMD_PAGE,
   API_PMD_PAGES,
+  API_PMD_PDF,
   API_PMD_VIEW,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
@@ -87,6 +88,7 @@ import {
 } from "./routes/ownership.js";
 import { makePmdCommentsHandler, PMD_COMMENTS_OWN_WINDOW_MESSAGE } from "./routes/pmd-comments.js";
 import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
+import { makePmdPdfHandler } from "./routes/pmd-pdf.js";
 import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
 import { handleRemoveAnnotation } from "./routes/remove-annotation.js";
@@ -541,6 +543,8 @@ export function registerApiRoutes(
   // Its real pages, laid out by the layout engine: loopback and own window only, in the handler.
   app.get(API_PMD_PAGES, mw, makePmdPagesHandler(licenseDeps?.ownWindow));
   app.get(API_PMD_PAGE, mw, makePmdPageHandler(licenseDeps?.ownWindow));
+  // The same document as a checked PDF, for export: loopback and own window only, in the handler.
+  app.get(API_PMD_PDF, mw, makePmdPdfHandler(licenseDeps?.ownWindow));
   app.options(API_PMD_COMMENTS, mw);
   app.post(
     API_PMD_COMMENTS,
