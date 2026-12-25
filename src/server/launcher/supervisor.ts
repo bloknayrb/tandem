@@ -92,10 +92,9 @@ import {
 } from "./cli-verdicts.js";
 import { createLineFramer } from "./line-framer.js";
 import { resolveLauncherReaperPath } from "./reaper-path.js";
+import { runFileContents } from "./run-file-contents.js";
 import {
   buildRunMcpConfig,
-  buildRunSettings,
-  collectTandemPluginKeys,
   deleteRunFile,
   ensureLauncherDir,
   launcherDirFor,
@@ -107,9 +106,7 @@ import {
   type RunFileReadBackReason,
   realRunFileAcl,
   runFileReadsBack,
-  runFileText,
   sweepRunFiles,
-  TANDEM_PLUGIN_KEY_MAX_LENGTH,
   writeRunFile,
 } from "./run-files.js";
 import { classifyRouteCwd, resolveSafeCwd, samePath } from "./safe-cwd.js";
@@ -3237,8 +3234,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
    * The settings file's keys include every `tandem@…` key Claude Code itself
    * reports installed (`claudeBin plugin list --json`, smoke S1 on Windows: an
    * account-synced `tandem@synced` is in no settings file). The lookup runs
-   * beside the directory checks, before the settings reads and any write, and
-   * is bounded by `PLUGIN_LIST_DEADLINE_MS`. It falls back to S1's pre-fix
+   * beside the directory checks and the creation and ACL check of both run
+   * files (#2440), and is bounded by `PLUGIN_LIST_DEADLINE_MS`. Both files stay
+   * empty until it settles: the owner handle is on disk no longer than before. It falls back to S1's pre-fix
    * state, not to safety: no answer writes only the keys the settings files and
    * `ALWAYS_DISABLED_PLUGIN_KEY` give, after one line naming the reason, so an
    * account-synced key it would have found stays enabled for that run.
@@ -3289,32 +3287,18 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       });
       const dir = launcherDirFor(opts.integrationsBase);
       const env = childEnv();
-      // Started first, awaited after the directory checks: it never rejects,
-      // so leaving it in flight when a check throws loses nothing.
+      // Started first, awaited only once both files are created and checked: it
+      // never rejects, so leaving it in flight when a check throws loses nothing.
       const installedLookup = listInstalledPlugins({ claudeBin, env, cwd: plan.cwd }).catch(
         (): PluginListLookup => ({ ok: false, reason: "spawn" }),
       );
       await ensureLauncherDir(dir, { create: true, acl: runFileAcl });
-      const installed = await installedLookup;
-      if (!installed.ok) {
-        console.error(
-          `[Launcher] Could not list Claude Code's installed plugins (${installed.reason}) — disabling only the Tandem plugin keys its settings files name`,
-        );
-      } else if (installed.dropped > 0) {
-        // A count, never a key: the ids are Claude Code's, unscreened.
-        console.error(
-          `[Launcher] Claude Code listed ${installed.dropped} Tandem plugin id(s) over ${TANDEM_PLUGIN_KEY_MAX_LENGTH} characters — not disabling them`,
-        );
-      }
-      const keys = await collectTandemPluginKeys({
-        env,
-        cwd: plan.cwd,
-        ...(opts.claudeSettingsHome !== undefined ? { home: opts.claudeSettingsHome } : {}),
-        ...(installed.ok ? { installed: installed.keys } : {}),
-      });
       // #2440: the two files' per-file checks (on Windows each a PowerShell
       // `Get-Acl` read) run at the same time. Everything that could throw is
-      // evaluated first, so no write starts unless both start. `allSettled`,
+      // evaluated first, so no write starts unless both start. The contents are
+      // deferred: each file is created and checked while the plugin lookup is
+      // still running (about a second on Windows, longer than the checks), and
+      // written once it has settled. `allSettled`,
       // never `Promise.all`: both writes have settled before anything is
       // decided, so a file created by the one still in flight is always in
       // `written` for `discard`, and a second rejection is never unhandled.
@@ -3324,12 +3308,18 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         baseUrl,
         handle,
       });
-      const settingsValue = buildRunSettings(keys);
+      const contents = runFileContents({
+        installedLookup,
+        mcpValue,
+        env,
+        cwd: plan.cwd,
+        settingsHome: opts.claudeSettingsHome,
+      });
       const mcpSuffix = opts.runFileNameSuffix?.("mcp");
       const settingsSuffix = opts.runFileNameSuffix?.("settings");
       const [mcpResult, settingsResult] = await Promise.allSettled([
-        writeRunFile(dir, "mcp", mcpValue, runFileAcl, mcpSuffix),
-        writeRunFile(dir, "settings", settingsValue, runFileAcl, settingsSuffix),
+        writeRunFile(dir, "mcp", contents.mcp, runFileAcl, mcpSuffix),
+        writeRunFile(dir, "settings", contents.settings, runFileAcl, settingsSuffix),
       ]);
       if (mcpResult.status === "fulfilled") {
         mcpConfigPath = mcpResult.value;
@@ -3345,8 +3335,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         bind,
         mcpConfigPath,
         settingsPath,
-        mcpConfigText: runFileText(mcpValue),
-        settingsText: runFileText(settingsValue),
+        ...contents.texts(),
         args: ["--mcp-config", mcpConfigPath, "--settings", settingsPath],
         discard,
       };
