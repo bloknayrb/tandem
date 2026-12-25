@@ -1639,6 +1639,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   const acpHeld = (): boolean => acpPeriodHeld(opts);
   /** An automatic start must wait: another agent or a local model has the chat. */
   const startHeld = (): boolean => acpHeld() || localHeld();
+  const otherAiHolds = (): boolean => acpHeld() || anotherAiOn();
   /** Only the local period runs its held starts later; an agent switch re-decides. */
   function recordHeldStart(kind: Parameters<typeof holdForLocalPeriod>[0]): void {
     if (!acpHeld()) holdForLocalPeriod(kind);
@@ -5887,11 +5888,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // not be confirmed (its child may still be alive) is a diagnosis for the
       // user to act on: an Apply does not clear it the way their Start does.
       if (breakerTripped || lastError === "stop-failed") return decide("held");
-      // Bryan's #2196 rule, applied here as well: never a second AI beside
-      // the user's own. Before the licence check, which RECORDS its refusal:
-      // a recorded refusal is what activating the licence resumes, and that
-      // resume would then start Tandem's Claude beside the user's own AI.
-      if (acpHeld() || anotherAiOn()) return decide("other-ai");
+      // Bryan's #2196 rule here too: never a second AI beside the user's own.
+      // Before the licence check, which RECORDS its refusal: activating the
+      // licence resumes that, starting Tandem's Claude beside the user's AI.
+      if (otherAiHolds()) return decide("other-ai");
       const refusal = decideRefusal();
       if (refusal !== null) {
         recordLicenceRefusal(refusal);
