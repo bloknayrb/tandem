@@ -22,8 +22,11 @@
  * words, when zoom 1 (the default) does not pass, and when a zoom step the
  * bounds file lists as passing fails.
  *
- * `--measure` skips only the per-leg width bounds, for a leg whose bounds are
- * not recorded yet: a start or baseline miss still takes its step out, and
+ * `--measure` is for a leg whose bounds are not recorded yet, or are being
+ * re-measured. It skips everything that reads the bounds file: the width
+ * bounds, the browser-version match, the check that the listed passing steps
+ * still pass, and the failure for a leg with no bounds. A start or baseline
+ * miss still takes its step out, and
  * zoom 1, counts, faces, glyphs and HarfBuzz agreement still fail; `--dump <file>` writes
  * every word's width error for fitting them. Bounds are recorded by hand. HarfBuzz (`harfbuzzjs`) is installed by the CI job only;
  * `PMD_FIDELITY_HARFBUZZ` names its directory when it is not resolvable.
@@ -333,72 +336,80 @@ async function main(): Promise<void> {
   const startMisses: string[] = [];
   let measured = 0;
   const fit = { a: 0, perPt: 0 };
-  for (const zoom of ZOOM_STEPS) {
-    let stepOk = true;
-    // Merged into the fit only if the whole step passes (both modes, every
-    // sample): a step that is not offered sets no bound.
-    const stepFit = { a: 0, perPt: 0 };
-    for (const mode of ["css", "dpr"] as const) {
-      for (const s of samples) {
-        const ctx = await browser.newContext({ deviceScaleFactor: mode === "dpr" ? zoom : 1 });
-        const page = await ctx.newPage();
-        await page.addScriptTag({ content: script });
-        const out = await page.evaluate(drawAndMeasure, {
-          faces: s.faces,
-          runs: s.runs,
-          lines: s.lineRuns,
-          // Under a device pixel ratio the grid is taken to stay 1/64 CSS px
-          // (ADR rule 1 leaves it to these runs): every DPR step measured the
-          // same figures on the first CI run, which a device-pixel grid would not.
-          snapZoom: mode === "css" ? zoom : 1,
-          cssZoom: mode === "css" ? zoom : 1,
-          corrections: CORRECTIONS,
-        });
-        await ctx.close();
-        if (out.failedFaces.length)
-          problems.push(`${s.name}: faces ${out.failedFaces} failed to load`);
-        if (out.missing.length)
-          problems.push(`${s.name}: glyphs missing from their face: ${out.missing.slice(0, 5)}`);
-        // --measure judges no width, even on a leg with bounds: re-measuring
-        // after a browser update must not be held to the old a and k.
-        const r = judge(
-          s,
-          out,
-          zoom,
-          mode,
-          bounds,
-          measure ? undefined : legBounds,
-          distrusted.get(s.name) ?? new Set(),
-        );
-        measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
-        stepFit.a = Math.max(stepFit.a, r.worstWidth);
-        stepFit.perPt = Math.max(stepFit.perPt, r.worstPerPt);
-        if (r.failures.length || r.misses.length) stepOk = false;
-        for (const m of r.misses.slice(0, 3))
-          startMisses.push(
-            `z ${zoom.toFixed(2)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
+  // Closed however the run ends, so a failed page leaves no browser running.
+  try {
+    for (const zoom of ZOOM_STEPS) {
+      let stepOk = true;
+      // Merged into the fit only if the whole step passes (both modes, every
+      // sample): a step that is not offered sets no bound.
+      const stepFit = { a: 0, perPt: 0 };
+      for (const mode of ["css", "dpr"] as const) {
+        for (const s of samples) {
+          const ctx = await browser.newContext({ deviceScaleFactor: mode === "dpr" ? zoom : 1 });
+          let out: DrawOutput;
+          try {
+            const page = await ctx.newPage();
+            await page.addScriptTag({ content: script });
+            out = await page.evaluate(drawAndMeasure, {
+              faces: s.faces,
+              runs: s.runs,
+              lines: s.lineRuns,
+              // Under a device pixel ratio the grid is taken to stay 1/64 CSS px
+              // (ADR rule 1 leaves it to these runs): every DPR step measured the
+              // same figures on the first CI run, which a device-pixel grid would not.
+              snapZoom: mode === "css" ? zoom : 1,
+              cssZoom: mode === "css" ? zoom : 1,
+              corrections: CORRECTIONS,
+            });
+          } finally {
+            await ctx.close();
+          }
+          if (out.failedFaces.length)
+            problems.push(`${s.name}: faces ${out.failedFaces} failed to load`);
+          if (out.missing.length)
+            problems.push(`${s.name}: glyphs missing from their face: ${out.missing.slice(0, 5)}`);
+          // --measure judges no width, even on a leg with bounds: re-measuring
+          // after a browser update must not be held to the old a and k.
+          const r = judge(
+            s,
+            out,
+            zoom,
+            mode,
+            bounds,
+            measure ? undefined : legBounds,
+            distrusted.get(s.name) ?? new Set(),
           );
-        console.log(
-          `  z ${zoom.toFixed(2)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
-            (legBounds && !measure
-              ? Number.isFinite(r.worstOver)
-                ? `, over bound ${r.worstOver.toFixed(4)}`
-                : ", no width judged (no trusted face)"
-              : "") +
-            `, ${out.ms.toFixed(0)} ms` +
-            ([...r.misses, ...r.failures].length
-              ? `\n    ${[...r.misses, ...r.failures].slice(0, 5).join("\n    ")}`
-              : ""),
-        );
+          measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
+          stepFit.a = Math.max(stepFit.a, r.worstWidth);
+          stepFit.perPt = Math.max(stepFit.perPt, r.worstPerPt);
+          if (r.failures.length || r.misses.length) stepOk = false;
+          for (const m of r.misses.slice(0, 3))
+            startMisses.push(
+              `z ${zoom.toFixed(2)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
+            );
+          console.log(
+            `  z ${zoom.toFixed(2)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
+              (legBounds && !measure
+                ? Number.isFinite(r.worstOver)
+                  ? `, over bound ${r.worstOver.toFixed(4)}`
+                  : ", no width judged (no trusted face)"
+                : "") +
+              `, ${out.ms.toFixed(0)} ms` +
+              ([...r.misses, ...r.failures].length
+                ? `\n    ${[...r.misses, ...r.failures].slice(0, 5).join("\n    ")}`
+                : ""),
+          );
+        }
+      }
+      if (stepOk) {
+        passing.push(stepName(zoom));
+        fit.a = Math.max(fit.a, stepFit.a);
+        fit.perPt = Math.max(fit.perPt, stepFit.perPt);
       }
     }
-    if (stepOk) {
-      passing.push(stepName(zoom));
-      fit.a = Math.max(fit.a, stepFit.a);
-      fit.perPt = Math.max(fit.perPt, stepFit.perPt);
-    }
+  } finally {
+    await browser.close();
   }
-  await browser.close();
 
   if (measured === 0) {
     // Even in --measure: a leg that measured nothing has proved nothing.

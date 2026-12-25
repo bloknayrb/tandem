@@ -73,13 +73,13 @@ export function correctGap(
  * - `none`: nothing, the record split one word into two runs;
  * - `space`: collapsible white space (spaces, tabs, a soft line end), which
  *   lays out as one space, as CSS `white-space: normal` collapses it;
- * - `nbsp`: one or more no-break spaces;
+ * - `nbsp`: `count` no-break spaces, which never collapse;
  * - `justified`: spaces on a line the engine stretches, whose gap is wider.
  */
 export type GapClass =
   | { kind: "none" }
   | { kind: "space" }
-  | { kind: "nbsp" }
+  | { kind: "nbsp"; count: number }
   | { kind: "justified" };
 
 /**
@@ -147,7 +147,9 @@ const SEPARATOR = /[ \t\n\u00a0]/;
 /** The class of what stands between two words, or null for a mix this does not name. */
 function gapClass(between: string, justified: boolean): GapClass | null {
   if (between === "") return { kind: "none" };
-  if (/^\u00a0+$/.test(between)) return { kind: "nbsp" };
+  // On a justified line a no-break space may be stretched too (CSS stretches
+  // it; whether the engine does is not known yet), so its width is unknown.
+  if (/^\u00a0+$/.test(between)) return justified ? null : { kind: "nbsp", count: between.length };
   if (!/^[ \t\n]+$/.test(between)) return null;
   return justified ? { kind: "justified" } : { kind: "space" };
 }

@@ -128,6 +128,11 @@ describe("readRuns", () => {
     for (const kind of names ?? []) expect(RECORD_KINDS).toContain(kind);
   });
 
+  it("keeps the font across a page line", () => {
+    const runs = readRuns(`${HEAD}font 0 11000 000000\ntext 1 1 a\npage 1 1 ii\ntext 2 1 b\n`);
+    expect(runs.pages[1].runs[0].size).toBe(runs.pages[0].runs[0].size);
+  });
+
   it("refuses a known line kind with the wrong number of fields", () => {
     expect(() => readRuns(`${HEAD}rect 1 2 3 4\n`)).toThrow(RecordRunsError);
     expect(() => readRuns(`${HEAD}image\n`)).toThrow(RecordRunsError);

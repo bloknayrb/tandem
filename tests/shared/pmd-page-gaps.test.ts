@@ -86,10 +86,17 @@ describe("classifyGaps", () => {
     expect(out?.classes).toEqual([
       { kind: "space" },
       { kind: "none" },
-      { kind: "nbsp" },
+      { kind: "nbsp", count: 1 },
       { kind: "space" },
     ]);
     expect(out?.next).toBe(20);
+  });
+
+  it("counts no-break spaces, and leaves one on a justified line unclassified", () => {
+    expect(classifyGaps("a\u00a0\u00a0b", ["a", "b"], false)?.classes).toEqual([
+      { kind: "nbsp", count: 2 },
+    ]);
+    expect(classifyGaps("a\u00a0b c", ["a", "b"], true)).toBeNull();
   });
 
   it("reads a soft line end as one space", () => {

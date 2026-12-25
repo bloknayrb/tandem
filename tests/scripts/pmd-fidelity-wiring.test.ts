@@ -180,7 +180,7 @@ describe("pmd-fidelity wiring", () => {
     expect(one).toBeLessThan(src.indexOf("if (!measure) {"));
   });
 
-  it("skips only the bound judgement when it measures", () => {
+  it("skips only what reads the bounds file when it measures", () => {
     // Failed faces, missing glyphs, count drift and a distrusted face still fail.
     const src = read("scripts/pmd-fidelity.ts");
     const judged = src.slice(src.indexOf("if (!measure) {"), src.indexOf("if (problems.length) {"));

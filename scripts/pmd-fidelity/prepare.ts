@@ -203,7 +203,8 @@ function lines(runs: Run[]): LineWord[][] {
 function separatorAdvance(cls: GapClass, run: Run, shape: Shaper): number | null {
   if (cls.kind === "none") return 0;
   if (cls.kind === "space") return shape(run.face, " ", run.size, run.features);
-  if (cls.kind === "nbsp") return shape(run.face, "\u00a0", run.size, run.features);
+  if (cls.kind === "nbsp")
+    return shape(run.face, "\u00a0".repeat(cls.count), run.size, run.features);
   return null;
 }
 

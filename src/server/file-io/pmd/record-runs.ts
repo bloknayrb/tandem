@@ -205,7 +205,8 @@ function readPage(st: ReadState, parts: string[]): void {
   st.page = { width: int(parts[1], "page width"), height: int(parts[2], "page height"), runs: [] };
   st.pages.push(st.page);
   st.block = 0;
-  st.font = null;
+  // The font is kept: the record's faces are the whole layout's, so a run that
+  // goes on in the same font on the next page needs no new `font` line.
 }
 
 /** A `block` line sets the block; a `marker` (a list item's marker) sets the sentinel -1. */
