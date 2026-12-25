@@ -561,9 +561,14 @@ pub(crate) enum OpenRoute {
 /// run; the callers below run on a tokio worker (or, for the Apple-Event batch,
 /// used to run on the main event-loop thread), and neither is a place to block
 /// synchronously. Mirrors `look_up_port_holder`'s (`port_holder.rs`) `spawn_blocking` shape.
-async fn best_effort_token_off_thread(context: &'static str) -> Option<String> {
-    match tauri::async_runtime::spawn_blocking(move || best_effort_token(context)).await {
-        Ok(token) => token,
+///
+/// Loopback callers are exempt from bearer enforcement (`createAuthMiddleware`),
+/// so a missing token is not fatal — but the header is still sent when
+/// available so the same call works if the server is ever bound non-loopback.
+/// One definition so the fallback posture can't drift between its callers.
+async fn best_effort_token(context: &str) -> Option<String> {
+    match tauri::async_runtime::spawn_blocking(token_store::token_for_local_request).await {
+        Ok(token) => Some(token),
         Err(e) => {
             log::warn!("Token retrieval task failed for {context}: {e}");
             None
@@ -649,7 +654,7 @@ async fn post_batch_for_app(
     // structural here: there is one fetch site, and it is unreachable when there
     // is nothing to POST. Falls back to anonymous on failure; loopback bypasses
     // Bearer enforcement, so that is non-fatal.
-    let token = best_effort_token_off_thread(what).await;
+    let token = best_effort_token(what).await;
     post_paths_and_surface(
         what,
         paths,
@@ -798,7 +803,7 @@ fn note_user_presence(app: &tauri::AppHandle) {
             return;
         }
         let client = app.state::<reqwest::Client>().inner().clone();
-        let token = best_effort_token("deferred launcher start");
+        let token = best_effort_token("deferred launcher start").await;
         if let Err(e) = request_launcher_start(
             &client,
             token.as_deref(),
@@ -844,23 +849,6 @@ async fn await_sidecar_healthy(deadline: Duration) -> bool {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     sidecar_is_healthy()
-}
-
-/// Fetch the auth token for a loopback POST, falling back to anonymous.
-///
-/// Loopback callers are exempt from bearer enforcement (`createAuthMiddleware`),
-/// so a missing token is not fatal — but the header is still sent when
-/// available so the same call works if the server is ever bound non-loopback.
-/// One definition so the fallback posture can't drift between the four callers
-/// that need it.
-fn best_effort_token(context: &str) -> Option<String> {
-    match token_store::get_or_create_token() {
-        Ok(t) => Some(t),
-        Err(e) => {
-            log::warn!("Token retrieval failed for {context}: {e}");
-            None
-        }
-    }
 }
 
 /// Show, unminimize, and focus the main window.

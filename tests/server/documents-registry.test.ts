@@ -14,6 +14,7 @@ import {
   getCurrentDoc,
   getOpenDocs,
   hasDoc,
+  orderDocuments,
   requireDocument,
 } from "../../src/server/documents/registry.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -57,6 +58,18 @@ describe("DocumentRegistry — open-docs map", () => {
     expect(view.size).toBe(0);
     addDoc(FIXTURE.id, FIXTURE);
     expect(view.size).toBe(1);
+  });
+});
+
+describe("DocumentRegistry — orderDocuments", () => {
+  it("follows the given paths, and keeps documents they don't name last, in their order", () => {
+    for (const id of ["new-1", "b", "new-2", "a"]) {
+      addDoc(id, { ...FIXTURE, id, filePath: `/tmp/${id}.md` });
+    }
+    setActiveDocId("new-1");
+    orderDocuments(["/tmp/a.md", "/tmp/closed.md", "/tmp/b.md"]);
+    expect([...getOpenDocs().keys()]).toEqual(["a", "b", "new-1", "new-2"]);
+    expect(getActiveDocId()).toBe("new-1");
   });
 });
 

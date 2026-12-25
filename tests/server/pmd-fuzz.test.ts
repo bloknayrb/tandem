@@ -24,8 +24,8 @@ import { type PmdBlock, parseBody } from "../../src/server/file-io/pmd/blocks.js
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
 import { bodyText, parseContainer } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
+import { textSignature } from "../../src/server/file-io/pmd/signature.js";
 import { attrValue, parseAttrBlock } from "../../src/shared/pmd/attrs.js";
 import { mulberry32 } from "../helpers/prng.js";
 
