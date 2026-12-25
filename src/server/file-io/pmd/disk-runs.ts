@@ -13,7 +13,14 @@ import type { Nodes, PhrasingContent, Root } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
-import { directiveStep, keptUnread, type ParseBodyResult, parseBody, treeRefs } from "./blocks.js";
+import {
+  directiveStep,
+  keptUnread,
+  type ParseBodyResult,
+  type PmdBlock,
+  parseBody,
+  treeRefs,
+} from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
 /** What the disk body read as: its definitions, and what its references read as. */
@@ -45,8 +52,25 @@ const SPLIT_MAX = 1000;
 /** A split this cheap (a run of 200 characters) is not counted against the budget. */
 const SPLIT_FREE = 200 * 200;
 
-/** Splitting's cost in one save: about four runs at the cap. */
+/**
+ * Splitting's cost in one pass over a body: about four runs at the cap. Each
+ * pass of a save (the edit, the disk side, each read-back) has its own.
+ */
 const SPLIT_BUDGET = 4 * SPLIT_MAX * SPLIT_MAX;
+
+/** Raw block sources anywhere in a body, as the reader gives them. */
+export function rawSources(body: string): Set<string> {
+  const out = new Set<string>();
+  const visit = (blocks: PmdBlock[]) => {
+    for (const b of blocks) {
+      if (b.kind === "leaf" && b.node.type === "html") out.add(b.node.value);
+      if (b.kind === "quote") visit(b.children);
+      if (b.kind === "list") for (const it of b.items) visit(it.children);
+    }
+  };
+  visit(parseBody(body).blocks);
+  return out;
+}
 
 /** What a parsed body reads as. */
 export function diskReads(disk: Pick<ParseBodyResult, "blocks" | "refs">): DiskReads {
@@ -74,6 +98,29 @@ export function diskReads(disk: Pick<ParseBodyResult, "blocks" | "refs">): DiskR
     legacy,
     texts,
     splitBudget: { left: SPLIT_BUDGET },
+  };
+}
+
+/**
+ * What a save's read-back judges a written body by: how it reads itself, and
+ * how the disk read, under its own definitions (`before`) and the edited
+ * ones. Touching references merged alike (`[s]` and `[t]` across two marks,
+ * where the disk also has a link spelled `[s][t]`) are kept whole on the
+ * edited side, so they must be on the read-back too, even when the edit
+ * removed that link: a copied block would otherwise not match, and be
+ * rewritten as the one link.
+ */
+export function savedReads(diskBody: string, refs: RefMap, before: DiskReads): DiskReads {
+  return joinReads(before, diskReads(parseBody(diskBody, { refs })));
+}
+
+/** `reads` with what `more` reads as added; its definitions stay its own. */
+export function joinReads(reads: DiskReads, more: DiskReads | undefined): DiskReads {
+  if (!more) return reads;
+  return {
+    ...reads,
+    readings: new Set([...reads.readings, ...more.readings]),
+    spellings: new Set([...reads.spellings, ...more.spellings]),
   };
 }
 
@@ -105,8 +152,8 @@ function readingOf(n: HtmlRun): string | undefined {
 /**
  * The raw runs to write for an editor raw run, or null when it no longer
  * reads as raw runs (it is then written as text). With no disk reads a run
- * reading as raw runs is kept whole. A body read back, and the disk side of
- * matching, are judged with their own.
+ * reading as raw runs is kept whole. A body read back is judged with
+ * its own and the disk's (`savedReads`).
  * The disk's readings decide only how a merged run splits: a run edited to
  * read as no run of the disk (a link's text or name changed) is kept as long
  * as it reads as raw runs under the edited definitions. With disk reads it

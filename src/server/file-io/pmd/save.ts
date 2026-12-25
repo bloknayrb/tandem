@@ -32,7 +32,14 @@ import {
   treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { diskReads, typedDefinitions, usesRemovedDefinition } from "./disk-runs.js";
+import {
+  type DiskReads,
+  diskReads,
+  rawSources,
+  savedReads,
+  typedDefinitions,
+  usesRemovedDefinition,
+} from "./disk-runs.js";
 import { PmdSaveError } from "./save-error.js";
 
 export { PmdSaveError };
@@ -92,6 +99,8 @@ export interface SaveBodyResult {
   htmlClosed: number;
   /** The edit as verified: the canonical nodes the body read back as. */
   verified: RootContent[];
+  /** What the disk body read as, for reading the file text back. */
+  reads: DiskReads;
 }
 
 interface Ctx {
@@ -633,12 +642,13 @@ function firstMatching(
   diskBody: string,
   editedCanon: RootContent[],
   target: string[],
+  reads: DiskReads,
 ): Attempt | null {
   const refs = treeRefs(editedCanon);
   for (const mode of ["preserve", "spaced", "rewrite"] as const) {
     const { lines, ctx } = emitBody(diskBody, editedCanon, mode);
     const body = lines.map((l) => l.text).join("\n");
-    const back = readBack(body);
+    const back = readBack(body, reads);
     const keys = back.map(keyOf);
     const same = keys.length === target.length && keys.every((k, i) => k === target[i]);
     if (same && sameRefs(treeRefs(back), refs)) return { body, lines, ctx };
@@ -653,24 +663,10 @@ function firstMatching(
  * is accepted, as `reshaped`, only when the text is the same in the same
  * places; anything else is refused.
  */
-function reshapedTarget(diskBody: string, editedCanon: RootContent[]): string[] | null {
+function reshapedTarget(diskBody: string, editedCanon: RootContent[], reads: DiskReads) {
   const { lines } = emitBody(diskBody, editedCanon, "rewrite");
-  const back = readBack(lines.map((l) => l.text).join("\n"));
+  const back = readBack(lines.map((l) => l.text).join("\n"), reads);
   return textSignature(back) === textSignature(editedCanon) ? back.map(keyOf) : null;
-}
-
-/** Raw block sources anywhere in a body, as the reader gives them. */
-function rawSources(body: string): Set<string> {
-  const out = new Set<string>();
-  const visit = (blocks: PmdBlock[]) => {
-    for (const b of blocks) {
-      if (b.kind === "leaf" && b.node.type === "html") out.add(b.node.value);
-      if (b.kind === "quote") visit(b.children);
-      if (b.kind === "list") for (const it of b.items) visit(it.children);
-    }
-  };
-  visit(parseBody(body).blocks);
-  return out;
 }
 
 /**
@@ -769,10 +765,11 @@ export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
-  let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf));
+  const reads = savedReads(diskBody, treeRefs(editedCanon), before);
+  let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf), reads);
   if (!found) {
-    const target = reshapedTarget(diskBody, editedCanon);
-    if (target) found = firstMatching(diskBody, editedCanon, target);
+    const target = reshapedTarget(diskBody, editedCanon, reads);
+    if (target) found = firstMatching(diskBody, editedCanon, target, reads);
     reshaped = found !== null;
   }
   if (!found) throw new PmdSaveError();
@@ -793,5 +790,6 @@ export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
     rawClosed,
     htmlClosed,
     verified: editedCanon,
+    reads,
   };
 }

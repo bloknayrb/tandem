@@ -46,7 +46,14 @@ import {
 import { blockLikeRunsAsText } from "./block-like-runs.js";
 import { type ParseBodyResult, parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { type DiskReads, diskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
+import {
+  type DiskReads,
+  diskReads,
+  endsWithShortcut,
+  freshBudget,
+  joinReads,
+  keptRaw,
+} from "./disk-runs.js";
 import { breakLeadingLabel } from "./leading-label.js";
 import {
   blankLinkSource,
@@ -762,10 +769,14 @@ export function dropsInWrittenBlock(
   });
 }
 
-/** A body as the save's read-back sees it: canonical nodes, normalized. */
-export function readBack(body: string): RootContent[] {
+/**
+ * A body as the save's read-back sees it: canonical nodes, normalized.
+ * `reads` is what the save's disk body read as (`savedReads`).
+ */
+export function readBack(body: string, reads?: DiskReads): RootContent[] {
   const parsed = parseBody(body);
-  const { nodes, before } = asHeld(parsed);
+  const { nodes, before: own } = asHeld(parsed);
+  const before = joinReads(own, reads);
   // Read from the written body, so its raw blocks are kept as read.
   const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs, before);
   return canonicalize(normal.root.children);

@@ -612,6 +612,7 @@ export function savePmd(
     diskBody,
     lineMap: closed.lineMap,
     verified: saved.verified,
+    reads: saved.reads,
     reshaped: saved.reshaped || unwrapped.reshaped === true,
   });
   return { text, changed: text !== diskText, notices };

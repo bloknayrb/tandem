@@ -45,6 +45,30 @@ describe("touching marks in a .pmd", () => {
     expect(r).toEqual({ body: `Intro more\n\n${body}`, notices: [] });
   });
 
+  // Touching references merge to `[Guide][api]`, which the disk also has as one link.
+  const pair = "[Guide]: /guide\n[api]: /api";
+  const intro = "See [Guide][api].";
+  it.each([
+    ["in bold and bold", "Read the **[Guide]**__[api]__ now."],
+    ["in italics and italics", "_[Guide]_*[api]*"],
+    ["an image and a link", "_![Guide]_*[api]*"],
+    ["in a list item", "- x\n- _[Guide]_*[api]*"],
+  ])("keeps two links apart when a link spelled like both is deleted: %s", (_name, body) => {
+    const file = (first: string) => `${first}\n\n${body}\n\n${pair}`;
+    const see = (tree: Root) => {
+      (tree.children[0] as Paragraph).children = [{ type: "text", value: "See." }];
+    };
+    expect(save(file(intro), see)).toEqual({ body: file("See."), notices: [] });
+    expect(save(file(intro), (tree) => tree.children.splice(0, 1)).body).toBe(`${body}\n\n${pair}`);
+    // The link's target changed in the same edit.
+    const moved = save(file(intro), (tree) => {
+      see(tree);
+      const defs = tree.children[tree.children.length - 1] as { value: string };
+      defs.value = defs.value.replace("/api", "/new");
+    });
+    expect(moved.body).toBe(file("See.").replace("/api", "/new"));
+  });
+
   it("still writes an edit to a heading whose marks were regrouped", () => {
     const r = save("*a*\\\n*b*\n-", (tree) => {
       (tree.children[0] as unknown as Paragraph).children.push({ type: "text", value: " c" });

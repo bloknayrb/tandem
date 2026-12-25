@@ -308,6 +308,10 @@ const PMD_FRAGMENTS = ["~a~", "~~b~~", "~", "~~", "- [ ] ", "- [x] ", "* [X]", "
 const ALL = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...HTML_FRAGMENTS];
 const HTML_HEAVY = [...HTML_FRAGMENTS, "a", "    ", "\t", "> ", "- ", "- [x] ", "[r]", "![i](u)"];
 const MARK_HEAVY = ["*a*\\", "*b*", "[l](u)\\", "[l](u)", "**s**", "-", "=", "***", "\\"];
+const REF_HEAVY = [
+  ...["_[r]_", "*[s]*", "[r]", "[s]", "[r][s]", "**[r]**", "__[s]__", "![r]"],
+  ...["*a*", "*b*\\", "[l](u)\\", "\\", "-", " x"],
+];
 const NO_HTML = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...PMD_FRAGMENTS];
 
 // -- Tests -------------------------------------------------------------------------
@@ -408,6 +412,22 @@ describe("PMD writer: random documents", () => {
     }
     // The skip stays the exception.
     expect(dropped).toBeLessThan(75);
+  });
+
+  it("leaves the rest byte for byte when one block is edited", () => {
+    // The edited block holds the only sure `[r][s]`, which touching `[r]` and
+    // `[s]` in two marks also read as once the editor merges them.
+    const file = (first: string, rest: string) =>
+      `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${first}\n\nx ${rest}\n\n[r]: /u\n[s]: /v\n%PMD:end\n`;
+    for (let seed = 1; seed <= 400; seed++) {
+      const rest = randomBody(mulberry32(seed), REF_HEAVY);
+      const before = file("See [r][s].", rest);
+      const tree = editorTree(before);
+      tree.children[0] = { type: "paragraph", children: [{ type: "text", value: "See." }] };
+      expect(savePmd(before, tree).text, `seed ${seed}: ${JSON.stringify(rest)}`).toBe(
+        file("See.", rest),
+      );
+    }
   });
 
   it("saves an unedited document byte for byte", () => {
