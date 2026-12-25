@@ -14,8 +14,8 @@
  *
  * WHAT IT DOES NOT MEAN. Client-side origins never cross the wire. Yjs binary
  * updates carry no origin field, and Hocuspocus applies every incoming client
- * update with the `Connection` as origin, so a server observer cannot tell a
- * `withBrowser` write from an untagged one. This warning is about auditability
+ * update with an origin that only names the connection, so a server observer
+ * cannot tell a `withBrowser` write from an untagged one. This warning is about auditability
  * and one mental model, not a leak — see ADR-031 and `docs/gotchas.md`.
  *
  * KNOWN BENIGN SOURCE, named up front so this does not get deleted as noisy:
