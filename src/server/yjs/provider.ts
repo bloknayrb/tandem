@@ -1,12 +1,12 @@
-import type { Server } from "node:http";
 import { Hocuspocus } from "@hocuspocus/server";
 import * as Y from "yjs";
 import { CTRL_ROOM, TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
 import * as syncLimits from "../../shared/sync-limits.js";
 import { sanitizeForLog } from "../log-sanitize.js";
 import type { HocuspocusLifecycle } from "./lifecycle.js";
+import { type SyncContext, type SyncSocket, startSyncSocket } from "./sync-socket.js";
 
-let hocuspocusInstance: Hocuspocus | null = null;
+let hocuspocusInstance: Hocuspocus<SyncContext> | null = null;
 const documents = new Map<string, Y.Doc>();
 
 /**
@@ -75,13 +75,15 @@ export function removeDocument(name: string): boolean {
  * instead; as it is not in `openDocs`, `shouldKeepDocument` answers false and
  * `afterUnloadDocument` removes it once the last client leaves.
  *
- * `documents.has` is enough because Hocuspocus 2.15.3's `loadDocument` lists a
- * room's document in `documents` BEFORE it awaits `onLoadDocument`, the only
- * place our map takes that document: there is no window in which our map holds
- * a room's Y.Doc that `documents` does not (pinned in `provider.test.ts`).
+ * Both maps are asked: Hocuspocus 4 lists a room in `documents` only once
+ * `onLoadDocument` has finished, and that hook is where our map takes the
+ * room's document. `loadingDocuments` covers the time before.
  */
 export function releaseUnservedDocument(name: string): boolean {
-  if (name === CTRL_ROOM || hocuspocusInstance?.documents.has(name)) return false;
+  if (name === CTRL_ROOM) return false;
+  if (hocuspocusInstance?.documents.has(name) || hocuspocusInstance?.loadingDocuments.has(name)) {
+    return false;
+  }
   const doc = documents.get(name);
   if (!doc) return false;
   documents.delete(name);
@@ -158,7 +160,7 @@ export function describeRejectedToken(token: string | undefined): string {
  * the collaboration socket.
  *
  * **Rejection happens at the frame header**, on the declared `_payloadLength`,
- * which is structurally before `onConnect`/`onAuthenticate` — so an
+ * which is structurally before `onAuthenticate` — so an
  * unauthenticated peer is refused without the bytes ever being read. ws answers
  * close code 1009.
  *
@@ -229,17 +231,14 @@ export const MAX_DOCUMENT_STATE_BYTES = syncLimits.MAX_DOCUMENT_STATE_BYTES; // 
  * `ws` answers an over-cap frame with close 1009 and `HocuspocusProvider`
  * reconnects and re-sends the identical frame, so without this the only symptom
  * of an over-cap frame (see `MAX_SYNC_PAYLOAD_BYTES`) is a document that
- * silently stops syncing. Hocuspocus attaches its own `error` listener to
- * every incoming socket and routes it to `this.hocuspocus.debugger.log`, which
- * is off unless debugging is enabled — so it swallows exactly this signal.
- * Listeners are additive; ours does not displace theirs.
+ * silently stops syncing.
  *
  * Discriminates on `err.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"`, the code
  * `ws`'s receiver sets alongside status 1009. Every other socket error stays
  * silent here — an aborted connection is normal and this is not a general ws
  * error log.
  *
- * Exported for direct unit coverage: the wiring runs inside `startHocuspocus`,
+ * Exported for direct unit coverage: the wiring runs inside `sync-socket.ts`,
  * and a spec that had to provoke a real cap-sized frame to see the line would be
  * a memory test rather than a behaviour one.
  */
@@ -254,30 +253,83 @@ export function logOversizedFrame(err: unknown): void {
   );
 }
 
-export async function startHocuspocus(port: number): Promise<Hocuspocus> {
-  hocuspocusInstance = new Hocuspocus({
-    port,
-    // Hocuspocus always binds loopback — the MCP bind-host env var does not apply here.
-    // WebSocket collaboration traffic stays local-only per the Cowork architecture.
-    address: "127.0.0.1",
-    // Its default handler calls `process.exit(0)` on SIGINT/SIGTERM, ending
-    // Tandem's own shutdown before the sessions are saved.
-    stopOnSignals: false,
+/**
+ * Forget a room's document once Hocuspocus has let go of it, unless the server
+ * still tracks it. A kept entry is a destroyed `Document`, which still holds
+ * its content; it is the only complete copy until the next client loads it, so
+ * dropping it would let the next save write an empty document.
+ */
+function retireRoomDocument(documentName: string): void {
+  if (lifecycle?.shouldKeepDocument(documentName)) {
+    console.error(`[Hocuspocus] Kept document in map (MCP still tracking): ${documentName}`);
+    return;
+  }
+  if (documents.has(documentName)) {
+    try {
+      lifecycle?.onDocUnloaded(documentName);
+    } catch (err) {
+      // Nothing awaits the unload hook, so a throw would be an unhandled
+      // rejection; and the entry has to go either way.
+      console.error(`[Hocuspocus] Unload callback failed for ${documentName}:`, err);
+    }
+    documents.delete(documentName);
+    console.error(`[Hocuspocus] Unloaded document from map: ${documentName}`);
+  }
+}
+
+/** Make the Hocuspocus-provided doc the room's document, with what ours held. */
+function adoptRoomDocument(documentName: string, document: Y.Doc): void {
+  // If MCP tools have already created and populated a doc for this room,
+  // merge its state into the Hocuspocus-provided doc, then swap the map entry
+  const existing = documents.get(documentName);
+  const replaced = existing !== document ? existing : undefined;
+  if (replaced) {
+    Y.applyUpdate(document, Y.encodeStateAsUpdate(replaced));
+    replaced.destroy();
+    console.error(`[Hocuspocus] Merged pre-existing content into document: ${documentName}`);
+  }
+
+  // The Hocuspocus-provided doc is now the authoritative instance
+  documents.set(documentName, document);
+
+  // Notify event queue to reattach observers to the new doc instance
+  if (lifecycle) {
+    lifecycle.onDocSwapped(documentName, document, replaced);
+  } else {
+    console.error(
+      `[Tandem] WARN: onDocSwapped callback not registered during doc load for ${documentName}. ` +
+        `Server-side observers will NOT be attached. Call installHocuspocusLifecycle() before starting Hocuspocus.`,
+    );
+  }
+}
+
+/** The running collaboration server. */
+export interface HocuspocusServer extends SyncSocket {
+  readonly hocuspocus: Hocuspocus<SyncContext>;
+}
+
+/**
+ * Start the collaboration server on loopback. Rejects when the bind fails.
+ *
+ * The hooks must not await I/O. A load and an unload each finish within one
+ * run of the microtask queue, which is what stops a client from attaching to
+ * a document that is being unloaded.
+ *
+ * Room names are safe to log here: `roomOfFrame` admits no other characters.
+ */
+export async function startHocuspocus(port: number): Promise<HocuspocusServer> {
+  const hocuspocus = new Hocuspocus<SyncContext>({
     quiet: true, // stdout is the MCP wire — suppress the startup banner
+    // Send each update as it happens, as 2.x did. Batched, the acknowledgement
+    // of a client's write can overtake the server write that answers it.
+    flushDelay: false,
+    // A refused socket is closed after this, and the client's recovery relies
+    // on that close (`onGenerationUnchanged` in `yjsSync.svelte.ts`).
+    authenticationTimeout: 15_000,
 
-    async onConnect({ request, documentName }) {
-      // Origin validation: reject connections not from 127.0.0.1 / tauri.localhost
-      // (prevents DNS rebinding). Belt-and-braces only — in @hocuspocus/server 2.x
-      // a thrown onConnect races already-queued message processing, so the
-      // authoritative copy of this check lives in onAuthenticate below.
-      assertAllowedOrigin(request?.headers?.origin);
-      console.error(`[Hocuspocus] Client connected to: ${documentName}`);
-    },
-
-    // Generation gate. Defining this hook flips requiresAuthentication on for
-    // EVERY room: sync messages are queued per-document until the Auth message
-    // is validated, and a throw here sends PermissionDenied without ever
-    // draining the queue — the ordering guarantee onConnect cannot give.
+    // Generation gate. Defining this hook makes every room require a token:
+    // sync messages are queued until the Auth message is validated, and a throw
+    // here sends PermissionDenied and discards the queue.
     // Clients present the generation id from GET /api/info as their token,
     // pinned at provider construction; a tab that survived a server restart
     // presents the previous run's id and is rejected before its stale Y.Doc
@@ -286,16 +338,26 @@ export async function startHocuspocus(port: number): Promise<Hocuspocus> {
     // can clobber the broadcast openDocuments list itself (and in the old
     // design could clobber a map-broadcast generation id — which is why the
     // id now lives in module state and travels over HTTP only).
-    async onAuthenticate({ token, documentName, requestHeaders }) {
-      assertAllowedOrigin(requestHeaders?.origin);
-      const expected = lifecycle?.expectedGenerationToken() ?? null;
-      if (expected === null || token !== expected) {
-        console.error(
-          `[Hocuspocus] Rejected stale-generation connection to ${documentName} ` +
-            `(client token ${describeRejectedToken(token)})`,
-        );
-        throw new Error("Connection rejected: stale server generation");
+    async onAuthenticate({ token, documentName, requestHeaders, context }) {
+      try {
+        // Checked at the handshake already (`sync-socket.ts`); repeated here so
+        // no other way of attaching a socket can skip it.
+        assertAllowedOrigin(requestHeaders.get("origin") ?? undefined);
+        const expected = lifecycle?.expectedGenerationToken() ?? null;
+        if (expected === null || token !== expected) {
+          console.error(
+            `[Hocuspocus] Rejected stale-generation connection to ${documentName} ` +
+              `(client token ${describeRejectedToken(token)})`,
+          );
+          throw new Error("Connection rejected: stale server generation");
+        }
+      } catch (err) {
+        // Hocuspocus 4 would accept a second Auth on this socket, and with it
+        // whatever the peer sent since the refusal. Stop reading instead.
+        context.peer.refused = true;
+        throw err;
       }
+      console.error(`[Hocuspocus] Client connected to: ${documentName}`);
 
       // No licence check here (#1521): a keyless install is a fully editable
       // editor with no AI, so browser connections are never clamped read-only.
@@ -307,88 +369,32 @@ export async function startHocuspocus(port: number): Promise<Hocuspocus> {
       console.error(`[Hocuspocus] Client disconnected from: ${documentName}`);
     },
 
-    async onLoadDocument({ document, documentName }) {
+    async onLoadDocument({ document, documentName, context }) {
       console.error(`[Hocuspocus] Loading document: ${documentName}`);
-
-      // If MCP tools have already created and populated a doc for this room,
-      // merge its state into the Hocuspocus-provided doc, then swap the map entry
-      const existing = documents.get(documentName);
-      const replaced = existing && existing !== document ? existing : undefined;
-      if (existing && existing !== document) {
-        const update = Y.encodeStateAsUpdate(existing);
-        Y.applyUpdate(document, update);
-        existing.destroy();
-        console.error(`[Hocuspocus] Merged pre-existing content into document: ${documentName}`);
+      try {
+        adoptRoomDocument(documentName, document);
+      } catch (err) {
+        // Hocuspocus 4 destroys the document and runs no unload hook, so the
+        // decision `afterUnloadDocument` would have made is made here. The
+        // socket has no document to serve; closed, its client tries again.
+        retireRoomDocument(documentName);
+        context.peer.close();
+        throw err;
       }
-
-      // The Hocuspocus-provided doc is now the authoritative instance
-      documents.set(documentName, document);
-
-      // Notify event queue to reattach observers to the new doc instance
-      if (lifecycle) {
-        lifecycle.onDocSwapped(documentName, document, replaced);
-      } else {
-        console.error(
-          `[Tandem] WARN: onDocSwapped callback not registered during doc load for ${documentName}. ` +
-            `Server-side observers will NOT be attached. Call installHocuspocusLifecycle() before starting Hocuspocus.`,
-        );
-      }
-
-      return document;
     },
 
     async afterUnloadDocument({ documentName }) {
-      if (lifecycle?.shouldKeepDocument(documentName)) {
-        console.error(`[Hocuspocus] Kept document in map (MCP still tracking): ${documentName}`);
-        return;
-      }
-      if (documents.has(documentName)) {
-        lifecycle?.onDocUnloaded(documentName);
-        documents.delete(documentName);
-        console.error(`[Hocuspocus] Unloaded document from map: ${documentName}`);
-      }
+      retireRoomDocument(documentName);
     },
   });
 
-  // Hocuspocus.listen() never settles when the bind fails: the error is an
-  // "error" event on its internal httpServer. listen() creates that server
-  // before it returns, and Node reports a bind error later, so a listener
-  // attached right after the call cannot miss it.
-  // The websocket options are `listen`'s THIRD positional argument — they reach
-  // `new Server(this, websocketOptions)` → `new WebSocketServer({ noServer: true,
-  // ...websocketOptions })`. `typeof null !== "number"`, so passing null for the
-  // port leaves the constructor's `port` in place. A `maxPayload` put on the
-  // Hocuspocus config object instead is silently ignored, which is why
-  // `hocuspocus-max-payload.test.ts` reads it back off the live WebSocketServer.
-  const listening = hocuspocusInstance.listen(null, null, {
+  const socket = await startSyncSocket({
+    hocuspocus,
+    port,
     maxPayload: MAX_SYNC_PAYLOAD_BYTES,
+    assertOrigin: assertAllowedOrigin,
+    onSocketError: logOversizedFrame,
   });
-  // biome-ignore lint/suspicious/noExplicitAny: reaching into Hocuspocus internals
-  const internal: Server | undefined = (hocuspocusInstance as any).server?.httpServer;
-  let onBindError: (err: Error) => void = () => {};
-  const bindFailed = new Promise<never>((_, reject) => {
-    onBindError = reject;
-  });
-  internal?.on("error", onBindError);
-  try {
-    await Promise.race([listening, bindFailed]);
-  } catch (err) {
-    hocuspocusInstance = null;
-    throw err;
-  }
-  internal?.on("error", (err: Error) => {
-    console.error(`[Tandem] Hocuspocus httpServer error: ${err.message}`);
-  });
-  internal?.removeListener("error", onBindError);
-
-  // Surface the frame-cap rejection. Same reach-in as above: Hocuspocus creates
-  // the WebSocketServer inside listen(), so this cannot be wired earlier.
-  // biome-ignore lint/suspicious/noExplicitAny: reaching into Hocuspocus internals
-  const wss = (hocuspocusInstance as any).server?.webSocketServer;
-  if (wss) {
-    wss.on("connection", (socket: { on: (ev: string, fn: (err: unknown) => void) => void }) => {
-      socket.on("error", logOversizedFrame);
-    });
-  }
-  return hocuspocusInstance;
+  hocuspocusInstance = hocuspocus;
+  return { ...socket, hocuspocus };
 }

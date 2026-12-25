@@ -101,6 +101,7 @@ import {
 } from "../../src/shared/constants.js";
 import { INTERNAL_ORIGIN, withInternal } from "../../src/shared/origins.js";
 import type { AnnotationReply } from "../../src/shared/types.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
@@ -864,7 +865,7 @@ describe("the local model's reply_to_annotation (#2360, Q2)", () => {
 // 2026-11-26; `docs/security.md` #2576).
 
 describe("a client connection's change to the replies map (#2360 §3)", () => {
-  const CONNECTION = { socketId: "tab-1" };
+  const CONNECTION = clientOrigin("tab-1");
   let events: TandemEvent[] = [];
   const sink = (e: TandemEvent) => {
     events.push(e);

@@ -29,11 +29,10 @@
  * transaction's body at once and its observers after, so the observer's own
  * push loop already reads the repaired rows.
  *
- * **Keyed on the connection** (R4.4): Hocuspocus 2.15.3 applies a client's
- * `Update` with its `Connection` as the origin, and a `SyncStep2` with the
- * connection too (`MessageReceiver.apply`, called by `Connection` with
- * itself). A `Connection` carries a string `socketId` (`mode.ts` reads it the
- * same way). The session restore, the CTRL load merge and `loadDocument`
+ * **Keyed on the connection** (R4.4): Hocuspocus applies a client's `Update`
+ * and `SyncStep2` alike with an origin that names the client's connection,
+ * whose shape `yjs/client-origin.ts` reads (as `mode.ts` does). The session
+ * restore, the CTRL load merge and `loadDocument`
  * apply with no origin, so they are never undone.
  */
 
@@ -78,15 +77,6 @@ const CLIENT_FIELDS = Object.freeze(
     (field) => CHAT_FIELD_CATEGORY[field] === "client",
   ),
 );
-
-/** Whether a transaction's origin is a Hocuspocus client connection. */
-export function isClientConnection(origin: unknown): boolean {
-  return (
-    typeof origin === "object" &&
-    origin !== null &&
-    typeof (origin as { socketId?: unknown }).socketId === "string"
-  );
-}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;

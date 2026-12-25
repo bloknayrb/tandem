@@ -131,6 +131,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The connection between the editor and Tandem's server runs on a current library version (Hocuspocus 4, #2099).** A web page from another site is now refused before a connection opens, instead of just after, and data sent before Tandem accepts a window is limited. A window still open from before the update reloads its documents by itself, as after any restart.
 - **Each of Tandem's local API routes has its own size limit, and checks where a request comes from before reading it (#2304).** A request to an address that does not exist is refused without being read.
 - **The npm version no longer looks in the folder you start it from for the helper that runs the assistant.** A folder made for the purpose could have had a program of its own run there. The desktop app always has the helper, so it never looked.
 
