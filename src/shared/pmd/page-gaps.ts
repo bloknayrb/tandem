@@ -34,8 +34,22 @@ export function gapStyle(nextStart: number, end: number, zoom: number): GapStyle
   // The gap itself is snapped too: a width that is not a whole number of
   // LayoutUnits is truncated to one, which loses up to a unit per gap and
   // drifts along the line (measured at CSS zoom 0.9 and 1.8).
-  const g = snap64(snap64(nextStart, zoom) - end, zoom);
-  return g < 0 ? { width: 0, marginStart: g } : { width: g, marginStart: 0 };
+  return styleOf(snap64(snap64(nextStart, zoom) - end, zoom), zoom);
+}
+
+/**
+ * A snapped gap as the length to send. A whole number of LayoutUnits k is
+ * not exact in binary, and the browser applies the zoom in floats and then
+ * truncates toward zero, so k / (64 · zoom) can land on k − 1 (k = 23 at CSS
+ * zoom 0.9 comes to 22.9999). The length sent is a quarter unit further from
+ * zero, which truncation and rounding both bring back to k.
+ */
+function styleOf(g: number, zoom: number): GapStyle {
+  const unit = 64 * zoom;
+  const k = Math.round(g * unit);
+  if (k === 0) return { width: 0, marginStart: 0 };
+  const sent = (k + Math.sign(k) * 0.25) / unit;
+  return k < 0 ? { width: 0, marginStart: sent } : { width: sent, marginStart: 0 };
 }
 
 /**
@@ -48,8 +62,11 @@ export function correctGap(
   measured: number,
   zoom: number,
 ): GapStyle {
-  const g = snap64(gap.width + gap.marginStart + (snap64(target, zoom) - measured), zoom);
-  return g < 0 ? { width: 0, marginStart: g } : { width: g, marginStart: 0 };
+  // The quarter unit in a sent length is rounded away again here.
+  return styleOf(
+    snap64(gap.width + gap.marginStart + (snap64(target, zoom) - measured), zoom),
+    zoom,
+  );
 }
 
 /**

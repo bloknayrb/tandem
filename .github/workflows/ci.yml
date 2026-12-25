@@ -738,10 +738,11 @@ jobs:
   # engine put them? Advisory (ADR-051) while editing on the page is dark;
   # tests/scripts/pmd-fidelity-wiring.test.ts pins the legs, the command, the
   # bounds file and which legs only measure. A leg runs with --measure until
-  # its bounds are recorded by hand in scripts/pmd-fidelity/bounds.json; it
-  # still fails on starts and baselines, counts, faces, glyphs and HarfBuzz. HarfBuzz is installed here only, at a
-  # pinned version, never into the repository's dependencies, so the release
-  # jobs never see it (#1949).
+  # its bounds are recorded by hand in scripts/pmd-fidelity/bounds.json. A
+  # measuring leg still takes out a zoom step whose start or baseline misses,
+  # and fails when zoom 1 does not pass or on counts, faces, glyphs and
+  # HarfBuzz. HarfBuzz is installed here only, at a pinned version, never into
+  # the repository's dependencies, so the release jobs never see it (#1949).
   pmd-fidelity:
     # WebKit runs on an Intel Mac, as rust-test's macOS leg does: Apple silicon
     # runners are scarce (tests/scripts/mac-runners-wiring.test.ts), and
@@ -780,7 +781,10 @@ jobs:
 
       - name: Install Playwright browser
         if: matrix.browser != 'msedge'
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        # No --with-deps: the runner images carry the libraries, and apt
+        # (a slow mirror, Google's apt source) fails jobs that touch it, as
+        # check-e2e found.
+        run: npx playwright install ${{ matrix.browser }}
 
       - name: Install HarfBuzz (this job only)
         shell: bash

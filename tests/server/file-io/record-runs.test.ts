@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SAMPLES } from "../../../scripts/pmd-fidelity/constants.js";
+import { SAMPLES, samplePath } from "../../../scripts/pmd-fidelity/constants.js";
 import {
   PmdLayout,
   prepareForLayout,
@@ -94,7 +94,7 @@ describe("readRuns", () => {
     const module = await wasm.compile(readFileSync("vendor/pmd-web/pmd.wasm"));
     const seen = new Set<string>();
     for (const name of SAMPLES) {
-      const src = readFileSync(`tests/fixtures/pmd/${name}.pmd`, "utf8").replace(/\r\n/g, "\n");
+      const src = readFileSync(samplePath(name), "utf8").replace(/\r\n/g, "\n");
       const prepared = prepareForLayout(src);
       if (!prepared.ok) throw new Error(`${name} did not prepare`);
       const record = new PmdLayout(module, prepared.text).record();

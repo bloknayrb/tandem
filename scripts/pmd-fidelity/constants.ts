@@ -2,6 +2,19 @@
 
 export const SAMPLES = ["fidelity", "article", "form", "invoice", "report"] as const;
 
+/**
+ * Where a sample lives: `fidelity` is Tandem's own (tests/fixtures/pmd-fidelity/),
+ * the rest are the spec's vendored samples (tests/fixtures/pmd/).
+ */
+export function samplePath(name: (typeof SAMPLES)[number]): string {
+  return name === "fidelity"
+    ? "tests/fixtures/pmd-fidelity/fidelity.pmd"
+    : `tests/fixtures/pmd/${name}.pmd`;
+}
+
+/** The hand-written golden counts for every sample. */
+export const GOLDEN_PATH = "tests/fixtures/pmd-fidelity/fidelity-golden.json";
+
 /** The desktop's zoom steps (`useWebViewZoom`: `ZOOM_MIN` 0.5 to `ZOOM_MAX` 2.0 by 0.1). */
 export const ZOOM_STEPS = Array.from(
   { length: 16 },

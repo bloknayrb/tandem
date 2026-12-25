@@ -4,7 +4,7 @@
  *
  *   npm run check:pmd-fidelity -- --leg chromium [--measure]
  *
- * For each sample in `tests/fixtures/pmd/`, at every desktop zoom step, once
+ * For each sample (`SAMPLES`, in `tests/fixtures/pmd/` and `pmd-fidelity/`), at every desktop zoom step, once
  * as CSS zoom and once as a device pixel ratio, it draws every run the way the
  * editable page will and measures each word against the engine:
  * - start and baseline: within `startPt` of the record, or the step does
@@ -35,7 +35,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, chromium, webkit } from "@playwright/test";
-import { LEGS, type Leg, SAMPLES, ZOOM_STEPS } from "./pmd-fidelity/constants.js";
+import {
+  GOLDEN_PATH,
+  LEGS,
+  type Leg,
+  SAMPLES,
+  samplePath,
+  ZOOM_STEPS,
+} from "./pmd-fidelity/constants.js";
 import { CORRECTIONS, type DrawOutput, drawAndMeasure, gapsScript } from "./pmd-fidelity/draw.js";
 import { type Golden, prepare, rawCounts, type Sample, worstGaps } from "./pmd-fidelity/prepare.js";
 
@@ -64,6 +71,7 @@ interface Hb {
     addText(t: string): void;
     guessSegmentProperties(): void;
     getGlyphPositions(): { xAdvance: number }[];
+    getGlyphInfos(): { codepoint: number }[];
   };
   Feature: { fromString(s: string): unknown };
   shape(font: unknown, buf: unknown, features?: unknown[]): void;
@@ -100,8 +108,14 @@ function shaperFor(hb: Hb) {
       buf.guessSegmentProperties();
       const feats = features.map(([t, v]) => hb.Feature.fromString(`${t}=${v}`));
       hb.shape(fonts[face].font, buf, feats.length ? feats : undefined);
+      // Glyph 0 is .notdef: the face does not hold a character it is asked
+      // for, which the browser-side probe misses when its fallbacks lack it too.
+      if (buf.getGlyphInfos().some((g) => g.codepoint === 0))
+        throw new Error(`face ${face} has no glyph for a character of ${JSON.stringify(text)}`);
       const units = buf.getGlyphPositions().reduce((s, p) => s + p.xAdvance, 0);
       const pt = (units * size) / fonts[face].upem;
+      if (!Number.isFinite(pt))
+        throw new Error(`HarfBuzz gave no advance for ${JSON.stringify(text)}`);
       cache.set(key, pt);
       return pt;
     };
@@ -110,6 +124,9 @@ function shaperFor(hb: Hb) {
 
 function launch(leg: Leg): Promise<Browser> {
   const executablePath = process.env.PMD_FIDELITY_BROWSER || undefined;
+  // Never measure a browser other than the one asked for.
+  if (executablePath && leg !== "chromium")
+    throw new Error(`PMD_FIDELITY_BROWSER applies to the chromium leg only, not ${leg}`);
   if (leg === "webkit") return webkit.launch();
   if (leg === "msedge") return chromium.launch({ channel: "msedge" });
   return chromium.launch(executablePath ? { executablePath } : {});
@@ -153,13 +170,16 @@ function judge(
   sample.runs.forEach((run, i) => {
     const base = Math.abs(out.baselines[i] - run.baseline);
     worstStart = Math.max(worstStart, base);
-    if (base > bounds.startPt) misses.push(`baseline ${base.toFixed(3)} pt, block ${run.block}`);
+    // Every comparison is written as !(x <= bound), so a NaN (a broken read
+    // or reference) fails rather than passing every test.
+    if (!(base <= bounds.startPt))
+      misses.push(`baseline ${base.toFixed(3)} pt, block ${run.block}`);
     run.words.forEach((w, k) => {
       words++;
       const m = out.words[i][k];
       const start = Math.abs(m.start - w.x);
       worstStart = Math.max(worstStart, start);
-      if (start > bounds.startPt)
+      if (!(start <= bounds.startPt))
         misses.push(`start ${start.toFixed(3)} pt "${w.text}", block ${run.block}`);
       const err = Math.abs(m.end - m.start - w.advance);
       dump?.push([
@@ -176,7 +196,7 @@ function judge(
       if (!leg || distrusted.has(run.face)) return;
       const over = err - (leg.a + 0.75 / (64 * z) + leg.k * w.advance);
       worstOver = Math.max(worstOver, over);
-      if (over > 0) failures.push(`width ${err.toFixed(4)} pt "${w.text}", block ${run.block}`);
+      if (!(over <= 0)) failures.push(`width ${err.toFixed(4)} pt "${w.text}", block ${run.block}`);
     });
   });
   return { zoom, mode, words, worstStart, worstOver, worstWidth, worstPerPt, failures, misses };
@@ -199,15 +219,13 @@ async function main(): Promise<void> {
   const dumpTo = valueOf("--dump");
   if (dumpTo) dump = [];
   const bounds = JSON.parse(readFileSync("scripts/pmd-fidelity/bounds.json", "utf8")) as Bounds;
-  const golden = JSON.parse(
-    readFileSync("tests/fixtures/pmd/fidelity-golden.json", "utf8"),
-  ) as Record<string, Golden>;
+  const golden = JSON.parse(readFileSync(GOLDEN_PATH, "utf8")) as Record<string, Golden>;
   const legBounds = bounds.legs[leg];
   const hb = await loadHarfBuzz();
   const problems: string[] = [];
   const samples: Sample[] = [];
   for (const name of SAMPLES) {
-    const src = readFileSync(`tests/fixtures/pmd/${name}.pmd`, "utf8");
+    const src = readFileSync(samplePath(name), "utf8");
     const g = golden[name];
     if (!g) throw new Error(`${name} has no golden counts`);
     const s = await prepare(name, src, g, shaperFor(hb));
@@ -237,7 +255,7 @@ async function main(): Promise<void> {
     for (const g of s.gaps) {
       counts[g.cls.kind] = (counts[g.cls.kind] ?? 0) + 1;
       worst = Math.max(worst, Math.abs(g.residual));
-      if (Math.abs(g.residual) > bounds.agreementPt) bad.add(g.face);
+      if (!(Math.abs(g.residual) <= bounds.agreementPt)) bad.add(g.face);
     }
     // A face with words but no unjustified gap to test HarfBuzz on is unverified:
     // its widths are not judged, and the report counts it.

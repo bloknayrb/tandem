@@ -203,11 +203,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   // share of the miss. Word k+1's miss includes the gaps before it, and those
   // are corrected in the same pass, so gap k takes only what word k+1 misses
   // beyond word k (gap 0 takes all of word 1's: word 0 sits where its run's box
-  // does). A line does not always converge: a corrected width can land on a
-  // LayoutUnit that moves the next word further than the correction, and the
-  // line then swings between two states (Chromium and Edge, CSS zoom 1.3 and
-  // 1.8). So each read also scores every line by its worst start, and after a
-  // last read each line is put back in the best state it was read in.
+  // does). Each read also scores every line by its worst start, and after a
+  // last read each line is put back in the best state it was read in, so a
+  // line that swings between two states ends in the better one. On Chromium
+  // the first write alone already lands every start (ADR rule 1).
   const worstOf = (l: Line, starts: number[]) =>
     starts.reduce(
       (w, x, k) => (k === 0 ? w : Math.max(w, Math.abs(x - snap64(l.xs[k] * PX, input.snapZoom)))),

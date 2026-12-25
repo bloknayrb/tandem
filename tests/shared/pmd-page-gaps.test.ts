@@ -21,7 +21,8 @@ describe("snap64", () => {
 
 describe("gapStyle", () => {
   it("sets a positive gap as the width", () => {
-    expect(gapStyle(20, 17, 1)).toEqual({ width: 3, marginStart: 0 });
+    // Sent a quarter LayoutUnit past the whole number of units it means.
+    expect(gapStyle(20, 17, 1)).toEqual({ width: 3 + 0.25 / 64, marginStart: 0 });
   });
 
   it("sets a zero gap as a zero width", () => {
@@ -29,23 +30,24 @@ describe("gapStyle", () => {
   });
 
   it("puts a negative gap in the margin, never in the width", () => {
-    expect(gapStyle(20, 20.5, 1)).toEqual({ width: 0, marginStart: -0.5 });
+    expect(gapStyle(20, 20.5, 1)).toEqual({ width: 0, marginStart: -0.5 - 0.25 / 64 });
   });
 
   it("snaps the gap itself to whole LayoutUnits, so a truncated width cannot drift", () => {
     const { width } = gapStyle(20, 17.003, 0.9);
-    expect(Math.abs(width * 64 * 0.9 - Math.round(width * 64 * 0.9))).toBeLessThan(1e-9);
+    // A whole number of units plus the quarter that keeps truncation on it.
+    expect(width * 64 * 0.9 - Math.trunc(width * 64 * 0.9)).toBeCloseTo(0.25, 6);
   });
 
   it("takes the gap from the snapped target", () => {
-    expect(gapStyle(20.004, 17, 1).width).toBe(3);
+    expect(gapStyle(20.004, 17, 1).width).toBe(3 + 0.25 / 64);
   });
 });
 
 describe("correctGap", () => {
   it("moves the gap by how far the next word missed", () => {
     expect(correctGap({ width: 3, marginStart: 0 }, 20, 20.25, 1)).toEqual({
-      width: 2.75,
+      width: 2.75 + 0.25 / 64,
       marginStart: 0,
     });
   });
@@ -53,8 +55,13 @@ describe("correctGap", () => {
   it("crosses into the margin when the gap turns negative", () => {
     expect(correctGap({ width: 0.25, marginStart: 0 }, 20, 20.5, 1)).toEqual({
       width: 0,
-      marginStart: -0.25,
+      marginStart: -0.25 - 0.25 / 64,
     });
+  });
+
+  it("reads a sent length back as the units it means", () => {
+    const sent = gapStyle(20, 17, 0.9);
+    expect(correctGap(sent, 20, 20, 0.9)).toEqual(sent);
   });
 });
 

@@ -9,7 +9,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { LEGS, REQUIRED_LEGS, SAMPLES, ZOOM_STEPS } from "../../scripts/pmd-fidelity/constants.js";
+import {
+  GOLDEN_PATH,
+  LEGS,
+  REQUIRED_LEGS,
+  SAMPLES,
+  ZOOM_STEPS,
+} from "../../scripts/pmd-fidelity/constants.js";
 import { ZOOM_MAX, ZOOM_MIN } from "../../src/shared/constants.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -120,7 +126,7 @@ describe("pmd-fidelity wiring", () => {
   });
 
   it("has a golden count for every sample", () => {
-    const golden = JSON.parse(read("tests/fixtures/pmd/fidelity-golden.json"));
+    const golden = JSON.parse(read(GOLDEN_PATH));
     expect(Object.keys(golden).sort()).toEqual([...SAMPLES].sort());
     for (const g of Object.values(golden) as {
       runs: number;
