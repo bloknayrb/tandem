@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Installing a new version while Tandem is open no longer loses your last words.** On Windows, the downloaded installer closed Tandem without letting it save, so what you typed in the last seconds was gone. It now asks, saves your documents, and then closes Tandem. Updating from inside Tandem always saved first.
 - **Saving a `.pmd` no longer rewrites touching HTML tags you didn't edit (#2788).** Two HTML tags side by side, such as `</div><script>`, at the start of an indented line or after a checklist box were saved as visible text, along with changes to the spelling of the rest of the paragraph. An unedited paragraph now keeps its bytes. When you do edit such a paragraph, only the tag that can't stay is written as text, and an edit is no longer refused because of HTML that runs over an indented line.
 - **Saving a Portable Markdown file keeps its page layout.** A `.pmd` can carry a record of its laid-out pages, and any edit used to remove it. Tandem now lays the pages out again as it saves and writes the new record. If it can't, the file is saved without the record, as before, and the notice says why.
 - **A Portable Markdown save that can't be written says why.** Bold, italic or strikethrough pressed right against other text sometimes can't be written in a `.pmd` file, and the save is refused. The message now says which formatting it is and what to change, and the editor scrolls to it. A save refused this way shows one notice, not two.

@@ -22,11 +22,194 @@
 ; removing Tandem itself must always succeed even if workspace scrub partially
 ; fails (the user can re-scrub manually).
 
-; Kill the sidecar before file replacement — Tauri's CheckIfAppIsRunning
-; (which runs immediately after this hook) handles the main binary with a
-; user-facing dialog, but does not know about the sidecar.
+; ---------------------------------------------------------------------------
+; Save, then close (TandemSaveAndClose)
+;
+; Running a downloaded installer while Tandem is open used to discard what was
+; typed since the server's last autosave: something below always force-closed
+; the server without asking it to save. The in-app updater was never affected;
+; it stops the server itself first. So this asks the server to save and stop
+; (POST /api/shutdown, the request the app itself makes), waits for that process
+; to end, and only then closes the app.
+;
+; It runs at three points, and all three are needed:
+;   1. Leaving the Welcome page. On an upgrade, Tauri's next page runs the OLD
+;      uninstaller by default, which force-closes Tandem before `Section
+;      Install`, so NSIS_HOOK_PREINSTALL alone would come too late.
+;   2. NSIS_HOOK_PREINSTALL: silent and passive installs show no pages, and
+;      Tandem may have been opened again since the Welcome page.
+;   3. NSIS_HOOK_PREUNINSTALL: a plain uninstall, and later versions' upgrades.
+;
+; Rules this depends on:
+;   - Wait on the server's PROCESS HANDLE, never on the name node-sidecar.exe.
+;     The app takes the server's exit for a crash and starts another at once,
+;     and the same executable runs MCP bridges for other apps.
+;   - Close the app before node-sidecar.exe, or it starts yet another server.
+;   - `nsis_tauri_utils::FindProcessCurrentUser` answers 0 for FOUND.
+;   - The pid comes from whatever answers on the port, so it is only ever waited
+;     on. Never terminate by it.
+;   - Every step is bounded. A server that hangs or is gone delays the install
+;     by about 20 seconds at most and never stops it.
+;   - curl by absolute path in the system folder, never by bare name, which
+;     would search the user-writable install directory.
+;
+; This file is included before Tauri defines ${MAINBINARYNAME} and $PassiveMode.
+; The macros may use them, because they expand later; the functions may not.
+; ---------------------------------------------------------------------------
+
+!define TANDEM_SHELL_EXE "tandem-desktop.exe"
+!define TANDEM_SERVER_EXE "node-sidecar.exe"
+!define TANDEM_HEALTH_URL "http://127.0.0.1:3479/health"
+!define TANDEM_SHUTDOWN_URL "http://127.0.0.1:3479/api/shutdown"
+; -q first: ignore any curlrc. No -L: never follow a redirect.
+!define TANDEM_CURL_FLAGS '-q --silent --fail --noproxy "*" --proto =http'
+; SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+!define TANDEM_WAIT_ACCESS 0x00101000
+
+Var TandemAsk      ; in: 1 = ask before closing. out: "cancel" if the user said no
+Var TandemCurl
+Var TandemServer   ; process handle, or 0
+Var TandemPost     ; 1 = the server may be asked to stop
+
+!macro TandemSaveAndCloseFunction un
+Function ${un}TandemSaveAndClose
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+
+    ; Tandem closed: nothing to save, and whatever is on the port is not its.
+    nsis_tauri_utils::FindProcessCurrentUser "${TANDEM_SHELL_EXE}"
+    Pop $0
+    ${If} $0 <> 0
+        Goto done
+    ${EndIf}
+
+    ${If} $TandemAsk = 1
+        MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Tandem is open.$\n$\nClick OK to save your documents and close Tandem." /SD IDOK IDOK confirmed
+        StrCpy $TandemAsk "cancel"
+        Goto done
+        confirmed:
+    ${EndIf}
+
+    StrCpy $TandemServer 0
+    StrCpy $TandemPost 1
+
+    ; $SYSDIR is SysWOW64 in this 32-bit installer; Sysnative is the real System32.
+    StrCpy $TandemCurl "$SYSDIR\curl.exe"
+    ${IfNot} ${FileExists} "$TandemCurl"
+        StrCpy $TandemCurl "$WINDIR\Sysnative\curl.exe"
+    ${EndIf}
+
+    ; Which process is the server? `"pid":` comes early in the answer, well
+    ; inside the 1024 characters NSIS keeps.
+    nsExec::ExecToStack /TIMEOUT=5000 '"$TandemCurl" ${TANDEM_CURL_FLAGS} --max-time 3 ${TANDEM_HEALTH_URL}'
+    Pop $0
+    Pop $1
+    ${If} $0 == "0"
+        StrCpy $2 0
+        find_pid:
+            StrCpy $3 $1 6 $2
+            ${If} $3 == ""
+                Goto pid_read
+            ${EndIf}
+            IntOp $2 $2 + 1
+            StrCmp $3 '"pid":' 0 find_pid
+        IntOp $2 $2 + 5
+        StrCpy $3 $1 10 $2
+        IntOp $3 $3 + 0
+        ${If} $3 > 0
+            System::Call 'kernel32::OpenProcess(i ${TANDEM_WAIT_ACCESS}, i 0, i r3) p .r0'
+            ${If} $0 P<> 0
+                StrCpy $TandemServer $0
+                ; Tandem's own server is always node-sidecar.exe. A different
+                ; program (an npm Tandem) is not ours to stop.
+                System::Call 'kernel32::QueryFullProcessImageNameW(p r0, i 0, w .r1, *i ${NSIS_MAX_STRLEN}) i .r2'
+                ${If} $2 <> 0
+                    StrLen $2 "\${TANDEM_SERVER_EXE}"
+                    StrCpy $1 $1 "" -$2
+                    ${If} $1 != "\${TANDEM_SERVER_EXE}"
+                        StrCpy $TandemPost 0
+                    ${EndIf}
+                ${EndIf}
+            ${Else}
+                ; Another user's, or one we may not touch: not this app's server.
+                StrCpy $TandemPost 0
+            ${EndIf}
+        ${EndIf}
+    ${EndIf}
+    pid_read:
+
+    ${If} $TandemPost = 1
+        DetailPrint "Saving your Tandem documents..."
+        nsExec::Exec /TIMEOUT=7000 '"$TandemCurl" ${TANDEM_CURL_FLAGS} --output NUL --max-time 5 --request POST ${TANDEM_SHUTDOWN_URL}'
+        Pop $0
+        ; Only these prove that the server never began to save: curl did not
+        ; start, nobody listens (7), the server refused (22). After anything
+        ; else, a timeout or a broken connection included, it may be saving.
+        ${If} $0 == "error"
+        ${OrIf} $0 == "7"
+        ${OrIf} $0 == "22"
+            DetailPrint "Tandem's server could not be asked to save ($0)."
+        ${ElseIf} $TandemServer P<> 0
+            System::Call 'kernel32::WaitForSingleObject(p $TandemServer, i 15000) i .r0'
+            DetailPrint "Tandem's server stopped ($0)."
+        ${Else}
+            Sleep 6000
+        ${EndIf}
+    ${EndIf}
+    ${If} $TandemServer P<> 0
+        System::Call 'kernel32::CloseHandle(p $TandemServer)'
+    ${EndIf}
+
+    ; The app first: it would start another server.
+    nsis_tauri_utils::KillProcessCurrentUser "${TANDEM_SHELL_EXE}"
+    Pop $0
+    nsis_tauri_utils::KillProcessCurrentUser "${TANDEM_SERVER_EXE}"
+    Pop $0
+
+    done:
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+FunctionEnd
+!macroend
+
+!insertmacro TandemSaveAndCloseFunction ""
+!insertmacro TandemSaveAndCloseFunction "un."
+
+; MUI2 gives this to the next page defined, which is Tauri's Welcome page.
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE TandemWelcomeLeave
+Function TandemWelcomeLeave
+    StrCpy $TandemAsk 1
+    Call TandemSaveAndClose
+    ${If} $TandemAsk == "cancel"
+        Abort ; stay on the Welcome page
+    ${EndIf}
+FunctionEnd
+
+; Silent, passive and update runs show no question.
+!macro TandemSetAsk
+    StrCpy $TandemAsk 1
+    ${If} ${Silent}
+    ${OrIf} $PassiveMode = 1
+    ${OrIf} $UpdateMode = 1
+        StrCpy $TandemAsk 0
+    ${EndIf}
+!macroend
+
+; The kill below stays for what the function leaves alone: a node-sidecar.exe
+; without the app (an MCP bridge started by another program) still locks the
+; file about to be replaced. Tauri's CheckIfAppIsRunning, which runs right after
+; this hook, only knows about the main binary.
 !macro NSIS_HOOK_PREINSTALL
-    nsis_tauri_utils::KillProcessCurrentUser "node-sidecar.exe"
+    !insertmacro TandemSetAsk
+    Call TandemSaveAndClose
+    ${If} $TandemAsk == "cancel"
+        Abort "Tandem is still open."
+    ${EndIf}
+    nsis_tauri_utils::KillProcessCurrentUser "${TANDEM_SERVER_EXE}"
     Pop $R0
     Sleep 2000
 !macroend
@@ -54,6 +237,11 @@
 ; has never actually run (the other being that nothing in the Rust binary
 ; parsed `--uninstall-scrub` until #1236).
 !macro NSIS_HOOK_PREUNINSTALL
+    !insertmacro TandemSetAsk
+    Call un.TandemSaveAndClose
+    ${If} $TandemAsk == "cancel"
+        Abort "Tandem is still open."
+    ${EndIf}
     ${If} $UpdateMode <> 1
         DetailPrint "Running Tandem uninstall scrub..."
         ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-scrub' $0

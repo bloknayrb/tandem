@@ -262,7 +262,8 @@ Two things sit outside it, for two different reasons:
 
 `/api/shutdown` is **not** one of them — it is covered by the invariant like every other
 mutator, and *additionally* gates itself, more strictly: its Origin half must permit an
-*absent* Origin (the Tauri shell's reqwest client sends none), which
+*absent* Origin (the Tauri shell's reqwest client sends none, and neither does the Windows
+installer, which asks an open Tandem to save before closing it), which
 `assertOriginAllowlisted` rejects. Do not read its hand-rolled gate as redundant.
 
 One consequence worth stating because it was documented usage: `tandem rotate-token` against
