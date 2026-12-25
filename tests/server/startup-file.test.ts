@@ -9,9 +9,11 @@ import {
   getOpenDocs,
 } from "../../src/server/mcp/document-service.js";
 import { maybeOpenStartupFile } from "../../src/server/startup-file.js";
+import { clearStartupNotices, getStartupNotices } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
+  MAX_FILE_SIZE,
   Y_MAP_ACTIVE_DOCUMENT_ID,
   Y_MAP_DOCUMENT_META,
 } from "../../src/shared/constants.js";
@@ -24,6 +26,7 @@ async function makeTmpDir(): Promise<string> {
 }
 
 afterEach(async () => {
+  clearStartupNotices();
   for (const id of getOpenDocs().keys()) {
     removeDoc(id);
     removeDocument(id);
@@ -60,6 +63,7 @@ describe("maybeOpenStartupFile", () => {
 
     const ok = await maybeOpenStartupFile(filePath);
     expect(ok).toBe(true);
+    expect(getStartupNotices()).toEqual([]);
     expect(getOpenDocs().size).toBe(1);
     const [openDoc] = [...getOpenDocs().values()];
     expect(openDoc.filePath).toBe(filePath);
@@ -79,6 +83,39 @@ describe("maybeOpenStartupFile", () => {
     const ok = await maybeOpenStartupFile("/definitely/does/not/exist.md");
     expect(ok).toBe(false);
     expect(getOpenDocs().size).toBe(0);
+  });
+
+  // #630: the user double-clicked this file and lands on another document.
+  it("tells the user which file did not open, without its path", async () => {
+    await maybeOpenStartupFile("/definitely/does/not/exist.md");
+    expect(getStartupNotices()).toMatchObject([
+      {
+        type: "general-error",
+        severity: "error",
+        message: 'Tandem couldn\'t open "exist.md" when it started. It was moved or deleted.',
+      },
+    ]);
+  });
+
+  it("says when the file is too large", async () => {
+    const dir = await makeTmpDir();
+    const filePath = path.join(dir, "big.md");
+    await fs.writeFile(filePath, "");
+    await fs.truncate(filePath, MAX_FILE_SIZE + 1);
+    expect(await maybeOpenStartupFile(filePath)).toBe(false);
+    expect(getStartupNotices().map((n) => n.message)).toEqual([
+      'Tandem couldn\'t open "big.md" when it started. It is too large for Tandem to open.',
+    ]);
+  });
+
+  it("names the file and gives no raw error when the reason is something else", async () => {
+    const dir = await makeTmpDir();
+    const filePath = path.join(dir, "binary.exe");
+    await fs.writeFile(filePath, "MZ");
+    await maybeOpenStartupFile(filePath);
+    expect(getStartupNotices().map((n) => n.message)).toEqual([
+      'Tandem couldn\'t open "binary.exe" when it started.',
+    ]);
   });
 
   it("returns false when env var points to an unsupported extension", async () => {

@@ -1,8 +1,8 @@
 /**
  * Route-sized `/api` body parsing, ahead of the SDK sub-app (#1981).
  *
- * **Why this exists.** `createMcpExpressApp` installs a bare `express.json()`
- * (body-parser's 100 kB default) inside the SDK sub-app, and server.ts mounts
+ * **Why this exists.** `createMcpExpressApp` installs an `express.json()` at
+ * body-parser's 100 kB default inside the SDK sub-app, and server.ts mounts
  * that sub-app at the ROOT, above every `/api` registrar. body-parser skips a
  * request whose stream has already been read, so whichever parser runs first
  * owns the body. Before this module the SDK's parser was first for every
@@ -14,7 +14,7 @@
  * **What it is.** A router mounted directly above the SDK sub-app mount, after
  * `authMiddleware`, `enforceLoopbackMutation` and the `/health` / well-known
  * GETs. It is NOT a registrar: it never answers a success. The only responses
- * it produces are a Host gate's 403, the own-window 403s below, a parse error
+ * it produces are a Host or Origin gate's 403, the own-window 403s below, a parse error
  * (forwarded to the outer `bodyErrorHandler`), or the scratchpad / licence
  * 413s, which are existing route code reused. Each route chain ends in a
  * parser, which calls `next()`, so routing continues into the SDK sub-app and
@@ -25,13 +25,13 @@
  * the limit each route really gets is its row in
  * {@link ROUTE_OWNED_BODY_PARSERS}.
  *
- * **Both Host checks stay in front of the parse, on purpose.** After
+ * **Every Host and Origin check stays in front of the parse, on purpose.** After
  * {@link exitRouterOnPreflight} (an OPTIONS leaves at once and gets its CORS
  * answer downstream), the router's first layer is a path-less `use` of
- * {@link sdkHostValidationFor} — a copy of
- * the SDK sub-app's own first layer — so it runs before any route layer
+ * {@link sdkRequestGateFor} — a copy of
+ * the SDK sub-app's own first layers (Host, then Origin) — so it runs before any route layer
  * decodes a `:ref` param, and every request reaching it would have hit the
- * identical check one layer later anyway: no Host refusal changes. Then each
+ * identical checks one layer later anyway: no refusal changes. Then each
  * route runs `lanAwareApiMiddleware` before its parser. The two accept sets
  * cannot be compared: the SDK's `localhostHostValidation` rejects
  * `tauri.localhost`, while `isHostAllowed` rejects `localhost`.
@@ -53,15 +53,19 @@
  * is made in THIS router, between `mw` and the parser, so a request that is not
  * from Tandem's own window (or, for the licence, an Origin-less local caller)
  * is answered 403 `OWN_WINDOW_ONLY` before a byte of its body is parsed. They
- * are the only refusals here that are not a Host, parse or size error.
+ * are the only refusals here that are not a Host, Origin, parse or size error.
  *
  * Pinned by `tests/server/api-body-limit.test.ts` (runtime limits, gate
  * ordering, the router's shape, and this table against the registrations).
  */
 import {
+  type CreateMcpExpressAppOptions,
   hostHeaderValidation,
   localhostHostValidation,
-} from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
+  localhostOriginValidation,
+  originValidation,
+} from "@modelcontextprotocol/express";
+import { localhostAllowedOrigins } from "@modelcontextprotocol/server";
 import express, { type Router } from "express";
 
 import {
@@ -80,6 +84,7 @@ import {
   API_BACKUPS_RESTORE,
   API_CLOSE,
   API_CONVERT,
+  API_DOCUMENT_MAKE_EDITABLE,
   API_DOCUMENT_RELOAD,
   API_EXTERNAL_CONFLICT_RESOLVE,
   API_LICENSE_ACTIVATE,
@@ -98,6 +103,7 @@ import {
   API_UPLOAD,
   API_WINDOW_COPY,
 } from "../../shared/api-paths.js";
+import { TAURI_HOSTNAME } from "../../shared/constants.js";
 import { API_INTEGRATIONS, API_INTEGRATIONS_APPLY } from "../../shared/integrations/contract.js";
 import {
   API_MODELS,
@@ -110,27 +116,64 @@ import { rejectOversizeLicenseBody, scratchpadJsonBody } from "./api-routes.js";
 import type { Handler } from "./routes/_shared.js";
 import { windowCopyBody } from "./routes/window-copy.js";
 
+/** The `createMcpExpressApp` options that decide which requests it refuses. */
+export type SdkRequestGateOptions = Pick<
+  CreateMcpExpressAppOptions,
+  "allowedHosts" | "allowedOrigins"
+> & { host: string };
+
 /**
- * The SDK sub-app's Host check, rebuilt from the same inputs.
+ * What Tandem's own SDK sub-app is created with. One value for both the
+ * sub-app and {@link sdkRequestGateFor}, so they cannot be given different lists.
  *
- * A line-for-line copy of `createMcpExpressApp`'s branch
- * (`@modelcontextprotocol/sdk/server/express.js`): `allowedHosts` given →
- * `hostHeaderValidation(allowedHosts)`; else a localhost bind →
- * `localhostHostValidation()`; else nothing. The SDK has already logged its
- * own all-interfaces warning for `0.0.0.0` / `::`, so this does not repeat it.
+ * - `allowedHosts`, only on a non-loopback bind: activates the SDK's Host check
+ *   for `/mcp`. authMiddleware's loopback bypass runs before it, so without the
+ *   list a rebound name would pass. The SDK compares `URL.hostname`, so these
+ *   are bare hostnames, no port.
+ * - `allowedOrigins`, always: since v2 the sub-app also refuses a foreign
+ *   `Origin` (403), and its default list is localhost names only. The Windows
+ *   desktop window is `http://tauri.localhost` and the sub-app sits in front of
+ *   every `/api` route, so on the default the desktop app could make no call at
+ *   all (#1505). It matches hostnames, any scheme and port: this is the outer
+ *   check, and the per-route origin gates still decide exactly.
+ */
+export function sdkAppOptionsFor(host: string, resolvedLanIP?: string): SdkRequestGateOptions {
+  const names = [...localhostAllowedOrigins(), TAURI_HOSTNAME];
+  if (!resolvedLanIP) return { host, allowedOrigins: names };
+  const withLan = [...names, resolvedLanIP];
+  return { host, allowedHosts: withLan, allowedOrigins: withLan };
+}
+
+const SDK_LOCALHOST_BINDS = ["127.0.0.1", "localhost", "::1"];
+
+/**
+ * The SDK sub-app's Host and Origin checks, rebuilt from the same inputs.
+ *
+ * A copy of `createMcpExpressApp`'s two branches (`@modelcontextprotocol/express`),
+ * in its order: Host, then Origin. For each, an explicit list wins; else a
+ * localhost bind gets the localhost validator; else nothing. The SDK has
+ * already logged its own all-interfaces warning for `0.0.0.0` / `::`, so this
+ * does not repeat it.
  *
  * It is a copy, and a copy can drift: `tests/server/api-body-limit.test.ts`
  * builds both for every config and asserts identical answers, so an SDK
- * upgrade that changes the branch fails that suite instead of silently
- * changing which Host the pre-parse router admits. The pass-through arm is
- * kept for parity only — under `LAN_BIND_ENABLED = false` the bind backstop
- * limits `host` to a loopback name, so the shipped path is always one of the
- * two validators.
+ * upgrade that changes a branch fails that suite instead of silently changing
+ * which request the pre-parse router admits. The arms with no check are kept
+ * for parity only — under `LAN_BIND_ENABLED = false` the bind backstop limits
+ * `host` to a loopback name, so the shipped path always has both validators.
  */
-export function sdkHostValidationFor(host: string, allowedHosts?: string[]): Handler {
-  if (allowedHosts) return hostHeaderValidation(allowedHosts);
-  if (["127.0.0.1", "localhost", "::1"].includes(host)) return localhostHostValidation();
-  return (_req, _res, next) => next();
+export function sdkRequestGateFor({
+  host,
+  allowedHosts,
+  allowedOrigins,
+}: SdkRequestGateOptions): Handler {
+  const gate = express.Router();
+  const localBind = SDK_LOCALHOST_BINDS.includes(host);
+  if (allowedHosts) gate.use(hostHeaderValidation(allowedHosts));
+  else if (localBind) gate.use(localhostHostValidation());
+  if (allowedOrigins) gate.use(originValidation(allowedOrigins));
+  else if (localBind) gate.use(localhostOriginValidation());
+  return gate;
 }
 
 /** How a listed route's body is parsed. See {@link ROUTE_OWNED_BODY_PARSERS}. */
@@ -210,6 +253,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_EXTERNAL_CONFLICT_RESOLVE]: "small",
   [API_READ_ONLY_FILE_RESOLVE]: "small",
   [API_PMD_COMMENTS]: "small",
+  [API_DOCUMENT_MAKE_EDITABLE]: "small",
   [API_ANNOTATION_REPLY]: "small",
   [API_REMOVE_ANNOTATION]: "small",
   [API_SESSIONS_DELETE]: "small",
@@ -248,8 +292,8 @@ function pathsOf(kind: RouteBodyKind): string[] {
 }
 
 export interface ApiBodyPreParserDeps {
-  /** {@link sdkHostValidationFor} over the SDK sub-app's own `host` / `allowedHosts`. */
-  sdkHostGate: Handler;
+  /** {@link sdkRequestGateFor} over the SDK sub-app's own options. */
+  sdkRequestGate: Handler;
   /** The same `lanAwareApiMiddleware` the registrations use. */
   mw: Handler;
   /** The 70 MB parser — given to `/api/upload` only. */
@@ -277,7 +321,7 @@ export interface ApiBodyPreParserDeps {
 }
 
 export function createApiBodyPreParser({
-  sdkHostGate,
+  sdkRequestGate,
   mw,
   largeBody,
   modelsOwnWindowGate,
@@ -287,7 +331,7 @@ export function createApiBodyPreParser({
 }: ApiBodyPreParserDeps): Router {
   const router = express.Router();
   router.use(exitRouterOnPreflight);
-  router.use(sdkHostGate);
+  router.use(sdkRequestGate);
   router.post(pathsOf("upload"), mw, largeBody);
   router.post(pathsOf("reload"), mw, reloadBodyParser);
   router.post(pathsOf("scratchpad"), mw, scratchpadJsonBody);

@@ -33,7 +33,7 @@ import {
   resolveSafeCwd,
   resolveSafeCwdAsync,
   samePath,
-} from "../../../src/server/launcher/supervisor.js";
+} from "../../../src/server/launcher/safe-cwd.js";
 
 /** Build a Windows-shaped path without writing backslash escapes inline. */
 const BACKSLASH = String.fromCharCode(92);

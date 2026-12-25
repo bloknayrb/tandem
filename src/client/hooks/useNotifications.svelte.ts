@@ -203,6 +203,8 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     );
   };
 
+  const stays = (toast: Toast) => toast.stay === true || toast.action?.stay === true;
+
   // A coalescing re-push can keep its id and change severity (info → error):
   // the other announcer then still names that id and would speak it too, so
   // it is cleared rather than left pointing at a toast now spoken elsewhere.
@@ -226,7 +228,7 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
         next[idx] = updated;
         toasts = next;
         announce(updated);
-        if (updated.action?.stay !== true) schedulePopDismiss(updated.id, updated.severity);
+        if (!stays(updated)) schedulePopDismiss(updated.id, updated.severity);
         return;
       }
     }
@@ -235,13 +237,13 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     while (next.length > MAX_VISIBLE_TOASTS) {
       // The oldest non-staying toast, never counting the one just pushed
       // (the last); if every other toast stays, the oldest, as before.
-      const i = next.findIndex((t, k) => k < next.length - 1 && t.action?.stay !== true);
+      const i = next.findIndex((t, k) => k < next.length - 1 && !stays(t));
       const [evicted] = next.splice(i === -1 ? 0 : i, 1);
       clearPopTimer(evicted.id);
     }
     toasts = next;
     announce(newToast);
-    if (newToast.action?.stay !== true) schedulePopDismiss(newToast.id, newToast.severity);
+    if (!stays(newToast)) schedulePopDismiss(newToast.id, newToast.severity);
   };
 
   // ---- persistent activity list ----
@@ -262,8 +264,8 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
         // Presence-check before mutating (guards a late timer post-destroy).
         if (!activity.some((a) => a.id === id)) return;
         activity = activity.filter((a) => a.id !== id);
-        // The tray row goes; a toast whose action stays is kept until closed.
-        toasts = toasts.filter((t) => t.id !== id || t.action?.stay === true);
+        // The tray row goes; a toast that stays is kept until closed.
+        toasts = toasts.filter((t) => t.id !== id || stays(t));
         scheduleSave();
       }, remaining),
     );
@@ -354,7 +356,7 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     ingest(notification, true, action);
   };
 
-  // ---- SSE: ambient, info stays quiet ----
+  // ---- SSE: ambient, info stays quiet, except the answer to the user's own click (#1590) ----
   const url = `${MCP_BASE_URL}${API_NOTIFY_STREAM}`;
   const es = new EventSource(url);
 
@@ -377,7 +379,7 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     if (seenStreamIds.has(notification.id)) return;
     seenStreamIds.add(notification.id);
     fromStream.add(notification.id);
-    ingest(notification, false);
+    ingest(notification, notification.type === "made-editable");
     try {
       opts.onStreamNotice?.(notification);
     } catch (err) {

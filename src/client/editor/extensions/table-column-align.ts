@@ -69,8 +69,9 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
  *    span a non-text node exactly) and is accepted with no warning. `text-align`
  *    on a `<tr>` then inherits into every cell in that row without its own
  *    class, so one ragged row can centre an entire header. Ragged tables are
- *    reachable: `mdast-ydoc.ts:233-250` does not pad short rows, and `fixTables`
- *    runs from `tableEditing()`'s `appendTransaction`, which
+ *    reachable: the loader fills short rows up (`squareTables`), but not past
+ *    its limit nor in an unsaved session an older version wrote, and
+ *    `fixTables` runs from `tableEditing()`'s `appendTransaction`, which
  *    `EditorState.create` never calls.
  *
  *    An earlier revision also carried an explicit `if (relPos === 0) continue;`

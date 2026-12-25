@@ -12,7 +12,7 @@ import {
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
 import type { LauncherStandby, TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
-import type { AiRemedy } from "../hooks/useAiReadiness.svelte";
+import type { AiRemedy } from "../status/ai-cta";
 
 export type DoneHeaderState = "connected" | "waiting" | "partial";
 

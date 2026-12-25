@@ -78,6 +78,8 @@ export const API_EXTERNAL_CONFLICT_RESOLVE = "/api/external-conflict/resolve";
 // Answer the read-only-file prompt (#2273): overwrite the read-only file
 // anyway (POSIX only), or stop asking on autosave for this open document.
 export const API_READ_ONLY_FILE_RESOLVE = "/api/read-only-file/resolve";
+// The status bar's "Make editable" / "Edit a copy" (#1590). Tandem's own window only.
+export const API_DOCUMENT_MAKE_EDITABLE = "/api/document/make-editable";
 
 // --- Annotations ------------------------------------------------------------
 export const API_ANNOTATION_REPLY = "/api/annotation-reply";

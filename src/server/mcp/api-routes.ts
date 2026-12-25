@@ -15,6 +15,7 @@ import {
   API_CONVERT,
   API_DIAGNOSTICS,
   API_DOCUMENT_COMPARE,
+  API_DOCUMENT_MAKE_EDITABLE,
   API_DOCUMENT_RAW,
   API_DOCUMENT_RELOAD,
   API_EXTERNAL_CONFLICT_RESOLVE,
@@ -71,6 +72,7 @@ import {
   makeDeactivateLicenseHandler,
   makeGetLicenseStatusHandler,
 } from "./routes/license.js";
+import { makeMakeEditableHandler } from "./routes/make-editable.js";
 import { handleMode } from "./routes/mode.js";
 import { handleModeRelease } from "./routes/mode-release.js";
 import { handleNotifyStream } from "./routes/notify-stream.js";
@@ -573,6 +575,14 @@ export function registerApiRoutes(
   // the handler, like external-conflict above.
   app.options(API_READ_ONLY_FILE_RESOLVE, mw);
   app.post(API_READ_ONLY_FILE_RESOLVE, mw, largeBody, handleResolveReadOnlyFile);
+  // "Make editable" (#1590). Own window + loopback, inside the handler.
+  app.options(API_DOCUMENT_MAKE_EDITABLE, mw);
+  app.post(
+    API_DOCUMENT_MAKE_EDITABLE,
+    mw,
+    largeBody,
+    makeMakeEditableHandler(licenseDeps?.ownWindow),
+  );
 
   // Annotation reply: browser user posts a reply to an annotation thread.
   app.options(API_ANNOTATION_REPLY, mw);

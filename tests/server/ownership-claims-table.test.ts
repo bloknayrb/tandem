@@ -43,7 +43,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
@@ -831,12 +831,10 @@ const DOCUMENT_MARKS = [
   "<noDocumentError>",
   "INVALID_RANGE",
   "INVALID_ARGUMENT",
-  "<refused>",
   "<noDocumentError>",
   "<refused>",
   "INVALID_ARGUMENT",
   "FORMAT_ERROR",
-  "INVALID_ARGUMENT",
   "<noDocumentError>",
   "READ_ONLY",
   "FORMAT_ERROR",
@@ -856,6 +854,10 @@ const DOCUMENT_MARKS = [
   // `insertRefusal`: tandem_editList's insert markdown, missing or over the cap (#2610).
   "INVALID_ARGUMENT",
   "FILE_TOO_LARGE",
+  // `refusedRange`: a tandem_edit range its own arguments rule out.
+  "<refused>",
+  // `itemsRefusal`: that markdown, parsed to no items.
+  "INVALID_ARGUMENT",
   // `refusalBefore`: a Markdown argument the bounded parser refuses as too large,
   // slow or deep (#2610). `PARSE_BUSY`, decided by the server's state, claims.
   "<parsed>",

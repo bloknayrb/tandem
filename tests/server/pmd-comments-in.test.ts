@@ -6,7 +6,7 @@
  * them, so the user's own records are never written; Claude never sees one
  * that wasn't sent; and no text of theirs reaches a notice.
  */
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";

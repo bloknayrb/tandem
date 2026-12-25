@@ -6,6 +6,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Table } from "mdast";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { getAdapter } from "../../../src/server/file-io/index.js";
@@ -199,6 +200,20 @@ describe("parseMarkdownTree (#2610)", () => {
       await expect(
         parseMarkdownTree("word ".repeat(2_000), { inlineMaxChars: 0, maxReplyChars: 100 }),
       ).rejects.toMatchObject({ code: "FILE_TOO_LARGE", reason: "parse-memory" });
+    },
+    WORKER_TEST_TIMEOUT,
+  );
+
+  it(
+    "reads an uneven table the same way in the worker, with and without filling it up",
+    async () => {
+      const text = "| a | b |\n|---|---|\n| 1 |\n";
+      for (const evenTables of [true, false]) {
+        const viaWorker = await parseMarkdownTree(text, { inlineMaxChars: 0, evenTables });
+        expect(viaWorker).toEqual(await parseMarkdownTree(text, { evenTables }));
+        const [table] = viaWorker.children as Table[];
+        expect(table.children[1].children).toHaveLength(evenTables ? 2 : 1);
+      }
     },
     WORKER_TEST_TIMEOUT,
   );

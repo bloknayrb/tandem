@@ -57,6 +57,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_NODE_VERSION } from "../node-sidecar-version.mjs";
+import { uncoveredOverlaySettings } from "./config-overlays.mjs";
 import {
   byCodeUnit,
   chimeLicenceProblems,
@@ -438,6 +439,15 @@ function collectClientModules(dir) {
  * version, licence and text are read from the host's own third-party notices
  * file, so the table holds only the attribution, which the sourcemap path
  * loses. An entry nothing used fails the build.
+ *
+ * A host with no notices file needs `version` and `license` in the entry, and
+ * the text in overrides/npm/. The version must match the one in the sourcemap
+ * path, so a host upgrade that inlines another version fails here.
+ *
+ * `publishedIn` is for a workspace package the same project never publishes by
+ * itself: the host's own licence covers it, and the host has no notices file
+ * for it. It must share the host's npm scope, so it can't be used to put a
+ * third party's code under the wrong licence.
  */
 const inlinedTable = (() => {
   const path = join(OVERRIDES_DIR, "npm-inlined.json");
@@ -455,6 +465,40 @@ function inlinedComponent(name, bundle, mod) {
     );
   }
   inlinedTable.used.add(name);
+  if (entry.publishedIn) {
+    const scope = /^@[^/]+\//.exec(name)?.[0];
+    if (!scope || !entry.publishedIn.startsWith(scope)) {
+      fail(`${name} is mapped to ${entry.publishedIn} by publishedIn, but they share no npm scope`);
+    }
+    const host = join(REPO, "node_modules", entry.publishedIn);
+    if (!existsSync(join(host, "package.json"))) fail(`${entry.publishedIn} is not installed`);
+    return {
+      ...readNpmPackage(host),
+      name,
+      textSource: `${entry.publishedIn} (published only as part of it)`,
+      includedIn: [],
+    };
+  }
+  if (entry.version) {
+    const traced = mod
+      .split("\\")
+      .join("/")
+      .includes(`/${name.replace("/", "+")}@${entry.version}`);
+    if (!traced) {
+      fail(
+        `${name} is listed as ${entry.version} in npm-inlined.json, but ${relative(REPO, mod)} does not ` +
+          "name that version. Check what the host inlined now, and its licence text.",
+      );
+    }
+    return {
+      name,
+      version: entry.version,
+      license: entry.license,
+      repository: "",
+      texts: [],
+      includedIn: [],
+    };
+  }
   const hostRoot = join(REPO, "node_modules", entry.inlinedBy);
   const hostFiles = existsSync(hostRoot) ? findVendoredLicenceFiles(hostRoot) : [];
   const esc = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -559,19 +603,29 @@ function collectNpm() {
 }
 
 /**
- * Tauri merges tauri.<platform>.conf.json (and TAURI_CONFIG / --config) over
- * tauri.conf.json. This script reads only tauri.conf.json, so an overlay
- * could add resources or features it never sees. Refuse rather than guess.
+ * This script reads only tauri.conf.json, so refuse any overlay that could add
+ * resources or features it never sees (see config-overlays.mjs). A file named
+ * tauri.<platform>.conf.json is merged by its name, others through --config.
  */
 function refuseTauriConfigOverlays() {
-  const overlays = readdirSync(join(REPO, "src-tauri")).filter(
-    (f) => /^tauri\..+\.conf\.json5?$/.test(f) || /^Tauri(\..+)?\.toml$/.test(f),
-  );
-  if (overlays.length > 0 || process.env.TAURI_CONFIG) {
-    fail(
-      `Tauri config overlays present (${[...overlays, process.env.TAURI_CONFIG ? "TAURI_CONFIG" : ""].filter(Boolean).join(", ")}); ` +
-        "the notices read only tauri.conf.json. Teach desktopBundles and walkCrates to merge them first.",
-    );
+  const overlays = readdirSync(join(REPO, "src-tauri"))
+    .filter((f) => /^tauri\..+\.conf\.json5?$/.test(f) || /^Tauri(\..+)?\.toml$/.test(f))
+    .map((f) => [f, () => readFileSync(join(REPO, "src-tauri", f), "utf8")]);
+  const merged = process.env.TAURI_CONFIG;
+  if (merged) overlays.push(["TAURI_CONFIG", () => merged]);
+  for (const [name, read] of overlays) {
+    let uncovered;
+    try {
+      uncovered = uncoveredOverlaySettings(JSON.parse(read()));
+    } catch {
+      uncovered = ["(not readable as JSON)"];
+    }
+    if (uncovered.length > 0) {
+      fail(
+        `Tauri config overlay ${name} sets ${uncovered.join(", ")}; the notices read only ` +
+          "tauri.conf.json. Teach desktopBundles and walkCrates to merge it first.",
+      );
+    }
   }
 }
 
@@ -1109,7 +1163,8 @@ function runDesktop() {
           : []),
         ...(triple.includes("linux")
           ? [
-              "The Linux AppImage also bundles system libraries (GTK, WebKitGTK and their",
+              "The Linux AppImage also bundles system libraries (GTK, WebKitGTK, GStreamer with",
+              "the plugins that play sound, PulseAudio's client library, and their",
               "dependencies) taken from the build machine's distribution, under the licences of",
               "that distribution's packages.",
             ]

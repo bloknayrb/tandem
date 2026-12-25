@@ -72,7 +72,7 @@ const DEPS = {
  * since a test that lists `hasSession` and `push` stays green forever no matter
  * what is added beside them.
  */
-const PUBLIC_KEYS = ["status", "transport", "version"];
+const PUBLIC_KEYS = ["app", "status", "transport", "version"];
 
 function callWith(remoteAddress: string | undefined): Record<string, unknown> {
   const res = makeMockRes();

@@ -7,13 +7,13 @@
  */
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiChip } from "../../src/client/hooks/useAiReadiness.svelte";
 import { RESUME_GRACE_MS } from "../../src/client/panels/chat-resume";
 import {
   type ChatResumeReadiness,
   createChatResume,
   RESUME_FIRST_READ_MS,
 } from "../../src/client/panels/useChatResume.svelte";
+import type { AiChip } from "../../src/client/status/ai-cta";
 import type { LauncherStandby } from "../../src/shared/launcher/contract";
 
 function fakeReadiness() {

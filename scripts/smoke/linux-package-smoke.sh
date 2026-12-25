@@ -6,77 +6,51 @@
 # install matrix, without a VM -- see
 # docs/spikes/linux-container-install-smoke.md.
 #
-#   docker run --rm -v "<dir-with-artifacts>:/art" ubuntu:22.04 \
-#     bash /art/linux-package-smoke.sh deb
-#   docker run --rm -v "<dir-with-artifacts>:/art" fedora:44 \
-#     bash /art/linux-package-smoke.sh rpm
+#   docker run --rm -v "<dir-with-artifacts>:/art" -v "$PWD/scripts/smoke:/smoke" \
+#     ubuntu:22.04 bash /smoke/linux-package-smoke.sh deb
+#   docker run --rm -v "<dir-with-artifacts>:/art" -v "$PWD/scripts/smoke:/smoke" \
+#     fedora:44 bash /smoke/linux-package-smoke.sh rpm
 #
 # The release workflow runs the .deb on ubuntu:22.04, ubuntu:24.04, debian:12
-# and debian:13, and the .rpm on fedora:44.
+# and debian:13, and the .rpm on fedora:44. A third mode, `appimage`, checks that
+# the AppImage can play sound, on ubuntu:22.04; it is all in
+# appimage-sound-smoke.sh.
 #
 # Exit codes are distinct on purpose, because this is meant to gate CI and a
 # gate that cannot tell "the package is broken" from "the network is down"
 # will be muted the first week it flakes:
 #
 #   0    all checks passed
-#   1..N that many real package defects
+#   1    real package defects; the RESULT line says how many
 #   2    usage / no artifact
 #   3    ENVIRONMENT fault -- repository metadata could not be fetched.
 #        Nothing was learned about the package. Retry; do not read as a defect.
 set -u
 
-MODE="${1:?usage: linux-package-smoke.sh <deb|rpm> [artifact-path]}"
+MODE="${1:?usage: linux-package-smoke.sh <deb|rpm|appimage> [artifact-path]}"
 ART="${2:-}"
-FAILURES=0
+. "$(dirname "$0")/ubuntu-harness.sh"
+
+# An AppImage is not installed, so nothing below applies to it.
+if [ "$MODE" = appimage ]; then
+  exec bash "$(dirname "$0")/appimage-sound-smoke.sh" ${ART:+"$ART"}
+fi
 
 # Mirrors DOCX_ENABLED (src/shared/constants.ts). While .docx ships dark
 # (ADR-053) the package must NOT register the Word MIME type.
 # tests/build/file-association-alignment.test.ts keeps this equal to the flag.
 DOCX_EXPECTED=0
 
-fail() { echo "  !! FAIL: $*"; FAILURES=$((FAILURES + 1)); }
-pass() { echo "  ok: $*"; }
-# Bail immediately rather than accumulating: every check after this point would
-# report a fault of the harness as a fault of the package.
-envfail() {
-  echo
-  echo "  ENVIRONMENT FAULT: $*"
-  echo "  The package was NOT evaluated. This is not a packaging defect."
-  echo "RESULT: ENVIRONMENT (exit 3)"
-  exit 3
-}
-
-# Docker's default bridge has no IPv6 route, but the distro mirrors resolve
-# AAAA-first. Without pinning IPv4, apt reports every dependency as
-# "not going to be installed" -- which reads exactly like a packaging defect
-# rather than the harness network fault it is. Pin it so a broken environment
-# can never masquerade as a broken package.
 case "$MODE" in
   deb)
-    echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
-    echo 'Acquire::Retries "5";'      > /etc/apt/apt.conf.d/99retries
-    # Some networks cannot reach archive.ubuntu.com at all (it returned HTTP
-    # 000 on every IP from the machine this was written on, while three other
-    # mirrors returned 200). Probe candidates with
-    #   curl -4 -o /dev/null -w '%{http_code}' \
-    #     http://<mirror>/ubuntu/dists/jammy/Release
-    # and override, rather than reading apt's dependency errors as real.
-    # Ubuntu-only: Debian images name deb.debian.org, which this leaves alone.
-    # Ubuntu 24.04 moved its sources to deb822 (sources.list.d/ubuntu.sources)
-    # and left sources.list a comment, so both forms are rewritten.
-    if [ -n "${TANDEM_APT_MIRROR:-}" ]; then
-      for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do
-        [ -f "$f" ] && sed -i "s|http://archive.ubuntu.com|${TANDEM_APT_MIRROR}|g" "$f"
-      done
-      echo "apt mirror override: $TANDEM_APT_MIRROR"
-    fi
+    apt_configure
     [ -n "$ART" ] || ART=$(ls /art/*.deb 2>/dev/null | head -1)
     ;;
   rpm)
     echo 'ip_resolve=4' >> /etc/dnf/dnf.conf
     [ -n "$ART" ] || ART=$(ls /art/*.rpm 2>/dev/null | head -1)
     ;;
-  *) echo "unknown mode '$MODE' (expected deb|rpm)"; exit 2 ;;
+  *) echo "unknown mode '$MODE' (expected deb|rpm|appimage)"; exit 2 ;;
 esac
 
 [ -f "$ART" ] || { echo "no $MODE artifact found (looked in /art)"; exit 2; }
@@ -98,14 +72,7 @@ echo "=== [2] install ==="
 # "Depends: X but it is not going to be installed", which is indistinguishable
 # from a genuinely missing dependency and is how this harness first lied.
 if [ "$MODE" = deb ]; then
-  export DEBIAN_FRONTEND=noninteractive
-  # Error-Mode=any: by default apt-get update exits 0 when every index fails
-  # to download (it only prints W: lines), so the envfail below never fired
-  # and an unreachable mirror was reported as a packaging defect after all.
-  # Cost: a flake in any one pocket (e.g. -security) now also reads as an
-  # environment fault, i.e. "not evaluated", which is the honest answer.
-  apt-get update -qq -o APT::Update::Error-Mode=any 2>&1 | tail -2
-  [ "${PIPESTATUS[0]}" -eq 0 ] || envfail "apt-get update failed (mirror unreachable?). Try TANDEM_APT_MIRROR=<mirror>."
+  apt_refresh
   apt-get install -y --no-install-recommends "$ART" 2>&1 | tail -8
   rc=${PIPESTATUS[0]}
 else
@@ -224,5 +191,4 @@ ORPHAN_DIRS=$(find /usr/lib/Tandem -type d 2>/dev/null | wc -l)
 [ "$ORPHAN_DIRS" -gt 0 ] && echo "  note: $ORPHAN_DIRS empty directories remain (expected; not a failure)"
 
 echo
-if [ "$FAILURES" -eq 0 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL ($FAILURES)"; fi
-exit "$FAILURES"
+finish

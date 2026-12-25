@@ -82,7 +82,7 @@ describe("math fuzz", () => {
           .replaceAll("\\$", "")
           .replace(/\$+/g, (r) => (r.length > 1 ? "$$$" : "$5"));
         if (/\$5[^$]*\$(?!5)/.test(source)) continue;
-        expect(settled(mdParser.parse(source)), `seed ${seed}`).toBe(
+        expect(settled(mdParser.parse(source, { evenTables: false })), `seed ${seed}`).toBe(
           settled(plain.parse(source) as Root),
         );
       }

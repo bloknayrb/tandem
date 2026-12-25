@@ -3,7 +3,8 @@
  * the tree back as JSON, or a refusal when it nests too deeply. It also runs
  * the two Portable Markdown jobs whose cost an untrusted file controls:
  * reading a `.pmd` (`pmd-load`), listing its comments (`pmd-comments`) and
- * merging an edit back into one (`pmd-save`).
+ * merging an edit back into one (`pmd-save`), and `session-text`: writing a
+ * saved session's document out as text (#2619).
  *
  * Bundled as its own tsup entry, `dist/server/file-io/md-parse-worker.js`, so it
  * imports the parsers and nothing else: no server module with an import-time
@@ -14,8 +15,12 @@
 
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
+import * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import type { PmdViewData } from "../../shared/pmd/view-data.js";
+import { extractText } from "../mcp/document-model.js";
+import { restoreBom, restoreLineEndings } from "./line-endings.js";
+import { saveMarkdown } from "./markdown.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import { readImageAssets } from "./pmd/assets.js";
@@ -49,7 +54,7 @@ interface Limits {
 }
 
 export type WorkerRequest =
-  | ({ kind: "md"; text: string; math: boolean } & Limits)
+  | ({ kind: "md"; text: string; math: boolean; evenTables: boolean } & Limits)
   | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
   | ({ kind: "pmd-comments"; text: string; editedJson: string } & Limits)
@@ -60,7 +65,9 @@ export type WorkerRequest =
       maxComments: number;
       /** Tandem's own comments, when they go into this file. */
       comments?: CommentsOut;
-    } & Limits);
+    } & Limits)
+  /** `ydocState`: a session file's base64 state. The reply's `json` is the bare text. */
+  | ({ kind: "session-text"; ydocState: string; format: string } & Limits);
 
 /** What `pmd-load` answers with, as JSON. */
 export interface PmdLoadPayload {
@@ -124,7 +131,24 @@ export function reply(message: WorkerRequest): WorkerReply {
       };
       return capped(JSON.stringify(payload), message.maxReplyChars);
     }
+    case "session-text":
+      return capped(sessionText(message.ydocState, message.format), message.maxReplyChars);
   }
+}
+
+/**
+ * The text a saved session's document would be backed up as: what
+ * `unsavedEditsText` answers for an open one. Restated here because the format
+ * adapters pull in server modules this bundle must not reach;
+ * `tests/server/file-io/session-text-worker.test.ts` pins the two together.
+ */
+export function sessionText(ydocState: string, format: string): string {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Buffer.from(ydocState, "base64"));
+  if (format === "md") return saveMarkdown(doc);
+  if (format === "pmd") return saveMarkdown(doc, { math: false });
+  if (format === "txt") return restoreBom(doc, restoreLineEndings(doc, extractText(doc)));
+  throw new Error(`No backup text for a ${format} session`);
 }
 
 /**

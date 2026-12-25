@@ -12,7 +12,7 @@ import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { docHash } from "../annotations/doc-hash.js";
-import { recoverRenamedEnvelope } from "../annotations/rename-recovery.js";
+import { type OlderHash, recoverRenamedEnvelope } from "../annotations/rename-recovery.js";
 import { createStore } from "../annotations/store.js";
 import { loadAndMerge, persistSnapshot } from "../annotations/sync.js";
 import { getFileSyncContext, setFileSyncContext } from "../events/queue.js";
@@ -140,7 +140,7 @@ export async function wireAnnotationStore(
     /** Passed through to `loadAndMerge` — see its docblock (#2269). */
     afterMerge?: (fileWonIds: ReadonlySet<string>) => boolean;
     /** Passed through to `recoverRenamedEnvelope`. */
-    olderHash?: () => Promise<string | undefined>;
+    olderHash?: OlderHash;
   },
 ): Promise<{ wired: boolean }> {
   try {

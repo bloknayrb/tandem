@@ -71,6 +71,18 @@ export class IntegrationsFutureSchemaError extends Error {
   }
 }
 
+/**
+ * `integrations.json` is there but is not a config: half-written, emptied, or
+ * without a schema version. Thrown only by `readOrThrowIfMalformed`. The
+ * message names no path, so it can reach the log as it is.
+ */
+export class IntegrationsMalformedError extends Error {
+  constructor() {
+    super("integrations.json is not readable JSON with a schema version");
+    this.name = "IntegrationsMalformedError";
+  }
+}
+
 export const INTEGRATIONS_FILE_NAME = "integrations.json";
 
 /** Subdirectory under appDataDir that holds malformed-JSON backups. */
@@ -90,6 +102,13 @@ export const MAX_BROKEN_BACKUPS = 5;
 
 export interface IntegrationsStore {
   read(): Promise<IntegrationsFile>;
+  /**
+   * `read`, but a malformed file throws {@link IntegrationsMalformedError}
+   * instead of reading as empty, and is not backed up (#2145). For a caller
+   * that retries: another program may be halfway through writing the file, and
+   * "empty" would be acted on as "no integration set up".
+   */
+  readOrThrowIfMalformed(): Promise<IntegrationsFile>;
   write(file: IntegrationsFile): Promise<void>;
   readonly filePath: string;
 }
@@ -106,11 +125,21 @@ export function createIntegrationsStore(basePath: string): IntegrationsStore {
   return {
     filePath,
     read: () => readIntegrationsFile(filePath),
+    readOrThrowIfMalformed: () => readIntegrationsFile(filePath, true),
     write: (file) => writeIntegrationsFile(filePath, file),
   };
 }
 
-async function readIntegrationsFile(filePath: string): Promise<IntegrationsFile> {
+async function readIntegrationsFile(
+  filePath: string,
+  throwIfMalformed = false,
+): Promise<IntegrationsFile> {
+  const onMalformed = async (): Promise<IntegrationsFile> => {
+    if (throwIfMalformed) throw new IntegrationsMalformedError();
+    await backupBrokenFile(filePath);
+    return emptyIntegrationsFile();
+  };
+
   let raw: string;
   try {
     raw = await fs.promises.readFile(filePath, "utf8");
@@ -125,15 +154,11 @@ async function readIntegrationsFile(filePath: string): Promise<IntegrationsFile>
   try {
     parsed = JSON.parse(raw);
   } catch {
-    await backupBrokenFile(filePath);
-    return emptyIntegrationsFile();
+    return onMalformed();
   }
 
   const version = readSchemaVersion(parsed);
-  if (version === null) {
-    await backupBrokenFile(filePath);
-    return emptyIntegrationsFile();
-  }
+  if (version === null) return onMalformed();
   if (version > INTEGRATIONS_SCHEMA_VERSION) {
     throw new IntegrationsFutureSchemaError(version, INTEGRATIONS_SCHEMA_VERSION, filePath);
   }

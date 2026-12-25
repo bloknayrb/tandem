@@ -7,15 +7,14 @@
  * `tests/scripts/e2e-guard-wiring.test.ts` exists to fail.
  *
  * Every number here is chosen, not arbitrary — the harness's own server boot
- * calls `freePort()` (SIGKILL) on whatever holds its pair, and Playwright
- * never probes the WS port at all, so a collision is not an error message, it
- * is a killed process. The constraints:
+ * stops when anything else holds its pair, and Playwright never probes the WS
+ * port at all. The constraints:
  *
  * - **Never the product pair (3478/3479) or dev Vite (5173).** Removing that
  *   collision is the whole point of #1492/#1483.
  * - **Never 4478/4479.** `docs/troubleshooting.md` ("Port already in use")
  *   tells users to move their REAL Tandem to exactly that pair — a harness
- *   there would SIGKILL the relocated desktop app of anyone who followed the
+ *   there would collide with the relocated Tandem of anyone who followed the
  *   product's own advice. The wiring test pins troubleshooting.md against
  *   every constant in this file so the collision cannot silently return.
  * - **Never 5174** — Vite's auto-increment parks a second `npm run dev` there.

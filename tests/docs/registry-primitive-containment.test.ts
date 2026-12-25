@@ -174,6 +174,7 @@ describe("registry primitives stay out of production code", () => {
       "toDocListEntry",
       // The publish, and the composites that each end in exactly one.
       "activateDocument",
+      "allowEditing",
       "broadcastOpenDocs",
       "closeDocument",
       "openDocument",

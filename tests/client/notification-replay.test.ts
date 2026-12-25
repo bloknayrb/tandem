@@ -130,6 +130,16 @@ describe("startup notice replay on reconnect", () => {
     expect(api.activity.map((a) => a.count)).toEqual([2]);
   });
 
+  it("pops the server's answer to Make editable, but no other info notice (#1590)", async () => {
+    const { api } = await mount();
+    const info = { ...STARTUP_NOTICE, severity: "info" as const };
+    deliver({ ...info, id: "quiet", type: "file-reloaded", dedupKey: "quiet" });
+    deliver({ ...info, id: "answer", type: "made-editable", dedupKey: "answer" });
+    await tick();
+    expect(api.toasts.map((t) => t.type)).toEqual(["made-editable"]);
+    expect(api.activity).toHaveLength(2);
+  });
+
   it("does not re-add a notice the persisted tray already holds after a reload", async () => {
     const storageKey = "tandem-test-notification-replay";
     const first = await mount({ persist: true, storageKey });

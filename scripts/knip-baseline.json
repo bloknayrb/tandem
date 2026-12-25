@@ -4,7 +4,6 @@
     "binaries|scripts/build-reaper.mjs|rustc",
     "binaries|scripts/download-node-sidecar.mjs|rustc",
     "binaries|scripts/third-party-notices/generate.mjs|rustc",
-    "binaries|src/server/platform.ts|ss",
     "binaries|tests/server/launcher/resolver-flavour.test.ts|subst",
     "binaries|tests/server/short-name-documents.win.test.ts|subst",
     "dependencies|package.json|@napi-rs/keyring",
@@ -72,7 +71,6 @@
     "types|src/server/local-model/index.ts|ToolSchema",
     "types|src/server/mcp/annotations.ts|RawAnnotation",
     "types|src/shared/launcher/contract.ts|LauncherCwdPreviewBody",
-    "types|src/shared/launcher/contract.ts|LauncherRelaunchBody",
     "types|src/shared/launcher/contract.ts|LauncherStartFreshBody",
     "types|src/shared/launcher/contract.ts|LauncherWorkingDirectoryBody",
     "types|src/shared/positions/index.ts|ResolutionMethod",
@@ -101,7 +99,6 @@
     "unlisted|tests/client/side-panel-filter-bar.test.ts|@testing-library/dom",
     "unlisted|tests/client/suggestion-target-lost.test.ts|@testing-library/dom",
     "unlisted|tests/design-system-impl/activity-message-wrapping.test.ts|lightningcss",
-    "unlisted|tests/design-system-impl/css-pipeline-contract.test.ts|lightningcss",
-    "unlisted|tests/server/ownership-change-notices.test.ts|ajv"
+    "unlisted|tests/design-system-impl/css-pipeline-contract.test.ts|lightningcss"
   ]
 }

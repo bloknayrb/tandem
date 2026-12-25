@@ -1,8 +1,7 @@
 import { createServer, type Server as HttpServer } from "node:http";
 import { AddressInfo } from "node:net";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 
 /**
@@ -15,7 +14,8 @@ import { afterEach, describe, expect, it } from "vitest";
  * introduced the failure mode ADR-012 described, every regex in that file would
  * stay green while the docs quietly became wrong again.
  *
- * `package.json` pins `^1.12.1`; the probe measured 1.30.0. A minor bump inside
+ * `package.json` declares a `^` range; the probe measured 1.30.0, and the move
+ * to v2 (#1505) left all three true. A minor bump inside
  * that range can move this behaviour without any of our files changing, and
  * these tests are the only thing that would notice.
  *
@@ -89,7 +89,7 @@ describe("SDK stateless transport behaviour (#1332 / #1253)", () => {
     // one. That it delegates is a source read; this measures it. The empty-bodied
     // 500 is also the spike's account of why this was read as a crash in 2024 —
     // the client sees no error text at all.
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     const server = createServer((req, res) => {
       void transport.handleRequest(req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500).end();

@@ -5,7 +5,7 @@
  * `tandem_comment` with `suggestedText`, `tandem_editAnnotation`, a reply's
  * suggestion, `propose_replacement`, `tandem_appendContent` and `tandem_editList`.
  */
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { addDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";

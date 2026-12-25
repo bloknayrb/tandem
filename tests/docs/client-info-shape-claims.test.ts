@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ImplementationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ImplementationSchema } from "@modelcontextprotocol/core";
 import { describe, expect, it } from "vitest";
 
 /**
