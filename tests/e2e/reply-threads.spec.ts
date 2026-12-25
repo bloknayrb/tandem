@@ -165,6 +165,14 @@ test("#1626: a reply's suggestion renders and Accept writes it into the document
   await expect(box).toBeVisible({ timeout: 5_000 });
   await expect(box).toContainText("Refined Proposal");
 
+  // #2062: the same proposal as changes against the original, and still
+  // acceptable from that view.
+  const view = page.locator(`[data-testid='reply-suggestion-view-${replyId}']`);
+  await view.click();
+  await expect(box.locator("ins").first()).toBeVisible();
+  await expect(box.locator("del").first()).toBeVisible();
+  await expect(view).toHaveText("Show proposed text");
+
   await page.locator(`[data-testid='accept-reply-btn-${replyId}']`).click();
 
   // The reply's text lands in the document — not the parent's first proposal —

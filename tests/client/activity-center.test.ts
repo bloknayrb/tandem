@@ -357,6 +357,17 @@ describe("toasts — an action with `stay` keeps its toast until pressed or clos
     expect(toastIds(api)).toEqual([]);
   });
 
+  it("a warning sent with `stay` and no action stays until dismissed", async () => {
+    const api = await mountStore();
+    api.push(note({ id: "s1", severity: "warning", stay: true }));
+    vi.advanceTimersByTime(TOAST_DISMISS_MS.error + 1_000);
+    await tick();
+    expect(toastIds(api)).toEqual(["s1"]);
+    api.dismiss("s1");
+    await tick();
+    expect(toastIds(api)).toEqual([]);
+  });
+
   it("a staying toast coalescing with a staying action of another severity stays", async () => {
     const api = await mountStore();
     api.push(note({ id: "f1", dedupKey: "k", severity: "info" }), STAY);

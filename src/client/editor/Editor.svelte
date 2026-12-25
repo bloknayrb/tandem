@@ -43,6 +43,7 @@ import {
 } from "./extensions/pmd-view";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
+import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { SlashCommandExtension } from "./slash-menu";
@@ -55,7 +56,7 @@ import LinkEditor from "./toolbar/LinkEditor.svelte";
 // guards are exactly the kind of thing that has to be tested.
 import { interceptAnchorGesture } from "./utils/anchor-intercept";
 import {
-  LINKABLE_EXTS_LABEL,
+  linkRefusalMessage,
   resolveRelativeLink,
   SECURITY_REJECT_REASONS,
 } from "./utils/relative-link";
@@ -177,6 +178,7 @@ $effect(() => {
       // HeadingCollapse stays after AnnotationExtension (#650).
       ...buildSchemaExtensions(),
       Collaboration.configure({ document: ydoc }),
+      SizeGuardExtension.configure({ ydoc, onNotify: (n) => untrack(() => onNotify?.(n)) }),
       CollaborationCursor.configure({
         provider,
         user: {
@@ -507,9 +509,7 @@ async function openHref(href: string) {
     // durable record, not a line in a console nobody can open.
     const hostile = SECURITY_REJECT_REASONS.has(resolved.reason);
     notifyLinkProblem(
-      hostile
-        ? `Blocked a link pointing outside this document's folder: "${href}"`
-        : `Can't open "${href}" — Tandem follows links to ${LINKABLE_EXTS_LABEL} files relative to this document.`,
+      linkRefusalMessage(href, resolved.reason),
       hostile ? "error" : "warning",
       `link-rejected:${resolved.reason}:${href}`,
     );
