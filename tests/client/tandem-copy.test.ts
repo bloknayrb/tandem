@@ -177,11 +177,19 @@ describe("the id a copy leaves in the HTML", () => {
 });
 
 describe("what other programs get", () => {
+  it("leaves no space after a list item, with a unit LibreOffice reads", () => {
+    const from = editorOn("- a\n- b\n");
+    select(from);
+    expect(copy(from).html).toMatch(/<li[^>]*><p style="margin: 0cm;?">a/);
+  });
+
   it("draws a table's lines and a task's box, and leaves them out of a paste here", () => {
     const from = editorOn("- [x] done\n\n| A |\n| -: |\n| 1 |\n");
     select(from);
     const { html } = copy(from);
     expect(html).toContain("☑ ");
+    // The box stands in for the bullet.
+    expect(html).toContain("list-style-type: none");
     expect(html).toMatch(/<td style="text-align: right; border: 1px solid gray/);
     // Without the kept copy, as after a restart.
     const to = editorFor("md");

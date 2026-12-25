@@ -213,17 +213,59 @@ function plainCodeBlocks(root: Element): void {
     if (pre.hasAttribute("data-math-fence")) continue;
     const codes = pre.querySelectorAll("code");
     const from = codes.length === 1 ? codes[0] : pre;
-    const language = /(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec(
+    const language = /(?:^|\s)(?:lang(?:uage)?-|brush:\s*)([\w+#.-]+)/.exec(
       `${codes[0]?.className ?? ""} ${pre.className}`,
     )?.[1];
     const code = root.ownerDocument.createElement("code");
-    if (language) code.className = `language-${language}`;
+    if (language) {
+      code.className = `language-${language}`;
+      const label = pre.previousElementSibling;
+      if (
+        label &&
+        !/^(?:H[1-6]|P)$/.test(label.tagName) &&
+        label.textContent?.trim().toLowerCase() === language.toLowerCase()
+      ) {
+        label.remove();
+      }
+    }
     code.textContent = codeText(from).replace(/\n$/, "");
     pre.replaceChildren(code);
   }
 }
 
-// --- lists of tasks -------------------------------------------------------
+// --- lists ----------------------------------------------------------------
+
+const levelOf = (list: Element): number =>
+  Number(list.querySelector(":scope > li")?.getAttribute("aria-level") ?? 1);
+
+const isList = (n: Node | null | undefined): n is HTMLUListElement | HTMLOListElement =>
+  isElement(n) && (n.tagName === "UL" || n.tagName === "OL");
+
+/**
+ * Google Docs closes a checklist where plain bullets start below one of its items,
+ * and says how deep those are only in `aria-level`. They go back below that item,
+ * and the checklist goes on after them.
+ */
+function nestLooseLists(root: Element): void {
+  for (const list of root.querySelectorAll("ul,ol")) {
+    const before = beside(list, true);
+    if (levelOf(list) < 2 || !isList(before) || isList(list.parentElement)) continue;
+    let into = before;
+    for (let depth = levelOf(list) - 1; depth > levelOf(before); depth--) {
+      const last = into.lastElementChild;
+      const deeper = isList(last) ? last : last?.lastElementChild;
+      if (!isList(deeper)) break;
+      into = deeper;
+    }
+    const after = beside(list, false);
+    // A list straight inside a list is how Google Docs writes a deeper level.
+    into.append(list);
+    if (isList(after) && after.tagName === before.tagName && levelOf(after) === levelOf(before)) {
+      before.append(...after.childNodes);
+      after.remove();
+    }
+  }
+}
 
 /** Task lists as Google Docs, GitHub and most web editors write them. */
 function readTasks(root: Element): void {
@@ -414,6 +456,36 @@ function plainBreaks(root: Element): void {
   }
 }
 
+/** The text, break or image that touches `n`, however deep in its marks. */
+function leafBeside(n: Node, before: boolean): Node | null {
+  const next = beside(n, before);
+  return isInline(next) && next.childNodes.length > 0 ? edgeLeaf(next, before) : next;
+}
+
+/**
+ * Drops the breaks and spaces on either side of an image, and moves one that opens a paragraph
+ * out in front of it. An image is a block here, so they draw nothing (in the file
+ * each break was a line with only a backslash), and the paragraph would leave an empty
+ * one before the image.
+ */
+function trimBesideImages(root: Element): void {
+  for (const img of root.querySelectorAll("img")) {
+    // The boxes that hold this image and nothing else stand where it does.
+    let at: Element = img;
+    while (isInline(at.parentElement) && at.parentElement !== root) {
+      if (beside(at, true) || beside(at, false)) break;
+      at = at.parentElement;
+    }
+    for (const before of [true, false]) {
+      let leaf = leafBeside(at, before);
+      for (; isBreak(leaf); leaf = leafBeside(at, before)) leaf.remove();
+      if (isText(leaf)) (before ? trimTail : trimLead)(leaf);
+    }
+    const p = at.closest("p");
+    if (p && root.contains(p) && !p.closest("li,td,th") && edgeLeaf(p, false) === img) p.before(at);
+  }
+}
+
 function readBreaks(root: Element): void {
   plainBreaks(root);
   unwrapBoxes(root);
@@ -421,6 +493,7 @@ function readBreaks(root: Element): void {
   for (const el of all) {
     if (el === root || CONTAINERS.has(el.tagName)) wrapLooseText(el);
   }
+  trimBesideImages(root);
   for (const el of root.querySelectorAll("p,li,td,th,dt,dd,figcaption,h1,h2,h3,h4,h5,h6")) {
     if (!el.querySelector("br")) continue;
     trimBreaks(el);
@@ -481,11 +554,6 @@ function freeImages(root: Element): void {
       return n.tagName === "IMG" || n.tagName === "SOURCE";
     });
     if (only && images.length > 0) box.replaceWith(...images);
-  }
-  for (const img of root.querySelectorAll("img")) {
-    const { previousSibling: before, nextSibling: after } = img;
-    if (isText(before)) trimTail(before);
-    if (isText(after)) trimLead(after);
   }
 }
 
@@ -597,6 +665,7 @@ function rewrite(html: string, { math }: PastedHtmlOptions): string {
   }
   rebuildWordLists(root);
   plainCodeBlocks(root);
+  nestLooseLists(root);
   readTasks(root);
   keepDrawnNewlines(root);
   readBreaks(root);

@@ -23,6 +23,8 @@ export interface PlainPasteTarget {
   format?: string | null;
   /** Where the paste lands, when a line end cannot be stored there. */
   inside?: "heading" | "cell" | null;
+  /** Does it land at the start of a block, where a space draws nothing? */
+  atStart?: boolean;
 }
 
 /** Can the file tell a soft line end, a line break and a new paragraph apart? */
@@ -91,6 +93,22 @@ function lineGroups(text: string): string[][] {
 }
 
 /**
+ * Takes the spaces off both ends of each line. Markdown has no place for them, so an
+ * indent was saved as `&#x20;` codes. Those at the two ends of the text stay where
+ * they part it from the words around it.
+ */
+function dropLineEdges(groups: string[][], atStart = false): void {
+  for (const [g, lines] of groups.entries()) {
+    for (const [i, line] of lines.entries()) {
+      const first = g === 0 && i === 0;
+      const last = g === groups.length - 1 && i === lines.length - 1;
+      const cut = first && !atStart ? line : line.replace(/^[ \t]+/, "");
+      lines[i] = last ? cut : cut.trimEnd();
+    }
+  }
+}
+
+/**
  * Build a {@link Slice} of paragraphs from raw clipboard text, with no markdown
  * interpretation. `marks` are the active marks at the insertion point (so a
  * paste inside bold text stays bold).
@@ -99,7 +117,7 @@ export function buildPlainTextSlice(
   text: string,
   schema: Schema,
   marks: readonly Mark[],
-  { format, inside }: PlainPasteTarget = {},
+  { format, inside, atStart }: PlainPasteTarget = {},
 ): Slice {
   const { paragraph, hardBreak } = schema.nodes;
   const words = (line: string): PmNode[] => (line ? [schema.text(line, marks)] : []);
@@ -109,14 +127,19 @@ export function buildPlainTextSlice(
   if (isPlaintextFormat(format)) return paragraphs(text.split(/\r\n?|\n/));
   if (!keepsLineEnds(format)) return paragraphs(text.split(/(?:\r\n?|\n)+/));
 
-  const groups = lineGroups(text.replace(/\r\n?/g, "\n"));
-  if (groups.length === 0) return paragraphs([text.replace(/[\r\n]+/g, "")]);
-  if (inside) return paragraphs(groups.flatMap((g) => (isHandWrapped(g) ? [g.join(" ")] : g)));
-  if (groups.length === 1 && !isHandWrapped(groups[0])) return paragraphs(groups[0]);
-  const blocks = groups.map((lines) =>
+  const found = lineGroups(text.replace(/\r\n?/g, "\n"));
+  if (found.length === 0) return paragraphs([text.replace(/[\r\n]+/g, "")]);
+  // Judged with the indents still there: an indented line was not wrapped by hand.
+  const groups = found.map((lines) => ({ lines, wrapped: isHandWrapped(lines) }));
+  dropLineEdges(found, atStart);
+  if (inside) {
+    return paragraphs(groups.flatMap((g) => (g.wrapped ? [g.lines.join(" ")] : g.lines)));
+  }
+  if (groups.length === 1 && !groups[0].wrapped) return paragraphs(groups[0].lines);
+  const blocks = groups.map(({ lines, wrapped }) =>
     paragraph.create(
       null,
-      isHandWrapped(lines)
+      wrapped
         ? words(lines.join("\n"))
         : lines.flatMap((l, i) => (i > 0 ? [hardBreak.create(), ...words(l)] : words(l))),
     ),

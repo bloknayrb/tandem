@@ -27,7 +27,7 @@ export function insertChatMarkdown(
   // the text goes to a paragraph below it.
   let transaction = stepBelowFrontmatter(editor.state) ?? editor.state.tr;
   const { $from } = transaction.selection;
-  const target = { format, inside: pasteTarget($from) };
+  const target = { format, inside: pasteTarget($from), atStart: $from.parentOffset === 0 };
   const slice =
     markdownToSlice(markdown, editor.schema, target) ??
     // Plain text bypasses Tiptap's HTML-string content path.

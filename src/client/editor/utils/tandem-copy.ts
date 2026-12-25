@@ -163,7 +163,10 @@ const add = (el: Element, css: string): void => {
  * and a task as a plain bullet.
  */
 function dressForOthers(root: DocumentFragment): void {
-  for (const p of root.querySelectorAll("li > p, td > p, th > p")) add(p, "margin: 0");
+  for (const p of root.querySelectorAll("li > p, td > p, th > p")) {
+    // With its unit: LibreOffice passes over a bare `0`.
+    add(p, "margin: 0cm");
+  }
   for (const p of root.querySelectorAll("p:empty")) {
     p.append(root.ownerDocument.createElement("br"));
     p.lastElementChild?.setAttribute(COPY_ONLY_ATTR, "");
@@ -173,6 +176,7 @@ function dressForOthers(root: DocumentFragment): void {
     box.setAttribute(COPY_ONLY_ATTR, "");
     box.textContent = li.getAttribute("data-checked") === "true" ? "☑ " : "☐ ";
     (li.querySelector(":scope > p") ?? li).prepend(box);
+    add(li, "list-style-type: none");
   }
   for (const code of root.querySelectorAll("code, pre")) {
     add(code, "font-family: Consolas, Menlo, monospace");

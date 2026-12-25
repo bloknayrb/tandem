@@ -66,6 +66,49 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
     md: "Line one\\\nLine two\n",
   },
   {
+    name: "gdocs breaks beside pictures",
+    html: gd(
+      gp(
+        gs("Before ") +
+          gs("<br>") +
+          gs("<br>") +
+          gs(
+            '<span style="border:none;display:inline-block;"><img src="https://x.test/a.png" alt="A" /></span>',
+          ) +
+          gs("<br>") +
+          gs("<br>") +
+          gs("After"),
+      ) + gp(gs("<br>") + gs('<img src="https://x.test/b.png" alt="B" />') + gs("Caption<br>")),
+    ),
+    md: "Before\n\n![A](https://x.test/a.png)\n\nAfter\n\n![B](https://x.test/b.png)\n\nCaption\n",
+  },
+  {
+    name: "gdocs picture in a list item",
+    html: gd(
+      `<ol start="5">${gli(gs("One ") + gs("<br />") + gs("<br />") + gs('<img src="https://x.test/a.png" alt="A" />') + gs("<br />") + gs("Two") + gs("<br />") + gs("<br />") + gs("Three "))}</ol>`,
+    ),
+    md: "5. One\n\n   ![A](https://x.test/a.png)\n\n   Two\\\n   Three\n",
+  },
+  {
+    name: "gdocs bullets below a checklist item",
+    html: gd(
+      `<ul><li dir="ltr" role="checkbox" aria-checked="true" aria-level="1"><img src="data:image/png;base64,iVBORw0KGgo=" alt="checked" aria-roledescription="checkbox" />${gp(gs("Done"))}</li></ul>` +
+        `<ul>${gli(gs("Below"), 2)}<ul>${gli(gs("Deeper"), 3)}</ul></ul>` +
+        `<ul><li dir="ltr" role="checkbox" aria-checked="false" aria-level="1"><img src="data:image/png;base64,iVBORw0KGgo=" alt="unchecked" aria-roledescription="checkbox" />${gp(gs("Todo"))}</li></ul>`,
+    ),
+    md: "- [x] Done\n  - Below\n    - Deeper\n- [ ] Todo\n",
+  },
+  {
+    name: "break beside a picture that can't be kept",
+    html: `<p>One<br><img src="cid:part1.x" alt="">Two</p>`,
+    md: "One\n\nTwo\n",
+  },
+  {
+    name: "mdn code block",
+    html: `<div class="code-example"><div class="example-header"><span class="language-name">js</span><mdn-copy-button><mdn-button><button><span><slot>Copy</slot></span></button></mdn-button></mdn-copy-button></div><pre class="brush: js notranslate"><code>const a = 1;\n</code></pre></div>`,
+    md: "```js\nconst a = 1;\n```\n",
+  },
+  {
     name: "gdocs table",
     html: gd(
       `<div dir="ltr" style="margin-left:0pt;" align="left"><table style="border:none;border-collapse:collapse;"><colgroup><col width="312" /><col width="312" /></colgroup><tbody><tr style="height:0pt"><td style="border:solid #000 1pt;">${gp(gs("Name", "font-weight:700;"))}</td><td>${gp(gs("Qty"))}</td></tr><tr><td>${gp(gs("Apple"))}</td><td>${gp(gs("3"))}</td></tr></tbody></table></div>`,
@@ -252,7 +295,14 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
   {
     name: "text indented code",
     text: "def f():\n    return 1\n\n    # c\n",
-    md: "def f():\\\n&#x20;   return 1\n\n&#x20;   \\# c\n",
+    md: "def f():\\\nreturn 1\n\n\\# c\n",
+  },
+  {
+    name: "text with spaces at its ends mid-sentence",
+    text: " two \n  three  \n\n  four ",
+    into: "<p>abcd</p>",
+    at: 3,
+    md: "ab two\\\nthree\n\nfour cd\n",
   },
   {
     name: "text trailing newline mid",
@@ -329,6 +379,6 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
   {
     name: "terminal",
     text: "$ npm test\n  PASS  a.test.ts\n  FAIL  b.test.ts\n\nTests: 1 failed",
-    md: "$ npm test\\\n&#x20; PASS  a.test.ts\\\n&#x20; FAIL  b.test.ts\n\nTests: 1 failed\n",
+    md: "$ npm test\\\nPASS  a.test.ts\\\nFAIL  b.test.ts\n\nTests: 1 failed\n",
   },
 ];

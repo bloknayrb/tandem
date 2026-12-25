@@ -193,7 +193,11 @@ export function makeEditorProps(
     // A plaintext document's text is never read as Markdown: `# x` and `2*3*4`
     // are what the file says, and it cannot store a hard break (#1460).
     clipboardTextParser: (text, $context, plain, view) => {
-      const target = { format: getFormat(), inside: pasteTarget($context) };
+      const target = {
+        format: getFormat(),
+        inside: pasteTarget($context),
+        atStart: $context.parentOffset === 0,
+      };
       const { schema } = view.state;
       return (
         (!plain && !isPlaintextFormat(target.format) && markdownToSlice(text, schema, target)) ||
