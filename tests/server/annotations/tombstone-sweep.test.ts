@@ -319,6 +319,33 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
     await releaseStoreLock();
   });
 
+  it.each([
+    ["a hidden comment", { status: "dismissed" as const }, [], "kept"],
+    ["one sent to Claude", { author: "user" as const, type: "comment" as const }, [], "kept"],
+    ["one the user answered", {}, [{ author: "user" as const }], "kept"],
+    [
+      "one whose text was deleted",
+      { status: "dismissed" as const, dismissReason: "text-deleted" as const },
+      [],
+      "cleaned",
+    ],
+    ["one nobody touched", {}, [{ author: "import" as const, private: true }], "cleaned"],
+  ])("a .pmd's own comments: %s", async (_, note, replies, want) => {
+    const envelope = {
+      ...envelopeWithTombstones(HASH, FILE, []),
+      meta: { filePath: "/t/Report.PMD", lastUpdated: NOW },
+      annotations: [
+        annRecord({ id: IMPORT_ID, author: "import", type: "note", audience: "private", ...note }),
+      ],
+      replies: replies.map((r) => replyRecord({ annotationId: IMPORT_ID, ...r })),
+    };
+    await writeStale(JSON.stringify(envelope));
+    expect(await cleanupOrphanedAnnotationFiles()).toMatchObject({ [want]: 1 });
+    // The same rows of any other file go, as before.
+    await writeStale(JSON.stringify({ ...envelope, meta: { filePath: FILE, lastUpdated: NOW } }));
+    expect(await cleanupOrphanedAnnotationFiles()).toMatchObject({ cleaned: 1 });
+  });
+
   it("trims a stale envelope to its deterministic tombstones (#2009)", async () => {
     await writeStale(
       JSON.stringify({

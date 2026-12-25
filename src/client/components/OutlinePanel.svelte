@@ -31,6 +31,8 @@ interface Props {
   activeFilterType?: FilterType;
   activeFilterAuthor?: FilterAuthor;
   activeFilterStatus?: FilterStatus;
+  /** The "Outline" heading; off where a rail switch above names the panel (a `.pmd`). */
+  showLabel?: boolean;
 }
 
 let {
@@ -44,6 +46,7 @@ let {
   activeFilterType = "all",
   activeFilterAuthor = "all",
   activeFilterStatus = "all",
+  showLabel = true,
 }: Props = $props();
 
 let focusedIndex = $state<number>(-1);
@@ -279,7 +282,7 @@ function handleKeyDown(e: KeyboardEvent) {
   <!-- Sub-PR 1.3: static section label above the search pill. Strictly
        non-interactive (no tabindex, no click handler) so the nav-level
        keydown handler does not route through it. -->
-  <div class="outline-header-label tandem-ui">Outline</div>
+  {#if showLabel}<div class="outline-header-label tandem-ui">Outline</div>{/if}
   <!-- Search pill — no container border; surface-sunk background carries the
        shape per calm-v7 outline rail pattern. Inline magnifying-glass icon
        sits inside the input padding. -->

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick, untrack } from "svelte";
+import { isPmdPath } from "../../shared/pmd/path.js";
 import {
   type BackupSnapshot,
   backupKindLabel,
@@ -42,7 +43,7 @@ interface Props {
 
 let { documentId, fileName, onClose, onRestored, canCompare = false }: Props = $props();
 // A `.pmd` saves only on Save, so a restore swaps its text and leaves the file alone.
-const savesOnlyOnSave = $derived(fileName.toLowerCase().endsWith(".pmd"));
+const savesOnlyOnSave = $derived(isPmdPath(fileName));
 
 const open = $derived(documentId !== null);
 

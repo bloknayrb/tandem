@@ -82,6 +82,9 @@ import { filesMentioning, SRC_FILES, stripComments } from "../helpers/src-tree.j
 
 const DOCX_COMMENTS = "src/server/file-io/docx-comments.ts";
 
+/** A `.pmd`'s own comments; `pmd-comments-in.test.ts` pins its writers. */
+const PMD_COMMENTS = "src/server/documents/pmd-comments-in.ts";
+
 const source = () => {
   const src = SRC_FILES.get(DOCX_COMMENTS);
   if (!src) throw new Error(`${DOCX_COMMENTS} is missing from the src sweep`);
@@ -302,10 +305,10 @@ describe("ADR-035 Unit 8h: who may write an imported annotation", () => {
     expect(writerStampsLast(replyTrailing, "writeImportReply", "repliesMap")).toBe(false);
   });
 
-  it('holds the only author: "import" literal in src/ in the import module (#1950)', () => {
+  it('holds the only author: "import" literals in src/ in the two import modules (#1950)', () => {
     // Control first, as above: an empty sweep would pass any "only here" pin.
     expect(SRC_FILES.size, "control: the sweep found source files").toBeGreaterThan(100);
-    expect(filesWritingImportAuthor(SRC_FILES)).toStrictEqual([DOCX_COMMENTS]);
+    expect(filesWritingImportAuthor(SRC_FILES)).toStrictEqual([PMD_COMMENTS, DOCX_COMMENTS]);
   });
 
   it("turns the repo-wide literal sweep red on a sibling writer, and only on one", () => {

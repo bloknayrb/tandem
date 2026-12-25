@@ -37,6 +37,7 @@ import { requestOwnershipChangedEvent } from "./events/sse.js";
 import { requestOwnershipFrame } from "./events/wake-socket.js";
 import { sweepDocBackups } from "./file-io/doc-backup.js";
 import { shutdownMarkdownParser } from "./file-io/md-parse.js";
+import { shutdownPmdPages } from "./file-io/pmd-pages.js";
 import { reapOrphanedTemps } from "./file-io/reaper.js";
 import { unwatchAll } from "./file-watcher.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
@@ -386,11 +387,10 @@ async function shutdown(signal: string) {
   //
   // Raced, for the same reason the disk flush above is. `process.exit(0)` at the
   // bottom is reached only if this settles, so a terminate that never settled
-  // would strand the store lockfile. Terminating a worker mid-exec was measured
-  // at 4.7-9.8 ms, so the ceiling should never be reached; a wedged terminate
-  // then costs a leaked handle at exit instead.
+  // would strand the store lockfile. A worker terminates in 4.7-9.8 ms, so the
+  // ceiling should never be reached; a wedged one costs a leaked handle instead.
   const workersStopped = settlesWithin(
-    Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]),
+    Promise.all([shutdownSearchWorker(), shutdownMarkdownParser(), shutdownPmdPages()]),
     2000,
   ).catch((err) => console.error("[Tandem] search worker shutdown failed:", err));
   // Annotations still debounced, or retrying a file another program holds. After

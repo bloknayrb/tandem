@@ -306,6 +306,7 @@ function randomBody(rnd: () => number, fragments: string[]): string {
 /** PMD's own since spec aad68c6, which commonmark.js does not read: struck text and boxes. */
 const PMD_FRAGMENTS = ["~a~", "~~b~~", "~", "~~", "- [ ] ", "- [x] ", "* [X]", "[ ]", "a | b"];
 const ALL = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...HTML_FRAGMENTS];
+const HTML_HEAVY = [...HTML_FRAGMENTS, "a", "    ", "\t", "> ", "- ", "- [x] ", "[r]", "![i](u)"];
 const NO_HTML = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...PMD_FRAGMENTS];
 
 // -- Tests -------------------------------------------------------------------------
@@ -416,9 +417,17 @@ describe("PMD writer: random documents", () => {
         text,
       );
     }
-    // With struck text and boxes too (spec aad68c6), and no HTML.
+    // With struck text and boxes too (spec aad68c6).
     for (let seed = 1; seed <= 400; seed++) {
-      const body = randomBody(mulberry32(seed), NO_HTML);
+      const body = randomBody(mulberry32(seed), [...ALL, ...PMD_FRAGMENTS]);
+      const text = `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
+      expect(savePmd(text, editorTree(text)).text, `seed ${seed}: ${JSON.stringify(body)}`).toBe(
+        text,
+      );
+    }
+    // Mostly HTML, so that runs touch where a line starts (#2788).
+    for (let seed = 1; seed <= 400; seed++) {
+      const body = randomBody(mulberry32(seed), HTML_HEAVY);
       const text = `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
       expect(savePmd(text, editorTree(text)).text, `seed ${seed}: ${JSON.stringify(body)}`).toBe(
         text,
