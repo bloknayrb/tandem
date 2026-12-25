@@ -107,8 +107,7 @@ pub(crate) async fn save_pdf_export(
     source_path: Option<String>,
 ) -> Result<Option<String>, String> {
     let contents = decode_pdf(&contents_b64).map_err(|code| code.to_string())?;
-    let zone = source_path.as_deref().and_then(zone_of);
-    save(window, &PDF, stem, start_dir, contents, open_paths, zone).await
+    save(window, &PDF, stem, start_dir, contents, open_paths, source_path).await
 }
 
 async fn save(
@@ -118,11 +117,14 @@ async fn save(
     start_dir: Option<String>,
     contents: Vec<u8>,
     open_paths: Vec<String>,
-    zone: Option<u8>,
+    zone_source: Option<String>,
 ) -> Result<Option<String>, String> {
     let in_flight = InFlight::claim().ok_or(BUSY)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _in_flight = in_flight;
+        // Read off the async runtime, after the claim, so a stalled read holds no
+        // runtime thread and a second click is refused as busy.
+        let zone = zone_source.as_deref().and_then(zone_of);
         let mut dialog = window
             .dialog()
             .file()
@@ -166,20 +168,35 @@ fn decode_pdf(b64: &str) -> Result<Vec<u8>, &'static str> {
 /// untrusted site (its `Zone.Identifier` says `ZoneId` 3 or 4), so the PDF
 /// opens in Protected View as the source would. The path is screened for UNC
 /// before the stream is opened: reading a stream on a share is an SMB call.
+/// Elsewhere `<file>:Zone.Identifier` is an ordinary file name, never read.
+#[cfg(windows)]
 fn zone_of(source: &str) -> Option<u8> {
+    use std::io::Read as _;
     let source = screened(source)?;
     let mut stream = source.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
-    let bytes = fs::read(PathBuf::from(stream)).ok()?;
+    // A real stream is a few hundred bytes; read no more than 64 KB of any.
+    let mut bytes = Vec::new();
+    fs::File::open(PathBuf::from(stream))
+        .ok()?
+        .take(64 * 1024)
+        .read_to_end(&mut bytes)
+        .ok()?;
     // Latin-1, so a stream that is not UTF-8 is still read rather than unmarked.
     let text: String = bytes.iter().map(|&b| char::from(b)).collect();
     is_internet(&text).then_some(3)
+}
+
+#[cfg(not(windows))]
+fn zone_of(_source: &str) -> Option<u8> {
+    None
 }
 
 /// Whether a `Zone.Identifier` stream names the internet or an untrusted site
 /// (`ZoneId` 3 or 4), read as Windows reads it: the key in any case, spaces
 /// around `=`, and only the value's leading digits (`3x` is 3). Any such line
 /// counts, whatever else the stream says, so an odd stream errs toward the mark.
+#[cfg_attr(not(windows), allow(dead_code))] // read only by Windows's zone_of and the tests
 fn is_internet(text: &str) -> bool {
     text.lines()
         .filter_map(|line| line.split_once('='))
@@ -364,9 +381,10 @@ fn mark_zone(path: &Path, zone: Option<u8>) -> std::io::Result<()> {
     stream.push(":Zone.Identifier");
     match fs::write(PathBuf::from(stream), format!("[ZoneTransfer]\r\nZoneId={zone}\r\n")) {
         // The volume has no named streams: ERROR_INVALID_NAME (FAT, exFAT),
-        // ERROR_NOT_SUPPORTED or ERROR_INVALID_PARAMETER (some network and VM
-        // shares). The PDF is kept, unmarked, as on a drive that cannot hold one.
-        Err(e) if matches!(e.raw_os_error(), Some(123 | 50 | 87)) => Ok(()),
+        // ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER or ERROR_INVALID_FUNCTION
+        // (some network, cloud and VM drives). The PDF is kept, unmarked, as on
+        // a drive that cannot hold one.
+        Err(e) if matches!(e.raw_os_error(), Some(123 | 50 | 87 | 1)) => Ok(()),
         other => other,
     }
 }
