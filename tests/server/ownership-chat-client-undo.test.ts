@@ -27,7 +27,7 @@
 
 import net from "node:net";
 import { HocuspocusProvider } from "@hocuspocus/provider";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";

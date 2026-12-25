@@ -11,9 +11,8 @@
  */
 
 import { createConnection } from "node:net";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Server } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { API_CHANNEL_REPLY } from "../shared/api-paths.js";
 import {
   redirectConsoleToStderr,
@@ -66,7 +65,7 @@ export async function runChannel(opts: RunChannelOptions = {}): Promise<void> {
     },
   );
 
-  mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
+  mcp.setRequestHandler("tools/list", async () => ({
     tools: [
       {
         name: "tandem_reply",
@@ -96,7 +95,7 @@ export async function runChannel(opts: RunChannelOptions = {}): Promise<void> {
     ],
   }));
 
-  mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
+  mcp.setRequestHandler("tools/call", async (req) => {
     if (req.params.name === "tandem_reply") {
       const args = req.params.arguments as Record<string, unknown>;
       try {

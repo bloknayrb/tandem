@@ -116,7 +116,7 @@ describe("tools/list while .docx ships dark", () => {
     );
     const body = serverSrc.slice(serverSrc.indexOf("function createMcpServer("));
     const fnBody = body.slice(0, body.indexOf("\n}\n"));
-    const called = [...fnBody.matchAll(/\b(register\w+Tools)\(server/g)].map((m) => m[1]);
+    const called = [...fnBody.matchAll(/\b(register\w+Tools)\(tools\b/g)].map((m) => m[1]);
     expect(called.length).toBeGreaterThan(0);
     expect(called.sort()).toEqual(registrars.map((r) => r.name).sort());
   });

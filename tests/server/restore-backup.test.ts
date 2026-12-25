@@ -54,7 +54,6 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
   setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Document, Packer, Paragraph, TextRun } from "docx";
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
@@ -72,6 +71,7 @@ import { recordSelfWrite, suppressNextChange } from "../../src/server/file-watch
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -107,7 +107,7 @@ registerApplyTools({
     // Run as a dispatched caller (#2358: flag-on, a call with none is refused).
     toolHandlers.set(name, (args) => asTestCaller(() => handler(args)));
   },
-} as unknown as McpServer);
+} as unknown as ToolHost);
 const restoreTool = toolHandlers.get("tandem_restoreBackup")!;
 
 function parseResult(result: ToolResult): {

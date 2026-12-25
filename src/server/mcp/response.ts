@@ -42,7 +42,7 @@ export function mcpStructured<T extends Record<string, unknown>>(data: T): McpTo
 
 /** What the MCP SDK passes a tool handler after its arguments; only the signal is read. */
 export interface ToolCallExtra {
-  signal?: AbortSignal;
+  mcpReq?: { signal?: AbortSignal };
 }
 
 /**
@@ -188,8 +188,8 @@ export function withErrorBoundary<TArgs extends Record<string, unknown>>(
       // only (an `ownerId` is set exactly then): dark, the caller object is
       // what it always was.
       const caller =
-        resolved?.ownerId !== undefined && extra?.signal !== undefined
-          ? { ...resolved, signal: extra.signal }
+        resolved?.ownerId !== undefined && extra?.mcpReq?.signal !== undefined
+          ? { ...resolved, signal: extra.mcpReq.signal }
           : resolved;
       if (caller === null) {
         logLimited(

@@ -2,7 +2,6 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import render from "dom-serializer";
 import JSZip from "jszip";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +32,7 @@ import { unwatchFile } from "../../src/server/file-watcher.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { applyChangesCore, registerApplyTools } from "../../src/server/mcp/docx-apply.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
@@ -1422,7 +1422,7 @@ describe("applyChangesCore — a mid-apply doc swap", () => {
         // Run as a dispatched caller (#2358: flag-on, a call with none is refused).
         handlers.set(name, (args) => asTestCaller(() => handler(args)));
       },
-    } as unknown as McpServer);
+    } as unknown as ToolHost);
 
     const applyTool = handlers.get("tandem_applyChanges")!;
     const pending = applyTool({ documentId: DOC_ID });
