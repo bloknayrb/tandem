@@ -16,6 +16,7 @@
 
 import type { ResolvedPos } from "@tiptap/pm/model";
 import { Fragment, type Mark, type Node as PmNode, type Schema, Slice } from "@tiptap/pm/model";
+import type { EditorView } from "@tiptap/pm/view";
 import { isPlaintextFormat } from "../../../shared/plaintext-format";
 
 export interface PlainPasteTarget {
@@ -38,6 +39,17 @@ export function pasteTarget($pos: ResolvedPos): PlainPasteTarget["inside"] {
     if (/^table(?:Cell|Header)$/.test($pos.node(d).type.name)) return "cell";
   }
   return null;
+}
+
+/**
+ * Pastes `text` the way Ctrl+Shift+V does. `view.pasteText` alone sends an event
+ * without the text on it, and `handlePaste` then leaves the paste to Link's own
+ * handler, which loses an address pasted where a link cannot be saved.
+ */
+export function pasteAsText(view: EditorView, text: string): boolean {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  return view.pasteText(text, new ClipboardEvent("paste", { clipboardData }));
 }
 
 /** The width an e-mail program, a terminal or an editor wraps text at. */

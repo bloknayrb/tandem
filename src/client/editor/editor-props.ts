@@ -14,7 +14,7 @@ import { markdownToSlice } from "./utils/markdown-paste";
 import { splitPastedHardBreaks } from "./utils/paste-breaks";
 import { cleanPastedHtml, clipboardParser } from "./utils/paste-html";
 import { normalizePastedHtmlWhitespace } from "./utils/paste-whitespace";
-import { buildPlainTextSlice, keepsLineEnds, pasteTarget } from "./utils/plain-paste";
+import { buildPlainTextSlice, keepsLineEnds, pasteAsText, pasteTarget } from "./utils/plain-paste";
 import { clipboardSerializer, keepCopy, noteCopyId, readTandemCopy } from "./utils/tandem-copy";
 import { isSafeExternalHref } from "./utils/url-safety";
 
@@ -60,7 +60,7 @@ function pasteFromVsCode(view: EditorView, data: DataTransfer): boolean {
   }
   if (typeof mode === "string" && mode !== "markdown" && mode !== "plaintext") {
     if (/[\r\n]/.test(text.trim()) || parent.content.size === 0) return false;
-    view.pasteText(text.trim());
+    pasteAsText(view, text.trim());
     return true;
   }
   // Again as an ordinary paste of text, so whatever handles one still does.
@@ -231,7 +231,7 @@ export function makeEditorProps(
       copiedText(slice, {
         joinLines: drawsLinesJoined(view, getFormat()),
         plaintext: isPlaintextFormat(getFormat()),
-        fromStart: view.state.selection.$from.parentOffset === 0,
+        from: view.state.selection.$from,
       }),
     // Direct `editorProps` handlers run before `clipboardTextParser` and Link's own
     // `pasteHandler` plugin, so returning true here suppresses both. Ctrl+Shift+V

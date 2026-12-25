@@ -1,4 +1,5 @@
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import { caretAt, copy, editorFor, editorOn, paste, saved } from "./clipboard-harness";
 
@@ -205,5 +206,56 @@ describe("what other programs get", () => {
     );
     select(from);
     expect(copy(from).text).toBe("One two\n- a\n  - b\n3. x\n- [ ] t\nA\tB\n1\t2");
+  });
+
+  const between = (md: string, start: string, end: string): string => {
+    const from = editorOn(md);
+    const at = (word: string): number => {
+      let found = -1;
+      from.state.doc.descendants((node, pos) => {
+        const i = node.isText ? (node.text ?? "").indexOf(word) : -1;
+        if (i >= 0) found = pos + i;
+      });
+      expect(found).toBeGreaterThan(0);
+      return found;
+    };
+    from.commands.setTextSelection({ from: at(start), to: at(end) + end.length });
+    return copy(from).text;
+  };
+  const NUMBERED = "3. first\n4. two\n   1. in\n   2. inner\n5. third\n\nafter\n";
+
+  it.each<[string, string, string, string, string]>([
+    [
+      "inside the first item",
+      NUMBERED,
+      "rst",
+      "third",
+      "3. rst\n4. two\n   1. in\n   2. inner\n5. third",
+    ],
+    ["inside a later item", NUMBERED, "ird", "after", "5. ird\nafter"],
+    ["inside a nested item", NUMBERED, "ner", "third", "4. 2. ner\n5. third"],
+    ["and ends inside one item", NUMBERED, "w", "wo", "wo"],
+    ["inside a bullet", "- one\n- two\n", "ne", "two", "- ne\n- two"],
+  ])("keeps a list's marks when the copy starts %s", (_name, md, start, end, text) => {
+    expect(between(md, start, end)).toBe(text);
+  });
+
+  it("puts tabs between the cells of one row", () => {
+    const from = editorOn("| A | B | C |\n| - | - | - |\n| 1 | 2 | 3 |\n");
+    const cells: number[] = [];
+    from.state.doc.descendants((node, pos) => {
+      if (/^table(?:Cell|Header)$/.test(node.type.name)) cells.push(pos);
+    });
+    const pick = (a: number, b: number): string => {
+      const { state } = from;
+      from.view.dispatch(
+        state.tr.setSelection(CellSelection.create(state.doc, cells[a], cells[b])),
+      );
+      return copy(from).text;
+    };
+    expect(pick(3, 5)).toBe("1\t2\t3");
+    expect(pick(1, 5)).toBe("B\tC\n2\t3");
+    expect(pick(1, 4)).toBe("B\n2");
+    expect(pick(4, 4)).toBe("2");
   });
 });

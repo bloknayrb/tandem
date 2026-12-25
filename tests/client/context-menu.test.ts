@@ -341,7 +341,11 @@ describe("dispatchContextAction", () => {
   it("pastePlain reads the clipboard and pastes it the way Ctrl+Shift+V does", async () => {
     const { pasteText, deps } = await run("ctx:pastePlain");
     expect(deps.readClipboardText).toHaveBeenCalled();
-    expect(pasteText).toHaveBeenCalledExactlyOnceWith("pasted text");
+    expect(pasteText).toHaveBeenCalledExactlyOnceWith(
+      "pasted text",
+      // With the text on it, or `handlePaste` never sees it.
+      expect.objectContaining({ clipboardData: expect.anything() }),
+    );
   });
 
   it("pastePlain is a no-op on empty/denied clipboard", async () => {

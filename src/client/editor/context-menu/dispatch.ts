@@ -11,6 +11,7 @@
 
 import type { Editor } from "@tiptap/core";
 import type { HighlightColor } from "../../../shared/types";
+import { pasteAsText } from "../utils/plain-paste";
 import { sanitizeHrefForPaste } from "../utils/url-safety";
 import type { ContextMenuActionId } from "./types";
 
@@ -141,10 +142,9 @@ async function pastePlain(deps: DispatchDeps): Promise<void> {
   // The permission prompt can stay open while the document moves on.
   if (editor.isDestroyed || !editor.isEditable) return;
   if (!editor.state.selection.eq(selection)) return;
-  // The very call ProseMirror makes for Ctrl+Shift+V, so the two entry points
-  // never diverge. View dispatch syncs through y-prosemirror.
+  // The same way as Ctrl+Shift+V, so the two entry points never diverge. View dispatch syncs through y-prosemirror.
   const { view } = editor;
-  view.pasteText(text);
+  pasteAsText(view, text);
   view.focus();
 }
 

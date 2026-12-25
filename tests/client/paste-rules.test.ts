@@ -1,6 +1,12 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isRaw } from "../../src/client/editor/extensions/markdown-html";
-import { buildPlainTextSlice, isHandWrapped } from "../../src/client/editor/utils/plain-paste";
+import {
+  buildPlainTextSlice,
+  isHandWrapped,
+  pasteAsText,
+} from "../../src/client/editor/utils/plain-paste";
+import { insertChatMarkdown } from "../../src/client/panels/chat-insert";
 import { type Clip, caretAt, editorFor, editorOn, paste, saved } from "./clipboard-harness";
 
 /** The `.md` file after `clip` goes into an empty one. */
@@ -113,6 +119,58 @@ describe("text into a plain-text file", () => {
     caretAt(editor);
     paste(editor, { html: "<p>a <b>b</b></p><p>c</p>", text: "a b\n\nc" });
     expect(editor.state.doc.toString()).toBe('doc(paragraph("a b"), paragraph, paragraph("c"))');
+  });
+});
+
+describe("an address pasted as plain text over a selection", () => {
+  const link = "https://example.com";
+
+  it.each([
+    ["goes into a plain-text file as its text", "txt", link],
+    ["links the words in a Markdown file", "md", "here"],
+  ])("%s", (_name, format, text) => {
+    const editor = editorFor(format, "<p>here</p>");
+    editor.commands.setTextSelection({ from: 1, to: 5 });
+    pasteAsText(editor.view, link);
+    expect(editor.state.doc.textContent).toBe(text);
+  });
+
+  it("goes into an HTML block as its text", () => {
+    const editor = editorOn("<div>here</div>\n");
+    const at = editor.state.doc.textContent.indexOf("here") + 1;
+    editor.commands.setTextSelection({ from: at, to: at + 4 });
+    pasteAsText(editor.view, link);
+    expect(saved(editor)).toBe(`<div>${link}</div>\n`);
+  });
+
+  it("is never pasted by an event without the text on it", () => {
+    const calls = readdirSync("src/client", { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.(?:ts|svelte)$/.test(file))
+      .filter((file) => readFileSync(`src/client/${file}`, "utf8").includes(".pasteText("))
+      .map((file) => file.replaceAll("\\", "/"));
+    expect(calls).toEqual(["editor/utils/plain-paste.ts"]);
+  });
+});
+
+describe("a chat message put into a plain-text file", () => {
+  it("is not read as Markdown", () => {
+    const editor = editorFor("txt");
+    insertChatMarkdown(editor, "**Note**  \nnext line", "claude", "txt");
+    expect(editor.state.doc.toString()).toBe(
+      'doc(paragraph("**Note**  "), paragraph("next line"))',
+    );
+  });
+});
+
+describe("the blank lines of a pasted list", () => {
+  it.each([
+    "- a\n  > quoted\n- b\n",
+    "- > a\n- > b\n",
+    "- > a\n\n- > b\n",
+    "- a\n\n  > quoted\n\n- b\n",
+    "- a\n  > - in\n  >\n  > - ner\n- b\n",
+  ])("stay as they are: %j", (text) => {
+    expect(pasted({ text })).toBe(text);
   });
 });
 

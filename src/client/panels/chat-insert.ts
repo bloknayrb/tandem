@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { isPlaintextFormat } from "../../shared/plaintext-format";
 import type { AuthorshipRange } from "../../shared/types";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
 import { stepBelowFrontmatter } from "../editor/extensions/frontmatter-guard";
@@ -29,7 +30,8 @@ export function insertChatMarkdown(
   const { $from } = transaction.selection;
   const target = { format, inside: pasteTarget($from), atStart: $from.parentOffset === 0 };
   const slice =
-    markdownToSlice(markdown, editor.schema, target) ??
+    // A plain-text file's text is never read as Markdown, as in a paste.
+    (isPlaintextFormat(format) ? null : markdownToSlice(markdown, editor.schema, target)) ??
     // Plain text bypasses Tiptap's HTML-string content path.
     buildPlainTextSlice(markdown, editor.schema, $from.marks(), target);
   transaction = transaction.replaceSelection(slice);
