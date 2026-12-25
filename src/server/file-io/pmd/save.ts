@@ -44,13 +44,7 @@ import { PmdSaveError } from "./save-error.js";
 
 export { PmdSaveError };
 
-import {
-  canonicalizeDisk,
-  dropsInWrittenBlock,
-  normalizeForPmd,
-  readBack,
-  textSignature,
-} from "./normalize.js";
+import { canonicalizeDisk, dropsInWrittenBlock, normalizeForPmd, readBack } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
   countsUp,
@@ -60,6 +54,7 @@ import {
   untabbed,
   widthAfter,
 } from "./save-markers.js";
+import { textSignature } from "./signature.js";
 import {
   newReport,
   quoteLines,

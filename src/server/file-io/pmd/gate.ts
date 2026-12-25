@@ -19,8 +19,9 @@ import { isCloserLine, isDirectiveOpen, parseBody } from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { bodyText, type PmdContainer, parseContainer } from "./container.js";
 import type { DiskReads } from "./disk-runs.js";
-import { readBack, textSignature } from "./normalize.js";
+import { readBack } from "./normalize.js";
 import { PmdSaveError } from "./save.js";
+import { textSignature } from "./signature.js";
 
 function isTableOpener(text: string): boolean {
   return isDirectiveOpen(text)?.[1] === "table";

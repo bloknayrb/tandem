@@ -40,8 +40,8 @@ import {
   withSection,
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
-import { textSignature } from "./normalize.js";
 import { mergeBody, PmdSaveError, type SaveBodyResult } from "./save.js";
+import { textSignature } from "./signature.js";
 
 export type PmdNotice =
   | StaleNotice
