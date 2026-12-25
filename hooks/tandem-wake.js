@@ -286,21 +286,27 @@ const arm = async ($) => {
   if (!current && !incoming && !reconnectTimer) void connect($);
 };
 
+// `next` runs what follows once: called again, as in the fallbacks here, it answers with
+// that run's result, so no tool call or prompt goes through twice. A hook that throws,
+// or outlasts its budget, is skipped (tried on 2.1.250, 2.1.310, 2.1.333 and 2.1.358).
 export function register(on) {
   on("session.start", async ($, e, next) => {
-    if (!started) {
-      started = true;
+    if (started) return next(e);
+    try {
       const kept = await $.state.get({ plugin: "tandem", key: "wake" }).catch(() => undefined);
       state = { ...fresh(), ...kept?.value };
       state.sessionId ||= await $.session.id();
       headless = !e.isInteractive && (await $.session.surfaces()).length === 0;
+      // The plugin was reloaded: what arrived meanwhile is still to be told.
+      if (state.armed) lostAt = await $.clock.now();
+      started = true;
       save($);
       if (state.armed) {
-        // The plugin was reloaded: what arrived meanwhile is still to be told.
-        lostAt = await $.clock.now();
         void connect($);
         void consider($);
       }
+    } catch {
+      // This Claude Code lacks something it needs, so it stays idle, and says nothing.
     }
     return next(e);
   });
@@ -354,16 +360,20 @@ export function register(on) {
     const newsAt = state.newsAt;
     // Before the poll runs: what arrives from here on is new.
     if (polls) state.newsAt = 0;
-    const answer = await next(e);
-    const worked = answer?.deny === undefined && !answer?.isError;
-    if (polls && worked) {
-      state.heldUntil = 0;
-      state.unanswered = "";
-      save($);
-    } else if (polls) {
-      state.newsAt ||= newsAt;
+    let worked = false;
+    try {
+      const answer = await next(e);
+      worked = answer?.deny === undefined && !answer?.isError;
+      return answer;
+    } finally {
+      if (polls && worked) {
+        state.heldUntil = 0;
+        state.unanswered = "";
+        save($);
+      } else if (polls) {
+        state.newsAt ||= newsAt;
+      }
+      if (worked) await arm($);
     }
-    if (worked) await arm($);
-    return answer;
   }).catch((_$, e, next) => next(e));
 }
