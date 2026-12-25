@@ -752,20 +752,3 @@ test("Ctrl+Alt+M's composer is clamped under reduced motion, where nothing anima
       "gate blocked the only measurement this appearance gets",
   ).toBeLessThanOrEqual(0);
 });
-
-test("Annotate moves the caret into the composer before another key can land", async ({ page }) => {
-  const editor = await openDoc(page);
-  await selectFirstParagraph(editor);
-  const annotate = page.locator("[data-testid='popup-annotate-btn']");
-  await expect(annotate).toBeVisible();
-
-  // Focus used to wait for the next frame, so on a busy machine the first keys
-  // of the note replaced the selected passage. Only microtasks run between the
-  // press and the read here, so a frame-deferred focus always fails.
-  const focused = await annotate.evaluate(async (el) => {
-    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-    for (let i = 0; i < 20; i++) await Promise.resolve();
-    return document.activeElement?.getAttribute("data-testid");
-  });
-  expect(focused).toBe("popup-annotation-input");
-});

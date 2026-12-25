@@ -81,7 +81,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tandem says when a file you opened from the system did not open (#630).** If you started Tandem on Windows or Linux by double-clicking a file it could not open, it showed another document and said nothing. A notice now names the file and, where Tandem knows it, the reason. A file you double-click while Tandem is still starting now waits and then opens, instead of failing, and a file is no longer lost when Tandem's server needs a second try to start. A large file that takes more than five seconds to open is no longer reported as failed.
 - **Start at login is no longer pointed at a drive you may unplug (#1967).** Running a copy of Tandem from a USB stick once could change the start-at-login entry to that copy, so nothing started once the stick was gone. This applies to Windows and Linux; macOS already checked.
 - **A document you open always shows its tab.** With many tabs open, the new tab could stay out of view past the end of the strip.
-- **Typing right after you press Annotate no longer replaces the selected text.** On a busy computer, the first letters could land in the document instead of the comment.
 
 ### Security
 

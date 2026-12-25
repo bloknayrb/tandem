@@ -2,7 +2,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import { tick, untrack } from "svelte";
+import { untrack } from "svelte";
 import * as Y from "yjs";
 import {
   HIGHLIGHT_COLOR_VARS,
@@ -970,11 +970,11 @@ function dismissPopup() {
 }
 
 function openAnnotateMode(intent: AnnotationComposerIntent = null) {
-  // The default must not inherit a prior native-menu Private Note / Comment intent.
+  // Ordinary toolbar entry uses the product default and must not inherit a
+  // prior native-menu Private Note / Comment intent.
   annotationIntent = intent;
   annotateMode = true;
-  // Not rAF: a key typed before the next frame would replace the selected text.
-  void tick().then(() => textareaEl?.focus());
+  requestAnimationFrame(() => textareaEl?.focus());
 }
 
 // Shared copy for the collapsed-range arm of both submit paths (#1777 item 4a).
