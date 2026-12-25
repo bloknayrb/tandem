@@ -15,7 +15,7 @@ import { type MatchSegment, rankByScore, scoreFields, toSegments } from "../util
 import { formatWhen, type RecentFileEntry } from "../utils/recentFiles.js";
 
 /** File-type bucket driving the recents-row pip color. */
-export type PipClass = "md" | "docx" | "txt" | "html" | "other";
+export type PipClass = "md" | "txt" | "html" | "other";
 
 export interface LauncherRow {
   /** Full path — the open target handed back to `onOpen`. */
@@ -41,8 +41,6 @@ const PIP_BY_EXT: Record<string, PipClass> = {
   markdown: "md",
   // Portable Markdown: a Markdown body in a container.
   pmd: "md",
-  docx: "docx",
-  doc: "docx",
   txt: "txt",
   text: "txt",
   html: "html",

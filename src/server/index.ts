@@ -29,6 +29,7 @@ import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
 import { lookForCodexWork } from "./codex-wake/index.js";
+import { sweepClosed } from "./documents/closed-attribution.js";
 import { startCrashSaves } from "./documents/crash-saves.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
@@ -142,7 +143,7 @@ import { startHocuspocus } from "./yjs/provider.js";
 // In HTTP mode this is defense-in-depth; in stdio mode it's critical.
 
 // In production (Tauri sidecar, TANDEM_TAURI_SIDECAR=1), suppress known noisy
-// warnings from dependencies (mammoth, Y.js). In dev mode, show everything.
+// warnings from Y.js. In dev mode, show everything.
 // The pattern set and the formatting both live in `./log-filter.ts` — a pure
 // module, because this file cannot be imported by a test: importing it runs
 // `main()`, which frees the product ports and would kill a running dev server.
@@ -645,7 +646,8 @@ async function main() {
     }
   }
 
-  // Clean up sessions older than 30 days
+  // Clean up sessions, and what closed files left (#1517), older than 30 days
+  void sweepClosed();
   cleanupSessions()
     .then((n) => {
       if (n > 0) console.error(`[Tandem] Cleaned up ${n} stale session(s)`);
@@ -654,11 +656,9 @@ async function main() {
       console.error("[Tandem] Failed to clean up stale sessions:", err);
     });
 
-  // Sweep orphaned atomic-write temp files (`.tandem-tmp-*`) left behind when
-  // the process was SIGKILLed between writeFile and rename. Only the app-data
-  // dirs we own — never user document dirs. Skipped in read-only mode (another
-  // instance holds the store lock). Fire-and-forget with a belt-and-braces
-  // .catch(): an escaping rejection would hit the unhandledRejection handler.
+  // Sweep atomic-write temp files (`.tandem-tmp-*`) a SIGKILL orphaned. Only the
+  // app-data dirs we own, never user document dirs, and not in read-only mode
+  // (another instance holds the lock). An escaping rejection would exit.
   if (!isStoreReadOnly()) {
     // #2266: owner-only store dirs, tightened even if an older build made them
     // wider. Not awaited, for the reason in `ensurePrivateStoreDir`.
@@ -746,7 +746,7 @@ async function main() {
   });
 
   // Re-open documents from previous session before Hocuspocus starts.
-  // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
+  // `.docx` sessions are dropped (ADR-053, ADR-061) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
   await restoreOpenDocuments(previousTabs, {

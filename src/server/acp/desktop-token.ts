@@ -60,7 +60,8 @@ export function refuseAcpNotOwnWindow(res: Response): void {
 }
 
 /**
- * Pre-parse own-window + D5 desktop-token gate for `/api/acp/*` POST routes.
+ * Own-window + D5 desktop-token gate for `/api/acp/*` POST routes, registered
+ * ahead of the body parser.
  * Passes straight through while `!acpEnabled()` so dark builds return `404`
  * from the route handler rather than `403`.
  */

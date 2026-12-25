@@ -85,11 +85,8 @@ export function attachScrollPill(
    * `scrollHeight`/`clientHeight` are deliberately NOT cached here. They are
    * single property reads — `scrollFade` already takes them per scroll event on
    * this very element, so caching them saves nothing measurable — and caching
-   * them created a real hole: a `.docx` stage is `display: contents` when
-   * margins are off, so it generates no box, the ResizeObserver never fires for
-   * it, and its content growth is invisible. The cached extent stayed at the
-   * cold-open value, `thumbMetrics` kept returning null, and a long document
-   * got no thumb at all while the native bar was already hidden. Reading the
+   * them once left a long document with no thumb, because a child that generates
+   * no box never fires the ResizeObserver when it grows. Reading the
    * live extent each frame makes the pill correct for any container shape
    * rather than for the shapes we remembered to observe.
    */
@@ -463,9 +460,7 @@ export function attachScrollPill(
    * direct child rather than a hardcoded list covers the banners too and keeps
    * the pill from depending on any other component's selectors.
    *
-   * A child with `display: contents` (the docx stage with margins off)
-   * generates no box, so the observer never fires for it — which is exactly why
-   * the scroll extent is read live per frame rather than cached here. This
+   * The scroll extent is read live per frame rather than cached here, so this
    * observer only needs to catch changes to the TRACK rect and the spacer.
    */
   function retarget(): void {

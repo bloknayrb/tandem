@@ -1,9 +1,8 @@
 /**
  * Shared wire contract for managed ACP agents (OpenCode and Codex, ADR-060).
  *
- * Every `/api/acp/*` route constant lives here so server routes,
- * `api-body-preparse.ts`, client hooks, and `api-body-limit.test.ts` share
- * one source of truth.
+ * Every `/api/acp/*` route constant lives here so server routes, client hooks
+ * and `api-body-limit.test.ts` share one source of truth.
  */
 
 /**

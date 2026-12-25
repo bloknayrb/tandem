@@ -15,6 +15,7 @@ const ENTRY = "src/server/file-io/md-parse-worker.ts";
 const REACHABLE = [
   "src/server/file-io/block-join.ts",
   "src/server/file-io/code-block.ts",
+  "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
   "src/server/file-io/line-endings.ts",
   "src/server/file-io/markdown.ts",
@@ -45,6 +46,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/save-error.ts",
   "src/server/file-io/pmd/save-markers.ts",
   "src/server/file-io/pmd/save.ts",
+  "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/table.ts",
   "src/server/file-io/pmd/view-data.ts",
   "src/server/file-io/pmd/write-definitions.ts",
@@ -109,6 +111,7 @@ const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
 const PAGES_REACHABLE = [
   "src/server/file-io/block-join.ts",
   "src/server/file-io/code-block.ts",
+  "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
   "src/server/file-io/line-endings.ts",
   "src/server/file-io/markdown.ts",
@@ -139,6 +142,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/save-error.ts",
   "src/server/file-io/pmd/save-markers.ts",
   "src/server/file-io/pmd/save.ts",
+  "src/server/file-io/pmd/signature.ts",
   "src/server/file-io/pmd/table.ts",
   "src/server/file-io/pmd/write-definitions.ts",
   "src/server/file-io/pmd/write-items.ts",

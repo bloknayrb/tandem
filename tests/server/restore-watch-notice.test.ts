@@ -213,11 +213,10 @@ describe("a boot-time watch failure reaches tabs that connect later (#1662)", ()
   });
 
   it("a restore that throws still closes the window", async () => {
-    // `dropDarkDocxSessions` awaits `deleteSession` outside the per-document
+    // `dropWordSessions` awaits `deleteSession` outside the per-document
     // try/catch, so a rejection there escapes restore. A throwing per-document
     // open would not: that loop swallows it.
-    vi.stubEnv("TANDEM_DOCX", "");
-    await writeDocWithSession("dark.docx", "docx");
+    await writeDocWithSession("old.docx", "docx");
     sessionControl.rejectDelete = true;
 
     await expect(restoreOpenDocuments(null, { canTellUser: true })).rejects.toThrow(

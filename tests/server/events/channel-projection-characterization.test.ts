@@ -498,8 +498,8 @@ describe("channel projection — the audience axis nothing consults", () => {
     // (`src/server/annotations/schema.ts`), and `sanitize.ts` only ever DEMOTES
     // to private for user-authored note/highlight/flag — it never demotes a
     // comment and never promotes. So a stored `{type:"comment",
-    // audience:"private"}` reaches Claude, which `docs/security.md`'s docx
-    // export path already treats as two separately-required gates.
+    // audience:"private"}` reaches Claude, so type and audience are
+    // two separately-required gates.
     //
     // The brand closes this, and this test is what proves it was a real hole
     // rather than ceremony: it passed against master, asserting the leak.

@@ -72,7 +72,7 @@ describe("recentFilePaths", () => {
   });
 });
 
-describe("openableRecentFiles while .docx ships dark (ADR-053)", () => {
+describe("openableRecentFiles (ADR-061)", () => {
   it("hides .docx rows from display but keeps them in storage across a write", async () => {
     vi.resetModules();
     localStorage.clear();

@@ -21,8 +21,7 @@
  * Covered: `.md`/`.txt` documents opened from disk (`AUTO_SAVE_FORMATS`,
  * `source: "file"`), i.e. exactly where "what the next autosave would write"
  * exists. Not `.html` (restoring a snapshot writes it to disk, which the save
- * path refuses on purpose), not `.docx` (ships dark; its serializer is lossy and
- * async and never autosaves), not uploads or scratchpads (no backup directory).
+ * path refuses on purpose), not uploads or scratchpads (no backup directory).
  *
  * Two captures, so nothing typed during the action's own awaits is lost:
  *  1. `unsavedEditsOf` + `keepUnsavedEdits` BEFORE anything irreversible, which

@@ -16,7 +16,7 @@ import type { Annotation } from "../../src/shared/types";
  *    bails silently when either side is null ("token not defined in this theme
  *    — not a failure"), so an ABSENT token is indistinguishable from a swept
  *    one, which is precisely the property that entry was added to provide;
- *  - no E2E renders an imported card at all — that needs a `.docx` import.
+ *  - no E2E renders an imported card at all.
  *
  * So `--tandem-author-import-bg` could be deleted from index.html outright and
  * the entire suite stays green while every imported Word comment renders with

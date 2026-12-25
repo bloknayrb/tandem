@@ -20,8 +20,9 @@ import {
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { saveBody } from "../../src/server/file-io/pmd/locate.js";
-import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
+import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError } from "../../src/server/file-io/pmd/save.js";
+import { textSignature } from "../../src/server/file-io/pmd/signature.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 import { itemLines } from "../../src/server/file-io/pmd/write-items.js";
 import { parseAttrBlock, rewriteAttrBlock } from "../../src/shared/pmd/attrs.js";

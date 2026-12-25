@@ -39,6 +39,7 @@ import {
   resolveAnnotationSubmission,
 } from "./annotation-composer-intent";
 import FormattingToolbar from "./FormattingToolbar.svelte";
+import { focusComposer } from "./focus-composer";
 import { highlightRange } from "./highlight-range";
 import type { RemoveHighlights } from "./highlight-toggle";
 import { createSelectionProximityFade } from "./selection-proximity.svelte";
@@ -741,7 +742,7 @@ function openRequestedComposer(kind: "comment" | "note"): void {
   forcedComposer = true;
   dwellSatisfied = true;
   beginEntrance();
-  requestAnimationFrame(() => textareaEl?.focus());
+  void focusComposer(() => textareaEl, popupHasFocus);
 }
 
 $effect(() => {
@@ -768,9 +769,8 @@ $effect(() => {
 // Selection visibility while focus is elsewhere is handled by
 // SelectionDecorationExtension (#652).
 //
-// requestCommentFocus (Ctrl+Alt+M shortcut, lines 175–183) still focuses the
-// textarea — that's an explicit "give me a comment input now" intent, not a
-// passive selection.
+// requestCommentFocus (Ctrl+Alt+M) still focuses the textarea: that is an
+// explicit "give me a comment input now" intent, not a passive selection.
 
 // Re-capture the selection range whenever it changes while the popup is open,
 // so a user who drag-extends past the initial selection ends up annotating the
@@ -974,7 +974,7 @@ function openAnnotateMode(intent: AnnotationComposerIntent = null) {
   // prior native-menu Private Note / Comment intent.
   annotationIntent = intent;
   annotateMode = true;
-  requestAnimationFrame(() => textareaEl?.focus());
+  void focusComposer(() => textareaEl, popupHasFocus);
 }
 
 // Shared copy for the collapsed-range arm of both submit paths (#1777 item 4a).

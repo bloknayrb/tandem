@@ -24,11 +24,11 @@ import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
 const env = vi.hoisted(() => ({ desktop: false, startup: "ok" as "ok" | "fails" | "pending" }));
 
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => ({
   ...(await importOriginal()),
   isTauriRuntime: () => env.desktop,
 }));
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) => ({
+vi.mock(import("../../src/client/tauri/invoke"), async (importOriginal) => ({
   ...(await importOriginal()),
   loadInvoke: (async () => async (cmd: string) => {
     if (cmd === "autostart_get_status") {

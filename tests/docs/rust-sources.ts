@@ -180,11 +180,9 @@ export function stripRustTestModules(src: string): string {
  * The next `#[cfg(…)]`-gated test item at or after `from`, or `null`.
  *
  * **`#[cfg(test)]` is not the only spelling, and keying on that literal was a
- * real hole.** The crate carries two `#[cfg(all(test, target_os = "windows"))]`
- * modules — `workspace_entry_written_tests` and `cowork_heal_pass_tests`, in
- * `lib.rs` when this was written and in `cowork_commands.rs` since Unit 11d
- * moved them — and the substring scan this replaced matched neither, so the
- * "a `#[cfg(test)]` mock defeats the locator identically" defense that
+ * real hole.** The crate has carried
+ * `#[cfg(all(test, target_os = "windows"))]` modules, which the substring scan
+ * this replaced did not match, so the "a `#[cfg(test)]` mock defeats the locator identically" defense that
  * `rustSourceDefining` documents simply did not fire for them. Found by review
  * while planning Unit 11d, which is the first unit to move a file containing
  * that spelling into this scan's path.

@@ -14,8 +14,6 @@ const ACTION: Record<GatedTool, string> = {
   tandem_save: "save",
   tandem_rename: "rename",
   tandem_close: "close",
-  tandem_convertToMarkdown: "convert to Markdown",
-  tandem_applyChanges: "apply the accepted changes in",
   tandem_exportAnnotations: "export the comments of",
   tandem_restoreBackup: "restore an earlier version of",
   tandem_removeAnnotation: "remove",

@@ -183,7 +183,7 @@ describe("keepWindowText", () => {
 
   it("keeps nothing of an unchanged document in a format Tandem does not save", async () => {
     const { id } = await open("w.md", "one\n\ntwo\n");
-    getOpenDocs().get(id)!.format = "docx";
+    getOpenDocs().get(id)!.format = "html";
     const before = getOpenDocs().size;
     const same = await keepWindowText(id, await parsed("one\n\ntwo\n"), COPY_ID);
     expect(same).toEqual({ kind: "nothing-lost" });

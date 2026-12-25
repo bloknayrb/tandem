@@ -52,7 +52,7 @@ const PLUGIN_INSTALL_TEXT = CLAUDE_PLUGIN_INSTALL_COMMANDS.join("\n");
  *
  * Since #1432 that is STRUCTURAL rather than maintained by hand. The state
  * lives in this component, and every transition that used to need an explicit
- * clear — `openCoworkView`, `retryDetection`, closing the wizard — destroys the
+ * clear — `retryDetection`, closing the wizard — destroys the
  * component, so a remount is a fresh `""` by construction. The wizard's two
  * manual `pluginCopyResult = ""` sites were deleted with the move; do not
  * reintroduce them here as an `$effect`.
@@ -68,9 +68,6 @@ let pluginCopyResult = $state("");
  * remains is same-instance ordering — the clipboard write spans real tasks, so
  * a second click's continuation can resolve before the first's, and without the
  * ticket the later-resolving stale result would land last and be announced.
- * `integration-wizard-push-support.test.ts`'s "drops a copy result that lands
- * after the user has left for the sub-view" still passes, but now through the
- * fresh-instance mechanism rather than through this counter.
  */
 let copyToken = 0;
 

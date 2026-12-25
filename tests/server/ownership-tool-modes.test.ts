@@ -3,8 +3,8 @@ import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerAwarenessTools } from "../../src/server/mcp/awareness.js";
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { TOOL_MODES, type ToolMode } from "../../src/server/mcp/tool-modes.js";
 import { resetOwnershipForTests } from "../../src/server/sessions/ownership.js";
@@ -16,9 +16,7 @@ import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
  * ADR-054; ownership design §5.1): "every tool falls in exactly one row … a
  * new tool fails the test until it is placed".
  *
- * Under vitest `.docx` is on (the root `test.env`), so `tandem_applyChanges`
- * and `tandem_convertToMarkdown` are registered here; a release registers
- * neither. The design's table also names deprecated `flag` / `suggest` stubs:
+ * The design's table also names deprecated `flag` / `suggest` stubs:
  * no such tools are registered, so they have no row.
  */
 
@@ -27,7 +25,7 @@ const REGISTRARS: Array<(server: ToolHost) => void> = [
   registerAnnotationTools,
   registerNavigationTools,
   registerAwarenessTools,
-  registerApplyTools,
+  registerRestoreBackupTool,
   (server) =>
     registerDiagnosticsTools(server, {} as Parameters<typeof registerDiagnosticsTools>[1]),
 ];
@@ -41,12 +39,10 @@ const DESIGN_TABLE: Record<ToolMode, string[]> = {
     "tandem_edit",
     "tandem_appendContent",
     "tandem_editList",
-    "tandem_applyChanges",
     "tandem_restoreBackup",
     "tandem_save",
     "tandem_rename",
     "tandem_close",
-    "tandem_convertToMarkdown",
     "tandem_comment",
     "tandem_resolveAnnotation",
     "tandem_removeAnnotation",

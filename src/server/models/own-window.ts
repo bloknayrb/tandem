@@ -209,15 +209,16 @@ export function refuseNotOwnWindow(res: Response, message = OWN_WINDOW_ONLY_MESS
 }
 
 /**
- * The same decision as a middleware, for the body pre-parser: it runs before
- * any body is read, so a refused request's body is never parsed — this is the
- * only place that is guaranteed. The handlers decide again for themselves:
+ * The same decision as a middleware, registered ahead of the body parser, so a
+ * refused request's body is never parsed — this is the only place that is
+ * guaranteed. The handlers decide again for themselves:
  * that call is what learns how the write got in.
  */
-export function ownWindowGate(policy: OwnWindowPolicy): Handler {
+export function ownWindowGate(policy: OwnWindowPolicy | undefined, message?: string): Handler {
   return (req, res, next) => {
-    if (policy.classify(req) === null) {
-      refuseNotOwnWindow(res);
+    // No policy (a server built without one) refuses everything.
+    if (!policy || policy.classify(req) === null) {
+      refuseNotOwnWindow(res, message);
       return;
     }
     next();
@@ -241,14 +242,12 @@ export function refuseLicenceNotOwnWindow(res: Response, verb: "activated" | "re
 }
 
 /**
- * {@link mayUseLicenceRoutes} as a middleware for the body pre-parser, so a
- * refused licence POST's body is never parsed (the twin of {@link ownWindowGate}).
- * One gate per route, with its verb fixed, because Express's route matching
- * ignores case and a trailing slash and an exact path test would not. The
- * handlers decide again for themselves.
+ * {@link mayUseLicenceRoutes} as a middleware, registered ahead of the body
+ * parser, so a refused licence POST's body is never parsed (the twin of
+ * {@link ownWindowGate}). The handlers decide again for themselves.
  */
 export function licenceOwnWindowGate(
-  policy: OwnWindowPolicy,
+  policy: OwnWindowPolicy | undefined,
   verb: "activated" | "removed",
 ): Handler {
   return (req, res, next) => {
@@ -257,19 +256,6 @@ export function licenceOwnWindowGate(
       return;
     }
     next();
-  };
-}
-
-/** The pre-parse gates over one policy, spread into `createApiBodyPreParser`'s deps. */
-export function ownWindowGates(policy: OwnWindowPolicy): {
-  modelsOwnWindowGate: Handler;
-  licenceActivateGate: Handler;
-  licenceRemoveGate: Handler;
-} {
-  return {
-    modelsOwnWindowGate: ownWindowGate(policy),
-    licenceActivateGate: licenceOwnWindowGate(policy, "activated"),
-    licenceRemoveGate: licenceOwnWindowGate(policy, "removed"),
   };
 }
 

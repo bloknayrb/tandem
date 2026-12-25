@@ -15,7 +15,7 @@
  * key and asks where focus went.
  *
  * Deliberately not a full APG menu implementation: no typeahead, no submenu
- * traversal, and Tab is left alone rather than being trapped. These menus are
+ * traversal (the right-click menu, which has both, adds them itself), and Tab is left alone rather than being trapped. These menus are
  * short flat lists, and leaving Tab working means the pre-existing escape route
  * out of a menu keeps working exactly as it did. The APG's "focus the checked
  * radio on open" rule IS implemented — see `focusMenuEntryPoint`.
@@ -47,7 +47,7 @@
  */
 export function focusMenuEntryPoint(menu: HTMLElement | null | undefined): void {
   if (!menu) return;
-  const list = items(menu);
+  const list = menuItems(menu);
   const checkedRadio = list.find(
     (el) =>
       el.getAttribute("role") === "menuitemradio" && el.getAttribute("aria-checked") === "true",
@@ -64,7 +64,7 @@ export function focusMenuEntryPoint(menu: HTMLElement | null | undefined): void 
  * "unavailable". A disabled item that still takes focus is worse than one that
  * is skipped.
  */
-function items(menu: HTMLElement): HTMLElement[] {
+export function menuItems(menu: HTMLElement): HTMLElement[] {
   return Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')).filter(
     (el) =>
       !el.hasAttribute("disabled") &&
@@ -87,7 +87,7 @@ export function handleMenuArrowKeys(e: KeyboardEvent): boolean {
   const menu = target?.closest<HTMLElement>('[role="menu"]');
   if (!menu) return false;
 
-  const list = items(menu);
+  const list = menuItems(menu);
   if (list.length === 0) return false;
 
   // -1 when focus is on the menu container rather than an item — reachable by

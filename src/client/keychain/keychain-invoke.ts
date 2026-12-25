@@ -1,6 +1,6 @@
 /**
  * Typed Tauri-command wrappers for integration keychain access
- * (#477 PR 3c-tauri-keychain). Mirrors the `cowork-invoke.ts` pattern.
+ * (#477 PR 3c-tauri-keychain).
  *
  * The wizard (`useIntegrationWizard.svelte.ts`) detects whether we're in
  * Tauri at construction time and chooses between the HTTP backend (which
@@ -21,7 +21,7 @@
  * path share keychain entries when a user runs both.
  */
 
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 
 export type InvokeFn = <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 

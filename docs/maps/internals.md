@@ -15,7 +15,7 @@ decisions behind them. Back to the [docs hub](../README.md).
   - [System context](../architecture.md#system-context) and
     [container diagram](../architecture.md#container-diagram): the three layers.
   - [Data flows](../architecture.md#data-flows), including
-    [annotation writes](../architecture.md#annotation-writes-three-surfaces-one-guarded-seam) and
+    [annotation writes](../architecture.md#annotation-writes-two-surfaces-one-guarded-seam) and
     the [chat data flow](../architecture.md#chat-data-flow).
   - [Channel push](../architecture.md#channel-push-real-time-events),
     [origin tagging](../architecture.md#origin-tagging-echo-prevention) and the
@@ -96,14 +96,16 @@ Every ADR lives in [decisions.md](../decisions.md). Grouped by what they govern:
 - **Security:** [ADR-050](../decisions.md#adr-050-api-is-loopback-only-for-non-get-enforced-at-the-mount)
   loopback-only mutations, [ADR-030](../decisions.md#adr-030-windows-code-signing-via-azure-trusted-signing--oidc) Windows signing.
 - **Dark gates:** [ADR-040](../decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license) licensing,
-  [ADR-053](../decisions.md#adr-053-docx-ships-dark) `.docx`,
   [ADR-054](../decisions.md#adr-054-multi-session-document-ownership--identity-and-shipping-dark) document ownership,
-  [ADR-055](../decisions.md#adr-055-cowork-setup-ships-dark) Cowork setup,
-  [ADR-056](../decisions.md#adr-056-the-non-loopback-bind-ships-dark) the LAN bind. Earlier `.docx`
-  and Cowork records: [ADR-004](../decisions.md#adr-004-docx-review-only-by-default),
-  [ADR-052](../decisions.md#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) (shelved),
+  [ADR-056](../decisions.md#adr-056-the-non-loopback-bind-ships-dark) the LAN bind.
+- **Cowork setup, removed:** [ADR-062](../decisions.md#adr-062-tandems-cowork-setup-is-removed), and the records it closes:
+  [ADR-055](../decisions.md#adr-055-cowork-setup-ships-dark),
   [ADR-023](../decisions.md#adr-023-cowork-plugin-bridge--stdio-via-npx-not-http-prs-301-304--claude-default-integration),
   [ADR-044](../decisions.md#adr-044-cowork-detection--dual-scan-roots-shape-guard-write-time-revalidation-background-heal).
+- **Word support, dropped:** [ADR-061](../decisions.md#adr-061-word-support-is-dropped), and the records it closes:
+  [ADR-004](../decisions.md#adr-004-docx-review-only-by-default),
+  [ADR-052](../decisions.md#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor),
+  [ADR-053](../decisions.md#adr-053-docx-ships-dark).
 - **Desktop app:** [ADR-043](../decisions.md#adr-043-updater--no-rollback-no-in-updater-post-restart-health-probe-v1) updater,
   [ADR-046](../decisions.md#adr-046-start-at-login--desktop-only-hidden-boot-deferred-ai-launch) start-at-login.
 - **Client UI:** [ADR-025](../decisions.md#adr-025-svelte-5-migration-decision-probe-312) Svelte 5,

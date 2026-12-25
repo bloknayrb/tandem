@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
-import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
-import type { InvokeFn } from "@client/cowork/cowork-invoke.js";
+import type { InvokeFn } from "@client/tauri/invoke.js";
+import { isTauriRuntime } from "@client/tauri/runtime.js";
 import type { TandemNotification } from "@shared/types.js";
 import { logClientWarning } from "../utils/client-log.js";
 import type { ThemePreference } from "./useTandemSettings.js";

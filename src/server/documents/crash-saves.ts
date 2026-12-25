@@ -1,8 +1,8 @@
 /**
  * What a crash would otherwise cost beyond the text: which files were open,
- * which one was in front, and the chat.
+ * which one was in front, the chat, and whether the user was in Solo.
  *
- * All three live in the `CTRL_ROOM` session, which used to be written only at a
+ * All of them live in the `CTRL_ROOM` session, which used to be written only at a
  * clean shutdown, and a file opened since the last 60-second pass had no
  * session at all, so its tab did not come back. Both are now written within a
  * couple of seconds.
@@ -14,7 +14,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type * as Y from "yjs";
-import { CTRL_ROOM, Y_MAP_CHAT, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
+import {
+  CTRL_ROOM,
+  Y_MAP_CHAT,
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_MODE,
+  Y_MAP_USER_AWARENESS,
+} from "../../shared/constants.js";
 import { isUploadPath } from "../../shared/paths.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import { SESSION_DIR } from "../platform.js";
@@ -44,6 +50,11 @@ function trackControl(doc: Y.Doc): Tracked {
   };
   doc.getMap(Y_MAP_DOCUMENT_META).observeDeep(onChange);
   doc.getMap(Y_MAP_CHAT).observeDeep(onChange);
+  // The mode only: the map also holds the selection, which changes all the time.
+  // Unsaved, a switch to Solo just before a crash came back as Tandem.
+  doc.getMap(Y_MAP_USER_AWARENESS).observe((event) => {
+    if (event.keysChanged.has(Y_MAP_MODE)) onChange();
+  });
   control.set(doc, state);
   return state;
 }
@@ -57,7 +68,7 @@ function trackDocument(doc: Y.Doc, filePath: string): Tracked {
   return state;
 }
 
-/** Write the first session of each newly opened file, then the tab list and chat if they changed. */
+/** Write the first session of each newly opened file, then the tab list, chat and mode if they changed. */
 export async function saveForCrash(): Promise<void> {
   // A second Tandem beside the one that holds the store must not write its files.
   if (isStoreReadOnly()) return;
@@ -73,7 +84,9 @@ export async function saveForCrash(): Promise<void> {
   }
   if (keepUnreadControl) return;
   const ctrl = getOrCreateDocument(CTRL_ROOM);
-  await saveIfChanged(trackControl(ctrl), "the open tabs and chat", () => saveCtrlSession(ctrl));
+  await saveIfChanged(trackControl(ctrl), "the open tabs, chat and mode", () =>
+    saveCtrlSession(ctrl),
+  );
 }
 
 /** The last run's tabs and chat are still on disk, unread: a save would replace them. */

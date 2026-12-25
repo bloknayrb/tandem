@@ -10,8 +10,7 @@
  * budget keeps 48 characters of headroom.
  *
  * Driven over HTTP through `startMcpServerHttp`, so it measures the production
- * `tools/list` — every registrar, the `schema-dialect.ts` wrapper, and the two
- * `.docx` tools (vitest's root `test.env` sets `TANDEM_DOCX`).
+ * `tools/list` — every registrar and the `schema-dialect.ts` wrapper.
  */
 
 import type { Server } from "node:http";

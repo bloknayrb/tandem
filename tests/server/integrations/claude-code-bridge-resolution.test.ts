@@ -34,7 +34,8 @@ vi.mock("../../../src/server/platform.js", async (importOriginal) => {
   return { ...real, isTauriSidecar: () => mocks.sidecar };
 });
 
-const { durableRunningNode, resolveClaudeCodeNode, claudeCodeBridgeVerdict } = await import(
+const { durableRunningNode } = await import("../../../src/server/integrations/claude-code-node.js");
+const { resolveClaudeCodeNode, claudeCodeBridgeVerdict } = await import(
   "../../../src/server/integrations/apply.js"
 );
 

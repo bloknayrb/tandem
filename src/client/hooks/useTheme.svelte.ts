@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
+import { isTauriRuntime } from "@client/tauri/runtime.js";
 import type { TandemNotification } from "@shared/types.js";
 import { untrack } from "svelte";
 import {

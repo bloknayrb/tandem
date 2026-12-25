@@ -209,8 +209,8 @@ function rewriteFlattenedBlock(
  * `Y.XmlText` (a non-string `insert`), the other as a SIBLING `Y.XmlElement`.
  * `collectElementFlat` renders both as `"\n"`, so handling only one would leave
  * the invariant broken for content that arrived by the other route — and the two
- * routes are the markdown importer and the `.docx` importer respectively, which
- * are exactly what Save-As promotes from.
+ * routes are the markdown importer and a break the user typed, both of
+ * which Save-As promotes from.
  *
  * **A `codeBlock` is INCLUDED**, and an earlier cut of this excluded it on the
  * argument that "a newline in a code block is genuinely a newline, splitting would
@@ -278,7 +278,7 @@ function textblockLines(node: Y.XmlElement): Segment[][] | null {
       // the file as a break exactly like `\n`, and the other four guards in this
       // fix already match `[\r\n]`. One commit should not hold three notions of
       // "line break". Found in review — latent rather than demonstrated, because
-      // both loaders normalize, but `docx` HTML text nodes are not normalized.
+      // both loaders normalize.
       const pieces = op.insert.split(LINE_BREAK);
       for (const [p, piece] of pieces.entries()) {
         if (p > 0) startLine();

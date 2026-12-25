@@ -11,7 +11,7 @@ owns the detail; when the two disagree, the linked doc wins. Back to the [docs h
 **By theme**
 
 - **Working with the AI:** [Solo mode](#solo-mode) · [Tandem mode](#tandem-mode) ·
-  [annotation](#annotation) · [comment](#comment) · [suggestion](#suggestion) · [note](#note) ·
+  [annotation](#annotation) · [comment](#comment) · [suggestion](#suggestion) · [direct edit](#direct-edit) · [note](#note) ·
   [highlight](#highlight) · [pending, accepted, dismissed](#pending-accepted-dismissed) ·
   [inbox](#inbox) · [chat](#chat) · [local-model collaborator](#local-model-collaborator)
 - **Documents:** [scratchpad](#scratchpad) · [read-only document](#read-only-document) ·
@@ -63,6 +63,12 @@ See [Comment](user-guide.md#comment).
 An AI comment that carries replacement text. Its card shows the change as a diff, and accepting it
 rewrites the passage; Undo reverts both the text and the card. Only the AI makes suggestions; to
 get one, ask in a comment. See [Comment](user-guide.md#comment).
+
+## Direct edit
+
+A change the AI makes in the text by itself, without waiting for you, usually because you asked for it.
+It appears at once, in the AI's color. With a setting on, a bar lets you step through them and keep each
+one or put the earlier text back. See [The AI's direct edits](user-guide.md#the-ais-direct-edits).
 
 ## Note
 
@@ -251,26 +257,25 @@ pushed. See [Real-time push](user-guide.md#real-time-push-recommended).
 
 Built, merged and tested, but switched off in release builds by a constant in the source, so users
 cannot reach it. Docs that describe a dark feature describe the code, not something you can use
-today, and turning one on follows its ADR's checklist. These features ship dark:
-[.docx support](#docx-support), [Cowork setup](#cowork-setup) and the [LAN bind](#lan-bind). The
+today, and turning one on follows its ADR's checklist. The
+[LAN bind](#lan-bind) ships dark. The
 [licensing gate](#licensing-gate) and [multi-session document ownership](#multi-session-document-ownership)
-shipped dark and are now on. The `.docx` and Cowork switches still clean up after earlier versions. Each one's ADR is listed under
+shipped dark and are now on. [Cowork setup](#cowork-setup) shipped dark and was then removed. Each one's ADR is listed under
 [Internals → Decisions by topic](maps/internals.md#decisions-by-topic).
 
 ## .docx support
 
-Opening and saving Word documents. It ships dark: a release refuses `.docx` files with a message,
-and the `.docx`-only MCP tools are not offered. To work on a Word document, save a copy from Word
-as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it; an HTML file opens
-read-only. See [Supported formats](user-guide.md#supported-formats) and
-[ADR-053](decisions.md#adr-053-docx-ships-dark).
+Tandem does not open or save Word documents, and no work towards it is planned. It once did, and
+[ADR-061](decisions.md#adr-061-word-support-is-dropped) records why that ended. To work on a Word
+document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to
+review it; an HTML file opens read-only. See [Supported formats](user-guide.md#supported-formats).
 
 ## Cowork setup
 
-Tandem's setup for Cowork, Claude Desktop's agent mode. It ships dark and Cowork is not part
-of v1.0. What an earlier version wrote stays until you uninstall. See [Cowork](../README.md#cowork),
-[data-locations](data-locations.md#if-you-enabled-cowork-in-an-earlier-version) and
-[ADR-055](decisions.md#adr-055-cowork-setup-ships-dark).
+Versions up to v0.28.0 could set Tandem up inside Cowork, Claude Desktop's separate agent mode, on
+Windows. That setup has been removed ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)).
+What an earlier version wrote stays until you uninstall. See [Cowork](../README.md#cowork) and
+[data-locations](data-locations.md#if-you-enabled-cowork-in-an-earlier-version).
 
 ## Licensing gate
 

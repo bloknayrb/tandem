@@ -13,7 +13,11 @@
 
 import path from "path";
 import type * as Y from "yjs";
-import { keepsUnsavedEditsOnDiscard, Y_MAP_AUTHORSHIP } from "../../shared/constants.js";
+import {
+  keepsUnsavedEditsOnDiscard,
+  Y_MAP_AUTHORSHIP,
+  Y_MAP_DIRECT_EDITS,
+} from "../../shared/constants.js";
 import { withFileSync } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { readSessionTextInWorker } from "../file-io/md-parse.js";
@@ -62,6 +66,9 @@ export function evictPartialDocStateAndAuthorship(doc: Y.Doc, id: string): void 
   withFileSync(doc, () => {
     const authorship = doc.getMap(Y_MAP_AUTHORSHIP);
     authorship.forEach((_, k) => authorship.delete(k));
+    // Recorded direct edits describe the content that is being given up too.
+    const edits = doc.getMap(Y_MAP_DIRECT_EDITS);
+    edits.forEach((_, k) => edits.delete(k));
   });
 }
 

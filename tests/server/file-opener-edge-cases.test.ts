@@ -5,11 +5,14 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openFromDisk, openFromUpload } from "../../src/server/documents/open.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
-import { supportedExtensions } from "../../src/server/file-io/docx-flag.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
-import { MAX_FILE_SIZE, Y_MAP_DOCUMENT_META } from "../../src/shared/constants.js";
+import {
+  MAX_FILE_SIZE,
+  SUPPORTED_EXTENSIONS,
+  Y_MAP_DOCUMENT_META,
+} from "../../src/shared/constants.js";
 
 const LIMIT_MESSAGE = `File exceeds the ${MAX_FILE_SIZE / (1024 * 1024)} MB limit.`;
 
@@ -199,18 +202,18 @@ describe("openFromUpload — Buffer content", () => {
   });
 });
 
-describe("supportedExtensions()", () => {
-  const SUPPORTED_EXTENSIONS = supportedExtensions();
+describe("SUPPORTED_EXTENSIONS", () => {
   it("contains expected extensions", () => {
     expect(SUPPORTED_EXTENSIONS.has(".md")).toBe(true);
     expect(SUPPORTED_EXTENSIONS.has(".txt")).toBe(true);
     expect(SUPPORTED_EXTENSIONS.has(".html")).toBe(true);
     expect(SUPPORTED_EXTENSIONS.has(".htm")).toBe(true);
-    expect(SUPPORTED_EXTENSIONS.has(".docx")).toBe(true);
+    expect(SUPPORTED_EXTENSIONS.has(".pmd")).toBe(true);
   });
 
   it("does not contain unsupported extensions", () => {
     expect(SUPPORTED_EXTENSIONS.has(".csv")).toBe(false);
+    expect(SUPPORTED_EXTENSIONS.has(".docx")).toBe(false);
     expect(SUPPORTED_EXTENSIONS.has(".pdf")).toBe(false);
     expect(SUPPORTED_EXTENSIONS.has(".js")).toBe(false);
     expect(SUPPORTED_EXTENSIONS.has(".py")).toBe(false);

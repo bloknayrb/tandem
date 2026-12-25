@@ -45,8 +45,6 @@ export function detectFormat(filePath: string): string {
     case ".html":
     case ".htm":
       return "html";
-    case ".docx":
-      return "docx";
     case ".pmd":
       return "pmd";
     default:
@@ -687,7 +685,7 @@ function marksOfCharAt(element: Y.XmlElement, offset: number): InlineMarks | nul
 
 /**
  * Shallow value equality, as yjs `equalFlat`. Only NON_INCLUSIVE_MARKS values are
- * compared — `rawMarkdown`'s per-run `{}` and `footnote-ref`'s primitive `{id, kind}`.
+ * compared — `rawMarkdown`'s per-run `{}`.
  */
 function sameMarkValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;

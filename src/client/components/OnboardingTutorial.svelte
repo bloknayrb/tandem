@@ -1,9 +1,6 @@
 <script lang="ts">
-import { COWORK_ENABLED } from "../../shared/constants";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
-import { recipientName } from "../status/tandem-agent.svelte";
-import type { CoworkStatus } from "../types";
-import CoworkOnboardingStep from "./CoworkOnboardingStep.svelte";
+import { recipientInProse } from "../status/tandem-agent.svelte";
+import { isTauriRuntime } from "../tauri/runtime";
 import LiveRegion from "./LiveRegion.svelte";
 import { SR_ONLY_STYLE } from "./live-region";
 
@@ -12,22 +9,10 @@ interface Props {
   asked: boolean;
   edited: boolean;
   allDone: boolean;
-  showCowork: boolean;
-  coworkStatus: CoworkStatus | null;
   onDismiss: () => void;
-  onCoworkAdvance: () => void;
 }
 
-let {
-  reviewed,
-  asked,
-  edited,
-  allDone,
-  showCowork,
-  coworkStatus,
-  onDismiss,
-  onCoworkAdvance,
-}: Props = $props();
+let { reviewed, asked, edited, allDone, onDismiss }: Props = $props();
 
 // #1824 item C: Ctrl+N belongs to the browser in a browser tab (opens a new
 // window before Tandem ever sees the key) — the desktop app owns its own
@@ -48,8 +33,8 @@ const items = $derived([
   {
     id: "ask",
     done: asked,
-    label: `Ask ${recipientName("Claude")} something`,
-    hint: `Select text, click Annotate and send it to ${recipientName("Claude")}, or type in the Chat panel.`,
+    label: `Ask ${recipientInProse()} something`,
+    hint: `Select text, click Annotate and send it to ${recipientInProse()}, or type in the Chat panel.`,
   },
   {
     id: "edit",
@@ -59,19 +44,14 @@ const items = $derived([
   },
 ]);
 
-// COWORK_ENABLED here as well as in useTutorial, so a dark build shows no
-// Cowork row even if a status and `showCowork` are ever passed in.
-const coworkRow = $derived(COWORK_ENABLED && showCowork);
-
 // The check-pop and the announcement fire only for an item that ticked while
 // this strip was mounted. The strip remounts on every tab switch back to
 // welcome.md and behind the wizard; an item already done at mount renders
 // checked, silently, with no pop. Plain object, not `$state`: it is read and
 // written only inside the effect below.
 const doneAtMount: Record<string, boolean> = {};
-// `allDone` can turn true without any of the three items ticking in that flush
-// (the Cowork row completed last, or the Cowork status settling late), so
-// "You're ready." keys on its own transition rather than riding on a tick.
+// `allDone` arrives as its own prop, so "You're ready." keys on its transition
+// rather than riding on a tick.
 let readyAtMount: boolean | undefined;
 let popped = $state<Record<string, boolean>>({});
 let announcement = $state("");
@@ -150,12 +130,6 @@ $effect(() => {
   </button>
 
   <LiveRegion srOnly message={announcement} />
-
-  {#if coworkRow && coworkStatus !== null}
-    <div class="tut-cowork">
-      <CoworkOnboardingStep status={coworkStatus} onAdvance={onCoworkAdvance} />
-    </div>
-  {/if}
 </section>
 
 <style>
@@ -236,9 +210,6 @@ $effect(() => {
     line-height: 1;
     color: var(--tandem-fg-subtle);
     padding: 0 var(--tandem-space-1);
-  }
-  .tut-cowork {
-    flex-basis: 100%;
   }
 
   /* Ticking an item is state feedback — the fill just lands. */

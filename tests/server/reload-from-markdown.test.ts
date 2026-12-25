@@ -258,7 +258,7 @@ describe("reloadDocumentFromMarkdown — round-trip + disk persistence", () => {
     // the XmlFragment `clearAndReload` destroyed — and the durable observer then
     // persists exactly that. Without the re-anchor pass the annotation comes
     // back durably pinned to whatever text now sits at [from, to), and every
-    // reader (the client's decorations, `.docx` comment export,
+    // reader (the client's decorations,
     // `tandem_getAnnotations`) reports the wrong span. Deleting a paragraph
     // ABOVE the annotated one is the minimal shape that moves it.
     //

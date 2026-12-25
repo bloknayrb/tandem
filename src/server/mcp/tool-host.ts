@@ -4,7 +4,7 @@ import type { McpToolResult, ToolCallExtra } from "./response.js";
 
 type ToolBody<Shape extends ZodRawShape> = (
   // Mapped, not `z.infer<z.ZodObject<Shape>>`: that reads `unknown` for a key
-  // the shape itself holds conditionally (`tandem_save`'s `allowImageLoss`).
+  // a shape holds conditionally.
   args: { [Key in keyof Shape]: z.output<NonNullable<Shape[Key]>> },
   extra?: ToolCallExtra,
 ) => Promise<McpToolResult>;

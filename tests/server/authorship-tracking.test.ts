@@ -87,7 +87,9 @@ describe("stampClaudeAuthorshipWholeDoc — whole-document authorship (#937)", (
     map.set("claude-block-10", { ...base, id: "claude-block-10" });
     expect(map.size).toBe(6);
 
-    stampClaudeAuthorshipWholeDoc(doc);
+    // From block 1, as an append does: a whole-document stamp (index 0) sweeps
+    // every colour of Claude's, since it covers them all (#1517).
+    stampClaudeAuthorshipWholeDoc(doc, 1);
 
     expect([...map.keys()].sort()).toEqual(
       ["claude-block-0", "claude-block-1", "claude-block-10", "claude-block-2"].sort(),

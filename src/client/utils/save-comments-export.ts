@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { logClientWarning } from "./client-log";
 import { readDefaultSaveDirectory } from "./default-directory";
 import { downloadBlob } from "./download-blob";

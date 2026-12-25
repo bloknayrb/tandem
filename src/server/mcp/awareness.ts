@@ -122,11 +122,11 @@ import { withTypingPresence } from "./typing-presence.js";
  * re-surfaces.
  *
  * Keys are `${documentId}:${annotationId}` — DOCUMENT-SCOPED, and that is
- * load-bearing rather than defensive. Imported Word annotation ids are
- * deterministic across files by design: `importAnnotationId` hashes only
+ * load-bearing rather than defensive. Imported annotation ids are
+ * deterministic across files by design: the id hashes only
  * commentId + range + body text, with no path, so re-importing the same file
- * dedupes. The consequence is that the SAME Word comment living in two open
- * `.docx` files carries ONE id. Under a bare-id key, promoting it in document A
+ * dedupes. The consequence is that the SAME imported comment living in two open
+ * files carries ONE id. Under a bare-id key, promoting it in document A
  * surfaced it and promoting it in document B was silently dropped — one client,
  * no restart, no multi-session involved. Promotion bumps `rev`, not `editedAt`,
  * so the re-surface hatch below never fired either.
@@ -143,10 +143,10 @@ const surfacedIds = new Map<string, number>();
  * namespace guarantee and their surfacing rules differ.
  *
  * Same `${documentId}:${replyId}` scoping, for the same reason and MORE
- * urgently: `importReplyId` is deterministic across files exactly like
- * `importAnnotationId`, and this ledger is a plain Set with no edit dimension —
+ * urgently: an imported reply's id is deterministic across files exactly like
+ * its annotation's, and this ledger is a plain Set with no edit dimension —
  * so a cross-document collision here has no escape hatch at all. The imported
- * Word thread in two files loses its replies in the second one for the whole
+ * thread in two files loses its replies in the second one for the whole
  * server run.
  */
 const replySurfacedIds = new Set<string>();

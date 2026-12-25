@@ -52,8 +52,8 @@ import { unwatchFile } from "../../src/server/file-watcher.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
 import { ownedOpen } from "../../src/server/mcp/owned-op.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import { TOOL_MODES } from "../../src/server/mcp/tool-modes.js";
 import {
   getDocOwner,
@@ -69,14 +69,9 @@ import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/co
 import { withInternal } from "../../src/shared/origins.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
-import { timeoutMs } from "../helpers/timing.js";
-import { createMinimalDocx, seedAcceptedSuggestion } from "../helpers/wire-code-fixtures.js";
 
 const A = "claude:table-a";
 const B = "claude:table-b";
-
-/** `tandem_applyChanges` rewrites a real .docx; slow on a loaded Windows runner. */
-const REAL_DOCX_TIMEOUT_MS = timeoutMs(60_000, 300_000);
 
 let client: Client;
 let close: (() => Promise<void>) | undefined;
@@ -170,7 +165,7 @@ beforeEach(async () => {
   noteTransportRegistered(B, { recordKind: "claude" });
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-claims-"));
   ({ client, close } = await setupMcpServer(
-    [registerDocumentTools, registerAnnotationTools, registerApplyTools],
+    [registerDocumentTools, registerAnnotationTools, registerRestoreBackupTool],
     { dispatch: (fn) => asTestCaller(fn, { ownerId: callingAs }) },
   ));
 });
@@ -333,17 +328,6 @@ const REFUSALS: RefusalRow[] = [
   },
   {
     tool: "tandem_editList",
-    what: "setChecked on a .docx list",
-    arrange: async () => {
-      // A real list, registered as a .docx (a .docx list has no checkbox state).
-      const { id, filePath } = await diskDoc("list.md", "- one\n- two\n");
-      addDoc(id, { id, filePath, format: "docx", readOnly: false, source: "file" });
-      return { id, args: { at: 0, op: "setChecked", checked: true, documentId: id } };
-    },
-    code: "FORMAT_ERROR",
-  },
-  {
-    tool: "tandem_editList",
     what: "insertAfter with no `markdown`",
     arrange: async () => {
       const { id } = await diskDoc("list.md", "- one\n- two\n");
@@ -425,62 +409,6 @@ const REFUSALS: RefusalRow[] = [
     arrange: async () => {
       const { id } = await diskDoc("ro.html", "<p>Body.</p>\n");
       return { id, args: { newName: "n.html", documentId: id } };
-    },
-    code: "READ_ONLY",
-  },
-  // --- tandem_convertToMarkdown --------------------------------------------
-  {
-    tool: "tandem_convertToMarkdown",
-    what: "a document that is not a .docx",
-    arrange: () => {
-      const { id } = memDoc("d");
-      return { id, args: { documentId: id } };
-    },
-    code: "FORMAT_ERROR",
-  },
-  {
-    tool: "tandem_convertToMarkdown",
-    what: "a UNC output directory",
-    arrange: () => {
-      const { id } = memDoc("d", { format: "docx" });
-      return { id, args: { outputPath: "//server/share", documentId: id } };
-    },
-    code: "INVALID_PATH",
-  },
-  // --- tandem_applyChanges -------------------------------------------------
-  {
-    tool: "tandem_applyChanges",
-    what: "a document that is not a .docx",
-    arrange: () => {
-      const { id } = memDoc("d");
-      return { id, args: { documentId: id } };
-    },
-    code: "FORMAT_ERROR",
-  },
-  {
-    tool: "tandem_applyChanges",
-    what: "a UNC backupPath",
-    arrange: () => {
-      const { id } = memDoc("d", { format: "docx" });
-      return { id, args: { backupPath: "//server/share/b.docx", documentId: id } };
-    },
-    code: "INVALID_PATH",
-  },
-  {
-    tool: "tandem_applyChanges",
-    what: "an uploaded .docx",
-    arrange: () => {
-      const { id } = memDoc("d", { format: "docx", source: "upload" });
-      return { id, args: { documentId: id } };
-    },
-    code: "INVALID_PATH",
-  },
-  {
-    tool: "tandem_applyChanges",
-    what: "a read-only .docx",
-    arrange: () => {
-      const { id } = memDoc("d", { format: "docx", readOnly: true });
-      return { id, args: { documentId: id } };
     },
     code: "READ_ONLY",
   },
@@ -834,7 +762,6 @@ const DOCUMENT_MARKS = [
   "<noDocumentError>",
   "<refused>",
   "INVALID_ARGUMENT",
-  "FORMAT_ERROR",
   "<noDocumentError>",
   "READ_ONLY",
   "FORMAT_ERROR",
@@ -848,9 +775,6 @@ const DOCUMENT_MARKS = [
   "BAD_REQUEST",
   "INVALID_NAME",
   "<refused>",
-  "NO_DOCUMENT",
-  "INVALID_PATH",
-  "FORMAT_ERROR",
   // `insertRefusal`: tandem_editList's insert markdown, missing or over the cap (#2610).
   "INVALID_ARGUMENT",
   "FILE_TOO_LARGE",
@@ -887,11 +811,7 @@ const ANNOTATION_MARKS = [
   "<mcpError>",
 ];
 
-const DOCX_MARKS = [
-  "<noDocumentError>",
-  "FORMAT_ERROR",
-  "INVALID_PATH",
-  "READ_ONLY",
+const RESTORE_MARKS = [
   "<noDocumentError>",
   // ADR-057: a restore refused because its document was closed during the
   // backups, its message kept so it names the backup already made.
@@ -929,8 +849,8 @@ describe("the never-claims marks, pinned from source", () => {
   it("mcp/annotations.ts", () => {
     expect(marks("annotations.ts")).toEqual(ANNOTATION_MARKS);
   });
-  it("mcp/docx-apply.ts", () => {
-    expect(marks("docx-apply.ts")).toEqual(DOCX_MARKS);
+  it("mcp/restore-backup.ts", () => {
+    expect(marks("restore-backup.ts")).toEqual(RESTORE_MARKS);
   });
 
   it("the renameDocument refusals that never claim", () => {
@@ -964,7 +884,7 @@ describe("the never-claims marks, pinned from source", () => {
       }
     };
     walk(dir);
-    expect(hits.sort()).toEqual(["mcp/annotations.ts", "mcp/document.ts", "mcp/docx-apply.ts"]);
+    expect(hits.sort()).toEqual(["mcp/annotations.ts", "mcp/document.ts", "mcp/restore-backup.ts"]);
   });
 });
 
@@ -1152,46 +1072,6 @@ describe("the holder's own call succeeds through every write tool", () => {
     // And the listing is a read: another record gets it too.
     expect((await as(B, "tandem_restoreBackup", { documentId: id })).error).toBe(false);
     stillHeld(id);
-  });
-
-  row(
-    "tandem_applyChanges",
-    async () => {
-      const filePath = path.join(tmpDir, "apply.docx");
-      fs.writeFileSync(filePath, await createMinimalDocx("Hello world"));
-      const id = docId("apply");
-      seedAcceptedSuggestion(getOrCreateDocument(id));
-      addDoc(id, { id, filePath, format: "docx", readOnly: false, source: "file" });
-      hold(id);
-      const before = fs.readFileSync(filePath);
-
-      const body = await as(A, "tandem_applyChanges", { documentId: id });
-
-      expect(body.error, JSON.stringify(body)).toBe(false);
-      expect(fs.readFileSync(filePath).equals(before)).toBe(false);
-      stillHeld(id);
-    },
-    REAL_DOCX_TIMEOUT_MS,
-  );
-
-  row("tandem_convertToMarkdown", async () => {
-    const filePath = path.join(tmpDir, "convert.docx");
-    fs.writeFileSync(filePath, await createMinimalDocx("Hello world"));
-    const { id } = memDoc("convert", { format: "docx", filePath, text: "Hello world" });
-    hold(id);
-
-    const body = await as(A, "tandem_convertToMarkdown", { documentId: id });
-
-    expect(body.error, JSON.stringify(body)).toBe(false);
-    const created = body.data?.documentId as string;
-    expect(created).not.toBe(id);
-    expect(fs.readFileSync(body.data?.outputPath as string, "utf8")).toContain("Hello world");
-    // The source is still A's, and the Markdown document this call created
-    // is A's too, by the take rule.
-    stillHeld(id);
-    expect(getDocOwner(created)).toMatchObject({ ownerId: A, kind: "opened" });
-    const refused = await as(B, "tandem_appendContent", { content: "x", documentId: created });
-    expect(refused.details?.reason).toBe("held");
   });
 
   it("a call that names no document is checked on, and written to, the active one", async () => {

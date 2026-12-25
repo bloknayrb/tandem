@@ -44,9 +44,16 @@ import {
   trimStartBy,
 } from "../../../shared/pmd/space.js";
 import { blockLikeRunsAsText } from "./block-like-runs.js";
-import { parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
+import { type ParseBodyResult, parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
+import {
+  type DiskReads,
+  diskReads,
+  endsWithShortcut,
+  freshBudget,
+  joinReads,
+  keptRaw,
+} from "./disk-runs.js";
 import { breakLeadingLabel } from "./leading-label.js";
 import {
   blankLinkSource,
@@ -626,99 +633,55 @@ export function normalizeForPmd(
 }
 
 /**
- * Normalize each block on its own, keeping a block that normalization would
- * drop, so the result lines up one-for-one with the blocks read from disk.
- * Used for the disk side of matching: an untouched block whose source has,
- * say, trailing whitespace must still match its normalized edited twin.
+ * A parsed body's blocks as the editor holds them before any edit. Marks are
+ * runs of text there, so touching ones regroup: `*a*`, a hard break and `*b*`
+ * are one emphasis. Normalizing moves and drops whitespace by where marks
+ * start and end, so both sides of a comparison are normalized from this form.
+ * Touching raw runs merge in it too, and `before` splits them again.
  */
-export function normalizeEach(nodes: RootContent[], refs: RefMap): RootContent[] {
+function asHeld(disk: ParseBodyResult): { nodes: RootContent[]; before: DiskReads } {
+  const nodes = disk.blocks.map((b) => b.node) as RootContent[];
+  return { nodes: regroups(nodes) ? canonicalize(nodes) : nodes, before: diskReads(disk) };
+}
+
+/** Nodes with nothing to regroup but touching children of one type. */
+const PLAIN = new Set(
+  "paragraph heading blockquote list listItem thematicBreak code text inlineCode html".split(" "),
+);
+
+/**
+ * May the editor hold these grouped other than as read? Not when they hold no
+ * mark and no break, and no two runs of one type touch: the round trip, the
+ * slow part of a save, then changes nothing that normalizing reads.
+ */
+function regroups(nodes: readonly Nodes[]): boolean {
+  return nodes.some((n, k) => {
+    if (!PLAIN.has(n.type)) return true;
+    // A heading is one line in the editor: its line breaks become spaces.
+    if (n.type === "heading" && n.children.some((c) => "value" in c && c.value.includes("\n")))
+      return true;
+    if ("children" in n) return regroups(n.children as Nodes[]);
+    return n.type !== "code" && n.type !== "thematicBreak" && nodes[k + 1]?.type === n.type;
+  });
+}
+
+/**
+ * The disk side of matching: each block normalized on its own, keeping a
+ * block that normalization would drop, so the result lines up one-for-one
+ * with the blocks read from disk. An untouched block whose source has, say,
+ * trailing whitespace must still match its normalized edited twin.
+ */
+export function canonicalizeDisk(disk: ParseBodyResult): RootContent[] {
+  const { nodes, before } = asHeld(disk);
   // Read from disk, so every raw block in them is one the disk holds.
   const report: NormalizeReport = {
     droppedMarks: false,
     reparsed: false,
     diskRaw: "all",
-    refs,
+    refs: disk.refs,
+    before,
   };
-  return nodes.map((n) => block(n, report) ?? n);
-}
-
-const INLINE_PARENTS = new Set([
-  "paragraph",
-  "heading",
-  "tableCell",
-  "emphasis",
-  "strong",
-  "link",
-  "delete",
-]);
-
-/** A node's text: inline content run together, blocks separated by a space. */
-function signatureOf(node: unknown): string {
-  if (!node || typeof node !== "object") return "";
-  const n = node as { type?: string; value?: unknown; children?: unknown[] };
-  // Code and raw runs are marked, so text that moved into or out of a code
-  // block, or a raw run (a directive, a form field) read back as plain text,
-  // differs.
-  if (n.type === "code" && typeof n.value === "string") {
-    return `\u0001${(n as { lang?: string }).lang ?? ""}\u0002${n.value}\u0001`;
-  }
-  if (n.type === "html" && typeof n.value === "string") return `\u0003${n.value}\u0003`;
-  // A code span too: the same characters as plain text are a lost mark.
-  if (n.type === "inlineCode" && typeof n.value === "string") return `\u0007${n.value}\u0007`;
-  if (typeof n.value === "string") return n.value;
-  if (!Array.isArray(n.children)) return "";
-  const inner = n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");
-  return wrapSignature(n, inner);
-}
-
-/**
- * A list item and a quote bound their content, so a paragraph that moved
- * into or out of one (an un-indented line joining the item above) differs;
- * any other node is wrapped in its marks.
- */
-function wrapSignature(n: { type?: string }, inner: string): string {
-  if (n.type === "blockquote") return `\u000e${inner}\u000f`;
-  if (n.type === "listItem") {
-    // A box, ticked or not, is part of what the item holds.
-    const checked = (n as { checked?: boolean | null }).checked;
-    return `\u000e${checked == null ? "" : checked ? "\u0010x" : "\u0010 "}${inner}\u000f`;
-  }
-  return `${markOf(n)}${inner}${markOf(n)}`;
-}
-
-/**
- * Marks that must survive a reshape: emphasis, strong, struck text, a link and its URL, a
- * heading and its depth. Only how blocks are split or joined may differ.
- * Bulleted vs numbered is left out: whether two touching lists of different
- * kinds join is the reader's call, the same kind of change as any list merge.
- */
-function markOf(n: { type?: string }): string {
-  switch (n.type) {
-    case "emphasis":
-      return "\u0004e";
-    case "strong":
-      return "\u0004s";
-    case "delete":
-      return "\u0004d";
-    case "link": {
-      const l = n as { url?: string; title?: string | null };
-      return `\u0005${l.url ?? ""}\u0007${l.title ?? ""}\u0005`;
-    }
-    case "heading":
-      return `\u0006${(n as { depth?: number }).depth ?? 0}`;
-    default:
-      return "";
-  }
-}
-
-/**
- * The words of a body, whitespace collapsed, with code blocks, raw runs and
- * inline marks (`markOf`) marked. Two
- * bodies with the same signature hold the same text in the same places, even
- * if their block structure differs (two lists merged into one, say).
- */
-export function textSignature(nodes: RootContent[]): string {
-  return nodes.map(signatureOf).join(" ").replace(/\s+/g, " ").trim();
+  return canonicalize(nodes.map((n) => block(n, report) ?? n));
 }
 
 /**
@@ -746,11 +709,29 @@ export function dropsInWrittenBlock(
   });
 }
 
-/** A body as the save's read-back sees it: canonical nodes, normalized. */
-export function readBack(body: string): RootContent[] {
+/**
+ * A body as the save's read-back sees it: canonical nodes, normalized.
+ * `reads` is what the save's disk body read as (`savedReads`). A save reads
+ * one body back up to three times (an attempt, a reshape, the last check), so
+ * each is worked out once per `reads`; callers must not change the nodes.
+ */
+export function readBack(body: string, reads?: DiskReads): RootContent[] {
+  if (!reads) return readBackAnew(body);
+  const seen = readBacks.get(reads) ?? new Map<string, RootContent[]>();
+  readBacks.set(reads, seen);
+  const nodes = seen.get(body) ?? readBackAnew(body, reads);
+  seen.set(body, nodes);
+  return nodes;
+}
+
+/** What each body read back as, for as long as the save's `reads` live. */
+const readBacks = new WeakMap<DiskReads, Map<string, RootContent[]>>();
+
+function readBackAnew(body: string, reads?: DiskReads): RootContent[] {
   const parsed = parseBody(body);
-  const nodes = parsed.blocks.map((b) => b.node) as RootContent[];
+  const { nodes, before: own } = asHeld(parsed);
+  const before = joinReads(own, reads);
   // Read from the written body, so its raw blocks are kept as read.
-  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs);
+  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs, before);
   return canonicalize(normal.root.children);
 }

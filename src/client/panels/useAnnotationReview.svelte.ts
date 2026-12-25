@@ -109,7 +109,7 @@ function canRestoreBlockBoundary(editor: TiptapEditor, pos: number): boolean {
  * The marks spanning a range, as JSON, for `literalInlineContent` to stamp.
  *
  * `marksAcross` takes the marks of the first replaced character, dropping a
- * non-inclusive mark (`rawMarkdown`, `footnote-ref`) that the character at `to`
+ * non-inclusive mark (`rawMarkdown`) that the character at `to`
  * does not continue; it is null only when nothing follows `from` in its block. The
  * server's `tandem_edit` applies the same rule (`resolveReplacementMarks`, #1823),
  * so Accept and a direct edit of the same text format alike.
@@ -133,7 +133,7 @@ function marksAcrossRange(
 /**
  * The marks of the first character of `[from, …)`, UNFILTERED — what Undo needs to
  * put the replaced text back as it was (#1823). Not `marksAcrossRange`: that drops a
- * non-inclusive mark (`rawMarkdown`, `footnote-ref`) the character past the range
+ * non-inclusive mark (`rawMarkdown`) the character past the range
  * does not continue, which is right for NEW text and wrong for restoring the old —
  * undoing an accept over exactly `[^1]` would bring the footnote back as plain,
  * escaped text. Read before the accept deletes the span; undo uses it in place of

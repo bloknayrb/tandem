@@ -650,47 +650,30 @@ describe("formatActivityMessage (cr-1)", () => {
     expect(
       formatActivityMessage({
         type: "save-error",
-        message: "Save failed for report.docx.",
+        message: "Save failed for report.md.",
         errorCode: "EACCES",
       }),
-    ).toBe("Save failed for report.docx. (EACCES)");
+    ).toBe("Save failed for report.md. (EACCES)");
   });
 
   it("omits the suffix when errorCode is absent", () => {
     expect(
       formatActivityMessage({
         type: "save-error",
-        message: "Save failed for report.docx.",
+        message: "Save failed for report.md.",
         errorCode: undefined,
       }),
-    ).toBe("Save failed for report.docx.");
+    ).toBe("Save failed for report.md.");
   });
 
   it('omits the suffix for the "UNKNOWN" fallback code — it carries no information', () => {
     expect(
       formatActivityMessage({
         type: "save-error",
-        message: "Save failed for report.docx.",
+        message: "Save failed for report.md.",
         errorCode: "UNKNOWN",
       }),
-    ).toBe("Save failed for report.docx.");
-  });
-
-  // (post-ship review of #1816/#1897) `SaveVerificationError`'s message is a
-  // deliberately complete, content-free sentence (the #1123-0e "your original
-  // file was left unchanged" reassurance) — a jargon suffix here would
-  // undercut it rather than add a diagnostic detail.
-  it('omits the suffix for "VERIFY_BLOCKED" — its message is already complete', () => {
-    expect(
-      formatActivityMessage({
-        type: "save-error",
-        message:
-          "Save failed for report.docx: the regenerated file did not re-open cleanly — your original file was left unchanged",
-        errorCode: "VERIFY_BLOCKED",
-      }),
-    ).toBe(
-      "Save failed for report.docx: the regenerated file did not re-open cleanly — your original file was left unchanged",
-    );
+    ).toBe("Save failed for report.md.");
   });
 
   it("leaves non-save-error notifications untouched even when errorCode is set", () => {

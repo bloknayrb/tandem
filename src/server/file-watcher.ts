@@ -482,8 +482,7 @@ export function watchFile(
  * fingerprint is the only thing between either and a reload.
  *
  * Two costs, both newly exposed: on POSIX every self-write echo now reaches the
- * timer, so `isSelfWriteEcho` reads the file once per save (the whole ZIP for a
- * `.docx`); and the fingerprint is TTL-bounded at 2 s while the debounce is
+ * timer, so `isSelfWriteEcho` reads the file once per save; and the fingerprint is TTL-bounded at 2 s while the debounce is
  * refreshable, so a sustained event stream can push delivery past `fp.until`
  * and reload the document's own bytes.
  *
@@ -531,7 +530,7 @@ export function suppressNextChange(filePath: string): void {
  * layer 2; see module header), so the debounce-timer guard can recognize the
  * write's own `change`-event echo and skip a redundant reload.
  *
- * Pass the EXACT bytes/string handed to `atomicWrite`/`atomicWriteBuffer`.
+ * Pass the EXACT string handed to `atomicWrite`.
  * Hashing the in-memory content (rather than re-stat'ing disk) is synchronous,
  * so the fingerprint is set before the event loop can deliver the leaked echo,
  * and it can't race an external write landing between our rename and a stat.
@@ -545,7 +544,7 @@ export function suppressNextChange(filePath: string): void {
  * fingerprint (a `null` fingerprint just means "the next event reloads", the
  * safe default).
  */
-export function recordSelfWrite(filePath: string, content: Buffer | string): void {
+export function recordSelfWrite(filePath: string, content: string): void {
   const entry = watched.get(filePath);
   if (!entry) return;
   try {

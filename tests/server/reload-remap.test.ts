@@ -553,7 +553,7 @@ describe("applyRemap — records refreshRange does not trust", () => {
 });
 
 describe("applyRemap — what it leaves alone", () => {
-  it("skips a record the content swap itself rewrote (the .docx adapter's in-place update)", () => {
+  it("skips a record the content swap itself rewrote", () => {
     const doc = makeMarkdownDoc("alpha\n\nbravo\n");
     seedOn(doc, "a", "bravo");
     const rewritten = makeAnnotation({ id: "a", range: r(0, 5), content: "adapter wrote this" });
@@ -566,14 +566,14 @@ describe("applyRemap — what it leaves alone", () => {
     expect(annotationsOf(doc).get("a")).toEqual(rewritten);
   });
 
-  it("remaps a record the swap rewrote but left on its captured anchor (the .docx migration/backfill spread)", () => {
+  it("remaps a record the swap rewrote but left on its captured anchor", () => {
     const doc = makeMarkdownDoc("alpha\n\nbravo\n");
     const seeded = seedOn(doc, "a", "bravo");
     withReload(doc, () => {
       const input = captureRemapInput(doc, FILE);
       loadMarkdown(doc, "new\n\nalpha\n\nbravo\n");
-      // Same range and (now dead) relRange, other fields changed — what the
-      // import's migration and #1068 backfill branches write.
+      // Same range and (now dead) relRange, other fields changed — what a
+      // migration or backfill during a reload writes.
       annotationsOf(doc).set("a", { ...seeded, content: "migrated", rev: (seeded.rev ?? 0) + 1 });
       applyRemap(doc, input);
     });

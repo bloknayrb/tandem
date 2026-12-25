@@ -79,11 +79,16 @@ export function isValidValue(kind: PropertyKind, text: string): boolean {
   if (kind === "number") return NUMBER.test(text);
   if (kind === "checkbox") return text === "true" || text === "false";
   if (kind === "date") return DATE.test(text) && isCalendarDay(text);
-  if (kind === "datetime") return DATETIME.test(text) && isCalendarDay(text.slice(0, 10));
+  if (kind === "datetime") return DATETIME.test(text) && isMoment(text);
   return kind === "text";
 }
 
+/** A time of day as the browser's own field has it: `24:00` and a second of 60 are none. */
+const isMoment = (text: string) =>
+  isCalendarDay(text.slice(0, 10)) && /T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(text);
+
 function isCalendarDay(day: string): boolean {
+  if (day.startsWith("0000")) return false; // no such year in a date field either
   const date = new Date(`${day}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day);
 }

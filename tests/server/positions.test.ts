@@ -429,8 +429,8 @@ describe("validateRange — space-class normalization (#1622)", () => {
     // **The gate, both directions.** The document's NBSP has been replaced by an
     // ordinary U+0020 — a real external edit. The watcher's shape (a STORED
     // snapshot, no `normalizeSpaceClass`) must NOT read that as `ok`, because
-    // `snapshotContradicts` — which gates the editor accept and the `.docx`
-    // apply — is still exact and would refuse. A fix that normalizes
+    // `snapshotContradicts` — which gates the editor accept — is
+    // still exact and would refuse. A fix that normalizes
     // unconditionally passes every spec above and fails only this one.
     const storedSnapshot = `emails,${NBSP}Teams chats`;
     doc = makeDoc("We categorized emails, Teams chats, and more.");
@@ -471,7 +471,7 @@ describe("validateRange — space-class normalization (#1622)", () => {
  * forgotten opt-IN merely reproduces today's visible `RANGE_GONE` while a
  * forgotten opt-OUT silently accepts a stale range: normalizing a STORED-text
  * comparison makes it answer a match while `snapshotContradicts` — still exact
- * — refuses the editor accept and the `.docx` apply. That is the #1631
+ * — refuses the editor accept. That is the #1631
  * divergence shape, and it presents as "accept stopped working", not as an
  * error.
  *
@@ -504,8 +504,8 @@ describe("#1622 call-site pin — the reload remap's STORED text stays byte-exac
       text.includes("normalizeSpaceClass"),
       `${REMAP} compares STORED text and must stay byte-exact (#1622) — ` +
         "normalizing there makes a relocation match while " +
-        "`snapshotContradicts` stays exact and then refuses the editor accept and " +
-        "the .docx apply (the #1631 divergence shape).",
+        "`snapshotContradicts` stays exact and then refuses the editor accept " +
+        "(the #1631 divergence shape).",
     ).toBe(false);
   });
 
@@ -518,7 +518,8 @@ describe("#1622 call-site pin — the reload remap's STORED text stays byte-exac
     // A second relocation site growing back beside the remap is how the two
     // would drift; the remap is the one place a reload moves annotations.
     expect(text).not.toMatch(/anchoredRange|validateRange|normalizeSpaceClass/);
-    expect(text).toContain("applyRemap");
+    // `applyAfterSwap` (attribution.ts) runs the remap, then the colours.
+    expect(text).toContain("applyAfterSwap");
   });
 });
 
@@ -786,14 +787,14 @@ describe("validateRange — bounds, integrality, emptiness and surrogates", () =
         // discriminates the throttle from both alternatives — asserting 1-in-9
         // did not, since `n !== 1` also passes it.
         //
-        // The tag must be one of the three `HoistTag` literals (the union exists
+        // The tag must be a `HoistTag` literal (the union exists
         // so the module-global counter cannot grow unboundedly). The count
         // starts at zero because of the `beforeEach` reset above, not because
         // this literal happens to be unique in the file.
         for (let i = 0; i < 100; i++) {
           validateRange(doc, off(0), off(5), {
             text: "hello worlds",
-            textTag: "docx-capture/score",
+            textTag: "reload/remap",
           });
         }
         expect(spy).toHaveBeenCalledTimes(3);
@@ -1205,10 +1206,9 @@ describe("refreshRange — the stored-range gate (#1764)", () => {
   });
 
   describe("a record with NO textSnapshot — the two carve-outs point opposite ways", () => {
-    // Assumptions is not a test, and a "consistency" tidy here changes .docx
-    // export bytes silently: `docx-comments.ts` strips the snapshot off every
-    // imported Word comment, and `docx-comment-export.ts` writes the refreshed
-    // range back into the user's file.
+    // Assumptions is not a test, and a "consistency" tidy here would silently
+    // move the anchors of records stored without a snapshot, such as comments
+    // imported from Word by an older version.
 
     it("still ATTACHES on the lazy arm", () => {
       doc = makeDoc("hello world");
@@ -1235,10 +1235,9 @@ describe("refreshRange — the stored-range gate (#1764)", () => {
     });
 
     it("but a COLLAPSE is still written as {n, n}", () => {
-      // The opposite carve-out, and the one that keeps the .docx export's bytes
-      // unchanged for the snapshot-less population. A preserve here would turn
-      // a zero-width anchor at the deletion point into a stale non-empty span
-      // and export a Word comment over unrelated text.
+      // The opposite carve-out, for the snapshot-less population. A
+      // preserve here would turn a zero-width anchor at the deletion point into
+      // a stale non-empty span over unrelated text.
       doc = makeDoc("hello world");
       const map = getAnnotationsMap(doc);
       const ann = seed(doc, map, 6, 11);
@@ -1405,9 +1404,8 @@ describe("list content positions (Phase B)", () => {
 });
 
 /**
- * The pure core, for the two callers that hold the flat text but deliberately
- * no `Y.Doc`: `tandem_getContext` (through a `YDocStore`) and the `.docx`
- * comment export resolver.
+ * The pure core, for a caller that holds the flat text but deliberately no
+ * `Y.Doc`: `tandem_getContext` (through a `YDocStore`).
  */
 describe("validateFlatRange (pure)", () => {
   function failure(result: RangeValidation): string {

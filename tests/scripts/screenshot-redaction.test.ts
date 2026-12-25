@@ -215,16 +215,6 @@ const COPY_SAMPLES: ReadonlyArray<{
     copy: "Claude's working folder must be inside your home folder.",
     source: "src/client/components/settings-tabs/SettingsClaudeFolder.svelte",
   },
-  {
-    account: "admin",
-    copy: "This adds a Windows firewall rule so the Cowork VM can connect back — admin is required once.",
-    source: "src/client/components/IntegrationWizardModal.svelte",
-  },
-  {
-    account: "admin",
-    copy: "Cowork integration needs Windows admin permission to add the firewall rule that lets",
-    source: "src/client/components/CoworkAdminDeclinedModal.svelte",
-  },
 ];
 
 describe("redactHomePaths — ordinary UI copy is not collateral", () => {

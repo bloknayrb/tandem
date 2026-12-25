@@ -23,7 +23,7 @@ const AUTOSTART_DECIDED_KEY = "tandem:autostart-decided";
  * changed outside Tandem. The OS remains the sole authority on the state
  * itself.
  *
- * localStorage, matching `cowork-helpers.ts`'s skip flag, with try/catch
+ * localStorage, with try/catch
  * because a storage-disabled context throws. Failure is read as "not decided",
  * so the worst case is one extra default-on — the pre-v1 behaviour — rather
  * than a crash or a silently skipped setup step.
