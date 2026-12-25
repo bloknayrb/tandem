@@ -94,11 +94,21 @@ describe("PmdCommentsBanner", () => {
   });
 
   it("stays and says so when the save or the request failed", async () => {
-    serve({ data: { answer: "in", save: { status: "error", reason: "No room." } } });
-    const { container, banner } = await show({ answer: null, waiting: 1 });
+    const report = vi.spyOn(pmdActions, "reportSaveError").mockImplementation(() => {});
+    const failed = {
+      status: "error",
+      reason: "No room.",
+      noticeId: "n1",
+      spot: { from: 1, to: 3 },
+    };
+    serve({ data: { answer: "in", save: failed } });
+    const { container, banner, documentId } = await show({ answer: null, waiting: 1 });
     await fireEvent.click(button(container, "in"));
     await settle();
-    expect(banner()?.textContent).toContain("Save failed: No room.");
+    // One notice, under the server's id, and the scroll: the toolbar save's own path.
+    expect(report).toHaveBeenCalledWith(documentId, failed);
+    expect(banner()?.textContent).toContain("the save failed: see the notice");
+    report.mockRestore();
     serve({ message: "Only from Tandem's own window." }, 403);
     await fireEvent.click(button(container, "out"));
     await settle();

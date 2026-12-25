@@ -163,9 +163,14 @@ function write(
   const linkable = lazy(() => new Set(declaredIds(index().blocks)));
   let room = MAX_LISTED_COMMENTS - chunks.filter((c) => c.comment).length;
   let left = 0;
+  const ours = new Set(want.put.map((c) => c.id));
   for (const given of want.put) {
     const c = wellFormed(given);
     const old = chunks.find((x) => x.id === c.id);
+    // An answer under a comment someone took out of the file has nothing to
+    // answer there. It stays in Tandem with that comment, and is not a failure
+    // to tell of at every save.
+    if (c.root !== undefined && !ours.has(c.root) && idOf(chunks, c.root) === undefined) continue;
     const next =
       (old || room > 0) && performance.now() < until
         ? attempt(() => {

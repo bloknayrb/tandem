@@ -162,6 +162,16 @@ describe("revealRange", () => {
     expect(flashes(editor)).toHaveLength(0);
   });
 
+  it("a point reveal scrolls to its own place, not to an earlier reveal's flash", () => {
+    const { editor } = boundEditor();
+    revealRange(editor, rangeOf(editor, "brown fox"), "auto");
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    const at = rangeOf(editor, "Second paragraph").from;
+    revealRange(editor, { from: at, to: at }, "auto");
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts;
+    expect(scrolled.map((el) => (el as Element).textContent)).toEqual(["Second paragraph here."]);
+  });
+
   it("the flash follows a local edit before it", () => {
     const { editor } = boundEditor();
     const target = rangeOf(editor, "brown fox");

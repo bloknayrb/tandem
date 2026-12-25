@@ -138,6 +138,7 @@ export class PmdPagesSession {
 
   /** Lay the pages out now: one request at a time, and one more after it if asked meanwhile. */
   load(): Promise<void> {
+    if (this.disposed || !this.running) return Promise.resolve();
     if (this.inflight) {
       this.again = true;
       return this.inflight;
@@ -200,10 +201,14 @@ export class PmdPagesSession {
   }
 
   private schedule(): void {
-    this.clearTimer();
     const fast = [...this.needs.values()].includes("fast");
-    const delay = fast && !this.slow ? DEBOUNCE_MS : SLOW_DEBOUNCE_MS;
-    this.timer = setTimeout(() => void this.load(), delay);
+    this.loadIn(fast && !this.slow ? DEBOUNCE_MS : SLOW_DEBOUNCE_MS);
+  }
+
+  /** The one way a load is timed: a timer set while a request was in flight is replaced, never lost. */
+  private loadIn(ms: number): void {
+    this.clearTimer();
+    this.timer = setTimeout(() => void this.load(), ms);
   }
 
   private forgetDrawn(from = 0): void {
@@ -258,7 +263,7 @@ export class PmdPagesSession {
     this.refusal = refusal;
     if (refusal === "unavailable") {
       const wait = Math.min(UNAVAILABLE_RETRY_MAX_MS, 1_000 * 2 ** this.unavailableTries++);
-      this.timer = setTimeout(() => void this.load(), wait);
+      this.loadIn(wait);
       return;
     }
     this.forgetDrawn();
@@ -277,7 +282,7 @@ export class PmdPagesSession {
       this.behindTries = 0;
       this.loading = false;
     }
-    this.timer = setTimeout(() => void this.load(), quick ? 250 : BEHIND_RETRY_MS);
+    this.loadIn(quick ? 250 : BEHIND_RETRY_MS);
   }
 
   private async draw(n: number): Promise<void> {

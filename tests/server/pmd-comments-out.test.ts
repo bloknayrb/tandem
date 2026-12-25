@@ -257,11 +257,17 @@ describe("beside comments written elsewhere", () => {
     expect(problems(out.text)).toEqual([]);
   });
 
-  it("leaves out an answer to a comment that isn't there", () => {
+  it("leaves out an answer to a comment that isn't there, without a notice at every save", () => {
     expect(write(file, { put: [one({ root: "gone" })] })).toMatchObject({
       changed: false,
-      left: 1,
+      left: 0,
     });
+  });
+
+  it("still counts an answer whose own comment of ours could not be written", () => {
+    const root = one({ text: "" });
+    const out = write(file, { put: [root, one({ root: root.id, text: "Answer" })] });
+    expect(out.left).toBe(2);
   });
 
   it("takes out what was resolved here, but not a thread someone else is in", () => {

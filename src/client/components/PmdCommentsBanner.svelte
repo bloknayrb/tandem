@@ -18,7 +18,7 @@ import {
   registerAction,
   unregisterAction,
 } from "../actions/registry.svelte.js";
-import { notifyPmdSave } from "../actions/pmd-actions.js";
+import { notifyPmdSave, reportSaveError } from "../actions/pmd-actions.js";
 import { readStoredName, subscribeToUserName } from "../hooks/useUserName";
 import { API_BASE } from "../utils/fileUpload";
 import LiveRegion from "./LiveRegion.svelte";
@@ -132,7 +132,15 @@ async function answer(choice: "in" | "out") {
       return;
     }
     const save = body?.data?.save as
-      | { status?: string; skipCode?: string; reason?: string; pmdNotices?: string[] }
+      | {
+          status?: string;
+          skipCode?: string;
+          reason?: string;
+          pmdNotices?: string[];
+          errorCode?: string;
+          noticeId?: string;
+          spot?: { from: number; to: number };
+        }
       | undefined;
     // The answer is kept either way; what may not have worked is this save.
     if (save?.status === "skipped")
@@ -140,8 +148,12 @@ async function answer(choice: "in" | "out") {
         save.skipCode === "NO_CHANGES"
           ? `Your answer is kept, but ${fileName} was not changed: it is read-only on disk.`
           : saveSkippedMessage(save.skipCode, save.reason);
-    else if (save?.status === "error")
-      error = `Save failed: ${save.reason ?? "The document could not be saved."}`;
+    else if (save?.status === "error") {
+      // The one save-error notice, under the server's id, and the scroll to
+      // what failed, as a toolbar save does. The banner only points at it.
+      reportSaveError(documentId, save);
+      error = "Your answer is kept, but the save failed: see the notice.";
+    }
     else notifyPmdSave({ data: save });
     asked.add(documentId);
     open = false;

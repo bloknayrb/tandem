@@ -102,6 +102,29 @@ describe("PmdPagesSession", () => {
     session.detach(viewer);
   });
 
+  it("asks nothing after the last viewer goes, though an edit came while a refused request was out", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        await wait(40);
+        pagesCalls++;
+        return new Response("{}", { status: 503 });
+      }),
+    );
+    const ydoc = new Y.Doc();
+    const { session, viewer } = attachPmdPages("s3b", ydoc);
+    session.need(viewer, "fast");
+    await wait(10);
+    // An edit while the request is out sets the debounce timer; the refusal's
+    // retry must replace it, not lose it where nothing can cancel it.
+    ydoc.getXmlFragment("default").insert(0, [new Y.XmlText("x")]);
+    await wait(60);
+    expect(pagesCalls).toBe(1);
+    session.detach(viewer);
+    await wait(600);
+    expect(pagesCalls).toBe(1);
+  });
+
   it("draws a shown page once, and revokes every page when the last viewer goes", async () => {
     const { session, viewer } = attachPmdPages("s4", new Y.Doc());
     session.need(viewer, "fast");

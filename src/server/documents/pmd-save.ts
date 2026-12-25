@@ -213,8 +213,9 @@ export function describePmdNotices(notices: readonly PmdNotice[]): string[] {
 function unchangedSince(
   input: PmdSaveInput,
   before: { generation: number; mtimeMs: number; size: number },
+  written: CommentsOut["put"],
 ): Extract<PmdSaveOutcome, { kind: "skipped" }> | null {
-  const { id, doc, docState, rawConflict, comments } = input;
+  const { id, doc, docState, rawConflict } = input;
   if (doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT) !== rawConflict) {
     return { kind: "skipped", skipCode: "EXTERNAL_CONFLICT" };
   }
@@ -224,7 +225,8 @@ function unchangedSince(
     getDocument(id) !== doc ||
     getOpenDocs().get(id) !== docState ||
     // One resolved, removed or held back meanwhile must not go out in the file.
-    !mayStillGo(doc, comments?.put ?? [])
+    // Only the comments the text holds: after merge()'s fallback it holds none.
+    !mayStillGo(doc, written)
   ) {
     return CHANGED_IN_TANDEM;
   }
@@ -237,6 +239,10 @@ function unchangedSince(
   }
   return null;
 }
+
+/** The comments the merged text holds: none after `merge()` fell back to the text alone. */
+const commentsWritten = (input: PmdSaveInput, payload: PmdSavePayload): CommentsOut["put"] =>
+  payload.commentsLeft === undefined ? (input.comments?.put ?? []) : [];
 
 /** A read's rejection: null for a file that is gone, otherwise rethrown. */
 function nullIfMissing(err: unknown): null {
@@ -322,7 +328,11 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   });
 
   // 4. No await from here to the write.
-  const changed = unchangedSince(input, { generation, mtimeMs: st.mtimeMs, size: st.size });
+  const changed = unchangedSince(
+    input,
+    { generation, mtimeMs: st.mtimeMs, size: st.size },
+    commentsWritten(input, payload),
+  );
   if (changed) return changed;
   try {
     suppressNextChange(docState.filePath);

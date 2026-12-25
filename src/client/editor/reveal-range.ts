@@ -48,14 +48,19 @@ export function revealRange(
       return true;
     })
     .run();
-  centre(editor, from, behavior);
+  centre(editor, from, to, behavior);
 }
 
-/** Centre the tinted text: its paragraph can be taller than the window. */
-function centre(editor: Editor, pos: number, behavior: ScrollBehavior): void {
-  const { node } = editor.view.domAtPos(pos);
+/**
+ * Centre the tinted text: its paragraph can be taller than the window. A point
+ * range adds no flash, so an earlier reveal's flash may still be on the page:
+ * only a range that made one may scroll to it.
+ */
+function centre(editor: Editor, from: number, to: number, behavior: ScrollBehavior): void {
+  const { node } = editor.view.domAtPos(from);
   const block = node instanceof HTMLElement ? node : node.parentElement;
-  const el = editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`) ?? block;
+  const flash = from < to ? editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`) : null;
+  const el = flash ?? block;
   el?.scrollIntoView({ behavior, block: "center" });
 }
 
@@ -86,7 +91,7 @@ export function revealSpot(editor: Editor | null, range: { from: number; to: num
     const from = flatOffsetToPmPos(doc, toFlatOffset(range.from));
     const to = flatOffsetToPmPos(doc, toFlatOffset(range.to));
     editor.view.dispatch(setRevealFlash(tr, from, to));
-    centre(editor, from, "auto");
+    centre(editor, from, to, "auto");
   } catch (err) {
     console.warn("[reveal] could not show the range:", err instanceof Error ? err.message : err);
   }

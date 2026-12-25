@@ -292,9 +292,12 @@ file. Tandem opens the document's text for editing; everything else stays in the
   themselves when you open the file again. The message after closing says which.
 - **Comments in the file.** A `.pmd` can hold comments from the people who worked on it. Each one shows
   in the margin as a private note with its writer's name, on the passage it is about (or marked "On the
-  whole document"). Claude sees one only after you select it and send it. Tandem never changes these
-  comments in the file: **Hide** only takes one out of your margin, and an answer you write under one
-  stays with you. When the file changes, the notes follow it.
+  whole document"). Claude sees one only after you select it and send it. Tandem never rewrites these
+  comments: **Hide** only takes one out of your margin. An answer you write under one stays in Tandem
+  until you save with your comments put in (Tandem asks once per file): then it goes into the file
+  under that comment, where everyone who opens the file, Claude included, can read it, and the
+  comment it answers may be given an id (`{#…}`) so the answer can name it. When the file changes,
+  the notes follow it.
 - **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
   new tab; the `.pmd` is not changed. Use it when a file can't be saved into: Tandem refuses to
   save into a `.pmd` it can't write back exactly (one with Windows line endings, a byte-order mark,
