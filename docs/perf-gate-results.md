@@ -17,9 +17,8 @@ build). A running Tandem can stay open: since #1492 the perf backend runs on
 its own [reserved pair](glossary.md#reserved-harness-ports), `PERF_WS_PORT` 4378 and `PERF_MCP_PORT` 4379
 (`scripts/test-ports.ts`), with the preview client on 4318
 (`tests/perf/playwright.config.ts`), never the product's 3478/3479. That pair
-is reserved, not guarded: the perf server still calls `freePort()` on start,
-so whatever else holds 4378/4379 is killed (a Tandem answering there makes it
-refuse to start instead).
+is reserved, not guarded: whatever else holds 4378/4379 makes the perf server
+stop at start and name it.
 
 CI also runs the harness, in the advisory `perf-harness-smoke` job (#1825), but
 only as a smoke: with `TANDEM_PERF_SMOKE=1` on a CI runner the four timing

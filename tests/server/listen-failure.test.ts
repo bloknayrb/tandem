@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exitOnStartupFailure, portFailureMessage } from "../../src/server/listen-failure.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
+import { PORT_HELD_PREFIX } from "../../src/server/port-reclaim.js";
 import { isShuttingDown } from "../../src/server/shutdown-state.js";
 import { startHocuspocus } from "../../src/server/yjs/provider.js";
 import { allocPort } from "../helpers/alloc-port.js";
@@ -136,14 +137,17 @@ describe("exitOnStartupFailure", () => {
 });
 
 /**
- * The real entry point. `freePort` would kill the port's holder, which here is
- * the vitest worker, so its process lookups are made to fail: that is also what
- * a user sees when the holder belongs to another account or respawns.
+ * The real entry point. The port's holder is the vitest worker, an ordinary
+ * program that a start must leave running and name. Without `lookup` the process
+ * lookups fail, which is what a user sees for another account's program.
  */
-const NO_PORT_KILL = `data:text/javascript,${encodeURIComponent(`
+const NO_LOOKUP = `data:text/javascript,${encodeURIComponent(`
   import cp from "node:child_process";
   import { syncBuiltinESMExports } from "node:module";
-  cp.execSync = cp.execFileSync = () => { throw new Error("no process lookup in this test"); };
+  import { promisify } from "node:util";
+  const refuse = () => { throw new Error("no process lookup in this test"); };
+  cp.execSync = cp.execFileSync = refuse;
+  cp.execFile = Object.assign(refuse, { [promisify.custom]: async () => refuse() });
   syncBuiltinESMExports();
 `)}`;
 
@@ -153,7 +157,7 @@ describe("a full start with a port held", () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
-  async function start(transport: "http" | "stdio", held: "mcp" | "ws") {
+  async function start(transport: "http" | "stdio", held: "mcp" | "ws", lookup = true) {
     const ports = { mcp: await allocPort(), ws: await allocPort() };
     const holder = await holdPort(ports[held]);
     cleanups.push(() => release(holder));
@@ -163,7 +167,7 @@ describe("a full start with a port held", () => {
     const inherited = Object.entries(process.env).filter(([key]) => !key.startsWith("TANDEM_"));
     const proc: ChildProcess = spawn(
       process.execPath,
-      ["--import", NO_PORT_KILL, "--import", "tsx", "src/server/index.ts"],
+      [...(lookup ? [] : ["--import", NO_LOOKUP]), "--import", "tsx", "src/server/index.ts"],
       {
         cwd: REPO_ROOT,
         stdio: ["pipe", "pipe", "pipe"],
@@ -192,23 +196,36 @@ describe("a full start with a port held", () => {
     proc.stdout?.on("data", (d: Buffer) => {
       stdout += d.toString();
     });
-    // The old bug never exits, so give up rather than hang; longer than the
-    // server's own 15s wait for the port.
+    // The old bug never exits, so give up rather than hang.
     const giveUp = setTimeout(() => proc.kill("SIGKILL"), 60_000);
     const [code] = await once(proc, "close");
     clearTimeout(giveUp);
     return { code, stderr, stdout, port: ports[held] };
   }
 
-  // One test for all three, side by side: each spends 15s waiting for the port.
+  // One test for all, side by side: each waits a few seconds for the port.
   it("stops with one plain message, and never prints the ready banner", async () => {
     const runs = await Promise.all([
       start("http", "mcp"),
       start("http", "ws"),
       start("stdio", "ws"),
+      start("http", "mcp", false),
     ]);
-    for (const { code, stderr, stdout, port } of runs) {
-      expect(stderr).toContain(`Tandem could not start: port ${port} is still in use`);
+    for (const [i, { code, stderr, stdout, port }] of runs.entries()) {
+      const line = stderr.split("\n").find((l) => l.startsWith(PORT_HELD_PREFIX));
+      const holders = JSON.parse(line?.slice(PORT_HELD_PREFIX.length) ?? "null");
+      if (i < 3) {
+        expect(stderr).toContain(`(PID ${process.pid}) is using port ${port}`);
+        expect(holders).toEqual([{ port, pid: process.pid, name: expect.any(String) }]);
+      } else if (process.platform === "win32") {
+        // Windows can refuse a port that nobody holds, so with no answer about
+        // who listens the start cannot say that a program is in the way.
+        expect(stderr).toContain(`port ${port} is still in use`);
+        expect(holders).toBeNull();
+      } else {
+        expect(stderr).toContain(`another program is using port ${port}`);
+        expect(holders).toEqual([{ port, pid: null, name: null }]);
+      }
       expect(code).toBe(1);
       expect(stderr).not.toContain("Open your AI client");
       expect(stderr).not.toContain("FATAL");

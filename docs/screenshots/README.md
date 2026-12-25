@@ -18,8 +18,8 @@ the three shots they shared they used different framing and different seed data.
    product's :3478/:3479 or dev Vite's :5173. A running `dev:server`, `npm run
    dev` or the installed desktop app is untouched. Whatever holds the *reserved*
    pair is a different matter: `scripts/e2e-guard.ts` refuses to run against a
-   foreign holder it can identify, and the harness's boot `freePort()` kills one
-   it cannot.
+   foreign holder it can identify, and the harness's own server stops at start
+   and names one it cannot.
 2. `npm run capture:screenshots` — it brings its own server and its own isolated
    `TANDEM_APP_DATA_DIR`, so there is no dev-server precondition and no real
    chat history to leak into a public image.
