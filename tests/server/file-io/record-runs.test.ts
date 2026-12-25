@@ -1,0 +1,84 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  PmdLayout,
+  prepareForLayout,
+  wasm,
+} from "../../../src/server/file-io/pmd/layout-engine.js";
+import {
+  RECORD_KINDS,
+  RecordRunsError,
+  readRuns,
+} from "../../../src/server/file-io/pmd/record-runs.js";
+
+const HEAD = "version 1\nface serif-regular\npage 595276 841890 i\n";
+
+describe("readRuns", () => {
+  it("reads a run's font, block and words", () => {
+    const out = readRuns(
+      `${HEAD}block 7\nfont 0 11000 444444 tnum=1 liga=0\ntext 138194 94578 A 102000 two\\swords 150000 a\\\\b\n`,
+    );
+    expect(out.faces).toEqual(["serif-regular"]);
+    expect(out.pages).toHaveLength(1);
+    expect(out.pages[0].runs).toEqual([
+      {
+        block: 7,
+        baseline: 138194,
+        face: 0,
+        size: 11000,
+        colour: "444444",
+        features: [
+          ["tnum", 1],
+          ["liga", 0],
+        ],
+        words: [
+          { x: 94578, text: "A" },
+          { x: 102000, text: "two words" },
+          { x: 150000, text: "a\\b" },
+        ],
+      },
+    ]);
+  });
+
+  it("marks a list marker's run with block -1", () => {
+    const out = readRuns(`${HEAD}marker 22\nfont 0 11000 000000\ntext 100 100 1.\n`);
+    expect(out.pages[0].runs[0].block).toBe(-1);
+  });
+
+  it.each([
+    ["an unknown kind", "glyph 1 2\n"],
+    ["a colour that is not hex", "font 0 11000 red\ntext 1 1 a\n"],
+    ["a colour with CSS in it", "font 0 11000 000000;x\ntext 1 1 a\n"],
+    ["an undeclared face", "font 1 11000 000000\ntext 1 1 a\n"],
+    ["a negative face", "font -1 11000 000000\ntext 1 1 a\n"],
+    ["a size of zero", "font 0 0 000000\ntext 1 1 a\n"],
+    ["a size over 1,000 pt", "font 0 1000001 000000\ntext 1 1 a\n"],
+    ["a size that is not an integer", "font 0 11e3 000000\ntext 1 1 a\n"],
+    ["a feature tag with quotes", 'font 0 11000 000000 "a"=1\ntext 1 1 a\n'],
+    ["a feature value over 65,535", "font 0 11000 000000 tnum=65536\ntext 1 1 a\n"],
+    ["a feature tag of three letters", "font 0 11000 000000 tnu=1\ntext 1 1 a\n"],
+    ["an unknown escape", "font 0 11000 000000\ntext 1 1 a\\n\n"],
+    ["a text line before its font", "text 1 1 a\n"],
+    ["a text line with no words", "font 0 11000 000000\ntext 1\n"],
+    ["a bad word x", "font 0 11000 000000\ntext 1 x a\n"],
+    ["an empty word", "font 0 11000 000000\ntext 1 1 \n"],
+    ["a font with no colour", "font 0 11000\ntext 1 1 a\n"],
+    ["a face with no asset", "face\n"],
+  ])("refuses %s", (_, tail) => {
+    expect(() => readRuns(HEAD + tail)).toThrow(RecordRunsError);
+  });
+
+  it("knows every line kind the pinned engine writes for the samples", async () => {
+    const module = await wasm.compile(readFileSync("vendor/pmd-web/pmd.wasm"));
+    const seen = new Set<string>();
+    for (const name of ["article", "form", "invoice", "report"]) {
+      const src = readFileSync(`tests/fixtures/pmd/${name}.pmd`, "utf8").replace(/\r\n/g, "\n");
+      const prepared = prepareForLayout(src);
+      if (!prepared.ok) throw new Error(`${name} did not prepare`);
+      const record = new PmdLayout(module, prepared.text).record();
+      for (const line of record.split("\n")) if (line) seen.add(line.split(" ")[0]);
+      expect(readRuns(record).pages.length).toBeGreaterThan(0);
+    }
+    for (const kind of seen) expect(RECORD_KINDS).toContain(kind);
+  });
+});
