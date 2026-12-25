@@ -1,4 +1,3 @@
-import { COWORK_ENABLED, DOCX_ENABLED } from "../../shared/constants";
 import { REMAPPABLE_LABELS, REMAPPABLE_SHORTCUT_IDS } from "../actions/keybindings";
 import {
   SETTINGS_PAGES,
@@ -86,7 +85,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   },
   "font-by-file-type": {
     preference: true,
-    words: `default font for, md, txt, extension, monospace, serif, markdown, html, plain text${DOCX_ENABLED ? ", Word, docx" : ""}`,
+    words: "default font for, md, txt, extension, monospace, serif, markdown, html, plain text",
   },
   toolbars: {
     preference: true,
@@ -157,6 +156,12 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
       { label: "Comments", words: "hide comments, comment marks" },
       { label: "Highlights", words: "hide highlights" },
       { label: "Notes (private)", words: "hide notes, private notes" },
+    ],
+  },
+  "direct-edits": {
+    words: "Claude, assistant, changes, track changes, undo, history",
+    controls: [
+      { label: "Review the AI's direct edits", words: "accept, reject, revert, keep, put back" },
     ],
   },
 
@@ -233,7 +238,6 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   "connect-app": {
     words:
       "integration wizard, setup, set up, connect AI, plugin, MCP, Claude Code, Claude Desktop, OpenCode",
-    controls: COWORK_ENABLED ? [{ label: "Cowork", needs: "desktop" }] : [],
   },
   "selection-delay": {
     preference: true,

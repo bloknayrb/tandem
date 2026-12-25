@@ -21,16 +21,7 @@ import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
 import { saveSession } from "../session/manager.js";
-import {
-  EXTERNAL_CONFLICT_SKIP_REASON,
-  type SaveResult,
-  SaveVerificationError,
-} from "./save-result.js";
-
-/** A refusal whose message is content-free by construction, so it is surfaced verbatim. */
-export function contentFreeRefusal(err: unknown): SaveVerificationError | PmdSaveRefusal | null {
-  return err instanceof SaveVerificationError || err instanceof PmdSaveRefusal ? err : null;
-}
+import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult } from "./save-result.js";
 
 /** The `error` result of a save that threw, announced on the notify stream as `noticeId`. */
 export function failedSave(err: unknown, noticeId: string): SaveResult {
@@ -42,7 +33,7 @@ export function failedSave(err: unknown, noticeId: string): SaveResult {
     // repeats the same phrase stutters — "Save failed: The save failed.
     // (EACCES)". Match Save-As's non-repeating "The document could not
     // be saved to that location." shape instead.
-    reason: contentFreeRefusal(err)?.message ?? "The document could not be saved.",
+    reason: err instanceof PmdSaveRefusal ? err.message : "The document could not be saved.",
     errorCode: code,
     errorSyscall: syscall,
     noticeId,

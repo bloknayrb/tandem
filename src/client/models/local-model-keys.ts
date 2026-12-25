@@ -10,8 +10,8 @@ import {
   ERROR_CODE_OWN_WINDOW_ONLY,
   OWN_WINDOW_ONLY_MESSAGE,
 } from "../../shared/models/contract.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers.js";
 import { createTauriKeychainBackend } from "../keychain/keychain-backend.js";
+import { isTauriRuntime } from "../tauri/runtime.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { noteModelsWriteRefused } from "./write-refusal.js";
 

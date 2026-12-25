@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Request, Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// `/api/convert` needs an open `.docx` to reach `convertToMarkdown`; the route
+// `/api/convert` needs an open `.pmd` to reach `convertToMarkdown`; the route
 // half is what this file pins, so the core is stubbed at the module the route
 // imports. Every other route below runs its real open path.
 const convertToMarkdown = vi.hoisted(() =>

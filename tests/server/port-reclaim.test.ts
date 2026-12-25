@@ -207,7 +207,7 @@ describe("reclaimPorts", () => {
   it("reports a leftover that will not end, after trying once, by a name people know", async () => {
     const pc = computer([{ port: MCP, pid: 50, name: "node-sidecar", protected: true }]);
     expect(await reclaimPorts([MCP], pc.deps)).toEqual([
-      { port: MCP, pid: 50, name: "the Tandem desktop app" },
+      { port: MCP, pid: 50, name: "another Tandem server" },
     ]);
     expect(pc.ended).toEqual([50]);
   });
@@ -230,7 +230,9 @@ describe("reclaimPorts", () => {
   // An npm `tandem` can reach here when only the WebSocket port is shared.
   it("leaves the desktop app's server alone unless the desktop app is starting", async () => {
     const pc = computer([{ port: WS, pid: 50, name: "node-sidecar" }], { desktop: false });
-    expect(await reclaimPorts([WS], pc.deps)).toHaveLength(1);
+    expect(await reclaimPorts([WS], pc.deps)).toEqual([
+      { port: WS, pid: 50, name: "the Tandem desktop app" },
+    ]);
     expect(pc.ended).toEqual([]);
   });
 });
@@ -299,12 +301,12 @@ describe("with real processes", () => {
   });
 
   /** A program that answers every request with `body`, on a port of its own. */
-  async function program(body: string, exe = process.execPath) {
+  async function program(body: string, exe = process.execPath, host = "127.0.0.1", at = 0) {
     const child = spawn(
       exe,
       [
         "-e",
-        `require("http").createServer((q, r) => r.end((${body}))).listen(0, "127.0.0.1", function () { console.log(this.address().port) })`,
+        `require("http").createServer((q, r) => r.end((${body}))).listen(${at}, "${host}", function () { console.log(this.address().port) })`,
       ],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
@@ -328,6 +330,35 @@ describe("with real processes", () => {
       { port: other.port, pid: other.pid, name: expect.stringMatching(/^node(\.exe)?$/i) },
     ]);
     expect(alive(other.child)).toBe(true);
+  }, 30_000);
+
+  // Being named as closing is what lets a start end a process.
+  it("believes a closing answer only about the one process on the port", async () => {
+    const other = await program(`"x"`);
+    const closing = (pid: string) =>
+      `JSON.stringify({ app: "tandem", status: "shutting-down", pid: ${pid} })`;
+    const liar = await program(closing(String(other.pid)));
+    expect(await readTandemHealth(liar.port)).toEqual({ pid: other.pid, closing: true });
+    expect(await systemReclaimDeps(liar.port).health()).toBeNull();
+
+    // Two programs can share a port number at different addresses.
+    if (process.platform === "linux") {
+      const neighbour = await program(`"x"`, process.execPath, "127.0.0.2");
+      const beside = await program(
+        closing(String(neighbour.pid)),
+        process.execPath,
+        "127.0.0.1",
+        neighbour.port,
+      );
+      expect(beside.port).toBe(neighbour.port);
+      expect(await systemReclaimDeps(beside.port).health()).toBeNull();
+    }
+
+    const tandem = await program(closing("process.pid"));
+    expect(await systemReclaimDeps(tandem.port).health()).toEqual({
+      pid: tandem.pid,
+      closing: true,
+    });
   }, 30_000);
 
   it("ends a leftover Tandem and gets its port", async () => {

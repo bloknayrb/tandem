@@ -39,7 +39,7 @@
 //! **`#[tauri::command]` names are not module-qualified**, so `restart_sidecar`
 //! stays `restart_sidecar` on the wire; the `generate_handler!` entry in
 //! `lib.rs` becomes `sidecar::`-qualified, matching `pending_update::`,
-//! `context_menu::`, `native_theme::` and `cowork_commands::`. Its `pub(crate)`
+//! `context_menu::` and `native_theme::`. Its `pub(crate)`
 //! is not merely a privacy fix: tauri-macros emits the two helper macros with
 //! `#[macro_export]` only when the fn's visibility is public or restricted, so a
 //! private cross-module command leaves `sidecar::__cmd__restart_sidecar!`

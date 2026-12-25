@@ -13,6 +13,7 @@ import type { TandemMode } from "../../shared/types.js";
 import { TandemModeSchema } from "../../shared/types.js";
 import { logClientWarning } from "../utils/client-log.js";
 import { API_BASE } from "../utils/fileUpload.js";
+import { followReviewDirectEdits } from "./useReviewDirectEdits.svelte.js";
 
 /** Delay before the single retry of a `MODE_NOT_TANDEM` 409 (#1769). */
 const RELEASE_RETRY_MS = 250;
@@ -422,6 +423,9 @@ export function createTandemModeBroadcast(
       console.warn("[tandem] failed to broadcast dwell ms to Y.Map:", err);
     }
   });
+
+  // The other choice the same room carries.
+  followReviewDirectEdits(getBootstrapYdoc, getCtrlSynced);
 
   /**
    * The one place the mode changes: a user toggle (`setTandemMode`, source

@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
+import { isTauriRuntime } from "@client/tauri/runtime.js";
 
 /**
  * Shared primitive consumed by `createUpdaterBanner` (Unit 8, PR #669) and

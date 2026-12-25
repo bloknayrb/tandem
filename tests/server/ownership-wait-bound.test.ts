@@ -502,8 +502,8 @@ describe("a call whose request was cancelled before its turn", () => {
 
 describe("the waits together stay under the stdio bridge's timeout", () => {
   it("a call that waits its full limit and then creates a document still answers before the bridge gives up", () => {
-    // `tandem_convertToMarkdown` and `tandem_scratchpad` can wait once for
-    // their own turn and once more, briefly, to take what they created.
+    // `tandem_scratchpad` can wait once for its own
+    // turn and once more, briefly, to take what it created.
     expect(DOC_OP_WAIT_MS + FRESH_TAKE_WAIT_MS).toBeLessThanOrEqual(
       (STDIO_BRIDGE_REQUEST_TIMEOUT_MS * 3) / 4,
     );

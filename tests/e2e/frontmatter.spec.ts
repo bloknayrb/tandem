@@ -33,7 +33,8 @@ async function open(page: Page, text: string): Promise<void> {
   fs.writeFileSync(filePath, text, "utf-8");
   await mcp.callTool("tandem_open", { filePath });
   await page.goto("/");
-  await page.waitForSelector(".tandem-editor p", { timeout: 15_000 });
+  // Attached, not visible: the first paragraph can be the front matter, hidden behind the list.
+  await page.waitForSelector(".tandem-editor p", { state: "attached", timeout: 15_000 });
 }
 
 /** The file, once saved. */
@@ -148,6 +149,52 @@ test("the list edits each value in the file and nothing else", async ({ page }) 
   await expect(field(page, "done")).toBeChecked();
 });
 
+test("dates: cleared from the keyboard, and their seconds kept", async ({ page }) => {
+  const dates = "---\nday: 2026-11-03\nsynced: 2026-12-24T09:30:00\nseen: 2026-12-24T14:05\n---";
+  await open(page, `${dates}\n\nBody.\n`);
+  await field(page, "synced").focus();
+  await page.keyboard.type("02");
+  await field(page, "seen").focus();
+  await page.keyboard.type("02");
+  const months = dates.replaceAll("2026-12-24", "2026-02-24");
+  await expect.poll(saved).toBe(`${months}\n\nBody.\n`);
+
+  // What the browser can't show in a date field is not taken for a deleted date.
+  await field(page, "day").evaluate((el: HTMLInputElement) => {
+    el.value = "";
+  });
+  await field(page, "day").focus();
+  await page.keyboard.press("Shift");
+  await field(page, "seen").focus();
+  await expect(field(page, "day")).toHaveValue("2026-11-03");
+
+  // One part deleted: not a date, and not an empty one either.
+  await field(page, "day").focus();
+  await page.keyboard.press("Backspace");
+  await field(page, "seen").focus();
+  await expect(field(page, "day")).toHaveValue("2026-11-03");
+  await field(page, "day").focus();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("ArrowRight");
+  }
+  await expect.poll(saved).toBe(`${months.replace("day: 2026-11-03", "day:")}\n\nBody.\n`);
+  await field(page, "seen").focus();
+  await expect(field(page, "day")).toHaveValue("");
+
+  // The calendar button is drawn by the browser, which has to know the theme is dark.
+  const scheme = () => field(page, "day").evaluate((el) => getComputedStyle(el).colorScheme);
+  for (const [theme, expected] of [
+    ["light", "normal"],
+    ["warm", "normal"],
+    ["dark", "dark"],
+    ["console", "dark"],
+  ]) {
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    expect(await scheme(), theme).toBe(expected);
+  }
+});
+
 test("names: added with a value, renamed, removed", async ({ page }) => {
   await open(page, `${FM}\n\nBody.\n`);
   await page.getByTestId("property-add").click();
@@ -239,6 +286,8 @@ test("what the list can't show, and what is found in it, is shown as text", asyn
   await expect(page.getByTestId("properties-why-text")).toBeVisible();
   await expect(block(page)).toContainText("a: b: c");
 
+  // Another file: rewriting the open one races its reload from disk, and it stays text on reload.
+  filePath = path.join(tmpDir, "other.md");
   await open(page, `${FM}\n\nBody.\n`);
   await expect(page.getByTestId("property-row")).toHaveCount(2);
   await page.locator(".tandem-editor p", { hasText: "Body." }).click();

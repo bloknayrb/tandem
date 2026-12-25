@@ -1,5 +1,4 @@
 <script lang="ts">
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import type { ChatNotificationContent, ChatSound } from "../../hooks/useTandemSettings";
 import { sendTestNotification } from "../../notifications/backend";
 import { playChime, previewChime } from "../../notifications/chimes";
@@ -10,6 +9,7 @@ import {
   webNotificationPermission,
 } from "../../notifications/web-notifier";
 import { sectionHeadingId } from "../../settings/destinations";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { disabledControlStyle } from "../../utils/colors";
 import ConsoleSoundSettings from "../ConsoleSoundSettings.svelte";
 import LiveRegion from "../LiveRegion.svelte";

@@ -1,5 +1,5 @@
 /**
- * Durability and write ordering of `atomicWrite` / `atomicWriteBuffer` — see
+ * Durability and write ordering of `atomicWrite` — see
  * `writeTempThenRename` and `runSerialized` in src/server/file-io/index.ts.
  */
 
@@ -8,11 +8,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  atomicWrite,
-  atomicWriteBuffer,
-  runSerialized,
-} from "../../../src/server/file-io/index.js";
+import { atomicWrite, runSerialized } from "../../../src/server/file-io/index.js";
 import { ATOMIC_TEMP_RE } from "../../../src/server/file-io/reaper.js";
 import { atomicWriteConfigFile } from "../../../src/server/integrations/storage.js";
 
@@ -70,13 +66,11 @@ function refuseFlush(code: string) {
 }
 
 describe("atomicWrite flushes the temp before the rename", () => {
-  it("writes text and binary temps with flush: true", async () => {
+  it("writes the temp with flush: true", async () => {
     const write = vi.spyOn(fs, "writeFile");
     await atomicWrite(path.join(dir, "a.md"), "text");
-    await atomicWriteBuffer(path.join(dir, "b.docx"), Buffer.from("bin"));
 
     expect(write.mock.calls[0]?.[2]).toMatchObject({ flag: "wx", flush: true });
-    expect(write.mock.calls[1]?.[2]).toMatchObject({ flag: "wx", flush: true });
   });
 
   it.each(["EINVAL", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"])(

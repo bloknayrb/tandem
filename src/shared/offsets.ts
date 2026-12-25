@@ -19,7 +19,7 @@ export const FLAT_SEPARATOR = "\n";
  * `flatDocLength` is built from the length and `extractText` from the string,
  * and #1752 makes their difference decide whether a bounds check accepts a
  * range. They used to disagree on four inputs, all of them unreachable from
- * today's writers (`document-model.ts`, `mdast-ydoc.ts` and `docx-html.ts` all
+ * today's writers (`document-model.ts` and `mdast-ydoc.ts` both
  * emit 1-6 or `?? 1`) and therefore invisible to any test that compared
  * `extractText` to itself: level 0 (length 0, prefix `" "`), a non-numeric
  * attribute read as NaN (same), a negative level (length 0, but

@@ -21,10 +21,10 @@ const tauri = vi.hoisted(() => ({
   isMinimized: null as null | (() => Promise<boolean>),
 }));
 
-vi.mock(import("@client/cowork/cowork-helpers"), () => ({
+vi.mock(import("@client/tauri/runtime"), () => ({
   isTauriRuntime: () => tauri.enabled,
 }));
-vi.mock(import("@client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("@client/tauri/runtime.js"), () => ({
   isTauriRuntime: () => tauri.enabled,
 }));
 

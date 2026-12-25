@@ -87,7 +87,6 @@ import {
 import { getActiveDocEpoch, getActiveDocId } from "../../src/server/documents/registry.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { restoreWelcomeDocument } from "../../src/server/documents/reload-family.js";
-import { MAX_DOCX_PART_BYTES } from "../../src/server/file-io/docx-size-gate.js";
 import { watchFile } from "../../src/server/file-watcher.js";
 import { extractText, restoreOpenDocuments } from "../../src/server/mcp/document.js";
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
@@ -692,74 +691,9 @@ describe("open failures keep their error codes", () => {
     // The disk gate reads `stat.size`; the upload gate measures the payload.
     // They are separate checks producing the same code, and only the pairing of
     // code to status was pinned before (in the middleware test) — never the throw.
-    expect(await codeOf(() => openFromUpload("huge.md", Buffer.alloc(MAX_FILE_SIZE + 1)))).toBe(
+    expect(await codeOf(() => openFromUpload("huge.md", "x".repeat(MAX_FILE_SIZE + 1)))).toBe(
       "FILE_TOO_LARGE",
     );
-  });
-
-  it("a string-bodied .docx upload throws INVALID_SOURCE", async () => {
-    // Reachable through the seam by any caller: `.docx` is a supported format,
-    // so it passes the extension gate and fails in `prepareContent`, which needs
-    // a Buffer. It falls to the default 500 arm, which makes `sendApiError` log
-    // an unhandled-error stack for what is a caller mistake — worth pinning
-    // before Unit 7b decides which failures become `OpenFailure` variants.
-    expect(await codeOf(() => openFromUpload("payload.docx", "not a zip"))).toBe("INVALID_SOURCE");
-  });
-
-  it("a declared-size .docx bomb throws DOCX_TOO_LARGE through the OPEN path", async () => {
-    // The one open error whose `code` comes from a class field rather than an
-    // `Object.assign`, which makes it the most fragile to a normalizing
-    // rewrap. `docx-size-gate-call-sites.test.ts` covers it by calling
-    // `getAdapter("docx").parse(bomb)` directly — that test stays green no
-    // matter what the open path does to the error on its way out, so this
-    // pins the join: the gate fires inside `loadContentIntoDoc →
-    // prepareContent` and the code survives to the caller.
-    //
-    // The archive over-declares its uncompressed size and is refused by the
-    // declared-size pass, so nothing here inflates 32MB — the built zip is
-    // under a megabyte.
-    const { default: JSZip } = await import("jszip");
-    const zip = new JSZip();
-    zip.file("[Content_Types].xml", "<Types/>");
-    zip.file("word/media/blob.bin", Buffer.alloc(MAX_DOCX_PART_BYTES + 8 * 1024 * 1024, 0x41));
-    const bomb = (await zip.generateAsync({
-      type: "nodebuffer",
-      compression: "DEFLATE",
-    })) as Buffer;
-    expect(bomb.length, "control: it sails through every COMPRESSED-size check").toBeLessThan(
-      1024 * 1024,
-    );
-
-    const filePath = path.join(tmpDir, "bomb.docx");
-    await fs.writeFile(filePath, bomb);
-
-    expect(await codeOf(() => openFromDisk(filePath))).toBe("DOCX_TOO_LARGE");
-  }, 60_000);
-
-  it("an OS errno from the read reaches the caller unchanged", async () => {
-    // EBUSY / EPERM are the most user-visible open failures the product has on
-    // Windows — `document.ts` turns them into FILE_LOCKED with the "another
-    // program (likely Microsoft Word) has it open" message, and `_shared.ts`
-    // maps them to 423. Both are pure Node errno passthrough with no
-    // `Object.assign` anywhere asserting them, so a selective rewrap in Unit 7a
-    // would silently downgrade the lock message to a generic 500.
-    const filePath = path.join(tmpDir, "locked.md");
-    await fs.writeFile(filePath, "# Locked\n");
-
-    const real = fs.readFile;
-    const spy = vi.spyOn(fs, "readFile").mockImplementation(async (...args) => {
-      if (String(args[0]) === filePath) {
-        throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
-      }
-      return real(...(args as Parameters<typeof real>));
-    });
-
-    try {
-      expect(await codeOf(() => openFromDisk(filePath))).toBe("EBUSY");
-      expect(spy, "control: the injected failure actually fired").toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
   });
 
   it("a UNC path throws INVALID_PATH (→ 400) before any filesystem call", async () => {

@@ -10,10 +10,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * before touching any window API, so no Tauri mocks are needed; both
  * specifiers are mocked, as titlebar-listener-leak.test.ts does.
  */
-vi.mock(import("@client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("@client/tauri/runtime.js"), () => ({
   isTauriRuntime: () => false,
 }));
-vi.mock(import("@client/cowork/cowork-helpers"), () => ({
+vi.mock(import("@client/tauri/runtime"), () => ({
   isTauriRuntime: () => false,
 }));
 

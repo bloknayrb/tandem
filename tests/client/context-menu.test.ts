@@ -162,7 +162,7 @@ function makeEditor(options: EditorOptions = {}) {
     chain: () => chain.proxy,
     state: {
       schema,
-      selection: { empty: false, from: 1, to: 2, $from: { marks: () => [] } },
+      selection: { empty: false, from: 1, to: 2, $from: { marks: () => [] }, eq: () => true },
       tr,
     },
     view: { dispatch, focus, pasteText },
@@ -197,6 +197,12 @@ async function run(
 }
 
 describe("dispatchContextAction", () => {
+  it("leaves the table alone once the document is read-only or closed (#1370)", async () => {
+    for (const editorOptions of [{ editable: false }, { destroyed: true }]) {
+      expect((await run("ctx:table:deleteTable", {}, editorOptions)).chainCalls).toEqual([]);
+    }
+  });
+
   it("maps each table id to the correct Tiptap command", async () => {
     const cases: [ContextMenuActionId, string][] = [
       ["ctx:table:insertRowAbove", "addRowBefore"],

@@ -54,7 +54,7 @@ Inside either directory:
 
 | Entry | What it holds |
 | --- | --- |
-| `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. A session not used for 30 days is deleted, unless it holds unsaved edits you haven't been told about; an empty `.told` file beside a session records when you were. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text. The control room's file (open tabs and chat) is written within a few seconds of a change, and at shutdown. |
+| `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. A session not used for 30 days is deleted, unless it holds unsaved edits you haven't been told about; an empty `.told` file beside a session records when you were. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text. The control room's file (open tabs and chat) is written within a few seconds of a change, and at shutdown. Its `closed/` folder holds one small file per file you closed that still has text in the AI's color or edits you have not finished reviewing: which lines had the color, as hashes and never as text, and, for up to 30 days, the text before and after each waiting edit. The colors go after a year. Old text and colors are removed when Tandem starts. To remove them yourself, use **Clear all…** under Saved sessions in the Open file dialog, or delete the folder while Tandem is closed. |
 | `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock`. A file nobody has written for 30 days is deleted at start-up, unless it records that you deleted a tutorial annotation or an imported Word comment: then it is cut down to that record and kept (#2009). |
 | `doc-backups/` | Pre-overwrite snapshots of your documents — verbatim byte copies taken before Tandem's first write to a file each run (and before every restore Claude or the Version history makes, and before the next save after the conflict banner's Keep) — plus copies of unsaved edits a Claude reload, restore or close, a Version history restore or the conflict banner's Reload, discarded, or that belong to a document Tandem could not reopen (`-unsaved` in the name), and a `kept-unseen.json` listing the kept edits Claude's actions left that you have not been shown yet; restorable with any file manager (see [troubleshooting → Recovering a previous version](troubleshooting.md#recovering-a-previous-version-of-a-document)) |
 | `integrations.json` | Integration config; secrets are keychain references, not plaintext |
@@ -90,7 +90,7 @@ Inside either directory:
 | `client-config-home/` | **Development and tests only**: when Tandem runs without a build (tsx, vitest), it treats this folder as your home for Claude client configs and the skill, so a development run never touches your real `~/.claude.json`. A release build never creates it. `TANDEM_CLIENT_CONFIG_HOME` points this at another folder instead. `npm run doctor` from a checkout still reads the real one, so it can disagree with what a development setup just wrote |
 | `models.json` | Your local models (Settings → Models & chat), from v0.32.0. An older version may have written it from settings saved in the browser |
 
-You may also see `.tandem-tmp-*` files inside `sessions/` and `annotations/`. These are
+You may also see `.tandem-tmp-*` files inside `sessions/`, `sessions/closed/` and `annotations/`. These are
 half-finished atomic writes orphaned when the process was killed between writing and renaming
 (a force-quit, a dev restart). Tandem sweeps ones older than an hour at boot, and they are safe to
 delete.
@@ -103,7 +103,7 @@ remove that file for you; it is safe to delete.
 ### Who can read these folders
 
 `sessions/`, `annotations/` and `doc-backups/` hold copies of your documents' content (a session
-is the whole open document; an annotation file quotes the text each comment is anchored to; a
+is the whole open document; its `closed/` folder can hold passages the AI changed; an annotation file quotes the text each comment is anchored to; a
 backup is a byte copy). They are private to your account (on Windows, within the limits below):
 
 - **macOS and Linux:** the three folders are `0700` (only you can list or open anything inside),
@@ -256,8 +256,9 @@ These are what go stale if you delete Tandem without cleaning up:
 
 ## If you enabled Cowork in an earlier version
 
-Tandem's [Cowork setup](glossary.md#cowork-setup) is not in this version ([ADR-055](decisions.md#adr-055-cowork-setup-ships-dark)). If you turned it on in
-v0.28.0 or earlier, updating leaves what it wrote in place and stops maintaining it:
+Tandem's [Cowork setup](glossary.md#cowork-setup) has been removed
+([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)). If you turned it on in v0.28.0
+or earlier, updating leaves what it wrote in place, and Tandem no longer maintains it:
 
 - A Tandem entry in three files in each Cowork workspace: `installed_plugins.json`,
   `known_marketplaces.json` and `cowork_settings.json`. The first of those carries
@@ -370,5 +371,5 @@ On a Linux AppImage, Claude Code's `tandem` entry runs the bridge copy in `bin/<
 - [Troubleshooting → Reset session state](troubleshooting.md#reset-session-state): clearing sessions without removing everything.
 - [CLI → `tandem --uninstall-scrub`](cli.md#tandem---uninstall-scrub): the command behind a clean uninstall.
 - [Security → Privacy](security.md#privacy): what Tandem sends anywhere, and what it never does.
-- [ADR-055](decisions.md#adr-055-cowork-setup-ships-dark): why Cowork setup was taken out, and what that left behind.
+- [ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed): why the Cowork setup was removed, and what still cleans up after it.
 - [Glossary](glossary.md#app-data-directory): the app-data directory and auth token in plain language.

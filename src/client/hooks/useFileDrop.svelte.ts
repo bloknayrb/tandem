@@ -1,7 +1,8 @@
-import { API_UPLOAD } from "../../shared/api-paths.js";
+import { DOCX_UNSUPPORTED_MESSAGE } from "../../shared/constants.js";
 import type { TandemNotification } from "../../shared/types.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
-import { API_BASE, readFileForUpload } from "../utils/fileUpload.js";
+import { isTauriRuntime } from "../tauri/runtime";
+import { postUpload } from "../utils/post-upload.js";
+import { isWordFile } from "../utils/server-paths.js";
 
 export interface FileDropState {
   readonly fileDragOver: boolean;
@@ -17,8 +18,7 @@ export interface FileDropState {
  * Uploads dropped files to the Tandem server via POST /api/upload.
  *
  * `push` is required so a refused upload reaches a toast rather than only the
- * console. The server's message is shown as-is: for a `.docx` while `.docx` ships
- * dark (ADR-053) that is `DOCX_UNSUPPORTED_MESSAGE`.
+ * console. The server's message is shown as-is.
  */
 export function createFileDrop(push: (n: TandemNotification) => void): FileDropState {
   let fileDragOver = $state(false);
@@ -60,13 +60,14 @@ export function createFileDrop(push: (n: TandemNotification) => void): FileDropS
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
     const file = e.dataTransfer.files[0];
-    const content = await readFileForUpload(file);
+    // Refused here rather than by the server: read as text and sent as JSON, a
+    // large Word file would pass the body limit first and be called too big.
+    if (isWordFile(file.name)) {
+      notify(`Couldn't open ${file.name}: ${DOCX_UNSUPPORTED_MESSAGE}`);
+      return;
+    }
     try {
-      const response = await fetch(`${API_BASE}${API_UPLOAD}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName: file.name, content }),
-      });
+      const response = await postUpload(file);
       if (!response.ok) {
         const body = await response.json().catch(() => ({ message: "Upload failed" }));
         const reason =
@@ -74,7 +75,13 @@ export function createFileDrop(push: (n: TandemNotification) => void): FileDropS
         console.error("[useFileDrop] Upload failed:", response.status, reason);
         notify(`Couldn't open ${file.name}: ${reason ?? "the upload was refused."}`);
       }
-    } catch {
+    } catch (err) {
+      // Reading the file rejects with a DOMException, a failed fetch doesn't.
+      if (err instanceof DOMException) {
+        console.error("[useFileDrop] Could not read the dropped file:", err.name);
+        notify(`Couldn't open ${file.name}: the browser couldn't read the file.`);
+        return;
+      }
       console.error("[useFileDrop] Server unreachable — file drop ignored");
       notify(`Couldn't open ${file.name}: Tandem's server isn't reachable.`);
     }

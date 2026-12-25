@@ -1,20 +1,16 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
 import { ACP_ENABLED } from "../../../shared/acp/contract";
-import {
-  COWORK_ENABLED,
-  SELECTION_DWELL_MAX_MS,
-  SELECTION_DWELL_MIN_MS,
-} from "../../../shared/constants";
+import { SELECTION_DWELL_MAX_MS, SELECTION_DWELL_MIN_MS } from "../../../shared/constants";
 import {
   API_INTEGRATIONS_EXISTING,
   type ExistingMcpInstall,
   isOtherClient,
   isTargetKind,
 } from "../../../shared/integrations/contract";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { licenseStore } from "../../hooks/useLicense.svelte";
 import { settingsNav } from "../../settings/nav";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { disabledControlStyle } from "../../utils/colors";
 import { API_BASE } from "../../utils/fileUpload";
 import { aiOffCopy } from "../../utils/license-ui";
@@ -235,20 +231,6 @@ void loadChannelRegistered();
       to={["tandem-claude", "claude-folder", "real-time-updates"]}
     />
   {/if}
-
-  {#if COWORK_ENABLED && isTauriRuntime()}
-    {#await import("../CoworkSettings.svelte")}
-      <div
-        data-testid="settings-modal-cowork-suspense-fallback"
-        style="font-size: 12px; color: var(--tandem-fg-subtle);"
-      >
-        Loading Cowork integration...
-      </div>
-    {:then mod}
-      {@const CoworkSettingsComp = mod.default}
-      <div class="cowork-settings"><CoworkSettingsComp /></div>
-    {/await}
-  {/if}
 </SettingsSection>
 
 {#if loaded && !hasIntegration && lastLoadError}
@@ -381,10 +363,6 @@ void loadChannelRegistered();
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .cowork-settings {
-    align-self: stretch;
   }
 
   .connect-app-note {

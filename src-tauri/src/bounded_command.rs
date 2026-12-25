@@ -1,11 +1,10 @@
 //! Run an external process with a deadline that bounds the WHOLE call (#1371).
 //!
 //! `std::process::Command::output()` is spawn-and-block-to-completion with no
-//! cancellation: a child that never exits is a caller that never returns. On the
-//! Cowork path that caller was a sync `#[tauri::command]`, i.e. the UI thread.
+//! cancellation: a child that never exits is a caller that never returns.
 //!
-//! This module is deliberately **not** cfg-gated. Its only consumer today is
-//! `firewall.rs`, which is Windows-only — but a `#[cfg(target_os = "windows")]`
+//! This module is deliberately **not** cfg-gated. One of its consumers,
+//! `firewall.rs`, is Windows-only, and a `#[cfg(target_os = "windows")]`
 //! module is never parsed on any other target, so gating this would put the one
 //! piece of genuinely tricky logic where it could not be unit-tested on a
 //! developer's machine. Ungated, `cargo test` exercises it on every CI leg.
@@ -16,8 +15,7 @@
 //! child fills the pipe buffer (64 KiB on Linux, as little as 4 KiB on Windows):
 //! the child blocks in `write`, so it never exits, so `try_wait` never returns
 //! `Some`, so the deadline fires and we kill a process that was working fine.
-//! Worse, it scales with output size — a machine with many Hyper-V adapters is
-//! exactly the one that would hit it. `large_output_does_not_deadlock` below is
+//! `large_output_does_not_deadlock` below is
 //! the regression test for that shape.
 //!
 //! ## Why the reader threads are never `join`ed
@@ -66,8 +64,7 @@ pub enum BoundedOutcome {
     /// The partial lengths are best-effort and distinguish the two failure modes
     /// that want completely different advice: `0/0` means the process never
     /// produced anything (process start hung), while a non-zero stdout length
-    /// means it started answering and then stalled (the CIM query hung after the
-    /// marker line). They are `0` when the reader could not complete at all,
+    /// means it started answering and then stalled. They are `0` when the reader could not complete at all,
     /// which is honest: we do not know.
     // Read by `firewall.rs` (Windows); tests read `pid` on every host.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -82,8 +79,8 @@ pub enum BoundedOutcome {
 ///
 /// `Err` is reserved for a **spawn** failure and is never used for a timeout.
 /// Callers depend on that split: `firewall.rs` maps `ErrorKind::NotFound` to
-/// `AdapterEnumerationFailed`, and folding a missing `powershell.exe` into
-/// "timed out" would report a wait that never happened.
+/// `NetshNotFound`, and folding a missing binary into "timed out" would report a
+/// wait that never happened.
 pub fn output_with_timeout(mut cmd: Command, budget: Duration) -> std::io::Result<BoundedOutcome> {
     // `Stdio::null()` on stdin is deliberate: a probe must never inherit a
     // console and block on a prompt.
@@ -123,11 +120,8 @@ fn wait_until(child: &mut Child, deadline: Instant) -> std::io::Result<Option<Ex
 /// parent exits, so `recv` here could block forever even though `try_wait`
 /// already succeeded. When collection outlives the budget we return `TimedOut`
 /// rather than `Completed` with whatever bytes did arrive: partial stdout is not
-/// merely incomplete, it is *misleading*. `classify_subnet_output` reads a
-/// `TANDEM_ADAPTERS <n>` marker followed by one address line per adapter, so a
-/// truncated stream is indistinguishable from a complete one that found fewer
-/// adapters — it would be confidently classified as `NoAdapter` or `NoIpv4` and
-/// the user would be told something false about their machine.
+/// merely incomplete, it is *misleading*, because a truncated stream looks like a
+/// complete one that said less.
 fn collect_completed(
     status: ExitStatus,
     pid: u32,
@@ -175,8 +169,7 @@ fn kill_and_report(
     // Bounded reap. `Child::drop` deliberately does NOT reap, so skipping this
     // leaves a zombie on unix — `timed_out_child_is_killed_and_reaped` is what
     // notices. If even this grace expires we drop `child` and accept one zombie:
-    // bounded by construction (one per pathological timeout, and the caller's
-    // single-flight guard bounds how many of those can exist at once). Windows
+    // bounded by construction (one per pathological timeout). Windows
     // has no zombie state; the handle is closed on drop.
     let _ = wait_until(&mut child, Instant::now() + KILL_GRACE);
 
@@ -205,10 +198,7 @@ fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> 
                 // be indistinguishable from a complete read: `collect_completed`
                 // would see two `Some`s and return `Completed` with truncated
                 // stdout — the one thing this module's header says can never
-                // happen. `classify_subnet_output` would then parse a
-                // `TANDEM_ADAPTERS n` marker with fewer address lines than `n`
-                // and report `NoAdapter`/`NoIpv4`, a confident false claim about
-                // the user's machine.
+                // happen.
                 //
                 // Dropping `tx` instead surfaces as `Disconnected`, which the
                 // `.ok()` at both call sites already maps to `None`, and thence
@@ -488,9 +478,7 @@ mod tests {
     /// Red if `spawn_reader` sends its buffer regardless of the read's outcome.
     ///
     /// That is the only way truncated output can reach `Completed`: the caller
-    /// would see two `Some`s and hand `classify_subnet_output` a stream missing
-    /// address lines, which it would classify as `NoAdapter`/`NoIpv4` — a
-    /// confident false claim about the user's machine. Dropping the sender
+    /// would see two `Some`s and take a cut-off stream for the whole answer. Dropping the sender
     /// instead shows up as `Disconnected`, i.e. `None`, i.e. `TimedOut`.
     #[test]
     fn a_failed_pipe_read_publishes_nothing() {
@@ -504,8 +492,8 @@ mod tests {
     }
 
     /// Red if a spawn failure is folded into the timeout path — which in
-    /// `firewall.rs` would report `Timeout` for a missing `powershell.exe`
-    /// instead of `AdapterEnumerationFailed`.
+    /// `firewall.rs` would report a timeout for a missing `netsh.exe`
+    /// instead of `NetshNotFound`.
     #[test]
     fn spawn_failure_is_err_not_timeout() {
         let cmd = Command::new("tandem-no-such-program-9f3a2c");

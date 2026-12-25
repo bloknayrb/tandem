@@ -93,6 +93,9 @@ export interface ChatAnswererResponse {
   /** This server process's run id, for judging a chat row's `localRun`
    *  (`shared/local-run.ts`). Authorises nothing. */
   runGeneration: string;
+  /** #2461: when chat was set to the local model (epoch ms). Absent while it is
+   *  not, and while Tandem does not know when it was. */
+  localSince?: number;
 }
 
 /**

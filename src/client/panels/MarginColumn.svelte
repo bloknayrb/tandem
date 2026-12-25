@@ -2,9 +2,9 @@
 import { untrack } from "svelte";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import type { MarginMode } from "../layout/editor-stage.svelte";
+import { isTauriRuntime } from "../tauri/runtime";
 import { setsEqual } from "../utils/sets";
 import AnnotationCard from "./AnnotationCard.svelte";
 import { getDisplayAuthor } from "./annotation-card-helpers";
@@ -39,26 +39,10 @@ interface Props {
    *  reaches here. C-2 derives bubble density from it (`cardDensity`):
    *  `narrow`→clamp-until-active, `stub`→anchor pip. */
   mode: MarginMode;
-  /** Column width in pixels. Used for the `layer` sizing path (docx) and as the
-   *  body-wrap basis for the vertical-pressure height estimate. In `track`
-   *  sizing the rendered width comes from CSS (the grid track is elastic), so
-   *  this is the track's MINIMUM there, not necessarily its resolved width. */
+  /** Column width in pixels. The body-wrap basis for the vertical-pressure height
+   *  estimate. The rendered width comes from CSS (the grid track is elastic), so
+   *  this is the track's MINIMUM, not necessarily its resolved width. */
   width: number;
-  /**
-   * Which box the column's inline geometry is measured against.
-   *
-   * `track` (non-docx) — the column lives in a `.margin-track` grid cell whose
-   * width is `column + inset + gap`, so percentage geometry resolves against
-   * the track and the elastic `clamp()` in `stageLayerStyle` reaches the
-   * bubbles for free.
-   *
-   * `layer` (docx) — the column is a DIRECT child of the stage layer, with no
-   * `.margin-track` wrapper (App.svelte's docx branch). Its containing block is
-   * the whole stage, so `100%` would balloon the column to the full page width
-   * and throw the leader SVG to the opposite side. docx keeps today's exact
-   * pixel arithmetic.
-   */
-  sizing?: "track" | "layer";
   /** Distance from the column edge to the nearest scroll-container edge. */
   edgeInset: number;
   /** Horizontal gap between the editor's text edge and the near edge of this
@@ -104,7 +88,6 @@ let {
   // side collapses), so only `full` | `narrow` | `stub` are live.
   mode,
   width,
-  sizing = "track",
   edgeInset,
   gap,
   activeAnnotationId,
@@ -140,21 +123,18 @@ const LEADER_BUBBLE_INSET_PX = 12;
 // though both sit on the right side).
 const editorX = $derived(side === "right" ? 0 : gap);
 const columnX = $derived(side === "right" ? gap : 0);
-// Leader-SVG placement. In `track` sizing the track is `column + inset + gap`
+// The column lives in a `.margin-track` grid cell, so percentage geometry
+// resolves against the track and the elastic `clamp()` in `stageLayerStyle`
+// reaches the bubbles for free. Leader-SVG placement: the track is `column + inset + gap`
 // wide, so the SVG's near edge sits at `100% - gap` from this side — identical
 // to `inset + column` but independent of the elastic column width, which only
-// CSS knows. `layer` sizing (docx) keeps the original pixel arithmetic because
-// its containing block is the whole stage, not the track.
-const leaderInset = $derived(
-  sizing === "track" ? `calc(100% - ${gap}px)` : `${edgeInset + width}px`,
-);
+// CSS knows.
+const leaderInset = $derived(`calc(100% - ${gap}px)`);
 const leaderStyle = $derived(
   `position: absolute; top: 0; bottom: 0; ${side}: ${leaderInset}; width: ${gap}px; pointer-events: none;`,
 );
 // Column occupies the track minus the outer inset and the inner leader gap.
-const columnWidth = $derived(
-  sizing === "track" ? `calc(100% - ${edgeInset + gap}px)` : `${width}px`,
-);
+const columnWidth = $derived(`calc(100% - ${edgeInset + gap}px)`);
 
 // MEASURED column width, fed to the vertical-pressure height estimate. The
 // `width` prop is only the track's MINIMUM (the grid track is elastic to 400px),
@@ -403,6 +383,7 @@ async function handleAnnotationContextMenu(e: MouseEvent) {
   e.preventDefault();
   e.stopPropagation();
   await openAnnotationContextMenu(
+    e,
     ann,
     dispatchAnnotationAction(id),
     aiDisabled,

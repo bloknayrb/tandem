@@ -46,8 +46,8 @@
  *
  * The arm command itself. Emitting an executable shell command into the same
  * `content` array as document text teaches Claude that Tandem tool output
- * legitimately carries commands to run — which a malicious `.docx` or an
- * imported Word comment can then imitate. The command lives in `SKILL.md`, one
+ * legitimately carries commands to run — which a malicious document or an
+ * imported comment can then imitate. The command lives in `SKILL.md`, one
  * place, and this points at it.
  *
  * No counts and no content either. A pending count would need a read-only,

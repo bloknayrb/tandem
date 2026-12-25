@@ -100,10 +100,10 @@ import { mountClient } from "./client-static.js";
 import { type DiagnosticsToolDeps, registerDiagnosticsTools } from "./diagnostics.js";
 import { registerDocumentTools } from "./document.js";
 import { getGenerationId } from "./document-service.js";
-import { registerApplyTools } from "./docx-apply.js";
 import { registerNavigationTools } from "./navigation.js";
 import { clearAllClaudePresence } from "./presence-expiry.js";
 import { findChangelogPath, findLicensePath, findRepoFile } from "./repo-files.js";
+import { registerRestoreBackupTool } from "./restore-backup.js";
 import type { DiagnosticsHandlerDeps } from "./routes/diagnostics.js";
 import { makeHealthHandler } from "./routes/health.js";
 import { installSchemaDialectStrip } from "./schema-dialect.js";
@@ -275,7 +275,7 @@ export function createMcpServer(diagnostics: DiagnosticsToolDeps = {}): McpServe
   registerAnnotationTools(tools);
   registerNavigationTools(tools);
   registerAwarenessTools(tools);
-  registerApplyTools(tools);
+  registerRestoreBackupTool(tools);
   registerDiagnosticsTools(tools, diagnostics);
 
   // AFTER registration: the SDK installs its tools/list handler lazily on the

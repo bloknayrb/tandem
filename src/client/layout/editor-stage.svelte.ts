@@ -128,29 +128,11 @@ export const MARGIN_VIEW_HYSTERESIS_PX = 32;
 /**
  * Width below which FULL margins (both sides) stop fitting above the min-editor
  * floor — the legacy full↔off auto-hide threshold. Retained as the `t1`
- * boundary of `marginModeThresholds` (below it, non-docx steps to `narrow`
- * instead of off; docx keeps the off cliff). Pure for unit-testability.
+ * boundary of `marginModeThresholds` (below it, the mode steps to
+ * `narrow`). Pure for unit-testability.
  */
 export function narrowThresholdPx(railsWidthPx: number): number {
   return 2 * MARGIN_VIEW_RESERVE_PER_SIDE_PX + railsWidthPx + MIN_EDITOR_WIDTH_PX;
-}
-
-/**
- * Hysteresis-debounced 2-way narrow flag transition. Retained as the reference
- * for the docx full↔off equivalence and as a regression anchor; the model now
- * drives the 4-way continuum through `nextMarginMode`. Sticky entry at
- * `< threshold`, sticky exit at `> threshold + hysteresis`; inside the deadband
- * the previous value holds. Pure for testability.
- */
-export function nextNarrowSticky(
-  prev: boolean,
-  viewportWidth: number,
-  thresholdPx: number,
-  hysteresisPx: number,
-): boolean {
-  if (viewportWidth < thresholdPx) return true;
-  if (viewportWidth > thresholdPx + hysteresisPx) return false;
-  return prev;
 }
 
 export interface MarginModeThresholds {
@@ -186,7 +168,7 @@ const MODE_RANK: Record<MarginMode, number> = { off: 0, stub: 1, narrow: 2, full
 
 /**
  * Hysteresis-damped transition along the full → narrow → stub → off continuum.
- * Generalizes `nextNarrowSticky`'s sticky-band logic to four modes:
+ * Sticky-band logic over four modes:
  *  - `shrink` = the WIDEST mode the raw thresholds permit at `w` (narrowing is
  *    immediate at `< tN`);
  *  - `widen`  = the widest mode permitted only after clearing `tN + hysteresis`
@@ -230,48 +212,27 @@ export function marginViewActive(
   return marginView && !(hideWithRightRail && rightRailVisible);
 }
 
-/**
- * Base (pre-presence) per-tab mode. docx clamps to the legacy `full | off`
- * cliff keyed on whether the width permits full margins (`widthMode === "full"`,
- * which flips at the same `narrowThresholdPx` boundary the old `narrowSticky`
- * used — so docx never receives narrow/stub geometry). non-docx passes the
- * width continuum through. Pure for unit-testability.
- */
-export function resolveBaseMode(
-  isDocx: boolean,
-  marginOn: boolean,
-  widthMode: MarginMode,
-): MarginMode {
-  if (isDocx) return marginOn && widthMode === "full" ? "full" : "off";
+/** Base (pre-presence) mode. Pure for unit-testability. */
+export function resolveBaseMode(marginOn: boolean, widthMode: MarginMode): MarginMode {
   return marginOn ? widthMode : "off";
 }
 
 /**
- * Per-side mode after presence-collapse: a non-docx side with no pending
+ * Per-side mode after presence-collapse: a side with no pending
  * annotation to render collapses to `off` while the other keeps `baseMode`.
- * docx is exempt (legacy both-sides-together). Pure for unit-testability —
- * presence is a stable binary input, never derived from the track width it
+ * Pure for unit-testability — presence is a stable binary input, never derived from the track width it
  * produces, so this never closes a feedback loop. See cleave-locks F1 amendment.
  */
-export function resolveSideMode(
-  baseMode: MarginMode,
-  isDocx: boolean,
-  hasPending: boolean,
-): MarginMode {
-  return !isDocx && !hasPending ? "off" : baseMode;
+export function resolveSideMode(baseMode: MarginMode, hasPending: boolean): MarginMode {
+  return hasPending ? baseMode : "off";
 }
 
 export interface StageLayerStyleInput {
-  /** The grid stage is non-docx only; docx keeps its own (relative/contents) path. */
-  isDocx: boolean;
-  /** docx branch only: margins on (→ `position: relative`) vs off
-   *  (→ `display: contents`). */
-  effectivelyOn: boolean;
-  /** non-docx left grid-track MINIMUM width (px) = the left side's mode geometry
+  /** Left grid-track MINIMUM width (px) = the left side's mode geometry
    *  total (`marginReservePx`); 0 when that side is `off` (hidden or
    *  empty-collapsed). */
   leftReservePx: number;
-  /** non-docx right grid-track minimum width (px). See `leftReservePx`. */
+  /** Right grid-track minimum width (px). See `leftReservePx`. */
   rightReservePx: number;
   /** Left track's elastic ceiling (px) = `marginReserveMaxPx`. */
   leftReserveMaxPx: number;
@@ -283,15 +244,13 @@ export interface StageLayerStyleInput {
 }
 
 /**
- * Inline style for the `marginLayerEl` stage container — format-aware.
+ * Inline style for the `marginLayerEl` stage container: a CSS Grid.
  *
- * - docx: today's behavior. `position: relative` (so margin siblings can
- *   absolutely position against the layer) when on, else `display: contents`.
- * - non-docx: a CSS Grid. The grid is present even with margins off (tracks
- *   collapse to 0), so toggling margins is a track-width change rather than a
- *   display-mode swap — content centering stays put and track widths become
- *   animatable (Stage D). Each track's width is its side's `marginReservePx`,
- *   so a `narrow`/`stub`/empty-collapsed side renders the right (or zero) width.
+ * The grid is present even with margins off (tracks collapse to 0), so toggling
+ * margins is a track-width change rather than a display-mode swap — content
+ * centering stays put and track widths become animatable (Stage D). Each
+ * track's width is its side's `marginReservePx`, so a `narrow`/`stub`/
+ * empty-collapsed side renders the right (or zero) width.
  *
  * INVARIANT: the stage carries NO padding/border. `useMarginPositions` reads
  * `layer.getBoundingClientRect().top` (border-box top) as the bubble origin;
@@ -299,12 +258,9 @@ export interface StageLayerStyleInput {
  * every bubble by that amount. Keep spacing on `.editor-scroll` (the parent),
  * never here. The `.margin-track` cells carry the same no-padding/border rule.
  *
- * Pure (no runes) so it can be unit-tested across the format × geometry matrix.
+ * Pure (no runes) so it can be unit-tested across the geometry matrix.
  */
 export function stageLayerStyle(input: StageLayerStyleInput): string {
-  if (input.isDocx) {
-    return input.effectivelyOn ? "position: relative;" : "display: contents;";
-  }
   return (
     `--editor-measure: ${input.measure}; ` +
     `--margin-left-track: ${input.leftReservePx}px; ` +
@@ -353,8 +309,6 @@ function elasticTrack(side: "left" | "right"): string {
 }
 
 export interface CreateEditorStageModelOpts {
-  /** Active document format; the grid stage is non-docx only. */
-  getFormat: () => string | undefined;
   /** `settings.marginView` — the user's on/off intent. */
   getMarginView: () => boolean;
   /** `settings.hideMarginWithRightPanel` — hide both margins while the right
@@ -388,13 +342,13 @@ export interface CreateEditorStageModelOpts {
 }
 
 export interface EditorStageModel {
-  /** Some margin renders (either side on). docx: `marginView && fits-full`. */
+  /** Some margin renders (either side on). */
   readonly effectivelyOn: boolean;
   /** A margin renders on the left (`leftMode !== "off"`). */
   readonly leftVisible: boolean;
   /** A margin renders on the right (`rightMode !== "off"`). */
   readonly rightVisible: boolean;
-  /** Resolved LEFT-side mode (width continuum, presence- and format-clamped).
+  /** Resolved LEFT-side mode (width continuum, presence-clamped).
    *  `off` when hidden or empty-collapsed. */
   readonly leftMode: MarginMode;
   /** Resolved RIGHT-side mode. See `leftMode`. */
@@ -403,7 +357,7 @@ export interface EditorStageModel {
   readonly leftGeometry: MarginTrackGeometry;
   /** Track geometry for the RIGHT side. */
   readonly rightGeometry: MarginTrackGeometry;
-  /** Format-aware inline style for the `marginLayerEl` stage container. */
+  /** Inline style for the `marginLayerEl` stage container. */
   readonly layerStyle: string;
 }
 
@@ -438,15 +392,12 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
     widthMode = next;
   });
 
-  const isDocx = $derived(opts.getFormat() === "docx");
-
-  // docx keeps the legacy full↔off cliff; non-docx gets the width continuum.
   const marginOn = $derived(
     marginViewActive(opts.getMarginView(), opts.getHideWithRightRail(), opts.getRightRailVisible()),
   );
-  const baseMode = $derived(resolveBaseMode(isDocx, marginOn, widthMode));
+  const baseMode = $derived(resolveBaseMode(marginOn, widthMode));
 
-  // Presence-collapse (non-docx only; cleave-locks F1 amendment, Bryan
+  // Presence-collapse (cleave-locks F1 amendment, Bryan
   // 2026-05-28): a side with no pending annotation to render collapses to `off`
   // while the other keeps `baseMode`. Pure `$derived` over the helper — presence
   // is a stable binary input (it cannot be changed by the track width it
@@ -454,8 +405,8 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
   // getters NO LONGER satisfy `leftVisible === rightVisible` — that A/B-era
   // invariant is retired here. Genuine per-side WIDTH divergence stays deferred
   // to Stage E / #917.
-  const leftMode = $derived(resolveSideMode(baseMode, isDocx, opts.getLeftHasPending()));
-  const rightMode = $derived(resolveSideMode(baseMode, isDocx, opts.getRightHasPending()));
+  const leftMode = $derived(resolveSideMode(baseMode, opts.getLeftHasPending()));
+  const rightMode = $derived(resolveSideMode(baseMode, opts.getRightHasPending()));
 
   const leftVisible = $derived(leftMode !== "off");
   const rightVisible = $derived(rightMode !== "off");
@@ -469,8 +420,6 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
   const warnedMeasures = new Set<string>();
   const layerStyle = $derived(
     stageLayerStyle({
-      isDocx,
-      effectivelyOn,
       leftReservePx: marginReservePx(leftGeometry),
       rightReservePx: marginReservePx(rightGeometry),
       leftReserveMaxPx: marginReserveMaxPx(leftGeometry),

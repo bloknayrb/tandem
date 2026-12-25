@@ -2,7 +2,7 @@
  * `flattenPlaintextBreaks` — the Save-As promotion half of #1460.
  *
  * Save-As promotes a document IN PLACE (same docId, same Y.Doc, same provider,
- * `format` swapped), so a `.md` scratchpad or an uploaded `.docx` holding a hard
+ * `format` swapped), so a `.md` scratchpad or an uploaded `.md` holding a hard
  * break becomes a live `.txt` document still holding one. Neither client guard
  * covers it — nothing was typed or pasted, and the content was legitimate until
  * the destination changed under it.
@@ -39,8 +39,8 @@ function build(
     let text: Y.XmlText | null = null;
     for (const part of parts) {
       if (part === "break") {
-        // A SIBLING hardBreak element — the representation the markdown and
-        // .docx importers produce via `normalizeHardBreaks`.
+        // A SIBLING hardBreak element — the representation the markdown
+        // importer produces via `normalizeHardBreaks`.
         el.insert(el.length, [new Y.XmlElement("hardBreak")]);
         text = null;
         continue;
@@ -84,7 +84,7 @@ describe("flattenPlaintextBreaks", () => {
     // The second representation, and the one an inline importer produces. Both
     // render as "\n" in flat text, so handling only the sibling form would leave
     // the invariant broken for content that arrived the other way — and the two
-    // routes are exactly the markdown and .docx importers Save-As promotes from.
+    // routes are exactly what Save-As promotes from.
     const doc = new Y.Doc();
     try {
       const fragment = doc.getXmlFragment("default");

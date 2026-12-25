@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
+import { pmdText } from "../helpers/pmd-fixture.js";
 import { makeEmptyDoc } from "../helpers/ydoc-factory.js";
 
 // vi.mock factories are hoisted before module-level code, so outer `const`s
@@ -39,6 +40,7 @@ import { openFromDisk } from "../../src/server/documents/open.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import * as fileSyncRegistryModule from "../../src/server/events/file-sync-registry.js";
 import { watchFile } from "../../src/server/file-watcher.js";
+import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { saveSession } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -185,15 +187,13 @@ describe("file-watcher — .md", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Test 6: File-watcher wired for .docx (#1069 — previously skipped; clean docs
-// reload like .md, dirty docs get the external-conflict flag instead)
+// Test 6: File-watcher wired for .pmd (clean docs reload like .md, dirty docs get
+// the external-conflict flag instead)
 // ---------------------------------------------------------------------------
-describe("file-watcher — .docx", () => {
-  it("calls watchFile for a .docx file and loads its content", async () => {
-    // Copy a real minimal docx from mammoth's test fixtures (ships with node_modules)
-    const sourceDocx = path.resolve("node_modules/mammoth/test/test-data/single-paragraph.docx");
-    const filePath = path.join(tmpDir, "watch-docx.docx");
-    await fs.copyFile(sourceDocx, filePath);
+describe("file-watcher — .pmd", () => {
+  it("calls watchFile for a .pmd file and loads its content", async () => {
+    const filePath = path.join(tmpDir, "watch.pmd");
+    await fs.writeFile(filePath, pmdText("Watched body."));
 
     const result = await openFromDisk(filePath);
 
@@ -203,12 +203,8 @@ describe("file-watcher — .docx", () => {
     // The expected long path, on every host (see the .md case above).
     expect(result.filePath).toBe(fsSync.realpathSync.native(filePath));
 
-    // Content assertion — docx goes through the Buffer adapter branch; a
-    // non-empty fragment proves that path works end-to-end. If the branch
-    // ever accidentally fell through to utf-8 readFile, the docx parser
-    // would choke and the fragment would be empty.
     const doc = getOrCreateDocument(result.documentId);
-    expect(doc.getXmlFragment("default").length).toBeGreaterThan(0);
+    expect(extractText(doc)).toContain("Watched body.");
   });
 });
 

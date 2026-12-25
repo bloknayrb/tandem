@@ -61,6 +61,7 @@ export const SETTINGS_SECTIONS = {
   "side-panels": { page: "collaboration", label: "Side panels" },
   "margin-cards": { page: "collaboration", label: "Margin cards" },
   "text-marks": { page: "collaboration", label: "Marks in the text" },
+  "direct-edits": { page: "collaboration", label: "The AI's direct edits" },
 
   contrast: { page: "accessibility", label: "Contrast" },
   motion: { page: "accessibility", label: "Motion" },

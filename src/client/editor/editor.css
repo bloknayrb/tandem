@@ -10,7 +10,7 @@
   font-size: var(--tandem-editor-font-size, 17px);
   line-height: 1.65;
   /* Default min-height so empty/short docs feel substantial. Overridden by
-   * `.tandem-paged .tandem-editor` (1056px) for .docx paged layout. Lives in
+   * `.tandem-paged .tandem-editor` (1056px) for .pmd paged layout. Lives in
    * CSS (not inline on the ProseMirror element) so the paged selector can win
    * via specificity.
    * Non-paged docs fill the editor vertically — only .tandem-paged constrains to page dimensions. Per Bryan, 2026-05-15. */
@@ -219,7 +219,7 @@
   font-family: var(--tandem-font-mono);
   visibility: visible;
 }
-/* Inline/embedded images (issue #153): markdown `![alt](url)` + .docx images.
+/* Inline/embedded images (issue #153): markdown `![alt](url)`, data-URI images.
    Constrain to the content width so large embedded images don't overflow. */
 .tandem-editor img {
   max-width: 100%;
@@ -432,6 +432,56 @@
  * stayed visible there through Highlight, so keep an outline. */
 @media (forced-colors: active) {
   .ProseMirror .tandem-reveal-flash {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* The AI's direct edits that wait in the review bar (extensions/direct-edit-marks.ts).
+ * Inset shadows, like the flash above and for the same reason: the class merges
+ * onto spans that carry their own background. */
+.ProseMirror .tandem-direct-edit {
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tandem-accent) 60%, transparent);
+}
+.ProseMirror .tandem-direct-edit-current {
+  box-shadow:
+    inset 0 -2px 0 var(--tandem-accent),
+    inset 0 0 0 100vmax color-mix(in srgb, var(--tandem-accent) 16%, transparent);
+}
+/* Where the AI only removed something. No width of its own, so lines don't move. */
+.ProseMirror .tandem-direct-edit-gap {
+  position: relative;
+  box-shadow: none;
+}
+.ProseMirror .tandem-direct-edit-gap::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  bottom: -0.2em;
+  width: 3px;
+  height: 1.2em;
+  border-radius: var(--tandem-r-1);
+  background: color-mix(in srgb, var(--tandem-accent) 60%, transparent);
+}
+.ProseMirror .tandem-direct-edit-gap.tandem-direct-edit-current::after {
+  background: var(--tandem-accent);
+}
+/* Between blocks the gap is a short bar where the block was, in no one's flow. */
+.ProseMirror :is(ul, ol, blockquote) > .tandem-direct-edit-gap,
+.ProseMirror > .tandem-direct-edit-gap {
+  display: block;
+  height: 0;
+}
+.ProseMirror :is(ul, ol, blockquote) > .tandem-direct-edit-gap::after,
+.ProseMirror > .tandem-direct-edit-gap::after {
+  bottom: -2px;
+  width: 48px;
+  height: 3px;
+}
+@media (forced-colors: active) {
+  .ProseMirror .tandem-direct-edit {
+    outline: 1px dashed Highlight;
+  }
+  .ProseMirror .tandem-direct-edit-current {
     outline: 2px solid Highlight;
   }
 }
@@ -658,7 +708,7 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
 
 /* -------------------------------------------------------------------------
  * Paged layout — applied when the editor root carries `.tandem-paged`
- * (set conditionally for .docx files via `isPaged` $derived in Editor.svelte).
+ * (set conditionally for .pmd files via `isPaged` $derived in Editor.svelte).
  *
  * Layout model: the editor root becomes a gray canvas with vertical/horizontal
  * padding; the inner `.tandem-editor` (Tiptap's content DOM) renders as a

@@ -39,8 +39,7 @@
  * **What this does NOT close, stated because the opposite reads as true.** Two
  * routes to a raw `Y.Doc` are still open, not one. `requireDocument`
  * (`documents/registry.ts`, re-exported by `document-service.ts`) returns
- * `{ doc: Y.Doc }` to seven call sites in `document.ts` and one in
- * `docx-apply.ts` — plus four in `local-model/collaborator.ts`, which ships
+ * `{ doc: Y.Doc }` to seven call sites in `document.ts` — plus four in `local-model/collaborator.ts`, which ships
  * dark, so this route is NOT confined to `src/server/mcp/`. And
  * `getOrCreateDocument` (`yjs/provider.ts`) is imported by eleven files under
  * `src/server/mcp/` — twelve NAME it, because `presence-expiry.ts:47` mentions
@@ -98,7 +97,7 @@ import {
 } from "../annotations/lifecycle.js";
 import { relaySanitizationEvent } from "../annotations/migration-log.js";
 import { narrowForChannel } from "../annotations/projection.js";
-import { type ExportAnnotation, exportAnnotations } from "../file-io/docx.js";
+import { type ExportAnnotation, exportAnnotations } from "../file-io/annotation-report.js";
 import { judgeFrontmatterEdit } from "../file-io/frontmatter-doc.js";
 import { anchoredRange, refreshAllRanges } from "../positions.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
@@ -339,10 +338,9 @@ export class YDocStore {
    * `rejectHeadingInterior` as `tandem_edit`'s alone because "annotation
    * creation writes no text". That is true of the immediate call and false of
    * the eventual effect: a `"suggestion"` — `tandem_comment` carrying
-   * `suggestedText` — is a text rewrite DEFERRED to Accept, and both consumers
-   * replace the stored flat span verbatim (`useAnnotationReview`'s
-   * `deleteRange` + insert, and `docx-apply`'s `flatText.slice(from, to)`
-   * replacement). `snapshotContradicts` cannot catch it — the snapshot was
+   * `suggestedText` — is a text rewrite DEFERRED to Accept, and Accept
+   * replaces the stored flat span verbatim (`useAnnotationReview`'s
+   * `deleteRange` + insert). `snapshotContradicts` cannot catch it — the snapshot was
    * captured over that exact span and still matches — so an accepted
    * `tandem_comment(4, 13, suggestedText: "X")` reached the same heading
    * deletion `tandem_edit(4, 13, "X")` had just been refused for.
@@ -407,7 +405,7 @@ export class YDocStore {
    * Render the annotation summary markdown `tandem_exportAnnotations` writes.
    *
    * **NOT Solo-safe on its own.** `exportAnnotations` re-filters `type !== "note"`
-   * internally (ADR-027 defence in depth, `file-io/docx.ts`), but it carries no
+   * internally (ADR-027 defence in depth, `file-io/annotation-report.ts`), but it carries no
    * `hideFromAI` gate — so a caller that hands it `listAnnotationsRefreshed()`
    * would strip notes and still leak Solo-held comments. Anything bound for
    * Claude must apply the mode gate before calling, exactly as

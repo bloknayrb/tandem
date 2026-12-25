@@ -1,16 +1,12 @@
 /**
- * Tests for document backup restore (#1086, extended to .docx):
+ * Tests for document backup restore (#1086):
  *  - `listDocBackups` snapshot enumeration (newest first, source.txt excluded)
  *  - `restoreDocumentFromBackup` routing through the reload lifecycle
- *    (Y.Doc content replaced, watcher suppressed, annotations preserved) — for
- *    .md/.txt (utf-8) and .docx (binary, byte-identical)
- *  - the `tandem_restoreBackup` MCP tool (list mode, restore mode, the .docx
- *    sidecar fallback when no snapshots exist, error cases)
+ *    (Y.Doc content replaced, watcher suppressed, annotations preserved),
+ *    byte-identical on disk
+ *  - the `tandem_restoreBackup` MCP tool (list mode, restore mode, error cases)
  */
 
-import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
@@ -54,7 +50,6 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
   setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { Document, Packer, Paragraph, TextRun } from "docx";
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -70,7 +65,7 @@ import {
 import { recordSelfWrite, suppressNextChange } from "../../src/server/file-watcher.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
@@ -88,21 +83,20 @@ import { makeAnnotation } from "../helpers/ydoc-factory.js";
 
 // `mkfifo` (coreutils) is how a test plants a FIFO — Node has no binding for
 // mknod. POSIX-only, and every test using it is gated on !win32.
-const execFileAsync = promisify(execFile);
 
 const suppressMock = vi.mocked(suppressNextChange);
 const recordSelfWriteMock = vi.mocked(recordSelfWrite);
 const pushNotificationMock = vi.mocked(pushNotification);
 
 // ---------------------------------------------------------------------------
-// MCP tool handler capture — registerApplyTools against a fake McpServer
+// MCP tool handler capture — registerRestoreBackupTool against a fake ToolHost
 // ---------------------------------------------------------------------------
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
 type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
 
 const toolHandlers = new Map<string, ToolHandler>();
-registerApplyTools({
+registerRestoreBackupTool({
   tool: (name: string, _desc: string, _schema: unknown, handler: ToolHandler) => {
     // Run as a dispatched caller (#2358: flag-on, a call with none is refused).
     toolHandlers.set(name, (args) => asTestCaller(() => handler(args)));
@@ -120,14 +114,6 @@ function parseResult(result: ToolResult): {
 }
 
 // ---------------------------------------------------------------------------
-
-/** Build a minimal, valid, mammoth-parseable .docx buffer with one paragraph. */
-async function buildDocx(text: string): Promise<Buffer> {
-  const document = new Document({
-    sections: [{ children: [new Paragraph({ children: [new TextRun(text)] })] }],
-  });
-  return Packer.toBuffer(document);
-}
 
 let tmpDir: string;
 
@@ -423,109 +409,6 @@ describe("restoreDocumentFromBackup", () => {
     ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
   });
 
-  // The tool-level tests cover the symlinked sidecar through `tandem_restoreBackup`,
-  // whose own lstat refuses it before the restore path runs. This drives the
-  // restore path DIRECTLY — the same function `POST /api/backups/restore` reaches —
-  // so the O_NOFOLLOW open in `readDocxSidecarBytes` is what does the refusing.
-  it.runIf(process.platform !== "win32")(
-    "refuses a symlinked .docx sidecar on the direct restore path (ELOOP)",
-    async () => {
-      const filePath = path.join(tmpDir, "direct-linked.docx");
-      const sidecarPath = path.join(tmpDir, "direct-linked.backup.docx");
-      const attacker = path.join(tmpDir, "direct-attacker.docx");
-      await fs.writeFile(filePath, "the user's real document");
-      await fs.writeFile(attacker, "attacker-chosen bytes");
-      await fs.symlink(attacker, sidecarPath);
-      addDoc("docx-symlink-direct", {
-        id: "docx-symlink-direct",
-        filePath,
-        format: "docx",
-        readOnly: false,
-        source: "file",
-      });
-      await expect(
-        restoreDocumentFromBackup("docx-symlink-direct", "direct-linked.backup.docx"),
-      ).rejects.toMatchObject({ code: "BACKUP_SYMLINK" });
-      expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
-    },
-  );
-
-  // #2621 review: the #1982 size check used to `stat` the sidecar path before
-  // this open, following the link: a dangling one answered FILE_NOT_FOUND, one
-  // to an oversized file FILE_TOO_LARGE, and the stat itself reached wherever
-  // the link pointed (a network path on Windows). The size is read from the
-  // opened handle now, so the link is refused before anything follows it.
-  it.runIf(process.platform !== "win32")(
-    "refuses a dangling or oversized-target sidecar symlink without stat-ing through it",
-    async () => {
-      const filePath = path.join(tmpDir, "stat-linked.docx");
-      const sidecarPath = path.join(tmpDir, "stat-linked.backup.docx");
-      const big = path.join(tmpDir, "big-target.docx");
-      await fs.writeFile(filePath, "the user's real document");
-      await fs.writeFile(big, "");
-      await fs.truncate(big, 16 * 1024 * 1024 + 1);
-      addDoc("docx-symlink-stat", {
-        id: "docx-symlink-stat",
-        filePath,
-        format: "docx",
-        readOnly: false,
-        source: "file",
-      });
-      const statSpy = vi.spyOn(fs, "stat");
-      try {
-        for (const target of [path.join(tmpDir, "nowhere.docx"), big]) {
-          await fs.rm(sidecarPath, { force: true });
-          await fs.symlink(target, sidecarPath);
-          await expect(
-            restoreDocumentFromBackup("docx-symlink-stat", "stat-linked.backup.docx"),
-          ).rejects.toMatchObject({ code: "BACKUP_SYMLINK" });
-        }
-        expect(statSpy.mock.calls.some(([p]) => p === sidecarPath)).toBe(false);
-      } finally {
-        statSpy.mockRestore();
-      }
-      expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
-    },
-  );
-
-  it("refuses a regular .docx sidecar over MAX_FILE_SIZE by the open handle's size", async () => {
-    const filePath = path.join(tmpDir, "big-sidecar.docx");
-    const sidecarPath = path.join(tmpDir, "big-sidecar.backup.docx");
-    await fs.writeFile(filePath, "the user's real document");
-    await fs.writeFile(sidecarPath, "");
-    await fs.truncate(sidecarPath, 16 * 1024 * 1024 + 1);
-    addDoc("docx-big-sidecar", {
-      id: "docx-big-sidecar",
-      filePath,
-      format: "docx",
-      readOnly: false,
-      source: "file",
-    });
-    await expect(
-      restoreDocumentFromBackup("docx-big-sidecar", "big-sidecar.backup.docx"),
-    ).rejects.toMatchObject({ code: "FILE_TOO_LARGE", reason: "file-size" });
-    expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
-  });
-
-  // The other arm of the sidecar open: an errno that is NOT the symlink refusal
-  // must rethrow so the caller maps it — here ENOENT becomes the FILE_NOT_FOUND
-  // the snapshot namespace already reports, rather than a swallowed success.
-  it("reports FILE_NOT_FOUND when the named .docx sidecar does not exist", async () => {
-    const filePath = path.join(tmpDir, "no-sidecar.docx");
-    await fs.writeFile(filePath, "the user's real document");
-    addDoc("docx-no-sidecar-direct", {
-      id: "docx-no-sidecar-direct",
-      filePath,
-      format: "docx",
-      readOnly: false,
-      source: "file",
-    });
-    await expect(
-      restoreDocumentFromBackup("docx-no-sidecar-direct", "no-sidecar.backup.docx"),
-    ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
-    expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
-  });
-
   it("refuses while a reload holds the per-document guard", async () => {
     const filePath = path.join(tmpDir, "guarded.md");
     await fs.writeFile(filePath, "content\n");
@@ -549,18 +432,18 @@ describe("restoreDocumentFromBackup", () => {
     ).rejects.toMatchObject({ code: "READ_ONLY" });
   });
 
-  it("allows .docx but rejects other binary formats and upload sources", async () => {
-    // .docx is now restorable — a missing snapshot surfaces FILE_NOT_FOUND
-    // (the format guard no longer rejects it outright).
-    addDoc("docx-doc", {
-      id: "docx-doc",
-      filePath: path.join(tmpDir, "report.docx"),
-      format: "docx",
+  it("allows .pmd but rejects .html and upload sources", async () => {
+    // .pmd is restorable — a missing snapshot surfaces FILE_NOT_FOUND rather
+    // than the format guard's refusal.
+    addDoc("pmd-doc", {
+      id: "pmd-doc",
+      filePath: path.join(tmpDir, "report.pmd"),
+      format: "pmd",
       readOnly: false,
       source: "file",
     });
     await expect(
-      restoreDocumentFromBackup("docx-doc", "report-20260101-100000-aaaaaaaa.docx"),
+      restoreDocumentFromBackup("pmd-doc", "report-20260101-100000-aaaaaaaa.pmd"),
     ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
 
     // A genuinely unsupported format is still rejected by the guard.
@@ -589,13 +472,17 @@ describe("restoreDocumentFromBackup", () => {
 });
 
 // ---------------------------------------------------------------------------
-// .docx backup + restore — binary byte-identity through the snapshot store
+// Byte identity through the snapshot store
 // ---------------------------------------------------------------------------
 
-describe("docx backup + restore", () => {
-  it("snapshots .docx bytes verbatim (binary-safe, byte-identical)", async () => {
-    const filePath = path.join(tmpDir, "report.docx");
-    const v1 = await buildDocx("Original docx content");
+describe("backup + restore byte identity", () => {
+  it("snapshots a file's bytes verbatim, even ones that are not UTF-8", async () => {
+    const filePath = path.join(tmpDir, "report.pmd");
+    // 0xff 0xfe is not valid UTF-8, so a utf-8 round-trip would replace it.
+    const v1 = Buffer.concat([
+      Buffer.from("Original content\r\n"),
+      Buffer.from([0xff, 0xfe, 0x00]),
+    ]);
     await fs.writeFile(filePath, v1);
 
     expect(await snapshotBeforeFirstWrite(filePath, { appDataDir: resolveAppDataDir() })).toBe(
@@ -603,16 +490,15 @@ describe("docx backup + restore", () => {
     );
     const [snapshot] = await listDocBackups(filePath, resolveAppDataDir());
     const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), snapshot.name)!;
-    // Byte-identical — a utf-8 round-trip would have corrupted the ZIP.
     expect((await fs.readFile(snapshotPath)).equals(v1)).toBe(true);
   });
 
-  it("restores .docx bytes byte-identical and re-anchors annotations to their new offset", async () => {
-    const filePath = path.join(tmpDir, "thesis.docx");
+  it("restores a file byte-identical and re-anchors annotations to their new offset", async () => {
+    const filePath = path.join(tmpDir, "thesis.md");
     // "Hello world" sits at DIFFERENT offsets in the two versions (0 in v1, 3
     // in v2) so a stale re-anchor that kept the v2 offset would be caught.
-    const v1 = await buildDocx("Hello world original");
-    const v2 = await buildDocx("XX Hello world mangled");
+    const v1 = Buffer.from("Hello world original\n");
+    const v2 = Buffer.from("XX Hello world mangled\n");
 
     // v1 on disk, snapshotted (the pre-overwrite path the save flow runs)...
     await fs.writeFile(filePath, v1);
@@ -633,7 +519,7 @@ describe("docx backup + restore", () => {
     // AND relocate to v1's offset via textSnapshot.
     const annotations = doc.getMap(Y_MAP_ANNOTATIONS);
     const ann = makeAnnotation({
-      id: "ann_docx_restore",
+      id: "ann_restore",
       range: { from: toFlatOffset(3), to: toFlatOffset(14) },
       textSnapshot: "Hello world",
     });
@@ -652,8 +538,8 @@ describe("docx backup + restore", () => {
     expect(extractText(doc)).not.toContain("mangled");
     // The annotation survived AND re-anchored to "Hello world" at its NEW v1
     // offset (0), not the stale v2 offset (3) — range correctness, not just survival.
-    expect(annotations.has("ann_docx_restore")).toBe(true);
-    const restored = annotations.get("ann_docx_restore") as { range: { from: number; to: number } };
+    expect(annotations.has("ann_restore")).toBe(true);
+    const restored = annotations.get("ann_restore") as { range: { from: number; to: number } };
     expect(extractText(doc).slice(restored.range.from, restored.range.to)).toBe("Hello world");
     // The pre-restore on-disk bytes (v2) were preserved as a new snapshot.
     const after = await listDocBackups(filePath, resolveAppDataDir());
@@ -662,39 +548,10 @@ describe("docx backup + restore", () => {
     expect((await fs.readFile(newestPath)).equals(v2)).toBe(true);
     expect(result.filePath).toBe(filePath);
   });
-
-  it("re-injects Word comments idempotently on restore (no duplication)", async () => {
-    // A real .docx WITH Word comments: opening injects them as import
-    // annotations; restoring the byte-identical snapshot must re-inject the
-    // SAME annotations (deterministic importAnnotationId), not double them.
-    const fixture = fileURLToPath(
-      new URL("../e2e/fixtures/reviewer-comments.docx", import.meta.url),
-    );
-    const filePath = path.join(tmpDir, "commented.docx");
-    await fs.copyFile(fixture, filePath);
-
-    expect(await snapshotBeforeFirstWrite(filePath, { appDataDir: resolveAppDataDir() })).toBe(
-      "written",
-    );
-    const [snapshot] = await listDocBackups(filePath, resolveAppDataDir());
-
-    const opened = await openFromDisk(filePath);
-    const annotations = getOrCreateDocument(opened.documentId).getMap(Y_MAP_ANNOTATIONS);
-    const initialCount = annotations.size;
-    // The fixture carries imported Word comments.
-    expect(initialCount).toBeGreaterThan(0);
-
-    _resetDocBackupGateForTests();
-    await restoreDocumentFromBackup(opened.documentId, snapshot.name);
-
-    // Re-injection is idempotent — the same imported comments, not doubled.
-    expect(annotations.size).toBe(initialCount);
-  });
 });
 
 // ---------------------------------------------------------------------------
-// tandem_restoreBackup tool — list + restore modes (.md/.txt + .docx),
-// with the .docx sidecar as a no-snapshot fallback
+// tandem_restoreBackup tool — list + restore modes
 // ---------------------------------------------------------------------------
 
 describe("tandem_restoreBackup tool", () => {
@@ -725,9 +582,6 @@ describe("tandem_restoreBackup tool", () => {
     const parsed = parseResult(await restoreTool({}));
     expect(parsed.error).toBe(true);
     expect(parsed.code).toBe("FILE_NOT_FOUND");
-    // The sidecar sentence is .docx-only — a .md document has no sidecar, so
-    // naming one here would send the user looking for a file that cannot exist.
-    expect(parsed.message).not.toContain(".backup.docx");
   });
 
   it("restores a named snapshot for a text document", async () => {
@@ -742,260 +596,6 @@ describe("tandem_restoreBackup tool", () => {
     expect(parsed.error).toBe(false);
     expect(await fs.readFile(filePath, "utf-8")).toBe("good draft\n");
     expect(extractText(getOrCreateDocument(opened.documentId))).toContain("good draft");
-  });
-
-  // #1768. The no-`backup` call used to own a second, private restore
-  // implementation for .docx-with-no-snapshots: it copied the sidecar over the
-  // document without consulting readOnly, the reload guard, the pre-overwrite
-  // snapshot or the watcher's self-write filter. It now lists, and only lists.
-  it("lists the .docx sidecar after the snapshots and writes nothing", async () => {
-    const filePath = path.join(tmpDir, "report.docx");
-    const sidecarPath = path.join(tmpDir, "report.backup.docx");
-    await fs.writeFile(filePath, "modified docx bytes");
-    await snapshotBeforeFirstWrite(filePath, { appDataDir: resolveAppDataDir() });
-    const [snapshot] = await listDocBackups(filePath, resolveAppDataDir());
-
-    // The sidecar is deliberately the NEWER file. The list's ordering guarantee
-    // is positional, not mtime-derived: the sidecar's mtime sits on a file in
-    // the user's own document directory and any local process can set it, so a
-    // merge-then-re-sort-by-mtime implementation would let it take index 0 of a
-    // list the response tells an agent to trust. Without this step such an
-    // implementation passes whenever the snapshot happens to be newer.
-    await fs.writeFile(sidecarPath, "original docx bytes");
-    const future = new Date(Date.now() + 60_000);
-    await fs.utimes(sidecarPath, future, future);
-
-    addDoc("docx-restore", {
-      id: "docx-restore",
-      filePath,
-      format: "docx",
-      readOnly: false,
-      source: "file",
-    });
-    setActiveDocId("docx-restore");
-
-    const parsed = parseResult(await restoreTool({}));
-    expect(parsed.error).toBe(false);
-    const names = (parsed.data?.backups as Array<{ name: string }>).map((b) => b.name);
-    expect(names).toEqual([snapshot.name, "report.backup.docx"]);
-    // The append belongs to the tool's response mapping, never to the shared
-    // lister: `listDocBackups` also serves GET /api/backups, which feeds the
-    // palette action that restores backups[0].
-    expect((await listDocBackups(filePath, resolveAppDataDir())).map((b) => b.name)).toEqual([
-      snapshot.name,
-    ]);
-    expect(await fs.readFile(filePath, "utf-8")).toBe("modified docx bytes");
-  });
-
-  it("lists the .docx sidecar when there are no snapshots at all", async () => {
-    const filePath = path.join(tmpDir, "report.docx");
-    const sidecarPath = path.join(tmpDir, "report.backup.docx");
-    await fs.writeFile(filePath, "modified docx bytes");
-    await fs.writeFile(sidecarPath, "original docx bytes");
-    addDoc("docx-restore-only-sidecar", {
-      id: "docx-restore-only-sidecar",
-      filePath,
-      format: "docx",
-      readOnly: false,
-      source: "file",
-    });
-    setActiveDocId("docx-restore-only-sidecar");
-
-    const parsed = parseResult(await restoreTool({}));
-    expect(parsed.error).toBe(false);
-    expect((parsed.data?.backups as Array<{ name: string }>).map((b) => b.name)).toEqual([
-      "report.backup.docx",
-    ]);
-    expect(await fs.readFile(filePath, "utf-8")).toBe("modified docx bytes");
-  });
-
-  // Probe case H5 verbatim: the no-arg call on a READ-ONLY .docx with a sidecar
-  // and no snapshots. It answered "Restored report.docx from backup." and
-  // overwrote a document Tandem had promised not to write to.
-  it("does not restore a read-only .docx from the sidecar on a no-arg call", async () => {
-    const filePath = path.join(tmpDir, "report.docx");
-    const sidecarPath = path.join(tmpDir, "report.backup.docx");
-    await fs.writeFile(filePath, "the read-only document's own bytes");
-    await fs.writeFile(sidecarPath, "sidecar bytes");
-    addDoc("docx-readonly", {
-      id: "docx-readonly",
-      filePath,
-      format: "docx",
-      readOnly: true,
-      source: "file",
-    });
-    setActiveDocId("docx-readonly");
-
-    const parsed = parseResult(await restoreTool({}));
-    expect(parsed.error).toBe(false);
-    expect((parsed.data?.backups as Array<{ name: string }>).map((b) => b.name)).toContain(
-      "report.backup.docx",
-    );
-    expect(
-      await fs.readFile(filePath, "utf-8"),
-      "the no-arg call wrote to a read-only document",
-    ).toBe("the read-only document's own bytes");
-  });
-
-  it("restores the .docx sidecar by name through the guarded reload path", async () => {
-    const filePath = path.join(tmpDir, "report.docx");
-    const sidecarPath = path.join(tmpDir, "report.backup.docx");
-    const original = await buildDocx("sidecar original");
-    await fs.writeFile(filePath, await buildDocx("sidecar ruined"));
-    await fs.writeFile(sidecarPath, original);
-    const opened = await openFromDisk(filePath);
-    setActiveDocId(opened.documentId);
-
-    _resetDocBackupGateForTests();
-    const parsed = parseResult(await restoreTool({ backup: "report.backup.docx" }));
-    expect(parsed.error).toBe(false);
-    expect((await fs.readFile(filePath)).equals(original)).toBe(true);
-    expect(extractText(getOrCreateDocument(opened.documentId))).toContain("sidecar original");
-    // Routed through restoreDocumentFromBackup, not a private copy-back: both
-    // watcher self-write layers fired (#1749).
-    expect(recordSelfWriteMock).toHaveBeenCalled();
-    expect(suppressMock).toHaveBeenCalledWith(filePath);
-  });
-
-  // The severe half of the symlink pair, and the reason it is severe: the old
-  // code probed the sidecar with `fs.access`, which follows links, then
-  // `fs.copyFile` read THROUGH the link and overwrote the user's document with
-  // whatever it pointed at. The size verification then compared the link's
-  // target against the file it had just written from that same target --
-  // identical by construction -- so it verified, and the tool returned
-  // "Restored report.docx from backup." A silent whole-document replacement,
-  // reported as a success.
-  //
-  // Which is exactly why the assertion below is not only on the error code: a
-  // refusal that still clobbered the document would satisfy a code check. The
-  // load-bearing line is that filePath still holds its own bytes.
-  it.runIf(process.platform !== "win32")(
-    "never lists or restores through a symlinked .docx sidecar",
-    async () => {
-      const filePath = path.join(tmpDir, "linked.docx");
-      const backupPath = path.join(tmpDir, "linked.backup.docx");
-      const attacker = path.join(tmpDir, "attacker-payload.docx");
-      await fs.writeFile(filePath, "the user's real document");
-      await fs.writeFile(attacker, "attacker-chosen bytes");
-      // One real snapshot, so the list call has something to return: without it
-      // the no-arg call answers FILE_NOT_FOUND, `backups` is undefined, and the
-      // list assertion below reads green whatever went wrong.
-      await snapshotBeforeFirstWrite(filePath, { appDataDir: resolveAppDataDir() });
-      const [snapshot] = await listDocBackups(filePath, resolveAppDataDir());
-      await fs.symlink(attacker, backupPath);
-
-      addDoc("docx-symlink-restore", {
-        id: "docx-symlink-restore",
-        filePath,
-        format: "docx",
-        readOnly: false,
-        source: "file",
-      });
-      setActiveDocId("docx-symlink-restore");
-
-      const listed = parseResult(await restoreTool({}));
-      expect(listed.error).toBe(false);
-      expect((listed.data?.backups as Array<{ name: string }>).map((b) => b.name)).toEqual([
-        snapshot.name,
-      ]);
-
-      const parsed = parseResult(await restoreTool({ backup: "linked.backup.docx" }));
-      expect(parsed.error).toBe(true);
-      expect(parsed.code).toBe("INVALID_PATH");
-      expect(
-        await fs.readFile(filePath, "utf-8"),
-        "the document was overwritten through the symlink -- the refusal did not " +
-          "happen before the write",
-      ).toBe("the user's real document");
-    },
-  );
-
-  // The symlink test above is the shape everyone reaches for; it is not the
-  // whole class. Anything the local attacker can create at the sidecar name is
-  // in scope, and a FIFO is the nasty one: `open(O_RDONLY)` on it is not an
-  // error, it BLOCKS until a writer appears. Without O_NONBLOCK the restore
-  // never returns and parks one libuv threadpool thread; four of them stop
-  // every file operation in the process. A default-timeout failure here is the
-  // regression -- the assertion cannot even run if the open hangs.
-  it.runIf(process.platform !== "win32")(
-    "refuses a FIFO at the .docx sidecar path instead of blocking on it",
-    async () => {
-      const filePath = path.join(tmpDir, "fifo.docx");
-      const backupPath = path.join(tmpDir, "fifo.backup.docx");
-      await fs.writeFile(filePath, "the user's real document");
-      await execFileAsync("mkfifo", [backupPath]);
-
-      addDoc("docx-fifo-restore", {
-        id: "docx-fifo-restore",
-        filePath,
-        format: "docx",
-        readOnly: false,
-        source: "file",
-      });
-      setActiveDocId("docx-fifo-restore");
-
-      const parsed = parseResult(await restoreTool({ backup: "fifo.backup.docx" }));
-      expect(parsed.error).toBe(true);
-      expect(parsed.code).toBe("INVALID_PATH");
-      expect(
-        await fs.readFile(filePath, "utf-8"),
-        "the document was rewritten from a FIFO the user never wrote",
-      ).toBe("the user's real document");
-      // The list twin refuses it too, so the name is never offered as a restorable
-      // entry in the first place.
-      const listed = parseResult(await restoreTool({}));
-      expect(listed.error).toBe(true);
-      expect(listed.code).toBe("FILE_NOT_FOUND");
-    },
-  );
-
-  // Same predicate, the other member: a directory at the sidecar name used to
-  // reach `readFile` and surface as a bare unmapped EISDIR (a 500 / thrown
-  // error), rather than the actionable path refusal it is.
-  it.runIf(process.platform !== "win32")(
-    "refuses a directory at the .docx sidecar path",
-    async () => {
-      const filePath = path.join(tmpDir, "dirbackup.docx");
-      await fs.writeFile(filePath, "the user's real document");
-      await fs.mkdir(path.join(tmpDir, "dirbackup.backup.docx"));
-
-      addDoc("docx-dir-restore", {
-        id: "docx-dir-restore",
-        filePath,
-        format: "docx",
-        readOnly: false,
-        source: "file",
-      });
-      setActiveDocId("docx-dir-restore");
-
-      const parsed = parseResult(await restoreTool({ backup: "dirbackup.backup.docx" }));
-      expect(parsed.error).toBe(true);
-      expect(parsed.code).toBe("INVALID_PATH");
-      expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
-    },
-  );
-
-  it("reports FILE_NOT_FOUND for a .docx with no snapshots and no sidecar", async () => {
-    const filePath = path.join(tmpDir, "plain.docx");
-    await fs.writeFile(filePath, await buildDocx("plain"));
-    const opened = await openFromDisk(filePath);
-    setActiveDocId(opened.documentId);
-
-    // A snapshot-shaped name that does not exist → FILE_NOT_FOUND (docx now
-    // flows through the shared snapshot restore, no longer a FORMAT_ERROR).
-    const missing = parseResult(
-      await restoreTool({ backup: "plain-20260101-100000-aaaaaaaa.docx" }),
-    );
-    expect(missing.error).toBe(true);
-    expect(missing.code).toBe("FILE_NOT_FOUND");
-
-    // No snapshots and no sidecar → FILE_NOT_FOUND. The message names the
-    // sidecar: that sentence is the whole user-facing discoverability of a
-    // backup namespace Tandem does not manage.
-    const noBackup = parseResult(await restoreTool({}));
-    expect(noBackup.error).toBe(true);
-    expect(noBackup.code).toBe("FILE_NOT_FOUND");
-    expect(noBackup.message).toContain(".backup.docx");
   });
 
   it("rejects list mode for upload-source documents", async () => {
@@ -1013,40 +613,23 @@ describe("tandem_restoreBackup tool", () => {
     expect(parsed.code).toBe("INVALID_PATH");
   });
 
-  it("lists .docx snapshots when they exist (omit `backup`)", async () => {
-    const filePath = path.join(tmpDir, "memo.docx");
-    await fs.writeFile(filePath, await buildDocx("memo v1"));
+  it("lists .pmd snapshots when they exist (omit `backup`)", async () => {
+    const filePath = path.join(tmpDir, "memo.pmd");
+    await fs.writeFile(filePath, "memo v1\n");
     await snapshotBeforeFirstWrite(filePath, { appDataDir: resolveAppDataDir() });
-    addDoc("docx-list", {
-      id: "docx-list",
+    addDoc("pmd-list", {
+      id: "pmd-list",
       filePath,
-      format: "docx",
+      format: "pmd",
       readOnly: false,
       source: "file",
     });
-    setActiveDocId("docx-list");
+    setActiveDocId("pmd-list");
 
     const parsed = parseResult(await restoreTool({}));
     expect(parsed.error).toBe(false);
     const backups = parsed.data?.backups as Array<{ name: string }>;
     expect(backups).toHaveLength(1);
-    expect(backups[0].name).toMatch(/^memo-\d{8}-\d{6}-[0-9a-f]{8}\.docx$/);
-  });
-
-  it("restores a named .docx snapshot (byte-identical, reloads the doc)", async () => {
-    const filePath = path.join(tmpDir, "draft.docx");
-    const v1 = await buildDocx("draft good");
-    await fs.writeFile(filePath, v1);
-    await snapshotBeforeFirstWrite(filePath, { appDataDir: resolveAppDataDir() });
-    const [snapshot] = await listDocBackups(filePath, resolveAppDataDir());
-    await fs.writeFile(filePath, await buildDocx("draft ruined"));
-    const opened = await openFromDisk(filePath);
-    setActiveDocId(opened.documentId);
-
-    _resetDocBackupGateForTests();
-    const parsed = parseResult(await restoreTool({ backup: snapshot.name }));
-    expect(parsed.error).toBe(false);
-    expect((await fs.readFile(filePath)).equals(v1)).toBe(true);
-    expect(extractText(getOrCreateDocument(opened.documentId))).toContain("good");
+    expect(backups[0].name).toMatch(/^memo-\d{8}-\d{6}-[0-9a-f]{8}\.pmd$/);
   });
 });

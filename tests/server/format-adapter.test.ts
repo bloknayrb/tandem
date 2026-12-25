@@ -1,24 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-
-// Mock the docx body parser so the #696 / ADR-036 / PR #707 review test below
-// can exercise the comments-extraction failure path without supplying a real
-// .docx fixture.
-vi.mock(import("../../src/server/file-io/docx.js"), async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    loadDocx: vi.fn().mockResolvedValue("<p>Body</p>"),
-    loadDocxWithWarnings: vi
-      .fn()
-      .mockResolvedValue({ html: "<p>Body</p>", warnings: [], moveWarnings: [] }),
-    htmlToYDoc: vi.fn(),
-  };
-});
 
 import { containsWikilink, getAdapter } from "../../src/server/file-io/index.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
-import { off } from "../helpers/positions.js";
 
 describe("FormatAdapter registry (ADR-036)", () => {
   it("returns markdown adapter for 'md' — save is defined", () => {
@@ -31,12 +15,8 @@ describe("FormatAdapter registry (ADR-036)", () => {
     expect(adapter.save).toBeDefined();
   });
 
-  it("returns docx adapter for 'docx' — text `save` omitted, binary `saveBinary` provided (#576)", () => {
-    const adapter = getAdapter("docx");
-    // .docx never takes the text auto-save path (`save`); write-back is the
-    // explicit-only binary path (`saveBinary`, #576).
-    expect(adapter.save).toBeUndefined();
-    expect(adapter.saveBinary).toBeDefined();
+  it("returns pmd adapter for 'pmd' — save is omitted, the file is merged by pmd-save", () => {
+    expect(getAdapter("pmd").save).toBeUndefined();
   });
 
   it("falls back to plaintext for unknown formats — save is defined", () => {
@@ -121,15 +101,14 @@ describe("MarkdownAdapter — two-phase parse/apply", () => {
   // Obsidian vaults are out of scope for v1 (decision A, 2026-09-06): warn
   // once per file, do not build wikilink support.
   describe("wikilink warning (#1753)", () => {
-    it("returns one file-named `other` issue for a document containing [[…]]", async () => {
+    it("returns one file-named issue for a document containing [[…]]", async () => {
       const adapter = getAdapter("md");
       const doc = new Y.Doc();
       const prepared = await adapter.parse("See [[Note]]\n");
       const issues = adapter.apply(doc, prepared, { fileName: "vault-note.md" });
       expect(issues).toHaveLength(1);
-      expect(issues[0].kind).toBe("other");
-      expect(issues[0].kind === "other" && issues[0].message).toContain("vault-note.md");
-      expect(issues[0].kind === "other" && issues[0].message).toContain("[[wikilinks]]");
+      expect(issues[0].message).toContain("vault-note.md");
+      expect(issues[0].message).toContain("[[wikilinks]]");
     });
 
     it("returns no issue for a document with no wikilinks", async () => {
@@ -180,57 +159,5 @@ describe("MarkdownAdapter — two-phase parse/apply", () => {
       // landing unreviewed: decision A says do not build one.
       expect(adapter.save?.(doc)).toBe("See \\[[Note]]\n");
     });
-  });
-});
-
-describe("DocxAdapter — two-phase parse/apply (#696, ADR-036, PR #707 review)", () => {
-  it("parse returns kind: 'comments-failed' issue when extractDocxComments rejects", async () => {
-    const adapter = getAdapter("docx");
-    // The body parser (loadDocxWithWarnings) is stubbed to succeed at the top
-    // of this file; extractDocxComments runs for real and rejects on the
-    // non-zip buffer, exercising the comments-failed issue path.
-    const prepared = await adapter.parse(Buffer.from("not-a-docx"));
-    expect(prepared.format).toBe("docx");
-    expect(prepared.issues.length).toBeGreaterThanOrEqual(1);
-    expect(prepared.issues[0].kind).toBe("comments-failed");
-  });
-
-  it("apply returns kind: 'inject-failed' when injectCommentsAsAnnotations throws", async () => {
-    // Mock just the inject to throw; parse runs for real (and yields a
-    // comments-failed because the buffer isn't a real docx — that's fine,
-    // we override `comments` below).
-    const adapter = getAdapter("docx");
-    const doc = new Y.Doc();
-    const prepared = {
-      format: "docx" as const,
-      html: "<p>x</p>",
-      // Reshaped to the real `DocxComment`: this fixture still carried the
-      // pre-#1000 `{id, author, text, range}` shape, which nothing read because
-      // `injectCommentsAsAnnotations` is mocked to throw before touching it.
-      comments: [
-        {
-          commentId: "c1",
-          authorName: "A",
-          bodyText: "x",
-          from: off(0),
-          to: off(1),
-        },
-      ],
-      footnoteBodies: {},
-      issues: [],
-    };
-
-    const docxCommentsMod = await import("../../src/server/file-io/docx-comments.js");
-    const spy = vi.spyOn(docxCommentsMod, "injectCommentsAsAnnotations").mockImplementation(() => {
-      throw new Error("inject failure (test)");
-    });
-
-    try {
-      const applyIssues = adapter.apply(doc, prepared);
-      expect(applyIssues.length).toBeGreaterThanOrEqual(1);
-      expect(applyIssues[0].kind).toBe("inject-failed");
-    } finally {
-      spy.mockRestore();
-    }
   });
 });

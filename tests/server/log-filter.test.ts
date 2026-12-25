@@ -28,11 +28,10 @@ describe("formatLogLine (#1823)", () => {
   });
 
   it("suppresses the known dependency noise", () => {
-    expect(formatLogLine(["[mammoth] unrecognised style"])).toBeNull();
     expect(formatLogLine(["Invalid access: yjs"])).toBeNull();
     expect(formatLogLine(["  add yjs type"])).toBeNull();
     // Sanity, NOT discriminating — a format-then-test rewrite drops this too.
-    expect(formatLogLine(["[mammoth] %s", "x"])).toBeNull();
+    expect(formatLogLine(["Invalid access: %s", "x"])).toBeNull();
   });
 
   it("does NOT suppress a fatal whose STACK merely contains a suppressed phrase", () => {
@@ -52,6 +51,6 @@ describe("formatLogLine (#1823)", () => {
   });
 
   it("exports the pattern set the sidecar branch uses", () => {
-    expect(SUPPRESSED_PATTERNS).toHaveLength(3);
+    expect(SUPPRESSED_PATTERNS).toHaveLength(2);
   });
 });
