@@ -760,12 +760,12 @@ export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const edited = typedDefinitions(closed, before);
   const diskRaw = rawSources(diskBody);
   const refs = treeRefs(edited.children);
-  const normal = normalizeForPmd(edited, diskRaw, refs, before);
+  const reads = savedReads(diskBody, refs, before);
+  const normal = normalizeForPmd(edited, diskRaw, refs, reads);
   if (usesRemovedDefinition(normal.root.children, refs, before)) throw new PmdSaveError(true);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
-  const reads = savedReads(diskBody, treeRefs(editedCanon), before);
   let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf), reads);
   if (!found) {
     const target = reshapedTarget(diskBody, editedCanon, reads);
@@ -778,7 +778,7 @@ export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
   lines.forEach((l, k) => {
     if (l.abs !== null) lineMap.set(l.abs, k + 1);
   });
-  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody, refs, before)) {
+  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody, refs, reads)) {
     ctx.report.droppedMarks = true;
   }
   return {

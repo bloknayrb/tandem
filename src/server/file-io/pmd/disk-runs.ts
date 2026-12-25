@@ -37,7 +37,7 @@ export interface DiskReads {
   legacy: ReadonlyMap<string, PhrasingContent[]>;
   /** The text of each disk paragraph or heading of plain text only. */
   texts: ReadonlySet<string>;
-  /** What splitting may still cost in this save (a run's length squared each). */
+  /** What splitting may still cost in this pass (a run's length squared each). */
   splitBudget: { left: number };
 }
 
@@ -102,19 +102,25 @@ export function diskReads(disk: Pick<ParseBodyResult, "blocks" | "refs">): DiskR
 }
 
 /**
- * What a save's read-back judges a written body by: how it reads itself, and
- * how the disk read, under its own definitions (`before`) and the edited
- * ones. Touching references merged alike (`[s]` and `[t]` across two marks,
- * where the disk also has a link spelled `[s][t]`) are kept whole on the
- * edited side, so they must be on the read-back too, even when the edit
- * removed that link: a copied block would otherwise not match, and be
- * rewritten as the one link.
+ * What the disk body reads as under the edited definitions: what the edit,
+ * the disk side of matching and the read-back all judge a merged run by. The
+ * three must agree on it, or an unedited block does not match itself and is
+ * written anew from a wrong split. The disk's own reading would not do: after
+ * two links swap targets, one text and target stands for the other's link.
+ *
+ * `refs` also holds the definitions the edit removed, so that a link using one
+ * is still seen (`usesRemovedDefinition`).
  */
 export function savedReads(diskBody: string, refs: RefMap, before: DiskReads): DiskReads {
-  return joinReads(before, diskReads(parseBody(diskBody, { refs })));
+  const { readings, spellings } = diskReads(parseBody(diskBody, { refs }));
+  return { ...before, refs: new Map([...before.refs, ...refs]), readings, spellings };
 }
 
-/** `reads` with what `more` reads as added; its definitions stay its own. */
+/**
+ * `reads` with what `more` reads as added; its definitions stay its own. For
+ * the read-back: a run kept whole because the disk has a link spelled so must
+ * be kept whole in the written body too, though the edit removed that link.
+ */
 export function joinReads(reads: DiskReads, more: DiskReads | undefined): DiskReads {
   if (!more) return reads;
   return {

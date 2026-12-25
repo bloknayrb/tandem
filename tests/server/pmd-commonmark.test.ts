@@ -428,6 +428,21 @@ describe("PMD writer: random documents", () => {
         file("See.", rest),
       );
     }
+    // Only the definitions edited: every link keeps its spelling.
+    const DEFS = "[r]: /u\n[s]: /v";
+    for (const defs of ["[r]: /v\n[s]: /u", "[r]: /v\n[s]: /v", "[r]: /w\n[s]: /u"]) {
+      for (let seed = 1; seed <= 200; seed++) {
+        const rest = randomBody(mulberry32(seed), REF_HEAVY);
+        const before = file("See.", rest);
+        const tree = editorTree(before);
+        const last = tree.children[tree.children.length - 1] as { value: string };
+        expect(last.value).toBe(DEFS);
+        last.value = defs;
+        expect(savePmd(before, tree).text, `${defs} seed ${seed}: ${JSON.stringify(rest)}`).toBe(
+          before.replace(DEFS, defs),
+        );
+      }
+    }
   });
 
   it("saves an unedited document byte for byte", () => {

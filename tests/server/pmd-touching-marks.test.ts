@@ -47,7 +47,7 @@ describe("touching marks in a .pmd", () => {
 
   // Touching references merge to `[Guide][api]`, which the disk also has as one link.
   const pair = "[Guide]: /guide\n[api]: /api";
-  const intro = "See [Guide][api].";
+  const intro = "See [Guide][api] and ![Guide][api].";
   it.each([
     ["in bold and bold", "Read the **[Guide]**__[api]__ now."],
     ["in italics and italics", "_[Guide]_*[api]*"],
@@ -67,6 +67,18 @@ describe("touching marks in a .pmd", () => {
       defs.value = defs.value.replace("/api", "/new");
     });
     expect(moved.body).toBe(file("See.").replace("/api", "/new"));
+  });
+
+  it.each([
+    ["*[c]*_[a][b]_*[b][b]*", "abc", "cba"],
+    ["*[b]*_[a][c]_\n\nSee [c][c].", "abc", "bcc"],
+    ["*[a]*_[b]_*[a][a]*", "abc", "bac"],
+  ])("keeps links as written when their targets change: %s", (body, from, to) => {
+    const defs = (t: string) => `[a]: /${t[0]}\n[b]: /${t[1]}\n[c]: /${t[2]}`;
+    const r = save(`${body}\n\n${defs(from)}`, (tree) => {
+      (tree.children[tree.children.length - 1] as { value: string }).value = defs(to);
+    });
+    expect(r).toEqual({ body: `${body}\n\n${defs(to)}`, notices: [] });
   });
 
   it("still writes an edit to a heading whose marks were regrouped", () => {
