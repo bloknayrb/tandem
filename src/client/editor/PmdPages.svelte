@@ -55,14 +55,20 @@ async function exportPdf() {
   if (exporting || !tab) return;
   exporting = true;
   exportStatus = "Making the PDF…";
-  const outcome = await exportPmdPdf({
-    documentId,
-    ydoc,
-    stem: commentsExportStem(tab.fileName),
-    filePath: tab.filePath,
-    openPaths: openPaths?.() ?? [],
-  });
-  exporting = false;
+  let outcome: Awaited<ReturnType<typeof exportPmdPdf>>;
+  try {
+    outcome = await exportPmdPdf({
+      documentId,
+      ydoc,
+      stem: commentsExportStem(tab.fileName),
+      filePath: tab.filePath,
+      openPaths: openPaths?.() ?? [],
+    });
+  } catch {
+    outcome = { kind: "failed", message: "Tandem couldn't make the PDF. Try again." };
+  } finally {
+    exporting = false;
+  }
   exportStatus =
     outcome.kind === "saved"
       ? `Saved as ${outcome.fileName}.`

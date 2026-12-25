@@ -330,7 +330,8 @@ anyone who sent them the `.pmd` wrote. What bounds that:
 - **On Windows, a PDF of an internet file is marked as one.** When the source carries a
   `Zone.Identifier` with `ZoneId` 3 or 4, the PDF gets `ZoneId=3` before a byte of it is written,
   so it opens in Protected View. A volume without streams (FAT, exFAT) gets no mark; macOS and
-  Linux get none.
+  Linux get none. The source path comes from the WebView, so script in Tandem's window could name
+  another file and drop the mark; it could already write any `%PDF-` bytes through the dialog.
 - **Residual, named rather than fixed (not yet accepted): font programs and image data pass through unparsed.**
   The PDF's fonts are subsets of the `.pmd`'s own font assets and its images are the file's own
   PNG and JPEG data, so a hostile `.pmd` reaches the PDF viewer's font and image parsers, as it

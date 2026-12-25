@@ -161,6 +161,56 @@ describe("checkPdf on hand-built files", () => {
     expect(checkPdf(fine)).toEqual({ ok: true });
   });
 
+  it("takes only the attribute keys the engine writes", () => {
+    const attrs = (a: string) =>
+      minimal("/StructTreeRoot 5 0 R", LINK(""), [
+        "<< /Type /StructTreeRoot /K 6 0 R >>",
+        `<< /S /P /P 5 0 R /A ${a} >>`,
+      ]);
+    expect(checkPdf(attrs("<< /O /List /ListNumbering /Disc >>"))).toEqual({ ok: true });
+    expect(checkPdf(attrs("<< /O /Layout /BBox [0 0 1 1] >>"))).toEqual({ ok: true });
+    expect(checkPdf(attrs("<< /O /Layout /JS (x) >>"))).toEqual({
+      ok: false,
+      reason: "unreadable",
+    });
+    expect(checkPdf(attrs("<< /O /Other /BBox [0 0 1 1] >>"))).toEqual({
+      ok: false,
+      reason: "unreadable",
+    });
+  });
+
+  it("refuses a page tree or outline that loops back on itself", () => {
+    const pages = build([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Count 1 /Kids [3 0 R 2 0 R] >>",
+      PAGE.replace(" /Annots [4 0 R]", ""),
+    ]);
+    expect(checkPdf(pages)).toEqual({ ok: false, reason: "unreadable" });
+    const outline = (next: string) =>
+      minimal("/Outlines 5 0 R", LINK(""), [
+        "<< /Type /Outlines /First 6 0 R /Last 6 0 R /Count 1 >>",
+        `<< /Title (a) /Parent 5 0 R /Dest [3 0 R /XYZ 0 0 0] ${next} >>`,
+      ]);
+    expect(checkPdf(outline(""))).toEqual({ ok: true });
+    expect(checkPdf(outline("/Next 6 0 R"))).toEqual({ ok: false, reason: "unreadable" });
+  });
+
+  it("takes an image's colour-key mask, and only as numbers in pairs", () => {
+    const image = (mask: string) => {
+      const data = "\xFF\xD8 startxref\n1\n%%EOF \xFF\xD9";
+      return build([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /I 4 0 R >> >> /Contents 5 0 R >>",
+        `<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 ${mask} /Filter /DCTDecode /Length ${data.length} >>\nstream\n${data}\nendstream`,
+        "<< /Length 0 >>\nstream\n\nendstream",
+      ]);
+    };
+    expect(checkPdf(image("/Mask [1 1 2 2 3 3]"))).toEqual({ ok: true });
+    expect(checkPdf(image("/Mask [1 1 2]"))).toEqual({ ok: false, reason: "unreadable" });
+    expect(checkPdf(image("/Mask 5 0 R"))).toEqual({ ok: false, reason: "unreadable" });
+  });
+
   it("refuses an object nothing reaches", () => {
     expect(checkPdf(minimal("", LINK(""), ["<< /S /JavaScript /JS (x) >>"]))).toEqual({
       ok: false,

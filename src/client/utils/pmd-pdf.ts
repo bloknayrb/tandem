@@ -67,7 +67,8 @@ export async function fetchPdf(
       return "Tandem's server didn't answer. Try again.";
     }
     if (res.ok && res.headers.get("Content-Type")?.startsWith("application/pdf")) {
-      const blob = await res.blob();
+      const blob = await res.blob().catch(() => null);
+      if (!blob) return "Tandem's server didn't answer. Try again.";
       return new Blob([blob], { type: "application/pdf" });
     }
     const body = (await res.json().catch(() => null)) as {
@@ -94,7 +95,7 @@ export function failureMessage(
       ? body.links.filter((l): l is string => typeof l === "string").slice(0, 3)
       : [];
     const named = links.length ? ` (${links.join(", ")})` : "";
-    return `This file links to places a PDF from Tandem can't link to${named}. Only web and email links can go in a PDF: change or remove the others, then export again.`;
+    return `This file links to places a PDF from Tandem can't link to${named}. Only web links and plain email links (with no subject, and no accented letters in the address) can go in a PDF: change or remove the others, then export again.`;
   }
   if (error === "CANNOT_MERGE")
     return "Your unsaved edits can't be written into this file, so they can't be exported either. The Pages view says why.";

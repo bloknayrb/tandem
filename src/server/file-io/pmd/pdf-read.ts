@@ -334,6 +334,7 @@ export function readPdf(buf: Uint8Array): PdfFile {
     const w = lex.word();
     if (w === "startxref") {
       startxref = lex.int();
+      checkTail(buf, offset, startxref);
       break;
     }
     if (!/^\d{1,10}$/.test(w)) fail("text outside an object");
@@ -343,7 +344,6 @@ export function readPdf(buf: Uint8Array): PdfFile {
     if (n === 0 || top.has(n)) fail("an object number given twice");
     top.set(n, { obj: readTopObject(lex), offset });
   }
-  checkTail(buf, startxref);
 
   const xrefEntry = [...top.entries()].find(([, v]) => v.offset === startxref);
   if (!xrefEntry) fail("startxref does not point at an object");
@@ -371,19 +371,17 @@ export function readPdf(buf: Uint8Array): PdfFile {
   return { objects, trailer, structural };
 }
 
-/** After `startxref`: the number, a line end, `%%EOF`, an optional line end, the end. */
-function checkTail(buf: Uint8Array, startxref: number): void {
+/**
+ * The `startxref` the loop reached, at `at`, must be the file's last words:
+ * the number, a line end, `%%EOF`, an optional line end, the end. Any bytes
+ * after it would be objects the loop never read.
+ */
+function checkTail(buf: Uint8Array, at: number, startxref: number): void {
   const marker = new TextEncoder().encode(`startxref\n${startxref}\n%%EOF`);
-  const at = buf.length - marker.length;
-  const endsWith = (k: number) =>
-    k >= 0 &&
-    marker.every((c, i) => buf[k + i] === c) &&
-    (k + marker.length === buf.length ||
-      (k + marker.length === buf.length - 1 && buf[buf.length - 1] === 10));
-  if (!(endsWith(at) || endsWith(at - 1))) fail("the file does not end with startxref and %%EOF");
-  // Exactly one startxref.
-  const text = latin1.decode(buf);
-  if (text.indexOf("startxref") !== text.lastIndexOf("startxref")) fail("startxref twice");
+  const end = at + marker.length;
+  const matches = marker.every((c, i) => buf[at + i] === c);
+  const ends = end === buf.length || (end === buf.length - 1 && buf[end] === 10);
+  if (!matches || !ends) fail("the file does not end with startxref and %%EOF");
 }
 
 function readObjectStream(

@@ -168,23 +168,22 @@ fn zone_of(source: &str) -> Option<u8> {
     let source = screened(source)?;
     let mut stream = source.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
-    let text = fs::read_to_string(PathBuf::from(stream)).ok()?;
+    let bytes = fs::read(PathBuf::from(stream)).ok()?;
+    // Latin-1, so a stream that is not UTF-8 is still read rather than unmarked.
+    let text: String = bytes.iter().map(|&b| char::from(b)).collect();
     let zone = parse_zone(&text)?;
     (zone == 3 || zone == 4).then_some(3)
 }
 
-/// The `ZoneId=` of a `Zone.Identifier` stream, read strictly.
+/// The `ZoneId` of a `Zone.Identifier` stream, read as Windows reads it: the
+/// key in any case, spaces around `=`. Given twice, the less trusted zone wins,
+/// so an odd stream errs toward the mark.
 fn parse_zone(text: &str) -> Option<u8> {
-    let mut found = None;
-    for line in text.lines() {
-        if let Some(value) = line.trim().strip_prefix("ZoneId=") {
-            if found.is_some() || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            found = value.parse().ok();
-        }
-    }
-    found
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(key, _)| key.trim().eq_ignore_ascii_case("ZoneId"))
+        .filter_map(|(_, value)| value.trim().parse::<u8>().ok())
+        .max()
 }
 
 /// `<stem>-comments.md`, with characters some platform refuses replaced.
@@ -548,12 +547,13 @@ mod tests {
     }
 
     #[test]
-    fn zone_ids_are_read_strictly() {
+    fn zone_ids_are_read_as_windows_reads_them() {
         assert_eq!(parse_zone("[ZoneTransfer]\r\nZoneId=3\r\n"), Some(3));
         assert_eq!(parse_zone("[ZoneTransfer]\nZoneId=4\nHostUrl=x"), Some(4));
+        assert_eq!(parse_zone("zoneid = 3"), Some(3));
         assert_eq!(parse_zone("ZoneId=3x"), None);
         assert_eq!(parse_zone("ZoneId="), None);
-        assert_eq!(parse_zone("ZoneId=3\nZoneId=0"), None);
+        assert_eq!(parse_zone("ZoneId=0\nZoneId=3"), Some(3));
         assert_eq!(parse_zone("nothing"), None);
         // A network path is never opened.
         assert_eq!(zone_of(r"\\host\share\a.pmd"), None);

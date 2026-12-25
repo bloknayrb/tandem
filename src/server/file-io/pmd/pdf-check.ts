@@ -114,6 +114,18 @@ const ref =
     if (!isRef(v)) refuse("expected a reference");
     w.visit((v as { n: number }).n, role);
   };
+/**
+ * A forward link in a tree or chain (page `Kids`, outline `First` and `Next`,
+ * form `Fields` and `Kids`): each object may be linked to once, so no tree
+ * loops back on itself.
+ */
+const onceRef =
+  (role: Role): Check =>
+  (v, w) => {
+    if (!isRef(v)) refuse("expected a reference");
+    w.once((v as { n: number }).n);
+    w.visit((v as { n: number }).n, role);
+  };
 /** A dictionary given here or by reference, checked in `role`. */
 const inlineOrRef =
   (role: Role): Check =>
@@ -208,15 +220,19 @@ const structKid: Check = (v, w) => {
   else refuse("a bad structure child");
 };
 
-/** A structure element's attributes: an owner and plain values, never an action. */
+/** A structure element's attributes: the owners and keys the engine writes, plain values only. */
+const ATTRIBUTE_KEYS: Record<string, Keys> = {
+  Layout: { O: name, BBox: nums },
+  Table: { O: name, Scope: is("Row", "Column", "Both"), ColSpan: int, RowSpan: int },
+  List: { O: name, ListNumbering: name },
+};
+
 const attributes: Check = (v, w) => {
   const one: Check = (x) => {
-    const d = w.direct(x);
-    if (!isName(d.d.get("O"))) refuse("attributes without an owner");
-    for (const [k, val] of d.d) {
-      if (k === "S" || k === "A" || k === "URI") refuse("an action key among attributes");
-      plain(val, w);
-    }
+    const owner = w.direct(x).d.get("O");
+    const allowed = isName(owner) ? ATTRIBUTE_KEYS[(owner as { v: string }).v] : undefined;
+    if (!allowed) refuse("attributes of an unexpected owner");
+    keys(x, w, allowed);
   };
   if (Array.isArray(v)) {
     for (const x of v) if (typeof x !== "number") one(x, w);
@@ -286,9 +302,12 @@ const ROLES = {
       {
         Type: is("Pages"),
         Count: int,
-        Kids: arrayOf((x) =>
-          isRef(x) ? w.visitAny((x as { n: number }).n, ["pages", "page"]) : refuse("a bad page"),
-        ),
+        Kids: arrayOf((x) => {
+          if (!isRef(x)) refuse("a bad page");
+          const n = (x as { n: number }).n;
+          w.once(n);
+          w.visitAny(n, ["pages", "page"]);
+        }),
         Parent: ref("pages"),
       },
       ["Kids"],
@@ -408,6 +427,11 @@ const ROLES = {
           keys(x, w, { Predictor: int, Colors: int, BitsPerComponent: int, Columns: int });
         },
         SMask: ref("xobject"),
+        // A colour-key mask (one see-through colour), never a stencil reference.
+        Mask: (x) => {
+          nums(x, w);
+          if ((x as number[]).length % 2) refuse("a bad colour-key mask");
+        },
         Decode: nums,
       });
     } else refuse("an unexpected XObject");
@@ -431,12 +455,12 @@ const ROLES = {
       keys(v, w, { ...FIELD_KEYS(w), ...WIDGET_KEYS(w) });
     } else if (sub === undefined) {
       // A form field with widgets under it (a set of radio buttons).
-      keys(v, w, { ...FIELD_KEYS(w), Kids: arrayOf(ref("annot")) });
+      keys(v, w, { ...FIELD_KEYS(w), Kids: arrayOf(onceRef("annot")) });
     } else refuse("an annotation of a kind a PDF from Tandem may not carry");
   },
   acroForm: (v, w) =>
     void keys(v, w, {
-      Fields: arrayOf(ref("annot")),
+      Fields: arrayOf(onceRef("annot")),
       DR: (x) => void keys(x, w, { Font: dictOf(ref("font")) }),
       DA: str,
       NeedAppearances: bool,
@@ -444,7 +468,7 @@ const ROLES = {
   outlines: (v, w) =>
     void keys(v, w, {
       Type: is("Outlines"),
-      First: ref("outlineItem"),
+      First: onceRef("outlineItem"),
       Last: ref("outlineItem"),
       Count: int,
     }),
@@ -457,9 +481,9 @@ const ROLES = {
           : refuse("a bad parent"),
       Dest: destination,
       A: action,
-      First: ref("outlineItem"),
+      First: onceRef("outlineItem"),
       Last: ref("outlineItem"),
-      Next: ref("outlineItem"),
+      Next: onceRef("outlineItem"),
       Prev: ref("outlineItem"),
       Count: int,
     }),
@@ -521,7 +545,7 @@ function FIELD_KEYS(_w: Walker): Keys {
     MaxLen: int,
     Opt: plain,
     Parent: ref("annot"),
-    Kids: arrayOf(ref("annot")),
+    Kids: arrayOf(onceRef("annot")),
   };
 }
 
@@ -546,6 +570,12 @@ class Walker {
   readonly roles = new Map<number, Role>();
   readonly badLinks: string[] = [];
   #pending: [number, Role][] = [];
+  readonly #linked = new Set<number>();
+
+  once(n: number): void {
+    if (this.#linked.has(n)) refuse(`object ${n} is linked to twice`);
+    this.#linked.add(n);
+  }
 
   constructor(readonly file: PdfFile) {}
 
@@ -601,6 +631,10 @@ class Walker {
     const root = this.file.trailer.d.get("Root");
     const info = this.file.trailer.d.get("Info");
     ref("catalog")(root as PdfValue, this);
+    // The page tree's root is linked to from the catalog, so a Kids entry naming it is a loop.
+    const pages = this.file.objects.get((root as { n: number }).n)?.value;
+    const top = isDict(pages) ? pages.d.get("Pages") : undefined;
+    if (isRef(top)) this.once((top as { n: number }).n);
     if (info !== undefined) ref("info")(info, this);
     // In the order reached, so refused links are named in document order.
     for (let i = 0; i < this.#pending.length; i++) {

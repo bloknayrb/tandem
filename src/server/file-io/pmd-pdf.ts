@@ -47,14 +47,14 @@ async function run(diskText: string, editedJson: string): Promise<PdfOutcome> {
   const w = spawnPagesWorker();
   try {
     const reply = await new Promise<PagesReply>((resolve, reject) => {
-      const crashed = () => reject(new PmdPagesError("crashed"));
       const timer = setTimeout(() => reject(new PmdPagesError("time")), LAYOUT_TIME_LIMIT_MS);
+      const crashed = () => {
+        clearTimeout(timer);
+        reject(new PmdPagesError("crashed"));
+      };
       w.once("error", crashed);
       w.once("messageerror", crashed);
-      w.once("exit", () => {
-        clearTimeout(timer);
-        crashed();
-      });
+      w.once("exit", crashed);
       w.on("message", (r: PagesReply) => {
         clearTimeout(timer);
         resolve(r);
