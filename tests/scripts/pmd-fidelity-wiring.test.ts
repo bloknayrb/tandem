@@ -58,6 +58,10 @@ describe("pmd-fidelity wiring", () => {
       webkit: "macos-latest",
       msedge: "windows-latest",
     });
+    // WebKit's macos-latest leg runs on an Intel Mac, like rust-test's.
+    expect(job["runs-on"]).toBe(
+      "${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}",
+    );
   });
 
   it("only measures a leg whose bounds are not recorded, and checks every leg that has them", () => {

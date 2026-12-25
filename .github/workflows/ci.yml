@@ -743,7 +743,10 @@ jobs:
   # pinned version, never into the repository's dependencies, so the release
   # jobs never see it (#1949).
   pmd-fidelity:
-    runs-on: ${{ matrix.os }}
+    # WebKit runs on an Intel Mac, as rust-test's macOS leg does: Apple silicon
+    # runners are scarce (tests/scripts/mac-runners-wiring.test.ts), and
+    # nothing here depends on the CPU.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read

@@ -58,6 +58,7 @@ export function gapsScript(): string {
 export const CORRECTIONS = 2;
 
 type Gaps = typeof import("../../src/shared/pmd/page-gaps.js");
+type GapStyleOf = import("../../src/shared/pmd/page-gaps.js").GapStyle;
 
 export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   const { gapStyle, correctGap } = (window as unknown as { __gaps: Gaps }).__gaps;
@@ -178,15 +179,22 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     el.style.marginInlineStart = `${g.marginStart}px`;
   };
 
-  // Pass 1: read every word and baseline, then write every gap and top.
+  // Pass 1: read every word and baseline, then write every gap and top. The
+  // reads are taken with every gap empty, so a word's end is read as its own
+  // width from wherever it will start: word 0 where its run's box put it, any
+  // later word at its record start, which the gaps before it aim for.
+  const { snap64 } = (window as unknown as { __gaps: Gaps }).__gaps;
   const reads = lines.map((l) => ({
-    ends: l.texts.map((t) => rect(t).right),
+    boxes: l.texts.map((t) => rect(t)),
     base: (l.mark.getBoundingClientRect().bottom - origin().top) / scale,
   }));
   const styles = lines.map((l, i) => {
     l.div.style.top = `${l.baseline * PX - reads[i].base}px`;
+    const boxes = reads[i].boxes;
     return l.gaps.map((gap, k) => {
-      const g = gapStyle(l.xs[k + 1] * PX, reads[i].ends[k], input.snapZoom);
+      const from = k === 0 ? boxes[0].left : snap64(l.xs[k] * PX, input.snapZoom);
+      const end = from + boxes[k].right - boxes[k].left;
+      const g = gapStyle(l.xs[k + 1] * PX, end, input.snapZoom);
       set(gap, g);
       return g;
     });
@@ -195,12 +203,25 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   // share of the miss. Word k+1's miss includes the gaps before it, and those
   // are corrected in the same pass, so gap k takes only what word k+1 misses
   // beyond word k (gap 0 takes all of word 1's: word 0 sits where its run's box
-  // does). One correction leaves up to 0.23 pt at CSS zoom 0.9, because a
-  // corrected width lands on a different LayoutUnit; a second converges
-  // (measured on the five samples at every desktop zoom step).
-  const { snap64 } = (window as unknown as { __gaps: Gaps }).__gaps;
+  // does). A line does not always converge: a corrected width can land on a
+  // LayoutUnit that moves the next word further than the correction, and the
+  // line then swings between two states (Chromium and Edge, CSS zoom 1.3 and
+  // 1.8). So each read also scores every line by its worst start, and after a
+  // last read each line is put back in the best state it was read in.
+  const worstOf = (l: Line, starts: number[]) =>
+    starts.reduce(
+      (w, x, k) => (k === 0 ? w : Math.max(w, Math.abs(x - snap64(l.xs[k] * PX, input.snapZoom)))),
+      0,
+    );
+  const best = lines.map(() => ({ worst: Infinity, styles: [] as GapStyleOf[] }));
+  const score = (starts: number[][]) =>
+    lines.forEach((l, i) => {
+      const w = worstOf(l, starts[i]);
+      if (w < best[i].worst) best[i] = { worst: w, styles: styles[i].map((g) => ({ ...g })) };
+    });
   for (let pass = 0; pass < input.corrections; pass++) {
     const starts = lines.map((l) => l.texts.map((t) => rect(t).left));
+    score(starts);
     lines.forEach((l, i) =>
       l.gaps.forEach((gap, k) => {
         const target = l.xs[k + 1] * PX;
@@ -210,6 +231,11 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       }),
     );
   }
+  score(lines.map((l) => l.texts.map((t) => rect(t).left)));
+  lines.forEach((l, i) => {
+    styles[i] = best[i].styles;
+    l.gaps.forEach((gap, k) => set(gap, styles[i][k]));
+  });
   const ms = performance.now() - t0;
 
   const words = input.runs.map((r) => r.words.map(() => ({ start: 0, end: 0 })));

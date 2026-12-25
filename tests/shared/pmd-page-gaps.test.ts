@@ -95,6 +95,8 @@ describe("classifyGaps", () => {
     const text = "within the margin; in the end";
     const out = classifyGaps(text, ["in", "the"], false);
     expect(out?.next).toBe(25);
+    // A candidate whose walk fails gives way to the next one.
+    expect(classifyGaps("inside the box; in the end", ["in", "the", "end"], false)?.next).toBe(26);
     // A line that begins after a hyphen still matches there.
     expect(classifyGaps("page-break here", ["break", "here"], false)?.next).toBe(15);
   });

@@ -297,7 +297,17 @@ async function main(): Promise<void> {
           problems.push(`${s.name}: faces ${out.failedFaces} failed to load`);
         if (out.missing.length)
           problems.push(`${s.name}: glyphs missing from their face: ${out.missing.slice(0, 5)}`);
-        const r = judge(s, out, zoom, mode, bounds, legBounds, distrusted.get(s.name) ?? new Set());
+        // --measure judges no width, even on a leg with bounds: re-measuring
+        // after a browser update must not be held to the old a and k.
+        const r = judge(
+          s,
+          out,
+          zoom,
+          mode,
+          bounds,
+          measure ? undefined : legBounds,
+          distrusted.get(s.name) ?? new Set(),
+        );
         measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
         fit.a = Math.max(fit.a, r.worstWidth);
         fit.perPt = Math.max(fit.perPt, r.worstPerPt);
@@ -308,7 +318,7 @@ async function main(): Promise<void> {
           );
         console.log(
           `  z ${zoom.toFixed(1)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
-            (legBounds ? `, over bound ${r.worstOver.toFixed(4)}` : "") +
+            (legBounds && !measure ? `, over bound ${r.worstOver.toFixed(4)}` : "") +
             `, ${out.ms.toFixed(0)} ms` +
             ([...r.misses, ...r.failures].length
               ? `\n    ${[...r.misses, ...r.failures].slice(0, 5).join("\n    ")}`

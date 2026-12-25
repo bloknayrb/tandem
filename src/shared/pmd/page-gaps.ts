@@ -87,18 +87,31 @@ export function classifyGaps(
   if (words.length === 0) return null;
   // The first word starts a word: where the walk left off (a line broken
   // inside a word), after a separator or a hyphen, or at the block's start.
-  // Never inside an earlier word ("in" inside "within").
-  let at = text.indexOf(words[0], from);
-  while (at > from && !SEPARATOR.test(text[at - 1]) && !/[-\u00ad\u2010]/.test(text[at - 1]))
-    at = text.indexOf(words[0], at + 1);
-  if (at < 0) return null;
+  // Never inside an earlier word ("in" inside "within"). A candidate whose walk
+  // fails gives way to the next ("in" of "inside" before "in the end").
+  for (let at = text.indexOf(words[0], from); at >= 0; at = text.indexOf(words[0], at + 1)) {
+    if (at > from && !SEPARATOR.test(text[at - 1]) && !/[-\u00ad\u2010]/.test(text[at - 1]))
+      continue;
+    const found = walkFrom(text, words, justified, at);
+    if (found) return found;
+  }
+  return null;
+}
+
+function walkFrom(
+  text: string,
+  words: readonly string[],
+  justified: boolean,
+  start: number,
+): { classes: GapClass[]; next: number } | null {
+  let at = start;
   const classes: GapClass[] = [];
   for (let k = 0; k + 1 < words.length; k++) {
     let p = at + words[k].length;
-    const start = p;
+    const gapStart = p;
     while (p < text.length && SEPARATOR.test(text[p])) p++;
     if (!text.startsWith(words[k + 1], p)) return null;
-    const cls = gapClass(text.slice(start, p), justified);
+    const cls = gapClass(text.slice(gapStart, p), justified);
     if (!cls) return null;
     classes.push(cls);
     at = p;
