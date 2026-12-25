@@ -749,6 +749,7 @@ describe("#2304 F — every /api POST names one body parser, after its gates", (
     for (const mod of [
       apiPaths,
       acpContract,
+      codexContract,
       integrationsContract,
       modelsContract,
       integrationsRoutes,
