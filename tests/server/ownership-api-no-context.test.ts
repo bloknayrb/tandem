@@ -111,6 +111,8 @@ const DRIVEN: Array<{
 
 /** Routes not driven, each with the reason. */
 const EXCLUDED: Record<string, string> = {
+  "post API_PMD_COMMENTS":
+    "Tandem's own window and an open .pmd only; driven in pmd-comments-save.test.ts",
   "post API_OPEN": "driven as the setup step: it opens the document every other route acts on",
   "post API_UPLOAD":
     "opens a second document from a multipart body; the open path is covered by API_OPEN",

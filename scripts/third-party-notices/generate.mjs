@@ -85,6 +85,18 @@ const DESKTOP_PLACEHOLDER_MARKER = "DESKTOP-SECTIONS-NOT-GENERATED";
 const REVIEWED_LICENCES = join(REPO, "scripts", "third-party-notices", "reviewed-licences.json");
 const NATIVE_CODE = join(REPO, "scripts", "third-party-notices", "native-code.json");
 
+/**
+ * The page-layout engine (pmd-render page-layout plan, PR 2): a WebAssembly
+ * module tsup copies beside the server bundle, with its pin. No sourcemap
+ * lists what it contains; `vendor/pmd-web/notices.json`, written by
+ * `scripts/build-pmd-wasm.mjs` from the same build, does, and `pmdEngine()`
+ * holds that file to the module's hash.
+ */
+const ENGINE_FILES = new Set(["server/pmd-web/pmd.wasm", "server/pmd-web/pin.json"]);
+const ENGINE_NOTICES = join(REPO, "vendor", "pmd-web", "notices.json");
+const ENGINE_LABEL = "page-layout engine (server/pmd-web/pmd.wasm)";
+const ENGINE_TITLE = "Rust crates compiled into the page-layout engine (server/pmd-web/pmd.wasm)";
+
 /** dist/ subdirectories that are not shipped bundles. perf-client is excluded from `files`. */
 const NOT_BUNDLES = new Set([".third-party", "desktop", "perf-client"]);
 
@@ -327,7 +339,10 @@ function collectBundleModules() {
     // a split chunk ships too. Each must carry the sourcemap tsup writes in the
     // same pass, which is what lists its inputs.
     const files = walkFiles(dir);
-    const strays = files.filter((f) => !/\.[cm]?js(\.map)?$/.test(f));
+    const strays = files.filter(
+      (f) =>
+        !/\.[cm]?js(\.map)?$/.test(f) && !ENGINE_FILES.has(relative(DIST, f).split("\\").join("/")),
+    );
     if (strays.length > 0) {
       fail(
         `dist/${name}/ holds files no sourcemap describes: ${strays.map((f) => relative(REPO, f)).join(", ")}`,
@@ -947,6 +962,45 @@ function nodeRuntime(triple) {
   };
 }
 
+/**
+ * The crates compiled into the page-layout engine, and the Rust standard
+ * library it links, from the notices its own build wrote. Refused unless they
+ * describe the module this build ships.
+ */
+function pmdEngine() {
+  const wasm = join(DIST, "server", "pmd-web", "pmd.wasm");
+  if (!existsSync(wasm))
+    fail("dist/server/pmd-web/pmd.wasm is missing — tsup did not copy the engine");
+  const doc = JSON.parse(readFileSync(ENGINE_NOTICES, "utf8"));
+  if (doc.wasmSha256 !== sha256(readFileSync(wasm))) {
+    fail(
+      `${relative(REPO, ENGINE_NOTICES)} describes a different pmd.wasm — rebuild with scripts/build-pmd-wasm.mjs`,
+    );
+  }
+  const crates = doc.crates.map((c) => ({ ...c, includedIn: [ENGINE_LABEL] }));
+  for (const c of crates) {
+    if (!licenceCovered(c.license, c.texts))
+      fail(`engine crate ${c.name} ships no full licence text`);
+  }
+  if (!crates.some((c) => c.name === "harfrust"))
+    fail("anchor crate harfrust not in the engine notices");
+  const std = loadOverrides("rust").get("std");
+  if (!std) fail("overrides/rust/std.txt is missing");
+  const version = /^rustc\s+(\S+)/.exec(doc.rustc ?? "")?.[1];
+  if (!version) fail(`${relative(REPO, ENGINE_NOTICES)} names no rustc version`);
+  crates.push({
+    name: "Rust standard library",
+    version,
+    license: "MIT OR Apache-2.0",
+    repository: "https://github.com/rust-lang/rust",
+    texts: [{ file: "overrides/rust/std.txt", text: std.text }],
+    textSource: std.source,
+    notes: std.note ? [std.note] : [],
+    includedIn: [ENGINE_LABEL],
+  });
+  return crates;
+}
+
 // ── Output ──────────────────────────────────────────────────────────────────
 
 function header(kind, extra = [], extraNotes = []) {
@@ -1044,7 +1098,7 @@ function checkFlagged(mode, sections, onlyElsewhere = new Set()) {
   // crate entries only in desktop mode, and not for crates only another target links.
   const stale = Object.keys(reviewed).filter((key) => {
     if (used.has(key)) return false;
-    if (key.startsWith("npm:")) return mode === "npm";
+    if (key.startsWith("npm:") || key.startsWith("engine:")) return mode === "npm";
     return mode !== "npm" && !onlyElsewhere.has(key.slice("crate:".length));
   });
   if (stale.length > 0) {
@@ -1074,8 +1128,15 @@ const NPM_TITLE = "JavaScript packages bundled into Tandem";
 function runNpm() {
   const npm = collectNpm();
   const desktop = npmForBundles(npm, desktopBundles(npm));
-  checkFlagged("npm", [["npm", npm.components]]);
-  writeFile(NPM_NOTICES, header("npm package") + renderSection("npm", NPM_TITLE, npm.components));
+  const engine = pmdEngine();
+  checkFlagged("npm", [
+    ["npm", npm.components],
+    ["engine", engine],
+  ]);
+  writeFile(
+    NPM_NOTICES,
+    `${header("npm package") + renderSection("npm", NPM_TITLE, npm.components)}\n${renderSection("engine", ENGINE_TITLE, engine)}`,
+  );
   // Placeholder so a plain `npm run build` leaves a desktop resource in place for
   // `cargo test`'s tauri_build check. It carries the marker that verify-desktop
   // refuses, so it can never pass for the real file in a release.
@@ -1084,7 +1145,10 @@ function runNpm() {
     header("desktop app — INCOMPLETE", [
       `${DESKTOP_PLACEHOLDER_MARKER}: written by \`npm run build\`. The desktop build's`,
       "beforeBuildCommand replaces this file with the complete notices.",
-    ]) + renderSection("npm", NPM_TITLE, desktop),
+    ]) +
+      renderSection("npm", NPM_TITLE, desktop) +
+      "\n" +
+      renderSection("engine", ENGINE_TITLE, engine),
   );
 }
 
@@ -1093,6 +1157,7 @@ function runDesktop() {
   const npm = collectNpm();
   const desktop = npmForBundles(npm, desktopBundles(npm));
   const { crates, elsewhere } = collectCrates(triple);
+  const engine = pmdEngine();
   const std = rustStd();
   const node = nodeRuntime(triple);
   checkFlagged(
@@ -1100,6 +1165,7 @@ function runDesktop() {
     [
       ["npm", desktop],
       ["crate", crates],
+      ["engine", engine],
     ],
     elsewhere,
   );
@@ -1136,6 +1202,8 @@ function runDesktop() {
       ],
     ) +
       renderSection("npm", NPM_TITLE, desktop) +
+      "\n" +
+      renderSection("engine", ENGINE_TITLE, engine) +
       "\n" +
       renderSection(
         "crate",

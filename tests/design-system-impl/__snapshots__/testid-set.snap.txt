@@ -514,6 +514,8 @@ open-file-btn
 outline-heading-{*}-{*}
 outline-panel
 outline-search-input
+outline-tab
+pages-tab
 palette-empty
 palette-input
 palette-item-detail-{*}
@@ -526,6 +528,18 @@ pending-update-banner
 pending-update-banner-check
 pending-update-banner-dismiss
 pending-update-banner-live
+pmd-comments-banner
+pmd-comments-in-btn
+pmd-comments-later-btn
+pmd-comments-live
+pmd-comments-name
+pmd-comments-out-btn
+pmd-page
+pmd-pages-view
+pmd-thumb
+pmd-thumbs
+pmd-view-switch-pages
+pmd-view-switch-text
 popup-annotate-btn
 popup-annotate-row
 popup-annotation-input
