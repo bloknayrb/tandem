@@ -33,6 +33,7 @@ const ci = parse(read(".github/workflows/ci.yml")) as {
   jobs: Record<
     string,
     {
+      "runs-on"?: string;
       permissions?: Record<string, string>;
       strategy?: { matrix?: { include?: MatrixLeg[] } };
       steps: Step[];
