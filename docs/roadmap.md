@@ -80,8 +80,7 @@ Not scheduled, in no order.
 - **RANGE_MOVED auto-retry.** The caller retries with relocated coordinates today.
 - **Document groups:** named groups, cross-reference tools, split panes.
 - **Review mode:** a threshold banner and document dimming.
-- **Platform follow-ups:** #552 (KDE titlebar), and the
-  Linux tray on GNOME without a StatusNotifier host, where closing the window can leave no way back but
+- **Linux tray** on GNOME without a StatusNotifier host, where closing the window can leave no way back but
   the app grid (noted in #2359).
 - **A standalone mode** with a direct Anthropic API connection and no MCP client.
 - **Open issues carried over from the v1.0 list:**
