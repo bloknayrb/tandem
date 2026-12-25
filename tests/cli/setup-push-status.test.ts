@@ -34,6 +34,7 @@ describe("printPushStatus — plugin install commands (#1390)", () => {
 
     it(`prints every install command on its own indented line — ${branch}`, () => {
       const out = capture(registeredFor);
+      expect(out).toContain("If you added the marketplace before");
       for (const cmd of CLAUDE_PLUGIN_INSTALL_COMMANDS) {
         // The indent is part of the contract: these sit in a block the user
         // reads as a copyable pair, not as prose.

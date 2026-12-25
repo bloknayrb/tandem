@@ -28,6 +28,8 @@ const GATHER = SECOND;
 const MIN_GAP = 5 * SECOND;
 /** How long a wake that no poll has answered holds back the next one. */
 const UNANSWERED = 5 * MINUTE;
+/** How long to wait after Claude Code failed to take a wake. */
+const RETRY_FAILED = MINUTE;
 const MAX_PER_HOUR = 60;
 /** Claude Code ends a stream after ten minutes; the next one opens before that. */
 const STREAM_LIFE = 10 * MINUTE;
@@ -142,22 +144,22 @@ const consider = async ($) => {
   state.unanswered = again ? "twice" : "once";
   state.sent.push(now);
   save($);
-  let refused = false;
+  let failed = false;
   try {
-    refused = (await $.prompt.submit({ text: WAKE_TEXT }))?.drop !== undefined;
+    stopped = (await $.prompt.submit({ text: WAKE_TEXT }))?.drop !== undefined;
   } catch {
-    refused = true;
+    failed = true;
   }
   submitting = false;
-  if (refused) {
-    // It never reached the session, so it does not count, and it is still news.
-    stopped = true;
-    state.sent = state.sent.filter((at) => at !== now);
+  if (stopped || failed) {
+    // It never reached the session, so it is still news.
     state.newsAt ||= newsAt;
-    state.heldUntil = 0;
     state.unanswered = again ? "twice" : "";
+    // After Esc it waits for the user. An error is tried again, and counts towards
+    // the hour, because whether a turn started is not known.
+    state.heldUntil = failed ? now + RETRY_FAILED : 0;
+    if (stopped) state.sent = state.sent.filter((at) => at !== now);
     save($);
-    return;
   }
   void consider($);
 };
@@ -226,8 +228,10 @@ const connect = async ($) => {
       { headers, timeoutMs: STREAM_LIFE, redirect: "manual" },
       { signal: abort.signal },
     );
-  } catch (error) {
-    unsupported = /is not a function/.test(String(error));
+  } catch {
+    // It throws here only when it cannot be called; what goes wrong later is the
+    // feed's to say. The wording differs by version, so it is not read.
+    unsupported = true;
   }
   try {
     let text = "";

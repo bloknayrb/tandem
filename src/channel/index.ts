@@ -7,6 +7,8 @@
  * the CLI (`tandem channel`) can share it.
  */
 
+// First: the Claude Code plugin's zip starts this file with whatever Node is on PATH.
+import "../cli/require-node.js";
 import { runChannel } from "./run.js";
 
 process.once("uncaughtException", (err: unknown) => {

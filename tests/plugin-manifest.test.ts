@@ -99,7 +99,12 @@ describe("published Claude Code plugin manifest", () => {
     expect(plugin).not.toHaveProperty("monitors");
     // Claude Code finds hooks/hooks.json by itself, and reads `types` only for
     // the values the module keeps.
-    expect(readJson("../hooks/hooks.json")).toEqual({ modules: ["./tandem-wake.js"] });
+    // `hooks`, though empty, must stay: without it Claude Code 2.1.212 and older
+    // report the plugin as "failed to load" (tried 2026-12-25).
+    expect(readJson("../hooks/hooks.json")).toEqual({
+      hooks: {},
+      modules: ["./tandem-wake.js"],
+    });
     expect(plugin.types).toBe("./hooks/tandem-wake.d.ts");
     expect(readText("../hooks/tandem-wake.d.ts")).toContain("PluginState");
     // npm is where the plugin's zip is made from (scripts/plugin-archive.mjs).
