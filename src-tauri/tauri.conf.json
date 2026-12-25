@@ -47,14 +47,14 @@
     ],
     "macOS": {
       "entitlements": "entitlements.plist",
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "13.5"
     },
     "linux": {
       "deb": {
-        "depends": ["libxdo3"]
+        "depends": ["libxdo3", "libatomic1"]
       },
       "rpm": {
-        "depends": ["libxdo"]
+        "depends": ["libxdo", "libatomic"]
       }
     },
     "resources": {
