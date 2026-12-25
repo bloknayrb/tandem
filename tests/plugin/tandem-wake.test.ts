@@ -107,7 +107,13 @@ const fake = {
       return { cancel: () => clearTimeout(timer) };
     },
   },
-  session: { id: async () => sessionId, surfaces: async () => surfaces },
+  session: {
+    id: async () => {
+      if (!sessionId) throw new TypeError("$.session.id is not a function");
+      return sessionId;
+    },
+    surfaces: async () => surfaces,
+  },
   prompt: {
     submit: async ({ text }: { text: string }) => {
       if (failing) throw new Error("not now");
@@ -174,6 +180,25 @@ describe("the plugin's wake: when it listens", () => {
     await use();
     expect(live().url).toBe("http://127.0.0.1:3479/api/events?filter=wake");
     expect(live().init.redirect).toBe("manual");
+  });
+
+  it("stays idle, and lets the session start, where Claude Code lacks something", async () => {
+    sessionId = "";
+    kept = undefined;
+    await load();
+    await use();
+    expect(Feed.all).toHaveLength(0);
+  });
+
+  it("keeps the news of a poll that failed outright", async () => {
+    await use();
+    live().send(EVENT);
+    await settle();
+    await expect(
+      raise("tool.call", { tool: INBOX }, Promise.reject(new Error("x"))),
+    ).rejects.toThrow();
+    await pass(10 * SECOND);
+    expect(woken).toHaveLength(1);
   });
 
   it("counts a hand-made server entry, and a subagent's call", async () => {

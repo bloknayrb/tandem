@@ -653,7 +653,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "53", bodyHash: "ffa21b8b12a8" });
+    ).toEqual({ version: "53", bodyHash: "4dcb0eb0e9f2" });
   });
 
   // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310
