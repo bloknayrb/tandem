@@ -100,6 +100,7 @@ describe("licence module seam (#1521)", () => {
         "src/server/acp/gates.ts",
         "src/server/acp/server-wiring.ts",
         "src/server/acp/supervisor.ts",
+        "src/server/codex-wake/index.ts",
         "src/server/events/queue.ts",
         "src/server/events/sse.ts",
         "src/server/events/wake-socket.ts",

@@ -1,6 +1,7 @@
-import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
+import { isTauriRuntime } from "@client/tauri/runtime.js";
 import type { TandemNotification } from "@shared/types.js";
 import { untrack } from "svelte";
+import { consoleColors } from "../shell/console-colors.svelte.js";
 import {
   consoleUnlock,
   installConsoleUnlock,
@@ -183,6 +184,12 @@ export function createTheme(
   // count twice); it is skipped once unlocked, and the unlock re-runs the
   // effect, whose teardown removes it.
   $effect(() => (consoleUnlock.unlocked ? undefined : installConsoleUnlock(push)));
+
+  // Console's color set. Its own effect: the one below removes and re-adds
+  // `data-theme` on every run, which a color change has no need of.
+  $effect(() => {
+    document.documentElement.dataset.consoleColors = consoleColors.current;
+  });
 
   $effect(() => {
     const pref = getPref();

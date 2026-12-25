@@ -79,7 +79,7 @@ const inflightLive = new Map<string, { doc: Y.Doc; changes: number; job: Promise
  * whose vector has grown past it (many reloads, each a new client) is answered
  * with its file's pages rather than refused.
  */
-const MAX_SV_CHARS = 8_000;
+export const MAX_SV_CHARS = 8_000;
 
 export function clearPmdPagesState(): void {
   for (const c of current.values()) dropPages(c.key);
@@ -126,7 +126,7 @@ function changesOf(doc: Y.Doc): number {
 }
 
 /** Whether `doc` holds every change `sv` names; null for a vector that does not decode. */
-function covers(doc: Y.Doc, sv: string): boolean | null {
+export function covers(doc: Y.Doc, sv: string): boolean | null {
   let theirs: Map<number, number>;
   try {
     theirs = Y.decodeStateVector(Buffer.from(sv, "base64url"));
@@ -138,7 +138,12 @@ function covers(doc: Y.Doc, sv: string): boolean | null {
   return true;
 }
 
-function front(req: Request, res: Response, policy: OwnWindowPolicy | undefined): OpenPmd | null {
+/** The own-window test, then the open `.pmd` the request names, if it has a file. */
+export function front(
+  req: Request,
+  res: Response,
+  policy: OwnWindowPolicy | undefined,
+): OpenPmd | null {
   forgetClosed();
   if (!policy || !mayReadOwnWindowSetting(policy, req)) {
     res.setHeader("Cache-Control", "no-store");

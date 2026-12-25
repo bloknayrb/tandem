@@ -193,15 +193,14 @@ const WRITER_SITES: Record<
       "read-modify-write cycle and never a Claude config file — named in the #1599 " +
       "entry in docs/security.md so the accepted scope is unchanged.",
   },
-  "src/server/integrations/opencode-config.ts": {
-    sites: 3,
+  "src/server/integrations/client-config-write.ts": {
+    sites: 2,
     disposition: "covered",
     why:
-      "ADR-060 D3 (#2764, re-accepted by Bryan 2026-12-20): isolated writer/remover for OpenCode's " +
-      "`opencode.json` (one `atomicWriteOpencodeJson` call, plus its internal `writeFile` and " +
-      "`rename`). Reads the `opencode.jsonc` beside it and never writes it. Enforces " +
-      "`assertPathSafe`, refuses symlinks and an `opencode.json` holding comments, backs up via " +
-      "`reserveBackup`, and never imports `token-file.ts`.",
+      "The one whole-file replace (temp `writeFile`, backup, `rename`) behind the writers of other " +
+      "programs' configs, moved out of `opencode-config.ts` (ADR-060 D3, #2764, re-accepted by " +
+      "Bryan 2026-12-20). It checks no paths itself, so each caller does, and " +
+      "`REPLACE_CLIENT_CONFIG_CALLERS` below pins who may call it.",
   },
   "src/server/integrations/opencode-plugin-file.ts": {
     sites: 3,
@@ -247,12 +246,13 @@ const WRITER_SITES: Record<
  * writer set repo-wide without pinning every unrelated `writeFile` in `src/`.
  */
 const CONFIG_API =
-  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|removeTargetConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
+  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeTargetConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|rotateOtherClient|removeOtherClientEntry|applyCodexConfig|removeCodexTandemEntry|removeCodexConfigEntryForScrub|codexConfigTarget|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
 
 const CONFIG_API_REFERENCES = [
   "src/cli/doctor-opencode.ts",
   "src/cli/doctor.ts",
   "src/cli/rotate-token.ts",
+  "src/cli/setup-codex.ts",
   "src/cli/setup.ts",
   "src/cli/uninstall-scrub.ts",
   "src/server/integrations/api-routes.ts",
@@ -260,14 +260,19 @@ const CONFIG_API_REFERENCES = [
   // writes through `opencode-config.ts`, so the writer set is unchanged.
   "src/server/integrations/apply-item.ts",
   "src/server/integrations/apply.ts",
+  "src/server/integrations/codex-config.ts",
   "src/server/integrations/existing-config.ts",
   "src/server/integrations/opencode-config.ts",
   // #2764: finds OpenCode's settings folder, for the wake plugin beside the config. Reads only.
   "src/server/integrations/opencode-plugin-read.ts",
+  // Sends each non-Claude client to its own writer; it writes nothing itself.
+  "src/server/integrations/other-clients.ts",
   // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
   // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
   "src/server/integrations/stale-entry-nudge.ts",
   "src/shared/integrations/client-config-paths.ts",
+  // Reads Codex's file for the writer and doctor. It writes nothing.
+  "src/shared/integrations/codex-config-file.ts",
 ] as const;
 
 /**
@@ -328,12 +333,15 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // accepted #1599 scope is unchanged.
   "src/server/annotations/rename-recovery.ts": 1,
   "src/server/auth/token-store.ts": 3,
+  // `sessions/closed/<hash>.json`, the colours a closed file keeps (#1517). Under
+  // Tandem's own app-data root, never a Claude config file.
+  "src/server/documents/closed-attribution.ts": 1,
   // 4 since ADR-057 PR 2: `kept-unseen.json` (which kept edits the user has
   // not been shown), a temp `writeFile` plus a `rename`, in the per-path
   // doc-backups folder. Tandem's OWN app-data root, never a Claude config
   // file, so the accepted #1599 scope is unchanged.
   "src/server/file-io/doc-backup.ts": 4,
-  "src/server/file-io/index.ts": 3,
+  "src/server/file-io/index.ts": 2,
   // #2266: `hardenPrivateDir`'s `O_RDONLY | O_DIRECTORY | O_NOFOLLOW` open of
   // an app-data store DIRECTORY, so it can `fchmod` the descriptor. The idiom
   // list counts every `fs.open` conservatively; this one writes no file at
@@ -342,8 +350,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/file-io/regular-file.ts": 1,
   "src/server/integrations/apply.ts": 10,
   "src/server/integrations/backup.ts": 3,
+  "src/server/integrations/client-config-write.ts": 2,
   "src/server/integrations/install-claude-cli.ts": 2,
-  "src/server/integrations/opencode-config.ts": 3,
   // #2764: `plugins/tandem-wake.js`, a whole file of Tandem's own, and the
   // `tandem-wake.off` note beside it.
   "src/server/integrations/opencode-plugin-file.ts": 3,
@@ -384,22 +392,15 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // the accepted #1599 scope is unchanged.
   "src/server/mcp/routes/replay-tutorial.ts": 1,
   "src/server/mcp/convert.ts": 1,
-  "src/server/mcp/document-service.ts": 4,
+  "src/server/mcp/document-service.ts": 3,
   "src/server/mcp/document.ts": 1,
-  // #1768: 4 -> 2. `tandem_restoreBackup`'s private sidecar copy-back (its own
-  // `fs.open` + `atomicWriteBuffer`) is gone; the sidecar now restores through
-  // `restoreDocumentFromBackup`, which is where the O_NOFOLLOW open moved to.
-  "src/server/mcp/docx-apply.ts": 2,
-  // 2 writes: the docx buffer arm and the text arm of one restore triple (moved out of
-  // reload-family.ts with the shared write-and-reload core, #2605).
-  "src/server/documents/replace-content.ts": 2,
+  // The write of one restore triple (moved out of reload-family.ts with the
+  // shared write-and-reload core, #2605).
+  "src/server/documents/replace-content.ts": 1,
   // A .pmd's explicit save: the user's own document, merged into its file.
   "src/server/documents/pmd-save.ts": 1,
   // `pmd-comments.json` in app data: which `.pmd` files the user said yes or no to.
   "src/server/annotations/pmd-comment-store.ts": 1,
-  // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
-  // conservatively (#1768), moved out of reload-family.ts (#2621 review).
-  "src/server/documents/docx-sidecar-read.ts": 1,
   // #2404: `local-model-announced.json` (what the user last set in Tandem's own
   // window, or was told, about local-model commenting and the answering model)
   // and `local-model-baseline.json` (the once-only marker of the first start
@@ -425,6 +426,10 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // the accepted #1599 scope is unchanged.
   "src/server/models/chat-answerer.ts": 7,
   "src/server/models/store.ts": 1,
+  // `codex-wake.json` (whether Tandem may wake a Codex the user opened),
+  // through `atomicWriteConfigFile`. Tandem's OWN app-data root, never a Claude
+  // or Codex config file, so the accepted #1599 scope is unchanged.
+  "src/server/codex-wake/setting.ts": 1,
   // `model-keys.json`, a local model's API keys (#2778).
   "src/server/models/model-keys.ts": 1,
   // 4th is `touchSession`, which rewrites one metadata field of a session
@@ -468,7 +473,8 @@ const TOKEN_FILE_REFERENCES = [
   "src/shared/constants.ts",
 ] as const;
 
-const TOKEN_FILE_API = /\b(getTokenFilePath|writeTokenToFile|readTokenFromFile|TOKEN_FILE_NAME)\b/;
+const TOKEN_FILE_API =
+  /\b(getTokenFilePath|writeTokenToFile|readTokenFromFile|readTokenAtStartup|TOKEN_FILE_NAME)\b/;
 
 /** Shared with `tests/docs/loopback-gate-claims.test.ts`. */
 function stripComments(src: string): string {
@@ -655,6 +661,26 @@ describe("config-writer set (#1599 accepted risk)", () => {
 
   it("keeps the scan roots pinned — narrowing them would hide writers", () => {
     expect([...SCAN_ROOTS]).toEqual(["src/server/integrations", "src/cli"]);
+  });
+});
+
+/** Every module that replaces another program's config through
+ * `client-config-write.ts`. The census counts its one rename however many
+ * callers it has, so a new caller has to be named here. */
+const REPLACE_CLIENT_CONFIG_CALLERS = [
+  // Accepted by Bryan 2026-12-22, for Codex's `config.toml`.
+  "src/server/integrations/codex-config.ts",
+  "src/server/integrations/opencode-config.ts",
+];
+
+describe("callers of the shared client-config replace", () => {
+  it("are each named, because each one widens the accepted #1599 scope", () => {
+    const callers = sourceFiles("src").filter(
+      (f) =>
+        f !== "src/server/integrations/client-config-write.ts" &&
+        /client-config-write\b/.test(stripComments(readFileSync(join(ROOT, f), "utf8"))),
+    );
+    expect(callers).toEqual(REPLACE_CLIENT_CONFIG_CALLERS);
   });
 });
 

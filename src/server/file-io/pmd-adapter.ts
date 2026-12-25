@@ -65,7 +65,7 @@ function issueCountNotice(count: number): string {
 }
 
 /**
- * What opening the file tells the user, as one notice: every "other" issue
+ * What opening the file tells the user, as one notice: every issue
  * shares one notification key, so a second would replace the first, and the
  * warning that Tandem can't save into the file must not be lost.
  */
@@ -76,7 +76,7 @@ function loadIssues(payload: PmdLoadPayload): LoadIssue[] {
     ...(payload.issueCount > 0 ? [issueCountNotice(payload.issueCount)] : []),
   ];
   if (parts.length === 0) return [];
-  return [{ kind: "other", error: undefined, message: parts.join(" ") }];
+  return [{ message: parts.join(" ") }];
 }
 
 export const pmdAdapter: FormatAdapter = {

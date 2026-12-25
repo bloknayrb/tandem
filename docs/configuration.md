@@ -67,7 +67,6 @@ None of these is for everyday use. The first three do nothing in a release build
 
 | Variable | Default | Description |
 |---|---|---|
-| `TANDEM_DOCX` | unset | Set to `1` to turn `.docx` support on in `tsx`/`vitest` runs. A release build ignores it: `.docx` [ships dark](glossary.md#ships-dark), fixed by the `DOCX_ENABLED` build define. |
 | `TANDEM_OWNERSHIP` | unset | Only in `tsx`/`vitest` runs: `1` turns multi-session document ownership on and any other value turns it off; unset, it follows the release literal, which is on since the flip (ADR-054). A release build ignores it. |
 | `TANDEM_CLIENT_CONFIG_HOME` | a scratch folder | A stand-in home folder for the Claude Code and Claude Desktop configs a server run from source reads and writes, so development never touches your real `~/.claude.json`. Ignored by a release build, which always uses your real home. Replaces the `client-config-home/` folder in [app data](data-locations.md#app-data-directory). |
 | `TANDEM_FORCE_V1_WALKTHROUGH` | unset | **From the next release.** Set to `1` to show the one-time v1.0 setup walkthrough on a build that is not v1.0, so a release candidate can be smoke-tested. Unlike the three above, a release build honours it. It can only switch the walkthrough on; `TANDEM_DISABLE_FIRST_RUN_WIZARD=1` wins. |
@@ -112,7 +111,7 @@ The main entries ([data-locations.md](data-locations.md#app-data-directory) list
 | `sessions/` | One file per opened document, named by a 64-character hash of the file path (URL-encoded path only for `upload://` scratchpads). Holds the Y.Doc snapshot and ephemeral state; for a scratchpad it is the only copy on disk, deleted when its tab is closed. |
 | `sessions/__tandem_ctrl__.json` | Cross-document state — chat history, Solo/Tandem mode, multi-doc UI state. |
 | `annotations/` | Durable annotation store. One `.json` file per document. Corrupt files are renamed to `<name>.json.corrupt.<timestamp>` and quarantined instead of deleted. |
-| `auth-token` | npm install only: the auto-generated auth token, mode `0o600`. It always lives in the npm folder above, even when `TANDEM_APP_DATA_DIR` points elsewhere. The desktop app keeps its token in the OS keychain instead, but falls back to this file both ways: it reads it when the keychain has no entry (adopting a token an npm install already created) and writes it when the keychain is unavailable. |
+| `auth-token` | npm install only: the auto-generated auth token, mode `0o600`. It always lives in the npm folder above, even when `TANDEM_APP_DATA_DIR` points elsewhere. The desktop app keeps its token in the OS keychain instead, but falls back to this file both ways: it reads it when the keychain has no entry (adopting a token an npm install already created) and writes it when the keychain can't store it. While neither gives it a token it can trust, it uses the one in `auth-token.stand-in` beside this file. |
 | `annotations/store.lock` | PID file for the annotation writer, used for cross-process safety. Lives inside `annotations/`, not at the app-data root. |
 | `last-seen-version` | Tracks the last Tandem version to launch — drives the CHANGELOG auto-open on upgrade. |
 | `autostart-seen` | Linux only, and only when start-at-login is on. Marks that at least one login launch has happened, so the first one always shows a window even if the tray icon turns out to be invisible. |

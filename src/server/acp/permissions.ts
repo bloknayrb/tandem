@@ -11,10 +11,12 @@ import {
   argumentsDigest,
   grantAcpTicket,
   isAcpGatedTool,
-  isPlainArguments,
+  isAcpPreapprovedTool,
 } from "../sessions/acp-tool-gate.js";
+import type { AcpAskedCall, AcpCall } from "./adapters/types.js";
+import type { AcpCallNews } from "./call-book.js";
 import { type AcpCallView, describeCall, visibleText } from "./permission-view.js";
-import type { AcpRequestPermissionParams, AcpSessionUpdateParams } from "./protocol.js";
+import type { AcpRequestPermissionParams } from "./protocol.js";
 
 /**
  * The managed agent's permission cards (ADR-060 D6).
@@ -32,14 +34,13 @@ import type { AcpRequestPermissionParams, AcpSessionUpdateParams } from "./proto
 
 export const PERMISSION_TIMEOUT_MS = 120_000;
 const MAX_WAITING = 32;
-const MAX_CALLS = 200;
 const MAX_TITLE_CHARS = 240;
 
 export type AcpPermissionAnswer =
   | { outcome: { outcome: "selected"; optionId: string } }
   | { outcome: { outcome: "cancelled" } };
 
-const CANCELLED: AcpPermissionAnswer = { outcome: { outcome: "cancelled" } };
+export const CANCELLED: AcpPermissionAnswer = { outcome: { outcome: "cancelled" } };
 
 export type AcpDecision =
   | { ok: true; requestId: string }
@@ -49,7 +50,14 @@ export type AcpDecision =
 export interface AcpRequestRun {
   serial: number;
   sessionId: string;
-  serverName: string;
+}
+
+/** A request in Tandem's words, with what is known of the call it is about. */
+export interface AcpAsk {
+  asked: AcpAskedCall;
+  known: AcpCall | undefined;
+  /** This agent asks for every tool, also those that need no card. */
+  asksForEverything?: boolean;
 }
 
 type Arguments = Record<string, unknown>;
@@ -68,10 +76,11 @@ interface Card {
 }
 
 export interface AcpPermissionBroker {
-  noteToolCall(update: AcpSessionUpdateParams["update"]): void;
+  noteToolCall(news: AcpCallNews): void;
   request(
     params: AcpRequestPermissionParams,
-    run: AcpRequestRun | null,
+    ask: AcpAsk,
+    run: AcpRequestRun,
   ): Promise<AcpPermissionAnswer>;
   list(): AcpPermissionsListResponse;
   count(): number;
@@ -99,10 +108,9 @@ function readOptions(
   return [...known.values()].includes("allow_once") ? known : null;
 }
 
-/** Arguments the agent has really sent. It announces a call with `{}` first. */
-function sentArguments(raw: unknown, running: boolean): Arguments | undefined {
-  if (!isPlainArguments(raw)) return undefined;
-  return running || Object.keys(raw).length > 0 ? raw : undefined;
+function allowance(options: ReadonlyMap<string, AcpPermissionOptionKind>): AcpPermissionAnswer {
+  const allow = [...options].find(([, kind]) => kind === "allow_once");
+  return allow ? { outcome: { outcome: "selected", optionId: allow[0] } } : CANCELLED;
 }
 
 function rejection(options: AcpRequestPermissionParams["options"]): AcpPermissionAnswer {
@@ -110,12 +118,8 @@ function rejection(options: AcpRequestPermissionParams["options"]): AcpPermissio
   return reject ? { outcome: { outcome: "selected", optionId: reject.optionId } } : CANCELLED;
 }
 
-export function createAcpPermissionBroker(opts: {
-  tandemTool: (call: { title?: string; name?: string }, serverName: string) => string | null;
-  timeoutMs?: number;
-}): AcpPermissionBroker {
+export function createAcpPermissionBroker(opts: { timeoutMs?: number } = {}): AcpPermissionBroker {
   const timeoutMs = opts.timeoutMs ?? PERMISSION_TIMEOUT_MS;
-  const calls = new Map<string, Arguments>();
   /** In order; the first is the one on screen. */
   let cards: Card[] = [];
   const listeners = new Set<() => void>();
@@ -158,15 +162,11 @@ export function createAcpPermissionBroker(opts: {
     expiresAt: card.shown?.expiresAt ?? 0,
   });
 
-  const noteToolCall = (update: AcpSessionUpdateParams["update"]): void => {
-    const id = update.toolCallId;
-    const args = sentArguments(update.rawInput, update.status === "in_progress");
-    if (!id || !args) return;
-    calls.delete(id);
-    calls.set(id, args);
-    if (calls.size > MAX_CALLS) calls.delete([...calls.keys()][0]);
+  const noteToolCall = ({ id, call: { tool, args } }: AcpCallNews): void => {
     for (const card of cards.filter((c) => c.toolCallId === id)) {
-      if (card.call.blocked === "waiting-for-details") {
+      if (tool !== card.tool) refuse(card);
+      else if (!args) continue;
+      else if (card.call.blocked === "waiting-for-details") {
         card.args = args;
         card.call = describeCall(card.tool, args);
         changed();
@@ -178,10 +178,9 @@ export function createAcpPermissionBroker(opts: {
 
   const describe = (
     tool: AcpGatedTool,
-    toolCall: AcpRequestPermissionParams["toolCall"],
+    stated: Arguments | undefined,
+    announced: Arguments | undefined,
   ): Pick<Card, "args" | "call"> => {
-    const stated = sentArguments(toolCall.rawInput, false);
-    const announced = calls.get(toolCall.toolCallId);
     const args = stated ?? announced;
     const call = describeCall(tool, args);
     const disagree = stated && announced && argumentsDigest(stated) !== argumentsDigest(announced);
@@ -190,12 +189,16 @@ export function createAcpPermissionBroker(opts: {
 
   const request = (
     params: AcpRequestPermissionParams,
-    run: AcpRequestRun | null,
+    { asked, known, asksForEverything }: AcpAsk,
+    run: AcpRequestRun,
   ): Promise<AcpPermissionAnswer> => {
     const { toolCall } = params;
-    if (!run || params.sessionId !== run.sessionId) return Promise.resolve(CANCELLED);
-    const tool = opts.tandemTool(toolCall, run.serverName);
+    if (params.sessionId !== run.sessionId) return Promise.resolve(CANCELLED);
+    const { tool } = asked;
     const options = readOptions(params.options);
+    if (asksForEverything && tool && options && isAcpPreapprovedTool(tool)) {
+      return Promise.resolve(allowance(options));
+    }
     if (!tool || !isAcpGatedTool(tool) || !options || cards.length >= MAX_WAITING) {
       return Promise.resolve(rejection(params.options));
     }
@@ -209,7 +212,7 @@ export function createAcpPermissionBroker(opts: {
         ...(title ? { agentTitle: title } : {}),
         options,
         answer,
-        ...describe(tool, toolCall),
+        ...describe(tool, asked.args, known?.args),
       });
       changed();
     });
@@ -257,7 +260,6 @@ export function createAcpPermissionBroker(opts: {
       return { ok: true, requestId };
     },
     cancelAll: () => {
-      calls.clear();
       const open = cards;
       cards = [];
       for (const card of open) {

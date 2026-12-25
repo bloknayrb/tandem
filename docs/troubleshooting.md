@@ -359,6 +359,36 @@ Local models are set up in **Settings → Models & chat**; the [user guide](user
 
 Where a run failed partway, any comments the local model already added stay. A chat message sent while chat was set to a local model is never handed to Claude afterwards, so after switching back to **Connected assistant**, send it again.
 
+## Codex doesn't react to my comments
+
+Tandem can wake an OpenAI Codex session you opened in a terminal, once that session is connected to Tandem. Check these in order:
+
+1. **The switch.** Settings → AI Assistant → Codex → **Wake Codex when I comment, reply or chat**. Each wake starts a Codex turn, which uses your OpenAI plan.
+2. **Codex has used Tandem since Tandem started.** Tandem learns which session to wake from its first tool call. Ask Codex to check Tandem once. When it can be woken, the Codex section says "One Codex session can be woken now."
+3. **The comment is Codex's to answer.** In Solo only chat wakes it. A document another session holds, Tandem's own Claude included, goes to that session.
+4. **Codex asks before it replies.** Add this to `~/.codex/config.toml`, after the Tandem entry, so a wake is not left waiting for your approval. Codex still asks before it changes your text:
+
+   ```toml
+   [mcp_servers.tandem.tools.tandem_comment]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_annotationReply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_reply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_resolveAnnotation]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_editAnnotation]
+   approval_mode = "approve"
+   ```
+
+5. **Tandem can find Codex.** It looks on `PATH`, in `~/.local/bin`, and on macOS and Linux in Homebrew's folder and `/usr/local/bin`. If Codex is anywhere else (installed through nvm, for example), the desktop app may not see it: link it into `~/.local/bin`. Codex inside WSL can't be woken by Tandem on Windows. After three failed tries Tandem stops, and tries once more each time Codex uses a Tandem tool.
+
+After `/new`, or after you close a Codex terminal, Codex keeps the old session running for about a minute. A comment in that minute can wake the old one.
+
 ## Channel shim fails to start
 
 The `tandem-channel` entry spawns a subprocess. Most failures fall into two buckets:
@@ -563,7 +593,7 @@ your Applications folder and reopen it. `tandem doctor` names this explicitly.
 manifest cannot carry a path that only makes sense on one machine:
 
 - the **Tandem plugin**'s two MCP servers and two monitors (see the previous section),
-- the **Cowork** guest registry, where a host path would be meaningless anyway. (Only a version that offered Cowork setup wrote entries there; it [ships dark](glossary.md#cowork-setup) since ADR-055.)
+- the **Cowork** guest registry, where a host path would be meaningless anyway. (Only v0.28.0 and earlier wrote entries there; that [setup is removed](glossary.md#cowork-setup).)
 
 For those, the remedies are the same as the exit-127 section: start the client from a
 terminal, or put Node on the PATH the GUI launcher provides.
@@ -655,7 +685,7 @@ A link Tandem will not treat as safe also no longer *looks* clickable: it stays 
 
 If Tandem is your registered handler and you open a file it can't accept — an unsupported type, a path that no longer exists, or a folder — it now tells you so. Older builds sat on the welcome document with no message and recorded the reason only in the log.
 
-Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (`.pmd`). The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` or `.pmd` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. (`.pmd` is not registered because other programs use the same extension.) Word (`.docx`) files aren't supported in this version and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
+Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (`.pmd`). The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` or `.pmd` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. (`.pmd` is not registered because other programs use the same extension.) Word (`.docx`) files aren't supported and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
 
 ## Settings say they are read-only
 

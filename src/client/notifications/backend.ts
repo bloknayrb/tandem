@@ -1,5 +1,5 @@
-import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { loadInvoke, notifyTest } from "../tauri/notifications-invoke";
+import { isTauriRuntime } from "../tauri/runtime";
 import type { NotifierBackend } from "./chat-attention";
 import { TEST_NOTIFICATION_TEXT } from "./notification-text";
 import { createTauriNotifier } from "./tauri-notifier";

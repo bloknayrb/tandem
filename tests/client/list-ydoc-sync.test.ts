@@ -1,13 +1,8 @@
 import { initProseMirrorDoc } from "@tiptap/y-tiptap";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { exportYDocToDocx } from "../../src/server/file-io/docx-export.js";
-import { htmlToYDoc } from "../../src/server/file-io/docx-html.js";
 import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { extractText } from "../../src/server/mcp/document.js";
-import { anchoredRange } from "../../src/server/positions.js";
-import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
-import { toFlatOffset } from "../../src/shared/positions/types.js";
 import { productionSchema } from "./editor-roundtrip-harness.js";
 
 /**
@@ -172,87 +167,6 @@ describe("Y.Doc → ProseMirror list corpus (#1664)", () => {
 
   describe("shapes that were already valid stay valid", () => {
     it.each(ALREADY_VALID)("%s", (_label, md) => expectSurvivesBind(md));
-  });
-
-  /**
-   * The `.docx` loader is the OTHER producer of these Y.Docs, and it was still
-   * building the invalid shapes after the markdown side was fixed — `case "ul"`,
-   * `case "ol"` and `case "table"` in `docx-html.ts` insert only the children
-   * they find, so a childless Word list or table was built and then evicted by
-   * the same `createNodeFromYElement` path.
-   *
-   * `<li>` is absent here on purpose: `collectBlockChildren` has always given an
-   * empty list item a paragraph, which is why the `.docx` path never had the
-   * markdown side's bug and why only the containers ABOVE the item needed a guard.
-   */
-  describe("the .docx loader builds no empty containers (#1664)", () => {
-    it.each([
-      ["empty <ul>", "<p>keep</p><ul></ul><p>tail</p>"],
-      ["empty <ol>", "<p>keep</p><ol></ol><p>tail</p>"],
-      ["empty <table>", "<p>keep</p><table></table><p>tail</p>"],
-      ["empty <li> (already guarded)", "<p>keep</p><ul><li></li></ul><p>tail</p>"],
-      ["control: a real list", "<p>keep</p><ul><li><p>x</p></li></ul><p>tail</p>"],
-    ])("%s", (_label, html) => {
-      const doc = new Y.Doc();
-      try {
-        htmlToYDoc(doc, html);
-        const beforeMd = saveMarkdown(doc);
-        initProseMirrorDoc(doc.getXmlFragment("default"), SCHEMA);
-        expect(saveMarkdown(doc)).toBe(beforeMd);
-      } finally {
-        doc.destroy();
-      }
-    });
-  });
-
-  /**
-   * Exported Word-comment anchors (#1664 fallout).
-   *
-   * `blockToDocx` charged `getHeadingPrefixLength` for every heading, but the
-   * flat projection carries a `"## "` prefix only for a TOP-LEVEL one — so a
-   * nested heading walked 2-4 characters the document does not contain and
-   * displaced every comment anchor after it. Reachable before as `> # Quoted`;
-   * the widening made the everyday `- # Section` spelling loadable.
-   */
-  describe("docx export cursor tracks the flat projection (#1664)", () => {
-    it.each([
-      ["heading inside a list item", "- # Section\n- tail text\n"],
-      ["heading inside a blockquote", "> # Quoted\n\ntail text\n"],
-      ["top-level heading (control: prefix IS charged)", "# Top\n\ntail text\n"],
-    ])("%s", async (_label, md) => {
-      const doc = new Y.Doc();
-      const drift: string[] = [];
-      const warn = console.warn;
-      const error = console.error;
-      console.warn = console.error = (...a: unknown[]) => {
-        if (String(a[0]).includes("cursor drift")) drift.push(String(a[0]));
-      };
-      try {
-        loadMarkdown(doc, md);
-        const flat = extractText(doc);
-        const at = flat.indexOf("tail");
-        const anchored = anchoredRange(doc, toFlatOffset(at), toFlatOffset(at + 4));
-        expect(anchored.ok).toBe(true);
-        if (anchored.ok) {
-          doc.getMap(Y_MAP_ANNOTATIONS).set("c1", {
-            id: "c1",
-            author: "claude",
-            type: "comment",
-            content: "x",
-            status: "pending",
-            timestamp: 1,
-            range: anchored.range,
-            relRange: anchored.fullyAnchored ? anchored.relRange : undefined,
-          });
-        }
-        await exportYDocToDocx(doc);
-        expect(drift, drift[0] ?? "").toEqual([]);
-      } finally {
-        console.warn = warn;
-        console.error = error;
-        doc.destroy();
-      }
-    });
   });
 
   it("keeps the whole document when only one item among many is affected", () => {

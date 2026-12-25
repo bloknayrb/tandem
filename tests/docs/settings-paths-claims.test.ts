@@ -57,8 +57,6 @@ const NOT_OURS = [
   "Settings** → **Secrets and variables",
   "Settings → Apps",
   "Settings → Trigger events",
-  // The dark Cowork setup's own row, which no shipped page shows (ADR-055).
-  "Settings → Cowork",
 ];
 
 /** Labels the reorganization retired. */

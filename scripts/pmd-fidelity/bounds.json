@@ -1,5 +1,5 @@
 {
-  "$comment": "Bounds for scripts/pmd-fidelity.ts. startPt and agreementPt are ADR-061's. Each leg's a, k, passing steps and the browser they were measured on are recorded by hand from that leg's --measure run in CI, never by a script; a judged leg fails when its browser is not the one recorded. No leg is recorded yet: the figures in ADR-061 were measured on a local Chromium 158, not the build CI runs.",
+  "$comment": "Bounds for scripts/pmd-fidelity.ts. startPt and agreementPt are ADR-063's. Each leg's a, k, passing steps and the browser they were measured on are recorded by hand from that leg's --measure run in CI, never by a script; a judged leg fails when its browser is not the one recorded. No leg is recorded yet: the figures in ADR-063 were measured on a local Chromium 158, not the build CI runs.",
   "startPt": 0.1,
   "agreementPt": 0.005,
   "legs": {}

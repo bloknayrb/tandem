@@ -2,7 +2,7 @@
  * An annotation's identity is its Y.Map key — the reconciler and its token.
  *
  * Every minting path stores a record under its own id, but a browser CRDT
- * update, a session blob (`Y.applyUpdate`) or the `.docx` drift path can leave
+ * update or a session blob (`Y.applyUpdate`) can leave
  * a record under key K whose stored `id` is X. Reads stamp the key
  * (`atMapKey`); this module repairs the stored value and, before that, makes
  * the one consequence a read cannot undo safe: replies an older client filed

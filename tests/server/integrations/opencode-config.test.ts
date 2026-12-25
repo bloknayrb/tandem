@@ -216,14 +216,17 @@ describe("opencode integration (Phase 2)", () => {
         vi.stubEnv("PATH", dir);
         vi.stubEnv("TANDEM_OPENCODE_CMD", "");
         try {
-          const launch = await createOpenCodeAdapter().resolveLaunch({
-            acpHandle: "acp_x",
-            serverName: "tandem_x",
-            agentName: "tandem",
-            mcpUrl: "http://127.0.0.1:1/mcp",
-            workdir: tmpRoot,
-            env: process.env,
-          });
+          const launch = await createOpenCodeAdapter().resolveLaunch(
+            {
+              acpHandle: "acp_x",
+              serverName: "tandem_x",
+              agentName: "tandem",
+              mcpUrl: "http://127.0.0.1:1/mcp",
+              workdir: tmpRoot,
+              env: process.env,
+            },
+            new AbortController().signal,
+          );
           expect(launch).toMatchObject({
             code: "install-unfinished",
             detail: expect.stringContaining("npm install -g @opencode/cli@latest"),
@@ -575,6 +578,7 @@ describe("opencode integration (Phase 2)", () => {
           errors: [],
           staleTokenTargets: [],
           unconnected: ["OpenCode"],
+          tokenless: [],
         });
         expect(fs.readFileSync(cfgPath, "utf8")).toBe(text);
       });
@@ -607,14 +611,17 @@ describe("opencode integration (Phase 2)", () => {
         const exe = process.platform === "win32" ? `${custom}.exe` : custom;
         if (exe !== custom) fs.writeFileSync(exe, "MZ");
         vi.stubEnv("TANDEM_OPENCODE_CMD", exe);
-        const launch = await createOpenCodeAdapter().resolveLaunch({
-          acpHandle: "acp_x",
-          serverName: "tandem_x",
-          agentName: "tandem",
-          mcpUrl: "http://127.0.0.1:1/mcp",
-          workdir: tmpRoot,
-          env: process.env,
-        });
+        const launch = await createOpenCodeAdapter().resolveLaunch(
+          {
+            acpHandle: "acp_x",
+            serverName: "tandem_x",
+            agentName: "tandem",
+            mcpUrl: "http://127.0.0.1:1/mcp",
+            workdir: tmpRoot,
+            env: process.env,
+          },
+          new AbortController().signal,
+        );
         // Found by that variable; the stand-in cannot say its version on Windows.
         if (process.platform === "win32") expect(launch).toMatchObject({ code: "cli-unusable" });
         else expect(launch).toMatchObject({ ok: true, command: path.resolve(exe) });

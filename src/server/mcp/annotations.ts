@@ -311,7 +311,7 @@ const THREAD_NOT_OWNED_REMEDY =
  * forget one (#1000 security review R1):
  *   1. only a Claude-facing `comment` parent exposes replies at all (#1619);
  *   2. the reply's author is `"user"` or `"claude"`, written as an allow-list:
- *      an imported Word reply (`"import"`), an unknown author and a missing
+ *      an imported reply (`"import"`), an unknown author and a missing
  *      one are all withheld (#2460). Pull cannot copy push's user-only rule,
  *      because `tandem_getAnnotations` and `tandem_exportAnnotations` return
  *      Claude's own replies; and
@@ -319,7 +319,7 @@ const THREAD_NOT_OWNED_REMEDY =
  *      (`replyPrivacyAllows`, shared with the push gate), so a private reply
  *      stays stripped after a note→comment promotion and a non-boolean value
  *      (`"true"`, `1`, `null`, …) fails closed (#2460).
- * This is the only copy of the author rule on the pull side: `file-io/docx.ts`
+ * This is the only copy of the author rule on the pull side: `file-io/annotation-report.ts`
  * and `inbox-selection.ts`'s `replyWaits` restate the privacy half only,
  * because their input has already passed here.
  * The replies Y.Map is only walked for a Claude-facing comment.
@@ -537,6 +537,18 @@ function withAnchorVerdicts(refreshed: readonly RefreshResult[]): {
   };
 }
 
+/**
+ * The `default` arm of a switch over a lifecycle result. A new arm fails to
+ * compile at the call, naming itself; without a `default` the switch would fall
+ * off the end, and the only complaint would be about an `undefined` return.
+ *
+ * `INTERNAL_ERROR`, not `INTERNAL`: MCP's own catch-all (`response.ts`) is the
+ * former, and `INTERNAL` is the `/api` surface's code (`routes/_shared.ts`).
+ */
+function unhandledOutcome(verb: "resolve" | "remove" | "edit", result: never): McpToolResult {
+  return mcpError("INTERNAL_ERROR", `unhandled ${verb} outcome: ${JSON.stringify(result)}`);
+}
+
 export function registerAnnotationTools(server: ToolHost): void {
   // `tandem_getAnnotations`' output shape, decided once per registration
   // (#2465; the local-model mark, #1123 item 31 F1): with local-period records
@@ -721,7 +733,7 @@ export function registerAnnotationTools(server: ToolHost): void {
         results = results.filter((a) => !hideFromAI(a, modeState));
 
         // ADR-027 + #1000: only comment parents expose replies, and `private`
-        // replies (note-authored or imported Word threads) are stripped even
+        // replies (note-authored or imported threads) are stripped even
         // after a note→comment promotion. `channelVisibleReplies` enforces both
         // gates so this read site can't drift from the export path / observer.
         // The trailing Solo filter hides a user's own reply on a Claude comment
@@ -807,8 +819,8 @@ export function registerAnnotationTools(server: ToolHost): void {
           case "not-found":
             return noClaim(mcpError("NOT_FOUND", `Annotation ${id} not found`));
           case "invalid-note":
-            // Same envelope `tandem_editAnnotation` returns for a note, so the two
-            // write paths now answer identically rather than disagreeing.
+            // The same code `tandem_editAnnotation` returns for a note; the
+            // sentence names this tool's own verb.
             return noClaim(
               mcpError(
                 "INVALID_ARGUMENT",
@@ -834,21 +846,8 @@ export function registerAnnotationTools(server: ToolHost): void {
                   : `Annotation ${id} carries suggestedText, which an MCP accept does not apply. Leave it for the user to accept in the editor.`,
               ),
             );
-          default: {
-            // A new `LifecycleResult` arm errors HERE, naming it — the shape the
-            // remove switch uses, for the same reason.
-            //
-            // `INTERNAL_ERROR`, not `INTERNAL`: the two are different strings on
-            // the wire, and MCP's own catch-all is `INTERNAL_ERROR`
-            // (`response.ts:118`). `INTERNAL` is the `/api` surface's code
-            // (`routes/_shared.ts`) and stays there — these two sites had it by
-            // accident, which gave the MCP surface two codes for one condition.
-            const unhandled: never = result;
-            return mcpError(
-              "INTERNAL_ERROR",
-              `unhandled resolve outcome: ${JSON.stringify(unhandled)}`,
-            );
-          }
+          default:
+            return unhandledOutcome("resolve", result);
         }
       }),
     ),
@@ -888,18 +887,8 @@ export function registerAnnotationTools(server: ToolHost): void {
                 `Annotation ${id} is user-private (a note, a private comment or a user highlight) and cannot be removed by Claude`,
               ),
             );
-          default: {
-            // A new `RemoveResult` arm errors HERE, naming it. Without this the
-            // switch falls off the end and the only complaint is `withErrorBoundary`
-            // rejecting the inferred `Promise<… | undefined>` — a message that
-            // never mentions the arm or this switch, and whose obvious fix is a
-            // generic `default` that swallows it.
-            const unhandled: never = result;
-            return mcpError(
-              "INTERNAL_ERROR",
-              `unhandled remove outcome: ${JSON.stringify(unhandled)}`,
-            );
-          }
+          default:
+            return unhandledOutcome("remove", result);
         }
       }),
     ),
@@ -983,6 +972,8 @@ export function registerAnnotationTools(server: ToolHost): void {
                 editedAt: result.annotation.editedAt,
                 documentId: store.documentId,
               });
+            default:
+              return unhandledOutcome("edit", result);
           }
         }),
     ),
@@ -1089,9 +1080,9 @@ export function registerAnnotationTools(server: ToolHost): void {
         const reconciled = store.reconciled();
         const enriched = exportable.map((ann) => ({
           ...withLocalModelMark(ann),
+          promotedAt: undefined, // The editor's own (#2461); the pull tools' schemas drop it.
           ...anchorOf(ann),
-          // ADR-027 + #1000: comment-only + `private`-stripped (see
-          // tandem_getAnnotations / channelVisibleReplies).
+          // ADR-027 + #1000: comment-only + `private`-stripped (channelVisibleReplies).
           //
           // The second filter is NOT redundant: `channelVisibleReplies` carries
           // only the ADR-027 gates and has no Solo dimension, so a user reply on

@@ -10,14 +10,14 @@ import { z } from "zod";
  * Never stores arbitrary untrusted `clientInfo.name` strings: unknown clients
  * map to `"other"` (rendered as `"Assistant"`, #2455 L1).
  */
-export const CLIENT_ATTRIBUTION_VALUES = ["claude", "opencode", "other"] as const;
+export const CLIENT_ATTRIBUTION_VALUES = ["claude", "opencode", "codex", "other"] as const;
 
 export const ClientAttributionSchema = z.enum(CLIENT_ATTRIBUTION_VALUES);
 export type ClientAttribution = z.infer<typeof ClientAttributionSchema>;
 
 /** Runtime allowlist check for `sanitizeAnnotation` and defensive readers. */
 export function isClientAttribution(value: unknown): value is ClientAttribution {
-  return value === "claude" || value === "opencode" || value === "other";
+  return (CLIENT_ATTRIBUTION_VALUES as readonly unknown[]).includes(value);
 }
 
 /** The record field for a valid attribution, or nothing: absent stays absent. */
@@ -49,6 +49,8 @@ export function classifyClientName(clientName?: string): ClientAttribution | und
   if (normalized === "opencode" || normalized.startsWith("opencode-")) {
     return "opencode";
   }
+  // Every Codex surface sends this one name; a lookalike stays "other".
+  if (normalized === "codex-mcp-client") return "codex";
   return "other";
 }
 
@@ -58,6 +60,7 @@ export function classifyClientName(clientName?: string): ClientAttribution | und
  */
 export function clientAttributionLabel(attribution?: ClientAttribution): string | undefined {
   if (attribution === "opencode") return "OpenCode";
+  if (attribution === "codex") return "Codex";
   if (attribution === "other") return "Assistant";
   return undefined;
 }

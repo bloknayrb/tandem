@@ -78,6 +78,7 @@ function promotedAnnotation(ann: Annotation, tandemMode: TandemMode): Annotation
     author: ann.author === "import" ? ("user" as const) : ann.author,
     audience: "outbound" as const,
     promotedFrom: "note" as const,
+    promotedAt: Date.now(),
     rev: (ann.rev ?? 0) + 1,
     // WS-A2 (A-F2): a note promoted to a comment while in Solo is a held comment
     // — mark it so the badge + fail-closed restart match a directly-created
@@ -102,8 +103,8 @@ export function sendNoteToClaude(
   //
   // NOT because the tag is what makes the channel emit the note→comment
   // promotion event — it is not. Client origins are local to this process;
-  // Hocuspocus re-tags every incoming update with the `Connection`
-  // (hocuspocus-server.esm.js:1408 -> :1151), so the server's skip set never
+  // Hocuspocus re-tags every incoming update with the client's connection
+  // (`src/server/yjs/client-origin.ts`), so the server's skip set never
   // sees this value. The reason to tag is auditability and one mental model:
   // a bare map.set is invisible to `audit:origins` and to any future reader
   // trying to establish who wrote what. See docs/gotchas.md.

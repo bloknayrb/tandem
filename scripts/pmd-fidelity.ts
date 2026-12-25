@@ -121,7 +121,7 @@ interface StepResult {
   worstWidth: number;
   worstPerPt: number;
   failures: string[];
-  /** Start and baseline misses: ADR-061's fixed bound, judged on every leg. */
+  /** Start and baseline misses: ADR-063's fixed bound, judged on every leg. */
   misses: string[];
 }
 

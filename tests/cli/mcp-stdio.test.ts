@@ -1,26 +1,25 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
-import {
-  SdkErrorCode,
-  SdkHttpError,
-  StreamableHTTPClientTransport,
-} from "@modelcontextprotocol/client";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   carriedSessionNotFound,
-  describeServerName,
-  getRequestId,
-  getResponseId,
-  isReplayId,
   isSseStreamLostError,
   isStaleSessionError,
-  makeReplayId,
   nextBackoffMs,
   PREFLIGHT_GRACE_MS,
   parseTimeoutMs,
   readAndValidateAuthToken,
 } from "../../src/cli/mcp-stdio.js";
+import {
+  describeServerName,
+  getRequestId,
+  getResponseId,
+  isReplayId,
+  makeReplayId,
+} from "../../src/cli/mcp-stdio-messages.js";
+import { allocPort } from "../helpers/alloc-port.js";
 import { expectWithinMs } from "../helpers/timing.js";
 
 interface ChildOutput {
@@ -1477,9 +1476,24 @@ describe("stale-session helper predicates", () => {
       expect(isStaleSessionError(httpError(404, "Error POSTing to endpoint: {}"))).toBe(true);
     });
 
-    it("is true for the error the installed SDK really throws", () => {
-      const thrown = new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, "x", { status: 404 });
-      expect(isStaleSessionError(thrown)).toBe(true);
+    it("both 404 readers know the error the installed SDK really throws", async () => {
+      const port = await allocPort();
+      const refusing = createServer((_req, res) => {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end('{"jsonrpc":"2.0","error":{"code":-32001,"message":"Session not found"},"id":1}');
+      }).listen(port, "127.0.0.1");
+      const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
+      try {
+        await transport.start();
+        const thrown: unknown = await transport
+          .send({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+          .catch((err: unknown) => err);
+        expect(isStaleSessionError(thrown)).toBe(true);
+        expect(carriedSessionNotFound(thrown)).toBe(true);
+      } finally {
+        await transport.close();
+        await new Promise<void>((resolve) => refusing.close(() => resolve()));
+      }
     });
 
     it("is false for errors with no status and for near-misses", () => {
@@ -2459,6 +2473,64 @@ describe("mcp-stdio re-initializes on a stale upstream session", () => {
     expect(child.exitCode).toBeNull();
   }, 60_000);
 
+  it("answers the era probe and an early ping itself, with nothing in the log (#2288)", async () => {
+    const fake = await makeSessionServer();
+    child = spawnBridge(fake.port);
+    const io = collect(child);
+    await new Promise((r) => setTimeout(r, 700));
+
+    // Claude Code's opening move, with id 0 because an SDK client counts from it.
+    const probe = { jsonrpc: "2.0", id: 0, method: "server/discover", params: {} };
+    child.stdin.write(`${JSON.stringify(probe)}\n`);
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 0 } })}\n`,
+    );
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: "", method: "ping" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), "").length === 1, "ping answer");
+    expect(responsesFor(io.stdout(), 0)).toEqual([
+      { jsonrpc: "2.0", id: 0, error: { code: -32601, message: "Method not found" } },
+    ]);
+    expect(responsesFor(io.stdout(), "")[0]?.result).toEqual({});
+
+    await handshake(child, io, fake);
+    expect(fake.posts.map((p) => p.body.method)).toEqual([
+      "initialize",
+      "notifications/initialized",
+    ]);
+    // With a session open, a ping is the server's to answer.
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 5, method: "ping" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), 5).length === 1, "forwarded ping");
+    expect(responsesFor(io.stdout(), 5)[0]?.result).toMatchObject({ echo: "ping" });
+    expect(io.stderr()).not.toContain("[tandem mcp-stdio]");
+  }, 60_000);
+
+  it("a ping while initialize is in flight does not cost the session being opened", async () => {
+    const fake = await makeSessionServer();
+    fake.stallInitializes(1);
+    child = spawnBridge(fake.port);
+    const io = collect(child);
+    await new Promise((r) => setTimeout(r, 700));
+
+    child.stdin.write(`${JSON.stringify(INITIALIZE)}\n`);
+    await waitFor(() => fake.initCount() === 1, "initialize to reach the server");
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), 2).length === 1, "ping answer");
+    expect(responsesFor(io.stdout(), 2)[0]?.result).toEqual({});
+
+    fake.releaseStalledInitializes();
+    await waitFor(() => responsesFor(io.stdout(), 1).length === 1, "initialize response");
+    expect(responsesFor(io.stdout(), 1)[0]?.error).toBeUndefined();
+    expect(fake.initCount()).toBe(1);
+  }, 60_000);
+
+  it("answers the era probe at once while the server is still down (#2288)", async () => {
+    child = spawnBridge(await reservePort());
+    const io = collect(child);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "server/discover" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), 0).length === 1, "probe answer");
+    expect(responsesFor(io.stdout(), 0)[0]?.error).toMatchObject({ code: -32601 });
+  }, 60_000);
+
   it("recovers after a replayed handshake the server accepts and never answers", async () => {
     const fake = await makeSessionServer();
     // The replay deadline is min(request timeout, 15s) — shrink both together.
@@ -2466,7 +2538,7 @@ describe("mcp-stdio re-initializes on a stale upstream session", () => {
     const io = collect(child);
     await handshake(child, io, fake);
 
-    // A wedged server event loop (a large .docx import) accepts the POST and
+    // A wedged server event loop (a large document import) accepts the POST and
     // never answers. Without a deadline `reconnecting` latches forever: every
     // later request queues and times out, and the bridge never recovers even
     // once the server returns. That is strictly worse than the original bug.

@@ -47,7 +47,6 @@ export const API_RENAME = "/api/rename";
 export const API_UPLOAD = "/api/upload";
 export const API_SCRATCHPAD = "/api/scratchpad";
 export const API_CONVERT = "/api/convert";
-export const API_APPLY_CHANGES = "/api/apply-changes";
 // Raw-markdown source view/edit (#1021). GET returns the document's literal
 // markdown; POST replaces the Y.Doc content from a user-supplied markdown string.
 export const API_DOCUMENT_RAW = "/api/document/raw";
@@ -58,6 +57,7 @@ export const API_PMD_VIEW = "/api/pmd/view";
 export const API_PMD_ASSET = "/api/pmd/asset";
 // An open .pmd laid out into real pages (LAYOUT.md), and one of those pages as SVG.
 export const API_PMD_PAGES = "/api/pmd/pages";
+export const API_PMD_PDF = "/api/pmd/pdf";
 export const API_PMD_PAGE = "/api/pmd/page";
 /** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
 export const API_PMD_COMMENTS = "/api/pmd/comments";

@@ -35,7 +35,7 @@ export interface ClaudeCliStatusState {
  * Probe (and optionally install) the `claude` CLI for the integration wizard's
  * empty state.
  *
- * Unlike {@link createCoworkStatus} there is **no polling** — binary presence
+ * There is **no polling** — binary presence
  * only changes on an explicit install or a user-initiated "Check again", so the
  * status is fetched once per activation and on `refetch()`.
  *

@@ -22,6 +22,7 @@ import {
   pmPosToFlatOffset,
   pmSelectionToFlat,
 } from "../../positions";
+import { afterYjsTransaction } from "./after-yjs-transaction";
 
 /** Exported so a test can read the decoration set back; see #1669. */
 export const awarenessPluginKey = new PluginKey("tandemAwareness");
@@ -170,15 +171,15 @@ export const AwarenessExtension = Extension.create<{
         },
 
         view(editorView) {
-          const observer = () => {
-            const tr = editorView.state.tr.setMeta(awarenessPluginKey, true);
-            editorView.dispatch(tr);
-          };
-          awarenessMap.observe(observer);
+          const redraw = afterYjsTransaction(ydoc, () => {
+            editorView.dispatch(editorView.state.tr.setMeta(awarenessPluginKey, true));
+          });
+          awarenessMap.observe(redraw.request);
 
           return {
             destroy() {
-              awarenessMap.unobserve(observer);
+              redraw.cancel();
+              awarenessMap.unobserve(redraw.request);
             },
           };
         },

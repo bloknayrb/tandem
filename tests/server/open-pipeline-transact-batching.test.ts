@@ -1,7 +1,6 @@
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { fileURLToPath } from "url";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
@@ -25,14 +24,6 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   watchFile: vi.fn(),
 }));
 
-// Mocked so M1a can assert that the docx-with-comments success path does NOT
-// fire either the extract-failure or the inject-failure notification. Pattern
-// from tests/server/annotations/store.test.ts:17-22.
-vi.mock(import("../../src/server/notifications.js"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/server/notifications.js")>();
-  return { ...actual, pushNotification: vi.fn() };
-});
-
 // Mock node:crypto's randomUUID so the upload-path test can pre-compute the
 // synthetic docId that openFromUpload will mint, then pre-subscribe to
 // the matching Y.Doc before invoking the opener. The mock falls through to
@@ -54,21 +45,16 @@ import { openFromDisk, openFromUpload } from "../../src/server/documents/open.js
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { docIdFromPath } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { pushNotification } from "../../src/server/notifications.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
-import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { INTERNAL_ORIGIN } from "../../src/shared/origins.js";
 import { UPLOAD_PREFIX } from "../../src/shared/paths.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
-import { buildDocxWithComments } from "../helpers/docx-fixtures.js";
+import { pmdText } from "../helpers/pmd-fixture.js";
 import {
   asChangedKey,
   listenForTransactions,
   type TxnRecord,
 } from "../helpers/yjs-transactions.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DOCX_FIXTURE = path.resolve(__dirname, "../e2e/fixtures/single-paragraph.docx");
 
 let tmpDir: string;
 
@@ -134,7 +120,7 @@ async function captureUpdatesDuringOpen(
 // the synthetic docId that openFromUpload will mint.
 async function captureUpdatesDuringOpenFromContent(
   fileName: string,
-  content: string | Buffer,
+  content: string,
 ): Promise<{ updates: TxnRecord[]; doc: Y.Doc }> {
   const uuid = "test-uuid-batching";
   cryptoMocks.randomUUID.mockImplementation(() => uuid);
@@ -193,49 +179,14 @@ describe("loadContentIntoDoc — batching contract (#609)", () => {
     assertSingleBatchedPopulate(doc, updates);
   });
 
-  it("docx: populate is batched into one XmlFragment transaction", async () => {
-    // Use the e2e docx fixture (no embedded comments). Exercises the docx
-    // structural branch (loadDocx + htmlToYDoc) rather than the markdown
-    // branch — guards against a refactor that hoists htmlToYDoc out of the
-    // shared transact closure.
-    const buffer = await fs.readFile(DOCX_FIXTURE);
-    const filePath = path.join(tmpDir, "single-paragraph.docx");
-    await fs.writeFile(filePath, buffer);
+  it("pmd: populate is batched into one XmlFragment transaction", async () => {
+    // The `.pmd` structural branch rather than the markdown one: guards against
+    // a refactor that hoists its apply out of the shared transact closure.
+    const filePath = path.join(tmpDir, "stress.pmd");
+    await fs.writeFile(filePath, pmdText(buildStressMarkdown(80)));
 
     const { updates, doc } = await captureUpdatesDuringOpen(filePath);
     assertSingleBatchedPopulate(doc, updates);
-  });
-
-  // M1a — Docx-with-comments success path. The PR's batching test only used a
-  // comment-free fixture, so injectCommentsAsAnnotations' inner-transact flatten
-  // had no regression coverage. This test proves comments actually land as
-  // annotations, the inner transact flattens into the outer (annotations land
-  // in the SAME transaction as the fragment), and the success path emits no
-  // notifications.
-  it("docx-with-comments: annotations land in the SAME flattened populate transact", async () => {
-    const buffer = await buildDocxWithComments(3);
-    const filePath = path.join(tmpDir, "with-comments.docx");
-    await fs.writeFile(filePath, buffer);
-
-    const { updates, doc } = await captureUpdatesDuringOpen(filePath);
-
-    assertSingleBatchedPopulate(doc, updates);
-
-    const fragment = doc.getXmlFragment("default");
-    const annotations = doc.getMap(Y_MAP_ANNOTATIONS);
-    const fragmentTouch = updates.find((u) => u.changedTypes.has(asChangedKey(fragment)));
-    expect(fragmentTouch).toBeDefined();
-    // Inner-transact flatten: the same transaction that touched the fragment
-    // also touched the annotations map. A refactor that hoisted
-    // injectCommentsAsAnnotations OUT of the outer transact (or that no-op'd
-    // it) would fail this assertion.
-    expect(fragmentTouch?.changedTypes.has(asChangedKey(annotations))).toBe(true);
-
-    // 3 comments actually landed as annotations.
-    expect(annotations.size).toBe(3);
-
-    // Success path: no notifications.
-    expect(pushNotification).not.toHaveBeenCalled();
   });
 });
 
@@ -246,11 +197,10 @@ describe("openFromUpload — batching contract (#609)", () => {
     assertSingleBatchedPopulate(doc, updates);
   });
 
-  it("docx upload: populate is batched into one XmlFragment transaction", async () => {
-    const buffer = await fs.readFile(DOCX_FIXTURE);
+  it("pmd upload: populate is batched into one XmlFragment transaction", async () => {
     const { updates, doc } = await captureUpdatesDuringOpenFromContent(
-      "single-paragraph.docx",
-      buffer,
+      "stress.pmd",
+      pmdText(buildStressMarkdown(80)),
     );
     assertSingleBatchedPopulate(doc, updates);
   });

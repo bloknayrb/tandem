@@ -1,7 +1,6 @@
 /**
- * Shared styles for the `tandem-banner*` surfaces. Six consumers today:
- * ConnectionBanner, ExternalConflictBanner, FidelityReportBanner,
- * ReviewOnlyBanner, UpdaterBanner, WakeStallBanner.
+ * Shared styles for the `tandem-banner*` surfaces. Consumers include
+ * ConnectionBanner, ExternalConflictBanner, UpdaterBanner and WakeStallBanner.
  *
  * Imported from each component's <script> block (not <style>), which makes
  * these rules global and unscoped — that's intentional, since every surface
@@ -115,8 +114,7 @@ body.tandem-reduce-motion .tandem-banner {
    with no other persistent in-editor signal. `top: 0` pins it to the top of
    the nearest scrolling ancestor, which is exactly `.editor-scroll` for this
    banner's mount point. Deliberately its own modifier, not folded into
-   `.tandem-banner--warning`, which FidelityReportBanner also uses — that
-   banner's placement is unchanged by this PR. */
+   `.tandem-banner--warning`, which other banners also use. */
 .tandem-banner--sticky {
   position: sticky;
   top: 0;

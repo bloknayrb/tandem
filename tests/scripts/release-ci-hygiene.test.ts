@@ -451,6 +451,16 @@ describe("#1949 the accepted signing-job exposure keeps its tracked bound", () =
       shell: true,
     });
     expect(run.stdout.trim(), run.stderr).toBe(`tauri-cli ${version}`);
+
+    // Local builds use the same copy. An older `cargo tauri` on the machine has an
+    // installer template without a hook that installer-hook.nsi needs.
+    for (const [name, script] of Object.entries<string>(pkg.scripts)) {
+      expect(script, name).not.toMatch(/cargo tauri/);
+    }
+    expect(pkg.scripts["build:tauri"]).toMatch(/&& tauri build$/);
+    expect(
+      readFileSync(path.join(ROOT, "scripts/staging-update/build-staging.mjs"), "utf8"),
+    ).not.toMatch(/run\("cargo"/);
   });
 
   it("the Apple credentials reach the build on the macOS legs only (bound item 8)", () => {

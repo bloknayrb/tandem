@@ -1,6 +1,5 @@
 import net from "node:net";
-import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
-import type { Hocuspocus } from "@hocuspocus/server";
+import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import * as Y from "yjs";
@@ -9,12 +8,14 @@ import { populateYDoc } from "../../src/server/mcp/document.js";
 import {
   getDocument,
   getOrCreateDocument,
+  type HocuspocusServer,
   installHocuspocusLifecycle,
   resetHocuspocusLifecycleForTesting,
   startHocuspocus,
 } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
 import { makeDoc } from "../helpers/ydoc-factory.js";
 
 /**
@@ -28,14 +29,6 @@ import { makeDoc } from "../helpers/ydoc-factory.js";
  * Real WebSockets, real Hocuspocus — not mocks: the ordering guarantee
  * (rejection precedes ALL sync processing) is exactly what mocks can't prove.
  */
-
-/** ws subclass that presents an allowlisted Origin (the server's DNS-rebinding
- *  check requires one; the v3 provider constructs the socket with one arg). */
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: "http://127.0.0.1" } });
-  }
-}
 
 /** ws subclass presenting a disallowed Origin — simulates a DNS-rebinding page. */
 class EvilOriginWebSocket extends WebSocket {
@@ -83,22 +76,17 @@ function populateServerDoc(roomName: string, text: string): Y.Doc {
 }
 
 function makeClient(port: number, roomName: string, token: string | null, ydoc?: Y.Doc) {
-  return new HocuspocusProvider(
-    // WebSocketPolyfill forwards to the internal `new HocuspocusProviderWebsocket(configuration)`
-    // at runtime (same pattern as yjsSync.svelte.ts's `withBackoff`), but the
-    // provider's `url`-branch type only advertises `url`/`preserveTrailingSlash`.
-    {
-      url: `ws://127.0.0.1:${port}`,
-      name: roomName,
-      document: ydoc ?? new Y.Doc(),
-      token,
-      WebSocketPolyfill: LoopbackOriginWebSocket as unknown as typeof globalThis.WebSocket,
-    } as HocuspocusProviderConfiguration,
-  );
+  return new HocuspocusProvider({
+    url: `ws://127.0.0.1:${port}`,
+    name: roomName,
+    document: ydoc ?? new Y.Doc(),
+    token,
+    WebSocketPolyfill: LoopbackOriginWebSocket,
+  });
 }
 
 describe("stale-tab generation gate", () => {
-  let hp: Hocuspocus;
+  let hp: HocuspocusServer;
   let port: number;
   let currentGen: string | null;
   const clients: HocuspocusProvider[] = [];
@@ -188,7 +176,7 @@ describe("stale-tab generation gate", () => {
   });
 
   it("rejects a client with no token at all", async () => {
-    // The v3 provider sends an empty-string Auth message when token is null —
+    // The provider sends an empty-string Auth message when token is null —
     // it must not pass the gate.
     const tokenless = makeClient(port, "room-no-token", null);
     clients.push(tokenless);
@@ -197,8 +185,7 @@ describe("stale-tab generation gate", () => {
   });
 
   it("rejects a disallowed origin even with a valid generation token", async () => {
-    // Pins the origin check that runs inside onAuthenticate (the authoritative
-    // DNS-rebinding copy — onConnect's copy races queued message processing).
+    // The handshake itself is refused (`sync-socket.test.ts` pins the 403).
     // The token is VALID so only the origin can be what rejects this client.
     populateServerDoc("room-evil-origin", "server content");
     const evil = new HocuspocusProvider({
@@ -206,17 +193,13 @@ describe("stale-tab generation gate", () => {
       name: "room-evil-origin",
       document: makeDoc("evil content"),
       token: "gen-current",
-      // See makeClient() above for why WebSocketPolyfill needs this cast.
-      WebSocketPolyfill: EvilOriginWebSocket as unknown as typeof globalThis.WebSocket,
-    } as HocuspocusProviderConfiguration);
+      WebSocketPolyfill: EvilOriginWebSocket,
+    });
     clients.push(evil);
 
-    // Either gate may win the race (onAuthenticate → authenticationFailed,
-    // onConnect → socket close); the invariant is that sync NEVER happens.
     const outcome = await Promise.race([
       waitForEvent(evil, "synced").then(() => "synced"),
-      waitForEvent(evil, "authenticationFailed").then(() => "rejected"),
-      waitForEvent(evil, "disconnect").then(() => "rejected"),
+      waitForEvent(evil, "close").then(() => "rejected"),
     ]);
     expect(outcome).toBe("rejected");
     await sleep(300);

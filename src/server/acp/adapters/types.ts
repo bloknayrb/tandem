@@ -1,10 +1,10 @@
-import type { AcpErrorCode } from "../../../shared/acp/contract.js";
-import type { AcpHttpMcpServer } from "../protocol.js";
+import type { AcpAgentKind, AcpErrorCode } from "../../../shared/acp/contract.js";
+import type { AcpRequestPermissionParams, AcpSessionUpdateParams } from "../protocol.js";
 import type { AcpModelRetry, AcpProviderRefusal } from "../turns.js";
 
 /**
- * Adapter seam for ACP-compatible agents (ADR-060). Only OpenCode exists; the
- * process, turns, waking and cards know nothing about it beyond this.
+ * Adapter seam for ACP-compatible agents (ADR-060): OpenCode and Codex. The
+ * process, turns, waking and cards know nothing about either beyond this.
  */
 
 /** What this run of the agent is given. Every value is new for each spawn. */
@@ -21,6 +21,12 @@ export interface AcpSpawnContext {
   env: NodeJS.ProcessEnv;
 }
 
+export interface AcpRefusal {
+  ok: false;
+  code: AcpErrorCode;
+  detail: string;
+}
+
 export type AcpLaunchResolution =
   | {
       ok: true;
@@ -29,36 +35,68 @@ export type AcpLaunchResolution =
       env: NodeJS.ProcessEnv;
       /** Values in `args` or `env` that must never be shown or logged. */
       secrets: string[];
+      /** The agent's version, where its ACP side reports another. */
+      version?: string;
+      /** Asked once the session is open, before its first prompt: why it may
+       *  not have one, or null. */
+      recheck?: () => Promise<AcpRefusal | null>;
     }
-  | { ok: false; code: AcpErrorCode; detail: string };
+  | AcpRefusal;
 
-/** A `session/new` answer, or a later update. */
-export interface AcpAgentReport {
-  sessionUpdate?: string;
-  configOptions?: Array<{ id: string; currentValue?: unknown }>;
-  currentModeId?: string;
+/** One tool call as far as the agent has described it. */
+export interface AcpCall {
+  /** Tandem's tool, or null when it is not one of ours. */
+  readonly tool: string | null;
+  /** Not ours, but it only tells the model something. */
+  readonly harmless: boolean;
+  /** What Tandem's tool would be given; undefined until the agent has said. */
+  readonly args?: Record<string, unknown>;
+  /** The agent's own words, which some agents name the tool in. */
+  readonly title?: string;
+  readonly name?: string;
+}
+
+/** What a permission request is about. */
+export interface AcpAskedCall {
+  readonly tool: string | null;
+  /** Set when the request itself repeats them. */
+  readonly args?: Record<string, unknown>;
 }
 
 export interface AcpAgentAdapter {
-  readonly kind: "opencode";
-  readonly displayName: string;
-  /** Find the program and build its command line and environment. */
-  resolveLaunch(ctx: AcpSpawnContext): Promise<AcpLaunchResolution>;
+  readonly kind: AcpAgentKind;
+  /** Find the program and build its command line and environment. `signal`
+   *  fires when nobody wants this start any more. */
+  resolveLaunch(ctx: AcpSpawnContext, signal: AbortSignal): Promise<AcpLaunchResolution>;
+  /** Sent beside what Tandem tells every agent. */
+  readonly clientCapabilities?: Record<string, unknown>;
+  /** `_meta` of `session/new`. */
+  readonly sessionMeta?: Record<string, unknown>;
   /** What the agent takes settings or plugins from in a folder it works under. */
   readonly projectFiles: readonly string[];
-  /**
-   * Whether what the agent just reported says it runs under Tandem's limits:
-   * undefined when it says nothing about that. A session must say yes.
-   */
-  limitsApply(report: AcpAgentReport, ctx: AcpSpawnContext): boolean | undefined;
-  mcpServer(ctx: AcpSpawnContext): AcpHttpMcpServer;
-  /** The Tandem tool a tool call names, or null when it is not one of ours. */
-  tandemTool(call: { title?: string; name?: string }, serverName: string): string | null;
-  /** A tool call that only tells the model its call was wrong. */
-  isHarmlessTool(call: { title?: string; name?: string }): boolean;
+  /** The mode a session under Tandem's limits reports. */
+  limitedMode(ctx: AcpSpawnContext): string;
+  /** What is known of a call after this update, given what was known before. */
+  readCall(
+    update: AcpSessionUpdateParams["update"],
+    before: AcpCall | undefined,
+    serverName: string,
+  ): AcpCall;
+  readRequest(
+    params: AcpRequestPermissionParams,
+    known: AcpCall | undefined,
+    serverName: string,
+  ): AcpAskedCall;
+  /** It asks before every tool, also those Tandem lets it use freely. */
+  readonly asksForEverything?: boolean;
+  /** A turn it ends as "cancelled" without being told to did not finish. */
+  readonly cancelsByItself?: boolean;
   classifyExit(stderrTail: string): AcpErrorCode;
-  /** What a failed turn's error means; total, whatever the agent sent. */
-  classifyTurnError(err: unknown): AcpProviderRefusal | "error";
+  /** Shown in place of what the agent itself says when it fails to start. */
+  readonly errorDetail?: string;
+  /** What a failed turn's error means; total, whatever the agent sent.
+   *  `crashed`: the session is gone though the connection is not. */
+  classifyTurnError(err: unknown): AcpProviderRefusal | "crashed" | "error";
   /** The agent's report that it is asking its model again, or null. */
-  modelRetry(update: Record<string, unknown>): AcpModelRetry | null;
+  modelRetry?(update: Record<string, unknown>): AcpModelRetry | null;
 }

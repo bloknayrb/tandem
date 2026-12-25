@@ -296,17 +296,14 @@ export async function discardReservedBackup(reserved: ReservedBackup): Promise<v
 const PART_MAX_AGE_MS = 60 * 60 * 1000;
 
 /**
- * Remove reserved sweep backups (`sweep-claude-json-*.json.part`) older than
- * an hour: a run killed between reserving and renaming leaves one, empty or
+ * Remove reserved backups (`*.json.part`, any writer's) older than an hour: a run killed between reserving and renaming leaves one, empty or
  * partly written. The age gate keeps a slot another instance is filling.
  */
 async function removeStaleReservedBackups(dir: string): Promise<void> {
   try {
     const cutoff = Date.now() - PART_MAX_AGE_MS;
     for (const name of await readdir(dir)) {
-      if (!name.startsWith(SWEEP_BACKUP_PREFIX) || !name.endsWith(BACKUP_SUFFIX + PART_SUFFIX)) {
-        continue;
-      }
+      if (!name.endsWith(BACKUP_SUFFIX + PART_SUFFIX)) continue;
       const path = join(dir, name);
       try {
         if ((await stat(path)).mtimeMs < cutoff) await rm(path, { force: true });

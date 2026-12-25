@@ -67,7 +67,7 @@ import { nextRev } from "./schema.js";
  * marker, it is a user who has not left Solo.
  *
  * A `null` transaction origin is skipped too. A browser write reaches the server
- * with the Hocuspocus `Connection` object as origin, so null here is a restore
+ * with an origin naming its Hocuspocus connection, so null here is a restore
  * or a doc swap — skipping it is what keeps a restore from re-marking every
  * historical record.
  */

@@ -2,7 +2,8 @@
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
-import { otherAgent } from "../status/tandem-agent.svelte";
+import { createChatAnswerer } from "../hooks/useChatAnswerer.svelte";
+import { recipientKind } from "../status/tandem-agent.svelte";
 import { activationKeydown } from "../utils/keyboard-activate";
 import AnnotationCardActions from "./AnnotationCardActions.svelte";
 import AnnotationEditForm from "./AnnotationEditForm.svelte";
@@ -16,6 +17,7 @@ import ImportedCard from "./ImportedCard.svelte";
 import NoteCard from "./NoteCard.svelte";
 import ReplyThread from "./ReplyThread.svelte";
 import SuggestionCard from "./SuggestionCard.svelte";
+import { waitsForAssistant } from "./waits-for-assistant";
 
 interface Props {
   annotation: Annotation;
@@ -126,8 +128,9 @@ let {
 }: Props = $props();
 
 const agentLabel = createAgentLabel();
-// The card is not told who is at work, and beside OpenCode it may be either.
-const workingName = $derived(otherAgent() === null ? agentLabel.family : "Your AI");
+const chatAnswerer = createChatAnswerer();
+// The card is not told who is at work, and beside another AI it may be either.
+const workingName = $derived(recipientKind() === "claude" ? agentLabel.family : "Your AI");
 
 // Shared edit-mode state owned by the dispatcher; variants are presentational
 // and never own state. The edit form replaces the variant body when isEditing.
@@ -140,6 +143,9 @@ const isPending = $derived(annotation.status === "pending");
 const hasSuggestedText = $derived(annotation.suggestedText !== undefined);
 const canEdit = $derived(onEdit !== undefined);
 const cardLabel = $derived(getCardLabel(annotation));
+const waiting = $derived(
+  waitsForAssistant(annotation, replies, chatAnswerer.localSince, aiDisabled),
+);
 // Privacy: getVisibleReplies returns [] for non-comment annotations, so
 // note/highlight cards never surface the reply disclosure (A13 #798 — the
 // toggle, count, and replies block all gate on this inside ReplyThread).
@@ -252,6 +258,17 @@ function onCardClick(event: MouseEvent) {
   if ((event.target as HTMLElement | null)?.closest("a")) return;
   onClick?.();
 }
+
+/**
+ * A right-click opens a menu and leaves the focus where it was. With the focus
+ * on the card, closing the menu gives it back to the card, which holds a rail
+ * that is only out for the pointer open (#1370).
+ */
+function onCardMouseDown(event: MouseEvent) {
+  if (event.button !== 2) return;
+  if ((event.target as HTMLElement).closest("input, textarea")) return;
+  event.preventDefault();
+}
 </script>
 
 <!-- Keyboard activation on the card root uses plain tabindex, not roving —
@@ -270,6 +287,7 @@ function onCardClick(event: MouseEvent) {
   in:cardEnter={{ enabled: lifecycleMotion, reduceMotion }}
   out:cardExit={{ enabled: lifecycleMotion, reduceMotion, id: annotation.id, modes: exitModes }}
   onclick={onCardClick}
+  onmousedown={onCardMouseDown}
   onkeydown={activationKeydown(() => onClick?.(), { selfOnly: true })}
   tabindex={onClick ? 0 : undefined}
   data-testid="annotation-card-{annotation.id}"
@@ -364,6 +382,7 @@ function onCardClick(event: MouseEvent) {
       {isEditing}
       {canEdit}
       onEnterEdit={enterEditMode}
+      {waiting}
     />
   {:else}
     <CommentCard
@@ -373,6 +392,7 @@ function onCardClick(event: MouseEvent) {
       {isEditing}
       {canEdit}
       onEnterEdit={enterEditMode}
+      {waiting}
     />
   {/if}
 

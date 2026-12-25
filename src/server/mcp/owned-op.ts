@@ -435,17 +435,14 @@ export async function ownedOpen(
 }
 
 /**
- * A document this call just created (`tandem_scratchpad`, the Markdown file
- * `tandem_convertToMarkdown` wrote) becomes the caller's under the take rule,
+ * A document this call just created (`tandem_scratchpad`) becomes the caller's under the take rule,
  * at its turn in that document's own queue (waiting for it only briefly: if
  * it stays busy the document is left untaken). The take rule decides, as it does
  * for `tandem_open`: an unowned document, or one another record holds as
  * `claimed` or `default`, becomes the caller's (and that record is told it
  * lost it); one another record holds as `opened` or `assigned` stays theirs
  * and the call still succeeds. Another record can hold it only if it got
- * there between the creation and this turn, or — `tandem_convertToMarkdown`
- * alone — if the Markdown file's document was already open while its file
- * was missing from disk, so the conversion wrote the file under it.
+ * there between the creation and this turn.
  */
 export async function takeFreshDocument(caller: ToolCaller, documentId: string): Promise<void> {
   if (!ownershipEnabled()) return;

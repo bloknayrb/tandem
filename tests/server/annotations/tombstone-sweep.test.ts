@@ -40,7 +40,6 @@ import {
 } from "../../../src/server/annotations/store.js";
 import { wireAnnotationStore } from "../../../src/server/documents/annotation-wiring.js";
 import { clearFileSyncContext } from "../../../src/server/events/queue.js";
-import { importAnnotationId, importReplyId } from "../../../src/server/file-io/docx-comments.js";
 import { pushNotification } from "../../../src/server/notifications.js";
 import {
   cleanupStaleTombstones,
@@ -217,8 +216,8 @@ describe("cleanupStaleTombstones — partially-readable envelope (#1791)", () =>
 
 describe("cleanupStaleTombstones — deterministic ids survive compaction (#2009)", () => {
   const STALE = NOW - SESSION_MAX_AGE - 60_000;
-  const IMPORT_ID = importAnnotationId("1", 0, 5, "body");
-  const IMPORT_REPLY_ID = importReplyId("1", "2", "reply body");
+  const IMPORT_ID = "import-3f9a1c0b2d4e";
+  const IMPORT_REPLY_ID = "import-reply-7b20e5f1a9c8";
 
   it("keeps stale tutorial-/import- tombstones and still drops a stale random id", async () => {
     await writeEnvelope(
@@ -269,9 +268,9 @@ describe("cleanupStaleTombstones — deterministic ids survive compaction (#2009
   });
 
   it("matches the real deterministic generators and never a random one", () => {
-    // Pinned against the producers, so a prefix rename on either side fails
-    // here rather than silently making those tombstones compactable again —
-    // or making every random tombstone immortal.
+    // The import ids are literals: the Word importer that minted them is gone,
+    // and stored envelopes still hold them. The random ids come from their
+    // producers, so a rename there can't make every tombstone immortal.
     expect(isDeterministicAnnotationId(IMPORT_ID)).toBe(true);
     expect(isDeterministicAnnotationId(IMPORT_REPLY_ID)).toBe(true);
     expect(isDeterministicAnnotationId("tutorial-note-1")).toBe(true);
@@ -285,7 +284,7 @@ describe("cleanupStaleTombstones — deterministic ids survive compaction (#2009
 
 describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive the envelope (#2009)", () => {
   const STALE = NOW - SESSION_MAX_AGE - 60_000;
-  const IMPORT_ID = importAnnotationId("1", 0, 5, "body");
+  const IMPORT_ID = "import-3f9a1c0b2d4e";
   const TUTORIAL_STONE = { id: "tutorial-comment-1", rev: 2, deletedAt: STALE };
   const IMPORT_STONE = { id: IMPORT_ID, rev: 3, deletedAt: STALE };
   const RANDOM_STONE = { id: "ann_x", rev: 1, deletedAt: STALE };

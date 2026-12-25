@@ -18,19 +18,17 @@
  *
  * The one case not sent through the provider is the pending-struct forgery
  * (security review H1): a provider never sends an update it cannot integrate
- * itself, so that update is applied with a `Connection`-shaped origin, which
- * is exactly what Hocuspocus 2.15.3 passes (`MessageReceiver.apply`).
+ * itself, so that update is applied with the origin a real client's write
+ * has (`clientOrigin`).
  *
  * Platform: loopback WebSocket on an ephemeral port; the CTRL session file in
  * vitest's throwaway app-data dir. Nothing is gated.
  */
 
 import net from "node:net";
-import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
-import type { Hocuspocus } from "@hocuspocus/server";
+import { HocuspocusProvider } from "@hocuspocus/provider";
 import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { WebSocket } from "ws";
 import * as Y from "yjs";
 import { z } from "zod";
 import { setChatClientWritesUndone } from "../../src/server/chat-client-writes.js";
@@ -75,8 +73,10 @@ import {
   type TransportViewEntry,
   undoClientChatWrites,
 } from "../../src/server/sessions/ownership.js";
+import { clientConnectionOf } from "../../src/server/yjs/client-origin.js";
 import {
   getOrCreateDocument,
+  type HocuspocusServer,
   installHocuspocusLifecycle,
   resetHocuspocusLifecycleForTesting,
   startHocuspocus,
@@ -84,22 +84,18 @@ import {
 import { CTRL_ROOM, Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withInternal, withMcp } from "../../src/shared/origins.js";
 import type { ChatMessage } from "../../src/shared/types.js";
+import { clientOrigin } from "../helpers/client-origin.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import {
   expectDeliveryRoundsLive,
   useKeyedDeliveryRounds,
 } from "../helpers/delivery-round-seam.js";
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
 
 // The delivery-round seam as index.ts wires it: flag on, polls run keyed rounds.
 useKeyedDeliveryRounds();
-
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: "http://127.0.0.1" } });
-  }
-}
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -135,7 +131,7 @@ const A = "claude:undo-a";
 const B = "claude:undo-b";
 const inboxSchema = z.object({ ...checkInboxOutputShape, ...checkInboxOwnershipShape });
 
-let hp: Hocuspocus;
+let hp: HocuspocusServer;
 let port: number;
 let provider: HocuspocusProvider;
 let clientDoc: Y.Doc;
@@ -169,8 +165,8 @@ beforeAll(async () => {
     name: CTRL_ROOM,
     document: clientDoc,
     token: GEN,
-    WebSocketPolyfill: LoopbackOriginWebSocket as unknown as typeof globalThis.WebSocket,
-  } as HocuspocusProviderConfiguration);
+    WebSocketPolyfill: LoopbackOriginWebSocket,
+  });
   await waitFor(() => provider.isSynced, "the CTRL provider to sync");
 });
 
@@ -525,7 +521,7 @@ describe("diff review, finding 1: an own key named like an Object.prototype memb
       }
     }
     expect(patched).toBe(1);
-    Y.applyUpdate(S, update, { socketId: "a-browser-tab" });
+    Y.applyUpdate(S, update, clientOrigin("a-browser-tab"));
     const row = serverChat().get(k) as Record<string, unknown>;
     expect(Object.hasOwn(row, "constructor")).toBe(false);
     expect(row.author).toBe("user");
@@ -561,8 +557,7 @@ describe("R4.2: an undone delete leaves the server memory keyed by the row as it
     );
     const seen: string[] = [];
     const watch = (e: Y.YMapEvent<unknown>, txn: Y.Transaction) => {
-      const origin = txn.origin as { socketId?: unknown } | null;
-      if (typeof origin?.socketId !== "string") return;
+      if (clientConnectionOf(txn.origin) === null) return;
       for (const [k, change] of e.changes.keys) seen.push(`${change.action}:${k}`);
     };
     serverChat().observe(watch);
@@ -610,7 +605,7 @@ describe("security review H1: an update left pending cannot land later", () => {
     C.getMap(Y_MAP_CHAT).set(key("R"), { id: key("R"), author: "claude", replyTo: M(), text: "" });
     const forged = Y.encodeStateAsUpdate(C, Y.encodeStateVector(F));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    Y.applyUpdate(S, forged, { socketId: "a-browser-tab" });
+    Y.applyUpdate(S, forged, clientOrigin("a-browser-tab"));
     expect((S.store as { pendingStructs: unknown }).pendingStructs).toBeNull();
     withMcp(S, () => serverChat().set(key("R"), claudeRow(key("R"), { replyTo: key("other") })));
     expect((serverChat().get(key("R")) as ChatMessage).replyTo).toBe(key("other"));
@@ -631,7 +626,7 @@ describe("security review H1: an update left pending cannot land later", () => {
     C.getMap(Y_MAP_CHAT).delete(key("R"));
     const forged = Y.encodeStateAsUpdate(C, Y.encodeStateVector(F));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    Y.applyUpdate(S, forged, { socketId: "a-browser-tab" });
+    Y.applyUpdate(S, forged, clientOrigin("a-browser-tab"));
     expect((S.store as { pendingDs: unknown }).pendingDs).toBeNull();
     withMcp(S, () => serverChat().set(key("R"), claudeRow(key("R"))));
     const persisted = JSON.parse(await persistedRows()) as Record<string, ChatMessage>;
@@ -787,7 +782,7 @@ describe("flag off: more client writes untouched (review round 1, item 9)", () =
     const C = new Y.Doc();
     Y.applyUpdate(C, Y.encodeStateAsUpdate(F));
     C.getMap(Y_MAP_CHAT).set(key("next"), { author: "claude", replyTo: M(), text: "" });
-    Y.applyUpdate(S, Y.encodeStateAsUpdate(C, Y.encodeStateVector(F)), { socketId: "a-tab" });
+    Y.applyUpdate(S, Y.encodeStateAsUpdate(C, Y.encodeStateVector(F)), clientOrigin("a-tab"));
     expect(
       (S.store as { pendingStructs: unknown }).pendingStructs,
       "not dropped flag-off",

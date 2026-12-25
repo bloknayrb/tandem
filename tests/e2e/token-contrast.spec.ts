@@ -20,7 +20,7 @@ import { expect, type Page, test } from "@playwright/test";
  * produced a confident, wrong "this token passes at 6.22:1" during this work.
  */
 
-const THEMES = ["light", "dark", "warm", "console"] as const;
+const THEMES = ["light", "dark", "warm", "console", "console slate"] as const;
 
 /** Families carrying a full fg/bg/border set. */
 const FAMILIES = ["success", "warning", "error", "info", "suggestion", "accent"] as const;
@@ -96,7 +96,10 @@ type Pair = { name: string; fg: string; bg: string; min: number };
 async function measure(page: Page, theme: string): Promise<Array<Pair & { ratio: number }>> {
   return page.evaluate(
     ({ families, t, TIERS, SURFACES, AGENT_TEXT_TOKENS, AGENT_TEXT_SURFACES }) => {
-      document.documentElement.setAttribute("data-theme", t);
+      // "console slate" is Console wearing its second color set.
+      const [name, colors] = t.split(" ");
+      document.documentElement.setAttribute("data-theme", name);
+      document.documentElement.setAttribute("data-console-colors", colors ?? "classic");
 
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
@@ -139,7 +142,7 @@ async function measure(page: Page, theme: string): Promise<Array<Pair & { ratio:
         out.push({ name, fg: fgVar, bg: bgVar, min, ratio: Number(ratio(fg, bg).toFixed(2)) });
       };
 
-      if (t === "console") {
+      if (name === "console") {
         for (const fill of [
           "orange",
           "amber",
@@ -150,11 +153,24 @@ async function measure(page: Page, theme: string): Promise<Array<Pair & { ratio:
           "bluegrey",
           "blue",
           "red",
+          "trim",
+          "warning",
         ]) {
           const bg = `--tandem-lcars-${fill}`;
           if (!resolve(bg) || !resolve("--tandem-lcars-ink"))
             throw new Error(`Missing Console color for ${fill}`);
           add(`Console ink on ${fill}`, "--tandem-lcars-ink", bg, 4.5);
+        }
+        // Console palette colors that are also text.
+        for (const text of ["orange", "heading", "tan", "peach", "periwinkle"]) {
+          for (const surface of ["page-paper", "surface", "surface-muted"]) {
+            add(
+              `Console ${text} on ${surface}`,
+              `--tandem-lcars-${text}`,
+              `--tandem-${surface}`,
+              4.5,
+            );
+          }
         }
       }
       for (const f of families) {
@@ -255,6 +271,18 @@ for (const theme of THEMES) {
     // `add` skips undefined tokens) + 52 ladder rows (4 tiers × 13 surfaces)
     // + 12 agent rows (2 local tokens × 6 surfaces) = 75.
     expect(results.length).toBeGreaterThan(50);
+    // 11 fills and 5 text colors on 3 grounds, or the Console palette went unmeasured.
+    expect(results.filter((r) => r.name.startsWith("Console ")).length).toBe(
+      theme.startsWith("console") ? 26 : 0,
+    );
+    // The two sets must not measure the same colors: that is what a selector
+    // that stopped matching looks like.
+    if (theme.startsWith("console")) {
+      const accent = await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue("--tandem-lcars-orange").trim(),
+      );
+      expect(accent).toBe(theme === "console" ? "#ff9900" : "#37a6d1");
+    }
     // `add` skips an undefined token silently, so pin the agent rows by count:
     // a renamed agent token must fail here, not vanish from the sweep.
     expect(results.filter((r) => r.fg.startsWith("--tandem-agent-local-")).length).toBe(

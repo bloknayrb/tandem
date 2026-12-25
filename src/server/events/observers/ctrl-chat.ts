@@ -15,6 +15,7 @@ import {
   selectionMayBeHanded,
 } from "../../models/local-period.js";
 import { describeRangeFailure, validateRange } from "../../positions.js";
+import { clientConnectionOf } from "../../yjs/client-origin.js";
 import { getOrCreateDocument } from "../../yjs/provider.js";
 import { noteChatMessageRowKey } from "../delivery-state.js";
 import type { BufferedSelection, TandemEvent } from "../types.js";
@@ -23,7 +24,6 @@ import {
   applyChatUndo,
   type ChatUndo,
   dropPendingUpdates,
-  isClientConnection,
   planChatUndo,
 } from "./chat-client-undo.js";
 
@@ -52,7 +52,7 @@ export function makeCtrlChatObserver(deps: {
     // by that row (R4.2), and the row's restore (an `add` under its old key)
     // keeps its class (R4.6).
     const undo: ChatUndo | undefined =
-      isClientConnection(txn.origin) && chatClientWritesUndone()
+      clientConnectionOf(txn.origin) !== null && chatClientWritesUndone()
         ? planChatUndo(chatMap, event)
         : undefined;
     const deleted: string[] = [];
@@ -197,7 +197,7 @@ export function makeCtrlChatObserver(deps: {
   // dropped at once. A fully pending update changes no map, so the chat
   // observer never sees it; this sees every transaction.
   const pendingGuard = (txn: Y.Transaction) => {
-    if (!isClientConnection(txn.origin) || !chatClientWritesUndone()) return;
+    if (clientConnectionOf(txn.origin) === null || !chatClientWritesUndone()) return;
     if (dropPendingUpdates(ctrlDoc)) {
       console.error(
         "[Tandem] A browser tab sent CTRL updates that depend on data the server never wrote; they were dropped",

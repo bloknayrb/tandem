@@ -107,7 +107,8 @@ export async function cleanupSessions(): Promise<number> {
     try {
       const filePath = path.join(SESSION_DIR, file);
       const stat = await fs.stat(filePath);
-      if (now - stat.mtimeMs <= SESSION_MAX_AGE) continue;
+      // `closed/` is a folder here, with a sweep of its own.
+      if (!stat.isFile() || now - stat.mtimeMs <= SESSION_MAX_AGE) continue;
       if ((await owesUserNews(file, now)) || (await holdsOpenScratchpad(filePath))) continue;
       await fs.unlink(filePath);
       cleaned++;

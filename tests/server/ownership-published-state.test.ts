@@ -15,10 +15,8 @@
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
-import type { Hocuspocus } from "@hocuspocus/server";
+import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { WebSocket } from "ws";
 import * as Y from "yjs";
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import {
@@ -51,6 +49,7 @@ import {
   stopOwnershipPublishingForTests,
 } from "../../src/server/ownership-publish.js";
 import {
+  DEFAULT_GRACE_MS,
   type LauncherFacts,
   noteRecordPoll,
   noteTransportChanged,
@@ -64,6 +63,7 @@ import {
   setOldestWaitingProbe,
   setOwnershipPublishSink,
   setOwnershipTransportMode,
+  setOwnSpawnSource,
   setTandemPresenceSource,
   setTransportView,
   TANDEM_OWNER_ID,
@@ -71,6 +71,7 @@ import {
 } from "../../src/server/sessions/ownership.js";
 import {
   getOrCreateDocument,
+  type HocuspocusServer,
   installHocuspocusLifecycle,
   removeDocument,
   resetHocuspocusLifecycleForTesting,
@@ -90,6 +91,7 @@ import {
   OWNERSHIP_STALE_AFTER_MS,
   type OwnershipSummary,
 } from "../../src/shared/ownership-published.js";
+import { LoopbackOriginWebSocket } from "../helpers/loopback-origin-websocket.js";
 
 const T = "claude:published-terminal";
 const U = "claude:published-other";
@@ -609,6 +611,7 @@ describe("in process", () => {
         tandemStartable: true,
         notPresentReason: "not-started",
         otherAiAttached: false,
+        connectedClient: null,
         chatWaiting: false,
         chatStale: false,
       });
@@ -622,6 +625,7 @@ describe("in process", () => {
         tandemStartable: true,
         notPresentReason: null,
         otherAiAttached: true,
+        connectedClient: "claude",
         chatWaiting: false,
         chatStale: false,
       });
@@ -652,6 +656,80 @@ describe("in process", () => {
       view[0] = { ownerId: T, openStreams: 0, streamEver: true };
       noteTransportChanged(T);
       expect(ownershipSummary()?.otherAiAttached).toBe(false);
+    });
+
+    describe("connectedClient (#2455)", () => {
+      const connect = (ownerId: string, clientName?: string) => {
+        view.push({ ownerId, clientName, openStreams: 1, streamEver: true });
+        noteTransportRegistered(ownerId, { recordKind: "http", clientName });
+      };
+      const lose = (index: number) => {
+        view[index] = { ...view[index], openStreams: 0 };
+        noteTransportChanged(view[index].ownerId);
+      };
+      const connected = () => ownershipSummary()?.connectedClient;
+
+      it("names the sessions when they agree, never by their own text", () => {
+        expect(connected()).toBeNull();
+        connect("a", "codex-mcp-client");
+        connect("b", "codex-mcp-client");
+        expect(connected()).toBe("codex");
+        connect("c", "Someone's private agent");
+        expect(connected()).toBe("other");
+      });
+
+      it.each(["claude-code", undefined])("is claude once one session is %s", (name) => {
+        connect("a", "codex-mcp-client");
+        connect("b", name);
+        expect(connected()).toBe("claude");
+      });
+
+      it("Tandem's own child that failed to bind does not count while it runs", () => {
+        setOwnSpawnSource(() => ({ n: 7, sessionId: "own" }));
+        view.push({ ownerId: "spawn:7", clientName: "claude-code", openStreams: 1 });
+        noteTransportRegistered("spawn:7", {
+          recordKind: "unbound-child",
+          clientName: "claude-code",
+        });
+        connect("b", "codex-mcp-client");
+        facts = { ...FACTS, running: true, bindFailed: true };
+        expect(connected()).toBe("codex");
+        // Its session, resumed in the user's terminal once it has stopped, is a Claude there.
+        facts = { ...FACTS, bindFailed: true };
+        expect(connected()).toBe("claude");
+      });
+
+      it("a Claude in its grace still counts", () => {
+        connect("a", "claude-code");
+        connect("b", "codex-mcp-client");
+        lose(0);
+        expect(connected()).toBe("claude");
+      });
+
+      it("is republished when a gone Claude's grace ends", async () => {
+        startOwnershipPublishing();
+        connect("a", "claude-code");
+        connect("b", "codex-mcp-client");
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          lose(0);
+          await settle();
+          expect(summaryIn()?.connectedClient).toBe("claude");
+          vi.advanceTimersByTime(DEFAULT_GRACE_MS);
+          await settle();
+          expect(summaryIn()?.connectedClient).toBe("codex");
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("a client sharing Claude's record does not outlive its own connection there", () => {
+        connect("a", "claude-code");
+        connect("a", "opencode");
+        expect(connected()).toBe("claude");
+        lose(1);
+        expect(connected()).toBe("claude");
+      });
     });
 
     it("a session holding nothing starting or ending its grace republishes the summary at once, with no tick", async () => {
@@ -823,12 +901,6 @@ describe("in process", () => {
 // ---------------------------------------------------------------------------
 // A real client connection, and the swap Hocuspocus makes at load.
 
-class LoopbackOriginWebSocket extends WebSocket {
-  constructor(url: string | URL) {
-    super(url, [], { headers: { Origin: "http://127.0.0.1" } });
-  }
-}
-
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -850,7 +922,7 @@ async function waitFor(predicate: () => boolean, what: string, ms = 5_000): Prom
 
 describe("through a real Hocuspocus connection (the guard after the load's swap)", () => {
   const GEN = "gen-published-state";
-  let hp: Hocuspocus;
+  let hp: HocuspocusServer;
   let port: number;
   const providers: HocuspocusProvider[] = [];
 
@@ -879,8 +951,8 @@ describe("through a real Hocuspocus connection (the guard after the load's swap)
       name: room,
       document: clientDoc,
       token: GEN,
-      WebSocketPolyfill: LoopbackOriginWebSocket as unknown as typeof globalThis.WebSocket,
-    } as HocuspocusProviderConfiguration);
+      WebSocketPolyfill: LoopbackOriginWebSocket,
+    });
     providers.push(provider);
     await waitFor(() => provider.isSynced, `the ${room} provider to sync`);
     return clientDoc;

@@ -36,10 +36,8 @@ const SCANNED = [
 /** Codes that need no row, each with why it never reaches `sendApiError`. */
 const NO_ROW_NEEDED: Record<string, string> = {
   OPEN_TARGET_CHANGED: "thrown only for a Claude open; tandem_open answers it",
-  INVALID_SOURCE: "a programming error in populate.ts, so 500 is the right answer",
   PMD_DISK_INVALID: "saveDocumentToDisk catches it and returns a failed save",
   PMD_SAVE_REFUSED: "saveDocumentToDisk catches it and returns a failed save",
-  VERIFY_BLOCKED: "saveDocumentToDisk catches it and returns a failed save",
   SEARCH_BUSY: "tandem_search answers it; no /api route searches",
   ENOTREG: "routes/pmd-view.ts catches it in the handler that throws it",
 };
@@ -172,8 +170,8 @@ describe("every error code the server tags has an answer (#2772)", () => {
   });
 
   it("sees each shape it claims to, in the real source", () => {
-    // `Object.assign`, `as const`, a class field, a constructor argument, a helper's argument.
-    for (const code of ["NO_DOCUMENT", "FORMAT_ERROR", "VERIFY_BLOCKED", "PMD_SAVE_REFUSED"]) {
+    // `Object.assign`, `as const`, a constructor argument, a helper's argument. A class field is in the sample below.
+    for (const code of ["NO_DOCUMENT", "FORMAT_ERROR", "PMD_SAVE_REFUSED"]) {
       expect([...found.keys()], code).toContain(code);
     }
   });

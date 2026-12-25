@@ -305,7 +305,7 @@ describe("saving a body with links by reference", () => {
     const table = Array.from({ length: 2000 }, () => "| [d1] | x |").join("\n");
     const defs = names.map((n) => `[${n}]: /${n}`).join("\n");
     const body = `<div>\n${table}\n</div>\n\nSee [lost].\n\n[lost]: /l\n${defs}`;
-    const before = diskReads(body);
+    const before = diskReads(parseBody(body));
     const block = editorTree(file(body)).children.slice(0, 1);
     expect(usesRemovedDefinition(block, new Map(), before)).toBe(false);
     const text = file(body);

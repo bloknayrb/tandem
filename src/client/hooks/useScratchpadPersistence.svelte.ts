@@ -622,7 +622,7 @@ export function createScratchpadPersistence(
     // What is NOT true is the causal claim this comment used to make about the
     // tag. Client-side origins never cross the wire: Yjs updates carry no
     // origin field, and Hocuspocus re-tags every incoming update with the
-    // `Connection` (hocuspocus-server.esm.js:1408 -> :1151). The server's
+    // client's connection (`src/server/yjs/client-origin.ts`). The server's
     // CHANNEL_SKIP check therefore never sees BROWSER_ORIGIN from a browser at
     // all, so `withBrowser` (in `fillBlank`) is neither the danger nor the safeguard — it
     // is one mental model per Critical Rule 2. See docs/gotchas.md.

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
+import { isTauriRuntime } from "@client/tauri/runtime.js";
 import type { Window as TauriWindow } from "@tauri-apps/api/window";
 import { onDestroy, onMount, type Snippet } from "svelte";
 import type { TandemMode } from "../../shared/types";

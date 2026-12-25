@@ -1,4 +1,3 @@
-import { COWORK_ENABLED, DOCX_ENABLED } from "../../shared/constants";
 import { REMAPPABLE_LABELS, REMAPPABLE_SHORTCUT_IDS } from "../actions/keybindings";
 import {
   SETTINGS_PAGES,
@@ -63,6 +62,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
     preference: true,
     words: "color scheme, colour, light mode, dark mode, night mode, warm, match system",
   },
+  "console-colors": { words: "console palette, color scheme, colour, classic, slate, grey, blue" },
   "accent-color": {
     preference: true,
     words: "hue, tint, colour",
@@ -86,7 +86,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   },
   "font-by-file-type": {
     preference: true,
-    words: `default font for, md, txt, extension, monospace, serif, markdown, html, plain text${DOCX_ENABLED ? ", Word, docx" : ""}`,
+    words: "default font for, md, txt, extension, monospace, serif, markdown, html, plain text",
   },
   toolbars: {
     preference: true,
@@ -157,6 +157,12 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
       { label: "Comments", words: "hide comments, comment marks" },
       { label: "Highlights", words: "hide highlights" },
       { label: "Notes (private)", words: "hide notes, private notes" },
+    ],
+  },
+  "direct-edits": {
+    words: "Claude, assistant, changes, track changes, undo, history",
+    controls: [
+      { label: "Review the AI's direct edits", words: "accept, reject, revert, keep, put back" },
     ],
   },
 
@@ -233,7 +239,6 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   "connect-app": {
     words:
       "integration wizard, setup, set up, connect AI, plugin, MCP, Claude Code, Claude Desktop, OpenCode",
-    controls: COWORK_ENABLED ? [{ label: "Cowork", needs: "desktop" }] : [],
   },
   "selection-delay": {
     preference: true,
@@ -250,6 +255,10 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
     words: "restart agent, start mode, relaunch, start automatically",
     note: "Requires OpenCode as the assistant Tandem runs",
   },
+  "codex-startup": {
+    words: "restart agent, start mode, relaunch, start automatically, OpenAI",
+    note: "Requires Codex as the assistant Tandem runs",
+  },
   "tandem-claude": {
     words:
       "Claude Code startup, start automatically, idle timeout, inactivity, background, stop Claude, account switch, safety check, auto mode, permission, can't edit",
@@ -258,6 +267,10 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   "real-time-updates": {
     words: "realtime, push, channel, plugin install, watch, monitor",
     note: CLAUDE_CODE,
+  },
+  codex: {
+    words: "OpenAI, ChatGPT, GPT, notify, real-time updates",
+    controls: [{ label: "Wake Codex when I comment, reply or chat" }],
   },
 
   "chat-answerer": {
