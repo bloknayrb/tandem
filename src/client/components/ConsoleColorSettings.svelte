@@ -37,6 +37,9 @@ const rg = createRadioGroup<ConsoleColors>(
 <div class="settings-hint" style="margin-top: var(--tandem-space-1);">
   Classic is orange and lilac. Slate is grey and blue.
 </div>
-{#if !consoleColors.remembered}
-  <span role="status">This window can't save that choice. It lasts until you close the window.</span>
-{/if}
+<!-- Always there: screen readers announce a change inside a status, not a new one. -->
+<span role="status">
+  {#if !consoleColors.remembered}
+    This window can't save that choice. It lasts until you close the window.
+  {/if}
+</span>

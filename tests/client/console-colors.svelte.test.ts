@@ -57,6 +57,22 @@ describe("the Console color set", () => {
     expect(colors.remembered).toBe(false);
   });
 
+  it("tells a screen reader so in a status that was already there", async () => {
+    consoleColors.set("classic");
+    const { getByRole } = render(ConsoleColorSettings);
+    const status = getByRole("status");
+    expect(status.textContent?.trim()).toBe("");
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("denied");
+      },
+    });
+    await fireEvent.click(getByRole("radio", { name: "Slate" }));
+    expect(getByRole("status")).toBe(status);
+    expect(status.textContent).toContain("can't save that choice");
+  });
+
   it("reaches the page in any theme, so a later switch to Console has it", () => {
     consoleColors.set("slate");
     const stop = $effect.root(() =>

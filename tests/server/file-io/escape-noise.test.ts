@@ -136,12 +136,15 @@ it.each(["[", "*", "_", "&", "#", "a_ ", "] ", "\\\\"])(
 it("a file's labels are not gone through again for every footnote", () => {
   const source = Array.from({ length: 6_000 }, (_, i) => `x[^${i}]\n\n[^${i}]: note\n`).join("\n");
   const tree = mdParser.parse(source) as MarkdownRoot;
-  const time = (olderSource: boolean): number => {
-    const from = performance.now();
-    loadMarkdownTree(new Y.Doc(), source, tree, { olderSource });
-    return performance.now() - from;
-  };
-  time(true);
+  // The best of three, so one pause of a busy machine does not decide it.
+  const time = (olderSource: boolean): number =>
+    Math.min(
+      ...[1, 2, 3].map(() => {
+        const from = performance.now();
+        loadMarkdownTree(new Y.Doc(), source, tree, { olderSource });
+        return performance.now() - from;
+      }),
+    );
   // The older source knows no labels, so it is this machine's own yardstick. When
   // each footnote copied them all the load took about ten times as long.
   expect(time(false)).toBeLessThan(5 * time(true));
