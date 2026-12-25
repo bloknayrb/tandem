@@ -22,6 +22,7 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { dropAliasLedger, forgetKeyMismatchReports } from "../annotations/key-identity.js";
+import { moveCommentChoice } from "../annotations/pmd-comment-store.js";
 import { closeStore, createStore } from "../annotations/store.js";
 import {
   mergeEnvelopeForward,
@@ -71,7 +72,7 @@ import { notifyDocumentPromoted } from "../events/observers/ctrl-meta.js";
 import { attachObservers, clearFileSyncContext } from "../events/queue.js";
 import { snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
 import { validateRenameFilename } from "../file-io/filename-safety.js";
-import { savePmdBranch } from "./pmd-save-branch.js";
+import { failedSave, savePmdBranch } from "./pmd-save-branch.js";
 import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult, type SkipCode } from "./save-result.js";
 
 export type { SaveResult, SkipCode };
@@ -412,7 +413,8 @@ export async function saveDocumentToDisk(
 
     let pmdNotices: string[] | undefined;
     if (isPmd) {
-      const r = await savePmdBranch(safeDocId, doc, docState, rawConflictBeforeSave, dirtySnapshot);
+      const state = { rawConflict: rawConflictBeforeSave, dirtySnapshot, source };
+      const r = await savePmdBranch(safeDocId, doc, docState, state);
       if ("done" in r) return r.done;
       pmdNotices = r.notices;
     } else {
@@ -557,8 +559,9 @@ export async function saveDocumentToDisk(
     // surfaced verbatim, on loopback and non-loopback callers alike.
     console.error("[Save] saveDocumentToDisk failed for", docState.filePath, err);
     const refusal = err instanceof PmdSaveRefusal ? err : null;
+    const noticeId = generateNotificationId();
     pushNotification({
-      id: generateNotificationId(),
+      id: noticeId,
       type: "save-error",
       severity: "error",
       message: refusal
@@ -570,17 +573,7 @@ export async function saveDocumentToDisk(
       dedupKey: `${source}:${safeDocId}`,
       timestamp: Date.now(),
     });
-    return {
-      status: "error",
-      // cr-3 (#1816 follow-up): `triggerSave` (builtin.svelte.ts) always
-      // prefixes this reason with "Save failed: ". A generic reason that
-      // repeats the same phrase stutters — "Save failed: The save failed.
-      // (EACCES)". Match Save-As's non-repeating "The document could not
-      // be saved to that location." shape instead.
-      reason: refusal ? refusal.message : "The document could not be saved.",
-      errorCode: (err as NodeJS.ErrnoException).code,
-      errorSyscall: (err as NodeJS.ErrnoException).syscall,
-    };
+    return failedSave(err, noticeId);
   } finally {
     savingDocs.delete(safeDocId);
   }
@@ -1351,17 +1344,16 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     } catch (err) {
       console.error("[Rename] old-envelope fold-forward failed for %s:", docId, err);
     }
-    // #2360 (#2574 review): carry the thread fields' trust to newHash BEFORE
-    // the RMW snapshot, so that write carries the marker and the re-wire's
-    // load keeps the rows. Moves only from a marked, trusted old envelope.
+    // #2360: the thread fields' trust moves BEFORE the RMW snapshot, which carries
+    // its marker, and only from a marked, trusted old envelope.
     carryThreadFieldsTrustOnRename(oldHash, newHash, oldFileMarked);
+    await moveCommentChoice(oldHash, newHash);
 
     // RMW step 1: write the NEW envelope from the live Y.Maps + migrated ledger,
     // with meta.filePath already = newPath. This is the move (annotations +
     // tombstones land under newHash) AND the heal-write (correct path), in one
-    // atomic write — before the old envelope is removed. Best-effort: the disk
-    // rename already committed, so a failure here must not flip the result to
-    // "error"; a crash is healed on next open by the passive recoverRenamedEnvelope.
+    // atomic write — before the old envelope is removed. Best-effort, as above; a
+    // crash is healed on next open by the passive recoverRenamedEnvelope.
     try {
       const newStore = createStore(newHash, { filePath: newPath });
       await persistSnapshot(newStore, doc, newHash, newPath);

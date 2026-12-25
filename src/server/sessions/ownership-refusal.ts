@@ -104,7 +104,8 @@ export function holderPhrase(holder: HolderView | null): string {
     case "Tandem's Claude":
       return "Tandem's Claude";
     case "OpenCode":
-      return "OpenCode";
+    case "Tandem's Codex":
+      return holder.displayKind;
     case "terminal":
       return `The terminal session ${holder.label}`;
     case "Claude Desktop":

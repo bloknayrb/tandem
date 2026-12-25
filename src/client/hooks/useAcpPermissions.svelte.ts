@@ -1,5 +1,7 @@
 import {
+  ACP_AGENT_NAMES,
   ACP_ENABLED,
+  type AcpAgentKind,
   type AcpPermissionRequestView,
   type AcpPermissionsListResponse,
   API_ACP_PERMISSIONS_DECIDE,
@@ -45,12 +47,13 @@ export interface AcpPermissionsStore {
   destroy(): void;
 }
 
-export function createAcpPermissionsStore(opts?: {
+export function createAcpPermissionsStore(opts: {
   enabled?: boolean;
-  getActive?: () => boolean;
+  /** Whose cards these are, or null for none. */
+  getAgent: () => AcpAgentKind | null;
 }): AcpPermissionsStore {
-  const isEnabled = opts?.enabled ?? ACP_ENABLED;
-  const getActive = opts?.getActive ?? (() => true);
+  const isEnabled = opts.enabled ?? ACP_ENABLED;
+  const { getAgent } = opts;
 
   let pending = $state<AcpPermissionRequestView[]>([]);
   let waiting = $state(0);
@@ -70,8 +73,9 @@ export function createAcpPermissionsStore(opts?: {
     seenIds = new Set(cards.map((item) => item.requestId));
     pending = cards;
     waiting = next.waiting ?? 0;
-    if (newlyArrived) {
-      announcement = `OpenCode asks for your permission: ${permissionSummary(newlyArrived)}`;
+    const agent = getAgent();
+    if (newlyArrived && agent) {
+      announcement = `${ACP_AGENT_NAMES[agent]} asks for your permission: ${permissionSummary(newlyArrived)}`;
     } else if (cards.length === 0 && announcement !== "") {
       announcement = "";
     }
@@ -87,11 +91,11 @@ export function createAcpPermissionsStore(opts?: {
   }
 
   async function connect(): Promise<void> {
-    if (!isEnabled || destroyed || !getActive()) return;
+    if (!isEnabled || destroyed || getAgent() === null) return;
     if (source !== null || typeof EventSource === "undefined") return;
     const mySeq = ++connectSeq;
     const token = await getDesktopAcpToken();
-    if (destroyed || mySeq !== connectSeq || source !== null || !getActive()) return;
+    if (destroyed || mySeq !== connectSeq || source !== null || getAgent() === null) return;
     const qs = token ? `?desktopToken=${encodeURIComponent(token)}` : "";
     const es = new EventSource(`${API_BASE}${API_ACP_PERMISSIONS_STREAM}${qs}`);
     source = es;

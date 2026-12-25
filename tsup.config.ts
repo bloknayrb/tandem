@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { join } from "node:path";
 import { defineConfig } from "tsup";
-import { ACP_ENABLED } from "./src/shared/acp/contract.js";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "./src/shared/acp/contract.js";
 import { OWNERSHIP_ENABLED } from "./src/shared/constants.js";
 
 const require = createRequire(import.meta.url);
@@ -43,6 +43,8 @@ const OWNERSHIP_DEFINE = JSON.stringify(OWNERSHIP_ENABLED);
 // Managed OpenCode via ACP (#2764, ADR-060): on since 1.2. Injected into
 // server + cli bundles only.
 const ACP_DEFINE = JSON.stringify(ACP_ENABLED);
+// Codex as one of those agents (ADR-060). Same rules.
+const CODEX_AGENT_DEFINE = JSON.stringify(CODEX_AGENT_ENABLED);
 
 // The ORIGINAL `sample/welcome.md`, baked into the server bundle so Settings >
 // Replay tutorial can put it back (#2605). On disk there may be no unedited
@@ -110,7 +112,13 @@ export default defineConfig([
     // The markdown parse worker (#2610) is its own self-contained bundle. With
     // two entries tsup keeps their common base, so it lands at
     // `dist/server/file-io/md-parse-worker.js`, the path `md-parse.ts` resolves.
-    entry: ["src/server/index.ts", "src/server/file-io/md-parse-worker.ts"],
+    // The `.pmd` pages worker the same way, at `dist/server/file-io/pmd-pages-worker.js`;
+    // its layout engine (`vendor/pmd-web/`) is copied to `dist/server/pmd-web/` below.
+    entry: [
+      "src/server/index.ts",
+      "src/server/file-io/md-parse-worker.ts",
+      "src/server/file-io/pmd-pages-worker.ts",
+    ],
     outDir: "dist/server",
     format: ["esm"],
     target: "node22",
@@ -129,7 +137,13 @@ export default defineConfig([
       __LICENSE_GATE_ENABLED__: JSON.stringify(LICENSE_GATE_ENABLED),
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
       __ACP_ENABLED__: ACP_DEFINE,
+      __CODEX_AGENT_ENABLED__: CODEX_AGENT_DEFINE,
       __WELCOME_PRISTINE__: WELCOME_PRISTINE_DEFINE,
+    },
+    onSuccess: async () => {
+      mkdirSync("dist/server/pmd-web", { recursive: true });
+      for (const f of ["pmd.wasm", "pin.json"])
+        copyFileSync(`vendor/pmd-web/${f}`, `dist/server/pmd-web/${f}`);
     },
   },
   sidecarBundle("channel"),
@@ -169,6 +183,7 @@ export default defineConfig([
       __LICENSE_GATE_ENABLED__: JSON.stringify(LICENSE_GATE_ENABLED),
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
       __ACP_ENABLED__: ACP_DEFINE,
+      __CODEX_AGENT_ENABLED__: CODEX_AGENT_DEFINE,
     },
   },
 ]);

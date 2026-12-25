@@ -215,9 +215,12 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // Also 50: #2782 adds the lost-connection bullet to Error Recovery (Claude Code
   // reconnects after a Tandem restart, so `/mcp` is the last resort there) and scopes the
   // absent-tools section to a session with no tools now. Outside the wake section.
-  // 51 is Word support's removal (ADR-061): Hard Rule 8 drops "in this version" and
+  // 51: Hard Rule 9 says comments made in Tandem go into a `.pmd` only when the user has said
+  // yes for that file in the editor and saves it there; `tandem_save` never adds them. Outside
+  // the wake section.
+  // 52 is Word support's removal (ADR-061): Hard Rule 8 drops "in this version" and
   // `FORMAT_ERROR` drops `VERIFY_BLOCKED`. Outside the wake section.
-  expect(skill).toMatch(/^version:\s*51$/m);
+  expect(skill).toMatch(/^version:\s*52$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -642,7 +645,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "51", bodyHash: "82cddb03a9d6" });
+    ).toEqual({ version: "52", bodyHash: "33fa60ab3be0" });
   });
 
   // #2782: Claude Code reconnects by itself after a Tandem restart (measured 2026-12-24, 2.1.310

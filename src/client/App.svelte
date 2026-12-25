@@ -26,7 +26,7 @@ import {
   triggerSaveAs,
   turnOffTandemClaude,
 } from "./actions/builtin.svelte.js";
-import { mountActionExecutor } from "./actions/executor.js";
+import { actionToast, mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
 import { deriveCwdFromDocPath } from "./actions/launcher-requests.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
@@ -49,6 +49,10 @@ import LicenseBanner from "./components/LicenseBanner.svelte";
 import OnboardingTutorial from "./components/OnboardingTutorial.svelte";
 import PanelSlot from "./components/PanelSlot.svelte";
 import PendingUpdateBanner from "./components/PendingUpdateBanner.svelte";
+import PmdCommentsBanner from "./components/PmdCommentsBanner.svelte";
+import PmdThumbs from "./components/PmdThumbs.svelte";
+import RailTab from "./components/RailTab.svelte";
+import RailTabs from "./components/RailTabs.svelte";
 import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
 import SettingsModal from "./components/SettingsModal.svelte";
 import ToastContainer from "./components/ToastContainer.svelte";
@@ -60,6 +64,8 @@ import { annotationPluginKey } from "./editor/extensions/annotation";
 import { authorshipPluginKey } from "./editor/extensions/authorship";
 import { getFindState } from "./editor/extensions/find-replace.js";
 import FindReplaceBar from "./editor/find-replace/FindReplaceBar.svelte";
+import PmdPages from "./editor/PmdPages.svelte";
+import { revealSpot } from "./editor/reveal-range";
 import ScrollPill from "./editor/ScrollPill.svelte";
 import SourceView from "./editor/SourceView.svelte";
 import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
@@ -220,6 +226,7 @@ import { createLaunchLatch } from "./utils/launch-latch.svelte";
 import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
+import * as pmdView from "./utils/pmd-pages-mode.svelte.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
@@ -1111,7 +1118,7 @@ $effect(() => {
     // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
     // ternary: `chip` has six non-null members, and a `=== "connect"` test once
     // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun, acp.active ? "OpenCode" : "Claude");
+    const toast = noticeAction(notice, noun, acp.agentName ?? "Claude");
     const cta = toast.cta;
     notifications.push(
       {
@@ -1511,22 +1518,8 @@ const actionExecutor = mountActionExecutor({
     const tab = yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId);
     return tab && !isUploadPath(tab.filePath) ? tab.filePath : null;
   },
-  // `opts` lets a non-launcher caller (the executor's failure funnel) classify
-  // its toast correctly instead of inheriting `type: "launcher"`, and supply a
-  // deterministic id. The default id is millisecond-keyed and ToastContainer
-  // keys its `{#each}` on it when the toast has no `dedupKey` (`toastKey`), so
-  // two such toasts pushed in the same millisecond are an `each_key_duplicate`
-  // throw.
-  notify: (severity, message, opts) => {
-    notifications.push({
-      id: opts?.id ?? `launcher-${Date.now()}`,
-      type: opts?.type ?? "launcher",
-      severity,
-      message,
-      timestamp: Date.now(),
-      dedupKey: opts?.dedupKey,
-    });
-  },
+  notify: (severity, message, opts) => notifications.push(actionToast(severity, message, opts)),
+  revealInDocument: (id, range) => id === yjsSync.activeTabId && revealSpot(editor, range),
   afterLauncherAction: refreshAiReadinessAfterLauncherAction,
   aiNotice: () => licenseStore.ui.aiNotice,
   openSettings: openSettingsModalWithAck,
@@ -2232,9 +2225,9 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
       findBarOpen = true;
       return;
     }
-    if (effectiveLeftVisible) {
-      outlineFocusTrigger += 1;
-    } else {
+    if (pmdRailId) pmdView.showPmdForFind(pmdRailId, effectiveLeftVisible);
+    if (effectiveLeftVisible) outlineFocusTrigger += 1;
+    else {
       findBarForceScope = "doc";
       findBarOpen = true;
     }
@@ -2430,6 +2423,9 @@ $effect(() => {
 // outside any tracking scope, so the effect registers once with current values.
 
 const activeTab = $derived(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId));
+// A `.pmd`'s left rail switches between its outline and its pages.
+const pmdRailId = $derived(activeTab?.format === "pmd" ? activeTab.id : null);
+const leftTab = $derived(pmdRailId ? pmdView.leftRailTab(pmdRailId) : "outline");
 
 // #1055: per-tab vertical scroll memory. The `.editor-scroll` container is
 // always-mounted across tab switches (only its inner content remounts via the
@@ -3076,7 +3072,7 @@ function dismissModelPicker() {
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible}
+    {#if settingsState.settings.formattingBarVisible && !(pmdView.pmdPagesCover(activeTab?.id) && !documentWorkspace.inSourceView)}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
@@ -3140,7 +3136,7 @@ function dismissModelPicker() {
       <div
         class="rail-shell rail-shell-left"
         role="complementary"
-        aria-label="Document outline"
+        aria-label={pmdRailId ? "Outline and pages" : "Document outline"}
         class:collapsed={!effectiveLeftVisible}
         class:animating={railAnimating.left}
         class:dragging={dragResizeLeft.dragging}
@@ -3168,6 +3164,12 @@ function dismissModelPicker() {
           class="rail-full rail-full-left"
           style={`width: ${dragResizeLeft.width}px;`}
         >
+          {#if pmdRailId}
+            <RailTabs label="Outline and pages">
+              <RailTab data-testid="outline-tab" on={leftTab === "outline"} onclick={() => pmdRailId && pmdView.setLeftRailTab(pmdRailId, "outline")}>Outline</RailTab>
+              <RailTab data-testid="pages-tab" on={leftTab === "pages"} onclick={() => pmdRailId && pmdView.setLeftRailTab(pmdRailId, "pages")}>Pages</RailTab>
+            </RailTabs>
+          {/if}
           <PanelSlot
             kind="outline"
             focusTrigger={outlineFocusTrigger}
@@ -3176,8 +3178,12 @@ function dismissModelPicker() {
             headings={headingsState.headings}
             onSectionChange={(i: number) => { sectionIndex = i; }}
             showPositions={consoleTheme}
-            visible={true}
+            visible={leftTab === "outline"}
+            showLabel={!pmdRailId}
           />
+          {#if pmdRailId && activeTab && leftTab === "pages"}
+            {#key pmdRailId}<PmdThumbs documentId={pmdRailId} ydoc={activeTab.ydoc} {editor} headings={headingsState.headings} active={effectiveLeftVisible} inSourceView={documentWorkspace.inSourceView} />{/key}
+          {/if}
           {#if consoleTheme}
             <ConsoleFooter
               editor={documentWorkspace.inSourceView ? null : editor}
@@ -3238,41 +3244,17 @@ function dismissModelPicker() {
         {/if}
         <div class="rail-full rail-full-right" style={`width: ${dragResizeRight.width}px;`}>
           {@render edgeCollapse("right", toggleRightPanel)}
-          <div class="rail-tabs-row">
-            <div class="rail-tabs-track">
-              <!-- `aria-current` rather than role="tab"/aria-selected: this mirrors
-                   the Settings sidebar switcher (SettingsModal.svelte), which is the
-                   same shape — plain buttons that swap which always-mounted panel is
-                   displayed. role="tab" would oblige the APG pattern's roving
-                   tabindex, taking one of these two buttons out of the tab order;
-                   that is a keyboard behaviour change, not an additive fix. See #1452. -->
-              <button
-                data-testid="annotations-tab"
-                aria-current={layoutModel.activeRailTab === "annotations" ? "page" : undefined}
-                class={"rail-tab" + (layoutModel.activeRailTab === "annotations" ? " on" : "")}
-                onclick={() => layoutModel.selectRailTab("annotations")}
-              >
-                Annotations
-                {#if layoutModel.activeRailTab !== "annotations" && layoutModel.pendingAnnotationBadge > 0}
-                  <span class="rail-tab-badge">{layoutModel.pendingAnnotationBadge > 9 ? "9+" : layoutModel.pendingAnnotationBadge}</span>
-                {/if}
-              </button>
-              <button
-                data-testid="chat-tab"
-                aria-current={layoutModel.activeRailTab === "chat" ? "page" : undefined}
-                class={"rail-tab" + (layoutModel.activeRailTab === "chat" ? " on" : "")}
-                data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
-                onmousedown={() => railContent.captureSelectionForChat()}
-                onclick={() => layoutModel.selectRailTab("chat")}
-              >
-                Chat
-                {#if layoutModel.activeRailTab !== "chat" && chatState.unreadCount + acp.pendingPermissionCount > 0}
-                  {@const chatBadge = chatState.unreadCount + acp.pendingPermissionCount}
-                  <span class="rail-tab-badge">{chatBadge > 9 ? "9+" : chatBadge}</span>
-                {/if}
-              </button>
-            </div>
-          </div>
+          <RailTabs>
+            <RailTab data-testid="annotations-tab" on={layoutModel.activeRailTab === "annotations"} badge={layoutModel.pendingAnnotationBadge} onclick={() => layoutModel.selectRailTab("annotations")}>Annotations</RailTab>
+            <RailTab
+              data-testid="chat-tab"
+              on={layoutModel.activeRailTab === "chat"}
+              badge={chatState.unreadCount + acp.pendingPermissionCount}
+              data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
+              onmousedown={() => railContent.captureSelectionForChat()}
+              onclick={() => layoutModel.selectRailTab("chat")}>Chat</RailTab
+            >
+          </RailTabs>
           <!-- #1521: explains the disabled AI controls below; nothing on a dark build. -->
           <AiOffNotice onOpenLicenseSettings={openLicenseSettings} />
           <PanelSlot
@@ -3344,7 +3326,7 @@ function dismissModelPicker() {
             class="chat-unread-peek"
             data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
             aria-label={acp.pendingPermissionCount > 0
-              ? `${acp.pendingPermissionCount} pending OpenCode permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
+              ? `${acp.pendingPermissionCount} pending ${acp.agentName} permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
               : `${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
             title="Focus Chat"
             onclick={focusChat}
@@ -3646,16 +3628,14 @@ function dismissModelPicker() {
     {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView}
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
-    <!-- `role="main"`, not `region`: this is the document being edited, so it
-         is the page's main content. As a bare region it satisfied no landmark
-         rule, and axe's `page-has-main` / `landmark-one-main` both fired —
-         invisibly, because the audit scoped itself to `#root`, where page-level
-         landmark rules do not apply. Exactly one editor column, so exactly one
-         `main`. -->
+    {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} />{/key}
+    {/if}
+    <!-- `role="main"`, not `region`: the document being edited is the page's main
+         content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
+         unseen because the audit scoped itself to `#root`). One column, one `main`. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <!-- Wrong here: a scroll container with no focusable content is the
-         documented exception (axe's `scrollable-region-focusable`), and the value is
-         `undefined` whenever the editor IS focusable. See `editorScrollTabIndex`. -->
+    <!-- Wrong here: unfocusable scrollers are axe's documented exception. See `editorScrollTabIndex`. -->
     <div
       bind:this={editorScrollEl}
       data-testid="editor-scroll-container"
@@ -3707,16 +3687,13 @@ function dismissModelPicker() {
       {/key}
     {/if}
     <!-- #2273. Per-tab remount for the same in-flight reason as the conflict
-         banner above. Shown in source view too: it never reloads content, so
-         the stale-draft hazard that keeps the conflict banner out does not
-         apply, and a source-view commit is itself a save that can raise it. -->
+         banner above. Shown in source view too: neither reloads content, and a
+         source-view commit is itself a save that can raise them. -->
     {#if activeTab}
-      {#key activeTab.id}
-        <ReadOnlyFileBanner
-          ydoc={activeTab.ydoc}
-          documentId={activeTab.id}
-          fileName={activeTab.fileName}
-        />
+      {@const { ydoc, id: documentId, fileName } = activeTab}
+      {#key documentId}
+        <ReadOnlyFileBanner {ydoc} {documentId} {fileName} />
+        <PmdCommentsBanner {ydoc} {documentId} {fileName} />
       {/key}
     {/if}
     <!-- ADR-057 PR 2: Claude kept this document's unsaved edits. Per-tab remount
@@ -4297,80 +4274,6 @@ function dismissModelPicker() {
   :global(body.tandem-reduce-motion) .rail-shell.rail-floating-chrome .rail-float-shadow {
     animation: none;
   }
-  .rail-tabs-row {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-    margin: 12px 12px 10px;
-    flex-shrink: 0;
-  }
-  .rail-tabs-track {
-    display: flex;
-    flex: 1;
-    gap: 3px;
-    padding: 4px;
-    background: var(--tandem-surface-sunk);
-    border-radius: var(--tandem-r-pill);
-    font-size: 11.5px;
-  }
-  .rail-tab {
-    flex: 1;
-    text-align: center;
-    padding: 5px 8px;
-    border: none;
-    border-radius: var(--tandem-r-pill);
-    background: transparent;
-    color: var(--tandem-fg-subtle);
-    font: inherit;
-    font-weight: 500;
-    cursor: pointer;
-    position: relative;
-    white-space: nowrap;
-    transition: background 140ms ease, color 140ms ease;
-  }
-  .rail-tab:hover:not(.on) {
-    color: var(--tandem-fg);
-  }
-  .rail-tab.on {
-    background: var(--tandem-surface);
-    color: var(--tandem-fg);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  }
-  .rail-tab-badge {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    background: var(--tandem-error);
-    color: var(--tandem-error-fg);
-    font-size: 9px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-  }
-  /* Reduce motion (#1425): a colour-only crossfade, same shape
-     elsewhere — but this one shipped without the guard pair
-     `.rail-shell`/`.rail-resize-handle` above already carry. The `@media`
-     guard has the SAME specificity as `.rail-tab` (one class each), so it
-     wins only by being declared AFTER it — the general hazard
-     `.rail-shell.dragging`'s note above documents. `.rail-tab.on` and
-     `.rail-tab:hover:not(.on)` are higher-specificity but declare no
-     `transition` of their own today, so neither is racing this guard; if
-     either ever gains one, it would need to join both halves below. No
-     `!important`: that's reserved for an `animation` guard racing a
-     higher-specificity or inline rule (ActivityTray.svelte, StatusBar.svelte)
-     — not the case here. */
-  @media (prefers-reduced-motion: reduce) {
-    .rail-tab {
-      transition: none;
-    }
-  }
-  :global(body.tandem-reduce-motion) .rail-tab {
-    transition: none;
-  }
 
   /* Only reachable when `editorScrollTabIndex` is 0 (a read-only document, see
      its doc comment). `:focus-visible` rather than `:focus` so a mouse click
@@ -4527,7 +4430,7 @@ function dismissModelPicker() {
      transition at all (opacity/transform are written there every frame — see
      its own comment). Both halves genuinely carry one here, so both are named.
      Same specificity-vs-source-order shape as `.rail-tab`
-     above: `.panel-edge-collapse:hover::before` (above) is higher-specificity
+     (RailTab.svelte): `.panel-edge-collapse:hover::before` (above) is higher-specificity
      but declares no `transition` of its own today, so it isn't racing this
      guard — it would need to join both halves below if that ever changes. */
   @media (prefers-reduced-motion: reduce) {

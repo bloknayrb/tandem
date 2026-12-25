@@ -45,6 +45,7 @@ import type * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { isSweepTrimmed } from "../annotations/orphan-sweep.js";
+import { moveCommentChoice } from "../annotations/pmd-comment-store.js";
 import { unionTombstones } from "../annotations/rename-recovery.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
@@ -112,6 +113,7 @@ export async function moveShortNameRecords(
     // Independent: a failure moving one kind neither undoes nor blocks the other.
     const envelope = await moveEnvelope(oldHash, docHash(resolved));
     const session = await moveSessionFile(legacyPath, resolved);
+    if (envelope === "moved") await moveCommentChoice(oldHash, docHash(resolved));
     if (envelope === "moved" || session === "moved") {
       console.error(
         "[Tandem] Records saved under a short path for %s were moved to its full path (session: %s, annotations: %s).",

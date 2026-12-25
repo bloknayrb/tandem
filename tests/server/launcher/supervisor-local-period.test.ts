@@ -198,7 +198,7 @@ beforeEach(async () => {
   errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
   const file: IntegrationsFile = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     integrations: [
       {
         kind: "claude-code",

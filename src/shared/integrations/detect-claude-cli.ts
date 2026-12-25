@@ -1,10 +1,9 @@
-import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, extname, isAbsolute, join } from "node:path";
 
 import { rejectUnsafeWindowsPrefix } from "../windows-path-safety.js";
 import type { ClaudeCliPresence } from "./contract.js";
-import { binNamesFor, isFile, isOnPath } from "./path-lookup.js";
+import { binNamesFor, isFile, isOnPath, startableFile, startablePathDirs } from "./path-lookup.js";
 
 /**
  * Pure-built-ins probe for the `claude` CLI binary, extracted to a shared leaf
@@ -145,22 +144,9 @@ function resolveClaudeLaunchUnguarded(opts: BareNameLaunchableOptions): ClaudeLa
   const name = override || "claude";
   const ext = extname(name).toLowerCase();
 
-  // The launch this candidate would be, or null. Resolved first, and that
-  // resolved path is both what is checked and what is run: on Windows a
-  // root-relative `\bin\claude.exe` counts as absolute but names a different
-  // drive from the reaper's cwd than from this process's (#2199 review).
   const launch = (candidate: string): ClaudeLaunch | null => {
-    const abs = resolve(candidate);
-    if (win32 && rejectUnsafeWindowsPrefix(abs) !== null) return null;
-    if (!isFile(abs)) return null;
-    if (!win32) {
-      try {
-        accessSync(abs, constants.X_OK);
-      } catch {
-        return null;
-      }
-    }
-    return { command: abs, knownUnstartable: false };
+    const command = startableFile(candidate, platform);
+    return command === null ? null : { command, knownUnstartable: false };
   };
 
   // A concrete path: no search, but it must be absolute.
@@ -180,10 +166,7 @@ function resolveClaudeLaunchUnguarded(opts: BareNameLaunchableOptions): ClaudeLa
   const wrappers = win32 ? binNamesFor("win32", stem).filter((n) => !n.endsWith(".exe")) : [];
   let sawWrapper = false;
   const pathVar = opts.pathOverride ?? process.env.PATH ?? "";
-  for (const raw of pathVar.split(delimiter)) {
-    const dir = win32 ? raw.replace(/^"(.*)"$/, "$1") : raw;
-    if (dir.length === 0 || !isAbsolute(dir)) continue;
-    if (win32 && rejectUnsafeWindowsPrefix(dir) !== null) continue;
+  for (const dir of startablePathDirs(pathVar, platform)) {
     const hit = launch(join(dir, win32 ? `${stem}.exe` : stem));
     if (hit) return hit;
     if (!sawWrapper && wrappers.some((n) => isFile(join(dir, n)))) sawWrapper = true;

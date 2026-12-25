@@ -1511,10 +1511,9 @@ function writeReply(
  * `tests/server/annotation-reply-seam.test.ts` pins the importer set
  * in both directions: no MCP-side module may import this, and this is the only
  * unguarded producer of a newly authored reply **that any request can reach**.
- * An importer writing a file's own comment replies would be a second producer,
+ * The `.pmd` importer (`documents/pmd-comments-in.ts`) is a second producer,
  * outside this seam because a file the user opened drives it, never an MCP call.
- * None ships today; `tests/server/import-author-seam.test.ts` fails when one
- * appears, so it is added on purpose.
+ * `tests/server/import-author-seam.test.ts` pins it as the only one.
  *
  * `actor` is not a parameter: this entry is the browser's by definition, and
  * `browser` is the one origin outside `CHANNEL_SKIP`. A parameter here would be

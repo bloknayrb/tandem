@@ -182,7 +182,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from "./tool-annotations.js";
-import { saveErrorCode } from "./tool-refusals.js";
+import { saveFailed } from "./tool-refusals.js";
 import { withTypingPresence } from "./typing-presence.js";
 
 // ElementPosition re-exported as ResolvedOffset for backward compatibility — prefer ElementPosition.
@@ -1429,9 +1429,7 @@ export function registerDocumentTools(server: ToolHost): void {
           // One code per condition, matching `tandem_open`
           // (#1823): a permission refusal is not a lock, and on Windows the syscall
           // is what tells them apart (`lockOrPermissionCode`).
-          return mcpError(saveErrorCode(result), result.reason ?? "Save failed", {
-            errorCode: result.errorCode,
-          });
+          return saveFailed(result);
         },
       );
     }),

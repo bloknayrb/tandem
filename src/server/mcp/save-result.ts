@@ -50,6 +50,16 @@ export interface SaveResult {
    */
   errorSyscall?: string;
   /**
+   * An `error` result of a `.pmd` save: flat offsets of the text it could not
+   * write (#2799), for the editor to scroll to. Offsets only, never the text.
+   */
+  spot?: { from: number; to: number };
+  /**
+   * The id of the notice an `error` result was also announced with on the
+   * notify stream, so the window that asked for the save shows it once.
+   */
+  noticeId?: string;
+  /**
    * What a `.pmd` save could not keep, or changed beside the edit (page layout
    * removed, comments moved), one sentence each (`describePmdNotices`).
    * Counts only, never file text: it reaches Claude through `tandem_save`.

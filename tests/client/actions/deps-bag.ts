@@ -34,6 +34,7 @@ export function makeActionDeps(overrides: Partial<ActionDeps> = {}): ActionDeps 
     getActiveTabId: () => "doc-1",
     getActiveDocumentPath: () => "/home/user/notes.md",
     notify: vi.fn(),
+    revealInDocument: vi.fn(),
     afterLauncherAction: vi.fn(),
     aiNotice: () => null,
     openSettings: vi.fn(),

@@ -10,8 +10,9 @@ import { makeImportNote } from "./ydoc-factory.js";
 /**
  * Seed one imported note per anchor, in the shape a file importer stores: a
  * private note by `author: "import"`, anchored to the anchor's text, written
- * under `withInternal` so no channel event fires. Nothing in `src/` writes this
- * record today (`import-author-seam.test.ts`), but stored documents hold them.
+ * under `withInternal` so no channel event fires. Only the `.pmd`
+ * importer writes this record today (`import-author-seam.test.ts`); stored
+ * documents hold older ones.
  */
 export function seedImportedNotes(
   doc: Y.Doc,

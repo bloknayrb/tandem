@@ -57,6 +57,7 @@ import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { isSweepTrimmed } from "./orphan-sweep.js";
 import { preservePartialEnvelope } from "./partial-envelope.js";
 import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
+import { moveCommentChoice } from "./pmd-comment-store.js";
 import { privateStamp } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
@@ -434,6 +435,7 @@ export async function recoverRenamedEnvelope(
     for (const stone of rekeyed.tombstones) {
       recordTombstone(currentHash, stone.id, stone.rev - 1);
     }
+    await moveCommentChoice(sourceFile.slice(0, -".json".length), currentHash);
 
     // Unlink the old envelope now that the re-keyed copy is durably flushed.
     // Use the actual source FILENAME (path-safe, passed ENVELOPE_FILENAME_RE) — never

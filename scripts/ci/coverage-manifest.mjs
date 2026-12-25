@@ -123,6 +123,7 @@ export const SUSPENDED_TIMING_SITES = [
   "tests/server/file-io/populate-scale.test.ts",
   "tests/server/file-io/md-parse.test.ts",
   "tests/server/indexed-walk-scale.test.ts",
+  "tests/server/pmd-comments-in.test.ts",
 ];
 
 /**

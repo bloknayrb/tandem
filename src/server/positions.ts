@@ -130,17 +130,17 @@ export interface FlatRangeOpts {
 }
 
 /**
- * The call sites that hoist an `extractText` across a loop. (One more,
+ * The two call sites that hoist an `extractText` across a loop. (A third,
  * `stampClaudeAuthorshipWholeDoc`, uses `validateFlatRange` on its hoist since #2624.)
  *
  * A closed union rather than `string`, because these tags key
  * `hoistMismatchCounts`, which is module-global and never cleared: a tag built
  * from a document id or an annotation id would grow it without bound. Adding an
  * arm is the moment to re-read `resolveDocText`'s scoped argument for why a
- * length comparison is a sufficient guard — it is a claim about what those
- * callers write, not a general one.
+ * length comparison is a sufficient guard: a claim about what those callers
+ * write, not a general one.
  */
-export type HoistTag = "reload/remap";
+export type HoistTag = "reload/remap" | "pmd-comments";
 
 /** Options shared by `validateRange` and `anchoredRange`. */
 export interface RangeValidationOpts extends FlatRangeOpts {

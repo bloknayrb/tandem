@@ -1,11 +1,10 @@
 /**
- * Who may write an imported annotation: nobody, today (ADR-035 Unit 8h, ADR-061).
+ * Who may write an imported annotation: the `.pmd` importer alone (ADR-035 Unit 8h, ADR-061).
  *
- * The record shape stays (`author: "import"`, `importSource`), because older
- * documents hold such records and a future importer will write them. An importer
- * is a write family of its own, outside `AnnotationLifecycle`, so adding one is a
- * decision: this sweep fails when an `author: "import"` key first appears in
- * `src/`, and the PR that adds the importer names its file here.
+ * An importer is a write family of its own, outside `AnnotationLifecycle`, so
+ * adding one is a decision: this sweep fails when an `author: "import"` key
+ * appears in another file of `src/`, and the PR that adds an importer names its
+ * file here. `pmd-comments-in.test.ts` pins what the one importer writes.
  *
  * Residual: a write spelled through a constant (`author: IMPORT`), or one that
  * spreads a stored import record it read back, is not caught. A static scan
@@ -13,6 +12,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { SRC_FILES, stripComments } from "../helpers/src-tree.js";
+
+/** A `.pmd`'s own comments. */
+const PMD_COMMENTS = "src/server/documents/pmd-comments-in.ts";
 
 const IMPORT_AUTHOR_LITERAL = /author\s*:\s*["']import["']/;
 
@@ -25,10 +27,10 @@ function filesWritingImportAuthor(files: ReadonlyMap<string, string>): string[] 
 }
 
 describe("the import author seam", () => {
-  it("has no writer in src/", () => {
-    // Control first: an empty sweep would pass any "nobody" pin.
+  it("has one writer in src/, the .pmd importer", () => {
+    // Control first: an empty sweep would pass any "only here" pin.
     expect(SRC_FILES.size, "control: the sweep found source files").toBeGreaterThan(100);
-    expect(filesWritingImportAuthor(SRC_FILES)).toStrictEqual([]);
+    expect(filesWritingImportAuthor(SRC_FILES)).toStrictEqual([PMD_COMMENTS]);
   });
 
   it("turns red on a writer, and only on one", () => {

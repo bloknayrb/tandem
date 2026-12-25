@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 
 import {
+  ACP_AGENT_NAMES,
   type AcpPermissionDecisionRequest,
   type AcpPermissionsListResponse,
   type AcpSettingsPatch,
@@ -20,6 +21,7 @@ import {
   ERROR_CODE_ACP_STOP_FAILED,
   type ManagedAgentKind,
   type ManagedAgentRequest,
+  managedAgentName,
 } from "../../shared/acp/contract.js";
 import { isLoopback } from "../auth/middleware.js";
 import { assertLoopbackForMutation } from "../integrations/api-routes.js";
@@ -30,11 +32,11 @@ import { acpEnabled } from "./acp-flag.js";
 import type { AcpSettingsStore } from "./acp-settings.js";
 import type { AgentSwitchResult } from "./agent-switch.js";
 import { refuseAcpNotOwnWindow, verifyDesktopAcpToken } from "./desktop-token.js";
-import { getManagedAgent } from "./managed-agent.js";
+import { getManagedAgent, isManagedAgentAvailable, selectedAcpAgent } from "./managed-agent.js";
 import type { AcpStartResult, AcpSupervisor } from "./supervisor.js";
 
 /**
- * HTTP API routes for managed ACP agents (OpenCode v1, ADR-060).
+ * HTTP API routes for managed ACP agents (OpenCode and Codex, ADR-060).
  *
  * Security gates:
  * - Every route answers `404` while `acpEnabled()` is false (ship dark).
@@ -122,8 +124,8 @@ function sendStartResult(res: Response, result: AcpStartResult, status: AcpStatu
     code: ERROR_CODE_ACP_NOT_SELECTED,
     message:
       result.gate === "not-selected"
-        ? "OpenCode is not the agent Tandem runs. Choose it in Settings first."
-        : `OpenCode cannot start now (${result.gate}).`,
+        ? "This is not the agent Tandem runs. Choose it in Settings first."
+        : `${ACP_AGENT_NAMES[status.agentKind]} cannot start now (${result.gate}).`,
   });
 }
 
@@ -161,7 +163,7 @@ export function registerAcpRoutes(
     const { lastErrorDetail, ...status }: AcpStatusResponse = sup?.status() ?? {
       enabled: true,
       managedAgent: getManagedAgent(),
-      agentKind: "opencode",
+      agentKind: selectedAcpAgent() ?? "opencode",
       state: "stopped",
       startMode: deps.settings().read().startMode,
       pendingPermissionCount: 0,
@@ -318,15 +320,15 @@ export function registerAcpRoutes(
   app.post(API_ACP_MANAGED_AGENT, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as Partial<ManagedAgentRequest>;
-    if (body.agent !== "claude" && body.agent !== "opencode") {
+    if (!isManagedAgentAvailable(body.agent)) {
       res
         .status(400)
-        .json({ error: "BAD_REQUEST", message: "agent must be 'claude' or 'opencode'" });
+        .json({ error: "BAD_REQUEST", message: "agent must be one this Tandem can run" });
       return;
     }
     const result = await deps.switchAgent(body.agent);
     if (!result.ok) {
-      const name = result.stillRunning === "opencode" ? "OpenCode" : "Claude";
+      const name = managedAgentName(result.stillRunning);
       res.status(409).json({
         error: "CONFLICT",
         code: ERROR_CODE_ACP_STOP_FAILED,

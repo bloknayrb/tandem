@@ -45,6 +45,7 @@ import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
+import { syncFileComments } from "./pmd-comments-in.js";
 import { notifyReloadIssues, reloadTargetLost } from "./populate.js";
 import {
   forgetRefusedVersion,
@@ -377,6 +378,7 @@ export async function reloadFromDisk(
       reloadSwap(opts, diskStat, rawConflictBeforeReload),
     );
     notifyReloadIssues(reloadPrepared, filePath);
+    syncFileComments(id, filePath);
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;
   } finally {

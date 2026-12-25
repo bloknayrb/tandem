@@ -55,6 +55,11 @@ export const API_DOCUMENT_COMPARE = "/api/document/compare";
 export const API_PMD_VIEW = "/api/pmd/view";
 // One checked image asset of an open .pmd, for the editor to draw.
 export const API_PMD_ASSET = "/api/pmd/asset";
+// An open .pmd laid out into real pages (LAYOUT.md), and one of those pages as SVG.
+export const API_PMD_PAGES = "/api/pmd/pages";
+export const API_PMD_PAGE = "/api/pmd/page";
+/** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
+export const API_PMD_COMMENTS = "/api/pmd/comments";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
 // What a window still held when the server restarted (#2837): its Y.Doc state, as bytes.
 export const API_WINDOW_COPY = "/api/document/window-copy";

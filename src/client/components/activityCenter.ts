@@ -57,8 +57,18 @@ export function relativeTime(timestamp: number, now: number = Date.now()): strin
  * …) that a raw parenthetical would only make noisier, not more useful.
  * `"UNKNOWN"` (document-service.ts's fallback when the underlying error
  * carried no `code`) is equally uninformative and is also suppressed.
+ *
+ * The `.pmd` refusals (`documents/pmd-save.ts`) are exempt for a different
+ * reason: each message is a complete sentence that says what to do, a busy
+ * parse queue's (`PARSE_BUSY`, "try again in a moment") included, so a code
+ * tacked onto the end would only undercut it.
  */
-const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set(["UNKNOWN"]);
+export const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set([
+  "UNKNOWN",
+  "PMD_SAVE_REFUSED",
+  "PMD_DISK_INVALID",
+  "PARSE_BUSY",
+]);
 
 export function formatActivityMessage(
   item: Pick<TandemNotification, "type" | "message" | "errorCode">,

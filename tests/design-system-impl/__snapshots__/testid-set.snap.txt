@@ -284,6 +284,7 @@ integration-wizard-claude-code-offer-install
 integration-wizard-claude-code-offer-installed
 integration-wizard-claude-code-offer-recheck
 integration-wizard-close
+integration-wizard-codex-lines
 integration-wizard-connect-btn
 integration-wizard-done-close
 integration-wizard-done-retry
@@ -366,6 +367,7 @@ local-model-editing-section
 local-model-editing-toggle
 make-editable-btn
 managed-agent-option-claude
+managed-agent-option-codex
 managed-agent-option-opencode
 margin-anchor-dot
 margin-bubble-{*}
@@ -444,6 +446,8 @@ open-file-btn
 outline-heading-{*}-{*}
 outline-panel
 outline-search-input
+outline-tab
+pages-tab
 palette-empty
 palette-input
 palette-item-detail-{*}
@@ -456,6 +460,18 @@ pending-update-banner
 pending-update-banner-check
 pending-update-banner-dismiss
 pending-update-banner-live
+pmd-comments-banner
+pmd-comments-in-btn
+pmd-comments-later-btn
+pmd-comments-live
+pmd-comments-name
+pmd-comments-out-btn
+pmd-page
+pmd-pages-view
+pmd-thumb
+pmd-thumbs
+pmd-view-switch-pages
+pmd-view-switch-text
 popup-annotate-btn
 popup-annotate-row
 popup-annotation-input
@@ -542,6 +558,10 @@ settings-modal
 settings-modal-app-info-footer
 settings-modal-changelog-error
 settings-modal-close-btn
+settings-modal-codex
+settings-modal-codex-error
+settings-modal-codex-problem
+settings-modal-codex-wake
 settings-modal-connect-ai-btn
 settings-modal-connect-ai-callout
 settings-modal-content

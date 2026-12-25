@@ -431,10 +431,10 @@ export const Y_MAP_EXTERNAL_CONFLICT = "externalConflict";
  * because the file is not writable; absent otherwise. A MIRROR of server
  * memory (`documents/read-only-file.ts`) for the banner to render — any WS
  * peer can write this map, so the server never decides anything from it.
- * Written via `withInternal`; cleared by a successful save, a writable probe,
- * a content reload, and at open.
  */
 export const Y_MAP_READ_ONLY_FILE = "readOnlyFile";
+/** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never an answer. */
+export const Y_MAP_PMD_COMMENTS = "pmdComments";
 /**
  * The line ending this document arrived with — `"\r\n"` or `"\n"` (#1448 W2).
  * Written off-fragment under Y_MAP_DOCUMENT_META at load and consumed at save,
@@ -557,8 +557,8 @@ export const TUTORIAL_PROGRESS_KEY = "tandem:tutorialProgress";
 export const TUTORIAL_ANNOTATION_PREFIX = "tutorial-";
 /**
  * Prefix of the deterministic ids an importer mints for a file's own comments
- * and their replies (`import-<hash>` / `import-reply-<hash>`). No importer ships
- * today; records an older version imported from Word still carry it.
+ * and their replies (`import-<hash>` / `import-reply-<hash>`). The `.pmd`
+ * importer mints them; records an older version imported from Word carry them too.
  * The id is a content hash, so re-importing the same file re-creates the same
  * id — which is why neither boot GC pass (compaction, the orphan sweep) drops
  * a tombstone with this prefix or `TUTORIAL_ANNOTATION_PREFIX` (#2009): the

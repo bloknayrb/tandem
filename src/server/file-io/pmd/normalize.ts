@@ -32,7 +32,6 @@ import type {
   Table,
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
-import { htmlBlockStart } from "../../../shared/pmd/html.js";
 import { readsAsLink } from "../../../shared/pmd/inlines.js";
 import { type RefMap } from "../../../shared/pmd/refs.js";
 import {
@@ -44,6 +43,7 @@ import {
   trimEndBy,
   trimStartBy,
 } from "../../../shared/pmd/space.js";
+import { blockLikeRunsAsText } from "./block-like-runs.js";
 import { parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
@@ -471,48 +471,17 @@ function code(node: Code, report: NormalizeReport): Code {
   return out;
 }
 
-/**
- * A raw run that starts a paragraph line (`<!-- note -->`, `<div>`) would be
- * read as an HTML block there, not as part of the paragraph, and the writer
- * cannot escape a raw run: such a run is kept as text, reported. At the
- * paragraph's start any HTML block opens; after a line end, only one that
- * may interrupt a paragraph (types 1 to 6).
- */
-function blockLikeRunsAsText(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
-  return nodes.map((n, k) => {
-    if (n.type !== "html") return n;
-    const prev = nodes[k - 1];
-    const lineStart =
-      k === 0 || prev?.type === "break" || (prev?.type === "text" && prev.value.endsWith("\n"));
-    if (!lineStart || htmlBlockStart(lineFrom(nodes, k), k > 0) === 0) return n;
-    report.droppedMarks = true;
-    return { type: "text", value: n.value };
-  });
-}
-
-/** The written line that starts with node `k` (a tag alone on its line is HTML type 7). */
-function lineFrom(nodes: PhrasingContent[], k: number): string {
-  let line = (nodes[k] as { value: string }).value;
-  for (let j = k + 1; j < nodes.length && !line.includes("\n"); j++) {
-    const n = nodes[j];
-    // A hard break is written as a backslash ending this line.
-    if (n.type === "break") return `${line}\\`;
-    // Anything but text writes something on the line: a placeholder for it.
-    line += n.type === "text" ? n.value : "x";
-  }
-  return line.split("\n", 1)[0];
-}
-
 /** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
 function lfOnly(s: string): string {
   return s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
 }
 
-function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
+function block<T extends Nodes>(node: T, report: NormalizeReport, afterBox = false): T | null {
   if (node.type === "paragraph") {
     const children = blockLikeRunsAsText(
       breakLeadingLabel(trimEdges(phrasing(node.children, "para", report)), mapsOf(report)),
       report,
+      afterBox,
     );
     return children.length === 0 ? null : ({ ...node, children } as T);
   }
@@ -581,7 +550,10 @@ function table(node: Table, report: NormalizeReport): Nodes | null {
 }
 
 function listItem(node: ListItem, report: NormalizeReport): ListItem {
-  const item = keepOffBox({ ...node, children: blocks(node.children, report) });
+  const item = keepOffBox({
+    ...node,
+    children: blocks(node.children, report, node.checked != null),
+  });
   const children = item.children;
   // An item of one block is written with no blank line inside it, so it reads
   // back tight whatever it was before (`hasInnerBlank` in blocks.ts).
@@ -621,7 +593,8 @@ function container(node: Nodes & { children: unknown[] }, report: NormalizeRepor
   return { ...node, children } as Nodes;
 }
 
-function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
+/** `boxed`: the first block written goes on the line of an item's box. */
+function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport, boxed = false): T[] {
   const out: T[] = [];
   for (const n of nodes) {
     if (n.type === "html") {
@@ -630,7 +603,7 @@ function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
       else if (raw) out.push(raw as T);
       continue;
     }
-    const b = block(n, report);
+    const b = block(n, report, boxed && out.length === 0);
     if (b) out.push(b);
   }
   return out;

@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
+import { createOpenCodeAdapter } from "../../../src/server/acp/adapters/opencode.js";
+import { type AcpCallBook, createCallBook } from "../../../src/server/acp/call-book.js";
 import {
   describeCall,
   GATED_TOOL_ARGUMENTS,
@@ -15,6 +17,7 @@ import {
   createAcpPermissionBroker,
   PERMISSION_TIMEOUT_MS,
 } from "../../../src/server/acp/permissions.js";
+import type { AcpSessionUpdateParams } from "../../../src/server/acp/protocol.js";
 import { addDoc, removeDoc } from "../../../src/server/documents/registry-testing.js";
 import { getOpenDocs } from "../../../src/server/mcp/document-service.js";
 import {
@@ -54,6 +57,8 @@ const CANCELLED = { outcome: { outcome: "cancelled" } };
 
 let spawn: AcpSpawnBind;
 let broker: AcpPermissionBroker;
+let calls: AcpCallBook;
+const adapter = createOpenCodeAdapter();
 
 /** Replace the document's whole content with these blocks. */
 function write(...paragraphs: string[]) {
@@ -79,12 +84,8 @@ beforeEach(() => {
     readOnly: false,
     source: "file",
   });
-  broker = createAcpPermissionBroker({
-    tandemTool: ({ name, title }, serverName) => {
-      const key = name ?? title ?? "";
-      return key.startsWith(`${serverName}_`) ? key.slice(serverName.length + 1) : null;
-    },
-  });
+  broker = createAcpPermissionBroker();
+  calls = createCallBook(adapter, SERVER);
 });
 
 afterEach(() => {
@@ -95,22 +96,30 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const run = () => ({ serial: spawn.serial, sessionId: "s1", serverName: SERVER });
+const run = () => ({ serial: spawn.serial, sessionId: "s1" });
+/** The agent says something of a call, as the supervisor passes it on. */
+function hear(update: AcpSessionUpdateParams["update"]) {
+  const news = calls.note(update);
+  if (news) broker.noteToolCall(news);
+}
 const args = (more: object = {}) => ({ documentId: DOC, from: 0, to: 3, newText: "New", ...more });
 
 function ask(
   over: { tool?: string; id?: string; rawInput?: object; options?: typeof OPTIONS } = {},
 ) {
+  const id = over.id ?? "c1";
+  const title = `${SERVER}_${over.tool ?? "tandem_edit"}`;
+  // It is always announced before it is asked about.
+  if (!calls.get(id)) hear({ sessionUpdate: "tool_call", toolCallId: id, title, rawInput: {} });
+  const params = {
+    sessionId: "s1",
+    toolCall: { toolCallId: id, title, rawInput: over.rawInput ?? args() },
+    options: over.options ?? OPTIONS,
+  };
+  const known = calls.get(id);
   return broker.request(
-    {
-      sessionId: "s1",
-      toolCall: {
-        toolCallId: over.id ?? "c1",
-        title: `${SERVER}_${over.tool ?? "tandem_edit"}`,
-        rawInput: over.rawInput ?? args(),
-      },
-      options: over.options ?? OPTIONS,
-    },
+    params,
+    { asked: adapter.readRequest(params, known, SERVER), known },
     run(),
   );
 }
@@ -256,7 +265,7 @@ describe("the card", () => {
     const answer = ask({ rawInput: {} });
     expect(shown().blocked).toBe("waiting-for-details");
     expect(broker.allow(shown().requestId, "once", "").ok).toBe(false);
-    broker.noteToolCall({
+    hear({
       sessionUpdate: "tool_call_update",
       toolCallId: "c1",
       status: "in_progress",
@@ -269,7 +278,7 @@ describe("the card", () => {
 
   it("refuses a call whose arguments change after they were shown", async () => {
     const answer = ask();
-    broker.noteToolCall({
+    hear({
       sessionUpdate: "tool_call_update",
       toolCallId: "c1",
       status: "in_progress",
@@ -280,7 +289,7 @@ describe("the card", () => {
   });
 
   it("has no Allow when the call was described two ways", () => {
-    broker.noteToolCall({
+    hear({
       sessionUpdate: "tool_call_update",
       toolCallId: "c1",
       status: "in_progress",
@@ -305,8 +314,8 @@ describe("the card", () => {
       toolCall: { toolCallId: "c", title: `${SERVER}_tandem_edit` },
       options: OPTIONS,
     };
-    expect(await broker.request(params, run())).toEqual(CANCELLED);
-    expect(await broker.request({ ...params, sessionId: "s1" }, null)).toEqual(CANCELLED);
+    const ask1 = { asked: { tool: "tandem_edit" }, known: undefined };
+    expect(await broker.request(params, ask1, run())).toEqual(CANCELLED);
   });
 
   it("shows one at a time, and only the one on screen runs out", async () => {
