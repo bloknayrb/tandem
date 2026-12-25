@@ -11,7 +11,6 @@
 
 import type { Editor } from "@tiptap/core";
 import type { HighlightColor } from "../../../shared/types";
-import { buildPlainTextSlice } from "../utils/plain-paste";
 import { sanitizeHrefForPaste } from "../utils/url-safety";
 import type { ContextMenuActionId } from "./types";
 
@@ -140,12 +139,10 @@ export async function dispatchContextAction(
       if (editor.isDestroyed || !editor.isEditable) return;
       const text = await deps.readClipboardText();
       if (!text) return;
-      // Reuse the exact plain-paste semantics of Ctrl+Shift+V (paragraph split
-      // + active marks) rather than a raw insertText, so the two entry points
+      // The very call ProseMirror makes for Ctrl+Shift+V, so the two entry points
       // never diverge. View dispatch syncs through y-prosemirror.
-      const { state, view } = editor;
-      const slice = buildPlainTextSlice(text, state.schema, state.selection.$from.marks());
-      view.dispatch(state.tr.replaceSelection(slice).scrollIntoView());
+      const { view } = editor;
+      view.pasteText(text);
       view.focus();
       return;
     }

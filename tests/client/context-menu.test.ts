@@ -147,6 +147,7 @@ function makeEditor(options: EditorOptions = {}) {
   const chain = makeChainSpy();
   const dispatch = vi.fn();
   const focus = vi.fn();
+  const pasteText = vi.fn();
   const tr = {
     replaceSelection: () => tr,
     scrollIntoView: () => tr,
@@ -164,9 +165,9 @@ function makeEditor(options: EditorOptions = {}) {
       selection: { empty: false, from: 1, to: 2, $from: { marks: () => [] } },
       tr,
     },
-    view: { dispatch, focus },
+    view: { dispatch, focus, pasteText },
   };
-  return { editor: editor as never, chainCalls: chain.calls, dispatch, focus };
+  return { editor: editor as never, chainCalls: chain.calls, dispatch, focus, pasteText };
 }
 
 function baseDeps(editor: never) {
@@ -189,10 +190,10 @@ async function run(
   overrides: Partial<ReturnType<typeof baseDeps>> = {},
   editorOptions: EditorOptions = {},
 ) {
-  const { editor, chainCalls, dispatch, focus } = makeEditor(editorOptions);
+  const { editor, chainCalls, dispatch, focus, pasteText } = makeEditor(editorOptions);
   const deps = { ...baseDeps(editor), ...overrides };
   await dispatchContextAction(id, deps);
-  return { chainCalls, dispatch, focus, deps };
+  return { chainCalls, dispatch, focus, pasteText, deps };
 }
 
 describe("dispatchContextAction", () => {
@@ -331,16 +332,16 @@ describe("dispatchContextAction", () => {
     expect(readOnly.deps.editLink).not.toHaveBeenCalled();
   });
 
-  it("pastePlain reads the clipboard and dispatches an insertion", async () => {
-    const { dispatch, deps } = await run("ctx:pastePlain");
+  it("pastePlain reads the clipboard and pastes it the way Ctrl+Shift+V does", async () => {
+    const { pasteText, deps } = await run("ctx:pastePlain");
     expect(deps.readClipboardText).toHaveBeenCalled();
-    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(pasteText).toHaveBeenCalledExactlyOnceWith("pasted text");
   });
 
   it("pastePlain is a no-op on empty/denied clipboard", async () => {
-    const { dispatch } = await run("ctx:pastePlain", {
+    const { pasteText } = await run("ctx:pastePlain", {
       readClipboardText: vi.fn(async () => null),
     });
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(pasteText).not.toHaveBeenCalled();
   });
 });

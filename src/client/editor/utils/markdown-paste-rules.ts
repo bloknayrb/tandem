@@ -1,0 +1,187 @@
+// The markdown-it rules that make pasted Markdown keep what the file loader keeps:
+// its line ends, task lists, list spacing, column alignment, a few inline tags and
+// the definitions nothing refers to. `markdown-paste.ts` registers them.
+
+import MarkdownIt, { type StateBlock, type StateInline } from "markdown-it";
+import { isHandWrapped } from "./plain-paste";
+
+/**
+ * Minimal structural types for the markdown-it tokens/state our core-ruler
+ * plugins (below) read and write. This local shape covers exactly the members
+ * we touch, and markdown-it's bundled `StateCore` (15+) must stay assignable
+ * to it — `core.ruler.push` checks that, so a type change upstream that
+ * matters here fails `tsc` rather than drifting.
+ *
+ * `attrGet` returns `string | number | null` because that is what
+ * markdown-it's own `Token.attrGet` declares. Never pass its result straight
+ * into a sanitizer or a node attr: read string attributes through
+ * {@link attrString}, which drops anything that is not a string, and numeric
+ * ones through a typed reader such as {@link orderedListStart}.
+ */
+export interface MdToken {
+  type: string;
+  tag: string;
+  nesting: 0 | 1 | -1;
+  content: string;
+  children: MdToken[] | null;
+  hidden: boolean;
+  level: number;
+  map: [number, number] | null;
+  // biome-ignore lint/suspicious/noExplicitAny: markdown-it's own type for a token's free slot.
+  meta: any;
+  attrGet(name: string): string | number | null;
+}
+
+export interface MdCoreState {
+  tokens: MdToken[];
+  Token: new (type: string, tag: string, nesting: 0 | 1 | -1) => MdToken;
+}
+
+/**
+ * Read a token attribute as a string, or `null` when it is absent or not a
+ * string. markdown-it types attribute values as `string | number`; every
+ * attribute this file reads (`src`, `href`, `title`, `alt`) feeds a URL
+ * sanitizer or a schema attr that expects a string, so a non-string value is
+ * treated as missing rather than coerced.
+ */
+export function attrString(
+  tok: { attrGet(name: string): string | number | null },
+  name: string,
+): string | null {
+  const value = tok.attrGet(name);
+  return typeof value === "string" ? value : null;
+}
+
+/** The tokens of a paragraph; a heading's and a cell's cannot hold a line end. */
+export function keepLineEnds(mode: "soft" | "break") {
+  return (state: MdCoreState): void => {
+    state.tokens.forEach((tok, i) => {
+      if (tok.type !== "inline" || state.tokens[i - 1]?.type !== "paragraph_open") return;
+      const soft = mode === "soft" || isHandWrapped(tok.content.split("\n"));
+      for (const child of tok.children ?? []) {
+        if (child.type !== "softbreak") continue;
+        if (soft) Object.assign(child, { type: "text", content: "\n" });
+        else child.type = "hardbreak";
+      }
+    });
+  };
+}
+
+/** `- [ ] ` and `- [x] ` as the task they are. */
+export function readTaskItems({ tokens }: MdCoreState): void {
+  tokens.forEach((tok, i) => {
+    if (tok.type !== "list_item_open" || tokens[i + 1]?.type !== "paragraph_open") return;
+    const first = tokens[i + 2]?.children?.[0];
+    const mark = first?.type === "text" ? /^\[([ xX])\][ \t]+/.exec(first.content) : null;
+    if (!first || !mark) return;
+    tok.meta = { ...tok.meta, checked: mark[1] !== " " };
+    first.content = first.content.slice(mark[0].length);
+  });
+}
+
+interface OpenList {
+  list: MdToken;
+  item: MdToken | null;
+  /** The line the item's last block ended on; -1 after a list, null before the first block. */
+  end: number | null;
+}
+
+/** Reads a block inside `into`'s item: is there a blank line before it? */
+function noteItemBlock(into: OpenList, tok: MdToken): void {
+  if (!into.item || !tok.map || tok.nesting === -1 || tok.type === "inline") return;
+  if (tok.level === into.item.level + 1) {
+    if (into.end !== null && tok.map[0] > into.end) {
+      into.item.meta = { ...into.item.meta, spread: true };
+    }
+    into.end = tok.map[1];
+  }
+  // Tight paragraphs are hidden, so one that is not makes the list a loose one.
+  if (tok.type === "paragraph_open" && !tok.hidden) into.list.meta = { spread: true };
+}
+
+/** A list with blank lines in it keeps them, on the list and on each item, as the file loader has it. */
+export function readListSpacing({ tokens }: MdCoreState): void {
+  const open: OpenList[] = [];
+  for (const tok of tokens) {
+    if (/^(?:bullet|ordered)_list_close$/.test(tok.type)) {
+      open.pop();
+      // Its lines run on over the blank ones after it, and what follows needs one there.
+      if (open.length > 0) open[open.length - 1].end = -1;
+      continue;
+    }
+    const top = open[open.length - 1];
+    if (top && tok.type === "list_item_open") Object.assign(top, { item: tok, end: null });
+    else if (top) noteItemBlock(top, tok);
+    if (/^(?:bullet|ordered)_list_open$/.test(tok.type)) {
+      open.push({ list: tok, item: null, end: null });
+    }
+  }
+}
+
+/** The header cells' alignments, as the table stores them. */
+export function readTableAlign({ tokens }: MdCoreState): void {
+  let table: MdToken | null = null;
+  let align: (string | null)[] = [];
+  for (const tok of tokens) {
+    if (tok.type === "table_open") {
+      table = tok;
+      align = [];
+    } else if (tok.type === "th_open") {
+      align.push(/text-align:\s*(\w+)/.exec(attrString(tok, "style") ?? "")?.[1] ?? null);
+    } else if (tok.type === "thead_close" && table && align.some((a) => a)) {
+      table.meta = { align: JSON.stringify(align) };
+    }
+  }
+}
+
+const INLINE_TAG = /<(?:br[ \t]*\/?|\/?(?:kbd|sub|sup))>/iy;
+
+/**
+ * Inline rule: the few tags Markdown writers use for want of a syntax, with no
+ * attributes, kept as source the way a file's own are. Every other tag stays
+ * text (`html: false`).
+ */
+export function inlineTag(state: StateInline, silent: boolean): boolean {
+  if (state.src[state.pos] !== "<") return false;
+  INLINE_TAG.lastIndex = state.pos;
+  const tag = INLINE_TAG.exec(state.src)?.[0];
+  if (!tag || state.pos + tag.length > state.posMax) return false;
+  if (!silent) state.push("raw_inline", "", 0).content = tag;
+  state.pos += tag.length;
+  return true;
+}
+
+const DEFINITION = /^ {0,3}\[([^[\]\n]{1,999})\]:/;
+const labelOf = new MarkdownIt().utils.normalizeReference;
+
+/**
+ * Block rule: a definition that nothing in the pasted text refers to, or a
+ * footnote's, stays as the text it is. Markdown draws neither, so it would be
+ * gone without a trace.
+ */
+export function unusedDefinition(uses: ReadonlyMap<string, number>) {
+  return (state: StateBlock, start: number, _end: number, silent: boolean): boolean => {
+    if (state.sCount[start] - state.blkIndent >= 4) return false;
+    const line = state.src.slice(state.bMarks[start] + state.tShift[start], state.eMarks[start]);
+    const label = DEFINITION.exec(line)?.[1];
+    if (label === undefined) return false;
+    if (!label.startsWith("^") && (uses.get(labelOf(label)) ?? 0) > 1) return false;
+    if (silent) return true;
+    state.push("paragraph_open", "p", 1);
+    const inline = state.push("inline", "", 0);
+    inline.content = line.trim();
+    inline.children = [];
+    state.push("paragraph_close", "p", -1);
+    state.line = start + 1;
+    return true;
+  };
+}
+
+/** How often each `[label]` stands in the text, its own definition included. */
+export function countLabels(text: string): Map<string, number> {
+  const uses = new Map<string, number>();
+  for (const [, label] of text.matchAll(/\[([^[\]\n]{1,999})\]/g)) {
+    uses.set(labelOf(label), (uses.get(labelOf(label)) ?? 0) + 1);
+  }
+  return uses;
+}

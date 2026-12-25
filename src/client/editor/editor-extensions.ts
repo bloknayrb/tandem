@@ -1,4 +1,4 @@
-import { type AnyExtension, mergeAttributes, type RawCommands } from "@tiptap/core";
+import { type AnyExtension, mergeAttributes, PasteRule, type RawCommands } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
@@ -19,7 +19,7 @@ import { CodeBlockFenceMeta } from "./extensions/code-block-meta";
 import { FootnoteRefMark } from "./extensions/footnote-ref";
 import { ListItemCheckbox } from "./extensions/list-item-checkbox";
 import { ListSpreadExtension } from "./extensions/list-spread";
-import { MarkdownHtmlExtension } from "./extensions/markdown-html";
+import { isRaw, MarkdownHtmlExtension } from "./extensions/markdown-html";
 import { RawJoinGuardExtension } from "./extensions/raw-join-guard";
 import { RawMarkdownMark } from "./extensions/raw-markdown";
 import { runColumnCommandWithReindex } from "./extensions/table-align-commands";
@@ -93,6 +93,39 @@ function cameFromSync(tr: Transaction): boolean {
 // `addProseMirrorPlugins` keeps autolink to what the user types or pastes here
 // (`onlyOwnEdits`).
 const LinkWithHoverTitle = Link.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      // The tooltip below is not a title the document has: read back from a copy
+      // or a re-read, it was saved as `[text](url "url")`.
+      title: {
+        default: null,
+        parseHTML: (element: HTMLElement) => {
+          const title = element.getAttribute("title");
+          return title && title !== element.getAttribute("href") ? title : null;
+        },
+      },
+    };
+  },
+  // An address inside a run or block of Markdown source is part of that source:
+  // linked, `![pic](https://…)` saved as `![pic]([https://…](https://…))`.
+  addPasteRules() {
+    return (this.parent?.() ?? []).map(
+      (rule) =>
+        new PasteRule({
+          find: rule.find,
+          handler: (props) => {
+            const { doc, schema } = props.state;
+            const { from, to } = props.range;
+            const { rawMarkdown } = schema.marks;
+            const inSource =
+              isRaw(doc.resolve(from).parent) ||
+              (!!rawMarkdown && doc.rangeHasMark(from, to, rawMarkdown));
+            return inSource ? null : rule.handler(props);
+          },
+        }),
+    );
+  },
   addProseMirrorPlugins() {
     return onlyOwnEdits(this.parent?.() ?? []);
   },

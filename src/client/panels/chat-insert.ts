@@ -4,6 +4,7 @@ import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
 import { stepBelowFrontmatter } from "../editor/extensions/frontmatter-guard";
 import { ranChange } from "../editor/utils/applied-run";
 import { markdownToSlice } from "../editor/utils/markdown-paste";
+import { buildPlainTextSlice, pasteTarget } from "../editor/utils/plain-paste";
 
 /**
  * Insert one chat body through the sanitized paste parser in one history
@@ -22,21 +23,16 @@ export function insertChatMarkdown(
   author: AuthorshipRange["author"],
   format?: string,
 ): boolean {
-  const slice = markdownToSlice(markdown, editor.schema, format);
   // At the edge of a note's front matter, where the caret is when a note opens,
   // the text goes to a paragraph below it.
   let transaction = stepBelowFrontmatter(editor.state) ?? editor.state.tr;
-  if (slice) {
-    transaction = transaction.replaceSelection(slice);
-  } else {
+  const { $from } = transaction.selection;
+  const target = { format, inside: pasteTarget($from) };
+  const slice =
+    markdownToSlice(markdown, editor.schema, target) ??
     // Plain text bypasses Tiptap's HTML-string content path.
-    transaction = transaction.insertText(
-      markdown,
-      transaction.selection.from,
-      transaction.selection.to,
-    );
-  }
-  // Both branches reassign `transaction` above, so one setMeta covers each.
+    buildPlainTextSlice(markdown, editor.schema, $from.marks(), target);
+  transaction = transaction.replaceSelection(slice);
   transaction
     .setMeta("addToHistory", true)
     .setMeta(AUTHORSHIP_ORIGIN_META, author)
