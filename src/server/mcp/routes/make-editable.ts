@@ -5,6 +5,9 @@ import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-windo
 import { applyUserOpenDefault } from "../../sessions/ownership.js";
 import { isValidDocumentId, sendApiError } from "./_shared.js";
 
+export const MAKE_EDITABLE_OWN_WINDOW_MESSAGE =
+  "A document can only be made editable from Tandem's own window.";
+
 /**
  * POST /api/document/make-editable (#1590). Body: `{ documentId }`, required:
  * the server's active document is not the client's focused tab.
@@ -17,7 +20,7 @@ import { isValidDocumentId, sendApiError } from "./_shared.js";
 export function makeMakeEditableHandler(ownWindow: OwnWindowPolicy | undefined) {
   return async (req: Request, res: Response): Promise<void> => {
     if (!ownWindow || ownWindow.classify(req) === null) {
-      refuseNotOwnWindow(res, "A document can only be made editable from Tandem's own window.");
+      refuseNotOwnWindow(res, MAKE_EDITABLE_OWN_WINDOW_MESSAGE);
       return;
     }
     if (assertLoopbackForMutation(req, res)) return;

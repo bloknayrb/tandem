@@ -266,7 +266,7 @@ describe("switching editing through the real route reaches a run in flight (#112
 
     const app = express();
     app.use(express.json());
-    registerModelsRoutes(app, passthrough, passthrough, {
+    registerModelsRoutes(app, passthrough, {
       keychain: createKeychain({ service: KEYCHAIN_SERVICE_MODELS, backend: memoryBackend() }),
       ownWindow: createOwnWindowPolicy({
         getBound: () => null,

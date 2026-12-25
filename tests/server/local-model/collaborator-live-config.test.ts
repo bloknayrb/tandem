@@ -254,7 +254,7 @@ describe("collaborator — a model saved through POST /api/models reaches the lo
 
     const app = express();
     app.use(express.json());
-    registerModelsRoutes(app, passthrough, passthrough, {
+    registerModelsRoutes(app, passthrough, {
       keychain: createKeychain({ service: KEYCHAIN_SERVICE_MODELS, backend: memoryBackend() }),
       ownWindow: createOwnWindowPolicy({
         getBound: () => null,

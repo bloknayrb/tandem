@@ -228,7 +228,7 @@ describe("exportAnnotations", () => {
     ]);
     expect(result).toContain("  - Replies:");
     expect(result).toContain("    - You: first");
-    expect(result).toContain("    - Assistant: second\n      line two");
+    expect(result).toContain("    - Claude: second\n      line two");
     expect(result).toContain('      - Proposes: "Hi\n        there"');
   });
 

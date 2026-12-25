@@ -126,7 +126,6 @@ describe("resolve refuses notes (ADR-027)", () => {
 
     expect(acceptPending("c2", doc, map, noRelay)).toStrictEqual({
       kind: "not-pending",
-      id: "c2",
       currentStatus: "accepted",
     });
   });

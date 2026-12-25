@@ -3414,6 +3414,31 @@ describe("MCP tool integration — cross-block tandem_edit re-anchors the tail (
     expect(anns[0].anchor).toBeUndefined();
   });
 
+  it("re-anchors a user's NOTE in the destroyed element, changing nothing else", async () => {
+    // The position-only exception (ADR-035, 2026-12-25). Routed through the
+    // lifecycle's guards, the write would be refused and the note would lose its
+    // place because Claude edited the paragraph before it.
+    const ydoc = setupDoc("x-block-note", FIXTURE);
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    const id = createAnnotation(map, ydoc, "note", rangeOf(ZETA_FROM, ZETA_TO, ydoc), "mine", {
+      author: "user",
+    });
+    // As the editor stores a note; the test helper leaves it outbound.
+    const before = { ...(map.get(id) as Annotation), audience: "private" as const };
+    ydoc.transact(() => map.set(id, before));
+
+    await client.callTool({
+      name: "tandem_edit",
+      arguments: { from: 6, to: 23, newText: "XX" },
+    });
+
+    const { range, relRange, ...rest } = map.get(id) as Annotation;
+    const { range: _range, relRange: beforeRel, ...restBefore } = before;
+    expect(range).toEqual({ from: 17, to: 21 });
+    expect(relRange).not.toEqual(beforeRel);
+    expect(rest).toEqual(restBefore);
+  });
+
   it("re-anchors a POINT annotation in the destroyed element", async () => {
     // Kills a missing `allowEmpty`: Word comment import emits point comments,
     // and `checkAgainstText` drops them without it.

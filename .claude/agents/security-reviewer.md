@@ -14,7 +14,7 @@ You are a security reviewer for Tandem, a collaborative AI-human document editor
 - Browser client connects via WebSocket and HTTP API
 
 ## Existing Mitigations (verify these still work)
-- DNS rebinding protection on `/mcp` routes (via `createMcpExpressApp({ host })`)
+- DNS rebinding protection on every path but `/health` and `/.well-known` (via `sdkRequestGateFor`, `src/server/mcp/sdk-request-gate.ts`)
 - DNS rebinding protection on `/api` routes: the load-bearing control is `isLoopback(req.socket.remoteAddress)` in `src/server/auth/middleware.ts` — the `Host` header is deliberately never consulted for it, and that is what makes rebinding non-exploitable. `apiMiddleware`'s `isHostAllowed()` check is a second layer, not the primary one; a change that "simplifies" loopback detection onto the Host header is the regression to look for.
 - CORS on `/api` reflects only `127.0.0.1` and `tauri.localhost` origins (plus `TAURI_LINUX_ORIGIN`); bare `localhost` is rejected. Denial is by ABSENCE of `Access-Control-Allow-Origin` — emitting `null` is a grant, not a refusal (#1291).
 - UNC path rejection on Windows (prevents NTLM hash leakage)

@@ -4,6 +4,7 @@ import type { Annotation } from "../../shared/types";
 import { isAnnotationUnsent } from "../hooks/unsent-changes.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { localCommentWaitsText } from "../status/addressed-ai-notice";
+import { recipientInProse } from "../status/tandem-agent.svelte";
 import { agentColor } from "../utils/agent-color";
 import {
   displayStatus,
@@ -139,7 +140,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
       <span
         class="ach-held-pill"
         data-testid="annotation-waiting-pill-{annotation.id}"
-        title={localCommentWaitsText(agentLabel.recipient)}
+        title={localCommentWaitsText(recipientInProse())}
       >
         Waiting
       </span>

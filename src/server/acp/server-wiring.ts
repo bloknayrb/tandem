@@ -184,13 +184,12 @@ export async function thenWakeAcp<T>(confirmed: Promise<T>): Promise<T> {
 
 export function mountAcpApiRoutes(
   app: Express,
-  largeBody: Handler,
   mw: Handler,
   ownWindow: OwnWindowPolicy,
   registry: { close(mcpSessionId: string): Promise<unknown> },
 ): void {
   setAcpConnectionCloser((mcpSessionId) => void registry.close(mcpSessionId));
-  registerAcpRoutes(app, largeBody, mw, {
+  registerAcpRoutes(app, mw, {
     getSupervisor: () => supervisor,
     settings: settingsStore,
     ownWindow,

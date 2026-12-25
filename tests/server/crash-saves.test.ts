@@ -42,11 +42,17 @@ import {
   restoreCtrlSession,
   restoreOpenDocuments,
 } from "../../src/server/mcp/document-service.js";
+import { readModeState } from "../../src/server/mode.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import { sessionKey, stopAutoSave } from "../../src/server/session/manager.js";
 import { markShuttingDown, resetShutdownStateForTests } from "../../src/server/shutdown-state.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
-import { CTRL_ROOM, Y_MAP_CHAT } from "../../src/shared/constants.js";
+import {
+  CTRL_ROOM,
+  Y_MAP_CHAT,
+  Y_MAP_MODE,
+  Y_MAP_USER_AWARENESS,
+} from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
 
 const ctrlFile = () => path.join(SESSION_DIR, `${encodeURIComponent(CTRL_ROOM)}.json`);
@@ -129,6 +135,21 @@ describe("saveForCrash", () => {
     expect(getOrCreateDocument(CTRL_ROOM).getMap(Y_MAP_CHAT).get("m1")).toMatchObject({
       text: "hello",
     });
+  });
+
+  it("keeps a switch to Solo made just before a crash, but does not save for a selection", async () => {
+    await open("a.md");
+    await settle();
+    await fs.rm(ctrlFile());
+    const awareness = () => getOrCreateDocument(CTRL_ROOM).getMap(Y_MAP_USER_AWARENESS);
+    withBrowser(getOrCreateDocument(CTRL_ROOM), () => awareness().set("selection", { from: 1 }));
+    await settle();
+    expect(await exists(ctrlFile())).toBe(false);
+
+    withBrowser(getOrCreateDocument(CTRL_ROOM), () => awareness().set(Y_MAP_MODE, "solo"));
+    await settle();
+    await crashAndStart();
+    expect(readModeState()).toBe("solo");
   });
 
   it("keeps yesterday's reopened files when a new one is opened just before a crash", async () => {

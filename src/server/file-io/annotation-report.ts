@@ -15,8 +15,8 @@ import { extractText } from "../mcp/document-model.js";
 /**
  * The local-model mark the export's caller derives (#1123 item 31, R1.3):
  * present only on a `claude`-authored record or reply the user's local model
- * wrote, and only once local models are on. The exporter reads this field,
- * never the `agentIdentity` stamp.
+ * wrote, and only once local models are on. The `agentIdentity` stamp is read
+ * only to keep an unmarked record from being credited to Claude ({@link aiLabel}).
  */
 type LocalModelMark = { byLocalModel?: true };
 
@@ -24,22 +24,33 @@ type LocalModelMark = { byLocalModel?: true };
  * Human-readable author label for the exported Markdown review summary (#438).
  *
  * The durable `author` enum (`"claude"`) is an internal role discriminator, not
- * a display label — emitting it verbatim leaks "(claude)" into a report a
- * GPT/Gemini user generated. The server has no access to the browser's Models
- * registry, so it can't name the specific model; it maps to a neutral
- * "Assistant" instead, or to the fixed words "Local model" when the caller
- * marked the record `byLocalModel` (never the stamp's free-text display name).
+ * a display label. An unstamped record reads "Claude", a stamped one by its
+ * client's label ("Assistant" for a client Tandem doesn't know, #2455 L1), and
+ * one the caller marked `byLocalModel` "Local model" ({@link aiLabel}).
  * Imported comments surface their real reviewer.
  */
 function exportAuthorLabel(ann: Annotation & LocalModelMark): string {
   if (ann.author === "user") return "You";
   if (ann.author === "import") return ann.importSource?.author?.trim() || "Imported";
-  if (ann.byLocalModel === true) return LOCAL_MODEL_LABEL;
-  return clientAttributionLabel(ann.clientAttribution) ?? "Assistant";
+  return aiLabel(ann);
+}
+
+/**
+ * The byline of an AI-written record. A record stamped `agentIdentity` that the
+ * caller did not mark (local models off) was still not written by Claude, so it
+ * reads "Assistant"; the stamp's free-text display name is never printed.
+ */
+function aiLabel(rec: (Annotation | AnnotationReply) & LocalModelMark): string {
+  if (rec.byLocalModel === true) return LOCAL_MODEL_LABEL;
+  if (rec.agentIdentity !== undefined) return UNNAMED_AI_LABEL;
+  return clientAttributionLabel(rec.clientAttribution) ?? REPLY_AUTHOR_LABEL.claude;
 }
 
 /** The fixed byline for a record or reply marked `byLocalModel`. */
 const LOCAL_MODEL_LABEL = "Local model";
+
+/** The byline for an AI that is known not to be Claude, and nothing more. */
+const UNNAMED_AI_LABEL = "Assistant";
 
 /**
  * An annotation as the markdown export receives it: the record plus, when the
@@ -68,22 +79,17 @@ const STATUS_LABEL: Record<AnnotationStatus, string> = {
 
 /**
  * Reply byline. Never `importAuthor` (types.ts: never serialized to a
- * Claude-facing surface) and never `agentIdentity` — every AI maps to
- * "Assistant", except a `claude` reply the caller marked `byLocalModel`, which
- * reads "Local model", matching {@link exportAuthorLabel}.
+ * Claude-facing surface) and never the `agentIdentity` name; an AI's reply is named as
+ * {@link exportAuthorLabel} names its comment.
  */
 const REPLY_AUTHOR_LABEL: Record<ReplyAuthor, string> = {
   user: "You",
-  claude: "Assistant",
+  claude: "Claude",
   import: "Imported",
 };
 
 function replyAuthorLabel(r: AnnotationReply & LocalModelMark): string {
-  if (r.author === "claude") {
-    if (r.byLocalModel === true) return LOCAL_MODEL_LABEL;
-    return clientAttributionLabel(r.clientAttribution) ?? REPLY_AUTHOR_LABEL.claude;
-  }
-  return REPLY_AUTHOR_LABEL[r.author];
+  return r.author === "claude" ? aiLabel(r) : REPLY_AUTHOR_LABEL[r.author];
 }
 
 /**

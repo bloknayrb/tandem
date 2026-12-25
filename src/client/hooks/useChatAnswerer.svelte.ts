@@ -12,7 +12,7 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { onModelsWriteCommitted } from "../models/models-write-signal.js";
 import { noteModelsWriteRefused } from "../models/write-refusal.js";
 import { localCommentInfoText } from "../status/addressed-ai-notice.js";
-import { recipientName } from "../status/tandem-agent.svelte.js";
+import { recipientInProse } from "../status/tandem-agent.svelte.js";
 import {
   type ChatAnswererReadStatus,
   fetchRead,
@@ -627,7 +627,7 @@ export function createCardSendNotice(deps: {
       id: `ai-local-comment-comment-${now}`,
       type: "launcher",
       severity: "info",
-      message: localCommentInfoText(recipientName("Claude")),
+      message: localCommentInfoText(recipientInProse()),
       dedupKey: "ai-local-comment-comment",
       timestamp: now,
     });

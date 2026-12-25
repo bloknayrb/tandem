@@ -26,12 +26,13 @@ import {
 import { isLoopback } from "../auth/middleware.js";
 import { assertLoopbackForMutation } from "../integrations/api-routes.js";
 import { aiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
+import { smallBody } from "../mcp/body-parsers.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import { mayReadOwnWindowSetting, type OwnWindowPolicy } from "../models/own-window.js";
 import { acpEnabled } from "./acp-flag.js";
 import type { AcpSettingsStore } from "./acp-settings.js";
 import type { AgentSwitchResult } from "./agent-switch.js";
-import { refuseAcpNotOwnWindow, verifyDesktopAcpToken } from "./desktop-token.js";
+import { acpOwnWindowGate, refuseAcpNotOwnWindow, verifyDesktopAcpToken } from "./desktop-token.js";
 import { getManagedAgent, isManagedAgentAvailable, selectedAcpAgent } from "./managed-agent.js";
 import type { AcpStartResult, AcpSupervisor } from "./supervisor.js";
 
@@ -145,13 +146,12 @@ function readDecision(
   return { requestId, optionId, ...(typeof digest === "string" ? { digest } : {}) };
 }
 
-export function registerAcpRoutes(
-  app: Express,
-  largeBody: Handler,
-  mw: Handler,
-  deps: AcpRoutesDeps,
-): void {
+export function registerAcpRoutes(app: Express, mw: Handler, deps: AcpRoutesDeps): void {
   let activeSseSubscribers = 0;
+  // Ahead of the parser on every POST here, so a refused request's body is never
+  // read. It passes while the feature is dark, so a dark build answers 404; the
+  // handlers' `requireOwnWindowPost` decides again.
+  const gate = acpOwnWindowGate(deps.ownWindow);
 
   app.options(API_ACP_STATUS, mw);
   app.get(API_ACP_STATUS, mw, (req: Request, res: Response) => {
@@ -173,7 +173,7 @@ export function registerAcpRoutes(
   });
 
   app.options(API_ACP_START, mw);
-  app.post(API_ACP_START, mw, largeBody, async (req: Request, res: Response) => {
+  app.post(API_ACP_START, mw, gate, smallBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
     if (!sup) {
@@ -189,7 +189,7 @@ export function registerAcpRoutes(
   });
 
   app.options(API_ACP_STOP, mw);
-  app.post(API_ACP_STOP, mw, largeBody, async (req: Request, res: Response) => {
+  app.post(API_ACP_STOP, mw, gate, smallBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
     if (sup) await sup.stop();
@@ -197,7 +197,7 @@ export function registerAcpRoutes(
   });
 
   app.options(API_ACP_RELAUNCH, mw);
-  app.post(API_ACP_RELAUNCH, mw, largeBody, async (req: Request, res: Response) => {
+  app.post(API_ACP_RELAUNCH, mw, gate, smallBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
     if (!sup) {
@@ -213,7 +213,7 @@ export function registerAcpRoutes(
   });
 
   app.options(API_ACP_CANCEL, mw);
-  app.post(API_ACP_CANCEL, mw, largeBody, (req: Request, res: Response) => {
+  app.post(API_ACP_CANCEL, mw, gate, smallBody, (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     res.json({ ok: true, cancelled: deps.getSupervisor()?.cancel() ?? false });
   });
@@ -276,7 +276,7 @@ export function registerAcpRoutes(
   });
 
   app.options(API_ACP_PERMISSIONS_DECIDE, mw);
-  app.post(API_ACP_PERMISSIONS_DECIDE, mw, largeBody, (req: Request, res: Response) => {
+  app.post(API_ACP_PERMISSIONS_DECIDE, mw, gate, smallBody, (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const decision = readDecision(req.body);
     if (!decision) {
@@ -317,7 +317,7 @@ export function registerAcpRoutes(
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     res.json({ agent: getManagedAgent() });
   });
-  app.post(API_ACP_MANAGED_AGENT, mw, largeBody, async (req: Request, res: Response) => {
+  app.post(API_ACP_MANAGED_AGENT, mw, gate, smallBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as Partial<ManagedAgentRequest>;
     if (!isManagedAgentAvailable(body.agent)) {
@@ -344,7 +344,7 @@ export function registerAcpRoutes(
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     res.json(deps.settings().read());
   });
-  app.post(API_ACP_SETTINGS, mw, largeBody, async (req: Request, res: Response) => {
+  app.post(API_ACP_SETTINGS, mw, gate, smallBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as AcpSettingsPatch;
     if (body.startMode !== undefined && !VALID_START_MODES.has(body.startMode)) {

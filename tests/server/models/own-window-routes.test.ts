@@ -11,8 +11,8 @@ import {
   KEYCHAIN_SERVICE_MODELS,
   type KeychainBackend,
 } from "../../../src/server/integrations/keychain.js";
-import { sdkAppOptionsFor } from "../../../src/server/mcp/api-body-preparse.js";
 import { apiMiddleware } from "../../../src/server/mcp/api-routes.js";
+import { sdkAppOptionsFor } from "../../../src/server/mcp/sdk-request-gate.js";
 import { startMcpServerHttp } from "../../../src/server/mcp/server.js";
 import { registerModelsRoutes } from "../../../src/server/models/api-routes.js";
 import {
@@ -67,7 +67,7 @@ import { allocPort } from "../../helpers/alloc-port.js";
  *
  * Two harnesses:
  *  - the real server (`startMcpServerHttp`), which follows the shipped flag:
- *    the whole chain including the pre-parse router, the Host checks and the
+ *    the whole chain including the gate ahead of the parser, the Host checks and the
  *    development allowance read from the environment (its dark-only cases are
  *    in `own-window-routes-dark.test.ts`);
  *  - `registerModelsRoutes` with the real `apiMiddleware`, where the settings
@@ -161,7 +161,7 @@ function expectOwnWindowRefusal(res: Answer): void {
 
 /**
  * A refusal of `origin` by whichever check meets it first. Since MCP SDK v2 the
- * sub-app in front of `/api` refuses an origin that is not this computer (#1505),
+ * SDK's check in front of `/api` refuses an origin that is not this computer (#1505),
  * so only a local one reaches the own-window test.
  */
 function expectOriginRefusal(res: Answer, origin: string | undefined): void {
@@ -830,7 +830,7 @@ describe("registerModelsRoutes, lit, with the real apiMiddleware (#2404 R1)", ()
     const app: Express = express();
     app.use(express.json());
     backend = memoryBackend();
-    registerModelsRoutes(app, (_req, _res, next) => next(), apiMiddleware, {
+    registerModelsRoutes(app, apiMiddleware, {
       keychain: createKeychain({ service: KEYCHAIN_SERVICE_MODELS, backend }),
       ownWindow: createOwnWindowPolicy({
         getBound: () => bound,

@@ -4,6 +4,7 @@ import { render } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import AnnotationCardHeader from "../../src/client/panels/AnnotationCardHeader.svelte";
 import { ANNOTATION_TYPE_GLYPHS } from "../../src/client/panels/annotation-type-icon";
+import { setConnectedRecipientSource } from "../../src/client/status/tandem-agent.svelte";
 import type { Annotation } from "../../src/shared/types";
 
 function makeAnnotation(overrides: Partial<Annotation> = {}): Annotation {
@@ -67,6 +68,18 @@ describe("the Waiting pill (#2461)", () => {
     expect(pill(container)?.getAttribute("title")).toBe(
       "Chat is set to your local model, so this comment waits for Claude.",
     );
+  });
+
+  it("does not put the bare control label in the sentence", () => {
+    const undo = setConnectedRecipientSource(() => "other");
+    try {
+      const { container } = render(AnnotationCardHeader, {
+        props: { ...headerProps(makeAnnotation({ author: "user" })), waiting: true },
+      });
+      expect(pill(container)?.getAttribute("title")).toMatch(/waits for your assistant\.$/);
+    } finally {
+      undo();
+    }
   });
 });
 
