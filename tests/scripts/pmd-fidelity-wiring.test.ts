@@ -154,9 +154,14 @@ describe("pmd-fidelity wiring", () => {
 
   it("fails starts and baselines on every leg, measuring or not", () => {
     const src = read("scripts/pmd-fidelity.ts");
-    const push = src.indexOf("for (const m of r.misses");
-    expect(push).toBeGreaterThan(-1);
-    expect(push).toBeLessThan(src.indexOf("if (!measure) {"));
+    // The line that takes a step out, outside the measure branch.
+    const out = src.indexOf("if (r.failures.length || r.misses.length) stepOk = false;");
+    expect(out).toBeGreaterThan(-1);
+    expect(out).toBeLessThan(src.indexOf("if (!measure) {"));
+    // And the default zoom must pass, also outside it.
+    const one = src.indexOf('if (!passing.includes(1)) problems.push("zoom 1 did not pass");');
+    expect(one).toBeGreaterThan(-1);
+    expect(one).toBeLessThan(src.indexOf("if (!measure) {"));
   });
 
   it("skips only the bound judgement when it measures", () => {

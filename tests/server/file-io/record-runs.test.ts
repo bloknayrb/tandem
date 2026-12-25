@@ -110,4 +110,16 @@ describe("readRuns", () => {
     }
     for (const kind of seen) expect(RECORD_KINDS).toContain(kind);
   });
+
+  it("knows every line kind the save path's record check accepts", () => {
+    const src = readFileSync("src/server/file-io/pmd/record-layout.ts", "utf8");
+    const names = /RECORD_NAMES =\s*\/\^\(\?:([a-z|]+)\)/.exec(src)?.[1].split("|");
+    expect(names?.length).toBeGreaterThan(10);
+    for (const kind of names ?? []) expect(RECORD_KINDS).toContain(kind);
+  });
+
+  it("reads a lang line, with or without a tag", () => {
+    expect(readRuns(`${HEAD}lang en-GB\nlang\n`).pages).toHaveLength(1);
+    expect(() => readRuns(`${HEAD}lang en GB\n`)).toThrow(RecordRunsError);
+  });
 });

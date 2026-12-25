@@ -200,7 +200,10 @@ function judge(
       if (distrusted.has(run.face)) return;
       worstWidth = Math.max(worstWidth, err);
       // The least k that holds with a = FIT_A, ADR-063's a.
-      worstPerPt = Math.max(worstPerPt, (err - FIT_A - 0.75 / (64 * z)) / Math.max(w.advance, 1));
+      // Divided by the advance itself, as the bound multiplies it: a word
+      // under 1 pt would otherwise fit a k that then fails it.
+      if (w.advance > 0)
+        worstPerPt = Math.max(worstPerPt, (err - FIT_A - 0.75 / (64 * z)) / w.advance);
       if (!leg) return;
       const over = err - (leg.a + 0.75 / (64 * z) + leg.k * w.advance);
       worstOver = Math.max(worstOver, over);
@@ -302,6 +305,9 @@ async function main(): Promise<void> {
   const fit = { a: 0, perPt: 0 };
   for (const zoom of ZOOM_STEPS) {
     let stepOk = true;
+    // Merged into the fit only if the whole step passes (both modes, every
+    // sample): a step that is not offered sets no bound.
+    const stepFit = { a: 0, perPt: 0 };
     for (const mode of ["css", "dpr"] as const) {
       for (const s of samples) {
         const ctx = await browser.newContext({ deviceScaleFactor: mode === "dpr" ? zoom : 1 });
@@ -335,11 +341,8 @@ async function main(): Promise<void> {
           distrusted.get(s.name) ?? new Set(),
         );
         measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
-        // A step taken out by a start miss is not offered, so it sets no bound.
-        if (!r.misses.length) {
-          fit.a = Math.max(fit.a, r.worstWidth);
-          fit.perPt = Math.max(fit.perPt, r.worstPerPt);
-        }
+        stepFit.a = Math.max(stepFit.a, r.worstWidth);
+        stepFit.perPt = Math.max(stepFit.perPt, r.worstPerPt);
         if (r.failures.length || r.misses.length) stepOk = false;
         for (const m of r.misses.slice(0, 3))
           startMisses.push(
@@ -355,7 +358,11 @@ async function main(): Promise<void> {
         );
       }
     }
-    if (stepOk) passing.push(stepName(zoom));
+    if (stepOk) {
+      passing.push(stepName(zoom));
+      fit.a = Math.max(fit.a, stepFit.a);
+      fit.perPt = Math.max(fit.perPt, stepFit.perPt);
+    }
   }
   await browser.close();
 

@@ -4,9 +4,9 @@
  *
  * Unlike `layout-hits.ts`'s `readRows`, which skips what it does not need,
  * this reader fails closed: it knows every record line kind the engine writes
- * at the pin, refuses any other, and checks each field a run carries before
- * anything can put it in CSS (ADR "Editing a .pmd on its laid-out pages",
- * rule 8):
+ * at the pin, refuses the whole record on any other or on a malformed line,
+ * and checks each field a run carries before anything can put it in CSS
+ * (ADR "Editing a .pmd on its laid-out pages", rule 8):
  * - a colour is `rrggbb` or `rrggbbaa` hex;
  * - a feature is a four-character `[a-z0-9]` tag with an integer value from 0
  *   to 65,535;
@@ -33,6 +33,7 @@ export const RECORD_KINDS = [
   "comment",
   "image",
   "marker",
+  "lang",
 ] as const;
 
 const KINDS = new Set<string>(RECORD_KINDS);
@@ -152,6 +153,8 @@ const FIELDS: Partial<Record<string, [number, number]>> = {
   page: [3, 3],
   block: [1, 2],
   marker: [1, 1],
+  // `lang` alone ends a language; `lang <tag>` starts one. Nothing reads it yet.
+  lang: [0, 1],
 };
 
 /** Read `record`, or throw `RecordRunsError`. */
