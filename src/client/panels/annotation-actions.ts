@@ -78,6 +78,7 @@ function promotedAnnotation(ann: Annotation, tandemMode: TandemMode): Annotation
     author: ann.author === "import" ? ("user" as const) : ann.author,
     audience: "outbound" as const,
     promotedFrom: "note" as const,
+    promotedAt: Date.now(),
     rev: (ann.rev ?? 0) + 1,
     // WS-A2 (A-F2): a note promoted to a comment while in Solo is a held comment
     // — mark it so the badge + fail-closed restart match a directly-created

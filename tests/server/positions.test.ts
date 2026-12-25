@@ -518,7 +518,8 @@ describe("#1622 call-site pin — the reload remap's STORED text stays byte-exac
     // A second relocation site growing back beside the remap is how the two
     // would drift; the remap is the one place a reload moves annotations.
     expect(text).not.toMatch(/anchoredRange|validateRange|normalizeSpaceClass/);
-    expect(text).toContain("applyRemap");
+    // `applyAfterSwap` (attribution.ts) runs the remap, then the colours.
+    expect(text).toContain("applyAfterSwap");
   });
 });
 

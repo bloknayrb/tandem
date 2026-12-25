@@ -1,10 +1,11 @@
-//! Native editor context menus (#923).
+//! The right-click menus: their specs, the native menus built from them (#923),
+//! and the same entries handed to the client to draw in Tandem's theme (#1370).
 //!
 //! **Extracted from `lib.rs` (Unit 11b).** A pure move: the security contract
 //! below, the fixed id set, the runtime OS branches and the window-scoped emit
-//! are reproduced verbatim. The four items `lib.rs` still calls are
-//! `pub(crate)` -- the three `#[tauri::command]`s named in `generate_handler!`
-//! and `forward_context_menu_event` passed to `.on_menu_event(...)`. Their
+//! are reproduced verbatim. The items `lib.rs` still calls are
+//! `pub(crate)` -- the `#[tauri::command]`s named in `generate_handler!` (three
+//! `show_*`, three `*_context_menu_items`) and `forward_context_menu_event` passed to `.on_menu_event(...)`. Their
 //! three request structs are `pub(crate)` for the same reason and no other:
 //! `#[tauri::command]` refuses to generate a wrapper whose argument type is
 //! less visible than the command itself, so this is a widening the move
@@ -276,6 +277,83 @@ fn build_context_menu(
     req: &ContextMenuRequest,
 ) -> tauri::Result<Menu<tauri::Wry>> {
     build_menu_from_spec(window, &build_context_menu_spec(req))
+}
+
+// ---- Themed menus (#1370) --------------------------------------------------
+//
+// The OS draws a native menu light or dark, never in Tandem's own colors, so
+// the webview draws the menu itself wherever it can. These commands hand it the
+// SAME spec the native menu is built from, so what a menu offers is decided in
+// one place whoever paints it. They take the same boolean-only requests and
+// return labels and `ctx:` ids; a pick then runs in the webview, through the
+// same handler a native pick reaches. The `show_*` commands stay for High
+// Contrast and for the editor menu off Windows (`usesThemedMenu`).
+
+/// A [`CtxItem`] as the webview receives it.
+#[derive(serde::Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub(crate) enum MenuEntry {
+    /// What the native item does to the focused webview; the webview's own
+    /// equivalent is in `edit-commands.ts`. Never a `ctx:` id.
+    Edit { command: &'static str },
+    Separator,
+    Item {
+        id: &'static str,
+        label: &'static str,
+        enabled: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        accelerator: Option<&'static str>,
+    },
+    Submenu {
+        label: &'static str,
+        items: Vec<MenuEntry>,
+    },
+}
+
+fn menu_entries(spec: &[CtxItem]) -> Vec<MenuEntry> {
+    let edit = |command| MenuEntry::Edit { command };
+    spec.iter()
+        .map(|item| match item {
+            CtxItem::Undo => edit("undo"),
+            CtxItem::Redo => edit("redo"),
+            CtxItem::Cut => edit("cut"),
+            CtxItem::Copy => edit("copy"),
+            CtxItem::Paste => edit("paste"),
+            CtxItem::SelectAll => edit("selectAll"),
+            CtxItem::Separator => MenuEntry::Separator,
+            CtxItem::Custom(id, label, enabled) => MenuEntry::Item {
+                id,
+                label,
+                enabled: *enabled,
+                accelerator: None,
+            },
+            CtxItem::Accelerated(id, label, enabled, accelerator) => MenuEntry::Item {
+                id,
+                label,
+                enabled: *enabled,
+                accelerator: Some(accelerator),
+            },
+            CtxItem::Submenu(label, children) => MenuEntry::Submenu {
+                label,
+                items: menu_entries(children),
+            },
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub(crate) fn context_menu_items(req: ContextMenuRequest) -> Vec<MenuEntry> {
+    menu_entries(&build_context_menu_spec(&req))
+}
+
+#[tauri::command]
+pub(crate) fn tab_context_menu_items(req: TabContextMenuRequest) -> Vec<MenuEntry> {
+    menu_entries(&build_tab_context_menu_spec(&req, std::env::consts::OS))
+}
+
+#[tauri::command]
+pub(crate) fn annotation_context_menu_items(req: AnnotationContextMenuRequest) -> Vec<MenuEntry> {
+    menu_entries(&build_annotation_context_menu_spec(&req))
 }
 
 #[tauri::command]
@@ -1443,5 +1521,73 @@ mod context_menu_id_space_tests {
                 "tray id `{id}` collides with the context-menu id space"
             );
         }
+    }
+}
+
+/// The themed menus (#1370) draw what these commands return. The fixture is
+/// what the client's own tests draw, so a spec change that would alter a menu
+/// fails here until the fixture is updated by hand. It is compared, never
+/// rewritten.
+#[cfg(test)]
+mod themed_menu_tests {
+    use super::*;
+
+    #[test]
+    fn the_client_fixture_is_what_the_editor_menu_command_returns() {
+        let req: ContextMenuRequest = serde_json::from_value(serde_json::json!({
+            "kind": "editorText",
+            "hasSelection": true,
+            "isEditable": true,
+            "overLink": false,
+            "canMergeCells": false,
+            "canSplitCell": false,
+            "aiDisabled": false,
+            "canRemoveHighlight": false,
+        }))
+        .unwrap();
+        let actual = serde_json::to_value(context_menu_items(req)).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/editor-context-menu.json");
+        let expected: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+                .unwrap_or_default();
+        assert_eq!(
+            actual,
+            expected,
+            "update {} to:\n{}",
+            path.display(),
+            serde_json::to_string_pretty(&actual).unwrap()
+        );
+    }
+
+    #[test]
+    fn every_spec_item_reaches_the_webview() {
+        let spec = [
+            CtxItem::Undo,
+            CtxItem::Redo,
+            CtxItem::Cut,
+            CtxItem::Copy,
+            CtxItem::Paste,
+            CtxItem::SelectAll,
+            CtxItem::Separator,
+            CtxItem::Submenu("More", vec![CtxItem::Custom("ctx:x", "X", false)]),
+        ];
+        assert_eq!(
+            serde_json::to_value(menu_entries(&spec)).unwrap(),
+            serde_json::json!([
+                { "type": "edit", "command": "undo" },
+                { "type": "edit", "command": "redo" },
+                { "type": "edit", "command": "cut" },
+                { "type": "edit", "command": "copy" },
+                { "type": "edit", "command": "paste" },
+                { "type": "edit", "command": "selectAll" },
+                { "type": "separator" },
+                {
+                    "type": "submenu",
+                    "label": "More",
+                    "items": [{ "type": "item", "id": "ctx:x", "label": "X", "enabled": false }],
+                },
+            ])
+        );
     }
 }

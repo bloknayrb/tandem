@@ -14,13 +14,11 @@ import {
 import { flattenHeadingText, headingPrefix } from "../../shared/offsets.js";
 import { withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
-import type { DocumentRange, RelativeRange } from "../../shared/positions/types.js";
 import { isTopLevel, sameTextblock } from "../../shared/positions/types.js";
 import { childrenOf, elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
 import { snapshotContradicts } from "../../shared/snapshot.js";
-import type { Annotation, ClaudeAwareness } from "../../shared/types.js";
+import type { ClaudeAwareness } from "../../shared/types.js";
 import { TandemModeSchema, ToolErrorCodeSchema, toFlatOffset } from "../../shared/types.js";
-import { docHash } from "../annotations/doc-hash.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import {
   findOpenTarget,
@@ -33,6 +31,7 @@ import {
 } from "../documents/open.js";
 import {
   appendMarkdownTree,
+  appendStart,
   judgeFrontmatterEdit,
   withoutFrontmatter,
 } from "../file-io/frontmatter-doc.js";
@@ -50,10 +49,10 @@ import { saveSession } from "../session/manager.js";
 import { presenceStamp } from "../sessions/ownership.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
-import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
 import { noRoomForBlocks, noRoomForItems, noRoomForText } from "./content-room.js";
+import { recordBlockEdit, recordItemRemoval, recordTextEdit } from "./direct-edit-recording.js";
 // Document model (pure logic)
 import {
   collectBlocks,
@@ -84,6 +83,7 @@ import {
   toDocListEntry,
 } from "./document-service.js";
 import { captureDeletionCandidates, dismissDeletedCandidates } from "./edit-deleted-annotations.js";
+import { captureLiveAnchors } from "./edit-live-anchors.js";
 import { editRangeRefusal, nestedRangeRefusal } from "./edit-range-refusal.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
@@ -789,12 +789,9 @@ export function registerDocumentTools(server: ToolHost): void {
               const from = toFlatOffset(rawFrom);
               const to = toFlatOffset(rawTo);
 
-              // POINT INSERTION IS SUPPORTED, and the `allowEmpty` below is what keeps
-              // it so. `replaceFlatRangeInElement` guards only its DELETE on
-              // `to > from` and always inserts, so `tandem_edit(n, n, "X")` has always inserted at
-              // n — and it is the only mid-document insert this server has (`tandem_appendContent`
-              // appends at the document END and is markdown-only). Refusing every `from === to`
-              // removed a working capability with no replacement.
+              // POINT INSERTION IS SUPPORTED, and the `allowEmpty` below keeps it so:
+              // `tandem_edit(n, n, "X")` is the only mid-document insert this server has
+              // (`tandem_appendContent` appends at the document END and is markdown-only).
               //
               // The one genuine no-op is a point range with nothing to insert. It is
               // answered HERE, ahead of `validateRange`, so the wire still carries
@@ -887,10 +884,15 @@ export function registerDocumentTools(server: ToolHost): void {
 
               // Auto-dismiss (Claude's own records only): read before any write.
               const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
+              let recorded = () => {};
               // Every rejection below MUST precede the first `withMcp` — Y.js does not
               // roll back a transaction on throw, so a late bail is a partial commit.
               if (oneBlock) {
                 // At any depth: a list item, a table cell, a blockquote paragraph.
+                recorded =
+                  front.kind === "removes"
+                    ? recordBlockEdit(r.doc, fragment, [], 0, 1)
+                    : recordTextEdit(r.doc, startPos, startNode, endPos.textOffset, newText);
                 withMcp(r.doc, () => {
                   replaceFlatRangeInElement(
                     startNode,
@@ -904,41 +906,10 @@ export function registerDocumentTools(server: ToolHost): void {
                 const startIndex = startPos.path[0];
                 const endIndex = endPos.path[0];
 
-                // #1765: this branch merges the tail block into the start block and then DELETES
-                // the emptied original. Yjs cannot move items, so every RelativePosition anchored
-                // in that element dies the moment the delete lands — including annotations entirely
-                // AFTER the edited range, which the edit did not touch. Capture their LIVE
-                // positions now, while the anchors still resolve, and re-anchor the survivors after
-                // the edit.
-                //
-                // A live relRange is the only pre-edit position this pass can trust, so a record
-                // without one is not remappable and no `refreshRange` (and therefore no flat-text
-                // walk) happens here. A resolved range that has COLLAPSED is skipped too: that is
-                // #1764's spurious-collapse shape, and remapping it would re-mint exactly the
-                // confident anchor #1764 exists to refuse.
-                const preEdit: Array<{
-                  id: string;
-                  ann: Annotation;
-                  relRange: RelativeRange;
-                  range: DocumentRange;
-                }> = [];
-                for (const ann of collectAnnotations(
-                  r.doc.getMap(Y_MAP_ANNOTATIONS),
-                  docHash(r.filePath),
-                )) {
-                  if (!ann.relRange) continue;
-                  const liveFrom = relPosToFlatOffset(r.doc, ann.relRange.fromRel);
-                  const liveTo = relPosToFlatOffset(r.doc, ann.relRange.toRel);
-                  if (liveFrom === null || liveTo === null) continue;
-                  if (liveFrom === liveTo && ann.range.from !== ann.range.to) continue;
-                  preEdit.push({
-                    id: ann.id,
-                    ann,
-                    relRange: ann.relRange,
-                    range: { from: liveFrom, to: liveTo },
-                  });
-                }
+                // Before the edit: it destroys the tail block, and every anchor in it (#1765).
+                const preEdit = captureLiveAnchors(r.doc, r.filePath);
 
+                recorded = recordBlockEdit(r.doc, fragment, [], startIndex, endIndex + 1);
                 withMcp(r.doc, () => {
                   replaceFlatRangeAcrossBlocks(
                     fragment,
@@ -1018,6 +989,7 @@ export function registerDocumentTools(server: ToolHost): void {
               if (newText.length > 0) {
                 stampClaudeRange(r.doc, from, toFlatOffset(from + newText.length));
               }
+              recorded();
 
               const dismissed = dismissDeletedCandidates(
                 r.doc,
@@ -1142,17 +1114,22 @@ export function registerDocumentTools(server: ToolHost): void {
                     ),
                   );
                 }
+                const { list, listPath, index } = target;
+                const recorded = recordBlockEdit(r.doc, list, listPath, index, index + 1);
                 withMcp(r.doc, () => {
                   if (checked === null) target.item.removeAttribute("checked");
                   // Stored as a real boolean, matching what y-prosemirror writes when a
                   // user toggles the checkbox, so it round-trips byte-identically.
                   else target.item.setAttribute("checked", checked as any);
                 });
+                recorded();
                 return mcpSuccess({ edited: true, op, itemIndex: target.index + 1, checked });
               }
 
               if (op === "remove") {
+                const recorded = recordItemRemoval(r.doc, fragment, target);
                 withMcp(r.doc, () => removeItemAndCollapse(fragment, target));
+                recorded();
                 return mcpSuccess({ edited: true, op, removedItemIndex: target.index + 1 });
               }
 
@@ -1166,7 +1143,10 @@ export function registerDocumentTools(server: ToolHost): void {
               if (unusable) return unusable;
 
               const insertAt = op === "insertAfter" ? target.index + 1 : target.index;
-              withMcp(r.doc, () => attachItems(target.list, insertAt, items, deferred));
+              const { list, listPath } = target;
+              const recorded = recordBlockEdit(r.doc, list, listPath, insertAt, insertAt);
+              withMcp(r.doc, () => attachItems(list, insertAt, items, deferred));
+              recorded();
 
               // Stamp the inserted items as Claude's, using the per-range scheme
               // tandem_edit uses. `stampClaudeAuthorshipWholeDoc` is unusable here: it
@@ -1178,11 +1158,8 @@ export function registerDocumentTools(server: ToolHost): void {
               // the user's existing item — `insertAfter` puts the new items after it,
               // so a span starting at the target covers text Claude did not write, and
               // claiming authorship over the user's prose is worse than claiming none.
-              // Scoped to the target list, not the document: the span is a question
-              // about `target.list`'s children, and enumerating every block in the
-              // file to answer it costs a full traversal plus an allocation per block
-              // (1041 of them on this repo's CHANGELOG) — on the long lists this tool
-              // exists for, that dominates the mutation itself.
+              // Scoped to the target list: enumerating every block in the file costs a
+              // full traversal, which on a long list dominates the mutation itself.
               const listStart =
                 at - pos.textOffset - flatOffsetWithinList(target.list, target.index);
               const insertedSpan = flatSpanOfChildren(
@@ -1270,7 +1247,10 @@ export function registerDocumentTools(server: ToolHost): void {
             const { tree } = parsed as { tree: Root };
             const noRoom = noRoomForBlocks(r.doc, content, tree);
             if (noRoom) return noRoom;
-            const fragBefore = withMcp(r.doc, () => appendMarkdownTree(r.doc, tree));
+            const fragBefore = appendStart(r.doc, tree);
+            const recorded = recordBlockEdit(r.doc, fragment, [], fragBefore, fragment.length);
+            withMcp(r.doc, () => appendMarkdownTree(r.doc, tree));
+            recorded();
             const fragAfter = fragment.length;
 
             // Stamp only the freshly-appended top-level blocks as Claude authorship,

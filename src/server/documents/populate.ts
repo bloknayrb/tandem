@@ -31,11 +31,12 @@ import { attachObservers, clearFileSyncContext, getFileSyncContext } from "../ev
 import { getAdapter, type LoadIssue, type Prepared } from "../file-io/index.js";
 import { pushNotification } from "../notifications.js";
 import { deleteSession } from "../session/manager.js";
+import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
-import { applyRemap, captureRemapInput, type ReloadRemap } from "./reload-remap.js";
+import type { ReloadRemap } from "./reload-remap.js";
 import { assertPreparedFits, assertReloadFits } from "./sync-state-cap.js";
 
 /**
@@ -386,9 +387,9 @@ export async function clearAndReload(
       // Read every annotation's range while the OLD fragment is still live —
       // after the swap its relRanges resolve to nothing. Its own catch, like
       // the apply below: an unreadable annotation must not fail the reload.
-      let remapInput: ReturnType<typeof captureRemapInput> | undefined;
+      let remapInput: ReturnType<typeof captureForSwap> | undefined;
       try {
-        remapInput = captureRemapInput(doc, resolved);
+        remapInput = captureForSwap(doc, resolved);
       } catch (err) {
         console.error("[Tandem] clearAndReload: annotation capture failed for %s:", id, err);
       }
@@ -403,7 +404,7 @@ export async function clearAndReload(
       // the content has landed. The records then keep dead relRanges, which
       // `refreshRange` strips and reports `degraded`.
       try {
-        if (remapInput) remap = applyRemap(doc, remapInput);
+        if (remapInput) remap = applyAfterSwap(doc, remapInput);
       } catch (err) {
         console.error("[Tandem] clearAndReload: annotation remap failed for %s:", id, err);
       }

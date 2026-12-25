@@ -31,6 +31,7 @@ import {
 } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
 import { wireAnnotationStore } from "../documents/annotation-wiring.js";
+import { forgetClosed, rememberOnClose } from "../documents/closed-attribution.js";
 import { changedOnDiskSince, readPendingConflict } from "../documents/conflict.js";
 import {
   clearDirtyState,
@@ -1442,6 +1443,7 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
         conflict: readPendingConflict(doc),
       });
       await deleteSession(oldPath);
+      await forgetClosed(oldPath);
     } catch (err) {
       console.error("[Rename] session move failed for %s:", docId, err);
     }
@@ -1635,16 +1637,10 @@ export async function closeDocumentById(
   }
 
   // Stop watching for external changes BEFORE reading the pending-conflict
-  // flag below (review finding). A file-watcher debounce timer can still be
-  // mid-flight at close time; if `readPendingConflict` ran first and the
-  // debounce delivered a NEW conflict in the gap before `unwatchFile`, that
-  // flag would be written to the just-evicted Y.Doc and immediately orphaned
-  // — `closeDocument` drops the doc from the registry right after, so nothing
-  // would ever read or carry it into the session. Unwatching first closes
-  // that window: any debounce callback still in flight finds `getDocument(id)`
-  // returns the doc (harmless — `readPendingConflict` below already captured
-  // the pre-close state), and no NEW watcher callback can fire after this
-  // point.
+  // flag below (review finding). If `readPendingConflict` ran first, a debounce
+  // timer still in flight could flag a NEW conflict in the gap, on a Y.Doc about
+  // to be evicted, and nothing would carry it into the session. After this
+  // point no new watcher callback can fire.
   unwatchFile(docState.filePath);
   forgetWatcher(id);
 
@@ -1746,6 +1742,7 @@ export async function closeDocumentById(
   // The registry's slice of the close: untrack, reassign the active id when the
   // closed doc held it, publish once. The store flush, file-sync context and
   // dirty teardown above stay here — their ordering is load-bearing.
+  const remembered = rememberOnClose(docState, getDocument(safeId), kept !== "not-kept");
   closeDocument(safeId);
 
   // Delete the session file so this document doesn't reopen on restart —
@@ -1760,6 +1757,7 @@ export async function closeDocumentById(
       console.error("[Tandem] Failed to delete session for %s:", safeId, err);
     }
   }
+  await remembered;
 
   if (docCount() === 0) {
     stopAutoSave();

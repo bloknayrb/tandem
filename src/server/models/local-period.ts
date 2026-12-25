@@ -191,7 +191,18 @@ export function isLocalModelRecord(record: unknown): boolean {
 // --- The owed-at-switch set and the open marker -----------------------------
 
 let open = false;
+/** When the open local period began (epoch ms), or null when it is not known. */
+let since: number | null = null;
 let owedAtSwitch = new Set<string>();
+
+/**
+ * When the local period now in force began, or null outside one and where
+ * Tandem cannot tell (#2461). The editor marks a comment written since then as
+ * waiting for the assistant, so an unknown start marks nothing.
+ */
+export function localPeriodSince(): number | null {
+  return open && inLocalPeriod() ? since : null;
+}
 
 /** Was this chat row owed to Claude when the last local period began? The
  *  R2.4 sentence goes with such a row whenever it is handed afterwards. */
@@ -297,6 +308,7 @@ function beginPeriod(h: LocalPeriodHooks): void {
   // throws leaves no earlier period's set behind (review item 17).
   owedAtSwitch = new Set();
   open = true;
+  since = Date.now();
   // R11.5: a period begins with no chat, whatever an earlier one had.
   periodHadChat = false;
   step("owed-at-switch", () => {
@@ -335,6 +347,7 @@ function onSwitch(now: "claude" | "local", source: ChatAnswererSwitchSource): vo
     return;
   }
   open = false;
+  since = null;
   // The user's switch back is a switch to Claude made in Tandem's own window;
   // every other is unasked (the brief's Terms).
   const asked = source === "own-window";
@@ -385,13 +398,25 @@ export function bootLocalPeriod(): void {
   if (!chatAnswererPrimed()) {
     // Priming failed: who answers chat is unknown to this run, so a persisted
     // period is neither closed nor begun (guard 2's work below still runs).
+    // This run answers as Claude and hands it the period's comments, so the
+    // recorded start no longer says what is waiting (#2461).
+    if (since !== null) {
+      since = null;
+      changed = true;
+    }
   } else if (inLocalPeriod()) {
     if (!open) {
       beginPeriod(h);
       changed = true;
+    } else if (since === null) {
+      // A period recorded without its start: comments from now on are known to
+      // wait. Persisted, or every restart would move it later.
+      since = Date.now();
+      changed = true;
     }
   } else if (open) {
     open = false;
+    since = null;
     // An unasked switch back while Tandem was down: no line (R11.5).
     periodHadChat = false;
     changed = true;
@@ -422,6 +447,9 @@ export interface LocalPeriodRecord {
   /** #1123 part B, R11.3: user chat was sent in the open period. Optional
    *  (still `v: 1`): a record without it reads as "no chat". */
   chat?: true;
+  /** #2461: when the open period began (epoch ms). Optional (still `v: 1`): a
+   *  record without it has an unknown start. */
+  since?: number;
 }
 
 /** Read the field from a CTRL session file, before its rows are restored. A
@@ -436,6 +464,7 @@ export function loadLocalPeriodRecord(raw: unknown): void {
   open = r.open === true;
   // Only the literal `true`: anything else reads as "no chat".
   periodHadChat = open && r.chat === true;
+  since = open && typeof r.since === "number" && Number.isFinite(r.since) ? r.since : null;
   owedAtSwitch = new Set(strings(r.owed));
   for (const key of strings(r.local)) classes.set(key, true);
 }
@@ -455,6 +484,7 @@ export function localPeriodRecordFor(retained: ReadonlySet<string>): LocalPeriod
     owed: [...owedAtSwitch].filter((key) => retained.has(key)),
     local,
     ...(periodHadChat ? { chat: true as const } : {}),
+    ...(open && since !== null ? { since } : {}),
   };
 }
 
@@ -471,6 +501,7 @@ export function __resetLocalPeriodForTests(): void {
   deletedKeys.clear();
   markedEvents = new WeakSet<TandemEvent>();
   open = false;
+  since = null;
   periodHadChat = false;
   owedAtSwitch = new Set();
   heldSelections.clear();

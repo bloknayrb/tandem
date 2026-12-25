@@ -26,6 +26,7 @@ import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
+import { DirectEditMarksExtension } from "./extensions/direct-edit-marks";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { FrontmatterGuardExtension } from "./extensions/frontmatter-guard";
 import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
@@ -197,6 +198,8 @@ $effect(() => {
       // The transient tint a reveal (card click, next/prev, chat anchor) shows
       // instead of selecting the range — see reveal-range.ts.
       RevealFlashExtension,
+      // The AI's direct edits that wait for the user (direct-edits/DirectEditsBar).
+      DirectEditMarksExtension,
       // Registered AFTER AnnotationExtension so its chevron widgets render
       // above annotation decorations and its node-hide decorations win the
       // display: none vs annotation-class composition. Decoration ordering
@@ -287,6 +290,16 @@ $effect(() => {
       next.commands.setTextSelection(selection.to); // selection-ok: collapsed caret
     },
     canRemoveHighlight: () => canClearRange(next, ydoc, next.state.selection),
+    onPasteBlocked: () =>
+      onNotify?.({
+        id: `paste-blocked-${Date.now()}`,
+        type: "general-error",
+        severity: "warning",
+        message:
+          "Tandem wasn't allowed to read the clipboard. Press Ctrl+V (⌘V on a Mac) to paste; that works even if you chose Block.",
+        dedupKey: "paste-blocked",
+        timestamp: Date.now(),
+      }),
     editLink: () => {
       // Re-read from the current PM selection; the href captured by the
       // right-click host remains private and is never round-tripped through Rust.

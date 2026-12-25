@@ -1089,9 +1089,9 @@ export function registerAnnotationTools(server: ToolHost): void {
         const reconciled = store.reconciled();
         const enriched = exportable.map((ann) => ({
           ...withLocalModelMark(ann),
+          promotedAt: undefined, // The editor's own (#2461); the pull tools' schemas drop it.
           ...anchorOf(ann),
-          // ADR-027 + #1000: comment-only + `private`-stripped (see
-          // tandem_getAnnotations / channelVisibleReplies).
+          // ADR-027 + #1000: comment-only + `private`-stripped (channelVisibleReplies).
           //
           // The second filter is NOT redundant: `channelVisibleReplies` carries
           // only the ADR-027 gates and has no Solo dimension, so a user reply on

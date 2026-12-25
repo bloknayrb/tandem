@@ -98,7 +98,12 @@ export type AddressedAiNotice =
  * that the comment waits; never when or how it is delivered.
  */
 export const localCommentInfoText = (recipient: string): string =>
-  `Saved. Chat is set to your local model, so this comment waits for ${recipient}.`;
+  `Saved. ${localCommentWaitsText(recipient)}`;
+
+/** The same fact on the comment's own card, which stays after the toast has
+ *  gone (#2461): the "Waiting" pill's tooltip. */
+export const localCommentWaitsText = (recipient: string): string =>
+  `Chat is set to your local model, so this comment waits for ${recipient}.`;
 
 /**
  * W-past, warning: the composer's `no-agent` variant in the local period

@@ -53,6 +53,23 @@ function dotStyle(container: HTMLElement): string {
   return dot?.getAttribute("style") ?? "";
 }
 
+describe("the Waiting pill (#2461)", () => {
+  const pill = (container: HTMLElement) =>
+    container.querySelector("[data-testid='annotation-waiting-pill-annotation-1']");
+
+  it("shows only when the card says so, and says who it waits for", () => {
+    const annotation = makeAnnotation({ author: "user" });
+    expect(pill(renderHeader(annotation).container)).toBeNull();
+    const { container } = render(AnnotationCardHeader, {
+      props: { ...headerProps(annotation), waiting: true },
+    });
+    expect(pill(container)?.textContent?.trim()).toBe("Waiting");
+    expect(pill(container)?.getAttribute("title")).toBe(
+      "Chat is set to your local model, so this comment waits for Claude.",
+    );
+  });
+});
+
 describe("AnnotationCardHeader author dot color (#1123 M4)", () => {
   it("a claude annotation with NO agentIdentity uses the exact claude token (dark == today)", () => {
     const { container } = renderHeader(makeAnnotation());

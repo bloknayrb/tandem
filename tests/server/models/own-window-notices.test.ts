@@ -10,12 +10,12 @@ import {
   createKeychain,
   KEYCHAIN_SERVICE_MODELS,
 } from "../../../src/server/integrations/keychain.js";
+import { autoDefaultHonoured } from "../../../src/server/local-model/answering-change.js";
 import {
   ANSWERING_CHANGED_NOTICE_KEY,
   answeringChangedNotice,
   answeringFingerprint,
   answeringSwitchedNotice,
-  autoDefaultHonoured,
   baselineAdoptedNotice,
   createLocalModelCollaborator,
   DEFAULT_COLLABORATOR_DEPS,
@@ -2059,23 +2059,26 @@ describe("where the automatic-default marker may go (#1123 R2.2, R3.2, R4.1)", (
     const branch = blockSpan(fnText, 'if (change?.source === "own-window") {');
     const own = { start: fn.start + branch.start, end: fn.start + branch.end };
 
-    expect(count(src, /\bautoDefaultHonoured\b/g), "the definition and one call").toBe(2);
-    const def = src.indexOf("export function autoDefaultHonoured(");
-    expect(def).toBeGreaterThan(-1);
-    const calls = [...src.matchAll(/\bautoDefaultHonoured\s*\(/g)]
-      .map((m) => m.index as number)
-      .filter((i) => i !== def + "export function ".length);
+    expect(count(src, /\bautoDefaultHonoured\b/g), "the import and one call").toBe(2);
+    const calls = [...src.matchAll(/\bautoDefaultHonoured\s*\(/g)].map((m) => m.index as number);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toBeGreaterThan(own.start);
     expect(calls[0]).toBeLessThan(own.end);
 
-    // Every read of the marker is in the predicate's own body or that branch.
-    const pred = blockSpan(src, "  autoDefaultId: string | undefined,\n): boolean {");
+    // Every read of the marker is in that branch, or in the predicate's own body.
     for (const m of src.matchAll(/\bautoDefaultId\b/g)) {
       const i = m.index as number;
-      const inPredicate = i >= def && i < pred.end;
       const inBranch = i > own.start && i < own.end;
-      expect(inPredicate || inBranch, `autoDefaultId read at offset ${i}`).toBe(true);
+      expect(inBranch, `autoDefaultId read at offset ${i}`).toBe(true);
+    }
+    const rules = readSrc("server/local-model/answering-change.ts");
+    const def = rules.indexOf("export function autoDefaultHonoured(");
+    expect(def).toBeGreaterThan(-1);
+    expect(count(rules, /\bautoDefaultHonoured\b/g), "the definition, never called there").toBe(1);
+    const pred = blockSpan(rules, "  autoDefaultId: string | undefined,\n): boolean {");
+    for (const m of rules.matchAll(/\bautoDefaultId\b/g)) {
+      const i = m.index as number;
+      expect(i >= def && i < pred.end, `autoDefaultId read at offset ${i} of the rules`).toBe(true);
     }
   });
 });

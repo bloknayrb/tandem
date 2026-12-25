@@ -110,6 +110,19 @@ fn load_and_keep(name: &str) -> Result<(), String> {
     }
 }
 
+/// `Some(reasons)` when the tray backend cannot be loaded, so `setup()` must
+/// skip `TrayIconBuilder::build` rather than let it panic (#2359).
+/// macOS and Windows link their tray APIs; their version in `lib.rs` is `None`.
+pub(crate) fn tray_backend_unavailable() -> Option<String> {
+    match probe_appindicator() {
+        Ok(soname) => {
+            log::debug!("Tray backend: loaded {soname}");
+            None
+        }
+        Err(reasons) => Some(reasons),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

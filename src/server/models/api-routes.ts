@@ -91,6 +91,7 @@ import type { Keychain } from "../integrations/keychain.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import { chatAnswerer, setChatAnswerer } from "./chat-answerer.js";
 import { isLocalModelEditingEnabled, setLocalModelEditing } from "./local-model-settings.js";
+import { localPeriodSince } from "./local-period.js";
 import { LOCAL_RUN_GENERATION } from "./local-run-generation.js";
 import { deleteModelKey, saveModelKey } from "./model-keys.js";
 import { mayReadOwnWindowSetting, type OwnWindowPolicy, refuseNotOwnWindow } from "./own-window.js";
@@ -202,7 +203,8 @@ export function registerModelsRoutes(
  * #1123 part B (R1.3) — `localModelState`, the closed enum that tells the
  * editor "nothing is saved or enabled" from "one is saved but cannot be used"
  * (their remedies differ). It is present on every 200, absent only when the
- * check threw, and carries no name, endpoint, id, path or count.
+ * check threw, and carries no name, endpoint, id, path or count. `localSince`
+ * (#2461) is there only while chat is set to the local model.
  */
 function makeGetChatAnswererHandler(
   live: boolean,
@@ -238,11 +240,13 @@ function makeGetChatAnswererHandler(
         }).`,
       );
     }
+    const since = localPeriodSince();
     const body: ChatAnswererResponse = {
       answerer: chatAnswerer(),
       localModelResolves: state === "usable",
       ...(state !== undefined ? { localModelState: state } : {}),
       runGeneration: LOCAL_RUN_GENERATION,
+      ...(since !== null ? { localSince: since } : {}),
     };
     res.status(200).json(body);
   };

@@ -145,6 +145,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `popup-{format-row,annotate-row}` (A8 two-pill — the two `.pill-row` capsule containers)
 
 ### Find/Replace
+- `direct-edits-bar`, `direct-edits-{previous,next,position,keep-all,put-back-all,label,before,blocked,outcome,undo,put-back,keep}`,
+  `settings-review-direct-edits` (its switch in Settings)
 - `find-replace-bar`, `find-{input,prev-btn,next-btn,close-btn,match-count}`,
   `find-replace-expand-btn` (opens the replace row)
 - `find-scope-{pills,doc,tabs}`, `find-cross-doc-results`
@@ -213,6 +215,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `annotation-private-pill`, `annotation-author-dot-{*}` (the author dot in
   the shared card header; absent on imported records),
   `annotation-held-pill-{*}` (per-card "Held" pill while held in Solo mode),
+  `annotation-waiting-pill-{*}` (per-card "Waiting" pill while chat is set to the
+  local model),
   `annotation-unsaved-pill-{*}` (per-card "Not saved yet" pill until the server has it),
   `claude-typing-indicator-{*}` (#651 — three-dot presence while Claude's tool
   targets this card)
@@ -266,6 +270,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `store-readonly-dismiss`. The `held-banner` this list used to name does not
   ship; held items surface as `status-held-count` and the per-card
   `annotation-held-pill-{*}`.
+- `context-menu`, `context-submenu`, `context-menu-edit-{*}`,
+  `context-menu-item-{*}` (the themed right-click menus, #1370)
 - `peek-strip-{*}`, `peek-dot-{*}` (one dot per annotation in the collapsed
   rail's peek strip), `panel-edge-collapse-{*}` (resize-handle selectors
   synthesized — see Known gaps)

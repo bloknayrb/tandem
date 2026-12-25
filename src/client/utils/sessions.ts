@@ -15,6 +15,13 @@ export interface SessionMetadata {
   annotationCount: number;
 }
 
+/** What Tandem keeps about documents that aren't open. */
+export interface KeptSessions {
+  sessions: SessionMetadata[];
+  /** Files whose AI colours or waiting edits are kept, though their session went with the tab. */
+  closedFiles: number;
+}
+
 export type SessionsResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 async function postJson(
@@ -39,17 +46,18 @@ async function postJson(
 }
 
 /** Fetch all persisted document sessions with metadata. */
-export async function fetchSessions(): Promise<SessionsResult<SessionMetadata[]>> {
+export async function fetchSessions(): Promise<SessionsResult<KeptSessions>> {
   try {
     const res = await fetch(`${API_BASE}${API_SESSIONS}`);
     const json = (await res.json().catch(() => ({}))) as {
-      data?: { sessions?: SessionMetadata[] };
+      data?: Partial<KeptSessions>;
       message?: string;
     };
     if (!res.ok) {
       return { ok: false, error: json.message ?? "Failed to load sessions." };
     }
-    return { ok: true, data: json.data?.sessions ?? [] };
+    const { sessions = [], closedFiles = 0 } = json.data ?? {};
+    return { ok: true, data: { sessions, closedFiles } };
   } catch (err) {
     console.warn("[tandem] fetchSessions failed:", err);
     return { ok: false, error: "Server unavailable." };

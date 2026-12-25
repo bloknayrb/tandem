@@ -6,12 +6,20 @@ import { API_SESSIONS_CLEAR, API_SESSIONS_DELETE } from "../../../shared/api-pat
 import { SUPPORTED_EXTENSIONS } from "../../../shared/constants.js";
 import { isStoreReadOnly } from "../../annotations/store.js";
 import { isLoopback } from "../../auth/middleware.js";
+import { countClosed, forgetAllClosed, forgetClosed } from "../../documents/closed-attribution.js";
 import {
   assertLoopbackForMutation,
   assertOriginAllowlisted,
 } from "../../integrations/api-routes.js";
 import { clearAllSessions, deleteSession, listSessionsMetadata } from "../../session/manager.js";
 import { sendApiError } from "./_shared.js";
+
+/** The count is extra: failing to read it must not hide the sessions. */
+const closedCount = (): Promise<number> =>
+  countClosed().catch((err: unknown) => {
+    console.error("[Tandem] Could not count what is kept of closed files:", err);
+    return 0;
+  });
 
 /**
  * GET /api/sessions — list persisted document sessions with metadata
@@ -32,7 +40,8 @@ export async function handleListSessions(req: Request, res: Response): Promise<v
     const data = loopback
       ? sessions
       : sessions.map((s) => ({ ...s, filePath: path.basename(s.filePath) }));
-    res.json({ data: { sessions: data } });
+    // Files with no session, whose AI colours or waiting edits "Clear all" would drop.
+    res.json({ data: { sessions: data, closedFiles: loopback ? await closedCount() : 0 } });
   } catch (err: unknown) {
     sendApiError(res, err);
   }
@@ -58,6 +67,7 @@ export async function handleDeleteSession(req: Request, res: Response): Promise<
   }
   try {
     await deleteSession(filePath);
+    await forgetClosed(filePath);
     res.json({ data: { deleted: true } });
   } catch (err: unknown) {
     sendApiError(res, err);
@@ -80,6 +90,7 @@ export async function handleClearSessions(req: Request, res: Response): Promise<
 
   try {
     const cleared = await clearAllSessions();
+    await forgetAllClosed();
     res.json({ data: { cleared } });
   } catch (err: unknown) {
     sendApiError(res, err);

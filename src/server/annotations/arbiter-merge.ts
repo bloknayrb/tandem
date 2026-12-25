@@ -24,6 +24,7 @@ const IDENTITY = [
   "type",
   "audience",
   "promotedFrom",
+  "promotedAt",
   "author",
   "color",
   "clientAttribution",
