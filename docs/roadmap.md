@@ -66,7 +66,6 @@ Not scheduled, in no order.
 
 - **Opening `.tex` files.** 1.3 covers formulas inside Markdown.
 - **Which AI wrote a comment** (#2455). Every MCP client is stored as author `"claude"`.
-- **Linux AppImage sound** (#2575).
 - **Exporting an annotated document as PDF**, for formats other than `.pmd`.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.
 - **Dependency majors:** hocuspocus 4 (#2099) and TypeScript 7 (#1857).
@@ -81,8 +80,7 @@ Not scheduled, in no order.
 - **RANGE_MOVED auto-retry.** The caller retries with relocated coordinates today.
 - **Document groups:** named groups, cross-reference tools, split panes.
 - **Review mode:** a threshold banner and document dimming.
-- **Platform follow-ups:** #630 (failures when opening a file from the OS), and the
-  Linux tray on GNOME without a StatusNotifier host, where closing the window can leave no way back but
+- **Linux tray** on GNOME without a StatusNotifier host, where closing the window can leave no way back but
   the app grid (noted in #2359).
 - **A standalone mode** with a direct Anthropic API connection and no MCP client.
 - **Open issues carried over from the v1.0 list:**

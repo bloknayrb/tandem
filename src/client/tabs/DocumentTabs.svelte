@@ -39,7 +39,7 @@ import {
   type TabContextMenuActionId,
 } from "./tab-context-menu.js";
 import { measureTabFloor } from "./tab-floor.js";
-import { tabShowedAt } from "./tab-in-view";
+import { afterIntro, tabShowedAt } from "./tab-in-view";
 import { gapFromRects, resolveDragFrame, type TabStripSnapshot } from "./tabDragMotion.js";
 // A29 morph (#798): shared timing tokens + reduced-motion token-zeroing.
 import "../panels/morphTiming.css";
@@ -878,7 +878,6 @@ $effect(() => {
 
 // Re-check overflow when tabs change
 $effect(() => {
-  // Track tabs.length
   void tabs.length;
   updateScrollState();
 });
@@ -961,7 +960,7 @@ $effect(() => {
   updateScrollState();
 });
 
-// Keep the active tab in view: on a switch, and when a narrower strip would hide it.
+// Keep the active tab in view: on a switch, in a narrower strip, and once a new tab has unrolled.
 const activeTabEl = () =>
   activeTabId ? scrollEl?.querySelector(`[data-testid="tab-${activeTabId}"]`) : null;
 function revealActiveTab(behavior: ScrollBehavior) {
@@ -1400,6 +1399,7 @@ $effect(() => {
         role="presentation"
         animate:flip={{ duration: motionOff(reduceMotion) ? 0 : 200, easing: easeOut }}
         in:tabEnter={{ reduceMotion, uniformTabWidth }}
+        onintroend={() => afterIntro(() => tab.id === activeTabId && revealActiveTab(scrollBehavior))}
         out:tabExit={{ reduceMotion }}
       >
         <!-- A30: the parted gap IS the drop indicator, so the 2px accent wedge

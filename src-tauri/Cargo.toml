@@ -164,16 +164,21 @@ tauri-plugin-autostart = "2"
 # (`autostart_win.rs`), in place of tauri-plugin-autostart on Windows.
 # UI::Shell: the window subclass in `win_chrome.rs` that removes the
 # native title bar rows tao leaves above the client area.
+# Storage::FileSystem + System::WindowsProgramming (#1967): which kind of drive
+# Tandem runs from (`GetDriveTypeW`, `DRIVE_FIXED`), so start-at-login is not
+# repointed at a USB stick.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
     "Win32_UI_Accessibility",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

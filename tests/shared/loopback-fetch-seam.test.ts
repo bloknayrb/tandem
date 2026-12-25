@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * from source, for `src/cli`, `src/channel`, `src/monitor`, `src/shared` and
  * (since the #1123 follow-up) all of `src/server`, where the local-model client
  * carries the chat prompt and so the document's text, and the start-up instance
- * probe decides whether `freePort` may kill a running Tandem (#1758):
+ * checks decide whether a start goes ahead and which process it may end (#1758):
  *
  * - the bare identifier `fetch` appears nowhere but `typeof fetch` and an
  *   object key (`fetch: loopbackFetch`): a call, `= fetch`, `fetchImpl: fetch`,

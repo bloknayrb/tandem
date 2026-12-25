@@ -50,4 +50,5 @@ src/server/file-io/docx-comments.ts diff
 *.wav   binary
 *.docx  binary
 *.pdf   binary
+src-tauri/appimage/runtime-x86_64 binary
 *.zip   binary

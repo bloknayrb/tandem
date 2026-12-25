@@ -132,7 +132,7 @@ The deeper fix is that the harness now refuses to guess. Metadata refresh
 (`apt-get update` / `dnf makecache`) is a separate step with its own verdict,
 and a failure there exits **3 — ENVIRONMENT** and stops, rather than letting
 every later check misreport an unreachable mirror as a broken package. The exit
-contract is `0` pass, `1..N` that many real defects, `2` usage, `3`
+contract is `0` pass, `1` real defects (counted in the RESULT line), `2` usage, `3`
 environment. A gate that cannot say "I learned nothing" gets muted the first
 week it flakes.
 

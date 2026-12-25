@@ -20,8 +20,8 @@
  * The failure this pins is silent by construction. `maybeOpenStartupFile`
  * deliberately swallows an open failure (a broken `TANDEM_OPEN_FILE` must not
  * abort startup) and falls through to the `welcome.md` fallback — so the user
- * sees Tandem open with the wrong document and no error, and only stderr says
- * why. Nothing else in the tree compares these lists, so drift ships.
+ * sees Tandem open with the wrong document and a notice that a file Tandem
+ * registered itself for could not be opened (#630). Nothing else in the tree compares these lists, so drift ships.
  *
  * Direction matters between (1) and the others: registered-but-unsupported is
  * the bug, and `tauri.conf.json` is deliberately narrower than both — `.html`
