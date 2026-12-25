@@ -51,18 +51,24 @@ export function makePmdPdfHandler(policy: OwnWindowPolicy | undefined) {
       res.end(Buffer.from(out.pdf.buffer, out.pdf.byteOffset, out.pdf.byteLength));
       return;
     }
-    const { reason } = out;
-    if (reason === "busy") {
-      res.status(429).json({ error: "BUSY", message: "Another PDF is being made." });
-    } else if (reason === "links") {
-      res.status(422).json({ error: "PDF_LINKS", reason, links: out.links ?? [] });
-    } else if (reason === "too-large") {
-      res.status(413).json({ error: "FILE_TOO_LARGE", message: "The PDF would be too large." });
-    } else if (reason === "cannot-merge") {
-      res.status(409).json({ error: "CANNOT_MERGE", reason });
-    } else {
-      const own = ["trap", "time", "bad-output", "not-pmd", "refused"].includes(reason);
-      res.status(own ? 422 : 503).json({ error: own ? "CANNOT_EXPORT" : "UNAVAILABLE", reason });
-    }
+    refuse(res, out);
   };
+}
+
+type Refusal = Extract<Awaited<ReturnType<typeof exportPmdPdf>>, { ok: false }>;
+
+function refuse(res: Response, out: Refusal): void {
+  const { reason } = out;
+  if (reason === "busy") {
+    res.status(429).json({ error: "BUSY", message: "Another PDF is being made." });
+  } else if (reason === "links") {
+    res.status(422).json({ error: "PDF_LINKS", reason, links: out.links ?? [] });
+  } else if (reason === "too-large") {
+    res.status(413).json({ error: "FILE_TOO_LARGE", message: "The PDF would be too large." });
+  } else if (reason === "cannot-merge") {
+    res.status(409).json({ error: "CANNOT_MERGE", reason });
+  } else {
+    const own = ["trap", "time", "bad-output", "not-pmd", "refused"].includes(reason);
+    res.status(own ? 422 : 503).json({ error: own ? "CANNOT_EXPORT" : "UNAVAILABLE", reason });
+  }
 }

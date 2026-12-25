@@ -144,41 +144,49 @@ function keep(key: string, layout: Kept): void {
 }
 
 export function handle(message: PagesRequest): PagesReply {
-  const { id } = message;
   try {
-    switch (message.kind) {
-      case "init":
-        engine = message.module;
-        return { id, ok: true };
-      case "layout": {
-        if (!engine) return { id, ok: false, failure: "gone" };
-        return layOutText(id, engine, message.key, message.text, true);
-      }
-      case "live":
-        return engine ? liveReply(id, engine, message) : { id, ok: false, failure: "gone" };
-      case "page":
-        return pageReply(id, message.key, message.index);
-      case "drop":
-        kept.delete(message.key);
-        return { id, ok: true };
-      case "record":
-        return recordReply(id, message);
-      case "pdf":
-        return pdfReply(id, message);
-    }
+    return dispatch(message);
   } catch (err) {
-    if (err instanceof PmdEngineError) {
-      // A trap leaves the instance in an unknown state: never draw from it again.
-      if (err.kind === "trap" && "key" in message) kept.delete(message.key);
-      return { id, ok: false, failure: err.kind };
-    }
-    // Anything else (a bad pointer from the module, a parse bug on a
-    // stranger's file) costs this request, not the worker and every other
-    // file's kept layout. The instance is in an unknown state, as after a trap.
-    if ("key" in message) kept.delete(message.key);
-    console.error("[pmd-pages] request failed:", err instanceof Error ? err.name : "unknown");
-    return { id, ok: false, failure: "bad-output" };
+    return failed(message, err);
   }
+}
+
+function dispatch(message: PagesRequest): PagesReply {
+  const { id } = message;
+  switch (message.kind) {
+    case "init":
+      engine = message.module;
+      return { id, ok: true };
+    case "layout":
+      if (!engine) return { id, ok: false, failure: "gone" };
+      return layOutText(id, engine, message.key, message.text, true);
+    case "live":
+      return engine ? liveReply(id, engine, message) : { id, ok: false, failure: "gone" };
+    case "page":
+      return pageReply(id, message.key, message.index);
+    case "drop":
+      kept.delete(message.key);
+      return { id, ok: true };
+    case "record":
+      return recordReply(id, message);
+    case "pdf":
+      return pdfReply(id, message);
+  }
+}
+
+function failed(message: PagesRequest, err: unknown): PagesReply {
+  const { id } = message;
+  if (err instanceof PmdEngineError) {
+    // A trap leaves the instance in an unknown state: never draw from it again.
+    if (err.kind === "trap" && "key" in message) kept.delete(message.key);
+    return { id, ok: false, failure: err.kind };
+  }
+  // Anything else (a bad pointer from the module, a parse bug on a
+  // stranger's file) costs this request, not the worker and every other
+  // file's kept layout. The instance is in an unknown state, as after a trap.
+  if ("key" in message) kept.delete(message.key);
+  console.error("[pmd-pages] request failed:", err instanceof Error ? err.name : "unknown");
+  return { id, ok: false, failure: "bad-output" };
 }
 
 function liveReply(
