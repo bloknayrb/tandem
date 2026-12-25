@@ -231,7 +231,7 @@ Function TandemRememberLogin
             StrCpy $TandemLogin 1
         ${ElseIf} $0 = 0
             ${If} $2 < 8
-                ${If} $2 > 0 ; too short to switch it off
+                ${If} $2 > 0 ; too short to switch it off; empty counts as a doubt
                     StrCpy $TandemLogin 1
                 ${EndIf}
             ${Else}
