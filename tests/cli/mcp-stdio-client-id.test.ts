@@ -205,3 +205,31 @@ describe("the bridge's X-Tandem-Client-Id", () => {
     expect(secondId).not.toBe(id);
   }, 60_000);
 });
+
+// SDK v2's client copies a protocol version named in a request's `_meta` into
+// headers, and the server then refuses the request (#1505). The bridge must
+// pass such a request on as SDK v1 did.
+it("sends no header derived from a request's _meta", async () => {
+  const up = await makeUpstream();
+  const bridge = spawnBridge(up.port);
+  child = bridge.c;
+  await new Promise((r) => setTimeout(r, 700));
+  bridge.send(INITIALIZE);
+  await waitFor(() => bridge.responded(1), "initialize");
+  bridge.send({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: {
+      name: "tandem_status",
+      arguments: {},
+      _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" },
+    },
+  });
+  await waitFor(() => bridge.responded(2), "the call");
+  const headers = up.seen.find((s) => s.rpc === "tools/call")?.headers;
+  expect(headers).toMatchObject({ "mcp-session-id": expect.any(String) });
+  expect(Object.keys(headers ?? {})).not.toContain("mcp-protocol-version");
+  expect(Object.keys(headers ?? {})).not.toContain("mcp-method");
+  expect(Object.keys(headers ?? {})).not.toContain("mcp-name");
+}, 60_000);

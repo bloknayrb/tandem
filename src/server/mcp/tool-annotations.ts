@@ -29,7 +29,7 @@
  * reason, against the production `tools/list`.
  */
 
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
 
 /** No side effect at all: a pure read of server state. */
 export const READ_ONLY_TOOL = {

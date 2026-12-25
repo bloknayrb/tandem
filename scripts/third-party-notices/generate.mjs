@@ -424,6 +424,15 @@ function collectClientModules(dir) {
  * version, licence and text are read from the host's own third-party notices
  * file, so the table holds only the attribution, which the sourcemap path
  * loses. An entry nothing used fails the build.
+ *
+ * A host with no notices file needs `version` and `license` in the entry, and
+ * the text in overrides/npm/. The version must match the one in the sourcemap
+ * path, so a host upgrade that inlines another version fails here.
+ *
+ * `publishedIn` is for a workspace package the same project never publishes by
+ * itself: the host's own licence covers it, and the host has no notices file
+ * for it. It must share the host's npm scope, so it can't be used to put a
+ * third party's code under the wrong licence.
  */
 const inlinedTable = (() => {
   const path = join(OVERRIDES_DIR, "npm-inlined.json");
@@ -441,6 +450,40 @@ function inlinedComponent(name, bundle, mod) {
     );
   }
   inlinedTable.used.add(name);
+  if (entry.publishedIn) {
+    const scope = /^@[^/]+\//.exec(name)?.[0];
+    if (!scope || !entry.publishedIn.startsWith(scope)) {
+      fail(`${name} is mapped to ${entry.publishedIn} by publishedIn, but they share no npm scope`);
+    }
+    const host = join(REPO, "node_modules", entry.publishedIn);
+    if (!existsSync(join(host, "package.json"))) fail(`${entry.publishedIn} is not installed`);
+    return {
+      ...readNpmPackage(host),
+      name,
+      textSource: `${entry.publishedIn} (published only as part of it)`,
+      includedIn: [],
+    };
+  }
+  if (entry.version) {
+    const traced = mod
+      .split("\\")
+      .join("/")
+      .includes(`/${name.replace("/", "+")}@${entry.version}`);
+    if (!traced) {
+      fail(
+        `${name} is listed as ${entry.version} in npm-inlined.json, but ${relative(REPO, mod)} does not ` +
+          "name that version. Check what the host inlined now, and its licence text.",
+      );
+    }
+    return {
+      name,
+      version: entry.version,
+      license: entry.license,
+      repository: "",
+      texts: [],
+      includedIn: [],
+    };
+  }
   const hostRoot = join(REPO, "node_modules", entry.inlinedBy);
   const hostFiles = existsSync(hostRoot) ? findVendoredLicenceFiles(hostRoot) : [];
   const esc = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");

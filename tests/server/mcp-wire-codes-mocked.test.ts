@@ -9,7 +9,7 @@
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";

@@ -11,9 +11,10 @@
  * `dependencies` is therefore exactly what something resolves from a sibling
  * `node_modules` at run time:
  *
- * - the five bare imports of `dist/cli/index.js`, the one bundle that is
- *   deliberately NOT self-contained (see its tsup block): the MCP SDK,
- *   `env-paths`, `undici`, `zod` and (lazily) `update-notifier`;
+ * - the bare imports of `dist/cli/index.js`, the one bundle that is
+ *   deliberately NOT self-contained (see its tsup block): the MCP SDK's
+ *   `client` and `server` packages (its `core`, `express` and `node` packages
+ *   are used only by the self-contained server bundle), `env-paths`, `undici`, `zod` and (lazily) `update-notifier`;
  * - `@napi-rs/keyring`, kept external in every bundle because it dispatches to
  *   a platform `.node` binary at run time (`nativeExternals`).
  *
@@ -46,7 +47,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const RUNTIME_RESOLVED = [
-  "@modelcontextprotocol/sdk",
+  "@modelcontextprotocol/client",
+  "@modelcontextprotocol/server",
   "@napi-rs/keyring",
   "env-paths",
   "undici",
