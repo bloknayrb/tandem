@@ -502,6 +502,10 @@ describe("#1981 E — sdkRequestGateFor matches createMcpExpressApp's Host and O
     expect(sdkAppOptionsFor("0.0.0.0", "192.168.1.50").allowedHosts?.slice().sort()).toEqual(
       ["127.0.0.1", "192.168.1.50", "[::1]", "localhost", TAURI_HOSTNAME].sort(),
     );
+    // An IPv6 one too: the SDK compares it with its brackets on.
+    const v6 = sdkAppOptionsFor("::", "fe80::1");
+    expect(v6.allowedHosts).toContain("[fe80::1]");
+    expect(v6.allowedOrigins).toContain("[fe80::1]");
   });
 
   const CONFIGS: Config[] = [

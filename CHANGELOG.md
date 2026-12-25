@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Buttons and notices that open Settings go to the section they are about**, not only to its page.
 - **The chat choice called "Claude" is now "Connected assistant"**, because it also covers other apps you connect and an OpenCode that Tandem runs. Who gets your chat has not changed.
 - **Leaving AI Assistant with an unsaved Claude working folder asks first**, instead of dropping what you typed.
-- **Tandem's AI connection runs on version 2 of the MCP toolkit.** Claude Code, Claude Desktop and other MCP clients connect as before, with no setup to redo. Two answers read differently if you write your own client: a call with bad arguments no longer starts its message with `MCP error -32602:`, and a call to a tool that doesn't exist is now a protocol error instead of a tool result. A web page or browser extension from outside this computer is now refused outright when it tries to reach Tandem, where before it could not read the answers. ([#1505](https://github.com/bloknayrb/tandem/issues/1505))
+- **Tandem's AI connection runs on version 2 of the MCP toolkit.** Claude Code, Claude Desktop and other MCP clients connect as before, with no setup to redo. Two answers read differently if you write your own client: a call with bad arguments no longer starts its message with `MCP error -32602:`, and a call to a tool that doesn't exist is now a protocol error instead of a tool result. A web page from another site, or a browser extension, now gets an error when it calls Tandem's MCP connection or local API, where before it could not read the answers. ([#1505](https://github.com/bloknayrb/tandem/issues/1505))
 
 ### Removed
 

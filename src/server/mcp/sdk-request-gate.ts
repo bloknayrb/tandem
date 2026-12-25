@@ -16,6 +16,7 @@
  * compared (the SDK's `localhostHostValidation` rejects `tauri.localhost`,
  * while `isHostAllowed` rejects `localhost`). Neither is redundant.
  */
+import { isIPv6 } from "node:net";
 import {
   type CreateMcpExpressAppOptions,
   hostHeaderValidation,
@@ -52,7 +53,8 @@ export type SdkRequestGateOptions = Pick<
 export function sdkAppOptionsFor(host: string, resolvedLanIP?: string): SdkRequestGateOptions {
   const names = [...localhostAllowedOrigins(), TAURI_HOSTNAME];
   if (!resolvedLanIP) return { host, allowedOrigins: names };
-  const withLan = [...names, resolvedLanIP];
+  // `URL.hostname` keeps an IPv6 address's brackets.
+  const withLan = [...names, isIPv6(resolvedLanIP) ? `[${resolvedLanIP}]` : resolvedLanIP];
   return { host, allowedHosts: withLan, allowedOrigins: withLan };
 }
 

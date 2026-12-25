@@ -1122,7 +1122,7 @@ export async function startMcpServerHttp(
   // DELETE — on success the SDK tears the session down and fires
   // onsessionclosed, which is what removes the registry entry (see
   // openSession). On a *rejected* delete (unknown session, stale
-  // Mcp-Protocol-Version) the SDK's webStandardStreamableHttp responds 4xx
+  // Mcp-Protocol-Version) the SDK's transport responds 4xx
   // without calling onsessionclosed and leaves the session exactly as it
   // was -- confirmed against the installed SDK's handleDeleteRequest, which
   // this Node transport reaches via @hono/node-server's request adapter, so

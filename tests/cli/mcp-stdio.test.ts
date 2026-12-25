@@ -1,11 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
-import {
-  SdkErrorCode,
-  SdkHttpError,
-  StreamableHTTPClientTransport,
-} from "@modelcontextprotocol/client";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   carriedSessionNotFound,
@@ -23,6 +19,7 @@ import {
   isReplayId,
   makeReplayId,
 } from "../../src/cli/mcp-stdio-messages.js";
+import { allocPort } from "../helpers/alloc-port.js";
 import { expectWithinMs } from "../helpers/timing.js";
 
 interface ChildOutput {
@@ -1479,9 +1476,24 @@ describe("stale-session helper predicates", () => {
       expect(isStaleSessionError(httpError(404, "Error POSTing to endpoint: {}"))).toBe(true);
     });
 
-    it("is true for the error the installed SDK really throws", () => {
-      const thrown = new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, "x", { status: 404 });
-      expect(isStaleSessionError(thrown)).toBe(true);
+    it("both 404 readers know the error the installed SDK really throws", async () => {
+      const port = await allocPort();
+      const refusing = createServer((_req, res) => {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end('{"jsonrpc":"2.0","error":{"code":-32001,"message":"Session not found"},"id":1}');
+      }).listen(port, "127.0.0.1");
+      const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
+      try {
+        await transport.start();
+        const thrown: unknown = await transport
+          .send({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+          .catch((err: unknown) => err);
+        expect(isStaleSessionError(thrown)).toBe(true);
+        expect(carriedSessionNotFound(thrown)).toBe(true);
+      } finally {
+        await transport.close();
+        await new Promise<void>((resolve) => refusing.close(() => resolve()));
+      }
     });
 
     it("is false for errors with no status and for near-misses", () => {
