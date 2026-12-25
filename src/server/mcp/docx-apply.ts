@@ -4,7 +4,6 @@
  */
 
 import type { Stats } from "node:fs";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { randomUUID } from "crypto";
 import fs from "fs/promises";
 import path from "path";
@@ -44,6 +43,7 @@ import {
   noDocumentError,
   withErrorBoundary,
 } from "./response.js";
+import type { ToolHost } from "./tool-host.js";
 
 // ---------------------------------------------------------------------------
 // Shared core logic (used by both MCP tool and API endpoint)
@@ -568,7 +568,7 @@ async function docxSidecarEntry(filePath: string): Promise<DocBackupSnapshot | n
 // MCP tool registration
 // ---------------------------------------------------------------------------
 
-export function registerApplyTools(server: McpServer): void {
+export function registerApplyTools(server: ToolHost): void {
   // `.docx`-only, so it is not registered while `.docx` ships dark (ADR-053).
   // Only this call is gated: `tandem_restoreBackup` below serves every format.
   // Its `/api/apply-changes` twin stays mounted and is inert: it needs an open `.docx`.

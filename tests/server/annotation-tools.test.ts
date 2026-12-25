@@ -1,4 +1,4 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";

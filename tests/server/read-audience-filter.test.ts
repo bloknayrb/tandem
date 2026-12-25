@@ -15,7 +15,7 @@
  * conjunction it mirrors.
  */
 
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type * as Y from "yjs";
 import { isClaudeFacing, narrowForChannel } from "../../src/server/annotations/projection.js";

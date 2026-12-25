@@ -21,7 +21,7 @@
  * record**: a caller with no record never claims, so it proves nothing here.
  */
 
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { addUserReply } from "../../src/server/annotations/lifecycle.js";

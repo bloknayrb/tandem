@@ -262,10 +262,7 @@ describe("the context propagation this rests on", () => {
     // the SDK rejects a JSON-RPC batch containing an initialize — pinned
     // against the installed SDK's source, since package.json allows a range.
     const sdk = readFileSync(
-      path.join(
-        ROOT,
-        "node_modules/@modelcontextprotocol/sdk/dist/esm/server/webStandardStreamableHttp.js",
-      ),
+      path.join(ROOT, "node_modules/@modelcontextprotocol/server/dist/index.mjs"),
       "utf-8",
     );
     expect(sdk).toMatch(/Only one initialization request is allowed/);

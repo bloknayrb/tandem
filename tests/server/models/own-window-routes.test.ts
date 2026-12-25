@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { request as httpRequest, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { validateOriginHeader } from "@modelcontextprotocol/server";
 import express, { type Express } from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +11,7 @@ import {
   KEYCHAIN_SERVICE_MODELS,
   type KeychainBackend,
 } from "../../../src/server/integrations/keychain.js";
+import { sdkAppOptionsFor } from "../../../src/server/mcp/api-body-preparse.js";
 import { apiMiddleware } from "../../../src/server/mcp/api-routes.js";
 import { startMcpServerHttp } from "../../../src/server/mcp/server.js";
 import { registerModelsRoutes } from "../../../src/server/models/api-routes.js";
@@ -155,6 +157,21 @@ function expectOwnWindowRefusal(res: Answer): void {
     message: OWN_WINDOW_ONLY_MESSAGE,
   });
   expect(ERROR_CODE_OWN_WINDOW_ONLY).toBe("OWN_WINDOW_ONLY");
+}
+
+/**
+ * A refusal of `origin` by whichever check meets it first. Since MCP SDK v2 the
+ * sub-app in front of `/api` refuses an origin that is not this computer (#1505),
+ * so only a local one reaches the own-window test.
+ */
+function expectOriginRefusal(res: Answer, origin: string | undefined): void {
+  const outer = validateOriginHeader(origin, sdkAppOptionsFor("127.0.0.1").allowedOrigins ?? []);
+  if (outer.ok) {
+    expectOwnWindowRefusal(res);
+    return;
+  }
+  expect(res.status).toBe(403);
+  expect(res.json).toMatchObject({ error: { message: outer.message } });
 }
 
 /** The bytes of a file, or null when it does not exist. */
@@ -452,7 +469,7 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
         contentType: JSON_CT,
         body: modelsBody(fileWith({ ...localModel, endpoint: "http://127.0.0.1:9999" })),
       });
-      expectOwnWindowRefusal(res);
+      expectOriginRefusal(res, origin(port));
       expect(bytes(modelsFile)).toBe(before);
       expect(getModelsEtag()).toBe(etag);
       expect(getCachedModelsFile().models).toEqual([localModel]);
@@ -468,7 +485,7 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
             contentType: JSON_CT,
             body: JSON.stringify({ editing }),
           });
-          expectOwnWindowRefusal(res);
+          expectOriginRefusal(res, origin(port));
         }
         expect(bytes(settingsFile)).toBeNull();
         expect(isLocalModelEditingEnabled()).toBe(false);
@@ -695,12 +712,13 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
           value,
         ]) {
           if (origin === "") continue;
-          expectOwnWindowRefusal(
+          expectOriginRefusal(
             await send(port, API_MODELS, {
               origin,
               contentType: JSON_CT,
               body: modelsBody(fileWith(localModel)),
             }),
+            origin,
           );
         }
         expect(bytes(modelsFile)).toBeNull();

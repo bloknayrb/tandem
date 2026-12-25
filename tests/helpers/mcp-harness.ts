@@ -14,18 +14,19 @@
  * boilerplate is exactly the friction that produces the next hand-rolled
  * filter test, and a one-line import makes the right shape the easy one.
  *
- * Deliberately imports NO `src/` module at all — not even `src/shared` — so a
- * suite whose `vi.mock` factories and hoisted dynamic imports decide its module
- * graph can import this file without perturbing that graph. (Stricter than its
+ * Imports ONE `src/` module, `tool-host.js`, whose only runtime import is
+ * `zod` — so a suite whose `vi.mock` factories and hoisted dynamic imports decide its module
+ * graph can import this file without perturbing that graph. Keep it at one. (Stricter than its
  * precedent, `tests/helpers/wire-code-fixtures.ts`, which says "no `src/server`
  * module" and then imports `src/shared/constants.js`.)
  *
  * No `server` handle is returned: nothing needs one, and returning it invites
  * registering a tool after connect.
  */
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { type ToolHost, toolHost } from "../../src/server/mcp/tool-host.js";
 
 /**
  * Stand up a connected in-memory MCP client over `registrars`.
@@ -47,7 +48,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
  * client instead.
  */
 export async function setupMcpServer(
-  registrars: Array<(server: McpServer) => void>,
+  registrars: Array<(server: ToolHost) => void>,
   options: {
     /**
      * Run each message the server receives inside `dispatch` — how a suite
@@ -65,7 +66,7 @@ export async function setupMcpServer(
   } = {},
 ): Promise<{ client: Client; close: () => Promise<void> }> {
   const server = new McpServer({ name: "tandem-test", version: "0.0.1" });
-  for (const register of registrars) register(server);
+  for (const register of registrars) register(toolHost(server));
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "0.0.1" });
