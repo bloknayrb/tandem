@@ -1008,7 +1008,7 @@ export interface Supervisor {
    * calls; this remains for a caller that must not start Claude. */
   refreshConfigured(): Promise<void>;
   /**
-   * After a setup-wizard Apply that wrote a claude-code entry (#2197): refresh
+   * After a setup-wizard Apply (#2197; `onClaudeCodeApplied`): refresh
    * `configured` and, when nothing is running, the start mode is automatic,
    * nothing is stopped by choice, the licence admits it and no other AI is
    * attached, start Tandem's Claude. Resolves with the decision as soon as it
@@ -5901,7 +5901,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // starting and then shows nothing is the false claim this answer exists
       // to avoid.
       if (resolveCommand() === null) {
-        recordCliUnusable("Setup wrote a Claude Code entry");
+        recordCliUnusable("Setup found a Claude Code entry");
         // Nothing started, so nothing was released: the next Apply — after
         // the user installs Claude Code — releases the walkthrough's hold as
         // this one would have.
@@ -5909,7 +5909,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         return decide("cli-unusable");
       }
       decide("starting");
-      console.error("[Launcher] Setup wrote a Claude Code entry — starting Tandem's Claude");
+      console.error("[Launcher] Setup found a Claude Code entry — starting Tandem's Claude");
       // `respawn` reads the plan and settings again under this same lock: a
       // second read, kept so this start takes respawn's one path rather than
       // a variant fed from the checks above.

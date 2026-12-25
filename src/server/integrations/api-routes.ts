@@ -201,8 +201,8 @@ export interface IntegrationsRoutesDeps {
    */
   installClaudeCli?: typeof installClaudeCli;
   /**
-   * Called once at the end of a successful apply in which at least one
-   * `claude-code` entry was written (#2180, #2197). Production wires it to the
+   * Called once at the end of a successful apply that wrote a `claude-code`
+   * entry (#2180, #2197) or finished the walkthrough (#2198). Production wires it to the
    * launcher supervisor's `startAfterSetup()`, which refreshes "configured" and
    * starts Tandem's Claude when it should. The route waits at most
    * `TANDEM_CLAUDE_DECISION_MS` for the decision and answers `"unknown"` past
@@ -1005,12 +1005,12 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         deps.walkthrough.isPending() &&
         (await markWalkthrough(deps.walkthrough, "apply"));
 
-      // A walkthrough confirmed by this Apply releases the boot hold
-      // (supervisor `walkthroughHold`) even when no claude-code entry was in it.
-      const tandemClaude =
-        claudeCodeApplied || walkthroughDone
-          ? await decideTandemClaude(deps.onClaudeCodeApplied)
-          : undefined;
+      // A finished walkthrough releases the boot hold (`walkthroughHold`) even with
+      // no claude-code entry; `not-configured` is then no failure, so it isn't sent.
+      const ask = claudeCodeApplied || walkthroughDone;
+      const decision = ask ? await decideTandemClaude(deps.onClaudeCodeApplied) : undefined;
+      const report = decision !== "not-configured" || claudeCodeApplied;
+      const tandemClaude = report ? decision : undefined;
 
       // Rotate nonce on every successful apply (rejected calls don't burn the nonce).
       gate.nonce = randomBytes(32).toString("base64url");

@@ -1379,6 +1379,59 @@ describe("integrations API routes", () => {
         expect(state.pending).toBe(true);
       });
 
+      // A first setup without Claude Code still asks the launcher (it releases
+      // the boot hold), but "not-configured" is then no news for the user.
+      it.each([
+        { answer: "not-configured", record: "claude-desktop", apply: "create", sent: undefined },
+        { answer: "starting", record: "claude-desktop", apply: "create", sent: "starting" },
+        {
+          answer: "not-configured",
+          record: "claude-code",
+          apply: "create",
+          sent: "not-configured",
+        },
+        { answer: "not-configured", record: "claude-code", apply: "skip", sent: undefined },
+      ] as const)(
+        "$record ($apply) with the launcher answering $answer reports $sent",
+        async ({ answer, record, apply, sent }) => {
+          const { state, seam } = walkthroughSeam();
+          const configPath = path.join(tmpDir, "config.json");
+          fs.writeFileSync(configPath, JSON.stringify({ mcpServers: {} }));
+          const shared = { id: "only-1", label: "Only", configPath, apply };
+          await deps.store.write({
+            schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+            integrations: [
+              record === "claude-desktop"
+                ? { ...shared, kind: "claude-desktop", transport: "stdio" }
+                : {
+                    ...shared,
+                    kind: "claude-code",
+                    transport: "http",
+                    url: "http://127.0.0.1:3479",
+                  },
+            ],
+          });
+          const hook = vi.fn(async () => answer);
+          const app = makeApp({
+            ...deps,
+            detectTargets: () => [{ label: "Only", configPath, kind: record }],
+            shouldRegisterChannelShim: () => false,
+            walkthrough: seam,
+            onClaudeCodeApplied: hook,
+          });
+          const nonce = (await request(app, "GET", API_INTEGRATIONS_FIRST_RUN)).body
+            .confirmationNonce;
+          const res = await request(app, "POST", API_INTEGRATIONS_APPLY, {
+            ids: ["only-1"],
+            confirmationNonce: nonce,
+          });
+          expect(res.body.results[0]?.status).toBe(apply === "skip" ? "skipped" : "applied");
+          expect(state.via).toBe("apply");
+          expect(hook).toHaveBeenCalledTimes(1);
+          expect(res.body.tandemClaude).toBe(sent);
+        },
+      );
+
       it("not owed: an Apply writes no marker", async () => {
         const { seam } = walkthroughSeam(false);
         const configPath = path.join(tmpDir, "claude-config.json");

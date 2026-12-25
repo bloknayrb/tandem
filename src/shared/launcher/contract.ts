@@ -721,8 +721,8 @@ export const SUPERVISOR_GREETING_PROMPT =
 export const GREETING_REPLY_WINDOW_MS = 60_000;
 
 /**
- * What a wizard Apply that wrote a claude-code entry did about Tandem's Claude
- * (#2197), for the done screen. The initial value only; the screen then reads
+ * What a wizard Apply that wrote a claude-code entry, or finished the
+ * walkthrough, did about Tandem's Claude (#2197), for the done screen. The initial value only; the screen then reads
  * the launcher status like everything else.
  *   - `starting` — it was not running and the start mode is automatic, so it
  *     is starting now.

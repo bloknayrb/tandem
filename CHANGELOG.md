@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Setting up only Codex, OpenCode or Claude Desktop no longer ends with a warning about Claude Code.** The setup screen said it couldn't find the Claude Code setup it had just saved, though nobody had chosen it.
 - **Installing a new version while Tandem is open no longer loses your last words.** On Windows, the downloaded installer closed Tandem without letting it save, so what you typed in the last seconds was gone. It now asks, saves your documents, and then closes Tandem. Updating from inside Tandem always saved first.
 - **Installing a new version by hand keeps "Start Tandem at login" on.** On Windows, the downloaded installer removes the old version first unless you choose otherwise, and that switched the setting off. Updating from inside Tandem always kept it.
 - **Typing right after you click Annotate no longer replaces the selected text.** On a busy computer the comment box could take a moment to be ready, and the first keys went into the document instead.
