@@ -603,6 +603,8 @@ export const CHANNEL_MAX_SSE_BUFFER_BYTES = 1_000_000;
 
 /** Auth token filename inside the app-data directory. */
 export const TOKEN_FILE_NAME = "auth-token";
+/** A half-written token file; `src-tauri/src/token_store.rs` spells it for itself. */
+export const TOKEN_TEMP_PREFIX = `.${TOKEN_FILE_NAME}-tmp-`;
 
 /** Default MCP bind host — loopback only by default. */
 export const DEFAULT_BIND_HOST = "127.0.0.1";

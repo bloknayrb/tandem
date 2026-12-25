@@ -23,7 +23,7 @@ import {
   releaseStoreLock,
 } from "./annotations/store.js";
 import { dropAppImageMediaEnv } from "./appimage-env.js";
-import { loadOrCreateToken, readTokenFromFile } from "./auth/token-store.js";
+import { loadOrCreateToken, readTokenAtStartup } from "./auth/token-store.js";
 import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check.js";
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
@@ -850,7 +850,7 @@ async function main() {
   // Read the existing token (without generating) so the fail-closed check fires
   // when there is no pre-provisioned token. loadOrCreateToken() runs AFTER this
   // check passes — so a first-time LAN bind correctly refuses to auto-generate.
-  const existingToken = process.env.TANDEM_AUTH_TOKEN || (await readTokenFromFile());
+  const existingToken = process.env.TANDEM_AUTH_TOKEN || (await readTokenAtStartup());
 
   const bindCheck = checkBindConfig({
     bindHost,
