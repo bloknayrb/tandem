@@ -60,6 +60,7 @@ writeRecord(`spawn-${process.pid}.json`, {
   reaperFirstArg: path.basename(process.argv[1]),
   claudeBin: argv[0],
   claudeArgs: argv.slice(1),
+  startupFailureResults: process.env.CLAUDE_CODE_STARTUP_FAILURE_RESULTS,
   cwd: process.cwd(),
 });
 

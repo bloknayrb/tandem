@@ -112,6 +112,7 @@ const supervisors: Supervisor[] = [];
 interface SpawnRecord {
   pid: number;
   claudeArgs: string[];
+  startupFailureResults?: string;
 }
 interface RunFilesRecord {
   pid: number;
@@ -445,6 +446,7 @@ describe("no usable bridge, no flags (R1.5)", () => {
       return r.length > 0 ? r : null;
     }, "the spawn");
     expect(flagsIn(rec.claudeArgs)).toEqual([]);
+    expect(rec.startupFailureResults).toBe("1"); // #2339
     expect(runFilesOnDisk()).toEqual([]);
     expect(ownerHandleBindSnapshotForTests().spawns).toEqual([]);
     return rec;
@@ -1364,7 +1366,6 @@ describe("flag off: master's spawn exactly (Ruling I, the dark requirement)", ()
       vi.stubEnv("TANDEM_OWNERSHIP", flag);
       expect(childEnv(base, [])).toEqual({
         PATH: "/bin",
-        CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
       });
     }
   });

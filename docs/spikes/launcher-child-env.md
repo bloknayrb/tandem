@@ -24,7 +24,7 @@ same environment to find the user's settings). It copies `process.env` and delet
 
 Everything else is inherited, and every command the session runs inherits it in turn.
 
-It also sets one variable, since #2339: `CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1`, which makes Claude
+The launcher (`launchedClaudeEnv`) also sets one variable, since #2339: `CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1`, which makes Claude
 Code say why it refused to start ([launcher-cli-refusals.md](launcher-cli-refusals.md)). A nested
 `claude -p` that the session runs inherits it, and it changes only what a refused start prints.
 

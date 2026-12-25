@@ -95,8 +95,7 @@ export const SIDECAR_SIGNAL_ENV_KEYS = ["TANDEM_OPEN_FILE", "TANDEM_DEFER_LAUNCH
  * The environment the launched Claude Code is spawned with: ours, minus
  * {@link DESKTOP_ONLY_ENV_KEYS}, {@link TANDEM_SECRET_ENV_KEYS} and
  * {@link SIDECAR_SIGNAL_ENV_KEYS} — and, for
- * the Tauri sidecar only, minus `NODE_ENV` — plus the one variable below that
- * asks Claude Code to report a refused start.
+ * the Tauri sidecar only, minus `NODE_ENV`.
  *
  * `NODE_ENV` is set to `production` on the packaged sidecar by `sidecar.rs`
  * (#1822 item 6) for the server's OWN sake. Inherited by the launched Claude,
@@ -131,9 +130,16 @@ export function childEnv(
   for (const key of Object.keys(env)) {
     if (strip.has(ignoreCase ? key.toUpperCase() : key)) delete env[key];
   }
-  // Makes a Claude Code that refuses to start say so on stdout, with a reason
-  // (#2339; `startRefusalReasonOf`). Commands the session runs inherit it,
-  // where it changes only a nested `claude -p` that also asks for stream-json.
-  env.CLAUDE_CODE_STARTUP_FAILURE_RESULTS = "1";
   return env;
+}
+
+/**
+ * {@link childEnv}, plus the variable that makes a Claude Code that refuses to
+ * start say so on stdout, with a reason (#2339; `startRefusalReasonOf`). Only the
+ * launcher reads that answer, so the managed agents, which also start from
+ * `childEnv`, don't get it. Commands the session runs inherit it, where it
+ * changes only a nested `claude -p` that also asks for stream-json.
+ */
+export function launchedClaudeEnv(...args: Parameters<typeof childEnv>): NodeJS.ProcessEnv {
+  return { ...childEnv(...args), CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1" };
 }

@@ -50,6 +50,7 @@ import {
   Y_MAP_DOCUMENT_META,
   Y_MAP_OPEN_DOCUMENTS,
   Y_MAP_READ_ONLY,
+  Y_MAP_SAVED_AT_VERSION,
 } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
@@ -165,6 +166,15 @@ describe("a file of the user's own", () => {
     await autoSaveAllToDisk();
     expect(await fs.readFile(filePath, "utf-8")).toBe("changed by another program\n");
   });
+
+  it("does not blame another program for a time within the save guard's tolerance", async () => {
+    const { id, filePath } = await openReadOnly();
+    markDirty(id);
+    const savedAt = metaOf(id).get(Y_MAP_SAVED_AT_VERSION) as number;
+    await fs.utimes(filePath, new Date(), new Date(savedAt + 500));
+    await call({ documentId: id });
+    expect(readPendingConflict(getOrCreateDocument(id))).toMatchObject({ diskChanged: false });
+  });
 });
 
 async function writeOther(): Promise<string> {
@@ -272,6 +282,12 @@ describe("nothing else clears the flag while the document is open", () => {
     const welcome = path.join(tmpDir, "sample", "welcome.md");
     await fs.writeFile(welcome, "Welcome.\n");
     expect((await openFromDisk(welcome)).readOnly).toBe(false);
+
+    // Only the install's own `sample/`, not any folder of that name.
+    const inner = path.join(tmpDir, "skills", "sample");
+    await fs.mkdir(inner, { recursive: true });
+    await fs.writeFile(path.join(inner, "notes.md"), "Notes.\n");
+    expect((await openFromDisk(path.join(inner, "notes.md"))).readOnly).toBe(true);
 
     _setInstallRootForTests(undefined); // Not found: must not lock the user's files.
     expect((await openFromDisk(await writeOther())).readOnly).toBe(false);

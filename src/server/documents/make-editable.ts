@@ -23,7 +23,7 @@ import { saveMarkdown } from "../file-io/markdown.js";
 import { pushNotification } from "../notifications.js";
 import { saveSession } from "../session/manager.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
-import { flagExternalConflict, readPendingConflict } from "./conflict.js";
+import { changedOnDiskSince, flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
 import { editableTier } from "./editable-tier.js";
 import { openScratchpad } from "./open.js";
@@ -76,7 +76,7 @@ export async function makeEditable(id: string): Promise<MadeEditable> {
     const savedAt = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION);
     flagExternalConflict(id, doc, entry.filePath, {
       kind: "unsaved-restore",
-      diskChanged: typeof savedAt === "number" && diskMtime !== undefined && diskMtime > savedAt,
+      diskChanged: diskMtime !== undefined && changedOnDiskSince(diskMtime, savedAt),
       detectedAt: Date.now(),
     });
   }

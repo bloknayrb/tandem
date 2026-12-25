@@ -43,15 +43,16 @@ export function _setInstallRootForTests(root: string | null | undefined | "unrea
   installRoot = root;
 }
 
-/** `undefined` when it can't be told, see {@link findInstallRoot}. */
-function cameWithTandem(filePath: string): boolean | undefined {
+/** Where in the installed app a file is, or null when it is outside it. `undefined` when it can't be told, see {@link findInstallRoot}. */
+function placeInInstall(filePath: string): string | null | undefined {
   if (installRoot === "unread") installRoot = findInstallRoot();
-  if (installRoot === null) return false;
+  if (installRoot === null) return null;
   if (installRoot === undefined) return undefined;
   // macOS volumes usually ignore case and `path.relative` does not (on Windows it does).
   const fold = (p: string) => (process.platform === "darwin" ? p.toLowerCase() : p);
   const rel = path.relative(fold(installRoot), fold(filePath));
-  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  const outside = rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  return outside ? null : rel;
 }
 
 /**
@@ -62,8 +63,8 @@ function cameWithTandem(filePath: string): boolean | undefined {
  * folder that can't be found would lock every document.
  */
 export function isInstalledFile(filePath: string): boolean {
-  if (cameWithTandem(filePath) !== true) return false;
-  return path.basename(path.dirname(filePath)) !== "sample";
+  const place = placeInInstall(filePath);
+  return typeof place === "string" && !place.startsWith(`sample${path.sep}`);
 }
 
 /** `undefined`: not read-only, or no way to edit it (`.html` can't be saved at all). */
@@ -74,6 +75,6 @@ export function editableTier(doc: {
   source: "file" | "upload";
 }): EditableTier | undefined {
   if (!doc.readOnly || !SAVEABLE_FORMATS.has(doc.format)) return undefined;
-  if (doc.source === "file" && cameWithTandem(doc.filePath) === false) return "in-place";
+  if (doc.source === "file" && placeInInstall(doc.filePath) === null) return "in-place";
   return doc.format === "md" ? "copy" : undefined;
 }

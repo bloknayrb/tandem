@@ -13,6 +13,7 @@ import { createIntegrationsStore } from "../../../src/server/integrations/storag
 import {
   childEnv,
   DESKTOP_ONLY_ENV_KEYS,
+  launchedClaudeEnv,
   SIDECAR_SIGNAL_ENV_KEYS,
   TANDEM_SECRET_ENV_KEYS,
 } from "../../../src/server/launcher/child-env.js";
@@ -1627,7 +1628,7 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
           },
           [],
         );
-        expect(env).toEqual({ A: "1", CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1" });
+        expect(env).toEqual({ A: "1" });
         expect(TANDEM_SECRET_ENV_KEYS).toEqual(
           expect.arrayContaining(["TANDEM_OWNER_HANDLE", "TANDEM_OWNER_HANDLE_URL"]),
         );
@@ -1658,7 +1659,6 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
       [],
     );
     expect(env).toEqual({
-      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
       TANDEM_TAURI_SIDECAR: "1",
       TANDEM_PORT: "3478",
       TANDEM_MCP_PORT: "3479",
@@ -1686,16 +1686,23 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
     };
     const sidecarArgv = ["node", "server.js", "--tauri-sidecar"];
     expect(childEnv(base, sidecarArgv, "win32")).toEqual({
-      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
       Path: "C:\\Windows",
       SOME_USER_TOOL_CONFIG: "keep-me",
     });
     expect(childEnv(base, sidecarArgv, "linux")).toEqual({
       ...base,
-      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
     });
     // Positive anchor: the exact upper-case names go on every platform.
     expect(childEnv({ TANDEM_AUTH_TOKEN: "tok", PATH: "/bin" }, [], "linux")).toEqual({
+      PATH: "/bin",
+    });
+  });
+
+  /** The managed agents start from `childEnv`, so the variable must not be in it (#2339). */
+  it("asks only the launched Claude to report a refused start", () => {
+    const base = { TANDEM_AUTH_TOKEN: "tok", PATH: "/bin" };
+    expect(childEnv(base, [])).toEqual({ PATH: "/bin" });
+    expect(launchedClaudeEnv(base, [])).toEqual({
       PATH: "/bin",
       CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
     });
@@ -1735,7 +1742,7 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
   });
 
   /**
-   * The call-site pin. `childEnv` existing and passing its own unit test says
+   * The call-site pin. `launchedClaudeEnv` passing its own unit test says
    * nothing about the spawn using it, and `env: process.env` is exactly what
    * a later edit would restore without noticing.
    */
@@ -1744,7 +1751,7 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
       fileURLToPath(new URL("../../../src/server/launcher/supervisor.ts", import.meta.url)),
       "utf8",
     );
-    expect(source).toContain("env: childEnv(),");
+    expect(source).toContain("env: launchedClaudeEnv(),");
     expect(source).not.toContain("env: process.env,");
   });
 });

@@ -42,6 +42,7 @@ import type { ReadOnlyFileState } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { hasPendingDelivery } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
+import { changedOnDiskSince } from "./conflict.js";
 
 interface Episode {
   detectedAt: number;
@@ -193,7 +194,9 @@ async function noteRefusedVersion(id: string, doc: Y.Doc, filePath: string): Pro
   // The save guard's own test, asked again of the bytes just read: a newer write is another
   // program's, not the version the save accepted.
   const accepted =
-    version !== null && typeof savedAt === "number" && version.mtimeMs <= savedAt + 1000;
+    version !== null &&
+    typeof savedAt === "number" &&
+    !changedOnDiskSince(version.mtimeMs, savedAt);
   if (accepted && episodes.has(id) && forgotten === before) {
     refusedVersions.set(id, { ...version, notedAt: Date.now() });
   }

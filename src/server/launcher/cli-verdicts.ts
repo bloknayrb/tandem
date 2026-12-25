@@ -69,7 +69,7 @@ export const RESUME_TARGET_NOT_FOUND = "resume_target_not_found";
 
 /**
  * The reason a result says Claude Code refused to START, or null. Present only
- * because `childEnv` sets `CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1`, and only
+ * because `launchedClaudeEnv` sets `CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1`, and only
  * from Claude Code 2.1.274. A reason that is not a plain identifier is still a
  * refusal, but its text is not repeated.
  */

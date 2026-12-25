@@ -75,7 +75,7 @@ import {
 } from "../sessions/owner-handle-bind.js";
 import type { LauncherFacts } from "../sessions/ownership.js";
 import { type AcpPeriod, acpPeriodHeld, subscribeAcpPeriod } from "./acp-hold.js";
-import { childEnv } from "./child-env.js";
+import { childEnv, launchedClaudeEnv } from "./child-env.js";
 import {
   ALLOW_ACCOUNT_SWITCH_FLAG,
   cliPhraseAtStart,
@@ -3518,7 +3518,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         stdio: ["pipe", "pipe", "pipe"],
         // NOT `process.env` — see `childEnv`. The desktop's app-data root must
         // not reach a session whose own `tandem` would then claim it.
-        env: childEnv(),
+        env: launchedClaudeEnv(),
         windowsHide: true,
       });
     } catch (err) {
