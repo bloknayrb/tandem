@@ -4,6 +4,7 @@ import type { Density, ThemePreference } from "../hooks/useTandemSettings.svelte
 import { sectionHeadingId } from "../settings/destinations";
 import { settingsThemeValues } from "../shell/theme-options";
 import { disabledControlStyle } from "../utils/colors";
+import ConsoleColorSettings from "./ConsoleColorSettings.svelte";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
 import "./settings-card.css";
 import SettingsLinks from "./settings-tabs/SettingsLinks.svelte";
@@ -86,6 +87,12 @@ const densityRg = createRadioGroup<Density>(
   <SettingsLinks lead="Also in Settings:" to={["console-sounds"]} />
 </SettingsSection>
 
+{#if settings.theme === "console"}
+  <SettingsSection id="console-colors">
+    <ConsoleColorSettings />
+  </SettingsSection>
+{/if}
+
 <!-- Accent Color -->
 <SettingsSection id="accent-color">
   <div style="display: flex; align-items: center; gap: 8px;">
@@ -111,7 +118,7 @@ const densityRg = createRadioGroup<Density>(
       data-testid="accent-hue-console-note"
       style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);"
     >
-      Console keeps its own orange. Pick another theme to change the accent.
+      Console keeps its own colors. Pick another theme to change the accent.
     </div>
   {/if}
   <SettingsLinks
