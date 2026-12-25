@@ -722,6 +722,13 @@ describe("integrations API routes", () => {
   });
 
   describe(`POST/DELETE ${API_INTEGRATIONS_SECRET}`, () => {
+    it("answers 400, not 500, when no JSON body arrives", async () => {
+      const app = makeApp(deps);
+      const res = await request(app, "POST", "/api/integrations/secrets/ref-1");
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_SECRET");
+    });
+
     it("stores a secret and returns 204", async () => {
       const app = makeApp(deps);
       const res = await request(app, "POST", "/api/integrations/secrets/ref-1", {

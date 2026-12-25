@@ -441,7 +441,13 @@ describe("tandem_exportAnnotations: the mark (#1123 item 31, R1.3)", () => {
       expect(sidecar).not.toContain("byLocalModel");
       expect(sidecar).not.toContain("Local model");
     }
-    expect((md.markdown as string).match(/Claude/g)?.length).toBeGreaterThanOrEqual(3);
+    // What the local model wrote is not credited to Claude either.
+    const lines = (md.markdown as string).split("\n");
+    const line = (text: string) => lines.findIndex((l) => l.includes(text));
+    expect(lines[line("content of lm-comment") - 2]).toMatch(/\(Assistant\)$/);
+    expect(lines[line("content of claude-parent") - 2]).toMatch(/\(Claude\)$/);
+    expect(lines[line("text of lm-reply")]).toMatch(/^\s+- Assistant: /);
+    expect(lines[line("text of claude-reply")]).toMatch(/^\s+- Claude: /);
   });
 
   it("dark: a byLocalModel key stored on a claude record or reply does not change the markdown", async () => {

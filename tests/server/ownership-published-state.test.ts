@@ -65,6 +65,7 @@ import {
   setOldestWaitingProbe,
   setOwnershipPublishSink,
   setOwnershipTransportMode,
+  setOwnSpawnSource,
   setTandemPresenceSource,
   setTransportView,
   TANDEM_OWNER_ID,
@@ -680,6 +681,21 @@ describe("in process", () => {
       it.each(["claude-code", undefined])("is claude once one session is %s", (name) => {
         connect("a", "codex-mcp-client");
         connect("b", name);
+        expect(connected()).toBe("claude");
+      });
+
+      it("Tandem's own child that failed to bind does not count while it runs", () => {
+        setOwnSpawnSource(() => ({ n: 7, sessionId: "own" }));
+        view.push({ ownerId: "spawn:7", clientName: "claude-code", openStreams: 1 });
+        noteTransportRegistered("spawn:7", {
+          recordKind: "unbound-child",
+          clientName: "claude-code",
+        });
+        connect("b", "codex-mcp-client");
+        facts = { ...FACTS, running: true, bindFailed: true };
+        expect(connected()).toBe("codex");
+        // Its session, resumed in the user's terminal once it has stopped, is a Claude there.
+        facts = { ...FACTS, bindFailed: true };
         expect(connected()).toBe("claude");
       });
 

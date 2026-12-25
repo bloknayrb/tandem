@@ -1129,7 +1129,7 @@ function makePostSecretHandler(deps: IntegrationsRoutesDeps): Handler {
       return;
     }
     const ref = req.params.ref;
-    const secret = (req.body as { secret?: unknown }).secret;
+    const secret = (req.body as { secret?: unknown } | undefined)?.secret;
     if (typeof secret !== "string" || secret.length === 0 || secret.length > SECRET_MAX_LENGTH) {
       res.status(400).json({
         error: "BAD_REQUEST",
