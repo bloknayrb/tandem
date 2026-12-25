@@ -1830,6 +1830,7 @@ pub fn run() {
             pending_update::get_pending_update_hint,
             check_for_update_now,
             comments_export::save_comments_export,
+            comments_export::save_pdf_export,
             show_in_file_manager,
             context_menu::show_context_menu,
             context_menu::show_tab_context_menu,
@@ -2693,9 +2694,7 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
                 // Security note: `update.version` is signature-verified by
                 // tauri-plugin-updater before reaching this point, so it's
                 // safe to display.
-                log::warn!(
-                    "Failed to emit update-available event: {e}; falling back to dialog",
-                );
+                log::warn!("Failed to emit update-available event: {e}; falling back to dialog");
             }
         }
     }

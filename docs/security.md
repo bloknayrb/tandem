@@ -311,6 +311,32 @@ What bounds that:
 A copy of the file under another name has no ids noted, so there the user's own comments show as
 notes someone else left.
 
+### A `.pmd` exported as a PDF
+
+**Export as PDF** (`GET /api/pmd/pdf`) hands the user a file another program opens, built from text
+anyone who sent them the `.pmd` wrote. What bounds that:
+
+- **The PDF is checked, not trusted.** `file-io/pmd/pdf-check.ts` reads the engine's output
+  in the worker and walks it from the trailer by role (page, annotation, outline item, structure
+  element, font…), refusing any key a role does not list, any object the walk does not reach, and
+  any cross-reference entry that does not land on an object it read, so what a viewer finds by the
+  table is what was checked. Actions are only `/URI` and `/GoTo`; a link must be `http://`,
+  `https://` or `mailto:` without `?` or `%`, a literal string of printable ASCII. Any other link
+  is refused and named, never rewritten. Annotations are only links and form widgets: the file's
+  comments are left out of the export, and the checker would refuse them.
+- **Only Tandem's own window asks for it**, and on the desktop the native side owns the Save
+  dialog and writes only a `.pdf` (`src-tauri/src/comments_export.rs`), never over a file open in
+  Tandem.
+- **On Windows, a PDF of an internet file is marked as one.** When the source carries a
+  `Zone.Identifier` with `ZoneId` 3 or 4, the PDF gets `ZoneId=3` before a byte of it is written,
+  so it opens in Protected View. A volume without streams (FAT, exFAT) gets no mark; macOS and
+  Linux get none.
+- **Residual, named rather than fixed (not yet accepted): font programs and image data pass through unparsed.**
+  The PDF's fonts are subsets of the `.pmd`'s own font assets and its images are the file's own
+  PNG and JPEG data, so a hostile `.pmd` reaches the PDF viewer's font and image parsers, as it
+  would reach a PMD viewer's if opened there. The checker reads every dictionary, never those
+  streams' bytes.
+
 ## Telemetry: none by default, crash reporting strictly opt-in
 
 Tandem ships with **no usage analytics and no telemetry beacons**, and **crash reporting is off by default**. The only outbound traffic Tandem initiates out of the box is to your configured AI client over loopback and — for the desktop app — periodic update checks against the public release host. Update checks carry no analytics — the licensed variant (v1.0) sends an opaque licence id and nothing else, and the endpoint's own log line records `{result, reason, ts}` with no id in it.

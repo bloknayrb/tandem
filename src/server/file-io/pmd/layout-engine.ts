@@ -250,6 +250,7 @@ interface EngineExports {
   pmd_open(): number;
   pmd_page(index: number): number;
   pmd_record(): number;
+  pmd_pdf(): number;
 }
 
 export class PmdEngineError extends Error {
@@ -309,6 +310,14 @@ export class PmdLayout {
     return this.#answer(() => this.#x.pmd_record());
   }
 
+  /**
+   * The document as a PDF, unchecked: the caller runs `checkPdf` on it before
+   * it leaves the worker. Bytes, not text, because a PDF is binary.
+   */
+  pdf(): Uint8Array {
+    return this.#answerBytes(() => this.#x.pmd_pdf());
+  }
+
   /** Run a call into the module; a trap (a panic, or the memory cap) is the module's failure. */
   #call(fn: () => number): number {
     try {
@@ -320,15 +329,27 @@ export class PmdLayout {
   }
 
   #answer(fn: () => number): string {
+    const { ok, bytes } = this.#result(fn);
+    const text = decoder.decode(bytes);
+    if (!ok) throw new PmdEngineError("refused", text.slice(0, 500));
+    return text;
+  }
+
+  #answerBytes(fn: () => number): Uint8Array {
+    const { ok, bytes } = this.#result(fn);
+    // A refusal is the module's message, as text; a success is copied out of
+    // the module's memory, which the next call may overwrite or grow.
+    if (!ok) throw new PmdEngineError("refused", decoder.decode(bytes).slice(0, 500));
+    return bytes.slice();
+  }
+
+  #result(fn: () => number): { ok: number; bytes: Uint8Array } {
     const ok = this.#call(fn);
     const len = this.#x.pmd_result_len();
     if (len > MAX_ENGINE_ANSWER_BYTES)
       throw new PmdEngineError("too-large", "The answer is too large.");
     // The memory may have grown during the call, so its buffer is read after it.
-    const bytes = new Uint8Array(this.#x.memory.buffer, this.#x.pmd_result(), len);
-    const text = decoder.decode(bytes);
-    if (!ok) throw new PmdEngineError("refused", text.slice(0, 500));
-    return text;
+    return { ok, bytes: new Uint8Array(this.#x.memory.buffer, this.#x.pmd_result(), len) };
   }
 }
 

@@ -20,7 +20,13 @@
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
 import { countComments } from "./pmd/comments.js";
-import { bodyText, getSection, parseContainer } from "./pmd/container.js";
+import {
+  bodyText,
+  getSection,
+  parseContainer,
+  serializeContainer,
+  withSection,
+} from "./pmd/container.js";
 import { PmdFileError, savePmd } from "./pmd/file.js";
 import {
   PmdEngineError,
@@ -38,6 +44,7 @@ import {
   pageHits,
   pageRanges,
 } from "./pmd/layout-hits.js";
+import { checkPdf } from "./pmd/pdf-check.js";
 import { recordLayout } from "./pmd/record-layout.js";
 import { PmdSaveError } from "./pmd/save-error.js";
 
@@ -63,7 +70,17 @@ export type PagesRequest =
   | { id: number; kind: "page"; key: string; index: number }
   | { id: number; kind: "drop"; key: string }
   /** Record a saved file's layout (`pmd-record.ts`), in a worker of its own. */
-  | { id: number; kind: "record"; module: WasmModule; text: string; maxBytes: number };
+  | { id: number; kind: "record"; module: WasmModule; text: string; maxBytes: number }
+  /** The text a save would write now, as a PDF, checked (`pmd-pdf.ts`), in a worker of its own. */
+  | {
+      id: number;
+      kind: "pdf";
+      module: WasmModule;
+      diskText: string;
+      editedJson: string;
+      maxComments: number;
+      maxBytes: number;
+    };
 
 export interface LaidOut {
   info: PmdLayoutInfo;
@@ -94,7 +111,9 @@ export type PagesFailure =
   /** The edits cannot be merged into the file now (a save would refuse too). */
   | "cannot-merge"
   /** `record`: the file has a problem that a recorded layout may not have. */
-  | "invalid";
+  | "invalid"
+  /** `pdf`: the PDF links to targets a PDF from Tandem may not carry (`links`). */
+  | "links";
 
 export type PagesReply =
   | {
@@ -105,8 +124,9 @@ export type PagesReply =
       svg?: string;
       hits?: PageHits;
       text?: string;
+      pdf?: Uint8Array;
     }
-  | { id: number; ok: false; failure: PagesFailure };
+  | { id: number; ok: false; failure: PagesFailure; links?: string[] };
 
 interface Kept {
   layout: PmdLayout;
@@ -143,6 +163,8 @@ export function handle(message: PagesRequest): PagesReply {
         return { id, ok: true };
       case "record":
         return recordReply(id, message);
+      case "pdf":
+        return pdfReply(id, message);
     }
   } catch (err) {
     if (err instanceof PmdEngineError) {
@@ -176,6 +198,26 @@ function recordReply(id: number, message: Extract<PagesRequest, { kind: "record"
   if (text === null) return { id, ok: false, failure: "invalid" };
   if (Buffer.byteLength(text) > message.maxBytes) return { id, ok: false, failure: "too-large" };
   return { id, ok: true, text };
+}
+
+/**
+ * The PDF of the text a save would write now: laid out with no recorded layout, the file's comments left
+ * out (they are not part of what is exported), and checked before it leaves.
+ */
+function pdfReply(id: number, message: Extract<PagesRequest, { kind: "pdf" }>): PagesReply {
+  const merged = merge(message);
+  if (typeof merged !== "object") return { id, ok: false, failure: merged };
+  const prepared = prepareForLayout(merged.text);
+  if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
+  const parsed = parseContainer(prepared.text);
+  if (!parsed.ok) return { id, ok: false, failure: "not-pmd" };
+  const text = serializeContainer(withSection(parsed.container, "comments", null));
+  const pdf = new PmdLayout(message.module, text).pdf();
+  const checked = checkPdf(pdf);
+  if (checked.ok) return { id, ok: true, pdf };
+  if (checked.reason === "links") return { id, ok: false, failure: "links", links: checked.links };
+  console.error(`[PMD] the PDF was refused: ${checkPdf.lastWhy}`);
+  return { id, ok: false, failure: "bad-output" };
 }
 
 function pageReply(id: number, key: string, index: number): PagesReply {
@@ -243,7 +285,10 @@ function pageOf(entry: Kept, index: number): PageHits {
 
 /** The text a save would write now, or why there is none. */
 function merge(
-  message: Extract<PagesRequest, { kind: "live" }>,
+  message: Pick<
+    Extract<PagesRequest, { kind: "live" }>,
+    "diskText" | "editedJson" | "maxComments" | "maxBytes"
+  >,
 ): { text: string; reshaped: boolean } | PagesFailure {
   // The same cap the save job checks first (`md-parse-worker.ts`, `pmdSave`):
   // the remap's cost grows with comments × body.

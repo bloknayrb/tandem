@@ -4,6 +4,8 @@ import { TextSelection } from "@tiptap/pm/state";
 import { onDestroy, tick } from "svelte";
 import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
+import { commentsExportStem } from "../panels/comments-export.js";
+import type { DocListEntry } from "../types.js";
 import { blockAt, blockMap, pagesNotices, pathPosition, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import {
   pmdPagesMode,
@@ -11,6 +13,7 @@ import {
   setPmdPagesMode,
 } from "../utils/pmd-pages-mode.svelte.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
+import { exportPmdPdf } from "../utils/pmd-pdf.js";
 
 /**
  * The Pages view of an open `.pmd` (pmd-render page-layout plan): the file
@@ -27,8 +30,48 @@ import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session
  * script and loads nothing. A click on a page puts the caret at the start of
  * the block under it.
  */
-let { documentId, ydoc, editor }: { documentId: string; ydoc: Y.Doc; editor: TiptapEditor | null } =
-  $props();
+let {
+  documentId,
+  ydoc,
+  editor,
+  tab,
+  openPaths,
+}: {
+  documentId: string;
+  ydoc: Y.Doc;
+  editor: TiptapEditor | null;
+  /** The open tab, for the PDF's name and the file whose mark it takes. */
+  tab?: Pick<DocListEntry, "fileName" | "filePath" | "source">;
+  /** Every open document's path, read at export time: a PDF is never saved over one. */
+  openPaths?: () => readonly string[];
+} = $props();
+
+// Export as PDF (pmd-render PDF export plan): only a file on this computer.
+let exporting = $state(false);
+let exportStatus = $state("");
+const canExport = $derived(tab?.source === "file");
+
+async function exportPdf() {
+  if (exporting || !tab) return;
+  exporting = true;
+  exportStatus = "Making the PDF…";
+  const outcome = await exportPmdPdf({
+    documentId,
+    ydoc,
+    stem: commentsExportStem(tab.fileName),
+    filePath: tab.filePath,
+    openPaths: openPaths?.() ?? [],
+  });
+  exporting = false;
+  exportStatus =
+    outcome.kind === "saved"
+      ? `Saved as ${outcome.fileName}.`
+      : outcome.kind === "downloaded"
+        ? "Downloaded the PDF."
+        : outcome.kind === "cancelled"
+          ? ""
+          : outcome.message;
+}
 
 const BESIDE_WIDTH = 1100;
 
@@ -263,6 +306,18 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
       onkeydown={(e) => void onKeydown(e)}
     >
       <p class="pmd-pages-note">{note}</p>
+      {#if canExport}
+        <div class="pmd-pages-actions">
+          <button
+            type="button"
+            data-testid="pmd-pdf-export"
+            disabled={exporting}
+            title="Save these pages as a PDF. The file's comments are left out."
+            onclick={() => void exportPdf()}>Export as PDF</button
+          >
+          <span class="pmd-pdf-status" role="status" data-testid="pmd-pdf-status">{exportStatus}</span>
+        </div>
+      {/if}
       {#if refusal}
         <p class="pmd-pages-notice" role="status">{REFUSAL_TEXT[refusal]}</p>
       {:else if loading}
@@ -384,6 +439,40 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
 
   .pmd-pages-note {
     margin: 0;
+    color: var(--tandem-fg-muted);
+    font-size: 12px;
+  }
+
+  .pmd-pages-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--tandem-space-2);
+  }
+
+  .pmd-pages-actions button {
+    min-height: 24px;
+    padding: 0 var(--tandem-space-3);
+    border: 1px solid var(--tandem-border);
+    border-radius: var(--tandem-r-3);
+    background: var(--tandem-surface);
+    color: var(--tandem-fg);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .pmd-pages-actions button:disabled {
+    cursor: progress;
+    opacity: 0.6;
+  }
+
+  .pmd-pages-actions button:focus-visible {
+    outline: 2px solid var(--tandem-accent);
+    outline-offset: 1px;
+  }
+
+  .pmd-pdf-status {
+    max-width: 560px;
     color: var(--tandem-fg-muted);
     font-size: 12px;
   }

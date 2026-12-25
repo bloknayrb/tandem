@@ -3649,7 +3649,7 @@ function dismissModelPicker() {
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
-      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} />{/key}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} />{/key}
     {/if}
     <!-- `role="main"`, not `region`: the document being edited is the page's main
          content (as a region, axe's `page-has-main` / `landmark-one-main` fired,

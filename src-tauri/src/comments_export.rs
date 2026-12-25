@@ -1,11 +1,13 @@
-//! Saving a document's exported comments (roadmap: "Export your comments from
-//! the app"). The WebView renders the text; this module owns the save dialog
-//! and the write: the WebView suggests a folder and a `-comments.md` name, and
-//! only the user's own click in the native dialog chooses the target.
+//! Saving an export the WebView made: a document's comments (roadmap: "Export
+//! your comments from the app") as `.md`, and a `.pmd` as `.pdf`. The WebView
+//! makes the contents; this module owns the save dialog and the write: the
+//! WebView suggests a folder and a name, and only the user's own click in the
+//! native dialog chooses the target.
 //!
 //! Rules a change here can break:
-//! - Only a `.md` file is ever written. App data holds `.json` settings that a
-//!   write from the WebView must not reach (docs/security.md, #2410).
+//! - Only the kind's own extension (`.md`, `.pdf`) is ever written. App data
+//!   holds `.json` settings that a write from the WebView must not reach
+//!   (docs/security.md, #2410).
 //! - A path the WebView sends (`start_dir`, `open_paths`) is screened for UNC
 //!   *before* any filesystem call, because touching a share sends the user's
 //!   credential hash (#1417).
@@ -24,6 +26,30 @@ use crate::is_unc_or_network_path;
 const FALLBACK_STEM: &str = "document";
 /// Leaves room for `-comments.md` in the 255 bytes a file name may have.
 const MAX_STEM_BYTES: usize = 200;
+/// The largest PDF the WebView may hand over, decoded.
+const MAX_PDF_BYTES: usize = 32 * 1024 * 1024;
+
+/// What is being saved: the dialog's words and the one extension written.
+struct Kind {
+    title: &'static str,
+    filter: &'static str,
+    ext: &'static str,
+    suffix: &'static str,
+}
+
+const COMMENTS: Kind = Kind {
+    title: "Export comments",
+    filter: "Markdown",
+    ext: "md",
+    suffix: "-comments",
+};
+
+const PDF: Kind = Kind {
+    title: "Export as PDF",
+    filter: "PDF",
+    ext: "pdf",
+    suffix: "",
+};
 
 /// Error codes; `src/client/utils/save-comments-export.ts` holds their copy.
 const BUSY: &str = "busy";
@@ -31,6 +57,7 @@ const OPEN_DOCUMENT: &str = "open-document";
 const EXISTS: &str = "exists";
 const NOT_A_FILE: &str = "not-a-file";
 const WRITE_FAILED: &str = "write-failed";
+const NOT_A_PDF: &str = "not-a-pdf";
 
 static DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -62,6 +89,35 @@ pub(crate) async fn save_comments_export(
     contents: String,
     open_paths: Vec<String>,
 ) -> Result<Option<String>, String> {
+    save(window, &COMMENTS, stem, start_dir, contents.into_bytes(), open_paths, None).await
+}
+
+/// Save a `.pmd`'s PDF. `contents_b64` is the PDF in base64 (one IPC string,
+/// no binary headers); `source_path` is the document's own file, whose
+/// internet zone mark the PDF takes on Windows.
+#[tauri::command]
+pub(crate) async fn save_pdf_export(
+    window: tauri::Window,
+    stem: String,
+    start_dir: Option<String>,
+    contents_b64: String,
+    open_paths: Vec<String>,
+    source_path: Option<String>,
+) -> Result<Option<String>, String> {
+    let contents = decode_pdf(&contents_b64).map_err(|code| code.to_string())?;
+    let zone = source_path.as_deref().and_then(zone_of);
+    save(window, &PDF, stem, start_dir, contents, open_paths, zone).await
+}
+
+async fn save(
+    window: tauri::Window,
+    kind: &'static Kind,
+    stem: String,
+    start_dir: Option<String>,
+    contents: Vec<u8>,
+    open_paths: Vec<String>,
+    zone: Option<u8>,
+) -> Result<Option<String>, String> {
     let in_flight = InFlight::claim().ok_or(BUSY)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _in_flight = in_flight;
@@ -69,9 +125,9 @@ pub(crate) async fn save_comments_export(
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("Export comments")
-            .add_filter("Markdown", &["md"])
-            .set_file_name(suggested_name(&stem));
+            .set_title(kind.title)
+            .add_filter(kind.filter, &[kind.ext])
+            .set_file_name(suggested_name_for(kind, &stem));
         if let Some(dir) = start_dir.as_deref().and_then(usable_start_dir) {
             dialog = dialog.set_directory(dir);
         }
@@ -79,18 +135,66 @@ pub(crate) async fn save_comments_export(
             return Ok(None);
         };
         let chosen = chosen.into_path().map_err(|_| WRITE_FAILED)?;
-        write_export(&chosen, &contents, &open_paths).map(Some)
+        write_kind(kind, &chosen, &contents, &open_paths, zone).map(Some)
     })
     .await
     .unwrap_or(Err(WRITE_FAILED))
     .map_err(|code| {
-        log::warn!("comments export not saved: {code}");
+        log::warn!("{} not saved: {code}", kind.title);
         code.to_string()
     })
 }
 
+/// The PDF the WebView sent, decoded, or `not-a-pdf`.
+fn decode_pdf(b64: &str) -> Result<Vec<u8>, &'static str> {
+    use base64::Engine as _;
+    if b64.len() > MAX_PDF_BYTES / 3 * 4 + 4 {
+        return Err(NOT_A_PDF);
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|_| NOT_A_PDF)?;
+    if bytes.len() > MAX_PDF_BYTES || !bytes.starts_with(b"%PDF-") {
+        return Err(NOT_A_PDF);
+    }
+    Ok(bytes)
+}
+
+/// On Windows, `Some(3)` when the source file came from the internet or an
+/// untrusted site (its `Zone.Identifier` says `ZoneId` 3 or 4), so the PDF
+/// opens in Protected View as the source would. The path is screened for UNC
+/// before the stream is opened: reading a stream on a share is an SMB call.
+fn zone_of(source: &str) -> Option<u8> {
+    let source = screened(source)?;
+    let mut stream = source.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let text = fs::read_to_string(PathBuf::from(stream)).ok()?;
+    let zone = parse_zone(&text)?;
+    (zone == 3 || zone == 4).then_some(3)
+}
+
+/// The `ZoneId=` of a `Zone.Identifier` stream, read strictly.
+fn parse_zone(text: &str) -> Option<u8> {
+    let mut found = None;
+    for line in text.lines() {
+        if let Some(value) = line.trim().strip_prefix("ZoneId=") {
+            if found.is_some() || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            found = value.parse().ok();
+        }
+    }
+    found
+}
+
 /// `<stem>-comments.md`, with characters some platform refuses replaced.
+#[cfg(test)]
 fn suggested_name(stem: &str) -> String {
+    suggested_name_for(&COMMENTS, stem)
+}
+
+/// `<stem><suffix>.<ext>`, with characters some platform refuses replaced.
+fn suggested_name_for(kind: &Kind, stem: &str) -> String {
     let mut bytes = 0;
     let cleaned: String = stem
         .chars()
@@ -110,7 +214,7 @@ fn suggested_name(stem: &str) -> String {
     } else {
         cleaned
     };
-    format!("{stem}-comments.md")
+    format!("{stem}{}.{}", kind.suffix, kind.ext)
 }
 
 /// An absolute local path, safe to make a filesystem call on.
@@ -126,21 +230,22 @@ fn usable_start_dir(dir: &str) -> Option<&Path> {
     screened(dir).filter(|d| d.is_dir())
 }
 
-fn is_markdown(path: &Path) -> bool {
+fn has_ext(path: &Path, want: &str) -> bool {
     path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(want))
 }
 
 /// The file to write, and whether the dialog already asked about replacing it.
-/// GTK does not add the filter's extension, so a bare name gets `.md` here, and
-/// that name was never confirmed.
-fn markdown_target(chosen: &Path) -> Result<(PathBuf, bool), &'static str> {
+/// GTK does not add the filter's extension, so a bare name gets the kind's
+/// extension here, and that name was never confirmed.
+fn target_for(kind: &Kind, chosen: &Path) -> Result<(PathBuf, bool), &'static str> {
     let leaf = chosen.file_name().ok_or(NOT_A_FILE)?;
-    if is_markdown(chosen) {
+    if has_ext(chosen, kind.ext) {
         return Ok((chosen.to_path_buf(), true));
     }
     let mut leaf = OsString::from(leaf);
-    leaf.push(".md");
+    leaf.push(".");
+    leaf.push(kind.ext);
     Ok((chosen.with_file_name(leaf), false))
 }
 
@@ -156,12 +261,23 @@ fn is_open_document(target: &Path, open_paths: &[String]) -> bool {
     })
 }
 
+#[cfg(test)]
 fn write_export(
     chosen: &Path,
     contents: &str,
     open_paths: &[String],
 ) -> Result<String, &'static str> {
-    let (target, confirmed) = markdown_target(chosen)?;
+    write_kind(&COMMENTS, chosen, contents.as_bytes(), open_paths, None)
+}
+
+fn write_kind(
+    kind: &Kind,
+    chosen: &Path,
+    contents: &[u8],
+    open_paths: &[String],
+    zone: Option<u8>,
+) -> Result<String, &'static str> {
+    let (target, confirmed) = target_for(kind, chosen)?;
     if is_open_document(&target, open_paths) {
         return Err(OPEN_DOCUMENT);
     }
@@ -170,9 +286,9 @@ fn write_export(
         return Err(NOT_A_FILE);
     }
     if confirmed {
-        replace_file(&target, contents, existing.as_ref())?;
+        replace_file(&target, contents, existing.as_ref(), zone)?;
     } else {
-        create_file(&target, contents, None).map_err(|e| match e.kind() {
+        create_file(&target, contents, None, zone).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => EXISTS,
             _ => WRITE_FAILED,
         })?;
@@ -185,7 +301,14 @@ fn write_export(
 
 /// Create `path` and write it whole, or leave nothing behind. On Unix a file
 /// that will replace `like` is no more readable than it, from its first byte.
-fn create_file(path: &Path, contents: &str, like: Option<&fs::Metadata>) -> std::io::Result<()> {
+/// `zone` is marked on the empty file before a byte is written, so the
+/// contents never stand on disk without it.
+fn create_file(
+    path: &Path,
+    contents: &[u8],
+    like: Option<&fs::Metadata>,
+    zone: Option<u8>,
+) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -196,8 +319,8 @@ fn create_file(path: &Path, contents: &str, like: Option<&fs::Metadata>) -> std:
     #[cfg(not(unix))]
     let _ = like;
     let mut file = options.open(path)?;
-    let written = file
-        .write_all(contents.as_bytes())
+    let written = mark_zone(path, zone)
+        .and_then(|()| file.write_all(contents))
         .and_then(|()| file.sync_all());
     drop(file);
     if written.is_err() {
@@ -211,18 +334,39 @@ fn create_file(path: &Path, contents: &str, like: Option<&fs::Metadata>) -> std:
 /// sibling behind; nothing sweeps it.)
 fn replace_file(
     target: &Path,
-    contents: &str,
+    contents: &[u8],
     existing: Option<&fs::Metadata>,
+    zone: Option<u8>,
 ) -> Result<(), &'static str> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let temp = target.with_file_name(format!(".tandem-export-{}-{nanos}.tmp", std::process::id()));
-    create_file(&temp, contents, existing).map_err(|_| WRITE_FAILED)?;
+    create_file(&temp, contents, existing, zone).map_err(|_| WRITE_FAILED)?;
     fs::rename(&temp, target).map_err(|_| {
         let _ = fs::remove_file(&temp);
         WRITE_FAILED
     })
+}
+
+/// Write `ZoneId=<zone>` as `path`'s `Zone.Identifier` (Windows only). A volume
+/// that has no streams (FAT, exFAT) refuses the name, and the file is saved
+/// without a mark; any other failure fails the write.
+#[cfg(windows)]
+fn mark_zone(path: &Path, zone: Option<u8>) -> std::io::Result<()> {
+    let Some(zone) = zone else { return Ok(()) };
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    match fs::write(PathBuf::from(stream), format!("[ZoneTransfer]\r\nZoneId={zone}\r\n")) {
+        // ERROR_INVALID_NAME: the volume has no named streams.
+        Err(e) if e.raw_os_error() == Some(123) => Ok(()),
+        other => other,
+    }
+}
+
+#[cfg(not(windows))]
+fn mark_zone(_path: &Path, _zone: Option<u8>) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]
@@ -378,6 +522,41 @@ mod tests {
             write_export(&d.path().join("gone/x.md"), "x", &[]),
             Err(WRITE_FAILED)
         );
+    }
+
+    #[test]
+    fn a_pdf_is_written_only_as_a_pdf() {
+        let d = dir();
+        assert_eq!(suggested_name_for(&PDF, "Report"), "Report.pdf");
+        let written = write_kind(&PDF, &d.path().join("models.json"), b"%PDF-1.7", &[], None);
+        assert_eq!(written.unwrap(), "models.json.pdf");
+        assert_eq!(
+            write_kind(&PDF, &d.path().join("x.PDF"), b"%PDF-1.7", &[], None).unwrap(),
+            "x.PDF"
+        );
+        assert_eq!(names(d.path()), ["models.json.pdf", "x.PDF"]);
+    }
+
+    #[test]
+    fn only_a_pdf_is_accepted_from_the_webview() {
+        use base64::Engine as _;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        assert_eq!(decode_pdf(&b64(b"%PDF-1.7 x")).unwrap(), b"%PDF-1.7 x");
+        assert_eq!(decode_pdf(&b64(b"<html>")), Err(NOT_A_PDF));
+        assert_eq!(decode_pdf("not base64!"), Err(NOT_A_PDF));
+        assert_eq!(decode_pdf(&"A".repeat(MAX_PDF_BYTES / 3 * 4 + 8)), Err(NOT_A_PDF));
+    }
+
+    #[test]
+    fn zone_ids_are_read_strictly() {
+        assert_eq!(parse_zone("[ZoneTransfer]\r\nZoneId=3\r\n"), Some(3));
+        assert_eq!(parse_zone("[ZoneTransfer]\nZoneId=4\nHostUrl=x"), Some(4));
+        assert_eq!(parse_zone("ZoneId=3x"), None);
+        assert_eq!(parse_zone("ZoneId="), None);
+        assert_eq!(parse_zone("ZoneId=3\nZoneId=0"), None);
+        assert_eq!(parse_zone("nothing"), None);
+        // A network path is never opened.
+        assert_eq!(zone_of(r"\\host\share\a.pmd"), None);
     }
 
     #[test]
