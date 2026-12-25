@@ -13,7 +13,7 @@ import type { Nodes, PhrasingContent, Root } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
-import { directiveStep, keptUnread, parseBody, treeRefs } from "./blocks.js";
+import { directiveStep, keptUnread, type ParseBodyResult, parseBody, treeRefs } from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
 /** What the disk body read as: its definitions, and what its references read as. */
@@ -48,8 +48,8 @@ const SPLIT_FREE = 200 * 200;
 /** Splitting's cost in one save: about four runs at the cap. */
 const SPLIT_BUDGET = 4 * SPLIT_MAX * SPLIT_MAX;
 
-export function diskReads(body: string): DiskReads {
-  const disk = parseBody(body);
+/** What a parsed body reads as. */
+export function diskReads(disk: Pick<ParseBodyResult, "blocks" | "refs">): DiskReads {
   const readings = new Set<string>();
   const spellings = new Set<string>();
   const legacy = new Map<string, PhrasingContent[]>();
@@ -104,14 +104,15 @@ function readingOf(n: HtmlRun): string | undefined {
 
 /**
  * The raw runs to write for an editor raw run, or null when it no longer
- * reads as raw runs (it is then written as text). With no disk reads (the
- * read-back, the disk side of matching) a run reading as raw runs is kept.
+ * reads as raw runs (it is then written as text). With no disk reads a run
+ * reading as raw runs is kept whole. A body read back, and the disk side of
+ * matching, are judged with their own.
  * The disk's readings decide only how a merged run splits: a run edited to
  * read as no run of the disk (a link's text or name changed) is kept as long
  * as it reads as raw runs under the edited definitions. With disk reads it
  * comes back as the runs it reads as, as the disk's own nodes do: whether a
  * run would start a block (`blockLikeRunsAsText`) is then judged for each
- * alike. Without them the runs come from the reader, already apart.
+ * alike.
  */
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;

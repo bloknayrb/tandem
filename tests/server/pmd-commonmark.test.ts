@@ -307,6 +307,7 @@ function randomBody(rnd: () => number, fragments: string[]): string {
 const PMD_FRAGMENTS = ["~a~", "~~b~~", "~", "~~", "- [ ] ", "- [x] ", "* [X]", "[ ]", "a | b"];
 const ALL = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...HTML_FRAGMENTS];
 const HTML_HEAVY = [...HTML_FRAGMENTS, "a", "    ", "\t", "> ", "- ", "- [x] ", "[r]", "![i](u)"];
+const MARK_HEAVY = ["*a*\\", "*b*", "[l](u)\\", "[l](u)", "**s**", "-", "=", "***", "\\"];
 const NO_HTML = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...PMD_FRAGMENTS];
 
 // -- Tests -------------------------------------------------------------------------
@@ -428,6 +429,14 @@ describe("PMD writer: random documents", () => {
     // Mostly HTML, so that runs touch where a line starts (#2788).
     for (let seed = 1; seed <= 400; seed++) {
       const body = randomBody(mulberry32(seed), HTML_HEAVY);
+      const text = `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
+      expect(savePmd(text, editorTree(text)).text, `seed ${seed}: ${JSON.stringify(body)}`).toBe(
+        text,
+      );
+    }
+    // Mostly marks, which the editor regroups where they touch.
+    for (let seed = 1; seed <= 400; seed++) {
+      const body = randomBody(mulberry32(seed), MARK_HEAVY);
       const text = `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
       expect(savePmd(text, editorTree(text)).text, `seed ${seed}: ${JSON.stringify(body)}`).toBe(
         text,

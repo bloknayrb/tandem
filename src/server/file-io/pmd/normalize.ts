@@ -44,9 +44,9 @@ import {
   trimStartBy,
 } from "../../../shared/pmd/space.js";
 import { blockLikeRunsAsText } from "./block-like-runs.js";
-import { parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
+import { type ParseBodyResult, parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
+import { type DiskReads, diskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
 import { breakLeadingLabel } from "./leading-label.js";
 import {
   blankLinkSource,
@@ -626,20 +626,36 @@ export function normalizeForPmd(
 }
 
 /**
- * Normalize each block on its own, keeping a block that normalization would
- * drop, so the result lines up one-for-one with the blocks read from disk.
- * Used for the disk side of matching: an untouched block whose source has,
- * say, trailing whitespace must still match its normalized edited twin.
+ * A parsed body's blocks as the editor holds them before any edit. Marks are
+ * runs of text there, so touching ones regroup: `*a*`, a hard break and `*b*`
+ * are one emphasis. Normalizing moves and drops whitespace by where marks
+ * start and end, so both sides of a comparison are normalized from this form.
+ * Touching raw runs merge in it too, and `before` splits them again.
  */
-export function normalizeEach(nodes: RootContent[], refs: RefMap): RootContent[] {
+function asHeld(disk: ParseBodyResult): { nodes: RootContent[]; before: DiskReads } {
+  return {
+    nodes: canonicalize(disk.blocks.map((b) => b.node) as RootContent[]),
+    before: diskReads(disk),
+  };
+}
+
+/**
+ * The disk side of matching: each block normalized on its own, keeping a
+ * block that normalization would drop, so the result lines up one-for-one
+ * with the blocks read from disk. An untouched block whose source has, say,
+ * trailing whitespace must still match its normalized edited twin.
+ */
+export function canonicalizeDisk(disk: ParseBodyResult): RootContent[] {
+  const { nodes, before } = asHeld(disk);
   // Read from disk, so every raw block in them is one the disk holds.
   const report: NormalizeReport = {
     droppedMarks: false,
     reparsed: false,
     diskRaw: "all",
-    refs,
+    refs: disk.refs,
+    before,
   };
-  return nodes.map((n) => block(n, report) ?? n);
+  return canonicalize(nodes.map((n) => block(n, report) ?? n));
 }
 
 const INLINE_PARENTS = new Set([
@@ -749,8 +765,8 @@ export function dropsInWrittenBlock(
 /** A body as the save's read-back sees it: canonical nodes, normalized. */
 export function readBack(body: string): RootContent[] {
   const parsed = parseBody(body);
-  const nodes = parsed.blocks.map((b) => b.node) as RootContent[];
+  const { nodes, before } = asHeld(parsed);
   // Read from the written body, so its raw blocks are kept as read.
-  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs);
+  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs, before);
   return canonicalize(normal.root.children);
 }

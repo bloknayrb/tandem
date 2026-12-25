@@ -38,8 +38,8 @@ import { PmdSaveError } from "./save-error.js";
 export { PmdSaveError };
 
 import {
+  canonicalizeDisk,
   dropsInWrittenBlock,
-  normalizeEach,
   normalizeForPmd,
   readBack,
   textSignature,
@@ -597,9 +597,7 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   // Disk blocks read under the edited definitions, as copies are read back.
   const refs = treeRefs(editedCanon);
   const disk = parseBody(diskBody, { refs });
-  const diskCanon = canonicalize(
-    normalizeEach(disk.blocks.map((b) => b.node) as RootContent[], refs),
-  );
+  const diskCanon = canonicalizeDisk(disk);
   const diskLines = diskBody.split("\n");
   const ctx: Ctx = { mode, report: newReport(refs) };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1).map((l) =>
@@ -761,7 +759,7 @@ function directiveDepth(value: string): number {
 }
 
 export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
-  const before = diskReads(diskBody);
+  const before = diskReads(parseBody(diskBody));
   const { root: closed, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const edited = typedDefinitions(closed, before);
   const diskRaw = rawSources(diskBody);
