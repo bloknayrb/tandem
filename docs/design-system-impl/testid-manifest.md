@@ -217,6 +217,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `annotation-held-pill-{*}` (per-card "Held" pill while held in Solo mode),
   `annotation-waiting-pill-{*}` (per-card "Waiting" pill while chat is set to the
   local model),
+  `annotation-unsaved-pill-{*}` (per-card "Not saved yet" pill until the server has it),
   `claude-typing-indicator-{*}` (#651 — three-dot presence while Claude's tool
   targets this card)
 - Actions: `accept-btn-{*}`, `dismiss-btn-{*}`, `archive-btn-{*}`,
@@ -269,6 +270,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `store-readonly-dismiss`. The `held-banner` this list used to name does not
   ship; held items surface as `status-held-count` and the per-card
   `annotation-held-pill-{*}`.
+- `context-menu`, `context-submenu`, `context-menu-edit-{*}`,
+  `context-menu-item-{*}` (the themed right-click menus, #1370)
 - `peek-strip-{*}`, `peek-dot-{*}` (one dot per annotation in the collapsed
   rail's peek strip), `panel-edge-collapse-{*}` (resize-handle selectors
   synthesized — see Known gaps)

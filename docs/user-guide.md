@@ -127,7 +127,7 @@ Hover over a heading and a small chevron appears to its left. Click it to collap
 
 ### Right-Click Menus
 
-**Desktop app only** — these are real OS menus. The browser build shows its browser's own menu in the document and nothing in the app chrome.
+**Desktop app only.** The menus on tabs and annotation cards, and on Windows the one in the document, wear Tandem's theme; with Windows High Contrast on, and in the document on macOS and Linux, they are the system's own. The first time you use **Paste** in the menu on Windows, it may ask whether Tandem can read the clipboard. If you choose **Block**, **Paste** in the menu stays off, and `Ctrl+V` still works. The browser build shows its browser's own menu in the document and nothing in the app chrome.
 
 - **In the document:** Undo/Redo, Cut/Copy/Paste, **Paste as Raw Text** (`Ctrl+Shift+V`), and Select All. Right-clicking a link gives Open / Copy / Edit / Remove Link; right-clicking inside a table gives row and column submenus plus Merge Cells, Split Cell, and Delete Table. With text selected, four more items appear: **Ask AI about selection…**, **Comment to AI…**, **Private Note…**, and a **Highlight** submenu with the four colors and **Remove Highlight**. (On macOS, plain text keeps the native menu so Look Up and Services still work.)
 - **On a tab:** Close, Close Tabs to the Left / Others / to the Right, Rename, Save or Save As…, View Markdown Source, Copy File Name, Copy Path, and Reveal in Finder / Show in File Explorer / Show in File Manager (macOS / Windows / Linux).
@@ -914,7 +914,7 @@ If the server was restarted, refresh the page.
 
 ### Annotations not appearing
 
-Check the connection indicator in the status bar. If it shows "Reconnecting...", the WebSocket connection dropped — it will auto-reconnect.
+Check the connection indicator in the status bar. If it shows "Reconnecting...", the WebSocket connection dropped — it will auto-reconnect. Comments you add or change until then are marked **Not saved yet**. Keep the window open: they are sent once it reconnects, and reloading the window, closing its browser tab or quitting the desktop app before that loses them. Tandem asks you first, except when you quit the desktop app.
 
 If connected but annotations still aren't showing, check your **mode** in the title bar. **Solo** does not hide anything Claude creates, but it does hide the right rail by default, and Claude is asked to hold off on new annotations while you are in it — so the usual symptom is "nothing new is arriving". Switch to **Tandem** and the comments you wrote in Solo are released to Claude at the same time.
 

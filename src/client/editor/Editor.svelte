@@ -290,6 +290,16 @@ $effect(() => {
       next.commands.setTextSelection(selection.to); // selection-ok: collapsed caret
     },
     canRemoveHighlight: () => canClearRange(next, ydoc, next.state.selection),
+    onPasteBlocked: () =>
+      onNotify?.({
+        id: `paste-blocked-${Date.now()}`,
+        type: "general-error",
+        severity: "warning",
+        message:
+          "Tandem wasn't allowed to read the clipboard. Press Ctrl+V (⌘V on a Mac) to paste; that works even if you chose Block.",
+        dedupKey: "paste-blocked",
+        timestamp: Date.now(),
+      }),
     editLink: () => {
       // Re-read from the current PM selection; the href captured by the
       // right-click host remains private and is never round-tripped through Rust.

@@ -4,8 +4,8 @@ import { flip } from "svelte/animate";
 import type { OwnershipSummary, PublishedOwnerFields } from "../../shared/ownership-published.js";
 import { createScratchpad } from "../actions/builtin.svelte.js";
 import { SR_ONLY_STYLE } from "../components/live-region.js";
+import { showContextMenu } from "../context-menu/show-menu";
 import { isTauriRuntime } from "../cowork/cowork-helpers.js";
-import { loadInvoke } from "../cowork/cowork-invoke.js";
 import type { ClosedTabRecord } from "../hooks/useClosedTabStack.svelte.js";
 import {
   badgeView,
@@ -34,10 +34,10 @@ import TabItem from "./TabItem.svelte";
 import TabOwnerPopover from "./TabOwnerPopover.svelte";
 import {
   buildTabMenuContext,
-  hasRealPath,
   isTabContextMenuActionId,
   type TabContextMenuActionId,
 } from "./tab-context-menu.js";
+import { runTabFileAction } from "./tab-file-actions";
 import { measureTabFloor } from "./tab-floor.js";
 import { tabShowedAt } from "./tab-in-view";
 import { gapFromRects, resolveDragFrame, type TabStripSnapshot } from "./tabDragMotion.js";
@@ -286,8 +286,7 @@ async function guardedClose(tabId: string) {
 // never reactive) and consumed when the action event arrives. The action id
 // rides the same `context-menu-action` event as the editor menu; each surface
 // validates against its own closed id set and drops the other's ids.
-let ctxTabId: string | null = null;
-let ctxTabYdoc: OpenTab["ydoc"] | null = null;
+let ctxTab: Pick<OpenTab, "id" | "ydoc"> | null = null;
 
 async function handleTabContextMenu(e: MouseEvent) {
   if (!isTauriRuntime()) return; // browser → native menu
@@ -297,33 +296,32 @@ async function handleTabContextMenu(e: MouseEvent) {
   const tab = tabs.find((t) => t.id === id);
   if (!tab) return;
 
-  ctxTabId = id;
-  ctxTabYdoc = tab.ydoc;
+  const target = { id, ydoc: tab.ydoc };
+  ctxTab = target;
   e.preventDefault();
+  const req = buildTabMenuContext(tabs, id, isTabInSourceView(id), {
+    release: canRelease(ownerFields.get(id), ownershipSummary),
+    releaseToTandem: releaseGoesToTandem(ownershipSummary),
+    assign: mayAssign(ownerFields.get(id), ownershipSummary),
+  });
 
-  try {
-    const invoke = await loadInvoke();
-    await invoke("show_tab_context_menu", {
-      req: buildTabMenuContext(tabs, id, isTabInSourceView(id), {
-        release: canRelease(ownerFields.get(id), ownershipSummary),
-        releaseToTandem: releaseGoesToTandem(ownershipSummary),
-        assign: mayAssign(ownerFields.get(id), ownershipSummary),
-      }),
-    });
-  } catch {
-    // Tauri unavailable / command error — native menu already suppressed.
-  }
+  await showContextMenu("tab", req, {
+    event: e,
+    run: (action) => {
+      if (isTabContextMenuActionId(action)) void runTabAction(action, target);
+    },
+  });
 }
 
-async function runTabAction(id: TabContextMenuActionId) {
-  const tabId = ctxTabId;
-  if (!tabId) return;
+async function runTabAction(id: TabContextMenuActionId, target: typeof ctxTab) {
+  if (!target) return;
+  const tabId = target.id;
   // Re-resolve the exact right-clicked target for every event. A closed/reopened
   // or otherwise stale menu target no-ops; no action falls back to the active tab.
   const tab = tabs.find((candidate) => candidate.id === tabId);
   // Stable ids may be reused if the same path closes and reopens while a menu
   // event is pending; Y.Doc identity distinguishes that new live incarnation.
-  if (!tab || tab.ydoc !== ctxTabYdoc) return;
+  if (!tab || tab.ydoc !== target.ydoc) return;
   switch (id) {
     case "ctx:tab:close":
       void guardedClose(tabId);
@@ -347,32 +345,9 @@ async function runTabAction(id: TabContextMenuActionId) {
       }
       return;
     case "ctx:tab:copyFileName":
-      try {
-        await navigator.clipboard.writeText(tab.fileName);
-      } catch {
-        /* clipboard denied — best-effort */
-      }
-      return;
     case "ctx:tab:copyPath":
-      // Re-check the path is real here too — don't trust the menu's enabled
-      // state alone (defense-in-depth vs a forged action event).
-      if (hasRealPath(tab.filePath)) {
-        try {
-          await navigator.clipboard.writeText(tab.filePath);
-        } catch {
-          /* clipboard denied — best-effort */
-        }
-      }
-      return;
     case "ctx:tab:reveal":
-      if (hasRealPath(tab.filePath)) {
-        try {
-          const invoke = await loadInvoke();
-          await invoke("show_in_file_manager", { path: tab.filePath });
-        } catch {
-          /* reveal failed — best-effort */
-        }
-      }
+      await runTabFileAction(id, tab);
       return;
     case "ctx:tab:toggleSourceView":
       if (tab.format === "md" && !tab.readOnly) await onToggleSourceViewTarget?.(tabId);
@@ -867,7 +842,7 @@ $effect(() => {
     listen<{ id?: string }>("context-menu-action", (event) => {
       const id = event.payload?.id;
       if (!isTabContextMenuActionId(id)) return; // editor ids handled elsewhere
-      void runTabAction(id);
+      void runTabAction(id, ctxTab);
     }),
   );
   unlistenP.catch(() => {});

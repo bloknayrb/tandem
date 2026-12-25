@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import type { Annotation } from "../../shared/types";
+import { isAnnotationUnsent } from "../hooks/unsent-changes.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { localCommentWaitsText } from "../status/addressed-ai-notice";
 import { agentColor } from "../utils/agent-color";
@@ -141,6 +142,15 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
         Waiting
       </span>
     {/if}
+    {#if isAnnotationUnsent(annotation.id)}
+      <span
+        class="ach-held-pill"
+        data-testid="annotation-unsaved-pill-{annotation.id}"
+        title="Tandem isn't connected, so this hasn't been saved. Keep this window open until it is."
+      >
+        Not saved yet
+      </span>
+    {/if}
     {#if !isPending}
       <span
         class="ach-status"
@@ -257,9 +267,10 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  /* WS-A2: amber "Held" pill — matches the held-annotation banner token family
-     (--tandem-warning-*). Signals a comment the assistant hasn't been given yet: "Held" (Solo) or
-     "Waiting" (chat is on the local model, #2461). */
+  /* WS-A2: amber pill, matching the held-annotation banner token family
+     (--tandem-warning-*). "Held" (Solo) and "Waiting" (chat is on the local
+     model, #2461) are comments the assistant hasn't been given yet; "Not saved
+     yet" is one the server hasn't received (#1134). */
   .ach-held-pill {
     font-size: var(--tandem-text-2xs);
     font-weight: 600;

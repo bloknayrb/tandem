@@ -58,6 +58,8 @@ import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
+import ThemedContextMenu from "./context-menu/ThemedContextMenu.svelte";
+import { themedMenu } from "./context-menu/themed-menu.svelte";
 import { isTauriRuntime } from "./cowork/cowork-helpers";
 import DirectEditsBar from "./editor/direct-edits/DirectEditsBar.svelte";
 import Editor from "./editor/Editor.svelte";
@@ -145,6 +147,7 @@ import { createCommentReveal } from "./layout/comment-reveal.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
 import { outlinePinnedNotice } from "./layout/outline-pinned-notice";
+import { createRailCollapse, type RailSide } from "./layout/rail-collapse.svelte";
 import { createRailContentModel } from "./layout/rail-content.svelte";
 import { createNotifierBackend } from "./notifications/backend";
 import { createChatAttention } from "./notifications/chat-attention";
@@ -1850,8 +1853,6 @@ function pinFromFloat(side: RailSide) {
 //      (the 14px collapsed shell stays in flow, so the editor never reflows).
 //      Click the edge/peek zone while floating to PIN (toggle*Panel). Float is
 //      transient: it auto-hides when neither the pointer nor focus is inside.
-type RailSide = "left" | "right";
-const railAnimating = $state({ left: false, right: false });
 // Per-side hover-float lifecycle is a small state machine: idle → floating
 // (railFloat) → closing (railFloatClosing) → idle, the two phases mutually
 // exclusive. railPinSnap is an orthogonal one-frame modifier (the float→pin
@@ -1877,7 +1878,6 @@ const railFloatClosing = $state({ left: false, right: false });
 // unmount-only $effect (below) clears them on teardown.
 const HOVER_ENTER_MS = 120;
 const HOVER_LEAVE_MS = 180;
-const RAIL_ANIM_FALLBACK_MS = 400;
 // Duration of the float-out slide; must match the slide-out keyframe duration in
 // CSS so the `float-closing` flag drops exactly as the panel finishes tucking
 // away (the keyframe's `forwards` fill holds it off-screen until then).
@@ -1896,15 +1896,15 @@ const closeTimer: Record<RailSide, ReturnType<typeof setTimeout> | undefined> = 
   left: undefined,
   right: undefined,
 };
-const animTimer: Record<RailSide, ReturnType<typeof setTimeout> | undefined> = {
-  left: undefined,
-  right: undefined,
-};
 const pointerInside: Record<RailSide, boolean> = { left: false, right: false };
 const focusInside: Record<RailSide, boolean> = { left: false, right: false };
 
 const railVisible = (side: RailSide) =>
   side === "left" ? effectiveLeftVisible : effectiveRightVisible;
+const railCollapse = createRailCollapse({
+  visible: railVisible,
+  reduceMotion: () => settingsState.settings.reduceMotion,
+});
 
 // Abandon an in-flight retreat: drop the flag AND kill the timer that would
 // otherwise drop it later (a live timer is harmless where the flag is already
@@ -1942,7 +1942,7 @@ function onRailShellEnter(side: RailSide) {
 
 function maybeHideFloat(side: RailSide) {
   // Float stays open while EITHER the pointer or focus is inside the shell.
-  if (pointerInside[side] || focusInside[side]) return;
+  if (pointerInside[side] || focusInside[side] || themedMenu.current) return;
   if (!railFloat[side]) return;
   railFloat[side] = false;
   // No retreat slide when the rail is pinned (still visible via its non-collapsed
@@ -1980,6 +1980,13 @@ function onRailShellLeave(side: RailSide) {
   hoverTimer[side] = setTimeout(() => maybeHideFloat(side), HOVER_LEAVE_MS);
 }
 
+// A card's menu (#1370) takes the pointer and focus out of a hover-float that
+// still belongs to it. Once it closes, judge the float as if the pointer had
+// just left: Reply… needs that moment to focus its box inside the panel.
+function onThemedMenuClosed() {
+  for (const side of ["left", "right"] as const) if (!pointerInside[side]) onRailShellLeave(side);
+}
+
 function onRailShellFocusIn(side: RailSide) {
   focusInside[side] = true;
 }
@@ -1995,58 +2002,25 @@ function onRailShellFocusOut(side: RailSide, e: FocusEvent) {
   maybeHideFloat(side);
 }
 
-function onRailShellTransitionEnd(side: RailSide, e: TransitionEvent) {
-  // Only the shell's OWN width transition clears the flag — `.rail-full.floating`
-  // bubbles transform/opacity transitionends, and a future descendant width
-  // transition would otherwise re-pop the content mid-collapse.
-  if (e.propertyName !== "width" || e.target !== e.currentTarget) return;
-  railAnimating[side] = false;
-  clearTimeout(animTimer[side]);
-}
-
-// Drive the collapse `animating` flag off visibility changes. Read both derives
-// to track them; mutate inside untrack so reduceMotion / prev-state reads don't
-// add spurious deps.
-// Seed with the mount-time visibility (untrack: this is a one-time snapshot the
-// $effect below diffs against, not a reactive reference).
-const prevRailVisible: Record<RailSide, boolean> = untrack(() => ({
-  left: effectiveLeftVisible,
-  right: effectiveRightVisible,
-}));
+// A rail that opens takes over from its float.
+let leftWasVisible = untrack(() => effectiveLeftVisible);
 $effect(() => {
-  const lv = effectiveLeftVisible;
-  const rv = effectiveRightVisible;
+  const visible = effectiveLeftVisible;
   untrack(() => {
-    if (lv && !prevRailVisible.left) {
+    if (visible && !leftWasVisible) {
       clearTimeout(hoverTimer.left);
       cancelFloatClose("left");
       railFloat.left = false;
     }
-    handleRailVisChange("left", lv);
-    handleRailVisChange("right", rv);
+    leftWasVisible = visible;
   });
 });
-function handleRailVisChange(side: RailSide, visible: boolean) {
-  if (visible === prevRailVisible[side]) return;
-  const collapsing = prevRailVisible[side] && !visible;
-  prevRailVisible[side] = visible;
-  // Under reduced motion the width snaps (no transition → no transitionend), so
-  // never set the flag: `.rail-full` drops to display:none synchronously.
-  if (!collapsing || settingsState.settings.reduceMotion) return;
-  railAnimating[side] = true;
-  clearTimeout(animTimer[side]);
-  animTimer[side] = setTimeout(() => {
-    railAnimating[side] = false;
-  }, RAIL_ANIM_FALLBACK_MS);
-}
 
 $effect(() => {
   // Unmount-only cleanup (no deps): clear every outstanding timer.
   return () => {
     clearTimeout(hoverTimer.left);
     clearTimeout(hoverTimer.right);
-    clearTimeout(animTimer.left);
-    clearTimeout(animTimer.right);
     clearTimeout(closeTimer.left);
     clearTimeout(closeTimer.right);
   };
@@ -3151,7 +3125,7 @@ function dismissModelPicker() {
         role="complementary"
         aria-label="Document outline"
         class:collapsed={!effectiveLeftVisible}
-        class:animating={railAnimating.left}
+        class:animating={railCollapse.animating.left}
         class:dragging={dragResizeLeft.dragging}
         class:rail-floating-chrome={railFloat.left || railFloatClosing.left}
         class:floating={railFloat.left}
@@ -3163,7 +3137,7 @@ function dismissModelPicker() {
         onmouseleave={() => onRailShellLeave("left")}
         onfocusin={() => onRailShellFocusIn("left")}
         onfocusout={(e) => onRailShellFocusOut("left", e)}
-        ontransitionend={(e) => onRailShellTransitionEnd("left", e)}
+        ontransitionend={(e) => railCollapse.onTransitionEnd("left", e)}
       >
         {#if railFloat.left || railFloatClosing.left}
           <div
@@ -3226,7 +3200,7 @@ function dismissModelPicker() {
         role="complementary"
         aria-label="Annotations and chat"
         class:collapsed={!effectiveRightVisible}
-        class:animating={railAnimating.right}
+        class:animating={railCollapse.animating.right}
         class:dragging={dragResizeRight.dragging}
         class:rail-floating-chrome={railFloat.right ||
           railFloatClosing.right ||
@@ -3240,7 +3214,7 @@ function dismissModelPicker() {
         onmouseleave={() => onRailShellLeave("right")}
         onfocusin={() => onRailShellFocusIn("right")}
         onfocusout={(e) => onRailShellFocusOut("right", e)}
-        ontransitionend={(e) => onRailShellTransitionEnd("right", e)}
+        ontransitionend={(e) => railCollapse.onTransitionEnd("right", e)}
       >
         {#if railFloat.right || railFloatClosing.right || railContent.revealOpen}
           <div class="rail-float-shadow rail-float-shadow-right" style={`width: ${dragResizeRight.width}px;`} aria-hidden="true"></div>
@@ -3439,6 +3413,8 @@ function dismissModelPicker() {
         })}
       onReplayTutorial={tutorial.restartTutorial}
     />
+
+    <ThemedContextMenu documentId={yjsSync.activeTabId} onClosed={onThemedMenuClosed} />
 
     <HelpModal
       open={showHelp}

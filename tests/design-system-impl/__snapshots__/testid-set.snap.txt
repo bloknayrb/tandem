@@ -41,6 +41,7 @@ annotation-private-pill
 annotation-select-checkbox-{*}
 annotation-snippet-{*}
 annotation-sort-toggle
+annotation-unsaved-pill-{*}
 annotation-waiting-pill-{*}
 annotations-tab
 appearance-formatting-bar
@@ -147,6 +148,9 @@ connection-banner-live
 connection-banner-retry
 console-sounds-toggle
 console-sounds-volume
+context-menu
+context-menu-{*}
+context-submenu
 convert-to-markdown-btn
 cowork-admin-declined-backdrop
 cowork-admin-declined-confirm-disable

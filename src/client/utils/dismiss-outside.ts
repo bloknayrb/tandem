@@ -12,7 +12,7 @@
  * and listener lifecycle.
  */
 
-export type OutsideEventType = "mousedown" | "scroll";
+export type OutsideEventType = "mousedown" | "pointerdown" | "scroll";
 
 /**
  * Attach a document-level handler that fires when one of `eventTypes` lands
