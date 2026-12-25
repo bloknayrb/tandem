@@ -323,7 +323,7 @@ describe("the desktop app's launch token (ADR-060 D5)", () => {
 // The gate ahead of the parser asks for the token first; this is what is left
 // if a registration ever loses it.
 it("each write asks for the desktop token again in its handler", async () => {
-  vi.stubEnv(TANDEM_DESKTOP_ACP_TOKEN_ENV, "a".repeat(64));
+  vi.stubEnv("TANDEM_DESKTOP_ACP_TOKEN", "a".repeat(64));
   const argv = process.argv;
   process.argv = [...argv, "--tauri-sidecar"];
   type Route = { path: string; methods: { post?: boolean }; stack: Array<{ handle: unknown }> };
