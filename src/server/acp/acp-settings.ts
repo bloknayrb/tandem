@@ -1,16 +1,25 @@
 import path from "node:path";
 
-import type { AcpSettings, AcpSettingsPatch, AcpStartMode } from "../../shared/acp/contract.js";
+import type {
+  AcpAgentKind,
+  AcpSettings,
+  AcpSettingsPatch,
+  AcpStartMode,
+} from "../../shared/acp/contract.js";
 import { atomicWriteConfigFile, readBoundedJsonFileSync } from "../integrations/storage.js";
 import { resolveAppDataDir } from "../platform.js";
 
 /**
- * Persisted ACP settings (`<app-data>/acp-settings.json`, ADR-060).
+ * Persisted ACP settings (`<app-data>/acp-settings*.json`, ADR-060).
  * Start mode (`auto` | `on-click` | `off`) and idle timeout, kept apart from
  * Claude's `launcher-settings.json`.
  */
 
-export const ACP_SETTINGS_FILE_NAME = "acp-settings.json";
+/** One file per agent: "Off" for one says nothing about the other. */
+const SETTINGS_FILES: Record<AcpAgentKind, string> = {
+  opencode: "acp-settings.json",
+  codex: "acp-settings-codex.json",
+};
 const ACP_SETTINGS_VERSION = 1;
 const MAX_BYTES = 8192;
 export const DEFAULT_ACP_IDLE_TIMEOUT_MS = 15 * 60_000;
@@ -24,8 +33,8 @@ export function defaultAcpSettings(): AcpSettings {
   };
 }
 
-export function acpSettingsPath(baseDir: string = resolveAppDataDir()): string {
-  return path.join(baseDir, ACP_SETTINGS_FILE_NAME);
+function settingsPath(baseDir: string, agent: AcpAgentKind): string {
+  return path.join(baseDir, SETTINGS_FILES[agent]);
 }
 
 function isStartMode(v: unknown): v is AcpStartMode {
@@ -37,8 +46,8 @@ function clampIdleTimeout(v: unknown, fallback: number): number {
   return Math.max(MIN_ACP_IDLE_TIMEOUT_MS, Math.min(MAX_ACP_IDLE_TIMEOUT_MS, Math.round(v)));
 }
 
-export function readAcpSettings(baseDir: string = resolveAppDataDir()): AcpSettings {
-  const parsed = readBoundedJsonFileSync(acpSettingsPath(baseDir), MAX_BYTES);
+function readSettings(baseDir: string, agent: AcpAgentKind): AcpSettings {
+  const parsed = readBoundedJsonFileSync(settingsPath(baseDir, agent), MAX_BYTES);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return defaultAcpSettings();
   }
@@ -51,21 +60,14 @@ export function readAcpSettings(baseDir: string = resolveAppDataDir()): AcpSetti
   };
 }
 
-export async function updateAcpSettings(
-  patch: AcpSettingsPatch,
-  baseDir: string = resolveAppDataDir(),
-): Promise<AcpSettings> {
-  const prev = readAcpSettings(baseDir);
-  const next: AcpSettings = {
+function patched(prev: AcpSettings, patch: AcpSettingsPatch): AcpSettings {
+  return {
     startMode: isStartMode(patch.startMode) ? patch.startMode : prev.startMode,
     idleTimeoutMs:
       patch.idleTimeoutMs !== undefined
         ? clampIdleTimeout(patch.idleTimeoutMs, prev.idleTimeoutMs)
         : prev.idleTimeoutMs,
   };
-  const disk = { version: ACP_SETTINGS_VERSION, ...next };
-  await atomicWriteConfigFile(acpSettingsPath(baseDir), `${JSON.stringify(disk, null, 2)}\n`);
-  return next;
 }
 
 export interface AcpSettingsStore {
@@ -73,14 +75,30 @@ export interface AcpSettingsStore {
   update(patch: AcpSettingsPatch): Promise<AcpSettings>;
 }
 
-/** The settings, read from disk once: nothing else writes that file. */
-export function createAcpSettingsStore(baseDir: string = resolveAppDataDir()): AcpSettingsStore {
-  let current = readAcpSettings(baseDir);
+/** The settings of the agent `agentNow` names at that moment, each read from
+ *  disk once: nothing else writes those files. */
+export function createAcpSettingsStore(
+  agentNow: () => AcpAgentKind,
+  baseDir: string = resolveAppDataDir(),
+): AcpSettingsStore {
+  const known = new Map<AcpAgentKind, AcpSettings>();
+  const read = (agent = agentNow()): AcpSettings => {
+    const settings = known.get(agent) ?? readSettings(baseDir, agent);
+    known.set(agent, settings);
+    return settings;
+  };
   return {
-    read: () => current,
+    read: () => read(),
     update: async (patch) => {
-      current = await updateAcpSettings(patch, baseDir);
-      return current;
+      const agent = agentNow();
+      const next = patched(read(agent), patch);
+      const disk = { version: ACP_SETTINGS_VERSION, ...next };
+      await atomicWriteConfigFile(
+        settingsPath(baseDir, agent),
+        `${JSON.stringify(disk, null, 2)}\n`,
+      );
+      known.set(agent, next);
+      return next;
     },
   };
 }

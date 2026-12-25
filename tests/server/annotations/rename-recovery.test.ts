@@ -494,15 +494,15 @@ describe("recoverRenamedEnvelope — only a sweep-trimmed target counts as vacan
 describe("recoverRenamedEnvelope — review 6101401480 (#2009)", () => {
   const IMPORT_ID = "import-0123456789ab";
 
-  it("a live .docx whose user deleted every imported comment is not vacant: an orphan copy's rows stay out", async () => {
-    // report.docx: the user imported it and deleted all its Word comments, so
+  it("a live file whose user deleted every imported comment is not vacant: an orphan copy's rows stay out", async () => {
+    // report.md: the user deleted all its imported comments, so
     // its live envelope is row-less with only `import-<hash>` tombstones and no
     // sweep marker. A copy of the same text at a path now deleted from disk
     // still has an envelope with rows, one of them the same imported comment
     // at a rev the tombstone does not beat.
-    const body = "The text of report.docx and of its deleted copy.";
-    const pathR = path.join(env.tmpRoot, "report.docx");
-    const pathCopy = path.join(env.tmpRoot, "report-copy.docx"); // gone
+    const body = "The text of report.md and of its deleted copy.";
+    const pathR = path.join(env.tmpRoot, "report.md");
+    const pathCopy = path.join(env.tmpRoot, "report-copy.md"); // gone
     await fs.writeFile(pathR, body, "utf-8");
     const live = buildEnvelope(pathR, body, {
       annotations: [],
@@ -520,7 +520,7 @@ describe("recoverRenamedEnvelope — review 6101401480 (#2009)", () => {
     try {
       expect((await wireAnnotationStore(id, doc, pathR, { allowRecovery: true })).wired).toBe(true);
       const map = doc.getMap(Y_MAP_ANNOTATIONS);
-      expect(map.has(IMPORT_ID), "the deleted Word comment stays deleted").toBe(false);
+      expect(map.has(IMPORT_ID), "the deleted imported comment stays deleted").toBe(false);
       expect(map.has("ann_c")).toBe(false);
     } finally {
       clearFileSyncContext(id);

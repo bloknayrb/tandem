@@ -5,7 +5,7 @@
  *
  *   1. Subscribe to a Y.Map.
  *   2. Skip transactions whose origin `shouldSkipChannel` lists; every
- *      other origin (a Hocuspocus `Connection`, `null`) emits.
+ *      other origin (a client's write, `null`) emits.
  *   3. For each changed key, optionally derive zero or more TandemEvents
  *      and forward them through `pushEvent`.
  *

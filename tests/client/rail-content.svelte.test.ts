@@ -1,6 +1,7 @@
 import { Editor } from "@tiptap/core";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MENU_CLASS } from "../../src/client/context-menu/themed-menu.svelte.js";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions.js";
 import type { RailTab } from "../../src/client/layout/model.svelte.js";
 import {
@@ -8,6 +9,7 @@ import {
   type RailContentModel,
   type RailContentOptions,
 } from "../../src/client/layout/rail-content.svelte.js";
+import { ESCAPE_OWNER_ATTR } from "../../src/client/utils/escape-owner.js";
 import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { makeAnnotation } from "../helpers/ydoc-factory.js";
@@ -283,6 +285,21 @@ describe("createRailContentModel — reveal lifecycle", () => {
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", ...press }));
     document.querySelector("[data-density]")?.dispatchEvent(new PointerEvent("pointerdown", press));
     expect(h.model.revealOpen).toBe(true);
+    document.body.replaceChildren();
+  });
+
+  it("a card's right-click menu, and an open popover's Escape, leave the reveal open", () => {
+    const h = mount();
+    document.body.innerHTML = `<div class="${MENU_CLASS}"><button></button></div><div ${ESCAPE_OWNER_ATTR}><input /></div>`;
+    h.model.openReveal();
+    flushSync();
+    const press = { bubbles: true, cancelable: true };
+    document.querySelector("button")?.dispatchEvent(new PointerEvent("pointerdown", press));
+    expect(h.model.revealOpen).toBe(true);
+    const escape = new KeyboardEvent("keydown", { key: "Escape", ...press });
+    document.querySelector("input")?.dispatchEvent(escape);
+    expect(h.model.revealOpen).toBe(true);
+    expect(escape.defaultPrevented).toBe(false);
     document.body.replaceChildren();
   });
 

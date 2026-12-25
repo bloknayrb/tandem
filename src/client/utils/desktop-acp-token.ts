@@ -1,5 +1,5 @@
 import { TANDEM_DESKTOP_ACP_HEADER } from "../../shared/acp/contract";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 
 /**
  * Fetches and caches the per-launch desktop ACP shared secret from the Tauri

@@ -24,8 +24,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import Ajv from "ajv";
+import type { Client } from "@modelcontextprotocol/client";
+import Ajv from "ajv/dist/2020.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { z } from "zod";
@@ -461,7 +461,7 @@ describe("R1: the field", () => {
       '"gained": this session held the document after the change and not before; "lost": it held it before and not after',
     );
     expect(CAUSE_FIELD_DESCRIPTION).toBe(
-      'What happened, as a past-tense fact. "your write claimed it": a write of yours claimed it; "a poll of yours claimed it": a tandem_checkInbox poll of yours claimed it; "a chat reply of yours claimed it": a tandem_reply of yours to a chat message about it claimed it; "a chat post of yours claimed it": a tandem_reply of yours that named no chat message (no replyTo, or one that matched none) and passed this document\'s documentId claimed it; "you opened or created it": an open or create of yours (tandem_open, tandem_scratchpad, or tandem_convertToMarkdown where Tandem offers it) made it yours; "another session took it": another session opened or created it and took it; "its tab was closed": its tab was closed; "Tandem stopped counting this session as attached": Tandem stopped counting this session as attached, and this session stopped holding it; "Tandem\'s Claude took it back": Tandem\'s Claude took it from this session, when a run of it started or when it opened the document; "it was released": it was released from this session; "it was assigned to another session": it was assigned to another session; "it was assigned to this session": it was assigned to this session',
+      'What happened, as a past-tense fact. "your write claimed it": a write of yours claimed it; "a poll of yours claimed it": a tandem_checkInbox poll of yours claimed it; "a chat reply of yours claimed it": a tandem_reply of yours to a chat message about it claimed it; "a chat post of yours claimed it": a tandem_reply of yours that named no chat message (no replyTo, or one that matched none) and passed this document\'s documentId claimed it; "you opened or created it": an open or create of yours (tandem_open or tandem_scratchpad) made it yours; "another session took it": another session opened or created it and took it; "its tab was closed": its tab was closed; "Tandem stopped counting this session as attached": Tandem stopped counting this session as attached, and this session stopped holding it; "Tandem\'s Claude took it back": Tandem\'s Claude took it from this session, when a run of it started or when it opened the document; "it was released": it was released from this session; "it was assigned to another session": it was assigned to another session; "it was assigned to this session": it was assigned to this session',
     );
   });
 

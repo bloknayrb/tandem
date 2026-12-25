@@ -14,7 +14,7 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Keep the wizard + cowork hooks stubbed (no real /api round-trips), but use
+// Keep the wizard hook stubbed (no real /api round-trips), but use
 // the REAL useClaudeCliStatus so install()'s SF-2 branch actually runs.
 vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), () => ({
   createIntegrationWizard: () => ({
@@ -41,15 +41,6 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), () => ({
     refreshDetected: vi.fn(async () => []),
   }),
   detectedToPicked: vi.fn(() => null),
-}));
-
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: null,
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
 }));
 
 import IntegrationWizardModal from "../../src/client/components/IntegrationWizardModal.svelte";

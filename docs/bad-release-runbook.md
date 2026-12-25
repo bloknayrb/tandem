@@ -185,8 +185,10 @@ and runs the same three steps as `npm run build:tauri` with it. The overlay chan
 
 The script refuses a non-https URL, a URL with credentials and the production
 `bloknayrb/tandem` `releases/latest` pointer. A real release's per-tag
-`releases/download/<tag>/latest.json` is allowed. The release workflow applies no overlay and
-`tests/scripts/staging-update-channel.test.ts` keeps it that way, along with the shipped endpoint.
+`releases/download/<tag>/latest.json` is allowed. The release workflow applies only
+`src-tauri/tauri.appimage-media.conf.json` (the Linux AppImage's sound plugins), which cannot reach
+the updater; `tests/scripts/staging-update-channel.test.ts` keeps it that way, along with the
+shipped endpoint.
 
 **Handle a staging build as a test tool.** It has the real app's identifier, so it installs over
 a real Tandem on that machine and shares its data directory, and installing `0.0.1` over a

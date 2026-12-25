@@ -8,7 +8,7 @@
  * **The property.** The browser never writes `Y_MAP_ANNOTATION_REPLIES`: every
  * reply goes through a server POST (`addUserReply`) or the MCP seam, and there
  * is no client `set` or `delete` on that map. So with ownership on, EVERY change
- * to it whose origin is a Hocuspocus `Connection` is undone:
+ * to it whose origin is a client connection is undone:
  *  - an added row is deleted;
  *  - a changed row is put back;
  *  - a deleted row is restored.
@@ -58,8 +58,8 @@ import { Y_MAP_ANNOTATION_REPLIES } from "../../../shared/constants.js";
 import { withInternal } from "../../../shared/origins.js";
 import { queueSnapshot } from "../../annotations/sync.js";
 import { chatClientWritesUndone } from "../../chat-client-writes.js";
+import { clientConnectionOf } from "../../yjs/client-origin.js";
 import { getFileSyncContextForDoc } from "../file-sync-registry.js";
-import { isClientConnection } from "./chat-client-undo.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
@@ -107,7 +107,7 @@ export function wasRepairedByReplyUndo(txn: Y.Transaction): boolean {
 export function makeReplyClientUndo(doc: Y.Doc): () => void {
   const replies = doc.getMap(Y_MAP_ANNOTATION_REPLIES);
   const onChange = (event: Y.YMapEvent<unknown>, txn: Y.Transaction): void => {
-    if (!isClientConnection(txn.origin) || !chatClientWritesUndone()) return;
+    if (clientConnectionOf(txn.origin) === null || !chatClientWritesUndone()) return;
     const undo = planReplyUndo(event);
     if (undo.restored.size === 0 && undo.removed.length === 0) return;
     repaired.add(txn);

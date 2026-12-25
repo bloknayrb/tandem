@@ -246,6 +246,7 @@ describe.each([
         type: "comment",
         audience: "outbound",
         promotedFrom: "note",
+        promotedAt: 9,
       }),
     );
     withBrowser(other, () =>
@@ -258,6 +259,8 @@ describe.each([
 
     const s = get(p.sMap);
     expect(s?.type).toBe("comment");
+    // Decided with the promotion, so no other write can part the two (#2461).
+    expect(s?.promotedAt).toBe(9);
     expect(s?.content).toBe("private draft");
     expect(oMap.get("a1")).toEqual(s);
     p.detach();

@@ -1,14 +1,11 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import JSZip from "jszip";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { exportYDocToDocx } from "../../src/server/file-io/docx-export.js";
 import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
-import { extractText, replaceFlatRangeInElement } from "../../src/server/mcp/document-model.js";
-import { FOOTNOTE_REF_MARK, RAW_MARKDOWN_MARK } from "../../src/shared/constants.js";
-import { withInternal } from "../../src/shared/origins.js";
+import { extractText } from "../../src/server/mcp/document-model.js";
+import { RAW_MARKDOWN_MARK } from "../../src/shared/constants.js";
 import { clearOpenDocs, setupMarkdownDoc } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
@@ -206,54 +203,7 @@ describe("tandem_edit mark inheritance (#1823)", () => {
   });
 });
 
-describe("footnote-ref is non-inclusive (#1823, .docx path)", () => {
-  function footnoteDoc(): { doc: Y.Doc; p: Y.XmlElement } {
-    const doc = new Y.Doc();
-    const fragment = doc.getXmlFragment("default");
-    const p = new Y.XmlElement("paragraph");
-    withInternal(doc, () => {
-      fragment.insert(0, [p]);
-      const t = new Y.XmlText();
-      p.insert(0, [t]);
-      t.insert(0, "see");
-      t.insert(3, "[1]", { [FOOTNOTE_REF_MARK]: { id: "1", kind: "footnote" } });
-      t.insert(6, " after", { [FOOTNOTE_REF_MARK]: null });
-    });
-    return { doc, p };
-  }
-
-  it("text inserted after a footnote marker does not join it", async () => {
-    const { doc, p } = footnoteDoc();
-    withInternal(doc, () => replaceFlatRangeInElement(p, 6, 6, "X"));
-    const delta = (p.get(0) as Y.XmlText).toDelta() as Array<{
-      insert: string;
-      attributes?: Record<string, unknown>;
-    }>;
-    const x = delta.find((d) => d.insert.startsWith("X"));
-    expect(x?.attributes?.[FOOTNOTE_REF_MARK]).toBeUndefined();
-
-    // The export turns each footnote-ref run into a `<w:footnoteReference>`, so a
-    // joined `X` would vanish into the reference instead of reaching the body.
-    const zip = await JSZip.loadAsync(await exportYDocToDocx(doc));
-    const xml = await zip.file("word/document.xml")!.async("string");
-    expect(xml).toMatch(/>X after</);
-    doc.destroy();
-  });
-
-  it("an edit inside the marker keeps it a marker", () => {
-    const { doc, p } = footnoteDoc();
-    withInternal(doc, () => replaceFlatRangeInElement(p, 4, 5, "2"));
-    const delta = (p.get(0) as Y.XmlText).toDelta() as Array<{
-      insert: string;
-      attributes?: Record<string, unknown>;
-    }>;
-    expect(delta.find((d) => d.insert === "[2]")?.attributes?.[FOOTNOTE_REF_MARK]).toEqual({
-      id: "1",
-      kind: "footnote",
-    });
-    doc.destroy();
-  });
-
+describe("the raw markdown mark", () => {
   it("RAW_MARKDOWN_MARK is the key the markdown loader writes", () => {
     const doc = new Y.Doc();
     loadMarkdown(doc, "see[^1]\n\n[^1]: n\n");

@@ -35,7 +35,7 @@ import { SR_ONLY_STYLE } from "./live-region";
  * `role`/`aria-live` flips in the same commit that delivers its text has
  * changed identity at the moment it needed to announce. A site needing
  * assertive semantics writes a second, separately-owned region rather than
- * making this one's politeness reactive; see `FidelityReportBanner`.
+ * making this one's politeness reactive.
  *
  * **No `$effect`, no timer, no async.** Deliberate. `await tick()` resolves on
  * a microtask (Svelte's rAF branch is behind `async_mode_flag`, which

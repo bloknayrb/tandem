@@ -343,7 +343,7 @@ The ADR kept the June floor standing "until the new measurement". That measureme
   - The signal itself reads "n/a (not recorded)": these records predate it. The answer comes from searching the records with the same pattern the signal uses (`/<\/?think>/gi` over turn texts, `harness/signals.ts`).
   - Every trial's reasoning arrived in a separate field, so Ollama 0.40.16 was parsing it out. The zero describes these models behind this server, not the models alone.
   - granite's three timeouts that streamed nothing contribute no evidence.
-  - This answers the measurement question only. How the product handles a lone closing tag is a separate owed item (item 26d, V12, in ADR-039's 2026-11-17 amendment on switching local models on).
+  - This answers the measurement question only. How the product handles a lone closing tag is a separate owed item (item 26d, V12, in ADR-039's 2026-11-17 amendment on switching local models on). It was built on 2026-12-24 (that ADR's amendment of the date).
 
 ## Deferred (noted, not silently cut)
 - The blind Claude judge + Claude-as-control for chat quality — chat scored on its deterministic floor (100%, so the judge was not the deciding factor); wire it before relying on chat *quality* gradations finer than the floor.

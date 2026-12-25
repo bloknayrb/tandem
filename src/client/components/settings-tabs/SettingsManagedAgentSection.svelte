@@ -1,20 +1,23 @@
 <script lang="ts">
 import { onDestroy, untrack } from "svelte";
 import {
+  ACP_AGENT_NAMES,
   ACP_ENABLED,
+  type AcpAgentKind,
   type AcpStartMode,
+  CODEX_AGENT_ENABLED,
   type ManagedAgentKind,
 } from "../../../shared/acp/contract";
 import { createAcpStatusStore } from "../../hooks/useAcpStatus.svelte";
 import { createRadioGroup } from "../../hooks/useRadioGroup.svelte";
-import { sectionHeadingId } from "../../settings/destinations";
+import { type SettingsSectionId, sectionHeadingId } from "../../settings/destinations";
 import { acpStatusView } from "../../status/acp-status-view";
 import SettingsLink from "./SettingsLink.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 
 /**
- * Two sections of Settings → AI Assistant: which assistant Tandem runs itself
- * (Claude Code or OpenCode), and OpenCode's status and start mode (ADR-060).
+ * Settings → AI Assistant: which assistant Tandem runs itself (Claude Code,
+ * OpenCode or Codex), and that agent's status and start mode (ADR-060).
  *
  * Renders nothing while `ACP_ENABLED` is false.
  */
@@ -22,6 +25,12 @@ import SettingsSection from "./SettingsSection.svelte";
 interface Props {
   enabled?: boolean;
 }
+
+/** What to know of one agent beside what holds for all. */
+const ABOUT: Record<AcpAgentKind, string> = {
+  opencode: "",
+  codex: "It uses your Codex sign-in. ",
+};
 
 let { enabled = ACP_ENABLED }: Props = $props();
 
@@ -42,7 +51,9 @@ const blocked = $derived(busy || store.unavailable);
 
 /** An error shows in the section whose button was pressed, or beside the choice. */
 let pressedStartup = $state(false);
-const errorInStartup = $derived(pressedStartup && store.actionFailed && chosen === "opencode");
+const errorInStartup = $derived(
+  pressedStartup && store.actionFailed && chosen !== null && chosen !== "claude",
+);
 
 async function runAction(fn: () => Promise<unknown>, startup = true): Promise<void> {
   if (blocked) return;
@@ -55,7 +66,9 @@ async function runAction(fn: () => Promise<unknown>, startup = true): Promise<vo
   }
 }
 
-const AGENTS = ["claude", "opencode"] as const satisfies readonly ManagedAgentKind[];
+const AGENTS: readonly ManagedAgentKind[] = CODEX_AGENT_ENABLED
+  ? ["claude", "opencode", "codex"]
+  : ["claude", "opencode"];
 /** Where the tab stop is while the group has focus. The arrow keys only move
  * it: choosing stops one assistant and starts the other, so it takes a press. */
 let focusedAgent = $state<ManagedAgentKind | null>(null);
@@ -84,70 +97,12 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
   </div>
 {/snippet}
 
-{#if enabled}
-  <SettingsSection id="managed-agent" data-testid="settings-managed-agent-section">
-  <div class="acp-settings">
-    <p class="settings-hint acp-settings-hint">
-      Choose which assistant Tandem starts and looks after for you. It runs one at a time, so the
-      other one's settings wait until you choose it.
-    </p>
-    <div
-      class="acp-agent-toggle"
-      role="radiogroup"
-      tabindex="-1"
-      aria-labelledby={sectionHeadingId("managed-agent")}
-      onkeydown={agentRadios.handleKeyDown}
-      onfocusout={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) focusedAgent = null;
-      }}
-    >
-      <button
-        type="button"
-        role="radio"
-        aria-checked={chosen === "claude"}
-        class="acp-agent-option"
-        class:selected={chosen === "claude"}
-        data-testid="managed-agent-option-claude"
-        tabindex={agentRadios.tabIndexFor("claude")}
-        aria-disabled={blocked}
-        onfocus={() => (focusedAgent = "claude")}
-        onclick={() => selectAgent("claude")}
-      >
-        Claude Code
-      </button>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={chosen === "opencode"}
-        class="acp-agent-option"
-        class:selected={chosen === "opencode"}
-        data-testid="managed-agent-option-opencode"
-        tabindex={agentRadios.tabIndexFor("opencode")}
-        aria-disabled={blocked}
-        onfocus={() => (focusedAgent = "opencode")}
-        onclick={() => selectAgent("opencode")}
-      >
-        OpenCode
-      </button>
-    </div>
-
-    {#if store.error && !errorInStartup}
-      {@render failure(store.error)}
-    {:else if store.unavailable}
-      <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-unavailable">
-        This choice isn't available on the Tandem server you're connected to.
-      </p>
-    {:else if chosen === null}
-      <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-checking">
-        Checking which assistant Tandem runs…
-      </p>
-    {/if}
-  </div>
-  </SettingsSection>
-  <SettingsSection id="opencode-startup" ready={chosen === "opencode"}>
+<!-- The ids keep the first agent's name: they are a contract, and only one is drawn. -->
+{#snippet startup(agent: AcpAgentKind, section: SettingsSectionId)}
+  <SettingsSection id={section} ready={chosen === agent}>
     {#snippet unready()}
       {#if chosen !== null}
-        Choose OpenCode under <SettingsLink to="managed-agent" /> to use these settings.
+        Choose {ACP_AGENT_NAMES[agent]} under <SettingsLink to="managed-agent" /> to use these settings.
       {:else if store.error}
         Tandem doesn't know which assistant it runs. The reason is shown above.
       {:else if store.unavailable}
@@ -156,7 +111,7 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
         Checking which assistant Tandem runs…
       {/if}
     {/snippet}
-    <div class="acp-settings" data-testid="settings-opencode-acp-controls">
+    <div class="acp-settings" data-testid="settings-opencode-acp-controls" data-agent={agent}>
       <div class="acp-row">
         <span class="acp-label">Status</span>
         <span class="acp-value" data-testid="settings-opencode-acp-state">
@@ -204,9 +159,9 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
         </div>
       {/if}
       <p class="settings-hint acp-settings-hint">
-        OpenCode works on the documents that are open in Tandem. It cannot run commands or read
-        other files, and it asks you before it changes text, opens or saves a file, or removes a
-        comment.
+        {ACP_AGENT_NAMES[agent]} works on the documents that are open in Tandem. {ABOUT[agent]}It cannot
+        run commands or read other files, and it asks you before it changes text, opens or saves a
+        file, or removes a comment.
       </p>
 
       <div class="acp-row">
@@ -229,6 +184,88 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
       </div>
     </div>
   </SettingsSection>
+{/snippet}
+
+{#if enabled}
+  <SettingsSection id="managed-agent" data-testid="settings-managed-agent-section">
+  <div class="acp-settings">
+    <p class="settings-hint acp-settings-hint">
+      Choose which assistant Tandem starts and looks after for you. It runs one at a time, so another
+      one's settings wait until you choose it.
+    </p>
+    <div
+      class="acp-agent-toggle"
+      role="radiogroup"
+      tabindex="-1"
+      aria-labelledby={sectionHeadingId("managed-agent")}
+      onkeydown={agentRadios.handleKeyDown}
+      onfocusout={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) focusedAgent = null;
+      }}
+    >
+      <button
+        type="button"
+        role="radio"
+        aria-checked={chosen === "claude"}
+        class="acp-agent-option"
+        class:selected={chosen === "claude"}
+        data-testid="managed-agent-option-claude"
+        tabindex={agentRadios.tabIndexFor("claude")}
+        aria-disabled={blocked}
+        onfocus={() => (focusedAgent = "claude")}
+        onclick={() => selectAgent("claude")}
+      >
+        Claude Code
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={chosen === "opencode"}
+        class="acp-agent-option"
+        class:selected={chosen === "opencode"}
+        data-testid="managed-agent-option-opencode"
+        tabindex={agentRadios.tabIndexFor("opencode")}
+        aria-disabled={blocked}
+        onfocus={() => (focusedAgent = "opencode")}
+        onclick={() => selectAgent("opencode")}
+      >
+        OpenCode
+      </button>
+      {#if CODEX_AGENT_ENABLED}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={chosen === "codex"}
+          class="acp-agent-option"
+          class:selected={chosen === "codex"}
+          data-testid="managed-agent-option-codex"
+          tabindex={agentRadios.tabIndexFor("codex")}
+          aria-disabled={blocked}
+          onfocus={() => (focusedAgent = "codex")}
+          onclick={() => selectAgent("codex")}
+        >
+          Codex
+        </button>
+      {/if}
+    </div>
+
+    {#if store.error && !errorInStartup}
+      {@render failure(store.error)}
+    {:else if store.unavailable}
+      <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-unavailable">
+        This choice isn't available on the Tandem server you're connected to.
+      </p>
+    {:else if chosen === null}
+      <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-checking">
+        Checking which assistant Tandem runs…
+      </p>
+    {/if}
+  </div>
+  </SettingsSection>
+  {@render startup("opencode", "opencode-startup")}
+  {#if CODEX_AGENT_ENABLED}
+    {@render startup("codex", "codex-startup")}
+  {/if}
 {/if}
 
 <style>

@@ -5,7 +5,7 @@
  */
 
 import { readdirSync, readFileSync } from "node:fs";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import type { Root } from "mdast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -28,7 +28,9 @@ import {
   removeDocument,
 } from "../../src/server/yjs/provider.js";
 import { Y_MAP_AUTHORSHIP } from "../../src/shared/constants.js";
+import { directEditsOf } from "../../src/shared/direct-edits/record.js";
 import { withInternal } from "../../src/shared/origins.js";
+import { setReviewDirectEdits } from "../helpers/direct-edits.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch, registerTestCallerRecord } from "../helpers/ownership-caller.js";
 
@@ -62,6 +64,18 @@ afterEach(async () => {
 async function call(name: string, args: Record<string, unknown>) {
   return parseResult(await client.callTool({ name, arguments: args }));
 }
+
+it("an edit listed for review keeps no text when that would pass the limit", async () => {
+  setReviewDirectEdits(true);
+  try {
+    const written = await call("tandem_edit", { from: 0, to: 0, newText: "z".repeat(6_500) });
+    expect(written.error, JSON.stringify(written)).toBe(false);
+    expect(directEditsOf(doc)).toMatchObject([{ before: null, after: [] }]);
+    expect(stateBytes()).toBeLessThan(MAX_DOCUMENT_STATE_BYTES);
+  } finally {
+    setReviewDirectEdits(false);
+  }
+});
 
 describe("an AI write near the size limit", () => {
   const big = "z".repeat(15_000);

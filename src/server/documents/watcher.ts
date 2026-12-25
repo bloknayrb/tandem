@@ -42,17 +42,18 @@ import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { isWatched, selfWroteSince, watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
+import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
-import { notifyReloadIssues, reloadTargetLost, writeImportLossReport } from "./populate.js";
+import { syncFileComments } from "./pmd-comments-in.js";
+import { notifyReloadIssues, reloadTargetLost } from "./populate.js";
 import {
   forgetRefusedVersion,
   isRefusedVersion,
   revokeOverwriteApproval,
 } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
-import { applyRemap, captureRemapInput } from "./reload-remap.js";
 import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
 
 /** Per-document concurrent-reload guard -- see the module header. */
@@ -189,9 +190,9 @@ export function swapContent(
     // While the OLD fragment is still live — after the swap its relRanges
     // resolve to nothing. Its own catch, like the apply below: an annotation
     // the capture cannot read must not block the content from landing.
-    let remapInput: ReturnType<typeof captureRemapInput> | undefined;
+    let remapInput: ReturnType<typeof captureForSwap> | undefined;
     try {
-      remapInput = captureRemapInput(doc, filePath);
+      remapInput = captureForSwap(doc, filePath);
     } catch (err) {
       console.error("[FileWatcher] reloadFromDisk: annotation capture failed for %s:", id, err);
     }
@@ -231,18 +232,11 @@ export function swapContent(
         meta.delete(Y_MAP_EXTERNAL_CONFLICT);
       }
     }
-    // Refresh the import-loss half of the fidelity report (#1145): this path
-    // re-imports the doc but deliberately drops `reloadPrepared.issues` for
-    // toast purposes (above), so without this the persistent banner would
-    // show the PRE-reload losses — a stale, lying notice. docx-only; resets
-    // exportDowngrades since the re-import invalidates a prior save's set.
-    writeImportLossReport(doc, prepared);
-
     // Its own catch: the content has landed, so a remap failure must not fail
     // the reload. The records then keep dead relRanges, which `refreshRange`
     // strips and reports `degraded`.
     try {
-      if (remapInput) applyRemap(doc, remapInput);
+      if (remapInput) applyAfterSwap(doc, remapInput);
     } catch (err) {
       console.error("[FileWatcher] reloadFromDisk: annotation remap failed for %s:", id, err);
     }
@@ -343,8 +337,8 @@ export async function reloadFromDisk(
     // 1. Read new content outside the transaction (async I/O). Pre-parse
     //    through the adapter so we use the same code path as opens
     //    (ADR-036 + PR #707 review — single source of truth). For md/txt
-    //    `parse` is essentially a no-op wrap; .docx needs the raw Buffer
-    //    (a utf-8 decode would corrupt the ZIP before mammoth sees it).
+    //    `parse` is essentially a no-op wrap; .pmd needs the raw Buffer
+    //    (`readsBytes`).
     // Stat BEFORE the read: if another write lands in between, the loaded
     // content is NEWER than the recorded baseline, so the next save trips the
     // external-modification guard (safe, conservative). Stat-after-read would
@@ -384,6 +378,7 @@ export async function reloadFromDisk(
       reloadSwap(opts, diskStat, rawConflictBeforeReload),
     );
     notifyReloadIssues(reloadPrepared, filePath);
+    syncFileComments(id, filePath);
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;
   } finally {
@@ -395,12 +390,10 @@ export async function reloadFromDisk(
  * Wire up the file watcher for a document. Calls reloadFromDisk on
  * external changes and pushes a browser notification.
  *
- * A CLEAN doc reloads from disk in every format (the binary branch in
- * reloadFromDisk reads a Buffer; comment injection is idempotent). A doc with
- * UNSAVED edits is NEVER auto-reloaded, in ANY format (#1069 for `.docx`,
- * widened in #1238): `reloadFromDisk` clears and repopulates the XmlFragment,
- * and the Y.Doc is the only copy of an unsaved edit whether that edit is bytes
- * in a ZIP or characters in Markdown. It gets an external-conflict flag the
+ * A CLEAN doc reloads from disk in every format. A doc with
+ * UNSAVED edits is NEVER auto-reloaded, in ANY format
+ * (#1069, #1238): `reloadFromDisk` clears and repopulates the XmlFragment,
+ * and the Y.Doc is the only copy of an unsaved edit. It gets an external-conflict flag the
  * client surfaces as a keep-vs-reload banner instead. EXPLICITLY read-only docs
  * are excluded from the DIRTY check — the user asked not to touch them, so a
  * merely-dirty one reloads.

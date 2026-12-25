@@ -122,10 +122,6 @@ export default defineConfig({
       // value is the fallback; `tests/setup/app-data-isolation.ts` narrows it
       // per worker, so parallel workers never share a config.
       TANDEM_CLIENT_CONFIG_HOME: path.join(TEST_APP_DATA_ROOT, "client-config-home"),
-      // `.docx` ships dark (ADR-053), but its code and suites stay: under
-      // vitest there is no build define, so this env fallback keeps the dark
-      // code exercised. The release path is tested by stubbing it back to "".
-      TANDEM_DOCX: "1",
     },
     projects: [
       {

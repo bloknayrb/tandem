@@ -15,6 +15,7 @@
  */
 import type { Root, RootContent } from "mdast";
 import { htmlCloser } from "../../../shared/pmd/html.js";
+import { declaredIds } from "./anchor.js";
 import {
   isCloserLine,
   isDirectiveOpen,
@@ -33,16 +34,17 @@ import {
   type PmdContainer,
   type PmdContainerError,
   parseContainer,
+  type StaleNotice,
   serializeContainer,
+  withoutStale,
   withSection,
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
-import { textSignature } from "./normalize.js";
-import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
+import { mergeBody, PmdSaveError, type SaveBodyResult } from "./save.js";
+import { textSignature } from "./signature.js";
 
 export type PmdNotice =
-  | { kind: "layout-dropped" }
-  | { kind: "signature-kept" }
+  | StaleNotice
   | { kind: "marks-dropped" }
   /** The file reads back with the same text in a different block structure. */
   | { kind: "reshaped" }
@@ -505,25 +507,11 @@ function openForSave(diskText: string): PmdContainer {
   return parsed.container;
 }
 
-/** Every id the body's blocks declare, nested ones included. */
-function declaredIds(body: string): string[] {
-  const out: string[] = [];
-  const visit = (blocks: PmdBlock[]) => {
-    for (const b of blocks) {
-      out.push(...(b.ids ?? []));
-      if (b.kind === "quote") visit(b.children);
-      if (b.kind === "list") for (const it of b.items) visit(it.children);
-    }
-  };
-  visit(parseBody(body).blocks);
-  return out;
-}
-
 /** The ids a body declares more than once. */
 function duplicateIds(body: string): Set<string> {
   const seen = new Set<string>();
   const dup = new Set<string>();
-  for (const id of declaredIds(body)) (seen.has(id) ? dup : seen).add(id);
+  for (const id of declaredIds(parseBody(body).blocks)) (seen.has(id) ? dup : seen).add(id);
   return dup;
 }
 
@@ -554,12 +542,21 @@ function lossNotices(saved: SaveBodyResult): PmdNotice[] {
   return out;
 }
 
-export function savePmd(diskText: string, edited: Root): SavedPmd {
+/**
+ * `merge` is `saveBody` (`locate.ts`) for a save the user is waiting on, which
+ * also finds the place a refusal is about. That can take seconds, so the live
+ * pages view, which has no use for it, leaves it out.
+ */
+export function savePmd(
+  diskText: string,
+  edited: Root,
+  merge: typeof mergeBody = mergeBody,
+): SavedPmd {
   let container = openForSave(diskText);
   const notices: PmdNotice[] = [];
 
   const diskBody = bodyText(container);
-  const saved = saveBody(diskBody, edited);
+  const saved = merge(diskBody, edited);
   if (!saved.changed) {
     // Nothing to write, but a mark the user added that PMD cannot hold is
     // still lost (the file never gets it), so they are told, as they are of
@@ -601,12 +598,9 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
     notices,
   );
 
-  // LAYOUT 10.3: the body changed, so a recorded layout is stale.
-  if (getSection(container, "layout")) {
-    container = withSection(container, "layout", null);
-    notices.push({ kind: "layout-dropped" });
-  }
-  if (getSection(container, "signature")) notices.push({ kind: "signature-kept" });
+  const current = withoutStale(container);
+  container = current.container;
+  notices.push(...current.notices);
 
   const text = serializeContainer(container);
   // The closer passes, the comment remap and the serializer all ran after
@@ -618,6 +612,7 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
     diskBody,
     lineMap: closed.lineMap,
     verified: saved.verified,
+    reads: saved.reads,
     reshaped: saved.reshaped || unwrapped.reshaped === true,
   });
   return { text, changed: text !== diskText, notices };

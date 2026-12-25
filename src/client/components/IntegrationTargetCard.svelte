@@ -12,6 +12,7 @@
 import type { ExistingMcpInstall } from "../../shared/integrations/contract.js";
 import { cardReadsStale } from "../hooks/integration-wizard-merge.js";
 import { isSelectable, tandemEntryValidationFailed } from "../hooks/useIntegrationWizard.svelte.js";
+import { codexHandLines, codexStatusLine } from "./codex-card.js";
 import { renderValidationReason, sanitizeReason } from "./integration-target-card-reason.js";
 
 interface Props {
@@ -35,6 +36,8 @@ const slug = $derived(
     .replace(/^-+|-+$/g, "")
     .toLowerCase(),
 );
+
+const handLines = $derived(codexHandLines(install));
 
 interface StatusLine {
   text: string;
@@ -65,6 +68,7 @@ const statusLine = $derived.by((): StatusLine => {
   if (install.status === "malformed") {
     return { text: "Settings file couldn't be read — we'll leave it alone", family: "warning" };
   }
+  if (install.target.kind === "codex") return codexStatusLine(install);
   if (install.tandemEntry !== undefined) {
     if (tandemEntryValidationFailed(install) && install.tandemValidation !== undefined) {
       // #1422: surface the specific diagnostic instead of one fixed generic
@@ -139,7 +143,7 @@ const statusLine = $derived.by((): StatusLine => {
     data-testid="integration-wizard-pick-{slug}"
   />
   <span class="itc-icon" aria-hidden="true">
-    {#if install.target.kind === "claude-code" || install.target.kind === "opencode"}
+    {#if install.target.kind !== "claude-desktop"}
       <!-- Terminal: window frame + prompt chevron + cursor bar -->
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" />
@@ -162,6 +166,9 @@ const statusLine = $derived.by((): StatusLine => {
       >{statusLine.text}</span
     >
     <span class="itc-path">{install.target.configPath}</span>
+    {#if handLines}
+      <pre class="itc-lines" data-testid="integration-wizard-codex-lines">{handLines}</pre>
+    {/if}
   </span>
   <span class="itc-check" aria-hidden="true">
     {#if selectable}
@@ -286,6 +293,16 @@ const statusLine = $derived.by((): StatusLine => {
     font-size: var(--tandem-text-2xs);
     color: var(--tandem-fg-faint);
     word-break: break-all;
+  }
+
+  .itc-lines {
+    margin: var(--tandem-space-1) 0 0;
+    font-family: var(--tandem-font-mono);
+    font-size: var(--tandem-text-2xs);
+    color: var(--tandem-fg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
 
   .itc-check {

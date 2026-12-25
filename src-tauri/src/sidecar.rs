@@ -39,7 +39,7 @@
 //! **`#[tauri::command]` names are not module-qualified**, so `restart_sidecar`
 //! stays `restart_sidecar` on the wire; the `generate_handler!` entry in
 //! `lib.rs` becomes `sidecar::`-qualified, matching `pending_update::`,
-//! `context_menu::`, `native_theme::` and `cowork_commands::`. Its `pub(crate)`
+//! `context_menu::` and `native_theme::`. Its `pub(crate)`
 //! is not merely a privacy fix: tauri-macros emits the two helper macros with
 //! `#[macro_export]` only when the fn's visibility is public or restricted, so a
 //! private cross-module command leaves `sidecar::__cmd__restart_sidecar!`
@@ -50,7 +50,7 @@
 //! so a wrong module qualification -- which compiles and silently kills the
 //! command at runtime -- fails there. `url_constants_tests` stays in `lib.rs`
 //! and imports `HEALTH_URL` / `HEALTH_TIMEOUT` / `WS_PORT` / `MCP_PORT` from
-//! here: it pins the whole loopback-URL family, including `OPEN_URL` and the two
+//! here: it pins the whole loopback-URL family, including the two
 //! `LAUNCHER_*_URL`s that did not move, and moving it would have widened three
 //! constants outside this cluster for a test's sake.
 
@@ -61,13 +61,16 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_shell::ShellExt;
 
 use crate::{
-    begin_start_attempt, clear_healthy_under_lock, clear_startup_rejection, post_batch_for_app,
-    promote_healthy_and_drain, report_pending_opens_with, strip_win_prefix,
-    surface_startup_rejection, PendingOpens, RejectionBatch, LAUNCHER_DEFERRED,
+    begin_start_attempt, clear_healthy_under_lock, clear_startup_rejection,
+    report_pending_opens_with, strip_win_prefix, surface_startup_rejection, PendingOpens,
+    ScreenedOpenPath, LAUNCHER_DEFERRED,
 };
+use crate::file_open::{promote_and_deliver, ColdStartFile};
 use crate::{desktop_acp_token, sentry_reporting, token_store};
 use crate::health_body::{health_body_is_legacy_tandem, health_body_pid, read_health_body};
-use crate::port_holder::PortHolder;
+use crate::port_holder::{
+    clear_reported_holders, record_reported_holders, reported_holders, PortHolder, PORT_HELD_ERROR,
+};
 #[cfg(target_os = "windows")]
 use crate::sidecar_job;
 #[cfg(target_os = "linux")]
@@ -89,8 +92,8 @@ const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(200);
 /// How long each `start_sidecar` attempt waits for `/health` before declaring
 /// the sidecar dead.
 ///
-/// This times a wait that HAPPENS INSIDE the sidecar: `waitForPort` in
-/// `src/server/platform.ts` polls for the TCP port to release (15s default)
+/// This times a wait that HAPPENS INSIDE the sidecar: `reclaimPorts` in
+/// `src/server/port-reclaim.ts` waits for the TCP port to release (up to 15s)
 /// before Hocuspocus/MCP can bind and answer `/health`. So this constant must
 /// stay comfortably above that one — at 15s each, a sidecar that legitimately
 /// waited out a slow Windows TIME_WAIT release would be killed by its own
@@ -153,14 +156,6 @@ pub(crate) const POST_KILL_PORT_RELEASE_SECS: u64 = 15;
 /// compile on Windows alone and broke the ubuntu and macOS `rust-test` legs.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) const SIDECAR_UNLOCK_DEADLINE_SECS: u64 = 15;
-/// How long `port_holder_for_dialog` waits for `describe_port_holder`'s
-/// `netstat`/`tasklist` calls before giving up and showing the generic
-/// message. Unlike the deadlines above, this isn't coupled to another
-/// timeout elsewhere — it only bounds a best-effort diagnostic on the
-/// terminal failure dialog, so a wedged lookup fails toward "less detail",
-/// never toward blocking the dialog itself.
-#[cfg(target_os = "windows")]
-const PORT_HOLDER_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RESTARTS: u32 = 3;
 
 /// How many steady-state crash restarts are allowed inside
@@ -559,7 +554,7 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
     tauri::async_runtime::spawn(async move {
         // Moved into the task, so the gate is released on every way out of it —
         // including the early return below and a panic. See `RestartGate`.
-        let _gate = gate;
+        let gate = gate;
         // The shutdown check belongs HERE, not in the command body above: the
         // command returns immediately and the WebView's click can land long
         // before this task is polled, so a check up there is stale by the time
@@ -583,8 +578,8 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
         {
             log::warn!("{msg}");
         }
-        // Restart never re-injects the cold-start file: the original `setup()`
-        // invocation already opened it and registered it in `openDocuments`.
+        // No cold-start file: the first start either opened it or queued it, and
+        // this one opens the queue once it is healthy.
         match start_sidecar(&handle, &client, None).await {
             Ok(SpawnOutcome::Started) => {
                 // The success arm, NOT the `CrashRestartDecision::Restart`
@@ -659,54 +654,29 @@ pub(crate) fn restart_sidecar_for(app: tauri::AppHandle, cause: RestartCause) {
                 // second, quieter channel. Keep sensitive detail out of both.
                 log::error!("[restart_sidecar] failed to restart sidecar: {e}");
                 eprintln!("[restart_sidecar] failed to restart sidecar: {e}");
-                // Terminal: nothing retries automatically from here. The queue
-                // is retained (Settings -> Server -> Restart server still
-                // delivers it), but until someone tries again a further open
-                // must fail fast rather than join a queue with no consumer.
-                // #1416
-                report_pending_opens_with(handle.state::<PendingOpens>().inner(), true, |code| {
-                    surface_startup_rejection(&handle, code)
-                });
                 if let Err(emit_err) =
                     handle.emit("sidecar-restart-failed", "SIDECAR_RESTART_FAILED")
                 {
                     log::error!("[restart_sidecar] failed to emit failure event: {emit_err}");
                 }
+                let holders = reported_holders();
+                if holders.is_empty() {
+                    // Terminal: nothing retries automatically from here. The queue
+                    // is retained (Settings -> Server -> Restart server still
+                    // delivers it), but until someone tries again a further open
+                    // must fail fast rather than join a queue with no consumer.
+                    // #1416
+                    report_pending_opens_with(handle.state::<PendingOpens>().inner(), true, |c| surface_startup_rejection(&handle, c));
+                } else {
+                    // The toast says only that it failed, and the user needs to
+                    // know which program to close. Not terminal: the dialog offers
+                    // the retry that opens the queue, and reports it if declined.
+                    drop(gate);
+                    crate::show_server_error_dialog(&handle, &e, holders, true);
+                }
             }
         }
     });
-}
-
-/// Look up the port holder for the error dialog, off the reactor and bounded.
-///
-/// Two guards, both load-bearing on Windows: `spawn_blocking` because
-/// `describe_port_holder` runs external processes synchronously, and a
-/// timeout because it runs them with no deadline of their own. A wedged
-/// `netstat` (huge connection table, a misbehaving NDIS/LSP filter) must not
-/// stop the user from getting a dialog at all — a generic message beats
-/// silence on the one path whose entire job is to tell the user something
-/// went wrong. On other platforms `describe_port_holder` only tries to bind two
-/// loopback ports, so the async/timeout machinery would only add ceremony
-/// around a function that can't block or panic.
-#[cfg(not(target_os = "windows"))]
-pub(crate) async fn port_holder_for_dialog() -> Option<PortHolder> {
-    describe_port_holder(&[WS_PORT, MCP_PORT])
-}
-
-#[cfg(target_os = "windows")]
-pub(crate) async fn port_holder_for_dialog() -> Option<PortHolder> {
-    let lookup = tauri::async_runtime::spawn_blocking(|| describe_port_holder(&[WS_PORT, MCP_PORT]));
-    match tokio::time::timeout(PORT_HOLDER_LOOKUP_TIMEOUT, lookup).await {
-        Ok(Ok(holder)) => holder,
-        Ok(Err(e)) => {
-            log::debug!("Port-holder lookup panicked: {e}");
-            None
-        }
-        Err(_) => {
-            log::warn!("Port-holder lookup timed out — showing the generic message");
-            None
-        }
-    }
 }
 
 /// What a graceful stop actually achieved. Carried out of
@@ -1924,19 +1894,24 @@ async fn linux_sidecar_command(
 pub(crate) async fn start_sidecar(
     handle: &tauri::AppHandle,
     client: &reqwest::Client,
-    cold_start_file: Option<&std::path::Path>,
+    cold_start_file: Option<ScreenedOpenPath>,
 ) -> Result<SpawnOutcome, String> {
     // FIRST statement, before the debug fast path below returns: this call IS the
     // new attempt, so any earlier give-up verdict is withdrawn here. A clear
     // written after the fast path would never run on it. See `begin_start_attempt`.
     begin_start_attempt(handle.state::<PendingOpens>().inner());
+    // Here as well as per spawn: a start that fails before it spawns must not
+    // name the last one's program.
+    clear_reported_holders();
+    // Queues the file on every exit that did not open it. #630
+    let mut cold_start = ColdStartFile::new(handle.state::<PendingOpens>().inner(), cold_start_file);
 
     // Debug-only: skip spawn if a server is already running (e.g. `npm run dev:standalone`
     // alongside `cargo tauri dev`). In release builds the installed app must own its
     // sidecar exclusively — a stale `tsx watch` dev session, an older release process,
     // or any other listener on the MCP/WS ports can answer /health but be incompatible
     // with this app's auth token / session state, leaving the UI stuck on "Disconnected".
-    // The sidecar's own `freePort()` step on start handles port conflicts cleanly.
+    // The sidecar's own port check on start ends a leftover one, and names any other program.
     if cfg!(debug_assertions) && check_health(client).await {
         log::info!("Server already healthy — skipping sidecar spawn (debug build)");
         // Promote + drain here too, or this early return is a silent hole: the
@@ -1944,9 +1919,8 @@ pub(crate) async fn start_sidecar(
         // stay false forever and every Apple-Event open would queue with no
         // consumer — no tab, no toast, and nothing above the release log floor.
         // Dev-only, but it is the one door in #1416 with nothing on screen at all.
-        let drained = promote_healthy_and_drain(handle.state::<PendingOpens>().inner());
-        post_batch_for_app("drain", handle.clone(), drained, RejectionBatch::default()).await;
-        return Ok(SpawnOutcome::Started);
+        cold_start.queue();
+        return Ok(promote_and_deliver(handle));
     }
 
     let resource_dir = handle
@@ -1964,14 +1938,14 @@ pub(crate) async fn start_sidecar(
 
     // Obtain or create the auth token before spawning — the Node sidecar
     // reads TANDEM_AUTH_TOKEN and skips its own generation when it's present.
-    // Token-less is acceptable for now; PR b will enforce it.
-    let auth_token: Option<String> = match token_store::get_or_create_token() {
-        Ok(token) => Some(token),
-        Err(e) => {
-            log::error!("Failed to obtain auth token (sidecar will start token-less): {e}");
-            None
-        }
-    };
+    // Off the async worker: a keychain read can wait on a prompt.
+    let auth_token: Option<String> =
+        tauri::async_runtime::spawn_blocking(token_store::token_for_sidecar)
+            .await
+            .inspect_err(|e| {
+                log::error!("Failed to obtain auth token (sidecar will start token-less): {e}")
+            })
+            .ok();
 
     // Resolve the bundled channel-shim path and inject it as TANDEM_CHANNEL_DIST
     // so the Node server can register Claude Code's push transport from the
@@ -2001,6 +1975,9 @@ pub(crate) async fn start_sidecar(
     }
 
     for attempt in 0..=MAX_RESTARTS {
+        if attempt > 0 {
+            cold_start.queue();
+        }
         // Cheap early-out. This is the courtesy check, NOT the one that closes
         // the race — that one is under the SidecarState lock at the store site
         // below, because the flag can be set at any point between here and
@@ -2041,7 +2018,7 @@ pub(crate) async fn start_sidecar(
         // `sidecar_anchor.rs`. The env chain below applies unchanged: the
         // trampoline passes its environment straight through `execv`. Windows
         // has its job object (below). macOS has neither: a force-quit shell
-        // leaves this child alive until the next launch's `freePort`, an
+        // leaves this child alive until the next launch's port check, an
         // accepted gap whose bound is relaunch recovery (#1988).
         #[cfg(target_os = "linux")]
         let mut cmd = linux_sidecar_command(handle, server_js_str.as_str()).await?;
@@ -2080,7 +2057,7 @@ pub(crate) async fn start_sidecar(
         }
 
         // Autostart deferral (#1236). Read fresh on EVERY attempt — unlike
-        // TANDEM_OPEN_FILE below, this must NOT be pinned to `attempt == 0`.
+        // TANDEM_OPEN_FILE below, this must NOT be pinned to the first attempt.
         // If the user has already opened the window, the latch is clear and a
         // restarted sidecar starts the launcher normally; if they haven't, the
         // restarted sidecar keeps holding it. Either way the restart inherits
@@ -2090,14 +2067,13 @@ pub(crate) async fn start_sidecar(
         }
 
         // Cold-start file open from OS file association (Windows/Linux argv).
-        // Only set on the first spawn — sidecar restarts must not re-trigger
-        // an open (the file has already been registered in openDocuments).
-        if attempt == 0 {
-            if let Some(p) = cold_start_file {
-                cmd = cmd.env("TANDEM_OPEN_FILE", p.to_string_lossy().as_ref());
-            }
+        // Only the first attempt has one; after that it waits in `PendingOpens`,
+        // and the server opens no welcome document beside it.
+        if let Some((name, value)) = cold_start.env() {
+            cmd = cmd.env(name, value);
         }
 
+        clear_reported_holders();
         #[cfg(not(target_os = "linux"))]
         let spawned = cmd.spawn().map_err(|e| e.to_string());
         // Linux (#1988): fork on the anchor thread, never on this tokio
@@ -2148,7 +2124,9 @@ pub(crate) async fn start_sidecar(
                         log::debug!("[sidecar] {}", String::from_utf8_lossy(&line));
                     }
                     CommandEvent::Stderr(line) => {
-                        log::warn!("[sidecar] {}", String::from_utf8_lossy(&line));
+                        let line = String::from_utf8_lossy(&line);
+                        record_reported_holders(&line);
+                        log::warn!("[sidecar] {line}");
                     }
                     CommandEvent::Error(err) => {
                         log::error!("[sidecar] error: {err}");
@@ -2289,23 +2267,20 @@ pub(crate) async fn start_sidecar(
             Ok(()) => {
                 log::info!("Sidecar healthy after {:.1}s", started.elapsed().as_secs_f64());
 
-                // Promote SIDECAR_HEALTHY=true AND drain the pending queue in
-                // a single critical section over `PendingOpens` mutex. Then
-                // POST the drained paths outside the lock (we can't hold a
-                // std::sync::Mutex across .await). See docs on
-                // `promote_healthy_and_drain` and `try_queue_or_post` for the
-                // ordering argument that proves no path is orphaned.
-                let drained = promote_healthy_and_drain(handle.state::<PendingOpens>().inner());
-                post_batch_for_app("drain", handle.clone(), drained, RejectionBatch::default())
-                    .await;
-
-                return Ok(SpawnOutcome::Started);
+                // First, or dropping `cold_start` would queue the file again.
+                cold_start.delivered();
+                return Ok(promote_and_deliver(handle));
             }
             Err(e) => {
                 log::error!("Health check failed: {e}");
                 kill_sidecar_inner(handle);
                 if !wait_for_port_release(client, 1).await {
                     log::warn!("Port still held 1s after kill — backoff will provide additional buffer");
+                }
+                // Another attempt would meet the same program. The user has to
+                // close it, so tell them now instead of after four attempts.
+                if !reported_holders().is_empty() {
+                    return Err(PORT_HELD_ERROR.to_string());
                 }
             }
         }
@@ -2556,7 +2531,7 @@ fn find_netstat_row(
 ///
 /// A listening row with PID 0 is skipped: no process can be named or ended
 /// from it (#2343), and `parseNetstatListeningPids` in `src/server/platform.ts`
-/// skips it for the same reason, so `freePort()` never targets it either.
+/// skips it for the same reason, so the server never targets it either.
 /// `parse_netstat_hidden_listener_port` reports that population instead.
 ///
 /// Kept out of the `cfg(windows)` block so its tests run on every CI platform;
@@ -2632,7 +2607,7 @@ fn parse_tasklist_image_name(output: &str) -> Option<String> {
 /// Fails CLOSED when the system directory cannot be resolved: falling back to
 /// the bare name would do exactly the unanchored lookup this exists to avoid.
 /// Every caller degrades to generic text on None, so a skipped diagnostic costs
-/// nothing. (`freePortWindows` in src/server/platform.ts makes the opposite
+/// nothing. (`systemListeners` in src/server/port-reclaim.ts makes the opposite
 /// call, deliberately — its lookup is load-bearing for startup rather than
 /// cosmetic, and Node cannot reach `GetSystemDirectoryW` without a native
 /// module.)
@@ -2657,7 +2632,8 @@ fn run_system32_tool(exe: &str, args: &[&str]) -> Option<String> {
 /// Three populations, and the last one is the headline case:
 ///
 /// 1. **A live listener** — a stale sidecar, a `npm run dev:server`, an
-///    unrelated app. Nameable, and `freePort()` will terminate it on retry.
+///    unrelated app. Nameable; the user closes it (the server ends only a
+///    leftover Tandem).
 /// 2. **A live listener Windows reports as PID 0** (#2343) — something holds
 ///    the port, but it can be neither named nor ended. Re-verification below is
 ///    skipped for it: there is no tasklist lookup for the PID to change across.
@@ -2678,7 +2654,7 @@ fn run_system32_tool(exe: &str, args: &[&str]) -> Option<String> {
 /// still holds the same port before reporting, and still say "appears to be"
 /// rather than asserting it.
 #[cfg(target_os = "windows")]
-fn describe_port_holder(ports: &[u16]) -> Option<PortHolder> {
+pub(crate) fn describe_port_holder(ports: &[u16]) -> Option<PortHolder> {
     let netstat = run_system32_tool("netstat.exe", &["-ano"])?;
 
     let Some(first) = parse_netstat_listening_pid(&netstat, ports) else {
@@ -2714,7 +2690,7 @@ fn describe_port_holder(ports: &[u16]) -> Option<PortHolder> {
 /// over from a previous run does not count as taken. The probe socket is closed
 /// before this returns.
 #[cfg(not(target_os = "windows"))]
-fn describe_port_holder(ports: &[u16]) -> Option<PortHolder> {
+pub(crate) fn describe_port_holder(ports: &[u16]) -> Option<PortHolder> {
     ports.iter().copied().find_map(|port| {
         match std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)) {
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
@@ -3128,6 +3104,37 @@ mod crash_restart_tests {
         );
     }
 
+    /// A held port ends the start after one attempt. Retrying would meet the
+    /// same program three more times before the user is told whom to close.
+    /// Structural because `start_sidecar` needs an `AppHandle`.
+    #[test]
+    fn a_reported_holder_ends_the_start_before_the_next_attempt() {
+        let src = include_str!("sidecar.rs");
+        let clear = src.find("        clear_reported_holders();\n").expect("cleared per spawn");
+        let spawn = src.find("let spawned = cmd.spawn()").expect("the spawn");
+        let record = src.find("record_reported_holders(&line);").expect("the report is read");
+        let dead = src.find("dead_flag.store(true").expect("the death is flagged");
+        let stop = src.find("return Err(PORT_HELD_ERROR.to_string());").expect("the early return");
+        let gave_up = src.find("\"Server failed to start after {MAX_RESTARTS}").expect("the last word");
+        assert!(clear < spawn, "a stale report must not outlive the spawn it came from");
+        assert!(record < dead, "the report must be stored before the death is seen");
+        assert!(dead < stop && stop < gave_up);
+    }
+
+    /// While the dialog offers a retry that would open the waiting files, a
+    /// failed restart must not say that they could not be opened.
+    #[test]
+    fn a_failed_restart_gives_up_on_waiting_files_only_without_a_retry() {
+        let src = include_str!("sidecar.rs");
+        let arm = &src[src.find("failed to restart sidecar: {e}").expect("the failure arm")..];
+        let arm = &arm[..arm.find("show_server_error_dialog(").expect("the dialog")];
+        let (before, after) = arm.split_once("if holders.is_empty() {").expect("the choice");
+        assert!(!before.contains("report_pending_opens_with("));
+        let (no_retry, retry) = after.split_once("} else {").expect("the dialog's branch");
+        assert!(no_retry.contains("report_pending_opens_with("));
+        assert!(!retry.contains("report_pending_opens_with("));
+    }
+
     /// The debt is take-once. A second consumer (the install path writes it off
     /// once the deliberate stop has run) must not find it still set and respawn
     /// a child over a binary the installer may be mid-write on.
@@ -3465,9 +3472,8 @@ Active Connections
     }
 
     #[test]
-    fn a_hidden_listener_offers_nothing_to_end() {
+    fn a_hidden_listener_is_not_given_a_pid() {
         let holder = PortHolder::HiddenListener { port: 3479 };
-        assert_eq!(holder.killable_process(), None);
         let message = holder.message();
         assert!(message.contains("Port 3479"), "{message}");
         assert!(!message.contains("PID"), "must not name a PID: {message}");
@@ -3579,15 +3585,9 @@ Active Connections
             described.to_ascii_lowercase().contains(".exe"),
             "should resolve the image name via tasklist, not fall back to PID-only: {described}"
         );
-        // A live listener is killable, so the dialog is allowed to say the
-        // retry will try to end it. The TIME_WAIT branch must report None here.
         assert!(
             matches!(holder, PortHolder::Listener { .. }),
             "a live listener must be reported as the Listener variant"
-        );
-        assert!(
-            holder.killable_process().is_some(),
-            "a live listener must be reported as killable"
         );
     }
 

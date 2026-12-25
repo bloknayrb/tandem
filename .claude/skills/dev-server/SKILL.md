@@ -10,9 +10,9 @@ Start the Tandem development servers and verify everything is connected.
 
 ## Important Gotchas
 - The server MUST be running before Claude Code connects via MCP
-- At startup the server probes :3479 first. If a live Tandem already answers there — the desktop app included — the dev server **refuses to start** ("Tandem is already running") instead of killing it; quit that instance first. Only a holder that is not a live Tandem is SIGKILLed by `freePort()`. Either way, two instances cannot share 3478/3479
-- `freePort()` does NOT cover :5173 — an orphaned Vite from a killed `dev:standalone` survives, and because `vite.config.ts` sets `strictPort: true` the new Vite **exits with an error** rather than falling back to another port. The symptom is a dev server that won't start, not a silently-wrong URL (see step 2)
-- E2E tests (`npm run test:e2e`) do NOT touch :3478/:3479 — since #1492 they run on the reserved harness pair in `scripts/test-ports.ts` (Vite 4573, backend 4728/4729), so a suite run and a dev server coexist. What the harness does SIGKILL is anything holding 4728/4729.
+- At startup the server probes :3479 first. If a live Tandem already answers there — the desktop app included — the dev server **refuses to start** ("Tandem is already running") instead of killing it; quit that instance first. Any other holder is named and left running, and the dev server stops. Either way, two instances cannot share 3478/3479
+- The server's port check does NOT cover :5173 — an orphaned Vite from a killed `dev:standalone` survives, and because `vite.config.ts` sets `strictPort: true` the new Vite **exits with an error** rather than falling back to another port. The symptom is a dev server that won't start, not a silently-wrong URL (see step 2)
+- E2E tests (`npm run test:e2e`) do NOT touch :3478/:3479 — since #1492 they run on the reserved harness pair in `scripts/test-ports.ts` (Vite 4573, backend 4728/4729), so a suite run and a dev server coexist. If another program holds 4728/4729, the harness server names it and stops, and the run fails.
 
 ## Steps
 

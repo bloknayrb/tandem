@@ -3,7 +3,6 @@ import express from "express";
 
 import {
   API_ANNOTATION_REPLY,
-  API_APPLY_CHANGES,
   API_BACKUPS,
   API_BACKUPS_ACKNOWLEDGE,
   API_BACKUPS_RESTORE,
@@ -30,6 +29,10 @@ import {
   API_OWNERSHIP,
   API_OWNERSHIP_OWNERS,
   API_PMD_ASSET,
+  API_PMD_COMMENTS,
+  API_PMD_PAGE,
+  API_PMD_PAGES,
+  API_PMD_PDF,
   API_PMD_VIEW,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
@@ -49,10 +52,11 @@ import {
 import { TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
 import { ERROR_CODE_BAD_ORIGIN } from "../../shared/integrations/contract.js";
 import { isLoopback } from "../auth/middleware.js";
+import { licenceOwnWindowGate, ownWindowGate } from "../models/own-window.js";
 import { ownershipEnabled } from "../ownership-flag.js";
+import { licenseBody, reloadBody, smallBody, uploadBody } from "./body-parsers.js";
 import type { Handler } from "./routes/_shared.js";
 import { handleAnnotationReply } from "./routes/annotation-reply.js";
-import { handleApplyChanges } from "./routes/apply-changes.js";
 import { handleListBackups, handleRestoreBackup } from "./routes/backups.js";
 import { handleAcknowledgeKeptEdits } from "./routes/backups-ack.js";
 import { handleClose } from "./routes/close.js";
@@ -69,7 +73,10 @@ import {
   makeDeactivateLicenseHandler,
   makeGetLicenseStatusHandler,
 } from "./routes/license.js";
-import { makeMakeEditableHandler } from "./routes/make-editable.js";
+import {
+  MAKE_EDITABLE_OWN_WINDOW_MESSAGE,
+  makeMakeEditableHandler,
+} from "./routes/make-editable.js";
 import { handleMode } from "./routes/mode.js";
 import { handleModeRelease } from "./routes/mode-release.js";
 import { handleNotifyStream } from "./routes/notify-stream.js";
@@ -79,6 +86,9 @@ import {
   handleOwnersList,
   ownershipRouteGate,
 } from "./routes/ownership.js";
+import { makePmdCommentsHandler, PMD_COMMENTS_OWN_WINDOW_MESSAGE } from "./routes/pmd-comments.js";
+import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
+import { makePmdPdfHandler } from "./routes/pmd-pdf.js";
 import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
 import { handleRemoveAnnotation } from "./routes/remove-annotation.js";
@@ -382,9 +392,8 @@ export function enforceLoopbackMutation(req: Request, res: Response, next: NextF
  * parser buffers it. A signed license is ~650 bytes; 64 KB is a generous
  * ceiling that still refuses anything that isn't a license.
  *
- * Checks the declared `Content-Length` only — the pre-parse router's 64 KB
- * `express.json` (`api-body-preparse.ts`, #1981) is the backstop for a
- * missing/lying header. This is defense in depth, not the primary gate: the
+ * Checks the declared `Content-Length` only — `licenseBody`, the 64 KB parser right
+ * after it, is the backstop for a missing/lying header. This is defense in depth, not the primary gate: the
  * route is loopback-restricted, origin-checked when an Origin is present,
  * inside the handler (#2205).
  */
@@ -423,7 +432,6 @@ export function scratchpadJsonBody(req: Request, res: Response, next: NextFuncti
 
 export function registerApiRoutes(
   app: Express,
-  largeBody: Handler,
   // Formerly threaded into the (now-removed) /api/setup handler; auth-token
   // wiring for rotate-token flows through setCurrentToken/getCurrentToken.
   // Kept positionally so the caller signature is unchanged (#477 PR 3c-ii-c).
@@ -441,11 +449,7 @@ export function registerApiRoutes(
    */
   licenseDeps?: ActivateLicenseDeps,
 ): void {
-  // Body limits (#1981): the parser each POST below names is a backstop. The
-  // body is read first by the pre-parse router in `api-body-preparse.ts`, at
-  // the limit in that route's `ROUTE_OWNED_BODY_PARSERS` row — or, for a route
-  // with no row, by the SDK sub-app's 100 kB `express.json`. A route-level
-  // parser added here without a row is dead code.
+  // Every POST below names its one body parser, after `mw` (`body-parsers.ts`).
   // App metadata endpoint — consumed by the client's About panel
   app.get(API_INFO, mw, makeInfoHandler(infoHandlerDeps));
 
@@ -462,7 +466,7 @@ export function registerApiRoutes(
   // WS-A2 Solo→Tandem release. Gated on origin allowlist + loopback inside the
   // handler (mutates mode + annotation markers).
   app.options(API_MODE_RELEASE, mw);
-  app.post(API_MODE_RELEASE, mw, largeBody, handleModeRelease);
+  app.post(API_MODE_RELEASE, mw, smallBody, handleModeRelease);
 
   // License status (#1116). GET-only; Tandem's own callers (its own window, or
   // no Origin: the updater, the CLI, doctor) get the full state (licensee email
@@ -470,15 +474,13 @@ export function registerApiRoutes(
   // PII-scrubbed subset (#1199 dry run).
   app.get(API_LICENSE_STATUS, mw, makeGetLicenseStatusHandler(licenseDeps));
 
-  // License activate (#1116). Gated inside the handler on the origin allowlist
-  // when an Origin is present, loopback, then the own-window test
-  // (`mayUseLicenceRoutes`, #2707): only Tandem's own window or an Origin-less
+  // License activate (#1116). `licenceOwnWindowGate` (#2707) answers before the
+  // body is read; the handler decides again, after the origin allowlist (when an
+  // Origin is present) and loopback. Both decisions stay (docs/security.md): only Tandem's own window or an Origin-less
   // caller (the `tandem activate` CLI, #2205) may install a licence.
   //
   // `rejectOversizeLicenseBody` runs BEFORE the body parser, because a license
-  // blob is under 2 KB. The parse that actually reads this body is the
-  // pre-parse router's (`ROUTE_OWNED_BODY_PARSERS`, #1981): the same check, then
-  // a 64 KB `express.json`; the `largeBody` below is a backstop that skips it.
+  // blob is under 2 KB.
   //
   // It is defense in depth ONLY: it reads the caller's own `Content-Length`, so
   // omitting that header (or using chunked transfer encoding) skips it
@@ -488,43 +490,45 @@ export function registerApiRoutes(
   app.post(
     API_LICENSE_ACTIVATE,
     mw,
+    licenceOwnWindowGate(licenseDeps?.ownWindow, "activated"),
     rejectOversizeLicenseBody,
-    largeBody,
+    licenseBody,
     makeActivateLicenseHandler(licenseDeps),
   );
 
   // License deactivate (#1943): local delete of the licence file and grace
-  // record. Same in-handler gates as activate (origin allowlist when present,
-  // loopback, then the own-window test), plus a required `{ confirm: true }` JSON body as the
-  // preflight proof for the Origin-less CLI. Parsed by the pre-parse router
-  // (`license-remove`, after its own-window test); the `largeBody` here is the backstop that skips it.
+  // record. Same gates as activate, plus a required `{ confirm: true }` JSON
+  // body as the preflight proof for the Origin-less CLI.
   app.options(API_LICENSE_DEACTIVATE, mw);
-  app.post(API_LICENSE_DEACTIVATE, mw, largeBody, makeDeactivateLicenseHandler(licenseDeps));
+  app.post(
+    API_LICENSE_DEACTIVATE,
+    mw,
+    licenceOwnWindowGate(licenseDeps?.ownWindow, "removed"),
+    smallBody,
+    makeDeactivateLicenseHandler(licenseDeps),
+  );
 
   app.options(API_OPEN, mw);
-  app.post(API_OPEN, mw, largeBody, handleOpen);
+  app.post(API_OPEN, mw, smallBody, handleOpen);
 
   app.options(API_CLOSE, mw);
-  app.post(API_CLOSE, mw, largeBody, handleClose);
+  app.post(API_CLOSE, mw, smallBody, handleClose);
 
   app.options(API_SAVE, mw);
-  app.post(API_SAVE, mw, largeBody, handleSave);
+  app.post(API_SAVE, mw, smallBody, handleSave);
 
   // Rename is gated on origin allowlist + loopback inside the handler (#1121 F6).
   app.options(API_RENAME, mw);
-  app.post(API_RENAME, mw, largeBody, handleRename);
+  app.post(API_RENAME, mw, smallBody, handleRename);
 
   app.options(API_UPLOAD, mw);
-  app.post(API_UPLOAD, mw, largeBody, handleUpload);
+  app.post(API_UPLOAD, mw, uploadBody, handleUpload);
 
   app.options(API_SCRATCHPAD, mw);
   app.post(API_SCRATCHPAD, mw, scratchpadJsonBody, handleScratchpad);
 
   app.options(API_CONVERT, mw);
-  app.post(API_CONVERT, mw, largeBody, handleConvert);
-
-  app.options(API_APPLY_CHANGES, mw);
-  app.post(API_APPLY_CHANGES, mw, largeBody, handleApplyChanges);
+  app.post(API_CONVERT, mw, smallBody, handleConvert);
 
   // Raw-markdown source view/edit (#1021). GET is loopback-only (full doc
   // content must not be disclosed to LAN peers, #1121 F5); POST is gated on
@@ -536,8 +540,21 @@ export function registerApiRoutes(
   app.get(API_PMD_VIEW, mw, handleGetPmdView);
   // One of its checked image assets, by the version the view named: loopback-only by hand.
   app.get(API_PMD_ASSET, mw, handleGetPmdAsset);
+  // Its real pages, laid out by the layout engine: loopback and own window only, in the handler.
+  app.get(API_PMD_PAGES, mw, makePmdPagesHandler(licenseDeps?.ownWindow));
+  app.get(API_PMD_PAGE, mw, makePmdPageHandler(licenseDeps?.ownWindow));
+  // The same document as a checked PDF, for export: loopback and own window only, in the handler.
+  app.get(API_PMD_PDF, mw, makePmdPdfHandler(licenseDeps?.ownWindow));
+  app.options(API_PMD_COMMENTS, mw);
+  app.post(
+    API_PMD_COMMENTS,
+    mw,
+    ownWindowGate(licenseDeps?.ownWindow, PMD_COMMENTS_OWN_WINDOW_MESSAGE),
+    smallBody,
+    makePmdCommentsHandler(licenseDeps?.ownWindow),
+  );
   app.options(API_DOCUMENT_RELOAD, mw);
-  app.post(API_DOCUMENT_RELOAD, mw, largeBody, handleReloadFromMarkdown);
+  app.post(API_DOCUMENT_RELOAD, mw, reloadBody, handleReloadFromMarkdown);
   // What a window still held when the server restarted (#2837). Same gates, in the handler.
   app.options(API_WINDOW_COPY, mw);
   app.post(API_WINDOW_COPY, mw, windowCopyBody, handleWindowCopy);
@@ -547,39 +564,40 @@ export function registerApiRoutes(
   // allowlist + loopback inside the handler (#1121 F6).
   app.get(API_BACKUPS, mw, handleListBackups);
   app.options(API_BACKUPS_RESTORE, mw);
-  app.post(API_BACKUPS_RESTORE, mw, largeBody, handleRestoreBackup);
+  app.post(API_BACKUPS_RESTORE, mw, smallBody, handleRestoreBackup);
   // The kept-edits banner's Dismiss (ADR-057 PR 2). Same gates, in the handler.
   app.options(API_BACKUPS_ACKNOWLEDGE, mw);
-  app.post(API_BACKUPS_ACKNOWLEDGE, mw, largeBody, handleAcknowledgeKeptEdits);
-  // Settings > Replay tutorial (#2605). Takes no body, so it parses none. Same
+  app.post(API_BACKUPS_ACKNOWLEDGE, mw, smallBody, handleAcknowledgeKeptEdits);
+  // Settings > Replay tutorial (#2605). Reads nothing from its body. Same
   // gates as restore, in the handler.
   app.options(API_REPLAY_TUTORIAL, mw);
-  app.post(API_REPLAY_TUTORIAL, mw, handleReplayTutorial);
+  app.post(API_REPLAY_TUTORIAL, mw, smallBody, handleReplayTutorial);
 
   // External-conflict resolution (#1069, all formats since #1238). Gated on
   // origin allowlist + loopback inside the handler (#1121 F6).
   app.options(API_EXTERNAL_CONFLICT_RESOLVE, mw);
-  app.post(API_EXTERNAL_CONFLICT_RESOLVE, mw, largeBody, handleResolveExternalConflict);
+  app.post(API_EXTERNAL_CONFLICT_RESOLVE, mw, smallBody, handleResolveExternalConflict);
 
   // Read-only-file prompt (#2273). Gated on origin allowlist + loopback inside
   // the handler, like external-conflict above.
   app.options(API_READ_ONLY_FILE_RESOLVE, mw);
-  app.post(API_READ_ONLY_FILE_RESOLVE, mw, largeBody, handleResolveReadOnlyFile);
+  app.post(API_READ_ONLY_FILE_RESOLVE, mw, smallBody, handleResolveReadOnlyFile);
   // "Make editable" (#1590). Own window + loopback, inside the handler.
   app.options(API_DOCUMENT_MAKE_EDITABLE, mw);
   app.post(
     API_DOCUMENT_MAKE_EDITABLE,
     mw,
-    largeBody,
+    ownWindowGate(licenseDeps?.ownWindow, MAKE_EDITABLE_OWN_WINDOW_MESSAGE),
+    smallBody,
     makeMakeEditableHandler(licenseDeps?.ownWindow),
   );
 
   // Annotation reply: browser user posts a reply to an annotation thread.
   app.options(API_ANNOTATION_REPLY, mw);
-  app.post(API_ANNOTATION_REPLY, mw, largeBody, handleAnnotationReply);
+  app.post(API_ANNOTATION_REPLY, mw, smallBody, handleAnnotationReply);
 
   app.options(API_REMOVE_ANNOTATION, mw);
-  app.post(API_REMOVE_ANNOTATION, mw, largeBody, handleRemoveAnnotation);
+  app.post(API_REMOVE_ANNOTATION, mw, smallBody, handleRemoveAnnotation);
 
   // Document ownership's controls (#2358 PR 5a, ADR-054; ownership design
   // §10.1). Dark: registered only while ownership is on, because a registered
@@ -588,11 +606,10 @@ export function registerApiRoutes(
   // that changes after registration (tests). Flag off each path answers as an
   // unknown route does. The POST gates on origin allowlist + loopback inside
   // the handler and requires a parsed JSON body; the GET checks the peer
-  // address itself. No route-level parser: the body is the SDK sub-app's
-  // 100 kB parse, as for any route with no `ROUTE_OWNED_BODY_PARSERS` row.
+  // address itself.
   if (ownershipEnabled()) {
     app.options(API_OWNERSHIP, ownershipRouteGate, mw);
-    app.post(API_OWNERSHIP, ownershipRouteGate, mw, handleOwnershipControl);
+    app.post(API_OWNERSHIP, ownershipRouteGate, mw, smallBody, handleOwnershipControl);
     app.get(API_OWNERSHIP_OWNERS, ownershipRouteGate, mw, handleOwnersList);
   }
 
@@ -600,17 +617,17 @@ export function registerApiRoutes(
   // allowlist + loopback before touching the lockfile (same posture as the
   // session-management mutations).
   app.options(API_STORE_RECLAIM_LOCK, mw);
-  app.post(API_STORE_RECLAIM_LOCK, mw, handleStoreReclaimLock);
+  app.post(API_STORE_RECLAIM_LOCK, mw, smallBody, handleStoreReclaimLock);
 
   // Persisted-session management UI (#103): list (strips filePath to basename for
   // non-loopback callers, #1121 F5); mutating routes gate on origin + loopback.
   app.get(API_SESSIONS, mw, handleListSessions);
 
   app.options(API_SESSIONS_DELETE, mw);
-  app.post(API_SESSIONS_DELETE, mw, largeBody, handleDeleteSession);
+  app.post(API_SESSIONS_DELETE, mw, smallBody, handleDeleteSession);
 
   app.options(API_SESSIONS_CLEAR, mw);
-  app.post(API_SESSIONS_CLEAR, mw, largeBody, handleClearSessions);
+  app.post(API_SESSIONS_CLEAR, mw, smallBody, handleClearSessions);
 
   // Token rotation: CLI calls this to activate the 60-second grace window and swap the
   // in-memory current token to the NEW token that was already written to disk.
@@ -621,7 +638,7 @@ export function registerApiRoutes(
   app.post(
     API_ROTATE_TOKEN,
     mw,
-    largeBody,
+    smallBody,
     makeRotateTokenHandler({ setCurrentToken, getCurrentToken }),
   );
 
@@ -632,6 +649,6 @@ export function registerApiRoutes(
   // lives inside the handler.
   if (shutdownDeps) {
     app.options(API_SHUTDOWN, mw);
-    app.post(API_SHUTDOWN, mw, makeShutdownHandler(shutdownDeps));
+    app.post(API_SHUTDOWN, mw, smallBody, makeShutdownHandler(shutdownDeps));
   }
 }

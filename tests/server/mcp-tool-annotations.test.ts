@@ -11,8 +11,7 @@
  * adds a tool decides here, with a reason, whether a repeat is safe.
  *
  * Driven over HTTP through `startMcpServerHttp` rather than a hand-assembled
- * `McpServer`, so it sees every registrar the factory uses (the `.docx` apply
- * tools included — vitest's root `test.env` sets `TANDEM_DOCX`) and proves the
+ * `McpServer`, so it sees every registrar the factory uses and proves the
  * annotations survive the `schema-dialect.ts` wrapper on the wire.
  */
 
@@ -98,11 +97,9 @@ const TABLE: Record<string, Row> = {
   tandem_editAnnotation: { why: "rewrites a pending annotation" },
   tandem_annotationReply: { why: "a repeat posts a second reply" },
   tandem_reply: { why: "a repeat posts a second chat message" },
-  tandem_applyChanges: { why: "rewrites a .docx (ships dark)" },
   tandem_restoreBackup: {
     why: "lists snapshots without `backup`, but restores with it — hints are per tool",
   },
-  tandem_convertToMarkdown: { why: "writes a file (ships dark)" },
 };
 
 let httpServer: Server;

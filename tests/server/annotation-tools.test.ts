@@ -1,10 +1,10 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { acceptPending, dismissPending } from "../../src/server/annotations/lifecycle.js";
-import { exportAnnotations } from "../../src/server/file-io/docx.js";
+import { exportAnnotations } from "../../src/server/file-io/annotation-report.js";
 import {
   collectAnnotations,
   refreshRange,

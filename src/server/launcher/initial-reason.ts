@@ -3,9 +3,8 @@
  *
  * Lives in its own module rather than in `src/server/index.ts` because
  * importing that file *runs the server*: `main()` is invoked at the bottom of
- * it, and `main()` calls `freePort()`, which kills whatever process holds
- * :3478/:3479. A test that imported it would terminate the developer's running
- * dev server. Pure function, pure module, no side effects on import.
+ * it, and `main()` calls `reclaimPorts()`, which can end a Tandem that
+ * holds :3478/:3479, and then binds them. Pure function, pure module, no side effects on import.
  */
 
 import type { LauncherUnavailableReason } from "../../shared/launcher/contract.js";

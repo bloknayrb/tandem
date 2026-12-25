@@ -16,7 +16,7 @@
  * gated.
  */
 
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { setChatRowsDeletedListener } from "../../src/server/chat-row-deletions.js";

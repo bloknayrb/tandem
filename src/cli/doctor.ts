@@ -63,7 +63,7 @@ import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import * as currency from "./doctor-entry-currency.js";
-import * as opencode from "./doctor-opencode.js";
+import { checkOtherClients } from "./doctor-other-clients.js";
 import {
   evaluateNodeSecurity,
   isOlderTriplet,
@@ -3921,14 +3921,10 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   await r.check("claude-cli", () =>
     recordEvaluation(r, evaluateClaudeCli(detectClaudeCli(), isBareNameLaunchable())),
   );
-  await r.check("opencode-cli", () =>
-    recordEvaluation(r, opencode.checkOpencodeCliOutcome(opts.homeOverride)),
-  );
-  await r.check("opencode-mcp-config", () =>
-    recordEvaluation(r, opencode.checkOpencodeMcpConfigOutcome(opts.homeOverride)),
-  );
-  await r.check("opencode-plugin", () =>
-    recordEvaluation(r, opencode.checkOpencodePluginOutcome(mcpPort, opts.homeOverride)),
+  await checkOtherClients(
+    (name, check) => r.check(name, () => recordEvaluation(r, check())),
+    mcpPort,
+    opts.homeOverride,
   );
   await r.check("tandem-plugin", () => checkTandemPlugin(r));
   await r.check("annotation-store", () => checkAnnotationStore(r, opts.listArchivePaths ?? false));

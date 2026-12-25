@@ -46,8 +46,7 @@ import { createHash } from "node:crypto";
 import { BYO_MODELS_ENABLED, CTRL_ROOM, Y_MAP_CHAT } from "../../shared/constants.js";
 import type { ChatMessagePayload, TandemEvent } from "../../shared/events/types.js";
 import { AI_REFUSAL_LOCAL_MODEL_UNLICENSED_MESSAGE } from "../../shared/license-copy.js";
-import { autoDefaultFor } from "../../shared/models/auto-default.js";
-import type { ChatAnswerer, LocalModelState, ModelsFile } from "../../shared/models/contract.js";
+import type { ChatAnswerer, LocalModelState } from "../../shared/models/contract.js";
 import { withMcp } from "../../shared/origins.js";
 import type {
   AgentIdentity,
@@ -58,7 +57,7 @@ import type {
 } from "../../shared/types.js";
 import { generateMessageId } from "../../shared/utils.js";
 import { contentGeneration } from "../documents/content-generation.js";
-import { getActiveDocId, requireDocument } from "../documents/registry.js";
+import { getActiveDocId, hasDoc, requireDocument } from "../documents/registry.js";
 import { type SubscriberKind, subscribe, unsubscribe } from "../events/queue.js";
 import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import {
@@ -88,14 +87,11 @@ import {
   localModelEditingState,
 } from "../models/local-model-settings.js";
 import { LOCAL_RUN_GENERATION } from "../models/local-run-generation.js";
-import {
-  type ModelsChangeSource,
-  type ModelsFileChange,
-  onModelsFileChanged,
-} from "../models/registry.js";
+import { type ModelsFileChange, onModelsFileChanged } from "../models/registry.js";
 import { pushNotification } from "../notifications.js";
 import { addStartupNotice } from "../startup-notices.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
+import { autoDefaultHonoured, entryTouchedByWrite } from "./answering-change.js";
 import type { LocalModelConfig } from "./config.js";
 import {
   type AnsweringLocalModel,
@@ -108,7 +104,7 @@ import {
 } from "./config-source.js";
 import { type LoopMetrics, type LoopResult, type RunTurnOpts, runLocalModelTurn } from "./index.js";
 import type { LocalModelFailure } from "./ollama-client.js";
-import { isShownTextEmpty, ThinkFilter } from "./think-filter.js";
+import { isShownTextEmpty, leakedBefore, ThinkFilter, withoutLeak } from "./think-filter.js";
 
 /** Inline the whole document into the prompt below this length; else windowed reads.
  *  Exported for the measurement harness (`probe/local-model-spike/`), which
@@ -336,59 +332,6 @@ export function answeringSwitchedNotice(now: AnsweringLocalModel): string {
  */
 export function baselineAdoptedNotice(now: AnsweringLocalModel): string {
   return `Local models are now available in Tandem. A local model was already saved, ${quotableName(now.displayName)}, and it is the one used when your chat is answered by a local model. If you did not add it, remove it in Settings → Models & chat.`;
-}
-
-/**
- * Did this write add the entry, edit it, or make it the default? The route
- * receives a whole replacement file, not an intent, so it is decided by
- * comparing the file before and after. Both are the store's canonical form.
- *
- * `countDefault: false` leaves out only the last half, "made it the default":
- * used when the write's default was set by the client's automatic-default rule
- * (`autoDefaultHonoured`), so that marking does not by itself read as the
- * user choosing the entry. An added, removed or edited entry still counts.
- */
-export function entryTouchedByWrite(
-  change: ModelsFileChange,
-  entryId: string,
-  countDefault = true,
-): boolean {
-  const before = change.before.models.find((m) => m.id === entryId);
-  const after = change.after.models.find((m) => m.id === entryId);
-  if (!before || !after) return true;
-  if (JSON.stringify(before) !== JSON.stringify(after)) return true;
-  if (!countDefault) return false;
-  return change.after.defaultModelId === entryId && change.before.defaultModelId !== entryId;
-}
-
-/**
- * Is this write's automatic-default marker honoured (#1123)? The marker
- * (`autoDefaultId`, sent by the Models store when its automatic-default rule
- * marked the default) is honoured only when all of these hold, judged on the
- * registry before and after the write, both read under the write lock:
- *  - the write came from Tandem's own window (never the allowance);
- *  - the marker names the default the write left;
- *  - the write did not replace a live default: there was none before, or this
- *    write removed its entry (with a default surviving, the rule never fires;
- *    the cache never holds a default naming no entry);
- *  - the rule itself, given the written entries and no default, picks exactly
- *    the marked entry: it is the one enabled local entry.
- * Otherwise the marker is ignored, and the write is judged exactly as it
- * would be without it. Pure: it reads `before` and `after` and changes
- * neither (`after` is the live cache).
- */
-export function autoDefaultHonoured(
-  before: ModelsFile,
-  after: ModelsFile,
-  source: ModelsChangeSource,
-  autoDefaultId: string | undefined,
-): boolean {
-  if (source !== "own-window") return false;
-  if (typeof autoDefaultId !== "string") return false;
-  if (autoDefaultId !== after.defaultModelId) return false;
-  const priorDefault = before.defaultModelId;
-  if (priorDefault !== null && after.models.some((m) => m.id === priorDefault)) return false;
-  return autoDefaultFor(after.models, null) === autoDefaultId;
 }
 
 /**
@@ -641,11 +584,11 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
     let truncated = false;
     // Held text beyond the cap can never be shown: release goes through it.
     const filter = new ThinkFilter(MAX_STREAMED_CHARS);
+    // Leaked reasoning a lone `</think>` ended this turn (#2471), or null.
+    let leaked: string | null = null;
 
     const isOwner = () =>
-      current?.token === ctx.token &&
-      !ctx.abort.signal.aborted &&
-      requireDocument(ctx.docName) !== null;
+      current?.token === ctx.token && !ctx.abort.signal.aborted && hasDoc(ctx.docName);
 
     const cancelTimer = () => {
       if (timer) {
@@ -743,10 +686,24 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
         if (truncated) return;
         const pendingBefore = filter.pendingLiteral();
         const shown = filter.push(delta);
-        append(shown, shown.length + filter.pendingLiteral() - pendingBefore);
+        const cut = filter.takeCut();
+        if (cut === null) {
+          append(shown, shown.length + filter.pendingLiteral() - pendingBefore);
+          return;
+        }
+        // What came before the tag was reasoning. Dropped before the cap check,
+        // so it cannot trip it. A row already on screen keeps it until the
+        // answer's first flush replaces it: an empty buffer writes nothing.
+        leaked = leakedBefore(buffer + shown.slice(0, cut.at), cut);
+        cancelTimer();
+        buffer = "";
+        charsSinceFlush = 0;
+        const answer = shown.slice(cut.at);
+        append(answer, answer.length + filter.pendingLiteral());
       },
       onTurnEnd: (info: { hadToolCalls: boolean }) => {
         if (!info.hadToolCalls) return;
+        leaked = null;
         // A tool-call turn's end resets the filter: a held `<think>` block is
         // dropped (R2.3), and a pending candidate tag that never completed is
         // plain text, appended as master would have had it.
@@ -773,7 +730,13 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
       flushFinal: (opts: { release?: boolean } = {}) => {
         const pending = filter.pendingLiteral();
         const rest = filter.finish(opts.release === true);
-        append(rest, rest.length - pending);
+        const kept = withoutLeak(leaked, buffer + rest);
+        if (leaked !== null && kept !== buffer + rest) {
+          buffer = "";
+          append(kept, kept.length);
+        } else {
+          append(rest, rest.length - pending);
+        }
         write();
       },
       /** The reply row this run minted, if any (a partial one included). */
@@ -1472,7 +1435,7 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
     // It wins over "no local model can answer" — opening a document is the
     // first thing either remedy needs.
     const docName = event.documentId ?? getActiveDocId();
-    if (!docName || !requireDocument(docName)) {
+    if (!docName || !hasDoc(docName)) {
       if (messageId) postNotice("no-document", messageId);
       return;
     }

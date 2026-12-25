@@ -20,8 +20,8 @@
  * delete-replaced whatever text now occupied those offsets, with no error and
  * no warning specific to the drift.
  *
- * The comparison itself is `snapshotContradicts`, shared with the `.docx` apply
- * guard and unit-tested in `tests/shared/snapshot-contradicts.test.ts`. What
+ * The comparison itself is `snapshotContradicts`,
+ * unit-tested in `tests/shared/snapshot-contradicts.test.ts`. What
  * these cases add is the behaviour around it — that a contradiction actually
  * stops the write, and that the document is left untouched when it does.
  *

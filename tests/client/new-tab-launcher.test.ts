@@ -10,8 +10,7 @@ describe("pipClassFor", () => {
   it.each([
     { why: "markdown", name: "draft.md", expected: "md" },
     { why: ".markdown long form", name: "notes.markdown", expected: "md" },
-    { why: "word docx", name: "review.docx", expected: "docx" },
-    { why: "legacy doc", name: "old.doc", expected: "docx" },
+    { why: "a file Tandem does not open", name: "review.docx", expected: "other" },
     { why: "plain text", name: "log.txt", expected: "txt" },
     { why: "html", name: "report.html", expected: "html" },
     { why: "htm", name: "page.htm", expected: "html" },

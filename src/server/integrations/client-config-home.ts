@@ -9,8 +9,7 @@
  * `TANDEM_CLIENT_CONFIG_HOME`, or failing that `<app-data>/client-config-home`,
  * as the home. Never the real one: a forgotten harness line cannot undo it.
  *
- * **When the define is present this returns undefined**, as `TANDEM_DOCX`
- * works (`file-io/docx-flag.ts`): both bundles that import this module,
+ * **When the define is present this returns undefined**: both bundles that import this module,
  * `dist/server` and `dist/cli`, define `__TANDEM_VERSION__` (tsup.config.ts),
  * so no release build can be redirected by the variable. A built bundle run
  * from a checkout (CI's E2E server, perf, `cargo tauri dev`) is kept off the

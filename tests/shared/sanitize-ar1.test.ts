@@ -82,9 +82,7 @@ describe("AR1: audience derivation for legacy annotations (no audience field)", 
 
   it("legacy import comment annotation gets audience:private (not yet promoted by user)", () => {
     // An import annotation stored as type:"comment" under the pre-W8 model
-    // is still private — the docx-comments injector migrates it back to a
-    // note on next re-import, but until that happens AR1 must mark it private
-    // so Claude's view at least respects audience.
+    // is still private: AR1 must mark it private so Claude's view at least respects audience.
     const { result, events } = collect({ ...baseAnn, author: "import", type: "comment" });
     expect(result.audience).toBe("private");
     expect(events.some((e) => e.kind === ("audience-derived" as string))).toBe(false);
@@ -126,6 +124,15 @@ describe("AR1: promotedFrom pass-through", () => {
   it("passes promotedFrom:note through sanitize", () => {
     const { result } = collect({ ...baseAnn, type: "comment", promotedFrom: "note" });
     expect(result.promotedFrom).toBe("note");
+  });
+
+  it("passes a finite promotedAt through, and drops anything else (#2461)", () => {
+    const at = (promotedAt: unknown) =>
+      collect({ ...baseAnn, type: "comment", promotedFrom: "note", promotedAt }).result;
+    expect(at(1_700_000_000_000).promotedAt).toBe(1_700_000_000_000);
+    for (const junk of ["1", null, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+      expect(at(junk)).not.toHaveProperty("promotedAt");
+    }
   });
 
   it("omits promotedFrom when absent", () => {

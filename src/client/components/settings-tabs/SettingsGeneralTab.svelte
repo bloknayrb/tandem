@@ -1,9 +1,9 @@
 <script lang="ts">
 import { USER_NAME_MAX_LEN } from "../../../shared/constants";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { createAutostart } from "../../hooks/useAutostart.svelte";
 import { createUserName } from "../../hooks/useUserName.svelte";
 import { sectionHeadingId } from "../../settings/destinations";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { resyncCheckbox } from "../../utils/checkbox-sync";
 import { disabledControlStyle } from "../../utils/colors";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
@@ -102,9 +102,8 @@ const autostartDisabled = $derived(autostartBlocked || autostart.loading);
  * DOM write is skipped, and the box sits where the USER put it over a setting
  * that never moved — with only an error line below to contradict it.
  *
- * Unlike the Cowork toggles, this needs no read-back gate: the status it
- * resyncs from is the one THIS call returned, not a separately-fetched value
- * whose fetch can fail unobserved.
+ * This needs no read-back gate: the status it resyncs from is the one THIS
+ * call returned, not a separately-fetched value whose fetch can fail unobserved.
  */
 async function toggleAutostart(box: HTMLInputElement): Promise<void> {
   await autostart.toggle(box.checked);

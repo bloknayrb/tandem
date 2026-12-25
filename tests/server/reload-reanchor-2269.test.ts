@@ -79,7 +79,6 @@ import { toFlatOffset } from "../../src/shared/positions/types.js";
 import type { Annotation, AnnotationReply } from "../../src/shared/types.js";
 import { useTmpAnnotationsEnvWithFlag } from "../helpers/annotation-store-env.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
-import { buildDocxWithComments } from "../helpers/docx-fixtures.js";
 import { asChangedKey } from "../helpers/yjs-transactions.js";
 
 useTmpAnnotationsEnvWithFlag("tandem-reanchor-2269-");
@@ -152,7 +151,7 @@ function seedBrowser(doc: Y.Doc, id: string, text: string, extra: Partial<Annota
   withBrowser(doc, () => annMap(doc).set(id, ann));
 }
 
-/** The text the record's STORED range covers — what the client and docx export read. */
+/** The text the record's STORED range covers — what the client reads. */
 function textOf(doc: Y.Doc, id: string): string {
   const ann = annMap(doc).get(id);
   if (!ann) throw new Error(`${id} vanished`);
@@ -527,26 +526,5 @@ describe("Solo: the reload's own writes stamp nothing", () => {
       annMap(doc).set(ann.id, { ...(annMap(doc).get(ann.id) as Annotation), content: "edited" }),
     );
     expect(annMap(doc).get(ann.id)?.heldInSolo).toBe(true);
-  });
-});
-
-describe(".docx force-open re-imports into the kept map without duplicating", () => {
-  it("each Word comment appears once after a force-open of the same file", async () => {
-    const filePath = path.join(tmpDir, "doc.docx");
-    await fs.writeFile(filePath, await buildDocxWithComments(3));
-    const opened = await openFromDisk(filePath);
-    const doc = getOrCreateDocument(opened.documentId);
-    const imported = () =>
-      [...annMap(doc).values()].filter((a) => a.author === "import").map((a) => a.content);
-    const before = imported().sort();
-    expect(before).toHaveLength(3);
-
-    await openFromDisk(filePath, { force: true });
-
-    expect(imported().sort()).toEqual(before);
-    for (const ann of annMap(doc).values()) {
-      const text = extractText(doc).slice(ann.range.from, ann.range.to);
-      expect(text, `${ann.id} still covers its Word run`).toMatch(/^Word\d$/);
-    }
   });
 });

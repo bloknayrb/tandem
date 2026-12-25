@@ -10,10 +10,10 @@ import {
   type WorkingDirectoryIgnored,
 } from "../../../shared/launcher/contract";
 import { fetchLauncherStatus } from "../../actions/launcher-requests.js";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { sectionHeadingId } from "../../settings/destinations";
 import type { SettingsTabContext } from "../../settings/ids";
 import { settingsNav } from "../../settings/nav";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { API_BASE } from "../../utils/fileUpload";
 import LiveRegion from "../LiveRegion.svelte";
 import "../warning-box.css";

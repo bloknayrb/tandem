@@ -32,6 +32,7 @@ describe("MCP/ACP client attribution (#2115, #2455, ADR-060 D1)", () => {
     expect(classifyClientName("opencode")).toBe("opencode");
     expect(classifyClientName("OpenCode")).toBe("opencode");
     expect(classifyClientName("opencode-cli")).toBe("opencode");
+    expect(classifyClientName("codex-mcp-client")).toBe("codex");
     expect(classifyClientName("codex-cli")).toBe("other");
     expect(classifyClientName("cursor")).toBe("other");
   });
@@ -40,6 +41,7 @@ describe("MCP/ACP client attribution (#2115, #2455, ADR-060 D1)", () => {
     expect(clientAttributionLabel(undefined)).toBeUndefined();
     expect(clientAttributionLabel("claude")).toBeUndefined();
     expect(clientAttributionLabel("opencode")).toBe("OpenCode");
+    expect(clientAttributionLabel("codex")).toBe("Codex");
     expect(clientAttributionLabel("other")).toBe("Assistant");
   });
 

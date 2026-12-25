@@ -4,8 +4,8 @@
 //! sessions root (the MSIX `%LOCALAPPDATA%\Packages\<claude-package>\LocalCache\
 //! Roaming\Claude\local-agent-mode-sessions` and the direct-install
 //! `%APPDATA%\Claude\local-agent-mode-sessions`, see [`roots_under`]) and
-//! returns the list of VM-level directories that are safe to write Cowork
-//! plugin-registry files into.
+//! returns the list of VM-level directories whose Cowork plugin-registry files
+//! the uninstall scrub may edit.
 //!
 //! **Security invariant §3 — defense-in-depth path guard:**
 //! Every candidate path goes through the five steps of [`check_path_safe`]
@@ -61,11 +61,8 @@ pub(crate) fn is_reparse(meta: &std::fs::Metadata) -> bool {
 // ---------------------------------------------------------------------------
 //
 // A scan and a later write are separate moments: between them a workspace
-// directory can be moved or replaced with a junction. Every caller that writes
-// into a workspace re-runs the five-step guard on the path immediately before
-// the I/O. (Until 2026-11-27 an opaque per-scan handle registry also fronted
-// two IPC commands; the commands had no caller and were deleted with it,
-// ADR-055's amendment.)
+// directory can be moved or replaced with a junction. The cleanup
+// re-runs the five-step guard on the path immediately before the I/O.
 
 /// Re-run the five-step guard against a path found by an earlier scan,
 /// catching a directory swapped *after* that scan.
@@ -132,9 +129,6 @@ fn revalidate_against(candidate: &Path, session_roots: &SessionRoots) -> Result<
 /// the shape filter but failed the five-step guard (reparse point / UNC /
 /// canonicalize / containment). A Known Folder on a UNC path is NOT counted:
 /// the scan never looks at it, so it cannot say anything was found there.
-/// Surfaced to the UI as `workspacesBlocked` so redirected or cloud-synced
-/// AppData setups get honest messaging ("found but can't safely configure")
-/// instead of a perpetual "no workspace yet".
 ///
 /// `rejected_by_shape` counts expected non-workspace siblings and is log-only.
 /// `skills-plugin\<uuid>` counts here only while it has no `cowork_plugins` dir
@@ -148,14 +142,6 @@ pub struct ScanStats {
     pub rejected_by_guard: usize,
     pub rejected_by_shape: usize,
     pub refused: Vec<String>,
-}
-
-/// Discover all Cowork workspace directories on this machine.
-///
-/// Convenience wrapper over [`find_cowork_workspaces_with_stats`] for callers
-/// that don't need rejection counters.
-pub fn find_cowork_workspaces() -> Vec<PathBuf> {
-    find_cowork_workspaces_with_stats().0
 }
 
 /// Discover all Cowork workspace directories on this machine, plus scan stats.
@@ -712,104 +698,6 @@ fn is_claude_package_name(name: &str) -> bool {
     name.starts_with("Claude_") || name.starts_with("AnthropicPBC.Claude")
 }
 
-/// Returns true when a Claude Desktop installation is detectable on this
-/// machine even if no Cowork workspace exists yet. Existence checks only —
-/// the config file is never read or parsed.
-///
-/// Signals (any suffices):
-/// - `<roaming>\Claude\claude_desktop_config.json` (direct installer)
-/// - `<packages>\<claude-package>\LocalCache\Roaming\Claude\claude_desktop_config.json`
-///   (MSIX: `%APPDATA%` writes are virtualized into `LocalCache\Roaming`, so a
-///   Store install that never ran Cowork has *only* this copy)
-/// - any session root from [`roots_under`]
-pub fn claude_desktop_detected() -> bool {
-    // Test hook parity with cowork_roots(): under an override root, treat the
-    // override's existence as the Claude-install signal.
-    #[cfg(any(test, feature = "cowork-test-hooks"))]
-    {
-        if let Ok(override_root) = std::env::var("TANDEM_COWORK_ROOT_OVERRIDE") {
-            return PathBuf::from(&override_root).is_dir();
-        }
-    }
-
-    let packages_dir = dirs::data_local_dir().map(|d| d.join("Packages"));
-    let roaming_config_dir = dirs::config_dir();
-    claude_desktop_detected_under(packages_dir.as_deref(), roaming_config_dir.as_deref())
-}
-
-/// Three-signal OR for a detectable Claude Desktop install, against injectable
-/// base directories (mirrors [`roots_under`] so tests exercise each signal
-/// against temp dirs without env vars). `packages_dir` must already include the
-/// `Packages` suffix — the caller passes `data_local_dir().join("Packages")`.
-///
-/// Inspected without following, like the scan (#2144). A level the walk
-/// REFUSES counts as detected: something Claude-shaped is there that Tandem
-/// will not enter, which is what the UI's "blocked" copy describes (it needs
-/// this to be true to show). A UNC Known Folder counts as nothing, because it
-/// is never looked at.
-fn claude_desktop_detected_under(
-    packages_dir: Option<&Path>,
-    roaming_config_dir: Option<&Path>,
-) -> bool {
-    // Signal 1: direct-installer roaming config.
-    if let Some(config) = roaming_config_dir {
-        if config_signal(config, &config.join("Claude")) != Signal::Absent {
-            return true;
-        }
-    }
-
-    // Signal 2: MSIX-virtualized config under a publisher-anchored package.
-    if let Some(packages) = packages_dir {
-        match walk_below(packages.parent().unwrap_or(packages), packages) {
-            Walk::Safe => {
-                if let Ok(entries) = std::fs::read_dir(packages) {
-                    for entry in entries.flatten() {
-                        let name = entry.file_name();
-                        if !is_claude_package_name(&name.to_string_lossy()) {
-                            continue;
-                        }
-                        let claude_dir = entry.path().join("LocalCache").join("Roaming").join("Claude");
-                        if config_signal(packages, &claude_dir) != Signal::Absent {
-                            return true;
-                        }
-                    }
-                }
-            }
-            Walk::Refused(_) => return true,
-            Walk::Absent | Walk::Unc => {}
-        }
-    }
-
-    // Signal 3: any session root, or one refused.
-    let session_roots = roots_under(packages_dir, roaming_config_dir);
-    !session_roots.roots.is_empty() || !session_roots.refused.is_empty()
-}
-
-/// One config-file detection signal.
-#[derive(Debug, PartialEq, Eq)]
-enum Signal {
-    Present,
-    Absent,
-    Refused,
-}
-
-/// Is there a `claude_desktop_config.json` in `claude_dir`? Walks to
-/// `claude_dir` from `base` without following, then inspects the file without
-/// opening it. A symlinked config counts as present: detection needs to know
-/// it exists, not what it points at.
-fn config_signal(base: &Path, claude_dir: &Path) -> Signal {
-    match walk_below(base, claude_dir) {
-        Walk::Safe => {}
-        Walk::Refused(_) => return Signal::Refused,
-        Walk::Absent | Walk::Unc => return Signal::Absent,
-    }
-    match probe(&claude_dir.join("claude_desktop_config.json")) {
-        Probe::Other | Probe::Reparse => Signal::Present,
-        Probe::Unreadable(_) => Signal::Refused,
-        Probe::Dir | Probe::Absent => Signal::Absent,
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Security guard
 // ---------------------------------------------------------------------------
@@ -1158,7 +1046,7 @@ mod tests {
         fs::create_dir_all(vm.join("cowork_plugins")).unwrap();
 
         std::env::set_var("TANDEM_COWORK_ROOT_OVERRIDE", dir.to_str().unwrap());
-        let results = find_cowork_workspaces();
+        let (results, _) = find_cowork_workspaces_with_stats();
         std::env::remove_var("TANDEM_COWORK_ROOT_OVERRIDE");
         let _ = fs::remove_dir_all(&dir);
 
@@ -1239,63 +1127,6 @@ mod tests {
     }
 
     #[test]
-    fn test_claude_desktop_detected_under_signals() {
-        // Pure fn — no env vars, no lock; unique temp dir for parallel safety.
-        let base = std::env::temp_dir().join("tandem_cdd_under_test");
-        let _ = fs::remove_dir_all(&base);
-        let packages = base.join("Packages");
-        let roaming = base.join("Roaming");
-        fs::create_dir_all(&packages).unwrap();
-        fs::create_dir_all(&roaming).unwrap();
-
-        // Nothing present → false.
-        assert!(!claude_desktop_detected_under(Some(&packages), Some(&roaming)));
-
-        // Signal 1: direct-installer roaming config.
-        let roaming_claude = roaming.join("Claude");
-        fs::create_dir_all(&roaming_claude).unwrap();
-        let cfg = roaming_claude.join("claude_desktop_config.json");
-        fs::write(&cfg, "{}").unwrap();
-        assert!(claude_desktop_detected_under(Some(&packages), Some(&roaming)));
-        fs::remove_file(&cfg).unwrap();
-        assert!(!claude_desktop_detected_under(Some(&packages), Some(&roaming)));
-
-        // Signal 2: MSIX-virtualized config under a publisher-anchored package.
-        let msix_claude = packages
-            .join("AnthropicPBC.Claude_8wekyb3d8bbwe")
-            .join("LocalCache")
-            .join("Roaming")
-            .join("Claude");
-        fs::create_dir_all(&msix_claude).unwrap();
-        fs::write(msix_claude.join("claude_desktop_config.json"), "{}").unwrap();
-        assert!(claude_desktop_detected_under(Some(&packages), Some(&roaming)));
-
-        let _ = fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn test_claude_desktop_detected_under_ignores_foreign_package() {
-        let base = std::env::temp_dir().join("tandem_cdd_foreign_test");
-        let _ = fs::remove_dir_all(&base);
-        let packages = base.join("Packages");
-        // A foreign package staging the inner config layout must NOT signal
-        // detection (publisher anchor, not contains("Claude")).
-        let foreign = packages
-            .join("EvilCorp.TotallyClaude_x")
-            .join("LocalCache")
-            .join("Roaming")
-            .join("Claude");
-        fs::create_dir_all(&foreign).unwrap();
-        fs::write(foreign.join("claude_desktop_config.json"), "{}").unwrap();
-        let roaming = base.join("Roaming");
-        fs::create_dir_all(&roaming).unwrap();
-
-        let detected = claude_desktop_detected_under(Some(&packages), Some(&roaming));
-        let _ = fs::remove_dir_all(&base);
-        assert!(!detected, "foreign package must not signal Claude detected");
-    }
-
-    #[test]
     fn test_is_unc_path() {
         for unsafe_path in [
             r"\\?\UNC\server\share",
@@ -1369,7 +1200,7 @@ mod tests {
         let _guard = crate::COWORK_ENV_LOCK.lock().unwrap();
         // Override pointing at a non-existent dir → returns empty vec.
         std::env::set_var("TANDEM_COWORK_ROOT_OVERRIDE", r"C:\NonExistent\CoworkTest");
-        let results = find_cowork_workspaces();
+        let (results, _) = find_cowork_workspaces_with_stats();
         std::env::remove_var("TANDEM_COWORK_ROOT_OVERRIDE");
         assert!(results.is_empty());
     }
@@ -1383,7 +1214,7 @@ mod tests {
         fs::create_dir_all(&ws_dir).unwrap();
 
         std::env::set_var("TANDEM_COWORK_ROOT_OVERRIDE", dir.to_str().unwrap());
-        let results = find_cowork_workspaces();
+        let (results, _) = find_cowork_workspaces_with_stats();
         std::env::remove_var("TANDEM_COWORK_ROOT_OVERRIDE");
 
         // Clean up.
@@ -1609,38 +1440,6 @@ mod tests {
     }
 
     #[test]
-    fn a_junction_planted_as_the_claude_dir_refuses_the_config_signal() {
-        let mut s = Scratch::new("claude_dir_junction");
-        let roaming = s.dir.join("Roaming");
-        fs::create_dir_all(&roaming).unwrap();
-        let real = s.dir.join("real-claude");
-        fs::create_dir_all(&real).unwrap();
-        fs::write(real.join("claude_desktop_config.json"), "{}").unwrap();
-        s.junction(&roaming.join("Claude"), &real);
-
-        // Old: `is_file()` on the joined path followed it, i.e. `Present`.
-        assert_eq!(config_signal(&roaming, &roaming.join("Claude")), Signal::Refused);
-    }
-
-    #[test]
-    fn a_junction_planted_as_packages_is_not_listed_and_reads_as_detected() {
-        let mut s = Scratch::new("packages_junction");
-        let local = s.dir.join("Local");
-        fs::create_dir_all(&local).unwrap();
-        let real = s.dir.join("real-packages");
-        // A Claude package with no config and no sessions: read through, it
-        // says nothing is installed.
-        fs::create_dir_all(real.join("Claude_pzs8sxrjxfjjc").join("LocalCache")).unwrap();
-        let packages = local.join("Packages");
-        s.junction(&packages, &real);
-
-        assert!(matches!(walk_below(&local, &packages), Walk::Refused(_)));
-        // Old: `read_dir` followed it, found neither config nor sessions, and
-        // said "not detected". A refusal is reported, so the UI can say why.
-        assert!(claude_desktop_detected_under(Some(&packages), None));
-    }
-
-    #[test]
     fn a_unc_known_folder_is_never_entered_and_claims_nothing() {
         for candidate in [
             r"\\attacker\share\Roaming",
@@ -1654,7 +1453,6 @@ mod tests {
                 matches!(walk_below(base, &base.join("Claude")), Walk::Unc),
                 "{candidate} must be refused by string"
             );
-            assert_eq!(config_signal(base, &base.join("Claude")), Signal::Absent, "{candidate}");
             let found = roots_under(None, Some(base));
             assert!(found.roots.is_empty() && found.refused.is_empty(), "{candidate}: {found:?}");
         }

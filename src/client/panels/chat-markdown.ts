@@ -33,7 +33,7 @@ function escapeHtml(text: string): string {
  * or reply author) render markdown for Claude-authored text only, but that is a
  * SEMANTIC choice — a user typing `*` should not silently italicize. It is not a
  * trust boundary: Claude's output is
- * influenced by document and `.docx` content that may come from outside the
+ * influenced by document content that may come from outside the
  * project, so `author: "claude"` text is as untrusted as any other. The escaping
  * is what makes this safe, for every author.
  *

@@ -1,25 +1,5 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`populate goldens (#2610) > docx adapter (structure only: apply stamps timestamped maps) > e2e/reviewer-comments.docx 1`] = `
-{
-  "blockCount": 1,
-  "blocksSha": "7f17fd4ece47e36567d8b2f27f512fa326a3b1a3aea73621b02a65292e22e995",
-  "structure": "a014f23c564818ba33c28ff9588b0a32b75c15adee7d8a65f5c21f5e4b5d8032",
-  "textLength": 26,
-  "textSha": "538b24e6dd3fb4b2ef1eb790a8768fdc84a103b4e03f5dc3c17bd9e54022e144",
-}
-`;
-
-exports[`populate goldens (#2610) > docx adapter (structure only: apply stamps timestamped maps) > e2e/single-paragraph.docx 1`] = `
-{
-  "blockCount": 1,
-  "blocksSha": "2ed138c3d3443ac05f344fd29009e3e190f1a43a76bfab054c77dec328e5968e",
-  "structure": "b9a0f3c2b79ac8c2886f5a179a52850b1ec9b4352a5682af8ef1d969483bc74f",
-  "textLength": 23,
-  "textSha": "bbddcb8e68cc25de560de6860d1ce1d0782d2cc34959e29de2e5555898edc1b2",
-}
-`;
-
 exports[`populate goldens (#2610) > md adapter > autolink: astral before email 1`] = `
 {
   "blockCount": 1,

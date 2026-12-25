@@ -54,8 +54,9 @@ Usage:
   tandem setup                      Print first-run setup guidance (setup is wizard-driven)
   tandem setup --apply              Write MCP config to detected AI clients non-interactively
   tandem setup --apply --force      Apply to default paths regardless of detection
-  tandem setup --apply --target=claude-code|claude-desktop|opencode
-                                    Restrict --apply to specific client(s)
+  tandem setup --apply --target=<client>
+                                    Restrict --apply to claude-code, claude-desktop,
+                                    opencode or codex (repeatable)
   tandem setup --apply --with-channel-shim
                                     Also register the stdio channel shim (legacy opt-in)
   tandem setup --apply --without-channel-shim

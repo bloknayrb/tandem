@@ -14,7 +14,8 @@
  * A scratchpad's own text is not sent: `useScratchpadPersistence` keeps that.
  *
  * Limits, on purpose: the copies live in this window, so closing or reloading
- * it before they are sent loses them (#1134).
+ * it before they are sent loses them. `unsent-changes.svelte.ts` asks first
+ * while the server is out of reach (#1134).
  */
 import * as Y from "yjs";
 import { API_WINDOW_COPY } from "../../shared/api-paths.js";
@@ -36,6 +37,7 @@ import {
 } from "../../shared/window-copy.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { writeUserChat } from "./chat-row.js";
+import { hasUnsentText, trackUnsentChanges } from "./unsent-changes.svelte.js";
 
 /** What to tell the user about one document. Never made for one that lost nothing. */
 export interface WindowCopyReport {
@@ -114,7 +116,6 @@ export function createWindowCopies(deps: {
 }): WindowCopies {
   const request = deps.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  const edited = new WeakSet<Y.Doc>();
   const synced = new Map<string, Y.Doc>();
   let openIds: ReadonlySet<string> | null = null;
   let waiting: WindowCopy[] = [];
@@ -218,16 +219,7 @@ export function createWindowCopies(deps: {
 
   return {
     track(documentId, ydoc, provider) {
-      // The body only: the cursor, comments and read marks are written to the
-      // same Y.Doc, and moving the cursor is not an edit.
-      ydoc.getXmlFragment("default").observeDeep((_events, tr) => {
-        if (tr.local) edited.add(ydoc);
-      });
-      // Not `hasUnsyncedChanges`: each reconnect sets the count to 1 before the
-      // server has accepted anything, so a refused window always reads true.
-      provider.on("unsyncedChanges", ({ number }) => {
-        if (number === 0) edited.delete(ydoc);
-      });
+      trackUnsentChanges(ydoc, provider);
       provider.on("synced", ({ state }) => {
         if (!state || waiting.length === 0) return;
         synced.set(documentId, ydoc);
@@ -236,6 +228,7 @@ export function createWindowCopies(deps: {
     },
 
     trackControl(ydoc, provider) {
+      trackUnsentChanges(ydoc, provider);
       control = ydoc;
       controlInstallId = deps.getInstallId();
       let everSynced = false;
@@ -281,7 +274,7 @@ export function createWindowCopies(deps: {
       for (const tab of tabs) {
         // The dirty mirror covers text the server had but had not saved.
         const dirty = tab.ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_DIRTY) === true;
-        const unsaved = !isScratchpadPath(tab.filePath) && (edited.has(tab.ydoc) || dirty);
+        const unsaved = !isScratchpadPath(tab.filePath) && (hasUnsentText(tab.ydoc) || dirty);
         const comments = ownPendingComments(tab.ydoc);
         if (!unsaved && comments.length === 0) continue;
         waiting.push({

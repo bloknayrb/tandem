@@ -269,7 +269,7 @@ const REFUSED_READ_LINE = `This page can't show what chat is set to, because Tan
   <p class="settings-hint answerer-note">
     {#if ACP_ENABLED}
       Connected assistant is an app you connect, or the assistant Tandem runs for you. Choose
-      Claude Code or OpenCode in AI Assistant.
+      it in AI Assistant.
     {:else}
       Connected assistant is an app you connect, or the Claude Tandem runs for you.
     {/if}
@@ -277,8 +277,8 @@ const REFUSED_READ_LINE = `This page can't show what chat is set to, because Tan
     {#if shownAnswerer === "local"}
       An app that is already connected can still read your documents and comments when it asks.
       {#if ACP_ENABLED}
-        Tandem stops the OpenCode it runs, and doesn't start or wake its own Claude, until you
-        switch back.
+        Tandem stops any other assistant it runs, and doesn't start or wake its own Claude, until
+        you switch back.
       {:else}
         Tandem doesn't start or wake its own Claude until you switch back.
       {/if}

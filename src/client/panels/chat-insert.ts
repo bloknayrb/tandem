@@ -1,9 +1,11 @@
 import type { Editor } from "@tiptap/core";
+import { isPlaintextFormat } from "../../shared/plaintext-format";
 import type { AuthorshipRange } from "../../shared/types";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
 import { stepBelowFrontmatter } from "../editor/extensions/frontmatter-guard";
 import { ranChange } from "../editor/utils/applied-run";
 import { markdownToSlice } from "../editor/utils/markdown-paste";
+import { buildPlainTextSlice, pasteTarget } from "../editor/utils/plain-paste";
 
 /**
  * Insert one chat body through the sanitized paste parser in one history
@@ -22,21 +24,21 @@ export function insertChatMarkdown(
   author: AuthorshipRange["author"],
   format?: string,
 ): boolean {
-  const slice = markdownToSlice(markdown, editor.schema, format);
   // At the edge of a note's front matter, where the caret is when a note opens,
   // the text goes to a paragraph below it.
-  let transaction = stepBelowFrontmatter(editor.state) ?? editor.state.tr;
-  if (slice) {
-    transaction = transaction.replaceSelection(slice);
-  } else {
-    // Plain text bypasses Tiptap's HTML-string content path.
-    transaction = transaction.insertText(
-      markdown,
-      transaction.selection.from,
-      transaction.selection.to,
-    );
+  const transaction = stepBelowFrontmatter(editor.state) ?? editor.state.tr;
+  const { $from } = transaction.selection;
+  const target = { format, inside: pasteTarget($from), atStart: $from.parentOffset === 0 };
+  // A code block holds lines of text and nothing else.
+  if ($from.parent.type.spec.code) transaction.insertText(markdown.replace(/\r\n?/g, "\n"));
+  else {
+    const slice =
+      // A plain-text file's text is never read as Markdown, as in a paste.
+      (isPlaintextFormat(format) ? null : markdownToSlice(markdown, editor.schema, target)) ??
+      // Plain text bypasses Tiptap's HTML-string content path.
+      buildPlainTextSlice(markdown, editor.schema, $from.marks(), target);
+    transaction.replaceSelection(slice);
   }
-  // Both branches reassign `transaction` above, so one setMeta covers each.
   transaction
     .setMeta("addToHistory", true)
     .setMeta(AUTHORSHIP_ORIGIN_META, author)

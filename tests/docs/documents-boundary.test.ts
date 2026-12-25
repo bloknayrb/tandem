@@ -283,6 +283,13 @@ const FAN_IN = [
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
   "server/events/queue.ts -> server/documents/dirty.ts (value) x1",
+  // The direct-edits review: its setting is saved when it changes, the edit tools
+  // record what they change, and a closed file's colours outlive its session (#1517).
+  "server/events/queue.ts -> server/documents/review-choice.ts (value) x1",
+  "server/index.ts -> server/documents/closed-attribution.ts (value) x1",
+  "server/mcp/direct-edit-recording.ts -> server/documents/direct-edits.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/closed-attribution.ts (value) x1",
+  "server/mcp/routes/sessions.ts -> server/documents/closed-attribution.ts (value) x1",
   // #2610: the md adapter's parse skips the (bounded but costly) parse when the
   // pre-parse block count already refuses the document, by the same function
   // `assertPreparedFits` runs, so the two can never disagree.
@@ -335,12 +342,17 @@ const FAN_IN = [
   //
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
-  "server/mcp/docx-apply.ts -> server/documents/reload-family.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
+  "server/mcp/restore-backup.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/backups.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/reload-family.ts (value) x1",
   // Settings > Replay tutorial (#2605): restores welcome.md's original text
   // through the family's write-and-reload core, then resets the seeds.
+  "server/mcp/routes/pmd-comments.ts -> server/documents/pmd-comment-choice.ts (value) x1",
+  "server/mcp/routes/pmd-comments.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/replay-tutorial.ts -> server/documents/reload-family.ts (value) x1",
   // document-service reaching in is the point of the conflict split: it read
   // `Y_MAP_EXTERNAL_CONFLICT` through a helper it owned, so the watcher had to
@@ -371,6 +383,8 @@ const FAN_IN = [
   "server/mcp/document-service.ts -> server/documents/scratchpad-session.ts (value) x1",
   // A .pmd's explicit save merges the body into the file on disk: the branch
   // of `saveDocumentToDisk` that lives beside it to keep that file in size.
+  // The save catch reads `PmdSaveRefusal` itself, now that no `.docx` refusal shares the arm.
+  "server/mcp/document-service.ts -> server/documents/pmd-save.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/conflict.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/dirty.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-save.ts (value) x1",
@@ -400,6 +414,7 @@ const FAN_IN = [
   "server/mcp/routes/read-only-file.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/mode-release.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/open.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/routes/pmd-pages.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/pmd-view.ts -> server/documents/registry.ts (value) x1",
   // Replay tutorial opens welcome.md the way `POST /api/open` does (#2605).
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",
@@ -421,13 +436,50 @@ const FAN_OUT = [
   "server/documents/dirty.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/dirty.ts -> shared/constants.ts (value) x1",
   "server/documents/dirty.ts -> shared/origins.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> server/annotations/pmd-comment-store.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> shared/origins.ts (value) x1",
+  "server/documents/pmd-comment-choice.ts -> shared/pmd/comments-state.ts (type) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/arbiter-merge.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/pmd-comment-store.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/schema.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/file-io/mdast-ydoc.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/file-io/pmd/comment-list.ts (type) x1",
+  "server/documents/pmd-comments-in.ts -> server/file-io/pmd/save-error.ts (type) x1",
+  "server/documents/pmd-comments-in.ts -> server/file-io/regular-file.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/notifications.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/positions.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> shared/origins.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> shared/pmd/path.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> shared/positions/types.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> shared/sanitize.ts (value) x1",
+  "server/documents/pmd-comments-in.ts -> shared/types.ts (type) x1",
+  "server/documents/pmd-comments-in.ts -> shared/utils.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/annotations/pmd-comment-store.ts (type) x1",
+  "server/documents/pmd-comments-out.ts -> server/annotations/projection.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/file-io/pmd/comments-out.ts (type) x1",
+  "server/documents/pmd-comments-out.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/mode.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> server/positions.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/client-attribution.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/sanitize.ts (value) x1",
+  "server/documents/pmd-comments-out.ts -> shared/types.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-io/pmd/comments-out.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-io/regular-file.ts (value) x1",
   "server/documents/populate.ts -> server/events/queue.ts (value) x1",
   "server/documents/populate.ts -> server/file-io/index.ts (value) x1",
   "server/documents/populate.ts -> server/notifications.ts (value) x1",
   "server/documents/populate.ts -> server/session/manager.ts (value) x1",
   "server/documents/populate.ts -> shared/constants.ts (value) x1",
   "server/documents/populate.ts -> shared/origins.ts (value) x1",
-  "server/documents/populate.ts -> shared/types.ts (type) x1",
   "server/documents/populate.ts -> shared/utils.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/doc-hash.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/rename-recovery.ts (value) x1",
@@ -471,8 +523,7 @@ const FAN_OUT = [
   // The reload family, moved here by Unit 7c. Eight of these eleven were new
   // edges OUT of documents/ that did not exist before, because the code that
   // makes them used to live in mcp/ — they are the accounting cost of turning
-  // six inbound rows into four, and every one is one-directional. (Ten rows
-  // since #1982 moved the `.docx` size-gate edge to `sync-state-cap.ts`.)
+  // six inbound rows into four, and every one is one-directional.
   "server/documents/reload-family.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/index.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/line-endings.ts (value) x1",
@@ -499,9 +550,7 @@ const FAN_OUT = [
   "server/documents/keep-unsaved.ts -> shared/utils.ts (value) x1",
   "server/documents/autosave.ts -> shared/utils.ts (value) x1",
   "server/documents/open.ts -> server/file-io/index.ts (value) x1",
-  // The .docx ship-dark flag (ADR-053): open.ts asks it which extensions a build accepts.
   "server/documents/open.ts -> server/annotations/key-identity.ts (value) x1",
-  "server/documents/open.ts -> server/file-io/docx-flag.ts (value) x1",
   // #2400: the 8.3 short-name expansion `resolveAndValidatePath` runs after its
   // UNC screens. The only filesystem behaviour that change added.
   "server/documents/open.ts -> server/file-io/short-names.ts (value) x1",
@@ -522,17 +571,14 @@ const FAN_OUT = [
   "server/documents/open.ts -> shared/types.ts (type) x1",
   "server/documents/open.ts -> shared/windows-path-safety.ts (value) x1",
   // #1982: the sync-state limit. `sync-state-cap.ts` measures and refuses
-  // (populate, the watcher reload and the restore pre-write check import it), and
-  // it took over the restore's `.docx` size-gate call from reload-family, whose
-  // row it replaces. `block-count.ts` is its pure pre-parse lower bound.
+  // (populate, the watcher reload and the restore pre-write check import it).
+  // `block-count.ts` is its pure pre-parse lower bound.
   // `open-state-cap.ts` is the open paths' half: the admission, the session
   // pre-check and the refusal cleanup (it took `evictPartialDocStateAndAuthorship`
   // out of `open.ts`, hence its constants/origins rows).
   "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
-  // #2621 review: the `.docx` sidecar read moved out of reload-family (its
-  // size check reads the limit), and an over-limit session's edits are kept as
+  // #2621 review: an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
-  "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
   "server/documents/editable-tier.ts -> server/file-io/short-names.ts (value) x1",
   "server/documents/editable-tier.ts -> server/mcp/repo-files.ts (value) x1",
   "server/documents/editable-tier.ts -> server/platform.ts (value) x1",
@@ -587,7 +633,38 @@ const FAN_OUT = [
   "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/origins.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/types.ts (type) x1",
-  "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
+  // The direct-edits review and #1517: the recorded edits, the colours carried
+  // over a content swap, and the record a closed file leaves beside the sessions.
+  "server/documents/attribution.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/attribution.ts -> shared/constants.ts (value) x1",
+  "server/documents/attribution.ts -> shared/direct-edits/locate.ts (value) x1",
+  "server/documents/attribution.ts -> shared/direct-edits/record.ts (value) x1",
+  "server/documents/attribution.ts -> shared/positions/types.ts (value) x1",
+  "server/documents/attribution.ts -> shared/positions/ydoc.ts (value) x1",
+  "server/documents/attribution.ts -> shared/types.ts (value) x1",
+  "server/documents/attribution.ts -> shared/utils.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/annotations/doc-hash.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/file-io/private-dir.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/file-io/reaper.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/platform.ts (value) x1",
+  "server/documents/closed-attribution.ts -> server/session/manager.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/constants.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/direct-edits/record.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/origins.ts (value) x1",
+  "server/documents/closed-attribution.ts -> shared/types.ts (type) x1",
+  "server/documents/direct-edits.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/constants.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/direct-edits/locate.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/direct-edits/record.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/origins.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/positions/ydoc.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/utils.ts (value) x1",
+  "server/documents/direct-edits.ts -> shared/yjs-state-size.ts (value) x1",
+  "server/documents/review-choice.ts -> server/session/manager.ts (value) x1",
+  "server/documents/review-choice.ts -> shared/constants.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
   // #2610: the parse refusals' reasons join the FILE_TOO_LARGE reason union.
   "server/documents/sync-state-cap.ts -> server/file-io/md-parse.ts (type) x1",
@@ -642,6 +719,15 @@ const FAN_OUT = [
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/pmd-restore.ts -> shared/constants.ts (value) x1",
+  // Keep a .pmd's recorded page layout across a save.
+  "server/documents/pmd-save-layout.ts -> server/file-io/md-parse-worker.ts (type) x1",
+  "server/documents/pmd-save-layout.ts -> server/file-io/pmd-record.ts (value) x1",
+  "server/documents/pmd-save-layout.ts -> server/file-io/pmd/container.ts (value) x1",
+  "server/documents/pmd-save-layout.ts -> server/file-io/pmd/record-layout.ts (value) x1",
+  // Where a refused .pmd save stopped, as flat offsets (#2799).
+  "server/documents/pmd-save-spot.ts -> server/file-io/mdast-ydoc.ts (value) x1",
+  "server/documents/pmd-save-spot.ts -> server/file-io/pmd/save-error.ts (type) x1",
+  "server/documents/pmd-save-spot.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/index.ts (value) x1",
   "server/documents/pmd-save.ts -> server/file-io/md-parse-worker.ts (type) x1",
@@ -665,6 +751,7 @@ const FAN_OUT = [
   // the move. `isSweepTrimmed` recognises it, and `unionTombstones` (rename
   // recovery's own merge of two files' tombstones) carries its records over.
   "server/documents/short-name-records.ts -> server/annotations/orphan-sweep.ts (value) x1",
+  "server/documents/short-name-records.ts -> server/annotations/pmd-comment-store.ts (value) x1",
   "server/documents/short-name-records.ts -> server/annotations/rename-recovery.ts (value) x1",
   // #2362: the shape of the callback `wireAnnotationStore` hands to that module.
   "server/documents/stale-session-anchors.ts -> server/annotations/rename-recovery.ts (type) x1",

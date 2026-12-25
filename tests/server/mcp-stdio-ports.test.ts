@@ -12,8 +12,7 @@
  * caller's HOME and walks PATH, and neither belongs in a wiring test.
  */
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDoctor } from "../../src/cli/doctor.js";
 import { startMcpServerStdio } from "../../src/server/mcp/server.js";

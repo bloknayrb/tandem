@@ -5,6 +5,32 @@ import { getTokenFilePath, readTokenFromFile } from "../../shared/auth/token-fil
 
 export { getTokenFilePath, readTokenFromFile } from "../../shared/auth/token-file.js";
 
+/**
+ * Read the token file, looking again for up to 250 ms while it can't be read:
+ * a virus scanner or a rotation can hold it for a moment on Windows. Throws
+ * when it still can't be, so a token that may be there is never replaced.
+ * With `waitForToken`, an empty file is looked at again too: the process that
+ * won the race creates the file and then fills it (#2570).
+ */
+async function readSettledToken(waitForToken: boolean): Promise<string | null> {
+  for (let i = 0; i < 5; i++) {
+    const token = await readTokenFromFile().catch(() => undefined);
+    if (token || (token === null && !waitForToken)) return token;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return readTokenFromFile();
+}
+
+/** The stored token, or null when there is none. Exits when the file stays unreadable. */
+export async function readTokenAtStartup(): Promise<string | null> {
+  try {
+    return await readSettledToken(false);
+  } catch (err) {
+    console.error("[Tandem] FATAL: cannot read auth token file:", err);
+    process.exit(1);
+  }
+}
+
 export async function writeTokenToFile(token: string): Promise<string> {
   const filePath = getTokenFilePath();
   const dir = path.dirname(filePath);
@@ -33,9 +59,9 @@ export async function writeTokenToFile(token: string): Promise<string> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") {
       // Concurrent start won the race — read and adopt their token.
-      const existing = await readTokenFromFile();
+      const existing = await readSettledToken(true);
       if (existing) return existing;
-      // File exists but is empty (degenerate race) — fall through to overwrite below.
+      // File exists and stayed empty (a kill mid-write) — fall through to overwrite below.
       fh = await fs.promises.open(filePath, "w");
     } else {
       throw err;
@@ -90,7 +116,7 @@ export async function loadOrCreateToken(): Promise<string> {
     return envToken.trim();
   }
 
-  const existing = await readTokenFromFile();
+  const existing = await readTokenAtStartup();
   if (existing) {
     console.error("[Tandem] auth token loaded from file");
     return existing;

@@ -18,7 +18,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
@@ -33,7 +32,6 @@ import {
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import {
   callerOwnerInfo,
@@ -46,6 +44,8 @@ import {
   switchRefusal,
   takeFreshDocument,
 } from "../../src/server/mcp/owned-op.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { runWithMcpContext } from "../../src/server/sessions/context.js";
 import { isDocOpQueueBusy, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import {
@@ -66,12 +66,12 @@ import { withInternal } from "../../src/shared/origins.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
 
-const REGISTRARS: Array<(server: McpServer) => void> = [
+const REGISTRARS: Array<(server: ToolHost) => void> = [
   registerDocumentTools,
   registerAnnotationTools,
   registerNavigationTools,
   registerAwarenessTools,
-  registerApplyTools,
+  registerRestoreBackupTool,
   (server) =>
     registerDiagnosticsTools(server, {} as Parameters<typeof registerDiagnosticsTools>[1]),
 ];

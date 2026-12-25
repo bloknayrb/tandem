@@ -36,7 +36,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import type { Request, Response } from "express";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
@@ -604,7 +604,12 @@ describe("A2: agentIdentity is stripped from inbox items", () => {
  * Declaring either would change `tools/list` and hand Claude a field that
  * means nothing to it.
  */
-const STRIPPED_ON_PURPOSE = ["heldInSolo", "agentIdentity", "clientAttribution"] as const;
+const STRIPPED_ON_PURPOSE = [
+  "heldInSolo",
+  "agentIdentity",
+  "clientAttribution",
+  "promotedAt",
+] as const;
 
 /**
  * Keys sanitize reads only to choose a branch or derive another value, and
@@ -645,6 +650,7 @@ function fixtureValues(doc: Y.Doc) {
     agentIdentity: AGENT_IDENTITY,
     clientAttribution: "opencode",
     promotedFrom: "note",
+    promotedAt: 1_700_000_000_400,
     importSource: { author: "Reviewer", file: "review.docx", commentId: "9" },
     suggestedText: "walk proposal",
   };
@@ -959,7 +965,12 @@ async function getAnnotationsDeclared() {
   };
 }
 
-const ANNOTATION_STRIPPED = ["heldInSolo", "agentIdentity", "clientAttribution"] as const;
+const ANNOTATION_STRIPPED = [
+  "heldInSolo",
+  "agentIdentity",
+  "clientAttribution",
+  "promotedAt",
+] as const;
 const REPLY_STRIPPED = ["heldInSolo", "agentIdentity", "private", "importAuthor"] as const;
 
 describe("G1: getAnnotations on a reopened tab with stale Solo markers", () => {
@@ -1082,7 +1093,7 @@ describe("G4: an invalid declared value still fails as it does today", () => {
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
     expect(result.content[0]?.text).toMatch(
-      /^MCP error -32602: Output validation error: Invalid structured content for tool tandem_getAnnotations/,
+      /^Output validation error: Invalid structured content for tool tandem_getAnnotations/,
     );
   });
 });

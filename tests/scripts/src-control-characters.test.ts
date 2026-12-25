@@ -1,7 +1,7 @@
 /**
  * No raw C0 control character may sit in a `src/` file.
  *
- * `docx-comments.ts` carried three raw NUL bytes as `importAnnotationId`'s hash
+ * A since-removed file, `docx-comments.ts`, carried three raw NUL bytes as `importAnnotationId`'s hash
  * delimiter. Node read them fine, so every audit built on `SRC_FILES` saw the
  * real content and nothing was wrong at runtime — but `grep` and ripgrep
  * classify a NUL-bearing file as binary and print `Binary file … matches`
@@ -19,10 +19,9 @@
  *
  * **Scope is `src/` and `tests/`.** `src/` is what the motivating grep-based
  * PostToolUse hooks cover. `tests/` was added after it earned itself the same
- * way the guard did: a raw NUL went into `docx-comments.test.ts` while its
+ * way the guard did: a raw NUL went into a spec file while its
  * delimiter specs were being edited, and this file — scoped to `src/` — watched
- * it happen. That tree holds the vectors, so it is the second-likeliest place
- * for the mistake, and it is read by exactly the greps that go blind on it.
+ * it happen. That tree is read by exactly the greps that go blind on it.
  *
  * Still NOT covered, and a control character in one of these would pass
  * unnoticed: `scripts/`, `docs/`, `src-tauri/`, and `skills/tandem/SKILL.md` —
@@ -92,12 +91,12 @@ describe("src/ and tests/ carry no raw control characters", () => {
     expect(offendersIn(SRC_FILES)).toStrictEqual([]);
   });
 
-  it("finds every offender in tests/, where the delimiter vectors live", () => {
+  it("finds every offender in tests/", () => {
     const files = testFiles();
     expect(files.size, "control: the sweep found test files").toBeGreaterThan(100);
-    // The sweep must reach the file that motivated widening it, or it is
-    // measuring a tree that happens to be clean somewhere else.
-    expect(files.has("tests/server/docx-comments.test.ts")).toBe(true);
+    // The sweep must descend into subdirectories, or it is measuring a tree that
+    // happens to be clean somewhere else.
+    expect(files.has("tests/server/annotations/legacy-envelope.test.ts")).toBe(true);
     expect(offendersIn(files)).toStrictEqual([]);
   });
 

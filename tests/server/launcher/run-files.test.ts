@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runFileText } from "../../../src/server/launcher/run-file-value.js";
 import {
   ALWAYS_DISABLED_PLUGIN_KEY,
   buildRunMcpConfig,
@@ -24,7 +25,6 @@ import {
   realRunFileAcl,
   resetVerifiedLauncherDirsForTests,
   runFileReadsBack,
-  runFileText,
   SETTINGS_READ_MAX_BYTES,
   SETTINGS_READ_MAX_KEYS,
   sweepRunFiles,

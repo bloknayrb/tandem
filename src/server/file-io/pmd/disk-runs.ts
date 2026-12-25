@@ -13,7 +13,14 @@ import type { Nodes, PhrasingContent, Root } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
-import { directiveStep, keptUnread, parseBody, treeRefs } from "./blocks.js";
+import {
+  directiveStep,
+  keptUnread,
+  type ParseBodyResult,
+  type PmdBlock,
+  parseBody,
+  treeRefs,
+} from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
 /** What the disk body read as: its definitions, and what its references read as. */
@@ -30,7 +37,7 @@ export interface DiskReads {
   legacy: ReadonlyMap<string, PhrasingContent[]>;
   /** The text of each disk paragraph or heading of plain text only. */
   texts: ReadonlySet<string>;
-  /** What splitting may still cost in this save (a run's length squared each). */
+  /** What splitting may still cost in this pass (a run's length squared each). */
   splitBudget: { left: number };
 }
 
@@ -45,11 +52,28 @@ const SPLIT_MAX = 1000;
 /** A split this cheap (a run of 200 characters) is not counted against the budget. */
 const SPLIT_FREE = 200 * 200;
 
-/** Splitting's cost in one save: about four runs at the cap. */
+/**
+ * Splitting's cost in one pass over a body: about four runs at the cap. Each
+ * pass of a save (the edit, the disk side, each read-back) has its own.
+ */
 const SPLIT_BUDGET = 4 * SPLIT_MAX * SPLIT_MAX;
 
-export function diskReads(body: string): DiskReads {
-  const disk = parseBody(body);
+/** Raw block sources anywhere in a body, as the reader gives them. */
+export function rawSources(body: string): Set<string> {
+  const out = new Set<string>();
+  const visit = (blocks: PmdBlock[]) => {
+    for (const b of blocks) {
+      if (b.kind === "leaf" && b.node.type === "html") out.add(b.node.value);
+      if (b.kind === "quote") visit(b.children);
+      if (b.kind === "list") for (const it of b.items) visit(it.children);
+    }
+  };
+  visit(parseBody(body).blocks);
+  return out;
+}
+
+/** What a parsed body reads as. */
+export function diskReads(disk: Pick<ParseBodyResult, "blocks" | "refs">): DiskReads {
   const readings = new Set<string>();
   const spellings = new Set<string>();
   const legacy = new Map<string, PhrasingContent[]>();
@@ -74,6 +98,35 @@ export function diskReads(body: string): DiskReads {
     legacy,
     texts,
     splitBudget: { left: SPLIT_BUDGET },
+  };
+}
+
+/**
+ * What the disk body reads as under the edited definitions: what the edit,
+ * the disk side of matching and the read-back all judge a merged run by. The
+ * three must agree on it, or an unedited block does not match itself and is
+ * written anew from a wrong split. The disk's own reading would not do: after
+ * two links swap targets, one text and target stands for the other's link.
+ *
+ * `refs` also holds the definitions the edit removed, so that a link using one
+ * is still seen (`usesRemovedDefinition`).
+ */
+export function savedReads(diskBody: string, refs: RefMap, before: DiskReads): DiskReads {
+  const { readings, spellings } = diskReads(parseBody(diskBody, { refs }));
+  return { ...before, refs: new Map([...before.refs, ...refs]), readings, spellings };
+}
+
+/**
+ * `reads` with what `more` reads as added; its definitions stay its own. For
+ * the read-back: a run kept whole because the disk has a link spelled so must
+ * be kept whole in the written body too, though the edit removed that link.
+ */
+export function joinReads(reads: DiskReads, more: DiskReads | undefined): DiskReads {
+  if (!more) return reads;
+  return {
+    ...reads,
+    readings: new Set([...reads.readings, ...more.readings]),
+    spellings: new Set([...reads.spellings, ...more.spellings]),
   };
 }
 
@@ -104,11 +157,15 @@ function readingOf(n: HtmlRun): string | undefined {
 
 /**
  * The raw runs to write for an editor raw run, or null when it no longer
- * reads as raw runs (it is then written as text). With no disk reads (the
- * read-back, the disk side of matching) a run reading as raw runs is kept.
+ * reads as raw runs (it is then written as text). With no disk reads a run
+ * reading as raw runs is kept whole. A body read back is judged with
+ * its own and the disk's (`savedReads`).
  * The disk's readings decide only how a merged run splits: a run edited to
  * read as no run of the disk (a link's text or name changed) is kept as long
- * as it reads as raw runs under the edited definitions.
+ * as it reads as raw runs under the edited definitions. With disk reads it
+ * comes back as the runs it reads as, as the disk's own nodes do: whether a
+ * run would start a block (`blockLikeRunsAsText`) is then judged for each
+ * alike.
  */
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
@@ -118,7 +175,7 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
     if (!back?.every((n) => onDisk(n, before))) continue;
     const pieces = splitOdd(back, maps, before);
     if (!pieces) return null;
-    return pieces.length > back.length ? html(pieces) : [{ type: "html", value }];
+    return html(pieces);
   }
   // A run that may need splitting but costs too much to try is written as
   // text (and the loss reported): kept whole, merged references would read
@@ -126,7 +183,8 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
   if (affordable(value, before)) {
     const pieces = splitInto(value, maps, before);
     if (pieces) return html(pieces);
-    return readsRaw(value, maps) ? [{ type: "html", value }] : null;
+    const back = readsRaw(value, maps);
+    return back && html(back.map((n) => n.value));
   }
   // Too long to split whole (a long image beside merged references): split
   // only its references, each at its own cost, keeping one that splits into
@@ -134,7 +192,7 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
   const back = readsRaw(value, maps);
   const pieces = back && splitOdd(back, maps, before);
   if (!back || !pieces) return null;
-  return pieces.length > back.length ? html(pieces) : [{ type: "html", value }];
+  return html(pieces);
 }
 
 /**

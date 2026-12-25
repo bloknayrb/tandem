@@ -21,12 +21,16 @@ import { noticeAction } from "../../src/client/status/addressed-ai-notice";
 import {
   isTandemAgentKind,
   otherAgent,
+  recipientInProse,
+  setConnectedRecipientSource,
   setOtherAgentSource,
   tandemAgentName,
 } from "../../src/client/status/tandem-agent.svelte";
 import { buildTabMenuContext } from "../../src/client/tabs/tab-context-menu";
 import { chatReplyRefusal } from "../../src/server/sessions/ownership-refusal";
 import { setTandemAgentName } from "../../src/server/sessions/tandem-agent-name";
+import type { AcpAgentKind } from "../../src/shared/acp/contract";
+import type { ClientAttribution } from "../../src/shared/client-attribution";
 import {
   batchSendTo,
   cardAuthor,
@@ -65,8 +69,8 @@ const INPUT: Indicator = {
 const label = (id: string) => getActionsMap().get(id)?.label;
 
 let undo: () => void = () => {};
-function choose() {
-  const agent = { view: BUSY, start: vi.fn(), turnOff: vi.fn() };
+function choose(kind: AcpAgentKind = "opencode") {
+  const agent = { kind, view: BUSY, start: vi.fn(), turnOff: vi.fn() };
   undo = setOtherAgentSource(() => agent);
   return agent;
 }
@@ -132,30 +136,71 @@ describe("where a comment goes, by name (ADR-060 D1)", () => {
 
   it("says OpenCode on every send control while Tandem runs it, and Claude again after", () => {
     const label = createAgentLabel();
-    const menu = () => buildAnnotationMenuContext(NOTE, false, false).toOpenCode;
-    expect([label.recipient, cardSendTo(), menu()]).toEqual(["Claude", "Send to Claude", false]);
+    const menu = () => buildAnnotationMenuContext(NOTE, false, false).sendTo;
+    expect([label.recipient, cardSendTo(), menu()]).toEqual(["Claude", "Send to Claude", "claude"]);
     choose();
-    expect([label.recipient, cardSendTo(), menu()]).toEqual(["OpenCode", "Send to OpenCode", true]);
+    expect([label.recipient, cardSendTo(), menu()]).toEqual([
+      "OpenCode",
+      "Send to OpenCode",
+      "opencode",
+    ]);
     expect(batchSendTo()).toEqual({ request: "Send 2 to OpenCode", commit: "Send to OpenCode" });
     undo();
-    expect([label.recipient, cardSendTo(), menu()]).toEqual(["Claude", "Send to Claude", false]);
+    expect([label.recipient, cardSendTo(), menu()]).toEqual(["Claude", "Send to Claude", "claude"]);
+  });
+
+  it("names Codex on the same controls while Tandem runs that", () => {
+    choose("codex");
+    expect(createAgentLabel().recipient).toBe("Codex");
+    expect(cardSendTo()).toBe("Send to Codex");
+    expect(buildAnnotationMenuContext(NOTE, false, false).sendTo).toBe("codex");
+    expect(buildTabMenuContext([], "a").tandemAgent).toBe("codex");
+  });
+
+  it("names the connected AI while Tandem runs no other agent (#2455)", () => {
+    let kind = $state<ClientAttribution>("claude");
+    const undoConnected = setConnectedRecipientSource(() => kind);
+    try {
+      const recipient = createAgentLabel();
+      const menu = () => buildAnnotationMenuContext(NOTE, false, false).sendTo;
+      expect([cardSendTo(), menu(), recipientInProse()]).toEqual([
+        "Send to Claude",
+        "claude",
+        "Claude",
+      ]);
+      kind = "codex";
+      expect([recipient.recipient, cardSendTo(), menu()]).toEqual([
+        "Codex",
+        "Send to Codex",
+        "codex",
+      ]);
+      expect(cardWorking().title).toBe("Your AI is working on this annotation");
+      expect(cardAuthor(), "a byline names the writer, not who is connected").toBe("Claude");
+      kind = "other";
+      expect([cardSendTo(), recipientInProse()]).toEqual(["Send to Assistant", "your assistant"]);
+      const off = noticeAction({ kind: "ai-off" }, "Comment", recipientInProse());
+      expect(off.message).toContain("Your assistant won't see it");
+      choose();
+      expect(cardSendTo(), "the agent Tandem runs comes first").toBe("Send to OpenCode");
+    } finally {
+      undoConnected();
+    }
+    undo();
+    expect(cardSendTo()).toBe("Send to Claude");
   });
 
   it("names OpenCode in the tab menu's Release and in the Getting started list", () => {
-    const releases = () => buildTabMenuContext([], "a").tandemRunsOpenCode;
-    expect(releases()).toBe(false);
+    const releases = () => buildTabMenuContext([], "a").tandemAgent;
+    expect(releases()).toBe("claude");
     choose();
-    expect(releases()).toBe(true);
+    expect(releases()).toBe("opencode");
     const { container, unmount } = render(OnboardingTutorial, {
       props: {
         reviewed: false,
         asked: false,
         edited: false,
         allDone: false,
-        showCowork: false,
-        coworkStatus: null,
         onDismiss: vi.fn(),
-        onCoworkAdvance: vi.fn(),
       },
     });
     const ask = container.querySelector("[data-testid='tutorial-item-ask']")?.textContent;

@@ -41,7 +41,10 @@ const INDEX_HTML = readFileSync(join(ROOT, "index.html"), "utf-8");
 
 type Block = Map<string, string>;
 
-function themeBlocks(): { root: Block; dark: Block; warm: Block; console: Block } {
+/** Console's second color set, which overrides the console block. */
+const SLATE = '[data-console-colors="slate"]:where([data-theme="console"])';
+
+function themeBlocks(): { root: Block; dark: Block; warm: Block; console: Block; slate: Block } {
   const css = [...INDEX_HTML.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
     .map((m) => stripCssComments(m[1]))
     .join("\n");
@@ -51,6 +54,7 @@ function themeBlocks(): { root: Block; dark: Block; warm: Block; console: Block 
     '[data-theme="dark"]': undefined,
     '[data-theme="warm"]': undefined,
     '[data-theme="console"]': undefined,
+    [SLATE]: undefined,
   };
   ast.walkRules((rule) => {
     // Top-level rules only: the forced-colors block's `:root, [data-theme="dark"]`
@@ -69,9 +73,10 @@ function themeBlocks(): { root: Block; dark: Block; warm: Block; console: Block 
   const dark = wanted['[data-theme="dark"]'];
   const warm = wanted['[data-theme="warm"]'];
   const consoleBlock = wanted['[data-theme="console"]'];
-  if (!root || !dark || !warm || !consoleBlock)
-    throw new Error("index.html is missing a :root, dark, warm or console block");
-  return { root, dark, warm, console: consoleBlock };
+  const slate = wanted[SLATE];
+  if (!root || !dark || !warm || !consoleBlock || !slate)
+    throw new Error("index.html is missing a :root, dark, warm, console or slate block");
+  return { root, dark, warm, console: consoleBlock, slate };
 }
 
 const BLOCKS = themeBlocks();
@@ -81,6 +86,7 @@ const THEMES = {
   dark: [BLOCKS.dark, BLOCKS.root],
   warm: [BLOCKS.warm, BLOCKS.root],
   console: [BLOCKS.console, BLOCKS.root],
+  slate: [BLOCKS.slate, BLOCKS.console, BLOCKS.root],
 } as const;
 type Theme = keyof typeof THEMES;
 
@@ -273,7 +279,7 @@ const NON_TEXT_GROUNDS: Ground[] = [
   plain("--tandem-page-bg"),
 ];
 
-const THEME_NAMES: Theme[] = ["light", "warm", "dark", "console"];
+const THEME_NAMES: Theme[] = ["light", "warm", "dark", "console", "slate"];
 
 describe("local agent tokens are readable (ADR-039 item 20)", () => {
   it("covers both local tokens", () => {
@@ -315,6 +321,11 @@ describe("local agent tokens are readable (ADR-039 item 20)", () => {
       ).toBeGreaterThanOrEqual(min);
     },
   );
+
+  it("Slate only overrides tokens Console sets", () => {
+    const strays = [...BLOCKS.slate.keys()].filter((name) => !BLOCKS.console.has(name));
+    expect(strays).toEqual([]);
+  });
 
   it("reads its source-defined grounds: the bubble's mix and every card ground", () => {
     expect(BUBBLE.percent).toBeGreaterThan(0);

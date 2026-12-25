@@ -45,10 +45,14 @@ describe("AR5 promote transform — sendNoteToClaude", () => {
   it("promotes an import-authored note to a Claude-visible comment", () => {
     const seed = makeImportNote({ id: "n1", rev: 3 });
     const { doc, map } = makeDocWithAnnotations({ n1: seed });
+    const before = Date.now();
     sendNoteToClaude(doc, "n1");
 
     const result = readBack(map, "n1");
     expect(result.type).toBe("comment");
+    // When it was sent on, beside the timestamp the note was written with (#2461).
+    expect(result.promotedAt).toBeGreaterThanOrEqual(before);
+    expect(result.timestamp).toBe(seed.timestamp);
     expect(result.author).toBe("user"); // import → user (becomes the active user's intent)
     expect(result.audience).toBe("outbound");
     expect(result.promotedFrom).toBe("note");

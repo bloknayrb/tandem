@@ -119,12 +119,11 @@ export const OMITTED_FAMILIES = [
  * and silently go unmentioned here.
  */
 export const SUSPENDED_TIMING_SITES = [
-  "tests/server/docx-size-gate.test.ts",
   "tests/cli/mcp-stdio.test.ts",
-  "tests/server/platform.test.ts",
   "tests/server/file-io/populate-scale.test.ts",
   "tests/server/file-io/md-parse.test.ts",
   "tests/server/indexed-walk-scale.test.ts",
+  "tests/server/pmd-comments-in.test.ts",
 ];
 
 /**

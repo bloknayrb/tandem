@@ -181,17 +181,17 @@ The other common cause looks like any other crash, so it still gets the generic 
 
 ## Port already in use
 
-At startup an npm `tandem` first asks the MCP port's `/health` whether a live Tandem is already
-there. If one is, it **refuses to start** — naming the running version and PID — and kills nothing.
-If nothing answers as a Tandem, the old behaviour stands: it looks up the listening PID and
-terminates it, so a leftover Tandem, a wedged process or an unrelated program on those ports is
-killed rather than worked around (#1758).
+Tandem never ends another program to get its ports. If one is in the way, Tandem says which program
+and which port, leaves it running, and does not start. Close that program and start Tandem again.
 
-Two things that follow. **The desktop app is deliberately exempt from the refusal** — the Tauri
-shell delegates port reclamation to the sidecar it spawns and has no other self-heal, so its own
-child still frees the ports and the app recovers from a stale holder by itself. And **moving only
-one port still exposes the other**: the probe asks about the MCP port, while the kill is keyed on
-the port number alone, so a `TANDEM_MCP_PORT` set on its own leaves `:3478` reachable by the kill.
+What it does end is a Tandem that was left behind, for example after a crash or a force-quit. (Through version 1.2.1, a start ended whatever held the ports.)
+
+- **The npm `tandem`** does not close a running Tandem. It says that one is running, with the version
+  and process number, and exits. The one exception is a Tandem that got stuck while closing: it is
+  ended after a few seconds. An earlier `tandem` that hangs is named like any other program.
+- **The desktop app** ends its own leftover server. A `tandem` you started in a terminal may have your
+  documents open, so it is named as "another Tandem" and left running, like any other program.
+
 If something else owns those ports and you would rather move Tandem, set alternate ports —
 all three:
 
@@ -202,14 +202,14 @@ export TANDEM_URL=http://127.0.0.1:4479
 tandem
 ```
 
-All three need to match — `TANDEM_URL` is what the channel shim and MCP clients connect to. (If you are developing Tandem itself, avoid the port pairs reserved by the repo's test harnesses — listed in `scripts/test-ports.ts` — because the test runners kill whatever holds them.)
+All three need to match — `TANDEM_URL` is what the channel shim and MCP clients connect to. (If you are developing Tandem itself, avoid the port pairs reserved by the repo's test harnesses — listed in `scripts/test-ports.ts` — because a test run needs them free.)
 
-If the port is still held after the wait (15s), the server logs `Port {port} still not available after {timeoutMs}ms`, tries once more, and then stops with a message that starts `Tandem could not start: port {port} is still in use`. (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that. Identify the holding process with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows).
+The message starts `Tandem could not start:` and names the program and its process number (PID), when the system says which one it is. If it does not, find it with `lsof -i :3479` (macOS/Linux) or `netstat -ano | findstr :3479` (Windows). (Through version 1.2.1, a held `:3479` could instead look like a normal start, and the browser showed the other program.) If the message says Windows *did not let it use* the port, no program may be holding it: Windows sometimes reserves ranges of ports, and restarting the computer or choosing other ports gets past that.
 
 **In the desktop app** you should not have to run that by hand. When the server fails to start, the "Server Error" dialog offers **Retry Server Start**, and first tells you what is going on when a port is the reason:
 
-- *"Port 3479 is in use by another program"* — close that program, then retry. On macOS and Linux Tandem does not say which program it is.
-- *"Port 3479 appears to be held by …"* (Windows) — another program owns the port. Retrying ends that process and starts the server again.
+- *"Port 3479 is in use by another program"* — close that program, then retry. The system did not say which program it is.
+- *"Port 3479 appears to be held by …"* — another program owns the port. Tandem leaves it running, because it may hold unsaved work. Close it, then retry. The window comes back with the same choice for as long as a program is in the way.
 - *"Port 3479 is still tied up by a connection from a previous run"* (Windows) — nothing to kill; Windows has not finished releasing the port. Retrying usually succeeds once it does.
 
 If you close that dialog, Settings → Server → **Restart server** does the same thing. The button is desktop-app only: with the npm install, stop the running `tandem` process in its terminal (`Ctrl+C`) and run `tandem` again.
@@ -357,6 +357,36 @@ Local models are set up in **Settings → Models & chat**; the [user guide](user
 | "Local-model settings can only be changed in Tandem's own window." | Settings → Models & chat was opened from a page Tandem doesn't count as its own window (for example `localhost` instead of `127.0.0.1`). | Open Tandem at the `http://127.0.0.1` address it printed, or use the desktop app. |
 
 Where a run failed partway, any comments the local model already added stay. A chat message sent while chat was set to a local model is never handed to Claude afterwards, so after switching back to **Connected assistant**, send it again.
+
+## Codex doesn't react to my comments
+
+Tandem can wake an OpenAI Codex session you opened in a terminal, once that session is connected to Tandem. Check these in order:
+
+1. **The switch.** Settings → AI Assistant → Codex → **Wake Codex when I comment, reply or chat**. Each wake starts a Codex turn, which uses your OpenAI plan.
+2. **Codex has used Tandem since Tandem started.** Tandem learns which session to wake from its first tool call. Ask Codex to check Tandem once. When it can be woken, the Codex section says "One Codex session can be woken now."
+3. **The comment is Codex's to answer.** In Solo only chat wakes it. A document another session holds, Tandem's own Claude included, goes to that session.
+4. **Codex asks before it replies.** Add this to `~/.codex/config.toml`, after the Tandem entry, so a wake is not left waiting for your approval. Codex still asks before it changes your text:
+
+   ```toml
+   [mcp_servers.tandem.tools.tandem_comment]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_annotationReply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_reply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_resolveAnnotation]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_editAnnotation]
+   approval_mode = "approve"
+   ```
+
+5. **Tandem can find Codex.** It looks on `PATH`, in `~/.local/bin`, and on macOS and Linux in Homebrew's folder and `/usr/local/bin`. If Codex is anywhere else (installed through nvm, for example), the desktop app may not see it: link it into `~/.local/bin`. Codex inside WSL can't be woken by Tandem on Windows. After three failed tries Tandem stops, and tries once more each time Codex uses a Tandem tool.
+
+After `/new`, or after you close a Codex terminal, Codex keeps the old session running for about a minute. A comment in that minute can wake the old one.
 
 ## Channel shim fails to start
 
@@ -581,7 +611,7 @@ your Applications folder and reopen it. `tandem doctor` names this explicitly.
 manifest cannot carry a path that only makes sense on one machine:
 
 - the **Tandem plugin** from before Tandem 1.3 (see the previous section),
-- the **Cowork** guest registry, where a host path would be meaningless anyway. (Only a version that offered Cowork setup wrote entries there; it [ships dark](glossary.md#cowork-setup) since ADR-055.)
+- the **Cowork** guest registry, where a host path would be meaningless anyway. (Only v0.28.0 and earlier wrote entries there; that [setup is removed](glossary.md#cowork-setup).)
 
 For those, the remedies are the same as the exit-127 section: start the client from a
 terminal, or put Node on the PATH the GUI launcher provides.
@@ -675,7 +705,7 @@ A link Tandem will not treat as safe also no longer *looks* clickable: it stays 
 
 If Tandem is your registered handler and you open a file it can't accept — an unsupported type, a path that no longer exists, or a folder — it now tells you so. Older builds sat on the welcome document with no message and recorded the reason only in the log.
 
-Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (`.pmd`). The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` or `.pmd` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. (`.pmd` is not registered because other programs use the same extension.) Word (`.docx`) files aren't supported in this version and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
+Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (`.pmd`). The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` or `.pmd` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. (`.pmd` is not registered because other programs use the same extension.) Word (`.docx`) files aren't supported and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
 
 ## Settings say they are read-only
 

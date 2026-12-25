@@ -416,9 +416,6 @@ $effect(() => {
   .ntl-pip-md {
     background: var(--tandem-author-user);
   }
-  .ntl-pip-docx {
-    background: var(--tandem-author-claude);
-  }
   .ntl-pip-txt {
     background: var(--tandem-filetype-txt);
   }

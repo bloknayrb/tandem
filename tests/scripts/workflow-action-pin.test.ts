@@ -58,6 +58,7 @@ const WORKFLOW_FILES = [
   "claude-code-review.yml",
   "plugin-archive.yml",
   "publish.yml",
+  "release-trial.yml",
   "tauri-release.yml",
 ];
 
@@ -79,7 +80,7 @@ const ALLOWED_ACTIONS = [
 ];
 
 const RUST_TOOLCHAIN = "dtolnay/rust-toolchain";
-const RUST_TOOLCHAIN_SITES = 6;
+const RUST_TOOLCHAIN_SITES = 7;
 
 const SHA_PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 

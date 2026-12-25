@@ -24,12 +24,14 @@ const IDENTITY = [
   "type",
   "audience",
   "promotedFrom",
+  "promotedAt",
   "author",
   "color",
   "clientAttribution",
 ] as const;
 const CONTENT = ["content", "suggestedText", "editedAt"] as const;
-const ANCHOR = [
+/** What says where an annotation is: replaced together or not at all. */
+export const ANCHOR = [
   "range",
   "relRange",
   "textSnapshot",

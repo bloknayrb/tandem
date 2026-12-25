@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { afterEach, expect, it, vi } from "vitest";
 
-vi.mock(import("@client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("@client/tauri/runtime.js"), () => ({
   isTauriRuntime: () => true,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => undefined }));

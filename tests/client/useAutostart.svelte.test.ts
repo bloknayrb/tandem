@@ -24,9 +24,9 @@ import {
   type InvokeFn,
 } from "../../src/client/tauri/autostart-invoke.js";
 
-vi.mock(import("../../src/client/cowork/cowork-invoke"), async () => {
-  const actual = await vi.importActual<typeof import("../../src/client/cowork/cowork-invoke")>(
-    "../../src/client/cowork/cowork-invoke",
+vi.mock(import("../../src/client/tauri/invoke"), async () => {
+  const actual = await vi.importActual<typeof import("../../src/client/tauri/invoke")>(
+    "../../src/client/tauri/invoke",
   );
   return { ...actual, loadInvoke: async () => currentInvoke };
 });

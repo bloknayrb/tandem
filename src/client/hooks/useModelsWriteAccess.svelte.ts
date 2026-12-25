@@ -17,13 +17,13 @@
  */
 
 import { ERROR_CODE_OWN_WINDOW_ONLY } from "../../shared/models/contract";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { type ModelsWriteAccess, modelsWriteAccess, ownWindowNotice } from "../models/own-window";
 import {
   _resetModelsWriteRefusalForTests,
   modelsWriteWasRefused,
   onModelsWriteRefused,
 } from "../models/write-refusal";
+import { isTauriRuntime } from "../tauri/runtime";
 import { MCP_BASE_URL } from "../utils/backend-ports";
 
 // The reactive mirror of the plain flag in `models/write-refusal.ts`. The

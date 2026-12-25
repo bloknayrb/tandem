@@ -30,9 +30,7 @@ describe("published Claude Code plugin manifest", () => {
 
   it("declares the host MCP servers over loopback (correct for Claude Code on the host)", () => {
     // The host marketplace plugin connects over loopback with no auth token —
-    // that is correct here. The Cowork VM path is configured separately by the
-    // Rust installer with host.docker.internal + a per-machine token, which a
-    // published manifest cannot carry. Do not "fix" this URL to a VM address.
+    // that is correct here. Do not "fix" this URL to another address.
     const servers = plugin.mcpServers as Record<
       string,
       { command?: string; args?: string[]; env?: Record<string, string> }
@@ -41,10 +39,7 @@ describe("published Claude Code plugin manifest", () => {
     // The zip's copy of this file uses node (tests/plugin/plugin-archive.test.ts).
     expect(servers.tandem.command).toBe("npx");
     expect(servers["tandem-channel"].command).toBe("npx");
-    // Both servers must point at loopback — do NOT "fix" these to a VM address.
-    // The Cowork VM path is written separately by the Rust installer with
-    // host.docker.internal + a per-machine token that a published manifest
-    // cannot carry.
+    // Both servers must point at loopback — do NOT "fix" these to another address.
     expect(servers.tandem.env?.TANDEM_URL).toBe("http://127.0.0.1:3479");
     expect(servers["tandem-channel"].env?.TANDEM_URL).toBe("http://127.0.0.1:3479");
     // The npx spec is pinned to this exact package version (not bare, not
@@ -118,11 +113,10 @@ describe("published Claude Code plugin manifest", () => {
     );
   });
 
-  it("the README #cowork anchor the dialogs link to exists", () => {
-    // CoworkSettings, CoworkOnboardingStep and CoworkAdminDeclinedModal all link
-    // to `${TANDEM_REPO_URL}#cowork`. GitHub derives that anchor from a heading
-    // whose text is exactly "Cowork" — guard it so a future README rename
-    // doesn't silently break every "Learn more" link.
+  it("the README #cowork anchor older versions link to exists", () => {
+    // Tandem v0.28.0 and earlier link to `<repo>#cowork` from their Cowork
+    // dialogs. GitHub derives that anchor from a heading whose text is exactly
+    // "Cowork", and the section tells those users how to clean up.
     const readme = readText("../README.md");
     expect(readme).toMatch(/^#{1,6} Cowork$/m);
   });

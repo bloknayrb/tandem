@@ -66,7 +66,7 @@ function memoryBackend(): KeychainBackend & { entries: Map<string, string> } {
 function makeApp(deps: ModelsRoutesDeps): Express {
   const app = express();
   app.use(express.json());
-  registerModelsRoutes(app, passthrough, passthrough, deps);
+  registerModelsRoutes(app, passthrough, deps);
   return app;
 }
 
@@ -80,7 +80,7 @@ function makeAppWithRemoteAddress(deps: ModelsRoutesDeps, addr: string): Express
     });
     next();
   });
-  registerModelsRoutes(app, passthrough, passthrough, deps);
+  registerModelsRoutes(app, passthrough, deps);
   return app;
 }
 

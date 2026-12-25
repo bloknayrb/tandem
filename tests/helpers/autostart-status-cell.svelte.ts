@@ -3,9 +3,7 @@ import type { AutostartStatus } from "../../src/client/tauri/autostart-invoke";
 /**
  * A reactive stand-in for `createAutostart`'s `status`.
  *
- * Same reason as [`coworkStatusCell`](./cowork-fixtures.svelte.ts), and the
- * first version of `network-settings-autostart.test.ts` made the mistake that
- * helper warns about: a plain module `let` behind a getter creates no reactive
+ * The first version of `network-settings-autostart.test.ts` got this wrong: a plain module `let` behind a getter creates no reactive
  * dependency, so `$derived(autostart.status)` in `NetworkSettings.svelte` never
  * invalidates and Svelte's `set_checked` never runs at all.
  *

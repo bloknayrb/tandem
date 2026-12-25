@@ -1,20 +1,18 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { join } from "node:path";
 import { defineConfig } from "tsup";
-import { ACP_ENABLED } from "./src/shared/acp/contract.js";
-import { DOCX_ENABLED, OWNERSHIP_ENABLED } from "./src/shared/constants.js";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "./src/shared/acp/contract.js";
+import { OWNERSHIP_ENABLED } from "./src/shared/constants.js";
 
 const require = createRequire(import.meta.url);
 const pkg = require("./package.json") as { version: string };
-// require("@modelcontextprotocol/sdk/package.json") resolves to dist/cjs/package.json
-// (a CJS type marker without "version") due to the SDK's exports map. Walk the resolved
-// path back to the package root to read the real version.
-const sdkStub = require.resolve("@modelcontextprotocol/sdk/package.json");
-const sdkRoot = sdkStub.slice(0, sdkStub.lastIndexOf("dist"));
-const mcpSdkPkg = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")) as {
-  version: string;
-};
+const mcpSdkPkg = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, "node_modules/@modelcontextprotocol/server/package.json"),
+    "utf8",
+  ),
+) as { version: string };
 
 // License gate (ADR-040): on since v1.0 (dark in every earlier release). Injected as
 // __LICENSE_GATE_ENABLED__ into every bundle whose tree imports src/server/license/*
@@ -32,13 +30,8 @@ if (LICENSE_GATE_ENABLED && !(Number.isInteger(pkgMajor) && pkgMajor >= 1)) {
   );
 }
 
-// .docx support (ADR-053): ships DARK. The value lives in src/shared/constants.ts,
-// because the client reads it there directly; this only carries it into the
-// server + cli bundles as __DOCX_ENABLED__ so a release ignores TANDEM_DOCX.
-const DOCX_DEFINE = JSON.stringify(DOCX_ENABLED);
-
-// Multi-session document ownership (#2358, ADR-054): on since the flip. Like `.docx`,
-// the value lives in src/shared/constants.ts and is only carried into the server and
+// Multi-session document ownership (#2358, ADR-054): on since the flip.
+// The value lives in src/shared/constants.ts and is only carried into the server and
 // cli bundles here, as __OWNERSHIP_ENABLED__, so a release ignores TANDEM_OWNERSHIP.
 // Derived from the literal and nothing else: no environment variable is read for
 // it, so a shell export cannot build a half-on bundle. A `check` step boots the
@@ -50,6 +43,8 @@ const OWNERSHIP_DEFINE = JSON.stringify(OWNERSHIP_ENABLED);
 // Managed OpenCode via ACP (#2764, ADR-060): on since 1.2. Injected into
 // server + cli bundles only.
 const ACP_DEFINE = JSON.stringify(ACP_ENABLED);
+// Codex as one of those agents (ADR-060). Same rules.
+const CODEX_AGENT_DEFINE = JSON.stringify(CODEX_AGENT_ENABLED);
 
 // The ORIGINAL `sample/welcome.md`, baked into the server bundle so Settings >
 // Replay tutorial can put it back (#2605). On disk there may be no unedited
@@ -117,7 +112,13 @@ export default defineConfig([
     // The markdown parse worker (#2610) is its own self-contained bundle. With
     // two entries tsup keeps their common base, so it lands at
     // `dist/server/file-io/md-parse-worker.js`, the path `md-parse.ts` resolves.
-    entry: ["src/server/index.ts", "src/server/file-io/md-parse-worker.ts"],
+    // The `.pmd` pages worker the same way, at `dist/server/file-io/pmd-pages-worker.js`;
+    // its layout engine (`vendor/pmd-web/`) is copied to `dist/server/pmd-web/` below.
+    entry: [
+      "src/server/index.ts",
+      "src/server/file-io/md-parse-worker.ts",
+      "src/server/file-io/pmd-pages-worker.ts",
+    ],
     outDir: "dist/server",
     format: ["esm"],
     target: "node22",
@@ -134,10 +135,15 @@ export default defineConfig([
       // spec; define it in the server bundle too so it isn't a bare free global.
       __TANDEM_VERSION__: JSON.stringify(pkg.version),
       __LICENSE_GATE_ENABLED__: JSON.stringify(LICENSE_GATE_ENABLED),
-      __DOCX_ENABLED__: DOCX_DEFINE,
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
       __ACP_ENABLED__: ACP_DEFINE,
+      __CODEX_AGENT_ENABLED__: CODEX_AGENT_DEFINE,
       __WELCOME_PRISTINE__: WELCOME_PRISTINE_DEFINE,
+    },
+    onSuccess: async () => {
+      mkdirSync("dist/server/pmd-web", { recursive: true });
+      for (const f of ["pmd.wasm", "pin.json"])
+        copyFileSync(`vendor/pmd-web/${f}`, `dist/server/pmd-web/${f}`);
     },
   },
   sidecarBundle("channel"),
@@ -148,7 +154,7 @@ export default defineConfig([
   //
   // No `define` block, like its siblings: nothing in this entry's import
   // closure reads `__TANDEM_VERSION__` / `__APP_VERSION__` /
-  // `__LICENSE_GATE_ENABLED__` / `__DOCX_ENABLED__` / `__OWNERSHIP_ENABLED__`.
+  // `__LICENSE_GATE_ENABLED__` / `__OWNERSHIP_ENABLED__`.
   // If that changes, add them — esbuild leaves an
   // absent define as a bare free global, a runtime ReferenceError with no
   // build error.
@@ -175,9 +181,9 @@ export default defineConfig([
     define: {
       __TANDEM_VERSION__: JSON.stringify(pkg.version),
       __LICENSE_GATE_ENABLED__: JSON.stringify(LICENSE_GATE_ENABLED),
-      __DOCX_ENABLED__: DOCX_DEFINE,
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
       __ACP_ENABLED__: ACP_DEFINE,
+      __CODEX_AGENT_ENABLED__: CODEX_AGENT_DEFINE,
     },
   },
 ]);

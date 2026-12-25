@@ -2,6 +2,7 @@
 import type { Annotation } from "../../shared/types";
 import AnnotationCardHeader from "./AnnotationCardHeader.svelte";
 import AnnotationSnippet from "./AnnotationSnippet.svelte";
+import { isFileComment } from "./annotation-context-menu";
 
 interface Props {
   /**
@@ -66,7 +67,12 @@ let {
       {onEnterEdit}
     />
 
-    <AnnotationSnippet annotationId={annotation.id} text={annotation.textSnapshot} />
+    <!-- The server gives such a comment a point and no snapshot (`pmd-comments-in.ts`). -->
+    <AnnotationSnippet
+      annotationId={annotation.id}
+      text={annotation.textSnapshot ??
+        (isFileComment(annotation) ? "On the whole document" : undefined)}
+    />
 
     {#if !isEditing}
       <div class="aca-body" style="margin: 0; color: var(--tandem-fg); line-height: 1.45;">

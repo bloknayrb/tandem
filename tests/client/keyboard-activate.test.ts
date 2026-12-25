@@ -44,7 +44,7 @@ describe("activationKeydown", () => {
     const e = makeEvent("Enter");
     child.dispatchEvent(e);
     expect(handler).not.toHaveBeenCalled();
-    // Critical for the CoworkAdminDeclinedModal fix: the bubbled keydown must
+    // The bubbled keydown must
     // keep its default so the inner button's native Enter activation works.
     expect(e.defaultPrevented).toBe(false);
 

@@ -3,7 +3,7 @@
  *
  * `.html` is a supported extension that opened editable: `resolveAndValidatePath`
  * hardcoded `readOnly = false`. But `html` is in neither `AUTO_SAVE_FORMATS` nor
- * `BINARY_SAVE_FORMATS`, so `saveDocumentToDisk` refuses it — a POLICY exclusion,
+ * `EXPLICIT_SAVE_FORMATS`, so `saveDocumentToDisk` refuses it — a POLICY exclusion,
  * not a missing adapter (`getAdapter("html")` returns `plaintextAdapter`, whose
  * `save` is the one `.txt` uses). So `tandem_edit` succeeded, the user saw the
  * change, `tandem_save` answered `saved: true, sessionOnly: true`, auto-save never
@@ -27,7 +27,7 @@
  * `document-service.test.ts` — see the note on each there.
  */
 
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
@@ -68,9 +68,9 @@ import {
 } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
-import { buildDocxWithComments } from "../helpers/docx-fixtures.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
+import { pmdText } from "../helpers/pmd-fixture.js";
 
 let tmpDir: string;
 let client: Client;
@@ -131,7 +131,7 @@ describe("#1798 — readOnly is derived from the save sets", () => {
   // Case 1. The uppercase arms are not decoration: `detectFormat` lowercases the
   // extension but a filename does not, so `resolved.endsWith(".html")` passes
   // every lowercase arm and reproduces #1798 verbatim on `Report.HTML`. The
-  // `.docx` arm is the other half — without it, `readOnly = format !== "md"`
+  // `.pmd` arm is the other half — without it, `readOnly = format !== "md"`
   // also passes.
   it.each([
     ["page.html", true],
@@ -148,12 +148,12 @@ describe("#1798 — readOnly is derived from the save sets", () => {
     expect(meta.get(Y_MAP_READ_ONLY)).toBe(expected);
   });
 
-  it(".docx opens writable — it is in BINARY_SAVE_FORMATS (#576)", async () => {
+  it(".pmd opens writable — it saves, but only on an explicit save", async () => {
     // This arm is what kills `readOnly` keyed on AUTO_SAVE_FORMATS instead of
-    // SAVEABLE_FORMATS: `.docx` is explicit-save-only, so the two sets disagree
+    // SAVEABLE_FORMATS: `.pmd` is explicit-save-only, so the two sets disagree
     // about it and only SAVEABLE_FORMATS answers `false` here.
-    const filePath = path.join(tmpDir, "report.docx");
-    await fs.writeFile(filePath, await buildDocxWithComments(1));
+    const filePath = path.join(tmpDir, "report.pmd");
+    await fs.writeFile(filePath, pmdText("Body."));
     const opened = await openFromDisk(filePath);
     expect(opened.readOnly).toBe(false);
     const meta = getOrCreateDocument(opened.documentId).getMap(Y_MAP_DOCUMENT_META);
@@ -172,7 +172,7 @@ describe("#1798 — readOnly is derived from the save sets", () => {
     expect(mayHoldUnsavedWork({ readOnly: true, format: "html", source: "file" })).toBe(true);
     // Explicitly read-only and saveable: reload freely, as before.
     expect(mayHoldUnsavedWork({ readOnly: true, format: "md", source: "file" })).toBe(false);
-    expect(mayHoldUnsavedWork({ readOnly: true, format: "docx", source: "file" })).toBe(false);
+    expect(mayHoldUnsavedWork({ readOnly: true, format: "pmd", source: "file" })).toBe(false);
     // Writable documents are always in the protected tier.
     expect(mayHoldUnsavedWork({ readOnly: false, format: "md", source: "file" })).toBe(true);
   });
@@ -187,13 +187,12 @@ describe("#1798 — tools refuse the read-only .html with an honest reason", () 
   }
 
   // Case 3.
-  it("tandem_edit refuses, naming the format and not .docx", async () => {
+  it("tandem_edit refuses, naming the format", async () => {
     await openHtml();
     const r = await call("tandem_edit", { from: 0, to: 4, newText: "X" });
     expect(r.error).toBe(true);
     expect(r.message).toContain("html");
     expect(r.message).toContain("cannot be written back to disk");
-    expect(r.message).not.toContain(".docx");
   });
 
   // Case 12's tool-surface twin. The gate is on `readOnly` ALONE, so one
@@ -206,7 +205,6 @@ describe("#1798 — tools refuse the read-only .html with an honest reason", () 
     expect(r.error).toBe(true);
     expect(r.message).toContain("read-only");
     expect(r.message).not.toContain("cannot be written back to disk");
-    expect(r.message).not.toContain(".docx");
   });
 
   // Case 4 — decision 2's pin. Annotating is the whole point of opening an

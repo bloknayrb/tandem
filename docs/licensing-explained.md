@@ -466,9 +466,9 @@ changed. Seven exist:
 | 2 | MCP over stdio | `src/cli/mcp-stdio.ts` (bridge) | **inherits row 1**: relays the refusal, latches it mid-session |
 | 3 | `/api` mutating twins | Express registrars | **not an AI surface** — see below |
 | 4 | Chat | `appendClaudeChatMessage()`, plus `/api/channel-*`; also Tandem's switch-back line (#1123 part B, a Tandem notice, not a model's words) | yes |
-| 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, which the channel shim and the Claude Code plugin's wake read; wake socket; supervisor) | yes; the launcher's spawn too |
+| 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, which the channel shim and the Claude Code plugin's read; wake socket; supervisor); the wake of a Codex the user opened (`codex-wake/`) | yes; the launcher's spawn and each `codex queue` too |
 | 6 | Local-model collaborator | `onEvent`, per run | yes |
-| 7 | Managed ACP agent (OpenCode, ADR-060) | `src/server/acp/gates.ts`, wired in `server-wiring.ts`; the `start`, `relaunch` and allow routes in `api-routes.ts` | yes — read before every spawn and every prompt, and removing the licence stops the agent. Its tools reach Tandem through row 1, and it writes chat only through `tandem_reply` (row 4) |
+| 7 | Managed ACP agent (OpenCode; Codex, dark; ADR-060) | `src/server/acp/gates.ts`, wired in `server-wiring.ts`; the `start`, `relaunch` and allow routes in `api-routes.ts` | yes — read before every spawn and every prompt, and removing the licence stops the agent. Its tools reach Tandem through row 1, and it writes chat only through `tandem_reply` (row 4) |
 
 **Row 2 is free.** The bridge registers no handlers and forwards raw messages, so refusing at row 1
 also refuses Claude Desktop and Cowork. It only needed to stop calling a licence refusal "session

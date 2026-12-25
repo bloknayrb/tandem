@@ -146,7 +146,7 @@ describe("Invariant 7 — /health includes hasSession for loopback callers", () 
 // resolvedLanIP does NOT switch the check on and off — it only swaps which allowlist
 // is used. With allowedHosts undefined, createMcpExpressApp falls through to
 // localhostHostValidation() whenever the bind host is 127.0.0.1 / localhost / ::1
-// (node_modules/@modelcontextprotocol/sdk/dist/cjs/server/express.js), which is
+// (@modelcontextprotocol/express), which is
 // Tandem's default bind — so the SDK Host check is active in the default
 // configuration too. Probed: no resolvedLanIP, POST /mcp with Host: evil.com still
 // returns 403 {"error":{"code":-32000,"message":"Invalid Host: evil.com"}}.
@@ -325,18 +325,17 @@ describe('#1488 item 2 — comment above app.use("/mcp", authMiddleware) matches
     expect(commentBlockAbove(serverSrc, MARKER)).not.toMatch(/AFTER\s+apiMiddleware/i);
   });
 
-  it("(a2) positive control: the block actually states the order and the mcpApp mount", () => {
+  it("(a2) positive control: the block actually states the order and the root gate", () => {
     // (a) alone is an absence assertion, and absence satisfies it: deleting the whole
     // comment block left (a) green because the license-webhook NOTE above simply moved
     // into view. Pinning a phrase that must be PRESENT makes deletion fail too, so the
     // pair covers both reintroduction (a) and removal/rewording (a2).
     const block = commentBlockAbove(serverSrc, MARKER);
     expect(block).toMatch(/mounted BEFORE the per-route DNS-rebinding/);
-    // The block must also keep saying WHY /api sees the SDK Host check first: mcpApp is
-    // mounted at the root with no path prefix, so its hostHeaderValidation is in front of
-    // /api/* as well, ahead of the route's own lanAwareApiMiddleware. An earlier revision
+    // The block must also keep saying WHY /api sees the SDK Host check first: the
+    // gate is mounted at the root with no path prefix, so it is in front of /api/* as well, ahead of the route's own lanAwareApiMiddleware. An earlier revision
     // attributed the /api 403 to lanAwareApiMiddleware alone, which is measurably wrong.
-    expect(block).toMatch(/mounts the SDK sub-app at the ROOT/);
+    expect(block).toMatch(/`sdkRequestGateFor` is mounted at the ROOT/);
   });
 });
 
@@ -445,7 +444,7 @@ describe.skipIf(process.platform !== "linux")(
     // Cases 1+2 target the PER-ROUTE /api check (lanAwareApiMiddleware); cases 3+4 target
     // the SDK's hostHeaderValidation on /mcp. Picking the Host header is what separates
     // them, and getting it wrong makes the two "controls" assert the same middleware twice:
-    // `app.use(mcpApp)` mounts the SDK sub-app at the ROOT, so "evil.com" on /api/info is
+    // `sdkRequestGateFor` is mounted at the ROOT, so "evil.com" on /api/info is
     // answered by the SDK, not by lanAwareApiMiddleware — with `evil.com` here, deleting
     // lanAwareApiMiddleware from the /api/info route entirely left this suite fully green.
     // "localhost:PORT" is the discriminator: the SDK's allowlist admits it, isHostAllowed
@@ -500,11 +499,7 @@ describe.skipIf(process.platform !== "linux")(
 
 // ── #1822 item 3: body-parse failures answer JSON, never Express's HTML page ──
 //
-// `createMcpExpressApp` installs a bare `express.json()` (100 kB) at the SDK
-// sub-app's root, and `app.use(mcpApp)` mounts that sub-app at the ROOT — above
-// `registerApiRoutes` — so the parser sees every /api body not in
-// `ROUTE_OWNED_BODY_PARSERS` (#1981), `/api/channel-*` included. Without an error
-// handler its PayloadTooLargeError fell through to Express's `finalhandler`,
+// Without an error handler a body parser's PayloadTooLargeError fell through to Express's `finalhandler`,
 // which serves `err.stack` inside a <pre> whenever NODE_ENV !== "production".
 // Measured before the fix: `413 text/html` carrying `PayloadTooLargeError` plus
 // absolute `…\node_modules\raw-body\index.js:163` frames — the operator's
@@ -513,8 +508,7 @@ describe.skipIf(process.platform !== "linux")(
 // These specs use the shared real-server beforeEach above.
 
 describe("#1822 item 3 — oversized and malformed bodies leak no filesystem path", () => {
-  // Over the SDK sub-app's 100 kB parser limit, which is what reads /mcp and
-  // /api/channel-* bodies (neither is in ROUTE_OWNED_BODY_PARSERS, #1981).
+  // Over the 100 kB limit of both /mcp and /api/channel-*.
   const OVERSIZE = JSON.stringify({
     jsonrpc: "2.0",
     method: "x",
@@ -597,10 +591,9 @@ describe("#1822 item 3 — oversized and malformed bodies leak no filesystem pat
 //     clients the `/api` envelope. `src/cli/mcp-stdio.ts` classifies on
 //     `error.code` and finds none in that shape.
 //
-// (2) The handler was registered on `mcpApp` only. Express offers an error to
-//     the handlers registered after the layer that raised it, and the OUTER app
-//     carries every `/api` registrar — so a `URIError` from the router's own
-//     param decode was past every `mcpApp` handler and reached `finalhandler`,
+// (2) The handler was registered above the `/api` registrars. Express offers an
+//     error to the handlers registered after the layer that raised it, so a
+//     `URIError` from the router's own param decode reached `finalhandler`,
 //     which serves `err.stack` with absolute `node_modules` frames whenever
 //     NODE_ENV !== "production".
 
@@ -630,9 +623,8 @@ describe("#1822 item 3 (round 1) — envelope normalization and the outer app", 
 
   it("a URIError from an OUTER-app route's param decode answers JSON, not a stack", async () => {
     // `%zz` is not a valid percent-escape, so the router throws while decoding
-    // `:ref` on /api/integrations/secrets/:ref — a layer on the outer app,
-    // past every mcpApp error handler. This is what reddens if the outer
-    // registration is dropped and only the mcpApp copy survives.
+    // `:ref` on /api/integrations/secrets/:ref. This is what
+    // reddens if the handler moves above the registrars.
     const res = await fetch(`http://127.0.0.1:${port}/api/integrations/secrets/%zz`, {
       method: "DELETE",
       headers: { Host: `127.0.0.1:${port}` },

@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { addUserReply } from "../../src/server/annotations/lifecycle.js";
@@ -32,8 +32,8 @@ import {
   getActiveDocId,
   getOpenDocs,
 } from "../../src/server/mcp/document-service.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
 import { ownedOpen, ownedWrite } from "../../src/server/mcp/owned-op.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import { TOOL_MODES } from "../../src/server/mcp/tool-modes.js";
 import { withTypingPresence } from "../../src/server/mcp/typing-presence.js";
 import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
@@ -194,7 +194,7 @@ beforeEach(async () => {
   setMode("tandem");
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-own-"));
   ({ client, close } = await setupMcpServer(
-    [registerDocumentTools, registerAnnotationTools, registerApplyTools],
+    [registerDocumentTools, registerAnnotationTools, registerRestoreBackupTool],
     { dispatch: (fn) => asTestCaller(fn, { ownerId: callingAs }) },
   ));
 });
@@ -257,8 +257,6 @@ const WRITE_CALLS: Array<{ tool: string; args: (id: string) => Record<string, un
     args: (id) => ({ annotationId: "ann", text: "r", documentId: id }),
   },
   { tool: "tandem_restoreBackup", args: (id) => ({ backup: "snap.md", documentId: id }) },
-  { tool: "tandem_applyChanges", args: (id) => ({ documentId: id }) },
-  { tool: "tandem_convertToMarkdown", args: (id) => ({ documentId: id }) },
 ];
 
 describe("a write by a record that does not hold the document (R1.3)", () => {
@@ -496,12 +494,7 @@ describe("which document a call means (R4.1, §5.2)", () => {
     const ydoc = setupDoc("held");
     setDocOwner(docId("held"), { ownerId: A, kind: "opened" }, "take");
     const before = snapshot(ydoc);
-    for (const tool of [
-      "tandem_save",
-      "tandem_close",
-      "tandem_rename",
-      "tandem_convertToMarkdown",
-    ]) {
+    for (const tool of ["tandem_save", "tandem_close", "tandem_rename"]) {
       for (const spelling of [`x/${docId("held")}`, `${docId("held")}/`]) {
         const body = await as(B, tool, { documentId: spelling, newName: "n.md" });
         expect(body.code, `${tool} ${spelling}`).toBe("NOT_DOC_OWNER");

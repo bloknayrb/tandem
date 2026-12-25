@@ -5,8 +5,8 @@
  *
  * **1. Effect run counts, not collection contents.** The four collections are
  * plain `$state(new Set()/new Map())`, which boxes the *reference*: only
- * `svelte/reactivity`'s `SvelteSet`/`SvelteMap` proxy mutations, and nothing in
- * `src/client/` imports those. A mutator rewritten to `.add(...)` would update
+ * `svelte/reactivity`'s `SvelteSet`/`SvelteMap` proxy mutations, and only
+ * `unsent-changes.svelte.ts` imports those. A mutator rewritten to `.add(...)` would update
  * the data and notify nobody, so `expect(ws.sourceViewTabs.has(id)).toBe(true)`
  * passes with the bug present — a `Set` is a mutable reference and the test
  * holds the same one. Counting how many times an `$effect` re-ran is the only
@@ -447,7 +447,7 @@ describe("createDocumentWorkspace — source view reactivity", () => {
 
 describe("createDocumentWorkspace — canSourceView / inSourceView", () => {
   it("canSourceView is false for a non-markdown tab and for a read-only one", () => {
-    const h = harness({ tabs: [tab({ id: "a" }), tab({ id: "d", format: "docx" })] });
+    const h = harness({ tabs: [tab({ id: "a" }), tab({ id: "d", format: "html" })] });
     expect(h.ws.canSourceView).toBe(true);
 
     h.state.activeTabId = "d";
@@ -509,7 +509,7 @@ describe("createDocumentWorkspace — canSourceView / inSourceView", () => {
 
   it("enterSourceViewTarget refuses read-only, non-markdown and unknown ids", () => {
     const h = harness({
-      tabs: [tab({ id: "ro", readOnly: true }), tab({ id: "d", format: "docx" })],
+      tabs: [tab({ id: "ro", readOnly: true }), tab({ id: "d", format: "html" })],
       activeTabId: "ro",
     });
     h.ws.enterSourceViewTarget("ro");
@@ -681,7 +681,7 @@ describe("createDocumentWorkspace — source view commands", () => {
   // Ctrl+Shift+E is not, so the shortcut was a dead key on a document that can
   // never show source view.
   it("explains that source view is Markdown-only when the shortcut is pressed", async () => {
-    const h = harness({ tabs: [tab({ id: "d", format: "docx" })], activeTabId: "d" });
+    const h = harness({ tabs: [tab({ id: "d", format: "html" })], activeTabId: "d" });
 
     await h.ws.requestToggleSourceView();
     await h.ws.requestToggleSourceView();
@@ -729,7 +729,7 @@ describe("createDocumentWorkspace — source view commands", () => {
     // Read-only-first answers "this document is read-only", implying that
     // making the file writable would enable source view — which the format gate
     // never will. The other two cases pass under either ordering.
-    const h = harness({ readOnly: true, tabs: [tab({ id: "a", format: "docx" })] });
+    const h = harness({ readOnly: true, tabs: [tab({ id: "a", format: "html" })] });
 
     await h.ws.requestToggleSourceView();
     flushSync();
@@ -1336,7 +1336,7 @@ describe("createDocumentWorkspace — the beforeunload guard", () => {
     flushSync();
     const { prevented, returnValue } = fireBeforeUnload();
     expect(prevented).toBe(true);
-    expect(returnValue).toBe("You have unsaved markdown-source edits.");
+    expect(returnValue).toBe("You have unsaved changes.");
     h.dispose();
   });
 

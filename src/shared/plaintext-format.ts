@@ -21,8 +21,8 @@
  * scoped to `.txt` would leave the identical bug live everywhere else while
  * looking fixed. Markdown is exempt because it CAN spell the difference — a
  * trailing `\` is a hard break and a bare wrap is a soft one, which is what
- * `whitespace: "pre"` (#1448) exists to preserve. `.docx` is exempt because it
- * carries real run-level breaks.
+ * `whitespace: "pre"` (#1448) exists to preserve. `.pmd` is exempt for
+ * the same reason.
  *
  * Phrased over the two formats that are exempt rather than the ones that are
  * not, on purpose: the plaintext set is open-ended (it is the `??` fallback in
@@ -32,7 +32,7 @@
  */
 
 /** Formats with a native way to spell a line break inside a block. */
-const BREAK_CAPABLE_FORMATS = new Set(["md", "docx", "pmd"]);
+const BREAK_CAPABLE_FORMATS = new Set(["md", "pmd"]);
 
 /**
  * True when a document's format routes to the plaintext adapter, and therefore
