@@ -143,6 +143,7 @@
     "@sentry/node": "^11.6.0",
     "@sveltejs/vite-plugin-svelte": "^7.1.2",
     "@tauri-apps/api": "^2.11.0",
+    "@tauri-apps/cli": "2.13.1",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-ui-inspector/adapter-svelte": "^0.1.0",
     "@tauri-ui-inspector/inspector": "^0.1.0",
