@@ -650,9 +650,9 @@ const MAX_INLINE_SPAN = 2000;
 const INLINE_MARKDOWN_PATTERN = new RegExp(
   `(\\*\\*\\S(?:[^*\\n]{0,${MAX_INLINE_SPAN}}\\S)?\\*\\*|` +
     `__\\S(?:[^_\\n]{0,${MAX_INLINE_SPAN}}\\S)?__|` +
-    // Not `2*3*4`, and underscores inside a word are part of it.
+    // Not `2*3*4`, and underscores inside a word or a name in code are part of it.
     `(?<![\\p{L}\\p{N}*])\\*\\S(?:[^*\\n]{0,${MAX_INLINE_SPAN}}\\S)?\\*|` +
-    `(?<![\\p{L}\\p{N}_])_[^\\s_](?:[^_\\n]{0,${MAX_INLINE_SPAN}}[^\\s_])?_(?![\\p{L}\\p{N}_])|` +
+    `(?<![\\p{L}\\p{N}_.:/\\\\$>#@-])_[^\\s_](?:[^_\\n]{0,${MAX_INLINE_SPAN}}[^\\s_])?_(?![\\p{L}\\p{N}_(/])|` +
     `\`[^\`\\n]{1,${MAX_INLINE_SPAN}}\`|` +
     `~~\\S(?:[^~\\n]{0,${MAX_INLINE_SPAN}}\\S)?~~|` +
     `!?\\[[^\\]\\n]{0,${MAX_INLINE_SPAN}}\\]\\([^)\\n]{1,${MAX_INLINE_SPAN}}\\))`,

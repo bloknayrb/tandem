@@ -60,7 +60,7 @@ function pasteFromVsCode(view: EditorView, data: DataTransfer): boolean {
   }
   if (typeof mode === "string" && mode !== "markdown" && mode !== "plaintext") {
     if (/[\r\n]/.test(text.trim()) || parent.content.size === 0) return false;
-    pasteAsText(view, text.trim());
+    pasteAsText(view, text.trim() || text);
     return true;
   }
   // Again as an ordinary paste of text, so whatever handles one still does.
@@ -172,8 +172,8 @@ export function makeEditorProps(
     //  - `.md` and `.pmd`: what Word, Google Docs, mail programs and web pages
     //    write is turned into what it stands for (`paste-html.ts`).
     //  - A plaintext document cannot store a `<br>` (#1460), so it splits the
-    //    block. That only happens when the clipboard has no text of its own;
-    //    otherwise `handlePaste` below puts the text in.
+    //    block. When the clipboard has text of its own that result is not used:
+    //    `handlePaste` below puts the text in.
     transformPastedHTML: (html) => {
       const format = getFormat();
       noteCopyId(html);
@@ -233,8 +233,9 @@ export function makeEditorProps(
         plaintext: isPlaintextFormat(getFormat()),
         from: view.state.selection.$from,
       }),
-    // Direct `editorProps` handlers run before `clipboardTextParser` and Link's own
-    // `pasteHandler` plugin, so returning true here suppresses both. Ctrl+Shift+V
+    // ProseMirror has already parsed the clipboard when it calls this: everything
+    // above ran first. Returning true drops what they made, and keeps Link's own
+    // `pasteHandler` plugin, which runs after, from seeing the paste. Ctrl+Shift+V
     // comes here too: none of these three has formatting to strip.
     handlePaste: (view, event) => {
       const pasted = event.clipboardData?.getData("text/plain");

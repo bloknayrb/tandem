@@ -26,15 +26,19 @@ export function insertChatMarkdown(
 ): boolean {
   // At the edge of a note's front matter, where the caret is when a note opens,
   // the text goes to a paragraph below it.
-  let transaction = stepBelowFrontmatter(editor.state) ?? editor.state.tr;
+  const transaction = stepBelowFrontmatter(editor.state) ?? editor.state.tr;
   const { $from } = transaction.selection;
   const target = { format, inside: pasteTarget($from), atStart: $from.parentOffset === 0 };
-  const slice =
-    // A plain-text file's text is never read as Markdown, as in a paste.
-    (isPlaintextFormat(format) ? null : markdownToSlice(markdown, editor.schema, target)) ??
-    // Plain text bypasses Tiptap's HTML-string content path.
-    buildPlainTextSlice(markdown, editor.schema, $from.marks(), target);
-  transaction = transaction.replaceSelection(slice);
+  // A code block holds lines of text and nothing else.
+  if ($from.parent.type.spec.code) transaction.insertText(markdown.replace(/\r\n?/g, "\n"));
+  else {
+    const slice =
+      // A plain-text file's text is never read as Markdown, as in a paste.
+      (isPlaintextFormat(format) ? null : markdownToSlice(markdown, editor.schema, target)) ??
+      // Plain text bypasses Tiptap's HTML-string content path.
+      buildPlainTextSlice(markdown, editor.schema, $from.marks(), target);
+    transaction.replaceSelection(slice);
+  }
   transaction
     .setMeta("addToHistory", true)
     .setMeta(AUTHORSHIP_ORIGIN_META, author)

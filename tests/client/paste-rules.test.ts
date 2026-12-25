@@ -162,6 +162,39 @@ describe("a chat message put into a plain-text file", () => {
   });
 });
 
+it("puts a chat message into a code block as its lines", () => {
+  const editor = editorOn("```js\nx = 0\n```\n");
+  caretAt(editor);
+  insertChatMarkdown(editor, "\na = 1\r\n# b *c*", "claude", "md");
+  expect(saved(editor)).toBe("```js\nx = 0\na = 1\n# b *c*\n```\n");
+});
+
+describe("a definition nothing refers to", () => {
+  const paragraphs = (text: string): string[] => {
+    const editor = editorFor("md");
+    caretAt(editor);
+    paste(editor, { text });
+    const { doc } = editor.state;
+    return doc.content.content.map(
+      (n) => `${n.type.name}: ${n.textBetween(0, n.content.size, "", "⏎")}`,
+    );
+  };
+
+  it.each<[string, string[]]>([
+    ["# T\n\n[^1]: The note which\nwraps on.", ["[^1]: The note which\nwraps on."]],
+    ["# T\n\n[^1]: Line one\n    line two", ["[^1]: Line one\nline two"]],
+    ["# T\n\n[^1]: a\n[^2]: b\n\nend", ["[^1]: a", "[^2]: b", "end"]],
+    ["# T\n\n[foo]: /url\n  'title'", ["[foo]: /url\n'title'"]],
+    ["# T\n\n[^1]: a\n> [^2]: b", ["[^1]: a", "[^2]: b"]],
+  ])("keeps all its lines: %j", (text, expected) => {
+    expect(
+      paragraphs(text)
+        .slice(1)
+        .map((p) => p.replace(/^\w+: /, "")),
+    ).toEqual(expected);
+  });
+});
+
 describe("the blank lines of a pasted list", () => {
   it.each([
     "- a\n  > quoted\n- b\n",
@@ -178,6 +211,8 @@ describe("Markdown text", () => {
   it.each<[string, string]>([
     ["arithmetic", "Use 2*3*4 here"],
     ["names with underscores", "call foo_bar_baz now"],
+    ["a name after a dot", "Call obj._reset_ before use"],
+    ["a call", "then _init_() runs"],
   ])("does not read %s as emphasis", (_name, text) => {
     const editor = editorFor("md");
     caretAt(editor);
@@ -352,6 +387,13 @@ describe("VS Code", () => {
     caretAt(editor, 6);
     paste(editor, from("python", "foo"));
     expect(saved(editor)).toBe("call foo now\n");
+  });
+
+  it("puts a few spaces in as they are", () => {
+    const editor = editorFor("md", "<p>ab</p>");
+    caretAt(editor, 2);
+    paste(editor, from("python", "  "));
+    expect(editor.state.doc.textContent).toBe("a  b");
   });
 
   it("reads Markdown as Markdown, and unreadable data as text", () => {

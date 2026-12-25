@@ -160,6 +160,22 @@ export function inlineTag(state: StateInline, silent: boolean): boolean {
 const DEFINITION = /^ {0,3}\[([^[\]\n]{1,999})\]:/;
 const labelOf = new MarkdownIt().utils.normalizeReference;
 
+/** The line after the paragraph that starts at `start`; the next definition is its own. */
+function paragraphEnd(state: StateBlock, start: number, end: number): number {
+  const rules = state.md.block.ruler.getRules("paragraph");
+  const outer = state.parentType;
+  state.parentType = "paragraph";
+  let next = start + 1;
+  for (; next < end && !state.isEmpty(next); next++) {
+    // Further in than a block may start (or out of a quote around it): more of the text.
+    if (state.sCount[next] - state.blkIndent > 3 || state.sCount[next] < 0) continue;
+    const line = state.src.slice(state.bMarks[next] + state.tShift[next], state.eMarks[next]);
+    if (DEFINITION.test(line) || rules.some((rule) => rule(state, next, end, true))) break;
+  }
+  state.parentType = outer;
+  return next;
+}
+
 /**
  * Block rule: a definition that nothing in the pasted text refers to, or a
  * footnote's, stays as the text it is. Markdown draws neither, so it would be
@@ -173,12 +189,15 @@ export function unusedDefinition(uses: ReadonlyMap<string, number>) {
     if (label === undefined) return false;
     if (!label.startsWith("^") && (uses.get(labelOf(label)) ?? 0) > 1) return false;
     if (silent) return true;
-    state.push("paragraph_open", "p", 1);
+    // Notes run on over several lines, as any paragraph does.
+    const next = paragraphEnd(state, start, state.lineMax);
+    state.push("paragraph_open", "p", 1).map = [start, next];
     const inline = state.push("inline", "", 0);
-    inline.content = line.trim();
+    inline.content = state.getLines(start, next, state.blkIndent, false).trim();
+    inline.map = [start, next];
     inline.children = [];
     state.push("paragraph_close", "p", -1);
-    state.line = start + 1;
+    state.line = next;
     return true;
   };
 }
