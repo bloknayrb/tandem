@@ -43,6 +43,7 @@ export type Leg = (typeof LEGS)[number];
 /**
  * Legs whose 6b (end-to-end) run is a required check (ADR rule 7). Empty while
  * editing on the page is dark. Each engine's dated issue ("By 2027-03-31: make
- * pmd-fidelity 6b required for <engine>") is met when its leg is listed here.
+ * pmd-fidelity 6b required for <engine>": #2864 Chromium, #2865 Edge, #2866
+ * WebKit) is met when its leg is listed here.
  */
 export const REQUIRED_LEGS: readonly Leg[] = [];

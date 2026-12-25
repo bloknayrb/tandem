@@ -235,8 +235,14 @@ function agreement(
     }
     const justified = golden.justifiedBlocks.includes(block) && last.get(block) !== i;
     const words = line.map((w) => withoutSoftHyphens(runs[w.run].words[w.word].text));
-    const found = classifyGaps(text, words, justified, walked.get(block) ?? 0);
+    // After an unmatched line the walk no longer knows where it is in the
+    // block's text: a later line could anchor inside the unmatched one's
+    // text and take its gap classes from there. The rest of the block is
+    // left out too, and counted.
+    const from = walked.get(block);
+    const found = from === -1 ? null : classifyGaps(text, words, justified, from ?? 0);
     if (!found) {
+      walked.set(block, -1);
       unmatchedLines++;
       return;
     }

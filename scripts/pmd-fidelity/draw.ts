@@ -164,9 +164,18 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     return line;
   });
 
-  // Rects are in the zoomed viewport; the page's own box gives the scale back to CSS px.
+  // Rects are in the zoomed viewport; a probe box gives the scale back to CSS
+  // px. The box's width must land on the 1/64 px grid at every zoom checked, or the
+  // snapped width skews the scale: 10 px at zoom 2/3 is 6.667 px, read as
+  // 6.656, which put every baseline 0.16% off (1.25 pt low at the page foot).
+  // 960 px is a whole number of px at every step (0.1 grid, 2/3, 3/4, 5/4, 7/4).
+  // (A literal: this function runs in the page and closes over nothing.)
+  const scaleBox = document.createElement("div");
+  scaleBox.style.cssText = "position:absolute;left:0;top:0;width:960px;height:1px";
+  page.append(scaleBox);
+  const scale = scaleBox.getBoundingClientRect().width / 960;
+  scaleBox.remove();
   const origin = () => page.getBoundingClientRect();
-  const scale = origin().width / page.offsetWidth;
   const rect = (t: Text) => {
     const r = document.createRange();
     r.selectNodeContents(t);

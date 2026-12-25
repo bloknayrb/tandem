@@ -31,9 +31,10 @@
  * This measures layout, not raster: `Range` and `getBoundingClientRect` give
  * layout positions.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Browser, chromium, webkit } from "@playwright/test";
 import {
   GOLDEN_PATH,
@@ -78,10 +79,28 @@ interface Hb {
   shape(font: unknown, buf: unknown, features?: unknown[]): void;
 }
 
+/**
+ * harfbuzzjs 1.6.4's files, by SHA-256. The job installs it outside the
+ * lockfile (it has no dependencies of its own), so the reference the check is
+ * judged against is pinned here: a changed file fails the run before it loads.
+ */
+const HARFBUZZ_SHA256: Record<string, string> = {
+  "index.mjs": "16016989059a6600a1b82b42f61b494c776db02dec49bf645af65b8a5e599bf9",
+  "harfbuzz.js": "28392846ce6accb53e34bdce197b8aa00721e84846ff4b2c0ccfad5137a0e699",
+  "harfbuzz.wasm": "6eeed8e1bc9ad7773038e48ff8f9e07e0ad228572c594b45e5357e9c2f7a0b2e",
+};
+
 async function loadHarfBuzz(): Promise<Hb> {
   const dir = process.env.PMD_FIDELITY_HARFBUZZ;
   const spec = dir ? pathToFileURL(path.join(dir, "dist", "index.mjs")).href : "harfbuzzjs";
   try {
+    const dist = path.dirname(fileURLToPath(dir ? spec : import.meta.resolve(spec)));
+    for (const [file, want] of Object.entries(HARFBUZZ_SHA256)) {
+      const got = createHash("sha256")
+        .update(readFileSync(path.join(dist, file)))
+        .digest("hex");
+      if (got !== want) throw new Error(`${file} is not harfbuzzjs 1.6.4's (sha256 ${got})`);
+    }
     return (await import(spec)) as Hb;
   } catch (cause) {
     throw new Error(
@@ -361,7 +380,11 @@ async function main(): Promise<void> {
           );
         console.log(
           `  z ${zoom.toFixed(2)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
-            (legBounds && !measure ? `, over bound ${r.worstOver.toFixed(4)}` : "") +
+            (legBounds && !measure
+              ? Number.isFinite(r.worstOver)
+                ? `, over bound ${r.worstOver.toFixed(4)}`
+                : ", no width judged (no trusted face)"
+              : "") +
             `, ${out.ms.toFixed(0)} ms` +
             ([...r.misses, ...r.failures].length
               ? `\n    ${[...r.misses, ...r.failures].slice(0, 5).join("\n    ")}`

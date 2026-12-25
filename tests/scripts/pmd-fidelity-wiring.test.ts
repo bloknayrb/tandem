@@ -95,6 +95,22 @@ describe("pmd-fidelity wiring", () => {
     );
     const pkg = JSON.parse(read("package.json"));
     expect({ ...pkg.dependencies, ...pkg.devDependencies }).not.toHaveProperty("harfbuzzjs");
+    // Installed outside the lockfile, so its files are hashed before it loads.
+    const src = read("scripts/pmd-fidelity.ts");
+    const check = src.indexOf("for (const [file, want] of Object.entries(HARFBUZZ_SHA256))");
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(src.indexOf("return (await import(spec)) as Hb;"));
+    for (const f of ["index.mjs", "harfbuzz.js", "harfbuzz.wasm"])
+      expect(src).toMatch(new RegExp(`"${f.replace(".", "\\.")}": "[0-9a-f]{64}"`));
+  });
+
+  it("reads the zoom back from a box on the 1/64 px grid at every step", () => {
+    const m = /width:(\d+)px;height:1px/.exec(read("scripts/pmd-fidelity/draw.ts"));
+    const px = Number(m?.[1]);
+    for (const z of ZOOM_STEPS) {
+      const units = px * z * 64;
+      expect(Math.abs(units - Math.round(units))).toBeLessThan(1e-6);
+    }
   });
 
   it("reads the repository and nothing else", () => {
