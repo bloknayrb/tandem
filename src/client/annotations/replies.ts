@@ -4,7 +4,7 @@ import type { Annotation, AnnotationReply } from "../../shared/types.js";
  * Return the replies that are safe to display IN THE USER'S OWN UI for
  * `annotation`.
  *
- * Notes carry private reply threads (#1000) — including imported Word reply
+ * Notes carry private reply threads (#1000) — including imported reply
  * threads — so notes AND comments display their replies here. Highlights are
  * user-only UI markup with no body to thread, so they never show replies.
  *

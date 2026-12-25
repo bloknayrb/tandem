@@ -98,7 +98,7 @@ function buildOptions(): EventConsumerOptions {
       // Three reasons it is a wake and not a report, in ascending order:
       //  1. A line with no content cannot leak content, so a future regression
       //     in `shouldForwardExternally` costs timing rather than the user's
-      //     words. The sharpest case is a `.docx` import: Word comment bodies
+      //     words. The sharpest case is an imported comment: its body
       //     land as notes, and "Send to Claude" promotes them onto this emit
       //     branch, so third-party file text reached this channel after one
       //     click, with only `\n`→space applied to it.

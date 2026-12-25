@@ -32,13 +32,9 @@ vi.mock(import("../../../src/server/mcp/document-service.js"), () => ({
 const convertToMarkdown = vi.fn();
 vi.mock(import("../../../src/server/mcp/convert.js"), () => ({ convertToMarkdown }));
 
-const applyChangesCore = vi.fn();
-vi.mock(import("../../../src/server/mcp/docx-apply.js"), () => ({ applyChangesCore }));
-
 const { handleClose } = await import("../../../src/server/mcp/routes/close.js");
 const { handleConvert } = await import("../../../src/server/mcp/routes/convert.js");
 const { handleSave } = await import("../../../src/server/mcp/routes/save.js");
-const { handleApplyChanges } = await import("../../../src/server/mcp/routes/apply-changes.js");
 
 const HOME_DOC = "/home/alice/Documents/Q3-plan.md";
 
@@ -58,8 +54,8 @@ function mockRes(): Response & { _status: number; _json: unknown } {
   return res as unknown as Response & { _status: number; _json: unknown };
 }
 
-// An allowlisted Origin is now required by handleSave/handleConvert/
-// handleApplyChanges (assertOriginAllowlisted). These specs are about path
+// An allowlisted Origin is now required by handleSave and
+// handleConvert (assertOriginAllowlisted). These specs are about path
 // scrubbing, not about the gate, so the stub supplies one and the gate gets its
 // own specs at the bottom of the file. `origin` is overridable so those can
 // omit it.
@@ -152,33 +148,6 @@ describe("POST /api/save — the 200-with-error branch", () => {
   });
 });
 
-describe("POST /api/apply-changes — derived backupPath", () => {
-  beforeEach(() => {
-    applyChangesCore.mockResolvedValue({
-      applied: 2,
-      rejected: 0,
-      rejectedDetails: [],
-      commentsResolved: 1,
-      backupPath: "/home/alice/Documents/Q3-plan.backup.docx",
-    });
-  });
-
-  it("basenames a backupPath the caller did not supply", async () => {
-    const res = mockRes();
-    await handleApplyChanges(reqWith({ documentId: "d1" }), res);
-    expect(JSON.stringify(res._json)).not.toContain("alice");
-    expect((res._json as { data: { backupPath: string } }).data.backupPath).toBe(
-      "Q3-plan.backup.docx",
-    );
-  });
-
-  it("still returns the real path to a loopback caller", async () => {
-    const res = mockRes();
-    await handleApplyChanges(reqWith({ documentId: "d1" }, "127.0.0.1"), res);
-    expect(JSON.stringify(res._json)).toContain("/home/alice/Documents/Q3-plan.backup.docx");
-  });
-});
-
 describe("the simple-request CSRF gate (#1295's class, second instance)", () => {
   // These run the ACTUAL attack shape rather than asserting a gate exists: no
   // Origin header, which is what a page's `no-cors` POST looks like from the
@@ -202,18 +171,19 @@ describe("the simple-request CSRF gate (#1295's class, second instance)", () => 
     ).not.toHaveBeenCalled();
   });
 
+  it("refuses a caller-named outputPath: the copy is always written beside the source", async () => {
+    const res = mockRes();
+    await handleConvert(reqWith({ documentId: "d1", outputPath: "/tmp/elsewhere" }), res);
+    expect(res._status).toBe(400);
+    expect((res._json as { error: string }).error).toBe("INVALID_PATH");
+    expect(convertToMarkdown).not.toHaveBeenCalled();
+  });
+
   it("refuses handleConvert and does not write a new file", async () => {
     const res = mockRes();
     await handleConvert(noOrigin({ documentId: "d1" }), res);
     expect(res._status).toBe(403);
     expect(convertToMarkdown).not.toHaveBeenCalled();
-  });
-
-  it("refuses handleApplyChanges and does not apply", async () => {
-    const res = mockRes();
-    await handleApplyChanges(noOrigin({ documentId: "d1" }), res);
-    expect(res._status).toBe(403);
-    expect(applyChangesCore).not.toHaveBeenCalled();
   });
 
   it("still admits an allowlisted Origin — the required-GREEN control", async () => {

@@ -335,10 +335,10 @@ const FAN_IN = [
   //
   // Which symbols each may take is a separate, narrower question, kept in
   // `tests/server/documents-open.test.ts`'s SANCTIONED map.
-  "server/mcp/docx-apply.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comment-choice.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-in.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-comments-out.ts (value) x1",
+  "server/mcp/restore-backup.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/backups.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/reload-family.ts (value) x1",
@@ -376,6 +376,8 @@ const FAN_IN = [
   "server/mcp/document-service.ts -> server/documents/scratchpad-session.ts (value) x1",
   // A .pmd's explicit save merges the body into the file on disk: the branch
   // of `saveDocumentToDisk` that lives beside it to keep that file in size.
+  // The save catch reads `PmdSaveRefusal` itself, now that no `.docx` refusal shares the arm.
+  "server/mcp/document-service.ts -> server/documents/pmd-save.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/conflict.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/dirty.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-save.ts (value) x1",
@@ -471,7 +473,6 @@ const FAN_OUT = [
   "server/documents/populate.ts -> server/session/manager.ts (value) x1",
   "server/documents/populate.ts -> shared/constants.ts (value) x1",
   "server/documents/populate.ts -> shared/origins.ts (value) x1",
-  "server/documents/populate.ts -> shared/types.ts (type) x1",
   "server/documents/populate.ts -> shared/utils.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/doc-hash.ts (value) x1",
   "server/documents/annotation-wiring.ts -> server/annotations/rename-recovery.ts (value) x1",
@@ -515,8 +516,7 @@ const FAN_OUT = [
   // The reload family, moved here by Unit 7c. Eight of these eleven were new
   // edges OUT of documents/ that did not exist before, because the code that
   // makes them used to live in mcp/ — they are the accounting cost of turning
-  // six inbound rows into four, and every one is one-directional. (Ten rows
-  // since #1982 moved the `.docx` size-gate edge to `sync-state-cap.ts`.)
+  // six inbound rows into four, and every one is one-directional.
   "server/documents/reload-family.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/index.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/line-endings.ts (value) x1",
@@ -543,9 +543,7 @@ const FAN_OUT = [
   "server/documents/keep-unsaved.ts -> shared/utils.ts (value) x1",
   "server/documents/autosave.ts -> shared/utils.ts (value) x1",
   "server/documents/open.ts -> server/file-io/index.ts (value) x1",
-  // The .docx ship-dark flag (ADR-053): open.ts asks it which extensions a build accepts.
   "server/documents/open.ts -> server/annotations/key-identity.ts (value) x1",
-  "server/documents/open.ts -> server/file-io/docx-flag.ts (value) x1",
   // #2400: the 8.3 short-name expansion `resolveAndValidatePath` runs after its
   // UNC screens. The only filesystem behaviour that change added.
   "server/documents/open.ts -> server/file-io/short-names.ts (value) x1",
@@ -566,17 +564,14 @@ const FAN_OUT = [
   "server/documents/open.ts -> shared/types.ts (type) x1",
   "server/documents/open.ts -> shared/windows-path-safety.ts (value) x1",
   // #1982: the sync-state limit. `sync-state-cap.ts` measures and refuses
-  // (populate, the watcher reload and the restore pre-write check import it), and
-  // it took over the restore's `.docx` size-gate call from reload-family, whose
-  // row it replaces. `block-count.ts` is its pure pre-parse lower bound.
+  // (populate, the watcher reload and the restore pre-write check import it).
+  // `block-count.ts` is its pure pre-parse lower bound.
   // `open-state-cap.ts` is the open paths' half: the admission, the session
   // pre-check and the refusal cleanup (it took `evictPartialDocStateAndAuthorship`
   // out of `open.ts`, hence its constants/origins rows).
   "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
-  // #2621 review: the `.docx` sidecar read moved out of reload-family (its
-  // size check reads the limit), and an over-limit session's edits are kept as
+  // #2621 review: an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
-  "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
   "server/documents/editable-tier.ts -> server/file-io/short-names.ts (value) x1",
   "server/documents/editable-tier.ts -> server/mcp/repo-files.ts (value) x1",
   "server/documents/editable-tier.ts -> server/platform.ts (value) x1",
@@ -631,7 +626,6 @@ const FAN_OUT = [
   "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/origins.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/types.ts (type) x1",
-  "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
   // #2610: the parse refusals' reasons join the FILE_TOO_LARGE reason union.
   "server/documents/sync-state-cap.ts -> server/file-io/md-parse.ts (type) x1",

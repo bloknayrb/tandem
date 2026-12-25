@@ -4,7 +4,7 @@
  * Five suites already cover promotion, and **every one of them asserts either a
  * push-path event or the raw stored Y.Map record**:
  * `annotation-promote-event.test.ts` (the channel gate predicate),
- * `annotation-promote-e2e.test.ts` (stored shape after a real `.docx` import),
+ * `annotation-promote-e2e.test.ts` (stored shape of a promoted imported note),
  * `annotation-actions.test.ts` (the client transform),
  * `channel-projection-characterization.test.ts` ("keeps a note's reply
  * private across a REAL promotion" — on the channel), and `event-queue.test.ts` (the
@@ -50,18 +50,14 @@ import type * as Y from "yjs";
 import { promoteNotesToComments } from "../../src/client/panels/annotation-actions.js";
 import { addUserReply, createAnnotationLifecycle } from "../../src/server/annotations/lifecycle.js";
 import { addDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
-import {
-  type DocxComment,
-  injectCommentsAsAnnotations,
-} from "../../src/server/file-io/docx-comments.js";
-import { htmlToYDoc } from "../../src/server/file-io/docx-html.js";
+import { loadMarkdown } from "../../src/server/file-io/markdown.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
-import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
+import { seedImportedNotes } from "../helpers/imported-notes.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch, registerTestCallerRecord } from "../helpers/ownership-caller.js";
 import { getAnnotationsMap, noRelay } from "../helpers/ydoc-factory.js";
@@ -70,10 +66,10 @@ import { getAnnotationsMap, noRelay } from "../helpers/ydoc-factory.js";
 // claim, so this suite's one caller is a registered record (see the helper).
 registerTestCallerRecord();
 
-const HTML =
-  "<h2>Project Overview</h2>" +
-  "<p>We should simplify the onboarding flow for new users.</p>" +
-  "<p>The dashboard needs a refresh before launch.</p>";
+const MARKDOWN =
+  "## Project Overview\n\n" +
+  "We should simplify the onboarding flow for new users.\n\n" +
+  "The dashboard needs a refresh before launch.\n";
 const ANCHORS = ["simplify the onboarding flow", "dashboard needs a refresh"] as const;
 
 let client: Client;
@@ -92,33 +88,16 @@ function setupImportedDoc(id: string): { ydoc: Y.Doc; noteIds: string[] } {
   // `getOrCreateDocument` is a process-wide cache that `clearOpenDocs` does not
   // touch, so the doc must be dropped in teardown as the sibling suites do.
   // Without it a `vitest --retry` re-enters this function against an
-  // already-populated Y.Doc and re-injects the same `commentId`s. That fails
+  // already-populated Y.Doc and re-seeds the same ids. That fails
   // loud on the fixture guard below rather than going false-green, but a
   // confusing retry failure is still worth not having.
   seededDocIds.push(id);
   const ydoc = getOrCreateDocument(id);
-  htmlToYDoc(ydoc, HTML);
-  addDoc(id, { id, filePath: `/tmp/${id}.docx`, format: "docx", readOnly: false, source: "file" });
+  loadMarkdown(ydoc, MARKDOWN);
+  addDoc(id, { id, filePath: `/tmp/${id}.md`, format: "md", readOnly: false, source: "file" });
   setActiveDocId(id);
 
-  const flat = extractText(ydoc);
-  const comments: DocxComment[] = ANCHORS.map((anchor, i) => {
-    const from = flat.indexOf(anchor);
-    if (from < 0) throw new Error(`anchor not found: ${anchor}`);
-    return {
-      commentId: `c${i + 1}`,
-      authorName: `Reviewer ${i + 1}`,
-      bodyText: `Please revisit: ${anchor}`,
-      from: from as Annotation["range"]["from"],
-      to: (from + anchor.length) as Annotation["range"]["to"],
-    };
-  });
-  injectCommentsAsAnnotations(ydoc, comments, "review.docx");
-
-  const noteIds = (Array.from(getAnnotationsMap(ydoc).values()) as Annotation[])
-    .filter((a) => a.author === "import")
-    .map((a) => a.id);
-  expect(noteIds, "fixture: the real import path produced two private notes").toHaveLength(2);
+  const noteIds = seedImportedNotes(ydoc, ANCHORS);
   return { ydoc, noteIds };
 }
 

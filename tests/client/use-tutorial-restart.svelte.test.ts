@@ -1,26 +1,9 @@
 // @vitest-environment happy-dom
 import { flushSync } from "svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { createTutorial } from "../../src/client/hooks/useTutorial.svelte.js";
 import { TUTORIAL_COMPLETED_KEY } from "../../src/shared/constants.js";
 import type { Annotation } from "../../src/shared/types.js";
-
-// createTutorial spins up a createCoworkStatus poller that registers onDestroy —
-// illegal under $effect.root (no component instance). Stub it inert; the Cowork
-// step is irrelevant to the replay re-arm this file tests.
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte.js"), () => ({
-  createCoworkStatus: () => ({
-    get status() {
-      return null;
-    },
-    get error() {
-      return null;
-    },
-    loading: false,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
-import { createTutorial } from "../../src/client/hooks/useTutorial.svelte.js";
 
 /**
  * Mount-level test for restartTutorial (WS-E replay re-arm). Needs the Svelte

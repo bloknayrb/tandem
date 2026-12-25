@@ -52,7 +52,6 @@ import {
   startFreshClaudeCode,
 } from "../../actions/builtin.svelte.js";
 import { fetchLauncherStatus } from "../../actions/launcher-requests.js";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { settingsSection } from "../../settings/destinations";
 import { settingsNav } from "../../settings/nav";
 import {
@@ -63,6 +62,7 @@ import {
   startRefusedText,
 } from "../../status/launcher-stop-copy";
 import { otherAgent } from "../../status/tandem-agent.svelte";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { API_BASE } from "../../utils/fileUpload";
 import "../warning-box.css";
 import SettingsLink from "./SettingsLink.svelte";

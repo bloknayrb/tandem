@@ -1,4 +1,3 @@
-import { COWORK_ENABLED, DOCX_ENABLED } from "../../shared/constants";
 import { REMAPPABLE_LABELS, REMAPPABLE_SHORTCUT_IDS } from "../actions/keybindings";
 import {
   SETTINGS_PAGES,
@@ -86,7 +85,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   },
   "font-by-file-type": {
     preference: true,
-    words: `default font for, md, txt, extension, monospace, serif, markdown, html, plain text${DOCX_ENABLED ? ", Word, docx" : ""}`,
+    words: "default font for, md, txt, extension, monospace, serif, markdown, html, plain text",
   },
   toolbars: {
     preference: true,
@@ -233,7 +232,6 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   "connect-app": {
     words:
       "integration wizard, setup, set up, connect AI, plugin, MCP, Claude Code, Claude Desktop, OpenCode",
-    controls: COWORK_ENABLED ? [{ label: "Cowork", needs: "desktop" }] : [],
   },
   "selection-delay": {
     preference: true,

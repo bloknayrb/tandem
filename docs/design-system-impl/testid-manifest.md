@@ -325,14 +325,6 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   and is present even when the banner is not: a live region created in the same
   commit as its content is commonly never announced (#1431). Do not fold it inside
   the `{#if}`; `tests/client/pending-update-banner.test.ts` pins that.
-- `review-only-banner`, `review-only-dismiss`,
-  `convert-to-markdown-btn`
-- `fidelity-report-banner`, `fidelity-report-details-toggle`,
-  `fidelity-report-details`, `fidelity-report-import-losses`,
-  `fidelity-report-export-downgrades`, `fidelity-report-integrity-warnings`,
-  `fidelity-report-save-anyway` (save a document whose pictures could not be
-  imported, after the loss is stated) (#1145 — `.docx` honesty notice; `.docx`
-  ships dark, ADR-053)
 - `external-conflict-banner`, `external-conflict-keep-btn`,
   `external-conflict-reload-btn` (#1069 — keep-vs-reload after an external
   write; every format since #1238), `external-conflict-reload-anyway-btn`
@@ -363,7 +355,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
 - `wake-stall-banner` (Track D-5 — "Your AI hasn't picked this up for N
-  minutes"). No dismiss selector, deliberately: like `fidelity-report-banner`
+  minutes"). No dismiss selector, deliberately:
   it is a projection of live state rather than an event, so it erases itself
   when `/health` reports a poll and has nothing to acknowledge.
 
@@ -380,7 +372,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `settings-mcp-status`, `settings-display-name`, `settings-shortcuts-list`
 - `default-mode-{tandem,solo}-btn`, `solo-rail-hidden-toggle`,
   `dwell-time-slider`, `selection-toolbar-toggle`,
-  `margin-view-toggle`, `cowork-settings-suspense-fallback`
+  `margin-view-toggle`
 - `view-{changelog,documentation}-btn`, `changelog-error`,
   `report-bug-link`, `app-info-footer`
 
@@ -416,7 +408,6 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   Panels & annotations, inside `settings-margin-annotations`),
   `settings-modal-margin-hide-with-panel-{toggle,hint}` (hide both margins while the
   right panel is pinned open; greyed while margin view is off),
-  `settings-modal-cowork-suspense-fallback`,
   `settings-modal-open-integration-wizard`,
   `settings-modal-working-directory-ignored` (#1822 item 4a — the last launch
   could not use the saved folder, outside home or no longer there, so it ran in
@@ -525,8 +516,7 @@ the Models & chat page is filtered out of Settings entirely.
 - First-run picker: `first-run-{model-modal,providers,provider-{*},displayname,modelid,modelid-hint,apikey,endpoint,endpoint-hint,endpoint-lan-notice,error,save,save-reason,skip,skip-secondary}`
 
 ### Integration wizard (unified onboarding wizard)
-The wizard shipped as a detection-led single screen (MAIN view) + a Cowork
-opt-in sub-view, NOT the 6-step `pick→secrets→review→saving` flow the original
+The wizard shipped as a detection-led single screen (no sub-views), NOT the 6-step `pick→secrets→review→saving` flow the original
 manifest anticipated. The phantom step/continue/save testids below never
 shipped and were removed:
 - `integration-wizard{,-close,-keychain-fallback,-advanced}`
@@ -566,13 +556,7 @@ shipped and were removed:
   every other row; no line promises delivery.
 - CLI honesty: `integration-wizard-shim-warning` — renders in the connect step
   for ALL detection outcomes, unlike the empty-state-only install testids
-- More integrations + Cowork sub-view: `integration-wizard-more`,
-  `integration-wizard-cowork-{setup,step,back,error,explainer}`, plus the reused
-  `cowork-enable-confirm-btn` / `cowork-vethernet-cidr`
-- Subnet pre-flight (#1298): `integration-wizard-cowork-preflight-{blocked,retry-btn}`.
-  This sub-view has no confirm step — its footer button fires the real enable —
-  so the probe runs on entry to the view, and the retry button *replaces*
-  `cowork-enable-confirm-btn` while blocked rather than sitting beside it.
+- More integrations: `integration-wizard-more`
 - `integration-wizard-models-setup` — the "More integrations" row for a local
   model; rendered only when `BYO_MODELS_ENABLED` is true, so every release from
   v0.32.0 renders it; with the flag false a disabled "coming soon" row with no
@@ -594,7 +578,7 @@ shipped and were removed:
   — both branches carry it because neither one can omit it.
 
 ### Live regions (#1431)
-Eleven regions that used to be written on the node their own `{#if}` created —
+Eight regions that used to be written on the node their own `{#if}` created —
 inserted together with their text, and so announced by nothing. Each selector
 below names a region that is now mounted BEFORE its content and outlives it, so
 the content's arrival is a mutation an AT can read. They are asserted in
@@ -603,62 +587,16 @@ node* — an assertion that the attribute merely exists proves nothing here.
 
 - Host shape (wraps the `{#if}`, parent has no `gap`): `connection-banner-live`,
   `updater-banner-live`, `license-banner-live`, `wake-stall-live`,
-  `review-only-live`, `find-replace-live`.
+  `find-replace-live`.
 - Announcer shape (out-of-flow sr-only sibling, paired with `aria-hidden` on the
   visible message node): `external-conflict-live`, `source-view-live`,
   `integration-wizard-progress-live` (one region covering all three
-  `loadingDots` call sites), and `fidelity-report-live-polite` /
-  `fidelity-report-live-assertive` — two fixed-politeness regions replacing one
-  node whose `role` was computed from state.
+  `loadingDots` call sites).
 
 Deliberately NOT swept, with reasons in the #1431 PR: `panels/AnnotationCard`
 and `status/StatusBar` (chattiness), `panels/SidePanel` (a `display: none`
 ancestor takes any region there out of the a11y tree), and every `role="alert"`
 site.
-
-### Cowork modals & settings
-- `cowork-onboarding-{step,confirm,error,enable-btn,enable-confirm-btn,enable-cancel-btn,skip-btn,learn-more-btn,learn-more-link}`
-- Subnet pre-flight (#1298), on both surfaces that have a confirm step:
-  `cowork-onboarding-preflight-{blocked,retry-btn}` and
-  `cowork-preflight-{blocked,retry-btn}`. The retry button **replaces** the
-  enable-confirm button while detection is known-failing, so a spec asserting
-  `*-enable-confirm-btn` visible must first establish the probe did not block.
-- Broken-probe line (#1436): `cowork-preflight-failed`,
-  `cowork-onboarding-preflight-failed` and
-  `integration-wizard-cowork-preflight-failed`. Distinct from `-blocked`
-  because the two say opposite things: `-blocked` reports a detection failure
-  we watched happen and so **replaces** Enable with a retry, while `-failed`
-  reports that the check never ran and therefore leaves Enable exactly where it
-  was — a spec asserting `*-preflight-failed` must find no `*-retry-btn`. The
-  no-probe case renders neither — but note every surface that probes is already
-  gated on `isTauriRuntime()` and `osSupported`, so in the shipped app that case
-  is effectively unreachable and `-failed` is the arm a real session lands on.
-  Absence of all three is still not evidence the probe passed.
-- Pre-flight live regions (#1376): `cowork-preflight-live`,
-  `cowork-onboarding-preflight-live` and `integration-wizard-cowork-preflight-live`.
-  The `role="status"` wrapper, mounted for the life of the confirm (the wizard's
-  for the life of the sub-view) so a hint arriving later is announced rather than
-  inserted silently with its region. The `-blocked` testids sit INSIDE it, which
-  is why they still come and go; the wrapper never does — `-failed` sits there
-  for the same reason. The wizard's carries
-  `display: contents` — its parent is a gapped flex column, so an empty box
-  there would be a permanent gap; the other two parents are plain blocks.
-  The remaining live regions that still had the pre-#1376 shape were swept in
-  #1431 — see "Live regions (#1431)" below, which lists both the regions added
-  and the sites deliberately left alone. Counts are deliberately not repeated
-  here: sites and regions are not 1:1 (the wizard's three collapse to one,
-  FidelityReportBanner's one expands to two), so a number in two places drifts.
-- `cowork-admin-declined-{backdrop,modal,confirm-disable,error,status-error,disable-btn,disable-confirm-btn,disable-cancel-btn,retry-btn,learn-more-link}`
-- `cowork-settings{,-loading,-unsupported,-undetected,-error}`,
-  `cowork-toggle`, `cowork-toggle-checkbox`, `cowork-inline-toast`,
-  `cowork-toggle-warnings` (degraded-success caveats from the last toggle — a
-  `role="status"` block, deliberately not the `role="alert"` error banner, #1438),
-  `cowork-explainer`,
-  `cowork-enable-{confirm,confirm-btn,cancel-btn}`,
-  `cowork-vethernet-cidr`,
-  `cowork-reachability` (post-enable stdio-channel reachability verdict, #1174 gap #3),
-  `cowork-lan-ip-override{,-checkbox}`,
-  `cowork-{workspace-table,workspace-row-{*}-{*},workspace-report-{*}-{*},rescan-btn}`
 
 ### Outline & navigation
 - `outline-panel`, `outline-search-input`, `outline-heading-{*}-{*}`
@@ -674,7 +612,8 @@ site.
 - `activity-row-{*}`, `activity-dismiss-{*}`, `activity-action-{*}`
 
 ### Apply & collapsible primitives
-- `apply-changes-btn`
+- `apply-changes-btn`, `convert-to-markdown-btn`, `fidelity-report-*` and `review-only-*` removed with Word support (ADR-061). A deliberate Rule 7 contract change.
+- `cowork-*`, `integration-wizard-cowork-*` and `settings-modal-cowork-suspense-fallback` removed with the Cowork setup (ADR-062). A deliberate Rule 7 contract change.
 - Collapsible passthrough: `testid ? \`{*}-toggle\` : undefined` (CollapsibleSection wrapper — actual selectors live at call sites)
 
 ### Empty states (3.11 D5)

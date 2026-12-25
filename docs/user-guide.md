@@ -265,7 +265,7 @@ Until then, there is no file to go back to, so Tandem guards it in three ways:
 - **Portable Markdown** (`.pmd`) — Read-write, saved only when you press Save or ask Claude to. See [Portable Markdown](#portable-markdown) below.
 - **HTML** (`.html`, `.htm`) — Read-only. It opens for reading and annotating, and the file is never written back: HTML is the one supported format with no save path at all, so it opens read-only rather than accepting edits it would silently drop on tab close.
 
-**Word (`.docx`) isn't supported in this version.** Word support wasn't reliable enough for serious work, so it has been [taken out of the app for now](glossary.md#docx-support), and a `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
+**Word (`.docx`) isn't supported**, and [there are no plans to add it](glossary.md#docx-support). A `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
 
 ### Portable Markdown
 

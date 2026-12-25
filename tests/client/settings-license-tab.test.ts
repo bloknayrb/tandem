@@ -9,9 +9,8 @@
  * (`testid-coverage.test.ts`) extracts ids from **file text**, so an `{#if}`
  * that never fires passes it.
  *
- * Precedents: `settings-push-routes.test.ts` (mutable-cell `vi.mock` of the
- * same `isTauriRuntime` discriminant, then `render(...)` of a settings tab) and
- * `cowork-settings-mounted.test.ts`.
+ * Precedent: `settings-push-routes.test.ts` (mutable-cell `vi.mock` of the
+ * same `isTauriRuntime` discriminant, then `render(...)` of a settings tab).
  */
 
 import { render } from "@testing-library/svelte";
@@ -23,8 +22,8 @@ import { TANDEM_SITE_URL, TANDEM_SUPPORT_EMAIL } from "../../src/shared/constant
 // Set BEFORE mount — the tab captures it once at init, which is the point of
 // the fix (the runtime never changes under a live component).
 let tauri = false;
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return { ...actual, isTauriRuntime: () => tauri };
 });
 

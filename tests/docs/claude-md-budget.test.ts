@@ -34,16 +34,11 @@ interface Budget {
 
 const BUDGETS: Record<string, Budget> = {
   "CLAUDE.md": {
-    ceiling: 11230,
-    measured: 11200,
-    reason: "#2804 joined the accepted findings, which security-findings-claims pins to this file",
+    ceiling: 10874,
+    measured: 10874,
   },
   "src/client/CLAUDE.md": { ceiling: 240, measured: 240 },
-  "src/server/CLAUDE.md": {
-    ceiling: 1578,
-    measured: 1540,
-    reason: "the rule for codex-wake/, a new wake whose every firing the user pays for (ADR-054)",
-  },
+  "src/server/CLAUDE.md": { ceiling: 1517, measured: 1517 },
   "tests/CLAUDE.md": { ceiling: 215, measured: 215 },
 };
 

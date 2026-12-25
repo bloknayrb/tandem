@@ -327,7 +327,7 @@ describe("tray row message (cr-1)", () => {
           makeItem("save-fail", {
             type: "save-error",
             severity: "error",
-            message: "Save failed for report.docx.",
+            message: "Save failed for report.md.",
             errorCode: "EACCES",
           }),
         ],
@@ -336,7 +336,7 @@ describe("tray row message (cr-1)", () => {
     });
 
     const msg = container.querySelector(".toast-row .msg");
-    expect(msg?.textContent).toBe("Save failed for report.docx. (EACCES)");
+    expect(msg?.textContent).toBe("Save failed for report.md. (EACCES)");
   });
 
   it("shows the plain message with no suffix for an unrelated errorCode sentinel", () => {

@@ -293,7 +293,7 @@ const CHAT_OWNERS_SCHEMA_CHANGES: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "an open or create of yours (tandem_open, tandem_scratchpad) made it yours",
-    "an open or create of yours (tandem_open, tandem_scratchpad, or tandem_convertToMarkdown where Tandem offers it) made it yours",
+    "an open or create of yours (tandem_open or tandem_scratchpad) made it yours",
   ],
   [
     "to which documents this session held, since the last poll that returned them.",

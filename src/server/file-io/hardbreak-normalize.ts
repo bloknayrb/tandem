@@ -6,7 +6,7 @@ import { insertDeltaSegments, isHardBreakElement } from "../mcp/document-model.j
  * sibling `Y.XmlElement("hardBreak")` child of the block, splitting the surrounding
  * text into separate Y.XmlText siblings.
  *
- * Why: the importers (`docx-html.ts`, `mdast-ydoc.ts`) create a hard break as
+ * Why: the importer (`mdast-ydoc.ts`) creates a hard break as
  * `xmlText.insertEmbed(len, new Y.XmlElement("hardBreak"))`. y-prosemirror's
  * `createTextNodesFromYText` has no branch for embed inserts — it feeds the embed
  * into `schema.text(...)`, which stringifies the Y.XmlElement (lowercased) to the
@@ -94,7 +94,7 @@ function replaceWithPieces(
 ): AnyChild {
   // An O(index) walk: Yjs has no public delete by reference. Usually cheap, since
   // Y.XmlText children sit in textblocks, but a container can hold direct text
-  // too (a blockquote, list or table cell written that way, see docx-export.ts),
+  // too (a blockquote, list or table cell written that way),
   // and there a run of many replaced children is quadratic. A stated residual
   // of #2624: bounded by the number of direct Y.XmlText children holding a break
   // in ONE element, which only a hand-built container reaches; the plaintext

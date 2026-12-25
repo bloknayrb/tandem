@@ -7,8 +7,7 @@
  * Folder" button instead; the non-Tauri (npm-global / browser) build keeps
  * the CLI wording, since the `tandem` command genuinely exists there.
  *
- * `isTauriRuntime` is mocked at module scope (same idiom as
- * `settings-claude-code-tab-cowork.test.ts`), and every other collaborator
+ * `isTauriRuntime` is mocked at module scope, and every other collaborator
  * (`createAppInfo`, `fetchDiagnostics`, `formatDiagnostics`/`summarizeUserAgent`,
  * `readClientLog`) is mocked to isolate the three toast paths from network
  * and cache state.
@@ -20,8 +19,8 @@ import type { DiagnosticsPayload } from "../../src/client/utils/diagnostics";
 
 let tauri = true;
 
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return { ...actual, isTauriRuntime: () => tauri };
 });
 

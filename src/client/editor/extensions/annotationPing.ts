@@ -27,7 +27,7 @@ import {
  * no business inside that state machine, so this owns its own tiny DecorationSet.
  *
  * The hard part is NOT misfiring on bulk load (force-reload, session restore,
- * docx import, first-run tutorial seeding — all of which stamp fresh timestamps
+ * first-run tutorial seeding — all of which stamp fresh timestamps
  * and add every annotation in one tick). The defense is a LIVENESS GATE, not
  * timestamp freshness. Go-live is a QUIET-WINDOW debounce: while still settling,
  * every Y.Map sync fire re-arms the timer, so go-live only happens after the sync
@@ -178,7 +178,7 @@ export const AnnotationPingExtension = Extension.create<{ ydoc: Y.Doc | null }>(
           }
 
           // Go live after the sync burst QUIETS, not at a fixed offset from mount.
-          // Bulk load (force-reload, session restore, docx import) syncs the map
+          // Bulk load (force-reload, session restore) syncs the map
           // in a burst-then-quiet pattern, but a heavy/cold sync can straggle past
           // any fixed window — a fixed timer would flip isLive mid-burst and let
           // the late arrivals ping (the storm relocated, not removed). So this is a

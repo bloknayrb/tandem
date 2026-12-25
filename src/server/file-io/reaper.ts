@@ -33,7 +33,7 @@ function escapeRegExp(s: string): string {
  * `{12}` hex length are the load-bearing safety gate — they guarantee
  * `store.lock`, `<hash>.json`, `<hash>.json.corrupt.<ts>`, `<hash>.json.future`,
  * and session `.json` files can never match, so the reaper only ever deletes
- * the temp siblings written by `atomicWrite`/`atomicWriteBuffer`. Exported so a
+ * the temp siblings written by `atomicWrite`. Exported so a
  * test can pin that `tempSiblingPath`'s output shape stays reapable.
  */
 export const ATOMIC_TEMP_RE = new RegExp(
@@ -43,7 +43,7 @@ export const ATOMIC_TEMP_RE = new RegExp(
 /**
  * Boot-time sweep for orphaned atomic-write temp files.
  *
- * `atomicWrite`/`atomicWriteBuffer` write a `.tandem-tmp-*` sibling then rename
+ * `atomicWrite` writes a `.tandem-tmp-*` sibling then renames
  * it over the target. BOTH error paths unlink the temp — a failing
  * `fs.writeFile` (#1850) and a terminal rename failure — so failed writes never
  * orphan. Until #1850 the write half did not, which is why a user's document

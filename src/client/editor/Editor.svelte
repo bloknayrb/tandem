@@ -74,7 +74,7 @@ interface Props {
   readOnly: boolean;
   /** Absolute path of the currently open file — used to resolve relative links. */
   currentFilePath?: string | null;
-  /** Active document's file format (e.g. "docx", "md"). Drives the paged white-sheet layout for .docx. */
+  /** Active document's file format (e.g. "pmd", "md"). Drives the paged white-sheet layout for .pmd. */
   format?: string | null;
   activeAnnotationId?: string | null;
   onEditorReady?: (editor: TiptapEditor | null) => void;
@@ -122,11 +122,11 @@ let showContextLinkEditor = $state(false);
 let contextLinkHref = $state("");
 let contextLinkPosition = $state("position: fixed; left: 16px; top: 16px;");
 
-// Paged white-sheet-on-gray-canvas layout for .docx files. Must be `$derived`
+// Paged white-sheet-on-gray-canvas layout for .pmd files. Must be `$derived`
 // (not `const`) so it updates when the active document changes — see
 // feedback_svelte_const_vs_derived. CSS-driven: applies `.tandem-paged` to the
 // editor root; styles live in editor.css. No DOM injection.
-const isPaged = $derived(format === "docx" || format === "pmd");
+const isPaged = $derived(format === "pmd");
 
 // Singleton settings store (safe by design — see createTandemSettings'
 // doc-comment; StatusBar.svelte is the existing precedent for reaching it
