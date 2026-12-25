@@ -332,13 +332,11 @@ void loadChannelRegistered();
       style="margin: 0;"
     >
       {#if channelRegistered}
-        The channel shim is already registered for Claude Code, and it is the one route that
-        depends on none of these. Registration alone does not switch it on: start the
+        The channel shim is already registered for Claude Code. It is the fallback when neither route above fits. Registration alone does not switch it on: start the
         session with <code>claude --dangerously-load-development-channels server:tandem-channel</code
         >.
       {:else if isTauriRuntime()}
-        If Claude reports no Monitor tool at all, the channel shim is the one route that depends
-        on none of these. The setup wizard cannot register it, and the desktop app doesn't include
+        If neither route above fits, the channel shim is the fallback. The setup wizard cannot register it, and the desktop app doesn't include
         the <code>tandem</code> command needed to — install it with
         <code>npm install -g tandem-editor@latest</code>, then run
         <code>tandem setup --apply --with-channel-shim</code> from a terminal, then start each
@@ -346,8 +344,7 @@ void loadChannelRegistered();
         <code>claude --dangerously-load-development-channels server:tandem-channel</code>. (Keep
         the global installed — the shim entry runs from it.)
       {:else}
-        If Claude reports no Monitor tool at all, the channel shim is the one route that depends
-        on none of these. The setup wizard cannot register it — run
+        If neither route above fits, the channel shim is the fallback. The setup wizard cannot register it — run
         <code>tandem setup --apply --with-channel-shim</code> from a terminal (that flag is its
         only opt-in), then start each session with
         <code>claude --dangerously-load-development-channels server:tandem-channel</code>.

@@ -16,18 +16,11 @@ other seven.
 ## The eight version surfaces
 
 1. `package.json` — `version` (the reference value the CI guard compares against)
-2. `.claude-plugin/plugin.json` — **FIVE** values in one file: the top-level
+2. `.claude-plugin/plugin.json` — **THREE** values in one file: the top-level
    `version`, plus the `tandem-editor@<version>` npx pins in
-   `mcpServers.tandem.args`, `mcpServers.tandem-channel.args`, AND **one per
-   entry** in `experimental.monitors[].command`
-   (`npx -y tandem-editor@<version> monitor` — added #1201; #1354 made it two
-   entries, because the arm trigger has to be declared under both the qualified
-   and the bare skill name. Each lives in a `command` string, invisible to the
-   `args`-array walker, so they have their own guard case in
-   `plugin-version-pin.test.ts`, which loops every entry. Miss one and that
-   monitor stays pinned to the previous, dormant version.)
-   **Count the entries, do not trust this number** — it was already stale once,
-   when the second monitor was added.
+   `mcpServers.tandem.args` and `mcpServers.tandem-channel.args`. The plugin's
+   zip rewrites those two to `node` (`scripts/plugin-archive.mjs`); an install
+   from the git tag still uses them.
 3. `src-tauri/Cargo.toml` — `[package].version` (the desktop
    app names its own version from `env!("CARGO_PKG_VERSION")` in the update dialogs)
 4. `src-tauri/tauri.conf.json` — `version` (drives desktop artifact names
@@ -70,29 +63,21 @@ other seven.
    `ci.yml` runs a bare `cargo test --manifest-path src-tauri/Cargo.toml` with
    no `--locked`, so cargo silently regenerates a stale lock and CI stays
    green. The tree still goes dirty on the next local build if you skip this.
-8. `.claude-plugin/marketplace.json` — the `tandem` entry's `source.ref`, the
-   release tag the Claude Code plugin installs from (`"ref": "v<version>"`).
-   **Do NOT bump it with surfaces 1–7.** It must name a tag that exists, and
-   the tag is cut from master after the bump PR merges (step 6), so it moves
-   in its own PR at step 9, once the release is published and npm serves the
-   version. Why it exists at all: the licensor decided on 2026-10-09 (A7; the
+8. `.claude-plugin/marketplace.json` — the `tandem` entry's `source`: the zip on
+   the release that the Claude Code plugin installs from, and its sha256.
+   **Do NOT bump it with surfaces 1–7, and never by hand.** The zip is made from
+   the published npm package, so it moves in its own PR at step 9, by script.
+   Why it names a release at all: the licensor decided on 2026-10-09 (A7; the
    analysis is L1 in `docs/reviews/2026-10-01-license-review.md`) that a
-   version of the Licensed Work is a release on the Releases page, and
-   without a `ref` the plugin installs from the default branch, a copy that
-   belongs to no version.
-   Claude Code clones the tag (measured 2026-10-09: an isolated install with
-   `ref: v0.28.0` recorded the tag's commit and version 0.28.0). Per the
-   plugin docs, a user's client refreshes the marketplace from master and
-   detects an update by the cloned `plugin.json`'s `version`, so users should
-   get the new plugin once master's marketplace names the new tag. Neither
-   the refresh nor the update has been exercised.
+   version of the Licensed Work is a release on the Releases page.
+   Until 1.3 the source was the release's git tag; plugins installed that way
+   update to the zip by themselves on Claude Code 2.1.250 or newer.
 
-   `plugin-version-pin.test.ts` allows this ref to be `v<package.json version>`
-   or the previous stable release (by `CHANGELOG.md` heading), so the bump PR
-   stays green with the old ref and a forgotten step 9 fails CI at the next
-   release's bump. It cannot check that the tag exists (CI is tagless), and it
-   refuses a prerelease ref: on an RC (`v1.0.0-rc.1`), skip step 9 and leave
-   the plugin on the last stable release.
+   `plugin-version-pin.test.ts` allows it to name package.json's version or the
+   previous stable release (by `CHANGELOG.md` heading), so the bump PR stays
+   green with the old source and a forgotten step 9 fails CI at the next
+   release's bump. It cannot check the zip itself:
+   `.github/workflows/plugin-archive.yml` does, on the PR and weekly.
 
 ## Steps
 
@@ -280,7 +265,7 @@ other seven.
 
 7b. Upgrade the local global install: `npm install -g tandem-editor@<version>`.
    This is a smoke-checklist §4 step, but it is also a *correctness* step for
-   the plugin path and easy to skip because nothing fails loudly without it. A
+   plugins from before 1.3 and easy to skip because nothing fails loudly without it. A
    stale global `tandem-editor` shadows `npx -y tandem-editor@<pin>`, so the
    plugin's exact per-release pin in `.claude-plugin/plugin.json` silently
    resolves to whatever old version is installed. Found at v0.20.0 sitting two
@@ -295,22 +280,31 @@ other seven.
    doctor`. Record the outcome (platforms covered, anything skipped) on the
    release PR or tracking issue — an unstated skip reads as "verified".
 
-9. Bump surface 8 in its own PR: set the `tandem` entry's `source.ref` in
-   `.claude-plugin/marketplace.json` to `v<version>`. Only after all three hold:
+9. Bump surface 8 in its own PR. **Skip this step for a prerelease** (a version
+   with a hyphen): the plugin stays on the last stable release. Otherwise wait
+   until all three hold:
    - the tag exists on the remote: `git ls-remote --tags origin v<version>`;
    - the release is published (step 7), not a draft;
-   - npm serves the version: `npm view tandem-editor@<version> version --prefer-online`. The
-     tagged `plugin.json` launches `npx -y tandem-editor@<version>`, so
-     pointing the plugin at the tag before npm has it ships an MCP server that
-     cannot start. The registry has lagged ~7 minutes behind a green publish
-     before (v0.26.0), so check with `--prefer-online` and don't merge on the
-     first green workflow alone.
+   - npm serves the version: `npm view tandem-editor@<version> version --prefer-online`.
+     The registry has lagged ~7 minutes behind a green publish before (v0.26.0).
 
-   Branch → PR → CI green → merge, like any change. Until it merges, plugin
-   users stay on the previous release, which is the intended state between the
-   tag and this step. **Skip this step for a prerelease** (a version with a
-   hyphen): the plugin stays on the last stable release, like
-   `releases/latest`, and the CI guard refuses a prerelease ref.
+   Then, on a branch from master:
+   ```bash
+   node scripts/plugin-archive.mjs pin <version>
+   ```
+   It checks npm's signatures and provenance for the package, makes the zip from
+   it, uploads `tandem-plugin-<version>.zip` to the release, downloads it back,
+   and writes the URL and digest into `marketplace.json`. It needs `gh` signed in
+   with release access. A second run changes nothing; if the uploaded zip
+   differs from npm's files it stops. **Never delete or replace the zip after the
+   PR merges**: Claude Code refuses one whose digest does not match. GitHub's
+   "immutable releases" setting must stay off, or the upload is refused.
+
+   Commit → PR → the `Plugin archive` check and CI green → merge. Then try it:
+   `claude plugin marketplace update tandem-editor` and
+   `claude plugin update tandem@tandem-editor`, and check that `/mcp` lists the
+   plugin's `tandem` server. Until the PR merges, plugin users stay on the
+   previous release.
 
 10. Publish the MCP Registry entry (Bryan). **Skip this step for a
     prerelease**, as in step 9: the registry sorts versions by semver and marks
@@ -343,7 +337,7 @@ other seven.
 
 - **A published release turns out broken?** Follow
   [`docs/bad-release-runbook.md`](../../../docs/bad-release-runbook.md): move the
-  desktop `latest` pointer and the npm dist-tag back, point the plugin ref back
+  desktop `latest` pointer and the npm dist-tag back, point the plugin back
   if step 9 already ran, hide the MCP Registry version if step 10 already ran,
   then fix forward with a higher version.
 

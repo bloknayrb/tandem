@@ -379,7 +379,7 @@ fails if `licenseGateMiddleware`, `licenseGate()` or `gatedTool()` reappear anyw
 `tests/server/license-gate-coverage.test.ts` pins the handshake (armed: refused, and a fresh-trial twin
 admitted) and that the check sits above the `isInit` branch. `tests/server/license-module-seam.test.ts`
 pins which files import each `src/server/license/` module, and that the bundles built without the
-licence `define` — the stdio bridge, the channel shim, the plugin monitor, the shared SSE consumer —
+licence `define` — the stdio bridge, the channel shim, the monitor, the shared SSE consumer —
 reach none of them; those key only on the wire payload `error === "LICENSE_REQUIRED"`.
 `tests/server/license-armed-restricted.test.ts` is the armed probe of the MCP, push, chat and stdio
 admission points, each paired with a fresh-trial twin, and proves the seven browser write routes
@@ -400,7 +400,9 @@ refused `initialize`, and only that, appends `AI_REFUSAL_RECONNECT_HINT` saying 
 logs one stderr line. The bridge's own replayed `initialize` draws the hint too, so it strips it
 before latching: that host's session never failed.) The shared SSE consumer treats a
 `LICENSE_REQUIRED` 403 as a refusal, not an outage — no retry ladder, no `channel-error` report — and
-retries every 5 minutes; the plugin monitor prints the refusal once on stdout. The channel shim sends
+retries every 5 minutes; the monitor prints the refusal once on stdout. The
+[plugin wake](glossary.md#plugin-wake) uses none of that code: a 403 makes it let go of the stream
+without a word, and the next Tandem tool that works starts it again. The channel shim sends
 the model one channel notification (`event_type: license_refused`) per refused stretch. (Its
 permission relay, which also logged a refusal, was deleted in #1885.) `/health`'s `delivery.state`
 reads `license-refused` while a forward is outstanding and Tandem refuses the AI, instead of
@@ -464,7 +466,7 @@ changed. Seven exist:
 | 2 | MCP over stdio | `src/cli/mcp-stdio.ts` (bridge) | **inherits row 1**: relays the refusal, latches it mid-session |
 | 3 | `/api` mutating twins | Express registrars | **not an AI surface** — see below |
 | 4 | Chat | `appendClaudeChatMessage()`, plus `/api/channel-*`; also Tandem's switch-back line (#1123 part B, a Tandem notice, not a model's words) | yes |
-| 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, wake socket, supervisor); the wake of a Codex the user opened (`codex-wake/`) | yes; the launcher's spawn and each `codex queue` too |
+| 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, which the channel shim and the Claude Code plugin's read; wake socket; supervisor); the wake of a Codex the user opened (`codex-wake/`) | yes; the launcher's spawn and each `codex queue` too |
 | 6 | Local-model collaborator | `onEvent`, per run | yes |
 | 7 | Managed ACP agent (OpenCode; Codex, dark; ADR-060) | `src/server/acp/gates.ts`, wired in `server-wiring.ts`; the `start`, `relaunch` and allow routes in `api-routes.ts` | yes — read before every spawn and every prompt, and removing the licence stops the agent. Its tools reach Tandem through row 1, and it writes chat only through `tandem_reply` (row 4) |
 
