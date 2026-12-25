@@ -33,7 +33,7 @@ const passthrough = (_req: Request, _res: Response, next: NextFunction) => next(
 function makeApp(deps: IntegrationsRoutesDeps): Express {
   const app = express();
   app.use(express.json());
-  registerIntegrationsRoutes(app, passthrough, passthrough, deps);
+  registerIntegrationsRoutes(app, passthrough, deps);
   return app;
 }
 

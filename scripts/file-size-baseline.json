@@ -14,7 +14,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/mcp-stdio.ts": {
-      "lines": 1833,
+      "lines": 1765,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/uninstall-scrub.ts": {
@@ -186,7 +186,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/server.ts": {
-      "lines": 1459,
+      "lines": 1391,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/models/chat-answerer.ts": {

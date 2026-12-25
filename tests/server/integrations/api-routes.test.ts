@@ -73,9 +73,9 @@ const passthrough = (_req: Request, _res: Response, next: NextFunction) => next(
 function makeApp(deps: IntegrationsRoutesDeps): Express {
   const app = express();
   app.use(express.json());
-  // `largeBody` and `mw` are no-ops for unit tests — we test handler logic,
+  // `mw` is a no-op for unit tests — we test handler logic,
   // not the security middleware (covered in api-routes.spec for the main server).
-  registerIntegrationsRoutes(app, passthrough, passthrough, deps);
+  registerIntegrationsRoutes(app, passthrough, deps);
   return app;
 }
 
@@ -95,7 +95,7 @@ function makeAppWithRemoteAddress(deps: IntegrationsRoutesDeps, addr: string): E
     });
     next();
   });
-  registerIntegrationsRoutes(app, passthrough, passthrough, deps);
+  registerIntegrationsRoutes(app, passthrough, deps);
   return app;
 }
 

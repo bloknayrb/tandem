@@ -87,6 +87,7 @@ import { assertLoopbackForMutation, assertOriginAllowlisted } from "../integrati
 import type { IntegrationConfig } from "../integrations/schema.js";
 import type { IntegrationsStore } from "../integrations/storage.js";
 import { type AiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
+import { smallBody } from "../mcp/body-parsers.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import { type OwnWindowPolicy, refuseNotOwnWindow } from "../models/own-window.js";
 import { previewCwdDrift } from "./cwd-preview.js";
@@ -223,8 +224,7 @@ export interface LauncherRoutesDeps {
    * exclusion list testable without a real install layout. See
    * `CwdPreviewDeps.bundledDocDirs` for why the exclusion exists at all. */
   bundledDocDirs?: readonly string[];
-  /** Loopback-only side-channel for skill refresh failures. `null` when the
-   * last refresh succeeded or the helper is not wired (test mode). */
+  /** Loopback only: the last skill refresh's failure; `null` if it succeeded or is not wired. */
   getSkillRefreshError?: () => SkillRefreshError | null;
   /** Test-only seam: hook fires inside try, immediately after `inflight.X = true`,
    * before the supervisor call. Used to hold an operation in-flight so concurrent
@@ -245,23 +245,23 @@ export function registerLauncherRoutes(app: Express, mw: Handler, deps: Launcher
   app.get(API_LAUNCHER_NONCE, mw, makeNonceHandler());
 
   app.options(API_LAUNCHER_RELAUNCH, mw);
-  app.post(API_LAUNCHER_RELAUNCH, mw, makeRelaunchHandler(deps));
+  app.post(API_LAUNCHER_RELAUNCH, mw, smallBody, makeRelaunchHandler(deps));
 
   app.options(API_LAUNCHER_START_FRESH, mw);
-  app.post(API_LAUNCHER_START_FRESH, mw, makeStartFreshHandler(deps));
+  app.post(API_LAUNCHER_START_FRESH, mw, smallBody, makeStartFreshHandler(deps));
 
   app.options(API_LAUNCHER_START, mw);
-  app.post(API_LAUNCHER_START, mw, makeStartHandler(deps));
+  app.post(API_LAUNCHER_START, mw, smallBody, makeStartHandler(deps));
 
   app.options(API_LAUNCHER_WORKING_DIRECTORY, mw);
-  app.post(API_LAUNCHER_WORKING_DIRECTORY, mw, makeWorkingDirHandler(deps));
+  app.post(API_LAUNCHER_WORKING_DIRECTORY, mw, smallBody, makeWorkingDirHandler(deps));
 
   app.options(API_LAUNCHER_CWD_PREVIEW, mw);
-  app.post(API_LAUNCHER_CWD_PREVIEW, mw, makeCwdPreviewHandler(deps));
+  app.post(API_LAUNCHER_CWD_PREVIEW, mw, smallBody, makeCwdPreviewHandler(deps));
 
   app.options(API_LAUNCHER_SETTINGS, mw);
   app.get(API_LAUNCHER_SETTINGS, mw, makeSettingsGetHandler(deps));
-  app.post(API_LAUNCHER_SETTINGS, mw, makeSettingsPostHandler(deps));
+  app.post(API_LAUNCHER_SETTINGS, mw, smallBody, makeSettingsPostHandler(deps));
 }
 
 // --- Handlers -------------------------------------------------------------

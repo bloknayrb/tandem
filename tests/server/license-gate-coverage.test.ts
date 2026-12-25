@@ -128,7 +128,7 @@ describe("the refusal's placement", () => {
   );
 
   it("sits above the isInit branch in POST /mcp", () => {
-    const post = serverSrc.indexOf('mcpApp.post("/mcp"');
+    const post = serverSrc.indexOf('mcpRouter.post("/mcp"');
     expect(post).toBeGreaterThan(-1);
     const refusal = serverSrc.indexOf("aiRefusal()", post);
     const isInit = serverSrc.indexOf("const isInit", post);
@@ -138,7 +138,8 @@ describe("the refusal's placement", () => {
   });
 
   it("sits in the GET handler before dispatchToSession, never inside it", () => {
-    const get = serverSrc.indexOf('mcpApp.get("/mcp"');
+    const get = serverSrc.indexOf('mcpRouter.get("/mcp"');
+    expect(get).toBeGreaterThan(-1);
     const refusal = serverSrc.indexOf("aiRefusal()", get);
     const dispatch = serverSrc.indexOf("dispatchToSession(", get);
     expect(refusal).toBeGreaterThan(get);

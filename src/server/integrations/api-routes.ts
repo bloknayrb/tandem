@@ -95,6 +95,7 @@ import {
 import type { TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
 import { isLoopback } from "../auth/middleware.js";
 import { isLocalhostOrigin } from "../mcp/api-routes.js";
+import { smallBody } from "../mcp/body-parsers.js";
 import {
   type Handler,
   isLoopbackRequest,
@@ -331,7 +332,6 @@ export function _resetInstallGateForTests(): void {
 
 export function registerIntegrationsRoutes(
   app: Express,
-  largeBody: Handler,
   mw: Handler,
   deps: IntegrationsRoutesDeps,
 ): void {
@@ -340,22 +340,24 @@ export function registerIntegrationsRoutes(
 
   app.options(API_INTEGRATIONS, mw);
   app.get(API_INTEGRATIONS, mw, makeGetIntegrationsHandler(deps));
-  app.post(API_INTEGRATIONS, mw, largeBody, makePostIntegrationsHandler(deps));
+  app.post(API_INTEGRATIONS, mw, smallBody, makePostIntegrationsHandler(deps));
 
   app.options(API_INTEGRATIONS_FIRST_RUN, mw);
   app.get(API_INTEGRATIONS_FIRST_RUN, mw, makeFirstRunHandler(deps));
 
   app.options(API_INTEGRATIONS_APPLY, mw);
-  app.post(API_INTEGRATIONS_APPLY, mw, largeBody, makeApplyHandler(deps));
+  app.post(API_INTEGRATIONS_APPLY, mw, smallBody, makeApplyHandler(deps));
 
   app.options(API_INTEGRATIONS_WALKTHROUGH_CONFIRM, mw);
-  // No `largeBody`: the body is `{ serverVersion }`, which the app's global
-  // JSON parser already reads (the SDK sub-app's 100 kB one — this route has no
-  // `ROUTE_OWNED_BODY_PARSERS` row, #1981).
-  app.post(API_INTEGRATIONS_WALKTHROUGH_CONFIRM, mw, makeWalkthroughConfirmHandler(deps));
+  app.post(
+    API_INTEGRATIONS_WALKTHROUGH_CONFIRM,
+    mw,
+    smallBody,
+    makeWalkthroughConfirmHandler(deps),
+  );
 
   app.options(API_INTEGRATIONS_SECRET, mw);
-  app.post(API_INTEGRATIONS_SECRET, mw, largeBody, makePostSecretHandler(deps));
+  app.post(API_INTEGRATIONS_SECRET, mw, smallBody, makePostSecretHandler(deps));
   app.delete(API_INTEGRATIONS_SECRET, mw, makeDeleteSecretHandler(deps));
 
   app.options(API_INTEGRATIONS_CLAUDE_CLI_STATUS, mw);
@@ -365,8 +367,12 @@ export function registerIntegrationsRoutes(
   app.get(API_INTEGRATIONS_OPENCODE_CLI_STATUS, mw, makeGetOpencodeCliStatusHandler(deps));
 
   app.options(API_INTEGRATIONS_INSTALL_CLAUDE_CODE, mw);
-  // No body parser — the install route takes no request body.
-  app.post(API_INTEGRATIONS_INSTALL_CLAUDE_CODE, mw, makePostInstallClaudeCodeHandler(deps));
+  app.post(
+    API_INTEGRATIONS_INSTALL_CLAUDE_CODE,
+    mw,
+    smallBody,
+    makePostInstallClaudeCodeHandler(deps),
+  );
 }
 
 /**
@@ -482,18 +488,12 @@ export function assertOriginAllowlisted(
  * under a no-referrer policy it sends `"null"` rather than omitting it. An
  * absent Origin on a POST therefore means a non-browser caller.
  *
- * (c) This is NOT a CSRF control on its own. A caller must pair it with a
- * positive proof that the request passed a CORS preflight: a required field in
- * a parsed `application/json` body. `largeBody` and the SDK root parser are
- * `express.json` with no `type`, so text/plain, form-urlencoded, multipart and
- * a missing Content-Type all leave `req.body` undefined (docs/security.md).
- * That body proof does NOT cover DNS rebinding — there the attacker's request
- * is same-origin, so it may send `application/json` with no preflight. Two
- * other things stop rebinding: `isHostAllowed` in `apiMiddleware`
- * (`src/server/mcp/api-routes.ts`), which refuses a Host that is not
- * 127.0.0.1, `[::1]` or the Tauri WebView, and the Origin the rebinding page's browser
- * does send, which (a) refuses. Do not conclude from the JSON-body requirement
- * alone that an absent-Origin route is safe.
+ * (c) This is NOT a CSRF control on its own. A caller must pair it with proof
+ * that the request passed a CORS preflight: a required field in a parsed
+ * `application/json` body (no other type is parsed, docs/security.md). That
+ * does NOT cover DNS rebinding, whose request is same-origin and needs no
+ * preflight; `isHostAllowed` in `apiMiddleware` and the Origin that page's
+ * browser sends, which (a) refuses, stop that.
  *
  * (d) It mirrors the hand-rolled check in `routes/shutdown.ts` (which is left
  * as it is), except that a present non-string Origin is refused here rather

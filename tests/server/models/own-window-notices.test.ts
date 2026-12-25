@@ -376,7 +376,7 @@ describe("local-model notices under the own-window rule (#2404 R3)", () => {
 
     const app = express();
     app.use(express.json());
-    registerModelsRoutes(app, passthrough, passthrough, {
+    registerModelsRoutes(app, passthrough, {
       keychain: createKeychain({
         service: KEYCHAIN_SERVICE_MODELS,
         backend: { get: () => null, set: () => {}, delete: () => false },
@@ -1214,7 +1214,7 @@ describe("local-model notices under the own-window rule (#2404 R3)", () => {
     it("a dark build creates no marker and no record: dark route calls, no prime, no wiring", async () => {
       const app = express();
       app.use(express.json());
-      registerModelsRoutes(app, passthrough, passthrough, {
+      registerModelsRoutes(app, passthrough, {
         keychain: createKeychain({
           service: KEYCHAIN_SERVICE_MODELS,
           backend: { get: () => null, set: () => {}, delete: () => false },

@@ -40,13 +40,10 @@
  * the secrets routes since #2778): they test the browser-set `Origin` against
  * Tandem's own page origins exactly (`own-window.ts`), not against the shared
  * allowlist, which admits any `127.0.0.1` port. The decision is made before
- * the body is read by the pre-parse router (`api-body-preparse.ts`) — that
- * router is the ONLY thing that guarantees no body is parsed first; a
- * registration made without it (a test's bare app) parses, then refuses. The
+ * the body is read, by the gate each POST registers ahead of its parser. The
  * handler makes the same decision again: it is what learns how the write got
- * in, and what stands if the router is ever absent.
- * `DELETE` has no body and is not in that router, so its handler's test is the
- * only one.
+ * in, and what stands if the gate is ever dropped. `DELETE` reads no body, so
+ * its handler's test is the only one.
  *
  * Then loopback-for-mutation, and (registry route) a `.strict()` safeParse
  * defense-in-depth. `POST` (not `PUT`): `Access-Control-Allow-Methods`
@@ -88,13 +85,19 @@ import { endpointOrigin } from "../../shared/models/local-endpoint.js";
 import { isLoopback } from "../auth/middleware.js";
 import { assertLoopbackForMutation } from "../integrations/api-routes.js";
 import type { Keychain } from "../integrations/keychain.js";
+import { smallBody } from "../mcp/body-parsers.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import { chatAnswerer, setChatAnswerer } from "./chat-answerer.js";
 import { isLocalModelEditingEnabled, setLocalModelEditing } from "./local-model-settings.js";
 import { localPeriodSince } from "./local-period.js";
 import { LOCAL_RUN_GENERATION } from "./local-run-generation.js";
 import { deleteModelKey, saveModelKey } from "./model-keys.js";
-import { mayReadOwnWindowSetting, type OwnWindowPolicy, refuseNotOwnWindow } from "./own-window.js";
+import {
+  mayReadOwnWindowSetting,
+  type OwnWindowPolicy,
+  ownWindowGate,
+  refuseNotOwnWindow,
+} from "./own-window.js";
 import {
   getCachedModelsFile,
   getModelsEtag,
@@ -147,37 +150,34 @@ function isValidRef(ref: unknown): ref is string {
   );
 }
 
-export function registerModelsRoutes(
-  app: Express,
-  largeBody: Handler,
-  mw: Handler,
-  deps: ModelsRoutesDeps,
-): void {
+export function registerModelsRoutes(app: Express, mw: Handler, deps: ModelsRoutesDeps): void {
   // Route-live: the value the local-settings and chat-answerer routes answer
   // 404 by while dark. It also decides whether `GET /api/models` is own-window
   // only (#1123 item 31, R2.2) — dark, that read is exactly as before.
   const settingsLive = deps.localModelSettingsEnabled ?? BYO_MODELS_ENABLED;
+  // Ahead of the parser on every POST here (#2404), so a refused request's body
+  // is never read. The handlers decide again: that call is what learns how the
+  // write got in, and docs/security.md relies on both.
+  const gate = ownWindowGate(deps.ownWindow);
   app.options(API_MODELS, mw);
   app.get(API_MODELS, mw, makeGetModelsHandler(settingsLive, deps.ownWindow));
-  app.post(API_MODELS, mw, largeBody, makePostModelsHandler(deps.ownWindow));
+  app.post(API_MODELS, mw, gate, smallBody, makePostModelsHandler(deps.ownWindow));
   app.options(API_MODELS_SECRET, mw);
-  app.post(API_MODELS_SECRET, mw, largeBody, makePostSecretHandler(deps));
+  app.post(API_MODELS_SECRET, mw, gate, smallBody, makePostSecretHandler(deps));
   app.delete(API_MODELS_SECRET, mw, makeDeleteSecretHandler(deps));
-  // The body is one boolean. In the server it is read by the pre-parse router
-  // (100 kB), after that router's own-window test; `largeBody` here is the
-  // backstop that keeps this registration in `ROUTE_OWNED_BODY_PARSERS`'s
-  // table. The OPTIONS registration is what answers the preflight — the
-  // desktop WebView's JSON POST is cross-origin, and the 204 comes from `mw`.
+  // The OPTIONS registration is what answers the preflight: the desktop
+  // WebView's JSON POST is cross-origin, and the 204 comes from `mw`.
   app.options(API_MODELS_LOCAL_SETTINGS, mw);
   app.get(API_MODELS_LOCAL_SETTINGS, mw, makeGetLocalSettingsHandler(settingsLive, deps.ownWindow));
   app.post(
     API_MODELS_LOCAL_SETTINGS,
     mw,
-    largeBody,
+    gate,
+    smallBody,
     makePostLocalSettingsHandler(settingsLive, deps.ownWindow),
   );
   // Who answers chat (#1123). Same gating as the local settings: dark 404,
-  // own-window POST (decided first in the pre-parse router), loopback GET.
+  // own-window POST, loopback GET.
   app.options(API_MODELS_CHAT_ANSWERER, mw);
   app.get(
     API_MODELS_CHAT_ANSWERER,
@@ -187,7 +187,8 @@ export function registerModelsRoutes(
   app.post(
     API_MODELS_CHAT_ANSWERER,
     mw,
-    largeBody,
+    gate,
+    smallBody,
     makePostChatAnswererHandler(settingsLive, deps.ownWindow),
   );
 }

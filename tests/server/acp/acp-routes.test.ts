@@ -10,6 +10,7 @@ import {
   createAcpPermissionBroker,
 } from "../../../src/server/acp/permissions.js";
 import type { AcpStartResult, AcpSupervisor } from "../../../src/server/acp/supervisor.js";
+import type { Handler } from "../../../src/server/mcp/routes/_shared.js";
 import { createOwnWindowPolicy } from "../../../src/server/models/own-window.js";
 import {
   registerAcpSpawn,
@@ -89,27 +90,22 @@ beforeAll(async () => {
       return broker;
     },
   } as unknown as AcpSupervisor;
-  registerAcpRoutes(
-    app,
-    express.json({ limit: "100kb" }),
-    (_req: Request, _res: Response, next: NextFunction) => next(),
-    {
-      getSupervisor: () => (ready ? supervisor : null),
-      settings: () => ({
-        read: () => settings,
-        update: async (patch) => {
-          settings = { ...settings, ...patch };
-          return settings;
-        },
-      }),
-      ownWindow: createOwnWindowPolicy({
-        getBound: () => ({ address: "127.0.0.1", port }),
-        allowance: null,
-        desktop: false,
-      }),
-      switchAgent,
-    },
-  );
+  registerAcpRoutes(app, (_req: Request, _res: Response, next: NextFunction) => next(), {
+    getSupervisor: () => (ready ? supervisor : null),
+    settings: () => ({
+      read: () => settings,
+      update: async (patch) => {
+        settings = { ...settings, ...patch };
+        return settings;
+      },
+    }),
+    ownWindow: createOwnWindowPolicy({
+      getBound: () => ({ address: "127.0.0.1", port }),
+      allowance: null,
+      desktop: false,
+    }),
+    switchAgent,
+  });
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(port, "127.0.0.1", () => resolve(s));
   });
@@ -322,4 +318,38 @@ describe("the desktop app's launch token (ADR-060 D5)", () => {
     expect(verifyDesktopAcpToken(req, { allowQueryParam: true, argv, env })).toBe(true);
     expect(verifyDesktopAcpToken(req, { argv, env })).toBe(false);
   });
+});
+
+// The gate ahead of the parser asks for the token first; this is what is left
+// if a registration ever loses it.
+it("each write asks for the desktop token again in its handler", async () => {
+  vi.stubEnv(TANDEM_DESKTOP_ACP_TOKEN_ENV, "a".repeat(64));
+  const argv = process.argv;
+  process.argv = [...argv, "--tauri-sidecar"];
+  type Route = { path: string; methods: { post?: boolean }; stack: Array<{ handle: unknown }> };
+  const registered = server.listeners("request")[0] as unknown as {
+    router: { stack: Array<{ route?: Route }> };
+  };
+  const bare = express();
+  for (const { route } of registered.router.stack) {
+    if (!route?.methods.post) continue;
+    bare.post(route.path, express.json(), route.stack.at(-1)?.handle as Handler);
+  }
+  const port = await allocPort();
+  const listening = bare.listen(port, "127.0.0.1");
+  try {
+    for (const path of WRITES) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method: "POST",
+        headers: { Origin: base, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(res.status, path).toBe(403);
+      expect(await res.json(), path).toMatchObject({ code: "OWN_WINDOW_ONLY" });
+    }
+  } finally {
+    process.argv = argv;
+    vi.unstubAllEnvs();
+    await new Promise<void>((resolve) => listening.close(() => resolve()));
+  }
 });

@@ -9,18 +9,20 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   carriedSessionNotFound,
-  describeServerName,
-  getRequestId,
-  getResponseId,
-  isReplayId,
   isSseStreamLostError,
   isStaleSessionError,
-  makeReplayId,
   nextBackoffMs,
   PREFLIGHT_GRACE_MS,
   parseTimeoutMs,
   readAndValidateAuthToken,
 } from "../../src/cli/mcp-stdio.js";
+import {
+  describeServerName,
+  getRequestId,
+  getResponseId,
+  isReplayId,
+  makeReplayId,
+} from "../../src/cli/mcp-stdio-messages.js";
 import { expectWithinMs } from "../helpers/timing.js";
 
 interface ChildOutput {
@@ -2457,6 +2459,64 @@ describe("mcp-stdio re-initializes on a stale upstream session", () => {
     expect(io.stderr()).toContain("no client initialize was captured");
     expect(fake.initCount()).toBe(0);
     expect(child.exitCode).toBeNull();
+  }, 60_000);
+
+  it("answers the era probe and an early ping itself, with nothing in the log (#2288)", async () => {
+    const fake = await makeSessionServer();
+    child = spawnBridge(fake.port);
+    const io = collect(child);
+    await new Promise((r) => setTimeout(r, 700));
+
+    // Claude Code's opening move, with id 0 because an SDK client counts from it.
+    const probe = { jsonrpc: "2.0", id: 0, method: "server/discover", params: {} };
+    child.stdin.write(`${JSON.stringify(probe)}\n`);
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 0 } })}\n`,
+    );
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: "", method: "ping" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), "").length === 1, "ping answer");
+    expect(responsesFor(io.stdout(), 0)).toEqual([
+      { jsonrpc: "2.0", id: 0, error: { code: -32601, message: "Method not found" } },
+    ]);
+    expect(responsesFor(io.stdout(), "")[0]?.result).toEqual({});
+
+    await handshake(child, io, fake);
+    expect(fake.posts.map((p) => p.body.method)).toEqual([
+      "initialize",
+      "notifications/initialized",
+    ]);
+    // With a session open, a ping is the server's to answer.
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 5, method: "ping" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), 5).length === 1, "forwarded ping");
+    expect(responsesFor(io.stdout(), 5)[0]?.result).toMatchObject({ echo: "ping" });
+    expect(io.stderr()).not.toContain("[tandem mcp-stdio]");
+  }, 60_000);
+
+  it("a ping while initialize is in flight does not cost the session being opened", async () => {
+    const fake = await makeSessionServer();
+    fake.stallInitializes(1);
+    child = spawnBridge(fake.port);
+    const io = collect(child);
+    await new Promise((r) => setTimeout(r, 700));
+
+    child.stdin.write(`${JSON.stringify(INITIALIZE)}\n`);
+    await waitFor(() => fake.initCount() === 1, "initialize to reach the server");
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), 2).length === 1, "ping answer");
+    expect(responsesFor(io.stdout(), 2)[0]?.result).toEqual({});
+
+    fake.releaseStalledInitializes();
+    await waitFor(() => responsesFor(io.stdout(), 1).length === 1, "initialize response");
+    expect(responsesFor(io.stdout(), 1)[0]?.error).toBeUndefined();
+    expect(fake.initCount()).toBe(1);
+  }, 60_000);
+
+  it("answers the era probe at once while the server is still down (#2288)", async () => {
+    child = spawnBridge(await reservePort());
+    const io = collect(child);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "server/discover" })}\n`);
+    await waitFor(() => responsesFor(io.stdout(), 0).length === 1, "probe answer");
+    expect(responsesFor(io.stdout(), 0)[0]?.error).toMatchObject({ code: -32601 });
   }, 60_000);
 
   it("recovers after a replayed handshake the server accepts and never answers", async () => {

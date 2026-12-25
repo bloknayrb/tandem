@@ -1243,7 +1243,7 @@ function makeApp(over: Partial<ModelsRoutesDeps> & { live?: boolean } = {}): Exp
   const app = express();
   app.use(express.json());
   const { live, ...rest } = over;
-  registerModelsRoutes(app, passthrough, passthrough, {
+  registerModelsRoutes(app, passthrough, {
     ownWindow: desktopSidecarPolicy(),
     keychain: createKeychain({
       service: KEYCHAIN_SERVICE_MODELS,

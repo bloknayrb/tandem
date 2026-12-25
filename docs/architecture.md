@@ -1136,7 +1136,7 @@ Both deadlines were 5s until 2026-08-12, when a beta user's v0.21.1 → v0.22.0 
 
 ### Origin Handling
 
-Production WebView requests use the `tauri://localhost` origin on Linux (Windows: `http://tauri.localhost`). The Tandem server's CORS and DNS-rebinding middleware accept these origins alongside `http://127.0.0.1:*` only — bare `http://localhost:*` was narrowed out in PR #637 to harden against DNS-rebinding. This is handled in `createMcpExpressApp` and `apiMiddleware`.
+Production WebView requests use the `tauri://localhost` origin on Linux (Windows: `http://tauri.localhost`). The Tandem server's CORS and DNS-rebinding middleware accept these origins alongside `http://127.0.0.1:*` only — bare `http://localhost:*` was narrowed out in PR #637 to harden against DNS-rebinding. This is handled in `sdkRequestGateFor` (`src/server/mcp/sdk-request-gate.ts`) and `apiMiddleware`.
 
 ### Windows Path Prefix
 
