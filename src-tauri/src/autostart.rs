@@ -242,9 +242,15 @@ pub fn autostart_set_enabled(
 /// - **`/Volumes/`.** A `.app` run straight off a mounted DMG, whose volume is
 ///   about to be ejected. Checked on every platform — a Windows path never
 ///   starts with `/Volumes/`, so no `cfg` is needed and the case stays testable
-///   on the ubuntu leg. The Windows twin of this case — a launch from a USB or
-///   other removable drive — needs `GetDriveTypeW`, i.e. FFI or a `windows`
-///   crate dependency neither of which is in this graph today: #1967.
+///   on the ubuntu leg.
+/// - **Any other volume that comes and goes** (#1967): a USB stick on Windows,
+///   a drive the desktop mounted on Linux. The string says nothing there, so
+///   the caller hands in the probe ([`on_ephemeral_volume`]). It is called last,
+///   only for a path every arm above allows: asking Windows about a UNC path
+///   would contact the server the network arm exists to avoid.
+///
+/// Refusing only skips the repair. Someone who turns the setting on while
+/// running from such a drive still gets what they asked for.
 ///
 /// Both paths arrive canonicalized (see [`canonical_for_refresh_check`]), which
 /// is what makes the temp arm hold on macOS and Windows rather than only
@@ -253,6 +259,7 @@ pub(crate) fn autostart_refresh_allowed(
     is_debug: bool,
     exe: &std::path::Path,
     temp_dir: &std::path::Path,
+    on_ephemeral_volume: impl FnOnce(&std::path::Path) -> bool,
 ) -> bool {
     if is_debug {
         log::info!("[autostart] refresh skipped: debug build");
@@ -274,7 +281,76 @@ pub(crate) fn autostart_refresh_allowed(
         log::info!("[autostart] refresh skipped: executable is on a mounted volume");
         return false;
     }
+    if on_ephemeral_volume(exe) {
+        log::info!("[autostart] refresh skipped: executable is on a drive that may be unplugged");
+        return false;
+    }
     true
+}
+
+/// Is `exe` on a drive that can go away? See [`autostart_refresh_allowed`].
+///
+/// Anything but a fixed disk counts, an unreadable answer included: the refresh
+/// is a repair, so a wrong "yes" leaves the login item as it was, while a wrong
+/// "no" points it at a drive that is gone by the next login. An external hard
+/// disk reports itself as fixed, so Windows cannot tell it from an internal one.
+#[cfg(target_os = "windows")]
+pub(crate) fn on_ephemeral_volume(exe: &std::path::Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
+    use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
+
+    // Unstripped: `canonicalize` hands over the `\\?\` form, which is what lifts
+    // the MAX_PATH limit. The volume path, not the drive letter, because a
+    // removable drive can be mounted in a folder of a fixed one.
+    let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    // The root is a prefix of the path plus, at most, a trailing backslash.
+    let mut root = vec![0u16; path.len() + 1];
+    // SAFETY: `path` is NUL-terminated and `root` is `root.len()` units long;
+    // both outlive the call.
+    let ok = unsafe { GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
+    if ok == 0 {
+        return true;
+    }
+    let root = drive_letter_root(&root);
+    // SAFETY: `root` is NUL-terminated: the call above succeeded, and
+    // `drive_letter_root` only moves the start.
+    unsafe { GetDriveTypeW(root.as_ptr()) != DRIVE_FIXED }
+}
+
+/// `\\?\X:\` as `X:\`, the one form `GetDriveTypeW` documents for a drive letter.
+/// Every other root (a `\\?\Volume{guid}\`, a mount folder) is returned whole.
+#[cfg(any(target_os = "windows", test))]
+fn drive_letter_root(root: &[u16]) -> &[u16] {
+    const VERBATIM: [u16; 4] = [b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16];
+    match root.strip_prefix(&VERBATIM) {
+        Some(rest) if rest.get(1) == Some(&(b':' as u16)) => rest,
+        _ => root,
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn on_ephemeral_volume(exe: &std::path::Path) -> bool {
+    is_desktop_mount(exe, std::env::var("USER").ok().as_deref())
+}
+
+/// macOS mounts every removable drive under `/Volumes/`, which
+/// [`autostart_refresh_allowed`] already refuses by path.
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+pub(crate) fn on_ephemeral_volume(_exe: &std::path::Path) -> bool {
+    false
+}
+
+/// Is `exe` under a folder where Linux desktops mount a drive someone plugged
+/// in? udisks uses `/run/media/<user>/` or `/media/<user>/`. Only the user's own
+/// folder of the second counts, because `/media/data` is a common hand-made
+/// mount point for a disk that never leaves.
+#[cfg(any(target_os = "linux", test))]
+fn is_desktop_mount(exe: &std::path::Path, user: Option<&str>) -> bool {
+    exe.starts_with("/run/media")
+        || user.is_some_and(|user| {
+            !user.is_empty() && exe.starts_with(std::path::Path::new("/media").join(user))
+        })
 }
 
 /// Resolve a path to the form `autostart_refresh_allowed` compares, falling back
@@ -493,6 +569,86 @@ pub(crate) fn exe_in_another_users_profile(exe: &std::path::Path, home: &std::pa
 mod tests {
     use super::*;
 
+    /// The predicate on a drive that stays put; the probe has its own tests.
+    fn refresh_allowed(is_debug: bool, exe: &std::path::Path, temp: &std::path::Path) -> bool {
+        autostart_refresh_allowed(is_debug, exe, temp, |_| false)
+    }
+
+    /// #1967. The probe decides, and it is asked only about a path nothing else
+    /// refused: on Windows, asking about a UNC path contacts its server.
+    #[test]
+    fn autostart_refresh_asks_the_volume_probe_last() {
+        use std::path::Path;
+        let temp = Path::new("/tmp");
+        let ask = |is_debug, exe: &str, answer| {
+            let mut asked = false;
+            let allowed = autostart_refresh_allowed(is_debug, Path::new(exe), temp, |_| {
+                asked = true;
+                answer
+            });
+            (allowed, asked)
+        };
+        assert_eq!(ask(false, r"E:\Tandem\tandem.exe", true), (false, true));
+        assert_eq!(ask(false, r"C:\Tandem\tandem.exe", false), (true, true));
+        for refused in [
+            r"\\fileserver\tools\tandem.exe",
+            r"\\?\UNC\fileserver\tools\tandem.exe",
+            "/tmp/x/tandem",
+            "/Volumes/Tandem/Tandem.app/Contents/MacOS/Tandem",
+        ] {
+            assert_eq!(ask(false, refused, false), (false, false), "{refused}");
+        }
+        assert_eq!(ask(true, "/opt/tandem/tandem", false), (false, false));
+    }
+
+    #[test]
+    fn a_drive_the_linux_desktop_mounted_is_ephemeral_and_a_fixed_mount_is_not() {
+        use std::path::Path;
+        let on = |exe: &str, user| is_desktop_mount(Path::new(exe), user);
+        assert!(on("/run/media/bo/STICK/Tandem.AppImage", Some("bo")));
+        assert!(on("/run/media/bo/STICK/Tandem.AppImage", None));
+        assert!(on("/media/bo/STICK/Tandem.AppImage", Some("bo")));
+        // Someone's permanent second disk, and a user name that is only a prefix.
+        assert!(!on("/media/data/Tandem.AppImage", Some("bo")));
+        assert!(!on("/media/bob/Tandem.AppImage", Some("bo")));
+        // No user name must not turn into "everything under /media".
+        assert!(!on("/media/data/Tandem.AppImage", None));
+        assert!(!on("/media/data/Tandem.AppImage", Some("")));
+        assert!(!on("/home/bo/Apps/Tandem.AppImage", Some("bo")));
+    }
+
+    #[test]
+    fn a_verbatim_drive_root_loses_its_prefix_and_no_other_root_does() {
+        let root = |s: &str| {
+            let wide: Vec<u16> = s.encode_utf16().collect();
+            String::from_utf16(drive_letter_root(&wide)).unwrap()
+        };
+        assert_eq!(root(r"\\?\E:\"), r"E:\");
+        assert_eq!(root(r"E:\"), r"E:\");
+        for whole in [r"\\?\Volume{0a1b}\", r"C:\mnt\stick\"] {
+            assert_eq!(root(whole), whole);
+        }
+    }
+
+    /// The real call, on the machine's own disk: the test binary runs from one.
+    /// Without this, a probe that refused everything would switch the repair off
+    /// on Windows and pass every test above.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_windows_probe_allows_a_fixed_disk_and_refuses_a_missing_one() {
+        let exe = std::env::current_exe().expect("current_exe");
+        assert!(!on_ephemeral_volume(&exe), "{}", exe.display());
+        let verbatim = canonical_for_refresh_check(&exe);
+        assert_ne!(verbatim, exe, "expected the extended-length form");
+        assert!(!on_ephemeral_volume(&verbatim), "{}", verbatim.display());
+
+        let missing = ('D'..='Z')
+            .map(|letter| std::path::PathBuf::from(format!(r"{letter}:\")))
+            .find(|root| !root.exists())
+            .expect("a free drive letter");
+        assert!(on_ephemeral_volume(&missing.join("tandem.exe")));
+    }
+
     /// #1810 — this is the invariant that makes "run the refresh on every
     /// launch" safe. `manager.enable()` bakes this launch's executable path, and
     /// the `if autostart_launch` the hoist removes was the only thing keeping a
@@ -505,15 +661,15 @@ mod tests {
         let installed = Path::new("/opt/tandem/tandem");
 
         assert!(
-            !autostart_refresh_allowed(true, installed, temp),
+            !refresh_allowed(true, installed, temp),
             "a debug build shares productName with the installed app and must never rewrite it"
         );
         assert!(
-            !autostart_refresh_allowed(false, Path::new("/tmp/x/tandem"), temp),
+            !refresh_allowed(false, Path::new("/tmp/x/tandem"), temp),
             "a portable or extracted copy must not become the registered path"
         );
         assert!(
-            !autostart_refresh_allowed(
+            !refresh_allowed(
                 false,
                 Path::new("/Volumes/Tandem/Tandem.app/Contents/MacOS/Tandem"),
                 temp
@@ -521,7 +677,7 @@ mod tests {
             "a run-from-DMG copy points at a volume about to be ejected"
         );
         assert!(
-            autostart_refresh_allowed(false, installed, temp),
+            refresh_allowed(false, installed, temp),
             "an ordinary installed launch is exactly what the repair exists for"
         );
         // Deliberately next to the `/tmp/x/tandem` refusal above: an INSTALLED
@@ -531,7 +687,7 @@ mod tests {
         // `current_exe()` collapses this case into the refusal and makes the
         // whole fix a permanent silent no-op on the AppImage target.
         assert!(
-            autostart_refresh_allowed(false, Path::new("/home/u/Apps/Tandem.AppImage"), temp),
+            refresh_allowed(false, Path::new("/home/u/Apps/Tandem.AppImage"), temp),
             "a real AppImage's baked path is stable and must not be refused"
         );
     }
@@ -547,7 +703,7 @@ mod tests {
         use std::path::Path;
         let temp = Path::new("/tmp");
         assert!(
-            !autostart_refresh_allowed(
+            !refresh_allowed(
                 true,
                 Path::new("/home/u/tandem/src-tauri/target/debug/tandem"),
                 temp
@@ -566,7 +722,7 @@ mod tests {
         use std::path::Path;
         let temp = Path::new("/tmp");
         assert!(
-            !autostart_refresh_allowed(
+            !refresh_allowed(
                 false,
                 Path::new("/home/u/tandem/src-tauri/target/release/tandem"),
                 temp
@@ -574,7 +730,7 @@ mod tests {
             "a release-profile build-tree binary is deleted by the next cargo clean"
         );
         assert!(
-            !autostart_refresh_allowed(
+            !refresh_allowed(
                 false,
                 Path::new("/home/u/tandem/src-tauri/target/debug/tandem"),
                 temp
@@ -585,11 +741,11 @@ mod tests {
         // anywhere: an installed app under a directory called `release` or
         // inside someone's `~/target` is an ordinary install.
         assert!(
-            autostart_refresh_allowed(false, Path::new("/opt/tandem/release/tandem"), temp),
+            refresh_allowed(false, Path::new("/opt/tandem/release/tandem"), temp),
             "a lone `release` component is not a build tree"
         );
         assert!(
-            autostart_refresh_allowed(false, Path::new("/home/u/target/tandem"), temp),
+            refresh_allowed(false, Path::new("/home/u/target/tandem"), temp),
             "a lone `target` component is not a build tree"
         );
     }
@@ -609,12 +765,12 @@ mod tests {
             "//fileserver/tools/Tandem/tandem.exe",
         ] {
             assert!(
-                !autostart_refresh_allowed(false, Path::new(unc), temp),
+                !refresh_allowed(false, Path::new(unc), temp),
                 "{unc} must never become a login item"
             );
         }
         assert!(
-            autostart_refresh_allowed(
+            refresh_allowed(
                 false,
                 Path::new(r"\\?\C:\Program Files\Tandem\tandem.exe"),
                 temp
@@ -645,7 +801,7 @@ mod tests {
         // and `Path::starts_with` compares `…/probe/..` against `…/probe/tandem`
         // component-wise, finds no prefix, and allows the refresh.
         let noisy_temp = probe.join("..");
-        let allowed = autostart_refresh_allowed(
+        let allowed = refresh_allowed(
             false,
             &canonical_for_refresh_check(&exe),
             &canonical_for_refresh_check(&noisy_temp),

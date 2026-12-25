@@ -319,9 +319,9 @@ reserved ports defined in `scripts/test-ports.ts` — currently Vite 4573 with a
 for E2E, and 4378/4379 for the perf gate — and starts its backend with `reuseExistingServer: false`.
 So a running Tandem or `npm run dev:server` keeps running through a test run. Two consequences:
 
-- **Anything else holding the reserved pair is refused or killed.** Before the suite starts,
+- **Anything else holding the reserved pair stops the run.** Before the suite starts,
   `scripts/e2e-guard.ts` refuses a server on the reserved MCP port that is not a live E2E server, and
-  the harness backend's boot kills whatever still holds the pair. Don't park anything there.
+  the harness backend stops at start and names whatever still holds the pair. Don't park anything there.
 - **One run per machine.** The ports and the app-data dir are fixed, so two people (or two agent
   sessions) cannot run the suite at the same time on one machine.
 

@@ -1,6 +1,7 @@
 import { writeSync } from "node:fs";
 import { inspect } from "node:util";
 import { redactOwnerHandles } from "./log-redact.js";
+import { type PortHolder, portHeldLines } from "./port-reclaim.js";
 import { isShuttingDown } from "./shutdown-state.js";
 
 /**
@@ -51,6 +52,16 @@ export function exitOnStartupFailure(err: unknown): void {
     return;
   }
   printLine(portFailureMessage(err) ?? `[Tandem] Fatal error: ${inspect(err)}`);
+  process.exit(1);
+}
+
+/**
+ * End a start whose ports another program holds. Like `exitOnStartupFailure`,
+ * a shutdown already under way is left to finish.
+ */
+export function exitOnHeldPorts(holders: readonly PortHolder[]): void {
+  if (isShuttingDown()) return;
+  for (const line of portHeldLines(holders)) printLine(line);
   process.exit(1);
 }
 

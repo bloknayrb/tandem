@@ -23,7 +23,7 @@
     ".claude/**",
     "src/client/svelte-harness/**"
   ],
-  "ignoreDependencies": ["@tauri-apps/api"],
+  "ignoreDependencies": ["@tauri-apps/api", "@tauri-apps/cli"],
   "ignoreExportsUsedInFile": true,
   "ignoreBinaries": ["cargo", "tauri"],
   "vite": {

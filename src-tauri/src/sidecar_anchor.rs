@@ -55,7 +55,7 @@
 //! ## macOS
 //!
 //! Not covered, and accepted (#1988): a force-quit shell leaves node-sidecar
-//! alive until the next launch's `freePort` reclaims 3478/3479. Relaunch
+//! alive until the next launch's port check reclaims 3478/3479. Relaunch
 //! recovery is the bound. See `docs/release-smoke-checklist.md` §2.
 
 #![cfg(target_os = "linux")]

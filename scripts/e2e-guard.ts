@@ -306,10 +306,9 @@ export async function fetchServedBackendPortsModule(
  * Playwright throws its terse "already used" error only when something
  * answers 200–403 on the reserved MCP port. A wedged process there, any
  * non-HTTP process, and **anything at all on the reserved WS port — which no
- * Playwright check ever probes** — is silently SIGKILLed by the E2E server's
- * own boot (`freePort`, src/server/platform.ts). For stale E2E servers that
- * is desirable self-healing; for anything else it is why the reserved pair
- * must never collide with a pair any doc tells users to occupy
+ * Playwright check ever probes** — makes the E2E server stop at start with a
+ * line naming it (`reclaimPorts`, src/server/port-reclaim.ts). It is one reason
+ * the reserved pair must never collide with a pair any doc tells users to occupy
  * (`scripts/test-ports.ts` holds that inventory, and the wiring test pins
  * `docs/troubleshooting.md` against it).
  */

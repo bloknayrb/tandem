@@ -1,4 +1,3 @@
-import { execFileSync, execSync } from "child_process";
 import envPaths from "env-paths";
 import net, { isIP } from "net";
 import path from "path";
@@ -124,13 +123,10 @@ const BIND_HOSTS_COVERING_LOOPBACK = new Set(["127.0.0.1", "::1", "localhost", "
 /**
  * The address {@link probeTandemInstance} should ask (#1758 review).
  *
- * **`freePort` kills by PORT NUMBER, irrespective of bind address** — the
- * refusal message in `index.ts` says exactly that about `wsPort`. So a probe
- * hardwired to `127.0.0.1` while `TANDEM_BIND_HOST` names a LAN address asks an
- * address nothing is listening on, gets ECONNREFUSED, `decideStartupAction`
- * answers `"proceed"`, and the live instance is SIGKILLed with its open
- * documents — the exact #1758 failure, left intact for the one supported
- * configuration where the probe could not see the server.
+ * A probe hardwired to `127.0.0.1` while `TANDEM_BIND_HOST` names a LAN address
+ * asks an address nothing is listening on, gets ECONNREFUSED, and
+ * `decideStartupAction` answers `"proceed"`: a second Tandem starts beside the
+ * live one.
  *
  * A wildcard bind DOES cover loopback, so it resolves back to `127.0.0.1`,
  * which is the better target there: `/health` reveals `pid` only to a loopback
@@ -145,11 +141,10 @@ export function resolveProbeHost(
 /**
  * Ask whether a live Tandem is already serving `mcpPort` (#1758).
  *
- * `freePort` is the tool for a listener that fails THIS probe — a wedged
- * process, a crashed sidecar, an unrelated program. The probe deliberately
- * lives beside it rather than inside it: `freePort`'s other callers (the E2E
- * harness boot, `scripts/`) have different needs, and a probe hidden inside a
- * kill primitive is implicit control.
+ * `reclaimPorts` (`port-reclaim.ts`) deals with a listener that fails THIS
+ * probe: it ends a leftover Tandem and reports any other program. It reads
+ * `/health` for itself, with a stricter test, because what it decides is
+ * whether to end a process rather than whether to refuse a start.
  *
  * Returns `null` for anything short of a positive identification: a throw, a
  * non-2xx, a non-JSON body, or a body missing `status: "ok"` or a string
@@ -158,14 +153,13 @@ export function resolveProbeHost(
  *
  * **The `pid` requirement is loopback-only, and the asymmetry is deliberate.**
  * Over loopback `pid` is required: it is what #1812 adds to `/health`, so a
- * Tandem older than that probes as `null` and is still `freePort`ed — today's
- * behaviour, and the right call for an upgrade replacing its own predecessor.
+ * Tandem older than that probes as `null`, and the desktop app still replaces
+ * its own predecessor, which it knows by the program's name.
  * Over a LAN bind host `/health` withholds `pid` from non-loopback callers by
  * design, so requiring it there would make every LAN-mode probe negative and
- * hand the live instance straight back to `freePort`. That arm takes
+ * start a second instance beside the live one. That arm takes
  * `transport: "http"` beside `status`/`version` as the Tandem signature and
- * records `pid: null`. Refusing to start is recoverable (move the ports);
- * SIGKILLing a live instance is not.
+ * records `pid: null`.
  *
  * `schedule` exists so the absence tests run in ~150ms rather than ~3.5s;
  * `host` defaults to {@link resolveProbeHost}. Both production call sites
@@ -200,8 +194,7 @@ async function probeHealthOnce(
     // environment proxy a probe of `127.0.0.1` / `[::1]` would go to the proxy,
     // which can fail or misanswer it (one on this computer that honours the
     // CONNECT reaches the real Tandem and answers correctly). A probe that
-    // returns null lets start-up proceed, and `freePort` can then kill the live
-    // Tandem on the port (#1758): an npm `tandem` (HTTP or stdio) started with
+    // returns null lets start-up proceed beside a live Tandem (#1758): an npm `tandem` (HTTP or stdio) started with
     // the proxy variables set; the chain is inferred, not run. A LAN bind host
     // still uses the global `fetch` inside `loopbackFetch`.
     const res = await loopbackFetch(`http://${authority}:${mcpPort}/health`, {
@@ -260,7 +253,7 @@ export type StartupAction = "refuse" | "proceed" | "skip-freeport";
  *
  * - Tauri sidecar → `"proceed"` whatever the probe says. The shell delegates
  *   port reclamation TO the sidecar it spawns (`sidecar.rs`: "The sidecar's own
- *   `freePort()` step on start handles port conflicts cleanly"), and it has no
+ *   port check on start ends a leftover one"), and it has no
  *   other self-heal. On macOS/Linux there is no job object, so a force-quit
  *   shell leaves a live sidecar; refusing there would strand the app behind its
  *   own orphan until `MAX_RESTARTS` ran out into the "Retry Server Start"
@@ -271,7 +264,7 @@ export type StartupAction = "refuse" | "proceed" | "skip-freeport";
  *   the WebSocket bind then fails on its port and the stdio process exits with a
  *   plain message (`listen-failure.ts`). It must not live on without that port:
  *   it can share the other's app-data directory and would save over its chat.
- * - No probe → `"proceed"`, i.e. today's behaviour with `freePort` intact.
+ * - No probe → `"proceed"`, and `reclaimPorts` looks at what holds the ports.
  */
 export function decideStartupAction(input: {
   probe: TandemInstanceProbe | null;
@@ -283,53 +276,8 @@ export function decideStartupAction(input: {
   return input.mode === "http" ? "refuse" : "skip-freeport";
 }
 
-/**
- * Kill any process currently listening on the given TCP port.
- * Best-effort — swallows all errors so startup always proceeds.
- */
-export function freePort(port: number): void {
-  try {
-    if (process.platform === "win32") {
-      freePortWindows(port);
-    } else {
-      freePortUnix(port);
-    }
-  } catch (err) {
-    console.error(`[Tandem] freePort(${port}): ${err instanceof Error ? err.message : err}`);
-  }
-}
-
-/**
- * Poll until a TCP port is available for binding.
- * Replaces the fixed 300ms sleep after freePort() — the OS may need
- * longer to release a killed process's socket (especially on Windows).
- *
- * The 15s default is a Windows post-update figure, not a guess. Windows can
- * hold a killed listener's port in TIME_WAIT for several seconds, and the
- * moment that is most likely is immediately after an auto-update restart —
- * fresh files on disk, antivirus scanning them, the installer still settling.
- * The previous 5s ceiling was reported failing there: the sidecar gave up
- * waiting, bound anyway (callers log and proceed), took EADDRINUSE, and died,
- * which the Tauri shell surfaces as "Server failed to start after 3 restart
- * attempts".
- *
- * Widening costs nothing on a healthy machine — this polls and returns as soon
- * as the port is free. But it IS coupled to HEALTH_TIMEOUT in
- * `src-tauri/src/lib.rs`, which times this wait from outside the process:
- * that constant must stay comfortably above this one or the shell kills a
- * sidecar that was legitimately waiting.
- */
-export async function waitForPort(port: number, timeoutMs = 15000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (await tryBind(port)) return;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`Port ${port} still not available after ${timeoutMs}ms`);
-}
-
 /** Attempt to bind a port and immediately release it. Returns true if available. */
-function tryBind(port: number): Promise<boolean> {
+export function tryBind(port: number): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.once("error", (err: NodeJS.ErrnoException) => {
@@ -388,6 +336,10 @@ export function parseSsPid(output: string): number | null {
  * structural signature of a listening socket, which no connected state produces.
  */
 export function parseNetstatListeningPids(output: string, port: number): number[] {
+  return netstatListenerPids(output, port).filter((pid) => pid > 0);
+}
+
+function netstatListenerPids(output: string, port: number): number[] {
   const pids: number[] = [];
   for (const line of output.split("\n")) {
     const cols = line.trim().split(/\s+/);
@@ -409,76 +361,17 @@ export function parseNetstatListeningPids(output: string, port: number): number[
     // only a value that round-trips as a non-negative integer is passed to
     // taskkill, and it is passed as a discrete argv element, never a shell string.
     const pid = Number(cols[4]);
-    if (!Number.isInteger(pid) || pid <= 0) continue;
+    if (!Number.isInteger(pid) || pid < 0) continue;
     if (!pids.includes(pid)) pids.push(pid);
   }
   return pids;
 }
 
-function freePortWindows(port: number): void {
-  const out = execFileSync(systemBin("netstat.exe"), ["-ano"], {
-    encoding: "utf-8",
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  for (const pid of parseNetstatListeningPids(out, port)) {
-    try {
-      const killOut = execFileSync(systemBin("taskkill.exe"), ["/PID", String(pid), "/F"], {
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      // Some taskkill paths exit 0 with empty stdout — avoid a dangling
-      // ": " in the log when there's no message to append.
-      const trimmed = killOut.trim();
-      console.error(
-        `[Tandem] Killed stale PID ${pid} holding port ${port}${trimmed ? `: ${trimmed}` : ""}`,
-      );
-    } catch (err) {
-      // Surface taskkill failure (permission denied, cross-session, race) so a
-      // subsequent port-bind EADDRINUSE is diagnosable. The prior `stdio: "ignore"`
-      // masked these and left the user with a silent "Disconnected" state.
-      const stderr =
-        err && typeof err === "object" && "stderr" in err
-          ? String((err as { stderr: unknown }).stderr ?? "")
-          : "";
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(
-        `[Tandem] taskkill failed for PID ${pid} on port ${port}: ${message}${
-          stderr ? ` — stderr: ${stderr.trim()}` : ""
-        }`,
-      );
-    }
-  }
-}
-
-function freePortUnix(port: number): void {
-  let pids: number[] = [];
-
-  try {
-    const out = execSync(`lsof -ti TCP:${port} -sTCP:LISTEN`, {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    pids = parseLsofPids(out);
-  } catch {
-    // lsof not available — try ss (Linux)
-    try {
-      const out = execSync(`ss -tlnp sport = :${port}`, {
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "ignore"],
-      });
-      const pid = parseSsPid(out);
-      if (pid) pids = [pid];
-    } catch {
-      // ss also unavailable — give up
-    }
-  }
-
-  for (const pid of pids) {
-    try {
-      process.kill(pid, "SIGKILL");
-      console.error(`[Tandem] Killed stale PID ${pid} holding port ${port}`);
-    } catch {
-      // Process already gone
-    }
-  }
+/**
+ * Whether `netstat -ano` lists a loopback-contending listener on `port` whose
+ * owner Windows reports as PID 0 (#2343): something is there, but it can be
+ * neither named nor ended.
+ */
+export function hasHiddenNetstatListener(output: string, port: number): boolean {
+  return netstatListenerPids(output, port).includes(0);
 }
