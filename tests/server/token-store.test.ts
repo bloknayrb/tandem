@@ -183,7 +183,7 @@ describe("token-store", () => {
       const filled = new Promise<void>((resolve, reject) => {
         setTimeout(() => {
           fs.promises.writeFile(filePath, winnerToken, "utf8").then(resolve, reject);
-        }, 60);
+        }, 10);
       });
 
       expect(await loadOrCreateToken()).toBe(winnerToken);

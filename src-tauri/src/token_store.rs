@@ -296,7 +296,7 @@ impl Policy<'_> {
                 // every call, and one line per launch is what the smoke row needs.
                 static WARNED: Once = Once::new();
                 WARNED.call_once(|| {
-                    log::warn!("{KEYRING_LOG_PREFIX} unavailable ({e}): falling back to the token file");
+                    log::warn!("{KEYRING_LOG_PREFIX} unavailable ({e}): using the token file, or a stand-in");
                 });
                 if self.keychain_expected || self.keychain_worked_before() {
                     return self.without_the_keychain(stand_in);
@@ -811,7 +811,7 @@ mod tests {
         let writer = std::thread::spawn({
             let path = path.clone();
             move || {
-                std::thread::sleep(Duration::from_millis(60));
+                std::thread::sleep(Duration::from_millis(10));
                 std::fs::write(path, KEPT).unwrap();
             }
         });
