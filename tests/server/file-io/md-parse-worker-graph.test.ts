@@ -110,6 +110,7 @@ const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
 const PAGES_REACHABLE = [
   "src/server/file-io/block-join.ts",
   "src/server/file-io/code-block.ts",
+  "src/server/file-io/escape-noise.ts",
   "src/server/file-io/hardbreak-normalize.ts",
   "src/server/file-io/line-endings.ts",
   "src/server/file-io/markdown.ts",
