@@ -21,6 +21,8 @@ export interface DrawInput {
     features: [string, number][];
     words: { text: string; x: number }[];
   }[];
+  /** Each laid-out line's runs, by index into `runs`, in x order. */
+  lines: number[][];
   /** The grid a LayoutUnit is snapped to: the CSS zoom, or 1 under a device pixel ratio. */
   snapZoom: number;
   /** CSS zoom on the root (1 when the scale is a device pixel ratio). */
@@ -82,8 +84,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     "position:absolute;left:0;top:0;width:10px;height:10px;font-kerning:normal;font-synthesis:none;white-space:pre;font-variant-ligatures:normal";
   document.body.append(page);
 
-  // A glyph the face lacks falls back to another font: compare each character
-  // drawn in the face with the same character drawn in a font that is sure not to hold it.
+  // A glyph the face lacks falls back to another font. Draw each character in
+  // the face over two different generic fallbacks: if the widths differ, the
+  // fallback drew it. (`document.fonts.check` answers true for a loaded face
+  // whatever it holds, and two missing families fall back to the same font.)
   const missing: string[] = [];
   const probe = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
   const seen = new Set<string>();
@@ -91,46 +95,72 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     for (const w of r.words)
       for (const ch of w.text) {
         const key = `${r.face}:${ch}`;
-        if (seen.has(key) || ch === " " || ch === "\u00a0") continue;
+        if (seen.has(key)) continue;
         seen.add(key);
-        if (!document.fonts.check(`16px ${families[r.face]}`, ch)) missing.push(key);
-        probe.font = `64px ${families[r.face]}, fid-none-a`;
+        probe.font = `64px ${families[r.face]}, monospace`;
         const a = probe.measureText(ch).width;
-        probe.font = `64px fid-none-b, ${families[r.face]}`;
+        probe.font = `64px ${families[r.face]}, serif`;
         if (Math.abs(a - probe.measureText(ch).width) > 1e-6) missing.push(key);
       }
   });
 
   const t0 = performance.now();
+  // One line box per laid-out line, as the editable page draws it: each run a
+  // span in its own style, every gap (inside a run or across two) an empty
+  // inline-block, and the line placed at its first word's x.
   interface Line {
     div: HTMLDivElement;
     mark: HTMLSpanElement;
     texts: Text[];
+    /** Each text's record x, pt. */
+    xs: number[];
+    /** Each text's run and word. */
+    refs: [number, number][];
     gaps: HTMLSpanElement[];
-    run: DrawInput["runs"][number];
+    baseline: number;
   }
-  const lines: Line[] = input.runs.map((run) => {
-    const div = document.createElement("div");
+  const style = (run: DrawInput["runs"][number]) => {
     const feats = run.features.map(([t, v]) => `"${t}" ${v}`).join(",") || "normal";
-    div.style.cssText = `position:absolute;left:${run.words[0].x * PX}px;top:0;font-family:${families[run.face]};font-size:${run.size}pt;font-feature-settings:${feats};color:#${run.colour};line-height:normal`;
+    return `font-family:${families[run.face]};font-size:${run.size}pt;font-feature-settings:${feats};color:#${run.colour}`;
+  };
+  const lines: Line[] = input.lines.map((ids) => {
+    const first = input.runs[ids[0]];
+    const div = document.createElement("div");
+    div.style.cssText = `position:absolute;left:${first.words[0].x * PX}px;top:0;line-height:normal;${style(first)}`;
     const mark = document.createElement("span");
     mark.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
     div.append(mark);
-    const texts: Text[] = [];
-    const gaps: HTMLSpanElement[] = [];
-    run.words.forEach((w, k) => {
-      if (k > 0) {
-        const gap = document.createElement("span");
-        gap.style.cssText = "display:inline-block;width:0;height:0";
-        div.append(gap);
-        gaps.push(gap);
-      }
-      const t = document.createTextNode(w.text);
-      div.append(t);
-      texts.push(t);
-    });
+    const line: Line = {
+      div,
+      mark,
+      texts: [],
+      xs: [],
+      refs: [],
+      gaps: [],
+      baseline: first.baseline,
+    };
+    for (const id of ids) {
+      const run = input.runs[id];
+      const span = document.createElement("span");
+      span.style.cssText = style(run);
+      run.words.forEach((w, k) => {
+        if (line.texts.length > 0) {
+          const gap = document.createElement("span");
+          gap.style.cssText = "display:inline-block;width:0;height:0";
+          // A gap inside a run sits in the run's span; one across two runs sits between them.
+          (k > 0 ? span : div).append(gap);
+          line.gaps.push(gap);
+        }
+        if (k === 0) div.append(span);
+        const t = document.createTextNode(w.text);
+        span.append(t);
+        line.texts.push(t);
+        line.xs.push(w.x);
+        line.refs.push([id, k]);
+      });
+    }
     page.append(div);
-    return { div, mark, texts, gaps, run };
+    return line;
   });
 
   // Rects are in the zoomed viewport; the page's own box gives the scale back to CSS px.
@@ -154,9 +184,9 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     base: (l.mark.getBoundingClientRect().bottom - origin().top) / scale,
   }));
   const styles = lines.map((l, i) => {
-    l.div.style.top = `${l.run.baseline * PX - reads[i].base}px`;
+    l.div.style.top = `${l.baseline * PX - reads[i].base}px`;
     return l.gaps.map((gap, k) => {
-      const g = gapStyle(l.run.words[k + 1].x * PX, reads[i].ends[k], input.snapZoom);
+      const g = gapStyle(l.xs[k + 1] * PX, reads[i].ends[k], input.snapZoom);
       set(gap, g);
       return g;
     });
@@ -173,8 +203,8 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     const starts = lines.map((l) => l.texts.map((t) => rect(t).left));
     lines.forEach((l, i) =>
       l.gaps.forEach((gap, k) => {
-        const target = l.run.words[k + 1].x * PX;
-        const before = k === 0 ? 0 : snap64(l.run.words[k].x * PX, input.snapZoom) - starts[i][k];
+        const target = l.xs[k + 1] * PX;
+        const before = k === 0 ? 0 : snap64(l.xs[k] * PX, input.snapZoom) - starts[i][k];
         styles[i][k] = correctGap(styles[i][k], target, starts[i][k + 1] + before, input.snapZoom);
         set(gap, styles[i][k]);
       }),
@@ -182,14 +212,16 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   }
   const ms = performance.now() - t0;
 
-  const words = lines.map((l) =>
-    l.texts.map((t) => {
+  const words = input.runs.map((r) => r.words.map(() => ({ start: 0, end: 0 })));
+  const baselines = input.runs.map(() => 0);
+  for (const l of lines) {
+    const base = (l.mark.getBoundingClientRect().bottom - origin().top) / scale / PX;
+    l.texts.forEach((t, j) => {
+      const [run, word] = l.refs[j];
       const r = rect(t);
-      return { start: r.left / PX, end: r.right / PX };
-    }),
-  );
-  const baselines = lines.map(
-    (l) => (l.mark.getBoundingClientRect().bottom - origin().top) / scale / PX,
-  );
+      words[run][word] = { start: r.left / PX, end: r.right / PX };
+      baselines[run] = base;
+    });
+  }
   return { words, baselines, failedFaces, missing, ms };
 }

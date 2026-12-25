@@ -3,7 +3,7 @@
  * laid-out pages", rule 1): every word's start comes from the engine's
  * record, and each gap between two words is an empty inline-block whose size
  * the editor sets. One function computes them for the product and for the
- * fidelity check (`scripts/pmd-fidelity.mjs`), so the check measures what the
+ * fidelity check (`scripts/pmd-fidelity.ts`), so the check measures what the
  * product draws.
  *
  * Lengths here are CSS px. The browser lays out in LayoutUnits of 1/64 px of
@@ -82,26 +82,32 @@ export function classifyGaps(
   justified: boolean,
   from = 0,
 ): { classes: GapClass[]; next: number } | null {
+  // Only separators a class names are walked over; anything else between two
+  // words (a thin space, a mix of space kinds) makes the line unmatched.
   let at = text.indexOf(words[0] ?? "", from);
   if (at < 0 || words.length === 0) return null;
   const classes: GapClass[] = [];
   for (let k = 0; k + 1 < words.length; k++) {
     let p = at + words[k].length;
     const start = p;
-    while (p < text.length && /\s/.test(text[p])) p++;
+    while (p < text.length && SEPARATOR.test(text[p])) p++;
     if (!text.startsWith(words[k + 1], p)) return null;
-    classes.push(gapClass(text.slice(start, p), justified));
+    const cls = gapClass(text.slice(start, p), justified);
+    if (!cls) return null;
+    classes.push(cls);
     at = p;
   }
   return { classes, next: at + words[words.length - 1].length };
 }
 
-function gapClass(between: string, justified: boolean): GapClass {
+const SEPARATOR = /[ \t\n\u00a0]/;
+
+/** The class of what stands between two words, or null for a mix this does not name. */
+function gapClass(between: string, justified: boolean): GapClass | null {
   if (between === "") return { kind: "none" };
   if (/^\u00a0+$/.test(between)) return { kind: "nbsp" };
-  if (justified) return { kind: "justified" };
-  if (/^[ \t\n]+$/.test(between)) return { kind: "space" };
-  return { kind: "justified" };
+  if (!/^[ \t\n]+$/.test(between)) return null;
+  return justified ? { kind: "justified" } : { kind: "space" };
 }
 
 /** `s` without its soft hyphens, which a laid-out line never shows between two words. */

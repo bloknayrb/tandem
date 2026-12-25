@@ -99,6 +99,15 @@ describe("classifyGaps", () => {
     ]);
   });
 
+  it.each([
+    ["a space and a no-break space", "a \u00a0b"],
+    ["a thin space", "a\u2009b"],
+    ["an ideographic space", "a\u3000b"],
+    ["a carriage return", "a\r\nb"],
+  ])("leaves a line unmatched for %s, never calling it justified", (_, text) => {
+    expect(classifyGaps(text, ["a", "b"], false)).toBeNull();
+  });
+
   it("gives up rather than guess when a word is not where it should be", () => {
     expect(classifyGaps("a b", ["a", "c"], false)).toBeNull();
     expect(classifyGaps("a b", ["x"], false)).toBeNull();

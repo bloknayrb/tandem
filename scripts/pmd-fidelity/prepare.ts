@@ -73,6 +73,8 @@ export interface Sample {
   gaps: Gap[];
   /** Lines left out of the agreement test because their words were not found in the block's text. */
   unmatchedLines: number;
+  /** Each laid-out line's runs, by index into `runs`, in x order: drawn as one line box. */
+  lineRuns: number[][];
 }
 
 type Shaper = (face: number, text: string, size: number, features: [string, number][]) => number;
@@ -158,6 +160,7 @@ export async function prepare(
     }
   });
   const { gaps, unmatchedLines } = agreement(runs, blockTexts(text), golden, shape);
+  const lineRuns = lines(runs).map((l) => [...new Set(l.map((w) => w.run))]);
   return {
     name,
     record,
@@ -166,6 +169,7 @@ export async function prepare(
     runs,
     gaps,
     unmatchedLines,
+    lineRuns,
   };
 }
 

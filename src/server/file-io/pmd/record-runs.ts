@@ -1,6 +1,6 @@
 /**
  * The text runs of a layout record (`pmd_record`, LAYOUT 10), read for the
- * editable page and for the fidelity check (`scripts/pmd-fidelity.mjs`).
+ * editable page and for the fidelity check (`scripts/pmd-fidelity.ts`).
  *
  * Unlike `layout-hits.ts`'s `readRows`, which skips what it does not need,
  * this reader fails closed: it knows every record line kind the engine writes
@@ -39,7 +39,10 @@ const KINDS = new Set<string>(RECORD_KINDS);
 const INT = /^-?\d{1,9}$/;
 const COLOUR = /^(?:[0-9a-f]{6}|[0-9a-f]{8})$/;
 const FEATURE = /^([a-z0-9]{4})=(\d{1,5})$/;
+const MIN_SIZE = 1_000;
 const MAX_SIZE = 1_000_000;
+/** The record format version this reader knows (`version 1`). */
+const VERSION = "1";
 
 export interface RecordWord {
   /** Start x, thousandths of a point. */
@@ -94,7 +97,7 @@ function readFont(parts: string[], faces: number): Font {
   const face = int(parts[1], "face index");
   if (face < 0 || face >= faces) fail("a face index the record did not declare");
   const size = int(parts[2], "font size");
-  if (size < 1 || size > MAX_SIZE) fail("a font size out of range");
+  if (size < MIN_SIZE || size > MAX_SIZE) fail("a font size out of range");
   const colour = parts[3] ?? "";
   if (!COLOUR.test(colour)) fail("a colour that is not hex");
   const features: [string, number][] = [];
@@ -131,36 +134,47 @@ function readWords(parts: string[]): RecordWord[] {
   return words;
 }
 
+interface ReadState {
+  faces: string[];
+  pages: RecordPage[];
+  page: RecordPage | null;
+  font: Font | null;
+  block: number;
+}
+
 /** Read `record`, or throw `RecordRunsError`. */
 export function readRuns(record: string): RecordRuns {
-  const faces: string[] = [];
-  const pages: RecordPage[] = [];
-  let page: RecordPage | null = null;
-  let font: Font | null = null;
-  let block = 0;
-  for (const line of record.split("\n")) {
-    if (line === "") continue;
-    const parts = line.split(" ");
-    const kind = parts[0];
-    if (!KINDS.has(kind)) fail(`an unknown record line kind ${JSON.stringify(kind.slice(0, 20))}`);
-    if (kind === "face") faces.push(parts[1] ?? fail("a face without an asset"));
-    else if (kind === "page") {
-      page = { width: int(parts[1], "page width"), height: int(parts[2], "page height"), runs: [] };
-      pages.push(page);
-      block = 0;
-      font = null;
-    } else if (kind === "block") block = int(parts[1], "block line");
-    else if (kind === "marker") block = -1;
-    else if (kind === "font") font = readFont(parts, faces.length);
-    else if (kind === "text") {
-      if (!page || !font) fail("a text line before its page or font");
-      page.runs.push({
-        block,
-        baseline: int(parts[1], "baseline"),
-        ...font,
-        words: readWords(parts),
-      });
-    }
+  const st: ReadState = { faces: [], pages: [], page: null, font: null, block: 0 };
+  for (const line of record.split("\n")) if (line !== "") readLine(st, line.split(" "));
+  return { faces: st.faces, pages: st.pages };
+}
+
+function readLine(st: ReadState, parts: string[]): void {
+  const kind = parts[0];
+  if (!KINDS.has(kind)) fail(`an unknown record line kind ${JSON.stringify(kind.slice(0, 20))}`);
+  if (kind === "version") {
+    if (parts[1] !== VERSION || parts.length !== 2)
+      fail("a record version this reader does not know");
+  } else if (kind === "face") st.faces.push(parts[1] ?? fail("a face without an asset"));
+  else if (kind === "page") {
+    st.page = {
+      width: int(parts[1], "page width"),
+      height: int(parts[2], "page height"),
+      runs: [],
+    };
+    st.pages.push(st.page);
+    st.block = 0;
+    st.font = null;
+  } else if (kind === "block") st.block = int(parts[1], "block line");
+  else if (kind === "marker") st.block = -1;
+  else if (kind === "font") st.font = readFont(parts, st.faces.length);
+  else if (kind === "text") {
+    if (!st.page || !st.font) fail("a text line before its page or font");
+    st.page.runs.push({
+      block: st.block,
+      baseline: int(parts[1], "baseline"),
+      ...st.font,
+      words: readWords(parts),
+    });
   }
-  return { faces, pages };
 }

@@ -40,6 +40,14 @@ describe("readRuns", () => {
     ]);
   });
 
+  it("reads a size of exactly 1 pt", () => {
+    expect(readRuns(`${HEAD}font 0 1000 000000\ntext 1 1 a\n`).pages[0].runs[0].size).toBe(1000);
+  });
+
+  it("refuses a record version it does not know", () => {
+    expect(() => readRuns("version 2\n")).toThrow(RecordRunsError);
+  });
+
   it("marks a list marker's run with block -1", () => {
     const out = readRuns(`${HEAD}marker 22\nfont 0 11000 000000\ntext 100 100 1.\n`);
     expect(out.pages[0].runs[0].block).toBe(-1);
@@ -52,6 +60,7 @@ describe("readRuns", () => {
     ["an undeclared face", "font 1 11000 000000\ntext 1 1 a\n"],
     ["a negative face", "font -1 11000 000000\ntext 1 1 a\n"],
     ["a size of zero", "font 0 0 000000\ntext 1 1 a\n"],
+    ["a size under 1 pt", "font 0 999 000000\ntext 1 1 a\n"],
     ["a size over 1,000 pt", "font 0 1000001 000000\ntext 1 1 a\n"],
     ["a size that is not an integer", "font 0 11e3 000000\ntext 1 1 a\n"],
     ["a feature tag with quotes", 'font 0 11000 000000 "a"=1\ntext 1 1 a\n'],

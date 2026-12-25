@@ -754,7 +754,7 @@ jobs:
           - os: ubuntu-latest
             leg: chromium
             browser: chromium
-            measure: ""
+            measure: "--measure"
           - os: macos-latest
             leg: webkit
             browser: webkit

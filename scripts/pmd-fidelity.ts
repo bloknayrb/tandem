@@ -43,6 +43,8 @@ interface LegBounds {
   k: number;
   /** Zoom steps measured as passing under both scale modes. */
   steps: number[];
+  /** `browserType().name()` and `version()` of the browser the bounds were measured on. */
+  browser: string;
   measured: string;
 }
 interface Bounds {
@@ -173,7 +175,8 @@ function judge(
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const leg = (args[args.indexOf("--leg") + 1] ?? "chromium") as Leg;
+  const at = args.indexOf("--leg");
+  const leg = (at === -1 ? "chromium" : args[at + 1]) as Leg;
   if (!LEGS.includes(leg)) throw new Error(`unknown leg ${leg}`);
   const measure = args.includes("--measure");
   const dumpTo = args.includes("--dump") ? args[args.indexOf("--dump") + 1] : undefined;
@@ -219,19 +222,31 @@ async function main(): Promise<void> {
       worst = Math.max(worst, Math.abs(g.residual));
       if (Math.abs(g.residual) > bounds.agreementPt) bad.add(g.face);
     }
+    // A face with words but no unjustified gap to test HarfBuzz on is unverified:
+    // its widths are not judged, and the report counts it.
+    const tested = new Set(s.gaps.map((g) => g.face));
+    for (const r of s.runs)
+      if (!tested.has(r.face) && !bad.has(r.face)) {
+        bad.add(r.face);
+        console.log(
+          `${s.name}: face ${r.face} has no gap to test HarfBuzz on; its widths are unverified`,
+        );
+      }
     distrusted.set(s.name, bad);
     console.log(
       `${s.name}: agreement worst ${worst.toFixed(4)} pt over ${s.gaps.length} gaps ${JSON.stringify(counts)}`,
     );
     if (bad.size) console.log(`    ${worstGaps(s, 5).join("\n    ")}`);
     for (const f of bad)
-      problems.push(
-        `${s.name}: HarfBuzz disagrees with the engine on face ${f}; its widths are not checked`,
-      );
+      if (tested.has(f))
+        problems.push(
+          `${s.name}: HarfBuzz disagrees with the engine on face ${f}; its widths are not checked`,
+        );
   }
 
   const browser = await launch(leg);
-  console.log(`leg ${leg}, ${browser.browserType().name()} ${browser.version()}`);
+  const browserVersion = `${browser.browserType().name()} ${browser.version()}`;
+  console.log(`leg ${leg}, ${browserVersion}`);
   const script = gapsScript();
   const passing: number[] = [];
   let measured = 0;
@@ -246,6 +261,7 @@ async function main(): Promise<void> {
         const out = await page.evaluate(drawAndMeasure, {
           faces: s.faces,
           runs: s.runs,
+          lines: s.lineRuns,
           snapZoom: mode === "css" ? zoom : 1,
           cssZoom: mode === "css" ? zoom : 1,
           corrections: CORRECTIONS,
@@ -256,7 +272,7 @@ async function main(): Promise<void> {
         if (out.missing.length)
           problems.push(`${s.name}: glyphs missing from their face: ${out.missing.slice(0, 5)}`);
         const r = judge(s, out, zoom, mode, bounds, legBounds, distrusted.get(s.name) ?? new Set());
-        measured += r.words;
+        measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
         fit.a = Math.max(fit.a, r.worstWidth);
         fit.perPt = Math.max(fit.perPt, r.worstPerPt);
         if (r.failures.length) stepOk = false;
@@ -283,14 +299,22 @@ async function main(): Promise<void> {
     `measured: worst width ${fit.a.toFixed(4)} pt, worst per pt of advance beyond one LayoutUnit ${fit.perPt.toExponential(2)}`,
   );
   if (dumpTo) writeFileSync(dumpTo, JSON.stringify(dump));
-  if (measure) return;
-  if (!legBounds)
-    problems.push(`no bounds are recorded for ${leg}: run with --measure and record them`);
-  else
-    for (const z of legBounds.steps)
-      if (!passing.includes(z)) problems.push(`zoom ${z} is listed as passing and failed`);
+  // --measure skips only the bound judgement: a face that fails to load, a
+  // missing glyph, a count that drifts or a distrusted face still fails.
+  if (!measure) {
+    if (!legBounds)
+      problems.push(`no bounds are recorded for ${leg}: run with --measure and record them`);
+    else {
+      if (legBounds.browser !== browserVersion)
+        problems.push(
+          `${leg}'s bounds were measured on ${legBounds.browser}, this is ${browserVersion}: measure it and record its bounds`,
+        );
+      for (const z of legBounds.steps)
+        if (!passing.includes(z)) problems.push(`zoom ${z} is listed as passing and failed`);
+    }
+  }
   if (problems.length) {
-    console.error(`FAIL\n  ${problems.join("\n  ")}`);
+    console.error(`FAIL\n  ${[...new Set(problems)].join("\n  ")}`);
     process.exitCode = 1;
   } else console.log("ok");
 }

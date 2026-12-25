@@ -122,7 +122,17 @@ describe("pmd-fidelity wiring", () => {
     const src = read("scripts/pmd-fidelity.ts");
     const guard = src.indexOf('console.error("FAIL: no words were measured")');
     expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(src.indexOf("if (measure) return;"));
+    expect(guard).toBeLessThan(src.indexOf("if (!measure) {"));
+  });
+
+  it("skips only the bound judgement when it measures", () => {
+    // Failed faces, missing glyphs, count drift and a distrusted face still fail.
+    const src = read("scripts/pmd-fidelity.ts");
+    const judged = src.slice(src.indexOf("if (!measure) {"), src.indexOf("if (problems.length) {"));
+    expect(judged).toContain("no bounds are recorded");
+    expect(judged).toContain("listed as passing and failed");
+    expect(judged).not.toContain("glyphs missing");
+    expect(src).not.toContain("if (measure) return;");
   });
 
   it("requires no leg while editing on the page is dark", () => {
