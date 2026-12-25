@@ -3,7 +3,7 @@ import type { Annotation, AnnotationReply } from "../../shared/types";
 import { getVisibleReplies } from "../annotations/replies";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { createChatAnswerer } from "../hooks/useChatAnswerer.svelte";
-import { otherAgent } from "../status/tandem-agent.svelte";
+import { recipientKind } from "../status/tandem-agent.svelte";
 import { activationKeydown } from "../utils/keyboard-activate";
 import AnnotationCardActions from "./AnnotationCardActions.svelte";
 import AnnotationEditForm from "./AnnotationEditForm.svelte";
@@ -129,8 +129,8 @@ let {
 
 const agentLabel = createAgentLabel();
 const chatAnswerer = createChatAnswerer();
-// The card is not told who is at work, and beside OpenCode it may be either.
-const workingName = $derived(otherAgent() === null ? agentLabel.family : "Your AI");
+// The card is not told who is at work, and beside another AI it may be either.
+const workingName = $derived(recipientKind() === "claude" ? agentLabel.family : "Your AI");
 
 // Shared edit-mode state owned by the dispatcher; variants are presentational
 // and never own state. The edit form replaces the variant body when isEditing.

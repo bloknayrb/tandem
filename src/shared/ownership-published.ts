@@ -17,6 +17,7 @@
  */
 
 import type { ManagedAgentKind } from "./acp/contract.js";
+import type { ClientAttribution } from "./client-attribution.js";
 
 /** What the badge may call a record (ownership design §10.3): a closed list. */
 export const PUBLISHED_DISPLAY_KINDS = [
@@ -107,6 +108,15 @@ export interface OwnershipSummary {
   readonly notPresentReason: NotPresentReason | null;
   /** Some session other than Tandem's Claude is attached and can take a document. */
   readonly otherAiAttached: boolean;
+  /**
+   * Which AI the connected sessions other than Tandem's own are (#2455), for
+   * the "Send to" controls: `claude` as soon as one of them is Claude or gives
+   * no name, their shared value when they agree, `other` when they differ, and
+   * null when there are none. A session in its grace still counts, so a Claude
+   * that lost its stream for a moment keeps the label. From the closed list,
+   * never a client's own name.
+   */
+  readonly connectedClient: ClientAttribution | null;
   /**
    * "Chat waiting" (ownership design §10.2; #2358 PR 5d): some unanswered user
    * chat message with no controlling badge (doc-less, on a closed document,

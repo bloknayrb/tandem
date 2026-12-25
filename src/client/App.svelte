@@ -266,7 +266,7 @@ onDestroy(() => scratchpadPersistence.destroy());
 // install refuses the AI, never the editor, so a transition needs no provider
 // rebuild. Dark builds (the default until v1.0) poll once and go quiet.
 licenseStore.start();
-const acp = createAcpAppBridge();
+const acp = createAcpAppBridge({ getSummary: () => yjsSync.ownershipSummary });
 onDestroy(() => {
   licenseStore.stop();
   acp.destroy();
@@ -1122,7 +1122,7 @@ $effect(() => {
     // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
     // ternary: `chip` has six non-null members, and a `=== "connect"` test once
     // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun, acp.agentName ?? "Claude");
+    const toast = noticeAction(notice, noun, acp.recipient);
     const cta = toast.cta;
     notifications.push(
       {

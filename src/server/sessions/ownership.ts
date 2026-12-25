@@ -69,6 +69,7 @@ import {
 } from "../../shared/ownership-published.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME, claudeIdKey } from "../mcp/transport-registry.js";
 import { ownershipEnabled } from "../ownership-flag.js";
+import { connectedClientOf } from "./connected-client.js";
 import { runOutsideMcpContext } from "./context.js";
 import {
   DocOpCancelled,
@@ -1748,6 +1749,7 @@ function enforceDetachedCap(): void {
 function lapse(record: OwnerRecord): void {
   clearGrace(record);
   record.lapsed = true;
+  requestPublish(); // `connectedClient` counted it until now (#2455).
   for (const [documentId, entry] of [...ownerByDoc]) {
     if (entry.ownerId !== record.ownerId) continue;
     // At its turn in the document's queue (ownership design §4.3): at once
@@ -5527,20 +5529,16 @@ export function ownershipSummary(): OwnershipSummary | undefined {
       else if (facts.bindFailed) reason = "bind-failed";
       else reason = "not-started";
     }
-    let otherAiAttached = false;
-    for (const record of records.values()) {
-      if (record.recordKind !== "tandem" && canTakeNow(record)) {
-        otherAiAttached = true;
-        break;
-      }
-    }
+    const others = [...records.values()].filter((r) => r.recordKind !== "tandem");
+    const connected = others.filter((r) => r.lapsed !== true && !isOwnChildLeftover(r));
     const chat = chatPublishState(Date.now());
     return {
       tandemPresent: present,
       tandemRunning: facts.running,
       tandemStartable: facts.startable,
       notPresentReason: reason,
-      otherAiAttached,
+      otherAiAttached: others.some(canTakeNow),
+      connectedClient: connectedClientOf(connected, transportView()),
       chatWaiting: chat.chatWaiting,
       chatStale: chat.chatStale,
     };

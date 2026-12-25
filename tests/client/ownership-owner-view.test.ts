@@ -11,6 +11,7 @@ import {
   canRelease,
   chatStaleWaitMs,
   composerLine,
+  connectedRecipient,
   describeOwner,
   holderName,
   mayAssign,
@@ -69,6 +70,7 @@ function summary(over: Partial<OwnershipSummary> = {}): OwnershipSummary {
     tandemStartable: true,
     notPresentReason: null,
     otherAiAttached: false,
+    connectedClient: null,
     chatWaiting: false,
     chatStale: false,
     ...over,
@@ -203,9 +205,30 @@ describe("sameOwnerFields / sameSummary", () => {
     expect(sameOwnerFields(undefined, fields())).toBe(false);
     expect(sameSummary(summary(), summary())).toBe(true);
     expect(sameSummary(summary(), summary({ otherAiAttached: true }))).toBe(false);
+    expect(sameSummary(summary(), summary({ connectedClient: "codex" }))).toBe(false);
     expect(sameSummary(summary(), summary({ chatWaiting: true }))).toBe(false);
     expect(sameSummary(summary(), summary({ chatStale: true }))).toBe(false);
     expect(sameSummary(null, null)).toBe(true);
+  });
+});
+
+describe("connectedRecipient (#2455)", () => {
+  const away = { tandemPresent: false, tandemRunning: false, connectedClient: "codex" } as const;
+
+  it("is what is connected, unless Tandem's Claude is up", () => {
+    expect(connectedRecipient(summary(away))).toBe("codex");
+    expect(connectedRecipient(summary({ ...away, tandemPresent: true }))).toBe("claude");
+    expect(connectedRecipient(summary({ ...away, tandemRunning: true }))).toBe("claude");
+    const noTools = { ...away, tandemRunning: true, notPresentReason: "bind-failed" } as const;
+    expect(connectedRecipient(summary(noTools))).toBe("codex");
+    expect(connectedRecipient(summary({ ...away, connectedClient: null }))).toBe("claude");
+    expect(connectedRecipient(null)).toBe("claude");
+  });
+
+  it("an unknown or absent value costs the label, not the summary", () => {
+    const { connectedClient: _, ...older } = summary();
+    expect(readOwnershipSummary(older)).toEqual(summary());
+    expect(readOwnershipSummary({ ...older, connectedClient: "Evil name" })).toEqual(summary());
   });
 });
 

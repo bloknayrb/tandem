@@ -414,11 +414,11 @@ describe("tandem_exportAnnotations: the mark (#1123 item 31, R1.3)", () => {
     };
     const replyLine = (id: string) => lines.find((l) => l.includes(`text of ${id}`)) ?? "";
     expect(itemLine("lm-comment")).toMatch(/\(Local model\)$/);
-    expect(itemLine("claude-parent")).toMatch(/\(Assistant\)$/);
+    expect(itemLine("claude-parent")).toMatch(/\(Claude\)$/);
     expect(itemLine("user-parent")).toMatch(/\(You\)$/);
     expect(itemLine("user-stamped")).toMatch(/\(You\)$/);
     expect(replyLine("lm-reply")).toMatch(/^\s+- Local model: /);
-    expect(replyLine("claude-reply")).toMatch(/^\s+- Assistant: /);
+    expect(replyLine("claude-reply")).toMatch(/^\s+- Claude: /);
     expect(replyLine("lm-reply-on-user")).toMatch(/^\s+- Local model: /);
     expect(replyLine("user-stamped-reply")).toMatch(/^\s+- You: /);
     expect(md).not.toContain(STAMP.displayName);
@@ -441,7 +441,7 @@ describe("tandem_exportAnnotations: the mark (#1123 item 31, R1.3)", () => {
       expect(sidecar).not.toContain("byLocalModel");
       expect(sidecar).not.toContain("Local model");
     }
-    expect((md.markdown as string).match(/Assistant/g)?.length).toBeGreaterThanOrEqual(3);
+    expect((md.markdown as string).match(/Claude/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
   it("dark: a byLocalModel key stored on a claude record or reply does not change the markdown", async () => {
@@ -452,7 +452,7 @@ describe("tandem_exportAnnotations: the mark (#1123 item 31, R1.3)", () => {
     const md = (await exportAs("markdown")).markdown as string;
 
     expect(md).not.toContain("Local model");
-    expect(md).toMatch(/\(Assistant\)/);
-    expect(md).toMatch(/- Assistant: text of claude-reply-stored/);
+    expect(md).toMatch(/\(Claude\)/);
+    expect(md).toMatch(/- Claude: text of claude-reply-stored/);
   });
 });

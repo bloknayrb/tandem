@@ -605,6 +605,7 @@ describe("an ownerId is never published (ADR-054; OwnerRecord.ownerId)", () => {
     // display kind (`ownership-enforcement.test.ts` checks each envelope).
     // `codex-wake/` asks what is waiting for one session, by its owner id; the
     // id goes to no command, log line or route (`codex-wake/http.test.ts`).
+    // `connected-client.ts` groups transports by it and answers a closed label (#2455).
     // ADR-060: the two managed-agent files compare a document's owner with the `tandem` record.
     expect(files).toEqual([
       "src/server/acp/server-wiring.ts",
@@ -618,6 +619,7 @@ describe("an ownerId is never published (ADR-054; OwnerRecord.ownerId)", () => {
       "src/server/mcp/server.ts",
       "src/server/mcp/transport-registry.ts",
       "src/server/sessions/caller.ts",
+      "src/server/sessions/connected-client.ts",
       "src/server/sessions/context.ts",
       "src/server/sessions/ownership.ts",
     ]);

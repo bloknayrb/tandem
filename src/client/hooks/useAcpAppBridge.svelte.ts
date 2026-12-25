@@ -4,10 +4,17 @@ import {
   type AcpPermissionRequestView,
   type AcpStatusResponse,
 } from "../../shared/acp/contract";
+import type { OwnershipSummary } from "../../shared/ownership-published";
 import { notifyUser } from "../actions/executor";
+import { connectedRecipient } from "../ownership/owner-view";
 import type { AcpPickupInputs } from "../panels/chat-pickup";
 import { acpStatusView } from "../status/acp-status-view";
-import { type OtherAgent, setOtherAgentSource } from "../status/tandem-agent.svelte";
+import {
+  type OtherAgent,
+  recipientInProse,
+  setConnectedRecipientSource,
+  setOtherAgentSource,
+} from "../status/tandem-agent.svelte";
 import { createAcpPermissionsStore } from "./useAcpPermissions.svelte";
 import { createAcpStatusStore } from "./useAcpStatus.svelte";
 
@@ -45,6 +52,8 @@ export interface AcpAppBridge {
   readonly active: boolean;
   /** The chosen agent's name when it isn't Claude, else null. */
   readonly agentName: string | null;
+  /** Who a comment goes to, as a sentence names it (#2455). */
+  readonly recipient: string;
   /** The chosen agent is up or starting, so a Start would change nothing. */
   readonly running: boolean;
   readonly pendingPermissionCount: number;
@@ -52,7 +61,11 @@ export interface AcpAppBridge {
   destroy(): void;
 }
 
-export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
+export function createAcpAppBridge(opts?: {
+  enabled?: boolean;
+  /** The published summary, read reactively: which AI is connected (#2455). */
+  getSummary?: () => OwnershipSummary | null;
+}): AcpAppBridge {
   const isEnabled = opts?.enabled ?? ACP_ENABLED;
   const statusStore = createAcpStatusStore({ enabled: isEnabled });
   const permStore = createAcpPermissionsStore({
@@ -98,6 +111,10 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
   );
   const clearOtherAgent = isEnabled ? setOtherAgentSource(() => otherAgent) : () => {};
 
+  const clearRecipient = setConnectedRecipientSource(() =>
+    connectedRecipient(opts?.getSummary?.() ?? null),
+  );
+
   const agentName = $derived(statusStore.activeAgent && ACP_AGENT_NAMES[statusStore.activeAgent]);
 
   const chatControls = $derived<AcpChatControlsData | null>(
@@ -134,6 +151,9 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
     get agentName() {
       return agentName;
     },
+    get recipient() {
+      return recipientInProse();
+    },
     get running() {
       const state = statusStore.activeAgent !== null ? statusStore.status?.state : undefined;
       return state === "starting" || state === "ready" || state === "busy";
@@ -146,6 +166,7 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
     },
     destroy() {
       clearOtherAgent();
+      clearRecipient();
       permStore.destroy();
       statusStore.destroy();
     },

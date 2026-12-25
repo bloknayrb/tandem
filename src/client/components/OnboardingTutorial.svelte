@@ -1,5 +1,5 @@
 <script lang="ts">
-import { recipientName } from "../status/tandem-agent.svelte";
+import { recipientInProse } from "../status/tandem-agent.svelte";
 import { isTauriRuntime } from "../tauri/runtime";
 import LiveRegion from "./LiveRegion.svelte";
 import { SR_ONLY_STYLE } from "./live-region";
@@ -33,8 +33,8 @@ const items = $derived([
   {
     id: "ask",
     done: asked,
-    label: `Ask ${recipientName("Claude")} something`,
-    hint: `Select text, click Annotate and send it to ${recipientName("Claude")}, or type in the Chat panel.`,
+    label: `Ask ${recipientInProse()} something`,
+    hint: `Select text, click Annotate and send it to ${recipientInProse()}, or type in the Chat panel.`,
   },
   {
     id: "edit",
