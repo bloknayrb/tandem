@@ -16,6 +16,7 @@ import { blockedText, permissionAction } from "./acp-permission-text";
 
 interface Props {
   card: AcpPermissionRequestView | null;
+  agentName: string;
   waiting: number;
   aiDisabled: boolean;
   decidingId?: string | null;
@@ -28,7 +29,15 @@ interface Props {
   ) => void | Promise<unknown>;
 }
 
-let { card, waiting, aiDisabled, decidingId = null, error = null, onDecide }: Props = $props();
+let {
+  card,
+  agentName,
+  waiting,
+  aiDisabled,
+  decidingId = null,
+  error = null,
+  onDecide,
+}: Props = $props();
 
 const SETTLE_MS = 700;
 
@@ -75,7 +84,7 @@ $effect(() => {
     class="acp-perm-dock"
     data-testid="acp-permission-dock"
     role="region"
-    aria-label="OpenCode permission request"
+    aria-label="{agentName} permission request"
   >
     {#if error}
       <div class="acp-perm-error" role="alert" data-testid="acp-permission-error">{error}</div>
@@ -89,10 +98,10 @@ $effect(() => {
           onscroll={noteScroll}
           tabindex="0"
           role="group"
-          aria-label="What OpenCode wants to do"
+          aria-label="What {agentName} wants to do"
         >
           <div class="acp-perm-title" data-testid="acp-permission-title">
-            OpenCode wants to {permissionAction(card.tool)}
+            {agentName} wants to {permissionAction(card.tool)}
             {#if card.target}<strong>{card.target.name}</strong>{:else}something{/if}
           </div>
           {#if card.target?.detail}
@@ -109,12 +118,12 @@ $effect(() => {
             </dl>
           {/if}
           {#if card.agentTitle}
-            <div class="acp-perm-agent">OpenCode describes this as: {card.agentTitle}</div>
+            <div class="acp-perm-agent">{agentName} describes this as: {card.agentTitle}</div>
           {/if}
         </div>
         {#if card.blocked}
           <div class="acp-perm-note" data-testid="acp-permission-blocked">
-            {blockedText(card.blocked)}
+            {blockedText(card.blocked, agentName)}
           </div>
         {:else if readToEnd !== content}
           <div class="acp-perm-note">Scroll to the end to allow this.</div>

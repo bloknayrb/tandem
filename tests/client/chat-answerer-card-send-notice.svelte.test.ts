@@ -99,14 +99,22 @@ describe("the anchor", () => {
   });
 });
 
-describe("while Tandem runs OpenCode (ADR-060 D1)", () => {
-  it("says the comment waits for OpenCode", async () => {
+describe("while Tandem runs another agent (ADR-060 D1)", () => {
+  it.each([
+    ["opencode", "OpenCode"],
+    ["codex", "Codex"],
+  ] as const)("says the comment waits for %s", async (kind, name) => {
     await plant("local");
-    const undo = setOtherAgentSource(() => ({ view: null, start: vi.fn(), turnOff: vi.fn() }));
+    const undo = setOtherAgentSource(() => ({
+      kind,
+      view: null,
+      start: vi.fn(),
+      turnOff: vi.fn(),
+    }));
     try {
       const { push, raise } = harness({ held: false, mode: "tandem", unreachable: false });
       raise();
-      expect(push.mock.calls[0]?.[0].message).toBe(W.replace("Claude", "OpenCode"));
+      expect(push.mock.calls[0]?.[0].message).toBe(W.replace("Claude", name));
     } finally {
       undo();
     }

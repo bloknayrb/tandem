@@ -255,6 +255,11 @@ const ROUTE_GATES: RouteGate[] = [
     gate: "open",
     why: "writes Tandem's own ACP start-mode and idle-timeout settings; starts nothing and turning OpenCode off must work keyless",
   },
+  {
+    constant: "API_CODEX_WAKE",
+    gate: "open",
+    why: "whether Tandem may wake a Codex the user opened; it starts nothing, each wake is refused by `aiRefusal()` in `codex-wake/index.ts`, and turning it off must never be refused",
+  },
 ];
 
 /** A handler that answers the licence refusal in its own body. */

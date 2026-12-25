@@ -110,9 +110,15 @@ afterEach(() => {
 
 describe("OpenCode is the assistant Tandem runs, but chat is set to the local model (#2778)", () => {
   const opencode = {
-    active: true,
+    agentName: "OpenCode",
     pickup: null,
-    status: { enabled: true, managedAgent: "opencode", state: "stopped", startMode: "auto" },
+    status: {
+      enabled: true,
+      managedAgent: "opencode",
+      agentKind: "opencode",
+      state: "stopped",
+      startMode: "auto",
+    },
     pendingPermissions: [],
     waitingPermissions: 0,
     permissionAnnouncement: "",

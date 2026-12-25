@@ -343,6 +343,7 @@ integration-wizard-claude-code-offer-install
 integration-wizard-claude-code-offer-installed
 integration-wizard-claude-code-offer-recheck
 integration-wizard-close
+integration-wizard-codex-lines
 integration-wizard-connect-btn
 integration-wizard-cowork-back
 integration-wizard-cowork-error
@@ -434,6 +435,7 @@ local-model-editing-section
 local-model-editing-toggle
 make-editable-btn
 managed-agent-option-claude
+managed-agent-option-codex
 managed-agent-option-opencode
 margin-anchor-dot
 margin-bubble-{*}
@@ -627,6 +629,10 @@ settings-modal
 settings-modal-app-info-footer
 settings-modal-changelog-error
 settings-modal-close-btn
+settings-modal-codex
+settings-modal-codex-error
+settings-modal-codex-problem
+settings-modal-codex-wake
 settings-modal-connect-ai-btn
 settings-modal-connect-ai-callout
 settings-modal-content
