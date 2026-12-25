@@ -5,15 +5,130 @@
 // tests/client/editor-smart-typography.test.ts).
 
 import { TextSelection } from "@tiptap/pm/state";
-import type { EditorProps } from "@tiptap/pm/view";
+import type { EditorProps, EditorView } from "@tiptap/pm/view";
+import { formatHasMath } from "../../shared/math/scan";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
 import { isRaw } from "./extensions/markdown-html";
+import { copiedText } from "./utils/copy-text";
 import { markdownToSlice } from "./utils/markdown-paste";
-import { copiedContent } from "./utils/math-copy";
-import { splitPastedHardBreaks, splitSliceHardBreaks } from "./utils/paste-breaks";
+import { splitPastedHardBreaks } from "./utils/paste-breaks";
+import { cleanPastedHtml, clipboardParser } from "./utils/paste-html";
 import { normalizePastedHtmlWhitespace } from "./utils/paste-whitespace";
-import { buildPlainTextSlice } from "./utils/plain-paste";
+import { buildPlainTextSlice, keepsLineEnds, pasteAsText, pasteTarget } from "./utils/plain-paste";
+import { clipboardSerializer, keepCopy, noteCopyId, readTandemCopy } from "./utils/tandem-copy";
 import { isSafeExternalHref } from "./utils/url-safety";
+
+/**
+ * The Tiptap paste rules that stay on (`enablePasteRules`): an address becomes a
+ * link. The others read `*x*` as Markdown in ANY pasted text, so `2*3*4` copied
+ * from a page or pasted as plain text became `234`. Text that is Markdown is read
+ * by `markdownToSlice` instead.
+ */
+export const PASTE_RULES = ["link"];
+
+/** Text pasted into a plain-text file goes in as it is, line for line. */
+function pasteLiteral(view: EditorView, text: string): boolean {
+  const { state } = view;
+  const { $from } = state.selection;
+  if ($from.parent.type.spec.code) return false;
+  const slice = buildPlainTextSlice(text, state.schema, $from.marks(), { format: "txt" });
+  view.dispatch(
+    state.tr
+      .replaceSelection(slice)
+      .scrollIntoView()
+      .setMeta("paste", true)
+      .setMeta("uiEvent", "paste"),
+  );
+  return true;
+}
+
+/**
+ * VS Code says what language it copied from, and Tiptap makes a code block of
+ * anything it says. Prose is not code, though, and neither is one name pasted
+ * into a sentence: both go in as the text they are.
+ */
+function pasteFromVsCode(view: EditorView, data: DataTransfer): boolean {
+  const vscode = data.getData("vscode-editor-data");
+  const text = data.getData("text/plain");
+  const { parent } = view.state.selection.$from;
+  if (!vscode || !text || parent.type.spec.code) return false;
+  let mode: unknown;
+  try {
+    mode = JSON.parse(vscode)?.mode;
+  } catch {
+    // Unreadable, and Tiptap's own handler would throw on it: the text is still good.
+  }
+  if (typeof mode === "string" && mode !== "markdown" && mode !== "plaintext") {
+    if (/[\r\n]/.test(text.trim()) || parent.content.size === 0) return false;
+    pasteAsText(view, text.trim() || text);
+    return true;
+  }
+  // Again as an ordinary paste of text, so whatever handles one still does.
+  const plain = new DataTransfer();
+  plain.setData("text/plain", text);
+  view.dom.dispatchEvent(
+    new ClipboardEvent("paste", { clipboardData: plain, bubbles: true, cancelable: true }),
+  );
+  return true;
+}
+
+/** Links the selected text to `text`, when that is an address, instead of replacing it; else false. */
+function linkSelection(view: EditorView, text: string, format: string | undefined): boolean {
+  if (!text || /\s/.test(text)) return false;
+  if (!isSafeExternalHref(text)) return false;
+
+  const { selection } = view.state;
+  if (selection.empty || !(selection instanceof TextSelection)) return false;
+  // A raw block saves as its text, so a link there would be lost, and the
+  // URL with it: it goes in as text. Returning false would only hand the
+  // paste to Link's own handler, which adds the same link. A .pmd has its
+  // own paste handler (pmd-marks.ts).
+  if (isRaw(selection.$from.parent)) {
+    if (format === "pmd") return false;
+    if (selection.$from.sameParent(selection.$to)) {
+      // Without the `uiEvent: "paste"` mark, which Link's paste rule acts on.
+      view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+      return true;
+    }
+  }
+
+  const linkType = view.state.schema.marks.link;
+  if (!linkType) return false;
+
+  // Build the transaction first and only claim the event if it actually
+  // did something. `addMark` only produces steps for text nodes whose
+  // parent `allowsMarkType(link)` — e.g. a selection inside a code block
+  // yields zero steps, since the codeBlock schema forbids the link mark
+  // entirely. We check `tr.steps.length` rather than pre-checking
+  // `selection.$from.parent` because that also correctly handles mixed
+  // multi-block selections: if ANY part of the range can carry the link
+  // mark, `addMark` still applies it there (partial application is
+  // normal ProseMirror behavior), and we should still dispatch and claim
+  // the event in that case.
+  //
+  // When we return false, control passes on: Link's own `pasteHandler`
+  // plugin runs next and (verified empirically) ALSO falls through
+  // inside a code block — its `setMark` call hits the same
+  // `canSetMark` === false wall — so it doesn't intercept either. Only
+  // then does `clipboardTextParser` get a shot at the pasted slice,
+  // which inserts the URL as plain text into the code block. That's the
+  // same fallthrough chain the `javascript:`-scheme rejection above
+  // already relies on.
+  //
+  // Corollary: re-pasting a URL that's already the link's href over the
+  // same range also produces zero steps (the mark is already applied,
+  // so `addMark` is a no-op) — we return false, and Link's plugin claims
+  // the event and no-ops too.
+  const tr = view.state.tr.addMark(selection.from, selection.to, linkType.create({ href: text }));
+  if (tr.steps.length === 0) return false;
+  view.dispatch(tr);
+  return true;
+}
+
+/** Does this editor draw a paragraph's soft line ends as spaces? */
+function drawsLinesJoined(view: EditorView, format: string | undefined): boolean {
+  return format === "pmd" || (format === "md" && !view.dom.closest(".show-soft-breaks"));
+}
 
 // Full `editorProps` factory (A5). Tiptap's `editor.setOptions({ editorProps
 // })` replaces `editorProps` wholesale — it is NOT a shallow merge — so
@@ -49,51 +164,57 @@ export function makeEditorProps(
     // a `<p>` — so without this, pretty-printed markup imports its own source
     // indentation as content. See utils/paste-whitespace.ts for the mechanism.
     //
-    // Two transforms now, and SPLITTING RUNS FIRST. The order is not arbitrary
-    // and the intuitive one is wrong — a test caught it.
+    // Before that, one of two rewrites, by what the document can store. Both have
+    // to run first: the whitespace pass trims each BLOCK's edges, and collapsing
+    // `<p>\n  a<br>\n  b\n</p>` before it is split leaves a second half of `" b"`,
+    // a leading space the user never pasted.
     //
-    // `normalizePastedHtmlWhitespace` trims leading/trailing space at each
-    // BLOCK's edges. Collapsing first turns `<p>\n  a<br>\n  b\n</p>` into
-    // `<p>a<br> b</p>`: the newline after the `<br>` is interior to the
-    // paragraph, so nothing trims it, and after the split the second half is
-    // `" b"` — a leading space the user never pasted, which then saves to disk.
-    // Splitting first makes each half a real block, so the trim applies to both.
-    //
-    // Splitting is gated on the document's format: in a plaintext document a
-    // `<br>` is a shape the file cannot store (#1460), while in markdown it is a
-    // hard break the serializer writes as a trailing `\`.
+    //  - `.md` and `.pmd`: what Word, Google Docs, mail programs and web pages
+    //    write is turned into what it stands for (`paste-html.ts`).
+    //  - A plaintext document cannot store a `<br>` (#1460), so it splits the
+    //    block. When the clipboard has text of its own that result is not used:
+    //    `handlePaste` below puts the text in.
     transformPastedHTML: (html) => {
-      const split = isPlaintextFormat(getFormat()) ? splitPastedHardBreaks(html) : html;
-      return normalizePastedHtmlWhitespace(split);
+      const format = getFormat();
+      noteCopyId(html);
+      const read = isPlaintextFormat(format)
+        ? splitPastedHardBreaks(html)
+        : keepsLineEnds(format)
+          ? cleanPastedHtml(html, { math: formatHasMath(format) })
+          : html;
+      return normalizePastedHtmlWhitespace(read);
     },
     // Paste raw markdown as formatted rich text (#788). We return a parsed
     // ProseMirror Slice so y-prosemirror's sync plugin captures it via the
     // normal paste transaction — we never touch the Y.Doc directly. When the
     // user requests plain-text paste (Ctrl+Shift+V → `plain === true`), or the
     // text isn't markdown-ish, we fall through to plain-text parsing.
+    //
+    // A plaintext document's text is never read as Markdown: `# x` and `2*3*4`
+    // are what the file says, and it cannot store a hard break (#1460).
     clipboardTextParser: (text, $context, plain, view) => {
-      if (!plain) {
-        const slice = markdownToSlice(text, view.state.schema, getFormat());
-        // A markdown hard break becomes a `hardBreak` node
-        // (`markdown-paste.ts`'s token spec), which a plaintext document cannot
-        // store (#1460) — so this is a SIXTH producer, and the one reached by an
-        // ordinary Ctrl+V of `text/plain` alone. `transformPastedHTML` never runs
-        // for a clipboard with no `text/html` flavour: a terminal, a code editor,
-        // `less`, an OS text field. Found in review.
-        //
-        // Rewritten rather than discarded: `splitSliceHardBreaks` turns the breaks
-        // into block boundaries and leaves the rest of the markdown parse intact.
-        // Falling back to `buildPlainTextSlice` instead would paste `**bold**` as
-        // four literal characters whenever the text also held a break, and as real
-        // bold when it did not — one paste behaving two ways.
-        if (slice) return isPlaintextFormat(getFormat()) ? splitSliceHardBreaks(slice) : slice;
-      }
-      // Fall back to plain-text behavior: split on blank-line groups into
-      // paragraphs, carrying the context's active marks. Shared with the
-      // context menu's "Paste as Plain Text" (issue #923) so the two never
-      // diverge.
-      return buildPlainTextSlice(text, view.state.schema, $context.marks());
+      const target = {
+        format: getFormat(),
+        inside: pasteTarget($context),
+        atStart: $context.parentOffset === 0,
+      };
+      const { schema } = view.state;
+      return (
+        (!plain && !isPlaintextFormat(target.format) && markdownToSlice(text, schema, target)) ||
+        // Carries the context's active marks. Shared with every other plain
+        // paste, the context menu's included (#923), so they never diverge.
+        buildPlainTextSlice(text, schema, $context.marks(), target)
+      );
     },
+    // Last, on what either parser made: a copy made in Tandem comes back whole,
+    // and every image is checked. `tandem-copy.ts` has both.
+    transformPasted: (slice, view, plain) => readTandemCopy(slice, view.state, plain, getFormat()),
+    transformCopied: (slice, view) => {
+      keepCopy(slice, view.state, getFormat());
+      return slice;
+    },
+    clipboardParser,
+    clipboardSerializer,
     // Copy out with single newlines between blocks (#1365). ProseMirror's
     // default serializer is `textBetween(…, "\n\n")`, which puts a blank line
     // between EVERY block — including consecutive list items — so a bulleted
@@ -106,82 +227,21 @@ export function makeEditorProps(
     // what we do here. A single `\n` is what those apps themselves put on
     // `text/plain`. The tradeoff is deliberate: pasting into a markdown file,
     // which needs a blank line to separate paragraphs, now merges them.
-    //
-    // The `leafText` arm fixes a second, independent default. `hardBreak` is
-    // an inline leaf carrying no text and no `leafText` spec, so `textBetween`
-    // contributes nothing for it and "a<br>b" copied as "ab" — a silently
-    // lost line break, unrelated to the separator above.
-    clipboardTextSerializer: (slice) => {
-      const content = copiedContent(slice);
-      return content.textBetween(0, content.size, "\n", (leaf) =>
-        leaf.type.name === "hardBreak" ? "\n" : "",
-      );
-    },
-    // Paste URL over a non-empty selection → link the selected text instead
-    // of replacing it. Direct `editorProps` handlers run BEFORE both
-    // `clipboardTextParser` above and Link's own `pasteHandler` plugin, so
-    // returning true here suppresses both — no double handling regardless
-    // of whether Link's paste-link behavior would also have fired.
-    // Ctrl+Shift+V (plain paste) hits this path too: a bare URL carries no
-    // formatting to strip, so "plain paste" and "rich paste" produce the
-    // same result here. We deliberately don't branch on ProseMirror's
-    // internal `view.input.shiftKey` — not a stable API surface.
+    clipboardTextSerializer: (slice, view) =>
+      copiedText(slice, {
+        joinLines: drawsLinesJoined(view, getFormat()),
+        plaintext: isPlaintextFormat(getFormat()),
+        from: view.state.selection.$from,
+      }),
+    // ProseMirror has already parsed the clipboard when it calls this: everything
+    // above ran first. Returning true drops what they made, and keeps Link's own
+    // `pasteHandler` plugin, which runs after, from seeing the paste. Ctrl+Shift+V
+    // comes here too: none of these three has formatting to strip.
     handlePaste: (view, event) => {
-      const text = event.clipboardData?.getData("text/plain")?.trim();
-      if (!text || /\s/.test(text)) return false;
-      if (!isSafeExternalHref(text)) return false;
-
-      const { selection } = view.state;
-      if (selection.empty || !(selection instanceof TextSelection)) return false;
-      // A raw block saves as its text, so a link there would be lost, and the
-      // URL with it: it goes in as text. Returning false would only hand the
-      // paste to Link's own handler, which adds the same link. A .pmd has its
-      // own paste handler (pmd-marks.ts).
-      if (isRaw(selection.$from.parent)) {
-        if (getFormat() === "pmd") return false;
-        if (selection.$from.sameParent(selection.$to)) {
-          // Without the `uiEvent: "paste"` mark, which Link's paste rule acts on.
-          view.dispatch(view.state.tr.insertText(text).scrollIntoView());
-          return true;
-        }
-      }
-
-      const linkType = view.state.schema.marks.link;
-      if (!linkType) return false;
-
-      // Build the transaction first and only claim the event if it actually
-      // did something. `addMark` only produces steps for text nodes whose
-      // parent `allowsMarkType(link)` — e.g. a selection inside a code block
-      // yields zero steps, since the codeBlock schema forbids the link mark
-      // entirely. We check `tr.steps.length` rather than pre-checking
-      // `selection.$from.parent` because that also correctly handles mixed
-      // multi-block selections: if ANY part of the range can carry the link
-      // mark, `addMark` still applies it there (partial application is
-      // normal ProseMirror behavior), and we should still dispatch and claim
-      // the event in that case.
-      //
-      // When we return false, control passes on: Link's own `pasteHandler`
-      // plugin runs next and (verified empirically) ALSO falls through
-      // inside a code block — its `setMark` call hits the same
-      // `canSetMark` === false wall — so it doesn't intercept either. Only
-      // then does `clipboardTextParser` get a shot at the pasted slice,
-      // which inserts the URL as plain text into the code block. That's the
-      // same fallthrough chain the `javascript:`-scheme rejection above
-      // already relies on.
-      //
-      // Corollary: re-pasting a URL that's already the link's href over the
-      // same range also produces zero steps (the mark is already applied,
-      // so `addMark` is a no-op) — we return false, and Link's plugin claims
-      // the event and no-ops too, which is byte-identical to today's
-      // behavior for that case.
-      const tr = view.state.tr.addMark(
-        selection.from,
-        selection.to,
-        linkType.create({ href: text }),
-      );
-      if (tr.steps.length === 0) return false;
-      view.dispatch(tr);
-      return true;
+      const pasted = event.clipboardData?.getData("text/plain");
+      if (pasted && isPlaintextFormat(getFormat())) return pasteLiteral(view, pasted);
+      if (event.clipboardData && pasteFromVsCode(view, event.clipboardData)) return true;
+      return linkSelection(view, pasted?.trim() ?? "", getFormat());
     },
   };
 }
