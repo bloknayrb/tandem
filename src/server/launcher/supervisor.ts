@@ -5891,7 +5891,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // the user's own. Before the licence check, which RECORDS its refusal:
       // a recorded refusal is what activating the licence resumes, and that
       // resume would then start Tandem's Claude beside the user's own AI.
-      if (anotherAiOn()) return decide("other-ai");
+      if (acpHeld() || anotherAiOn()) return decide("other-ai");
       const refusal = decideRefusal();
       if (refusal !== null) {
         recordLicenceRefusal(refusal);
