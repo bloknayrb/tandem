@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import { API_PMD_PDF } from "../../shared/api-paths.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { logClientWarning } from "./client-log";
 import { readDefaultSaveDirectory } from "./default-directory";
 import { downloadBlob } from "./download-blob";

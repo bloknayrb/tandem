@@ -7,7 +7,7 @@ const { invoke, desktop, downloadBlob } = vi.hoisted(() => ({
   downloadBlob: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-vi.mock("../../src/client/cowork/cowork-helpers", () => ({
+vi.mock("../../src/client/tauri/runtime", () => ({
   isTauriRuntime: () => desktop.value,
 }));
 vi.mock("../../src/client/utils/download-blob", () => ({ downloadBlob }));
