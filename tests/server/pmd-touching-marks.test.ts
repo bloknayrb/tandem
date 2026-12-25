@@ -31,6 +31,7 @@ const REGROUPED = [
   ["breaks inside nested marks", "- ***`c`\n\\\n\\\na***\n-"],
   ["marks that hold only delimiters", "__**\n\\\n\\\n*__"],
   ["a link that starts a mark", "[l](u)***[l](u)*\na**"],
+  ["no marks, but a heading whose last line is a space", "<b>`c`---\n&nbsp;\n-"],
 ] as const;
 
 describe("touching marks in a .pmd", () => {

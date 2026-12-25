@@ -640,10 +640,29 @@ export function normalizeForPmd(
  * Touching raw runs merge in it too, and `before` splits them again.
  */
 function asHeld(disk: ParseBodyResult): { nodes: RootContent[]; before: DiskReads } {
-  return {
-    nodes: canonicalize(disk.blocks.map((b) => b.node) as RootContent[]),
-    before: diskReads(disk),
-  };
+  const nodes = disk.blocks.map((b) => b.node) as RootContent[];
+  return { nodes: regroups(nodes) ? canonicalize(nodes) : nodes, before: diskReads(disk) };
+}
+
+/** Nodes with nothing to regroup but touching children of one type. */
+const PLAIN = new Set(
+  "paragraph heading blockquote list listItem thematicBreak code text inlineCode html".split(" "),
+);
+
+/**
+ * May the editor hold these grouped other than as read? Not when they hold no
+ * mark and no break, and no two runs of one type touch: the round trip, the
+ * slow part of a save, then changes nothing that normalizing reads.
+ */
+function regroups(nodes: readonly Nodes[]): boolean {
+  return nodes.some((n, k) => {
+    if (!PLAIN.has(n.type)) return true;
+    // A heading is one line in the editor: its line breaks become spaces.
+    if (n.type === "heading" && n.children.some((c) => "value" in c && c.value.includes("\n")))
+      return true;
+    if ("children" in n) return regroups(n.children as Nodes[]);
+    return n.type !== "code" && n.type !== "thematicBreak" && nodes[k + 1]?.type === n.type;
+  });
 }
 
 /**
@@ -771,9 +790,23 @@ export function dropsInWrittenBlock(
 
 /**
  * A body as the save's read-back sees it: canonical nodes, normalized.
- * `reads` is what the save's disk body read as (`savedReads`).
+ * `reads` is what the save's disk body read as (`savedReads`). A save reads
+ * one body back up to three times (an attempt, a reshape, the last check), so
+ * each is worked out once per `reads`; callers must not change the nodes.
  */
 export function readBack(body: string, reads?: DiskReads): RootContent[] {
+  if (!reads) return readBackAnew(body);
+  const seen = readBacks.get(reads) ?? new Map<string, RootContent[]>();
+  readBacks.set(reads, seen);
+  const nodes = seen.get(body) ?? readBackAnew(body, reads);
+  seen.set(body, nodes);
+  return nodes;
+}
+
+/** What each body read back as, for as long as the save's `reads` live. */
+const readBacks = new WeakMap<DiskReads, Map<string, RootContent[]>>();
+
+function readBackAnew(body: string, reads?: DiskReads): RootContent[] {
   const parsed = parseBody(body);
   const { nodes, before: own } = asHeld(parsed);
   const before = joinReads(own, reads);
