@@ -605,6 +605,8 @@ The `.finally()` alone is enough — `Set.delete` cannot throw, so no trailing `
 
 **Fix:** The `NSIS_HOOK_PREINSTALL` macro should ONLY kill the sidecar process. Use `nsis_tauri_utils::KillProcessCurrentUser` (not raw `taskkill`) for user-scoped kill that's consistent with how Tauri handles the main binary. Allow 2 seconds for file handles to release — the Rust side uses a 5-second polling loop for the same reason (`TerminateProcess` returns before Windows releases the exe file handle).
 
+**Amended for 1.3:** the hook does close the main binary now, after asking the server to save. A hard kill of the sidecar alone lost everything typed since the last autosave, and the open app started another server at once. Tauri's own check also comes too late on an upgrade: the page before it runs the old uninstaller, which force-closes the app. The hook's comment holds the rules; `tests/build/installer-hook-update-guard.test.ts` pins them.
+
 **Key insight:** Read the generated NSIS template (`src-tauri/target/release/nsis/x64/installer.nsi`) before writing installer hooks. It shows exactly which macros Tauri calls, in what order, and what utilities are available (`nsis_tauri_utils`). The binary name comes from `Cargo.toml [package].name`, not `tauri.conf.json productName`.
 
 ## 49. SDK `package.json` Resolves to CJS Stub via Exports Map
