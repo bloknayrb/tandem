@@ -197,7 +197,7 @@ The code is under the Business Source License 1.1 (BUSL-1.1); [LICENSE](LICENSE)
 
 ## Feedback
 
-Tandem is still early, and I'd rather hear what's wrong with it than not hear. If something breaks, or the setup doesn't make sense, or the feature you expected isn't there, [open an issue](https://github.com/bloknayrb/tandem/issues) or email <support@tandem.ink>. I read all of it.
+Tandem is still early, and I'd rather hear what's wrong with it than not hear. If something breaks, or the setup doesn't make sense, or the feature you expected isn't there, [open an issue](https://github.com/bloknayrb/tandem/issues) or email <support@tandem.ink>. For questions, ideas and showing what you use it for, there's [Discussions](https://github.com/bloknayrb/tandem/discussions). I read all of it.
 
 ---
 
