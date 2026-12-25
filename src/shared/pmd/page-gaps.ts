@@ -31,7 +31,10 @@ export interface GapStyle {
  * dropped, so the rest goes in the margin.
  */
 export function gapStyle(nextStart: number, end: number, zoom: number): GapStyle {
-  const g = snap64(nextStart, zoom) - end;
+  // The gap itself is snapped too: a width that is not a whole number of
+  // LayoutUnits is truncated to one, which loses up to a unit per gap and
+  // drifts along the line (measured at CSS zoom 0.9 and 1.8).
+  const g = snap64(snap64(nextStart, zoom) - end, zoom);
   return g < 0 ? { width: 0, marginStart: g } : { width: g, marginStart: 0 };
 }
 
@@ -45,20 +48,21 @@ export function correctGap(
   measured: number,
   zoom: number,
 ): GapStyle {
-  const g = gap.width + gap.marginStart + (snap64(target, zoom) - measured);
+  const g = snap64(gap.width + gap.marginStart + (snap64(target, zoom) - measured), zoom);
   return g < 0 ? { width: 0, marginStart: g } : { width: g, marginStart: 0 };
 }
 
 /**
  * What stands between two words in the block's own text:
  * - `none`: nothing, the record split one word into two runs;
- * - `spaces`: that many plain spaces (`count`);
+ * - `space`: collapsible white space (spaces, tabs, a soft line end), which
+ *   lays out as one space, as CSS `white-space: normal` collapses it;
  * - `nbsp`: one or more no-break spaces;
  * - `justified`: spaces on a line the engine stretches, whose gap is wider.
  */
 export type GapClass =
   | { kind: "none" }
-  | { kind: "spaces"; count: number }
+  | { kind: "space" }
   | { kind: "nbsp" }
   | { kind: "justified" };
 
@@ -68,7 +72,9 @@ export type GapClass =
  * themselves, so a check that compares gaps with a shaper is not circular.
  * `justified` is the block's alignment and whether this is not its last line.
  * Returns null when a word is not where the walk expects it: the line is then
- * left out of the comparison, never guessed.
+ * left out of the comparison, never guessed. Soft hyphens (U+00AD) are not
+ * text: a word broken at one is two words with nothing between them, so
+ * callers pass `text` and `words` with them removed (`withoutSoftHyphens`).
  */
 export function classifyGaps(
   text: string,
@@ -94,6 +100,11 @@ function gapClass(between: string, justified: boolean): GapClass {
   if (between === "") return { kind: "none" };
   if (/^\u00a0+$/.test(between)) return { kind: "nbsp" };
   if (justified) return { kind: "justified" };
-  if (/^ +$/.test(between)) return { kind: "spaces", count: between.length };
+  if (/^[ \t\n]+$/.test(between)) return { kind: "space" };
   return { kind: "justified" };
+}
+
+/** `s` without its soft hyphens, which a laid-out line never shows between two words. */
+export function withoutSoftHyphens(s: string): string {
+  return s.replaceAll("\u00ad", "");
 }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { classifyGaps, correctGap, gapStyle, snap64 } from "../../src/shared/pmd/page-gaps.js";
+import {
+  classifyGaps,
+  correctGap,
+  gapStyle,
+  snap64,
+  withoutSoftHyphens,
+} from "../../src/shared/pmd/page-gaps.js";
 
 describe("snap64", () => {
   it("snaps to 1/64 px at zoom 1", () => {
@@ -26,6 +32,11 @@ describe("gapStyle", () => {
     expect(gapStyle(20, 20.5, 1)).toEqual({ width: 0, marginStart: -0.5 });
   });
 
+  it("snaps the gap itself to whole LayoutUnits, so a truncated width cannot drift", () => {
+    const { width } = gapStyle(20, 17.003, 0.9);
+    expect(Math.abs(width * 64 * 0.9 - Math.round(width * 64 * 0.9))).toBeLessThan(1e-9);
+  });
+
   it("takes the gap from the snapped target", () => {
     expect(gapStyle(20.004, 17, 1).width).toBe(3);
   });
@@ -48,19 +59,23 @@ describe("correctGap", () => {
 });
 
 describe("classifyGaps", () => {
-  it("names spaces, a split word and a no-break space", () => {
+  it("names collapsed spaces, a split word and a no-break space", () => {
     const out = classifyGaps(
       "a  break-inside:\u00a0b c",
       ["a", "break-", "inside:", "b", "c"],
       false,
     );
     expect(out?.classes).toEqual([
-      { kind: "spaces", count: 2 },
+      { kind: "space" },
       { kind: "none" },
       { kind: "nbsp" },
-      { kind: "spaces", count: 1 },
+      { kind: "space" },
     ]);
     expect(out?.next).toBe(20);
+  });
+
+  it("reads a soft line end as one space", () => {
+    expect(classifyGaps("a\nb", ["a", "b"], false)?.classes).toEqual([{ kind: "space" }]);
   });
 
   it("names every spaced gap of a justified line justified, and keeps a split word", () => {
@@ -72,7 +87,15 @@ describe("classifyGaps", () => {
     const text = "the cat the dog";
     const first = classifyGaps(text, ["the", "cat"], false);
     expect(classifyGaps(text, ["the", "dog"], false, first?.next)?.classes).toEqual([
-      { kind: "spaces", count: 1 },
+      { kind: "space" },
+    ]);
+  });
+
+  it("reads a word broken at a soft hyphen as two words with nothing between", () => {
+    const text = withoutSoftHyphens("such as extra\u00adordinary words");
+    expect(classifyGaps(text, ["as", "extra", "ordinary"], false, 5)?.classes).toEqual([
+      { kind: "space" },
+      { kind: "none" },
     ]);
   });
 

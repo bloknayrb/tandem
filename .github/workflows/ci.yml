@@ -733,6 +733,62 @@ jobs:
             perf-smoke-report.json
             tests/perf/test-results/
 
+  # The .pmd fidelity check, 6a (ADR "Editing a .pmd on its laid-out pages",
+  # rule 6): does each browser engine draw the layout engine's words where the
+  # engine put them? Advisory (ADR-051) while editing on the page is dark;
+  # tests/scripts/pmd-fidelity-wiring.test.ts pins the legs, the command, the
+  # bounds file and which legs only measure. A leg runs with --measure until
+  # its bounds are recorded by hand in scripts/pmd-fidelity/bounds.json; it
+  # still fails if it measured no words. HarfBuzz is installed here only, at a
+  # pinned version, never into the repository's dependencies, so the release
+  # jobs never see it (#1949).
+  pmd-fidelity:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            leg: chromium
+            browser: chromium
+            measure: ""
+          - os: macos-latest
+            leg: webkit
+            browser: webkit
+            measure: "--measure"
+          - os: windows-latest
+            leg: msedge
+            browser: msedge
+            measure: "--measure"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          check-latest: true
+
+      - run: npm ci --ignore-scripts
+
+      - name: Install Playwright browser
+        if: matrix.browser != 'msedge'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Install HarfBuzz (this job only)
+        shell: bash
+        run: npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/hb" harfbuzzjs@1.6.4
+
+      - name: Fidelity check
+        shell: bash
+        run: npm run check:pmd-fidelity -- --leg ${{ matrix.leg }} ${{ matrix.measure }}
+        env:
+          PMD_FIDELITY_HARFBUZZ: ${{ runner.temp }}/hb/node_modules/harfbuzzjs
+
   # `check` in parts, so they run at the same time (2026-12-24): one job took 30
   # minutes, 16 of them E2E and 9 the unit tests. `check-static`, `check-unit` and
   # `check-e2e` do the work. `check`, below them, keeps the name branch protection

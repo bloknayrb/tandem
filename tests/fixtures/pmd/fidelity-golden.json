@@ -1,0 +1,36 @@
+{
+  "fidelity": {
+    "runs": 29,
+    "words": 282,
+    "justifiedBlocks": [
+      24
+    ],
+    "unmatchedLines": 0
+  },
+  "article": {
+    "runs": 98,
+    "words": 821,
+    "justifiedBlocks": [
+      30
+    ],
+    "unmatchedLines": 0
+  },
+  "form": {
+    "runs": 21,
+    "words": 70,
+    "justifiedBlocks": [],
+    "unmatchedLines": 1
+  },
+  "invoice": {
+    "runs": 57,
+    "words": 144,
+    "justifiedBlocks": [],
+    "unmatchedLines": 0
+  },
+  "report": {
+    "runs": 52,
+    "words": 134,
+    "justifiedBlocks": [],
+    "unmatchedLines": 0
+  }
+}

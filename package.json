@@ -51,6 +51,7 @@
     "build": "npm run typecheck && node scripts/build-client.mjs && node scripts/check-font-assets.mjs && tsup && node scripts/third-party-notices/generate.mjs npm",
     "build:server": "tsup",
     "check:fonts": "node scripts/check-font-assets.mjs",
+    "check:pmd-fidelity": "tsx scripts/pmd-fidelity.ts",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc --noEmit && svelte-check --tsconfig ./tsconfig.client.json --fail-on-warnings",
     "typecheck:tests": "tsc -p tsconfig.tests.node.json --noEmit && tsc -p tsconfig.tests.client.json --noEmit && tsc -p tsconfig.tests.e2e.json --noEmit && svelte-check --tsconfig ./tsconfig.tests.client.json --fail-on-warnings",
     "server": "tsx src/server/index.ts",

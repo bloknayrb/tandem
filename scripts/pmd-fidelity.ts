@@ -1,0 +1,298 @@
+/**
+ * The .pmd fidelity check, 6a (ADR "Editing a .pmd on its laid-out pages",
+ * rule 6): does a browser draw the engine's words where the engine put them?
+ *
+ *   npm run check:pmd-fidelity -- --leg chromium [--measure]
+ *
+ * For each sample in `tests/fixtures/pmd/`, at every desktop zoom step, once
+ * as CSS zoom and once as a device pixel ratio, it draws every run the way the
+ * editable page will and measures each word against the engine:
+ * - start and baseline: within `startPt` of the record;
+ * - width (end minus start): within `a + 0.75 / (64 · z) + k · advance` pt of
+ *   HarfBuzz's advance, where `a` and `k` are measured per leg and recorded in
+ *   `scripts/pmd-fidelity/bounds.json` (empirical, not derived; the ADR keeps
+ *   the figures). 0.75 / (64 · z) pt is one LayoutUnit at zoom z.
+ * HarfBuzz is trusted for a face only if it agrees with the engine's own gaps
+ * on every unjustified gap (`agreementPt`).
+ *
+ * It also fails when a sample's run or word count differs from its golden
+ * count (by a raw line scan), when `readRuns` disagrees with that scan, when a
+ * face fails to load or lacks a glyph it is asked for, when a leg measures no
+ * words, and when a zoom step the bounds file lists as passing fails.
+ *
+ * `--measure` prints what a leg measures and exits 0 (unless it measured no
+ * words), for a leg whose bounds are not recorded yet; `--dump <file>` writes
+ * every word's width error for fitting them. Bounds are recorded by hand. HarfBuzz (`harfbuzzjs`) is installed by the CI job only;
+ * `PMD_FIDELITY_HARFBUZZ` names its directory when it is not resolvable.
+ *
+ * This measures layout, not raster: `Range` and `getBoundingClientRect` give
+ * layout positions.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { type Browser, chromium, webkit } from "@playwright/test";
+import { LEGS, type Leg, SAMPLES, ZOOM_STEPS } from "./pmd-fidelity/constants.js";
+import { CORRECTIONS, type DrawOutput, drawAndMeasure, gapsScript } from "./pmd-fidelity/draw.js";
+import { type Golden, prepare, rawCounts, type Sample, worstGaps } from "./pmd-fidelity/prepare.js";
+
+interface LegBounds {
+  /** Absolute width allowance, pt. */
+  a: number;
+  /** Proportional width allowance, per pt of advance. */
+  k: number;
+  /** Zoom steps measured as passing under both scale modes. */
+  steps: number[];
+  measured: string;
+}
+interface Bounds {
+  startPt: number;
+  agreementPt: number;
+  legs: Partial<Record<Leg, LegBounds>>;
+}
+
+interface Hb {
+  Blob: new (b: ArrayBuffer) => unknown;
+  Face: new (b: unknown) => { upem: number };
+  Font: new (f: unknown) => unknown;
+  Buffer: new () => {
+    addText(t: string): void;
+    guessSegmentProperties(): void;
+    getGlyphPositions(): { xAdvance: number }[];
+  };
+  Feature: { fromString(s: string): unknown };
+  shape(font: unknown, buf: unknown, features?: unknown[]): void;
+}
+
+async function loadHarfBuzz(): Promise<Hb> {
+  const dir = process.env.PMD_FIDELITY_HARFBUZZ;
+  const spec = dir ? pathToFileURL(path.join(dir, "dist", "index.mjs")).href : "harfbuzzjs";
+  try {
+    return (await import(spec)) as Hb;
+  } catch {
+    throw new Error("harfbuzzjs is not installed: the fidelity job installs it (see ci.yml)");
+  }
+}
+
+function shaperFor(hb: Hb) {
+  return (faces: Buffer[]) => {
+    const fonts = faces.map((b) => {
+      const face = new hb.Face(
+        new hb.Blob(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer),
+      );
+      return { font: new hb.Font(face), upem: face.upem };
+    });
+    const cache = new Map<string, number>();
+    return (face: number, text: string, size: number, features: [string, number][]) => {
+      const key = `${face} ${size} ${features.join()} ${text}`;
+      const hit = cache.get(key);
+      if (hit !== undefined) return hit;
+      const buf = new hb.Buffer();
+      buf.addText(text);
+      buf.guessSegmentProperties();
+      const feats = features.map(([t, v]) => hb.Feature.fromString(`${t}=${v}`));
+      hb.shape(fonts[face].font, buf, feats.length ? feats : undefined);
+      const units = buf.getGlyphPositions().reduce((s, p) => s + p.xAdvance, 0);
+      const pt = (units * size) / fonts[face].upem;
+      cache.set(key, pt);
+      return pt;
+    };
+  };
+}
+
+function launch(leg: Leg): Promise<Browser> {
+  const executablePath = process.env.PMD_FIDELITY_BROWSER || undefined;
+  if (leg === "webkit") return webkit.launch();
+  if (leg === "msedge") return chromium.launch({ channel: "msedge" });
+  return chromium.launch(executablePath ? { executablePath } : {});
+}
+
+interface StepResult {
+  zoom: number;
+  mode: "css" | "dpr";
+  words: number;
+  worstStart: number;
+  /** Worst width error after its bound (positive is a failure), pt. */
+  worstOver: number;
+  /** Fitted figures for `--measure`: worst |width error| and worst error per pt of advance. */
+  worstWidth: number;
+  worstPerPt: number;
+  failures: string[];
+}
+
+/** With `--dump <file>`, every word's width error, for fitting a new leg's bounds. */
+let dump: unknown[][] | undefined;
+
+function judge(
+  sample: Sample,
+  out: DrawOutput,
+  zoom: number,
+  mode: "css" | "dpr",
+  bounds: Bounds,
+  leg: LegBounds | undefined,
+  distrusted: Set<number>,
+): StepResult {
+  const z = mode === "css" ? zoom : 1;
+  const failures: string[] = [];
+  let worstStart = 0;
+  let worstOver = -Infinity;
+  let worstWidth = 0;
+  let worstPerPt = 0;
+  let words = 0;
+  sample.runs.forEach((run, i) => {
+    const base = Math.abs(out.baselines[i] - run.baseline);
+    worstStart = Math.max(worstStart, base);
+    if (base > bounds.startPt) failures.push(`baseline ${base.toFixed(3)} pt, block ${run.block}`);
+    run.words.forEach((w, k) => {
+      words++;
+      const m = out.words[i][k];
+      const start = Math.abs(m.start - w.x);
+      worstStart = Math.max(worstStart, start);
+      if (start > bounds.startPt)
+        failures.push(`start ${start.toFixed(3)} pt "${w.text}", block ${run.block}`);
+      const err = Math.abs(m.end - m.start - w.advance);
+      dump?.push([
+        zoom,
+        mode,
+        sample.name,
+        w.text,
+        run.size,
+        w.advance,
+        m.end - m.start - w.advance,
+      ]);
+      worstWidth = Math.max(worstWidth, err);
+      worstPerPt = Math.max(worstPerPt, (err - 0.75 / (64 * z)) / Math.max(w.advance, 1));
+      if (!leg || distrusted.has(run.face)) return;
+      const over = err - (leg.a + 0.75 / (64 * z) + leg.k * w.advance);
+      worstOver = Math.max(worstOver, over);
+      if (over > 0) failures.push(`width ${err.toFixed(4)} pt "${w.text}", block ${run.block}`);
+    });
+  });
+  return { zoom, mode, words, worstStart, worstOver, worstWidth, worstPerPt, failures };
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const leg = (args[args.indexOf("--leg") + 1] ?? "chromium") as Leg;
+  if (!LEGS.includes(leg)) throw new Error(`unknown leg ${leg}`);
+  const measure = args.includes("--measure");
+  const dumpTo = args.includes("--dump") ? args[args.indexOf("--dump") + 1] : undefined;
+  if (dumpTo) dump = [];
+  const bounds = JSON.parse(readFileSync("scripts/pmd-fidelity/bounds.json", "utf8")) as Bounds;
+  const golden = JSON.parse(
+    readFileSync("tests/fixtures/pmd/fidelity-golden.json", "utf8"),
+  ) as Record<string, Golden>;
+  const legBounds = bounds.legs[leg];
+  const hb = await loadHarfBuzz();
+  const problems: string[] = [];
+  const samples: Sample[] = [];
+  for (const name of SAMPLES) {
+    const src = readFileSync(`tests/fixtures/pmd/${name}.pmd`, "utf8");
+    const g = golden[name];
+    if (!g) throw new Error(`${name} has no golden counts`);
+    const s = await prepare(name, src, g, shaperFor(hb));
+    const raw = rawCounts(s.record);
+    const read = { runs: s.runs.length, words: s.runs.reduce((n, r) => n + r.words.length, 0) };
+    if (raw.runs !== g.runs || raw.words !== g.words)
+      problems.push(
+        `${name}: ${raw.runs} runs and ${raw.words} words, golden ${g.runs} and ${g.words}`,
+      );
+    if (read.runs !== raw.runs || read.words !== raw.words)
+      problems.push(
+        `${name}: readRuns read ${read.runs}/${read.words}, the scan ${raw.runs}/${raw.words}`,
+      );
+    if (s.unmatchedLines !== g.unmatchedLines)
+      problems.push(
+        `${name}: ${s.unmatchedLines} lines not found in their block's text, golden ${g.unmatchedLines}`,
+      );
+    samples.push(s);
+  }
+
+  // Agreement: HarfBuzz against the engine's own unjustified gaps, per face.
+  const distrusted = new Map<string, Set<number>>();
+  for (const s of samples) {
+    const bad = new Set<number>();
+    const counts: Record<string, number> = {};
+    let worst = 0;
+    for (const g of s.gaps) {
+      counts[g.cls.kind] = (counts[g.cls.kind] ?? 0) + 1;
+      worst = Math.max(worst, Math.abs(g.residual));
+      if (Math.abs(g.residual) > bounds.agreementPt) bad.add(g.face);
+    }
+    distrusted.set(s.name, bad);
+    console.log(
+      `${s.name}: agreement worst ${worst.toFixed(4)} pt over ${s.gaps.length} gaps ${JSON.stringify(counts)}`,
+    );
+    if (bad.size) console.log(`    ${worstGaps(s, 5).join("\n    ")}`);
+    for (const f of bad)
+      problems.push(
+        `${s.name}: HarfBuzz disagrees with the engine on face ${f}; its widths are not checked`,
+      );
+  }
+
+  const browser = await launch(leg);
+  console.log(`leg ${leg}, ${browser.browserType().name()} ${browser.version()}`);
+  const script = gapsScript();
+  const passing: number[] = [];
+  let measured = 0;
+  const fit = { a: 0, perPt: 0 };
+  for (const zoom of ZOOM_STEPS) {
+    let stepOk = true;
+    for (const mode of ["css", "dpr"] as const) {
+      for (const s of samples) {
+        const ctx = await browser.newContext({ deviceScaleFactor: mode === "dpr" ? zoom : 1 });
+        const page = await ctx.newPage();
+        await page.addScriptTag({ content: script });
+        const out = await page.evaluate(drawAndMeasure, {
+          faces: s.faces,
+          runs: s.runs,
+          snapZoom: mode === "css" ? zoom : 1,
+          cssZoom: mode === "css" ? zoom : 1,
+          corrections: CORRECTIONS,
+        });
+        await ctx.close();
+        if (out.failedFaces.length)
+          problems.push(`${s.name}: faces ${out.failedFaces} failed to load`);
+        if (out.missing.length)
+          problems.push(`${s.name}: glyphs missing from their face: ${out.missing.slice(0, 5)}`);
+        const r = judge(s, out, zoom, mode, bounds, legBounds, distrusted.get(s.name) ?? new Set());
+        measured += r.words;
+        fit.a = Math.max(fit.a, r.worstWidth);
+        fit.perPt = Math.max(fit.perPt, r.worstPerPt);
+        if (r.failures.length) stepOk = false;
+        console.log(
+          `  z ${zoom.toFixed(1)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
+            (legBounds ? `, over bound ${r.worstOver.toFixed(4)}` : "") +
+            `, ${out.ms.toFixed(0)} ms` +
+            (r.failures.length ? `\n    ${r.failures.slice(0, 5).join("\n    ")}` : ""),
+        );
+      }
+    }
+    if (stepOk) passing.push(zoom);
+  }
+  await browser.close();
+
+  if (measured === 0) {
+    // Even in --measure: a leg that measured nothing has proved nothing.
+    console.error("FAIL: no words were measured");
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`passing steps: ${passing.join(" ")}`);
+  console.log(
+    `measured: worst width ${fit.a.toFixed(4)} pt, worst per pt of advance beyond one LayoutUnit ${fit.perPt.toExponential(2)}`,
+  );
+  if (dumpTo) writeFileSync(dumpTo, JSON.stringify(dump));
+  if (measure) return;
+  if (!legBounds)
+    problems.push(`no bounds are recorded for ${leg}: run with --measure and record them`);
+  else
+    for (const z of legBounds.steps)
+      if (!passing.includes(z)) problems.push(`zoom ${z} is listed as passing and failed`);
+  if (problems.length) {
+    console.error(`FAIL\n  ${problems.join("\n  ")}`);
+    process.exitCode = 1;
+  } else console.log("ok");
+}
+
+await main();

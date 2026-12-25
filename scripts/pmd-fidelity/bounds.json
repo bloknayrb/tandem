@@ -1,0 +1,30 @@
+{
+  "$comment": "Bounds for scripts/pmd-fidelity.ts. startPt and agreementPt are the ADR's; each leg's a, k and passing steps are measured with --measure on that leg and recorded by hand, never by a script.",
+  "startPt": 0.1,
+  "agreementPt": 0.005,
+  "legs": {
+    "chromium": {
+      "a": 0.02,
+      "k": 0.0025,
+      "steps": [
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0,
+        1.1,
+        1.2,
+        1.3,
+        1.4,
+        1.5,
+        1.6,
+        1.7,
+        1.8,
+        1.9,
+        2.0
+      ],
+      "measured": "2026-12-25 on Linux, Chromium 158.0.8127.88 (Playwright 1.65.2): worst width error 0.198 pt (\"Arithmetic,\" at 12.6 pt, CSS zoom 0.5); with a = 0.02 the least k that holds is 2.25e-3, recorded as 2.5e-3"
+    }
+  }
+}
