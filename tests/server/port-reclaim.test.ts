@@ -207,7 +207,7 @@ describe("reclaimPorts", () => {
   it("reports a leftover that will not end, after trying once, by a name people know", async () => {
     const pc = computer([{ port: MCP, pid: 50, name: "node-sidecar", protected: true }]);
     expect(await reclaimPorts([MCP], pc.deps)).toEqual([
-      { port: MCP, pid: 50, name: "the leftover Tandem server" },
+      { port: MCP, pid: 50, name: "another Tandem server" },
     ]);
     expect(pc.ended).toEqual([50]);
   });
@@ -301,12 +301,12 @@ describe("with real processes", () => {
   });
 
   /** A program that answers every request with `body`, on a port of its own. */
-  async function program(body: string, exe = process.execPath) {
+  async function program(body: string, exe = process.execPath, host = "127.0.0.1", at = 0) {
     const child = spawn(
       exe,
       [
         "-e",
-        `require("http").createServer((q, r) => r.end((${body}))).listen(0, "127.0.0.1", function () { console.log(this.address().port) })`,
+        `require("http").createServer((q, r) => r.end((${body}))).listen(${at}, "${host}", function () { console.log(this.address().port) })`,
       ],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
@@ -333,13 +333,26 @@ describe("with real processes", () => {
   }, 30_000);
 
   // Being named as closing is what lets a start end a process.
-  it("believes a closing answer only from the process that gives it", async () => {
+  it("believes a closing answer only about the one process on the port", async () => {
     const other = await program(`"x"`);
     const closing = (pid: string) =>
       `JSON.stringify({ app: "tandem", status: "shutting-down", pid: ${pid} })`;
     const liar = await program(closing(String(other.pid)));
     expect(await readTandemHealth(liar.port)).toEqual({ pid: other.pid, closing: true });
     expect(await systemReclaimDeps(liar.port).health()).toBeNull();
+
+    // Two programs can share a port number at different addresses.
+    if (process.platform === "linux") {
+      const neighbour = await program(`"x"`, process.execPath, "127.0.0.2");
+      const beside = await program(
+        closing(String(neighbour.pid)),
+        process.execPath,
+        "127.0.0.1",
+        neighbour.port,
+      );
+      expect(beside.port).toBe(neighbour.port);
+      expect(await systemReclaimDeps(beside.port).health()).toBeNull();
+    }
 
     const tandem = await program(closing("process.pid"));
     expect(await systemReclaimDeps(tandem.port).health()).toEqual({
