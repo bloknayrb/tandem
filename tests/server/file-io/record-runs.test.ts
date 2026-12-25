@@ -106,6 +106,16 @@ describe("readRuns", () => {
       if (!prepared.ok) throw new Error(`${name} did not prepare`);
       const record = new PmdLayout(module, prepared.text).record();
       for (const line of record.split("\n")) if (line) seen.add(line.split(" ")[0]);
+      // A list item's text follows its marker glyph under its own block line,
+      // so the glyph alone takes the marker sentinel (-1).
+      const kinds = record.split("\n").map((l) => l.split(" ")[0]);
+      kinds.forEach((k, i) => {
+        if (k !== "marker") return;
+        const nextText = kinds.indexOf("text", i);
+        const blockAt = kinds.indexOf("block", i);
+        expect(blockAt).toBeGreaterThan(nextText);
+        expect(blockAt).toBeLessThan(kinds.indexOf("text", nextText + 1));
+      });
       expect(readRuns(record).pages.length).toBeGreaterThan(0);
     }
     for (const kind of seen) expect(RECORD_KINDS).toContain(kind);
@@ -116,6 +126,12 @@ describe("readRuns", () => {
     const names = /RECORD_NAMES =\s*\/\^\(\?:([a-z|]+)\)/.exec(src)?.[1].split("|");
     expect(names?.length).toBeGreaterThan(10);
     for (const kind of names ?? []) expect(RECORD_KINDS).toContain(kind);
+  });
+
+  it("refuses a known line kind with the wrong number of fields", () => {
+    expect(() => readRuns(`${HEAD}rect 1 2 3 4\n`)).toThrow(RecordRunsError);
+    expect(() => readRuns(`${HEAD}image\n`)).toThrow(RecordRunsError);
+    expect(readRuns(`${HEAD}rect 1 2 3 4 000000\n`).pages).toHaveLength(1);
   });
 
   it("reads a lang line, with or without a tag", () => {

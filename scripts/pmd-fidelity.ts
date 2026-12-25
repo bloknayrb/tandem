@@ -91,7 +91,13 @@ async function loadHarfBuzz(): Promise<Hb> {
   }
 }
 
-function shaperFor(hb: Hb) {
+/**
+ * HarfBuzz widths for one sample. A missing glyph or a non-finite advance is
+ * a problem, not a crash: it is listed with the rest and the width is NaN,
+ * which every bound reads as a failure. (harfbuzzjs 1.6 frees its objects on
+ * garbage collection; it has no destroy call.)
+ */
+function shaperFor(hb: Hb, problems: string[], name: string) {
   return (faces: Buffer[]) => {
     const fonts = faces.map((b) => {
       const face = new hb.Face(
@@ -111,12 +117,17 @@ function shaperFor(hb: Hb) {
       hb.shape(fonts[face].font, buf, feats.length ? feats : undefined);
       // Glyph 0 is .notdef: the face does not hold a character it is asked
       // for, which the browser-side probe misses when its fallbacks lack it too.
-      if (buf.getGlyphInfos().some((g) => g.codepoint === 0))
-        throw new Error(`face ${face} has no glyph for a character of ${JSON.stringify(text)}`);
       const units = buf.getGlyphPositions().reduce((s, p) => s + p.xAdvance, 0);
-      const pt = (units * size) / fonts[face].upem;
-      if (!Number.isFinite(pt))
-        throw new Error(`HarfBuzz gave no advance for ${JSON.stringify(text)}`);
+      let pt = (units * size) / fonts[face].upem;
+      if (buf.getGlyphInfos().some((g) => g.codepoint === 0)) {
+        problems.push(
+          `${name}: face ${face} has no glyph for a character of ${JSON.stringify(text)}`,
+        );
+        pt = Number.NaN;
+      } else if (!Number.isFinite(pt)) {
+        problems.push(`${name}: HarfBuzz gave no advance for ${JSON.stringify(text)}`);
+        pt = Number.NaN;
+      }
       cache.set(key, pt);
       return pt;
     };
@@ -239,7 +250,7 @@ async function main(): Promise<void> {
     const src = readFileSync(samplePath(name), "utf8");
     const g = golden[name];
     if (!g) throw new Error(`${name} has no golden counts`);
-    const s = await prepare(name, src, g, shaperFor(hb));
+    const s = await prepare(name, src, g, shaperFor(hb, problems, name));
     const raw = rawCounts(s.record);
     const read = { runs: s.runs.length, words: s.runs.reduce((n, r) => n + r.words.length, 0) };
     if (raw.runs !== g.runs || raw.words !== g.words)

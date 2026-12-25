@@ -63,6 +63,17 @@ describe("correctGap", () => {
     const sent = gapStyle(20, 17, 0.9);
     expect(correctGap(sent, 20, 20, 0.9)).toEqual(sent);
   });
+
+  it("rounds a fractional miss from the units applied, not the units sent", () => {
+    // Sent as 3 units plus a quarter; the next word lands 0.3 unit short.
+    const sent = { width: 3.25 / 64, marginStart: 0 };
+    expect(correctGap(sent, 20, 20 - 0.3 / 64, 1)).toEqual(sent);
+    // And 0.3 unit long, the other way.
+    expect(correctGap(sent, 20, 20 + 0.3 / 64, 1)).toEqual(sent);
+    // A negative gap likewise.
+    const neg = { width: 0, marginStart: -3.25 / 64 };
+    expect(correctGap(neg, 20, 20 - 0.3 / 64, 1)).toEqual(neg);
+  });
 });
 
 describe("classifyGaps", () => {

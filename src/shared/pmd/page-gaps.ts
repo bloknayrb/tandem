@@ -62,11 +62,10 @@ export function correctGap(
   measured: number,
   zoom: number,
 ): GapStyle {
-  // The quarter unit in a sent length is rounded away again here.
-  return styleOf(
-    snap64(gap.width + gap.marginStart + (snap64(target, zoom) - measured), zoom),
-    zoom,
-  );
+  // The quarter unit is rounded away from the sent length first, so a miss
+  // of a fraction of a unit rounds from the whole units the browser applied.
+  const applied = snap64(gap.width + gap.marginStart, zoom);
+  return styleOf(snap64(applied + (snap64(target, zoom) - measured), zoom), zoom);
 }
 
 /**
