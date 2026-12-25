@@ -729,7 +729,7 @@ export const GREETING_REPLY_WINDOW_MS = 60_000;
  *   - `running` — already running (or a start or restart was under way); left
  *     alone.
  *   - `held` — the start mode is not automatic, or it is stopped by choice.
- *   - `other-ai` — another AI session is attached ("Not if another AI is on").
+ *   - `other-ai` — another AI is chosen to run, or attached ("Not if another AI is on").
  *   - `refused` — the licence refuses the AI.
  *   - `not-configured` — the launcher found no usable claude-code entry.
  *   - `cli-unusable` — the entry is there, but no Claude Code program the

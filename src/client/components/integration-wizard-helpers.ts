@@ -279,7 +279,7 @@ export function tandemClaudeDoneCopy(
     case "held":
       return heldLine();
     case "other-ai":
-      return "Tandem didn't start its own Claude, because another AI session is already connected to it.";
+      return "Tandem didn't start its own Claude, because another AI is chosen or already connected.";
     case "refused":
       return "Tandem's AI features are off, so it didn't start its own Claude. See Settings → License.";
     case "not-configured":
