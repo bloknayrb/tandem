@@ -41,6 +41,7 @@ import {
   type Leg,
   SAMPLES,
   samplePath,
+  stepName,
   ZOOM_STEPS,
 } from "./pmd-fidelity/constants.js";
 import { CORRECTIONS, type DrawOutput, drawAndMeasure, gapsScript } from "./pmd-fidelity/draw.js";
@@ -51,7 +52,7 @@ interface LegBounds {
   a: number;
   /** Proportional width allowance, per pt of advance. */
   k: number;
-  /** Zoom steps measured as passing under both scale modes. */
+  /** Zoom steps measured as passing under both scale modes, by `stepName`. */
   steps: number[];
   /** `browserType().name()` and `version()` of the browser the bounds were measured on. */
   browser: string;
@@ -342,10 +343,10 @@ async function main(): Promise<void> {
         if (r.failures.length || r.misses.length) stepOk = false;
         for (const m of r.misses.slice(0, 3))
           startMisses.push(
-            `z ${zoom.toFixed(1)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
+            `z ${zoom.toFixed(2)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
           );
         console.log(
-          `  z ${zoom.toFixed(1)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
+          `  z ${zoom.toFixed(2)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
             (legBounds && !measure ? `, over bound ${r.worstOver.toFixed(4)}` : "") +
             `, ${out.ms.toFixed(0)} ms` +
             ([...r.misses, ...r.failures].length
@@ -354,12 +355,13 @@ async function main(): Promise<void> {
         );
       }
     }
-    if (stepOk) passing.push(zoom);
+    if (stepOk) passing.push(stepName(zoom));
   }
   await browser.close();
 
   if (measured === 0) {
     // Even in --measure: a leg that measured nothing has proved nothing.
+    if (dumpTo) writeFileSync(dumpTo, JSON.stringify(dump));
     console.error(`FAIL: no words were measured\n  ${[...new Set(problems)].join("\n  ")}`);
     process.exitCode = 1;
     return;

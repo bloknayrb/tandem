@@ -99,7 +99,8 @@ function assets(src: string): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
   for (const s of parsed.container.sections) {
     const m = /^%PMD:asset (\S+) \S+ base64$/.exec(s.marker);
-    if (m) out.set(m[1], Buffer.from(s.lines.join(""), "base64"));
+    // The first section of an id is the one the engine lays out with.
+    if (m && !out.has(m[1])) out.set(m[1], Buffer.from(s.lines.join(""), "base64"));
   }
   return out;
 }

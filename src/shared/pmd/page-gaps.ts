@@ -105,11 +105,16 @@ export function classifyGaps(
   // candidate scan below would never move past the end on it.
   if (words.length === 0 || words.some((w) => w === "")) return null;
   // The first word starts a word: where the walk left off (a line broken
-  // inside a word), after a separator or a hyphen, or at the block's start.
+  // inside a word), after a separator, a hyphen, a dash or a slash (characters
+  // a line can break after), or at the block's start.
   // Never inside an earlier word ("in" inside "within"). A candidate whose walk
   // fails gives way to the next ("in" of "inside" before "in the end").
   for (let at = text.indexOf(words[0], from); at >= 0; at = text.indexOf(words[0], at + 1)) {
-    if (at > from && !SEPARATOR.test(text[at - 1]) && !/[-\u00ad\u2010]/.test(text[at - 1]))
+    if (
+      at > from &&
+      !SEPARATOR.test(text[at - 1]) &&
+      !/[-\u00ad\u2010\u2013\u2014/]/.test(text[at - 1])
+    )
       continue;
     const found = walkFrom(text, words, justified, at);
     if (found) return found;

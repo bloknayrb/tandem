@@ -50,6 +50,13 @@ describe("readRuns", () => {
     expect(() => readRuns(`${HEAD}version 1\n`)).toThrow(RecordRunsError);
   });
 
+  it("refuses a blank line anywhere but the final newline", () => {
+    expect(() => readRuns(`\n${HEAD}`)).toThrow(RecordRunsError);
+    expect(() => readRuns(`${HEAD}\nfont 0 11 000000\n`)).toThrow(RecordRunsError);
+    expect(() => readRuns(`${HEAD}\n`)).toThrow(RecordRunsError);
+    expect(readRuns(HEAD.slice(0, -1)).pages).toHaveLength(1);
+  });
+
   it("refuses a record version it does not know", () => {
     expect(() => readRuns("version 2\n")).toThrow(RecordRunsError);
   });

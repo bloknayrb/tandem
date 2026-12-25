@@ -14,6 +14,7 @@ import {
   LEGS,
   REQUIRED_LEGS,
   SAMPLES,
+  stepName,
   ZOOM_STEPS,
 } from "../../scripts/pmd-fidelity/constants.js";
 import { ZOOM_MAX, ZOOM_MIN } from "../../src/shared/constants.js";
@@ -116,13 +117,18 @@ describe("pmd-fidelity wiring", () => {
       expect(b.measured.length).toBeGreaterThan(20);
       expect(b.browser).toMatch(/^(chromium|webkit) \d/);
       expect(b.steps.length).toBeGreaterThan(0);
-      for (const z of b.steps) expect(ZOOM_STEPS).toContain(z);
+      for (const z of b.steps) expect(ZOOM_STEPS.map(stepName)).toContain(z);
     }
   });
 
   it("checks every zoom step the desktop offers", () => {
     expect(ZOOM_STEPS[0]).toBe(ZOOM_MIN);
     expect(ZOOM_STEPS[ZOOM_STEPS.length - 1]).toBe(ZOOM_MAX);
+    // WebView2's zoom levels in that range, also the common Windows scalings.
+    for (const z of [2 / 3, 0.75, 1.25, 1.75]) expect(ZOOM_STEPS).toContain(z);
+    // Every step keeps its own name in bounds.json.
+    expect(new Set(ZOOM_STEPS.map(stepName)).size).toBe(ZOOM_STEPS.length);
+    expect([...ZOOM_STEPS].sort((a, b) => a - b)).toEqual(ZOOM_STEPS);
   });
 
   it("has a golden count for every sample", () => {

@@ -111,6 +111,10 @@ describe("classifyGaps", () => {
     expect(classifyGaps("inside the box; in the end", ["in", "the", "end"], false)?.next).toBe(26);
     // A line that begins after a hyphen still matches there.
     expect(classifyGaps("page-break here", ["break", "here"], false)?.next).toBe(15);
+    // So does one after a dash or a slash.
+    expect(classifyGaps("pages\u2014which lay", ["which", "lay"], false)?.next).toBe(15);
+    expect(classifyGaps("pages\u2013which lay", ["which", "lay"], false)?.next).toBe(15);
+    expect(classifyGaps("and/or so", ["or", "so"], false)?.next).toBe(9);
   });
 
   it("reads a word broken at a soft hyphen as two words with nothing between", () => {

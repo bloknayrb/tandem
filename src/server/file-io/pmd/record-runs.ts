@@ -157,9 +157,11 @@ const FIELDS: Partial<Record<string, [number, number]>> = {
 /** Read `record`, or throw `RecordRunsError`. */
 export function readRuns(record: string): RecordRuns {
   const st: ReadState = { faces: [], pages: [], page: null, font: null, block: 0 };
-  const lines = record.split("\n").filter((l) => l !== "");
+  // One final newline is allowed; a blank line anywhere else is a format change.
+  const lines = (record.endsWith("\n") ? record.slice(0, -1) : record).split("\n");
   // Exactly one version line, and it comes first.
   if (lines[0] !== `version ${VERSION}`) fail("a record that does not start with version 1");
+  if (lines.includes("")) fail("a blank line in the record");
   for (const line of lines.slice(1)) readLine(st, line.split(" "));
   return { faces: st.faces, pages: st.pages };
 }
