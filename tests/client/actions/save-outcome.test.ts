@@ -4,10 +4,16 @@ import {
   saveStore,
   triggerSave,
 } from "../../../src/client/actions/builtin.svelte";
-import { type ActionExecutor, mountActionExecutor } from "../../../src/client/actions/executor.js";
+import {
+  type ActionExecutor,
+  type ActionNotifyOptions,
+  actionToast,
+  mountActionExecutor,
+} from "../../../src/client/actions/executor.js";
+import { formatActivityMessage } from "../../../src/client/components/activityCenter.js";
 import { makeActionDeps } from "./deps-bag.js";
 
-/** Did `notify` fire with this severity and a message containing `substring`?
+/** Did `notify` fire with this severity and a message that shows as `substring`?
  *
  * Asserted over `mock.calls` rather than with `toHaveBeenCalledWith`, which
  * matches on the FULL argument list: `notifyUser` always forwards a third
@@ -19,7 +25,12 @@ function notified(
   substring: string,
 ): boolean {
   return notify.mock.calls.some(
-    ([sev, msg]) => sev === severity && typeof msg === "string" && msg.includes(substring),
+    ([sev, msg, opts]) =>
+      sev === severity &&
+      typeof msg === "string" &&
+      formatActivityMessage(actionToast("error", msg, opts as ActionNotifyOptions)).includes(
+        substring,
+      ),
   );
 }
 
@@ -143,7 +154,11 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
     );
     await expect(triggerSave("doc-1")).resolves.toBe(false);
     expect(
-      notified(notify, "error", "Save failed: The document could not be saved. (EACCES)"),
+      notified(
+        notify,
+        "error",
+        "Save failed for doc.md: The document could not be saved. (EACCES)",
+      ),
     ).toBe(true);
     vi.unstubAllGlobals();
   });
@@ -164,8 +179,19 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
       ),
     );
     await expect(triggerSave("doc-1")).resolves.toBe(false);
-    expect(notified(notify, "error", "Save failed: The document could not be saved.")).toBe(true);
+    expect(
+      notified(notify, "error", "Save failed for doc.md: The document could not be saved."),
+    ).toBe(true);
     expect(notified(notify, "error", "(UNKNOWN)")).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("omits the suffix when the reason says to try again", async () => {
+    const reason = "Tandem is busy. Try saving again in a moment.";
+    vi.stubGlobal("fetch", vi.fn(fetchWith({ status: "error", reason, errorCode: "PARSE_BUSY" })));
+    await expect(triggerSave("doc-1")).resolves.toBe(false);
+    expect(notified(notify, "error", `Save failed for doc.md: ${reason}`)).toBe(true);
+    expect(notified(notify, "error", "(PARSE_BUSY)")).toBe(false);
     vi.unstubAllGlobals();
   });
 
@@ -177,7 +203,7 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
       vi.fn(fetchWith({ status: "error", reason, errorCode: "VERIFY_BLOCKED" })),
     );
     await expect(triggerSave("doc-1")).resolves.toBe(false);
-    expect(notified(notify, "error", `Save failed: ${reason}`)).toBe(true);
+    expect(notified(notify, "error", `Save failed for doc.md: ${reason}`)).toBe(true);
     expect(notified(notify, "error", "(VERIFY_BLOCKED)")).toBe(false);
     vi.unstubAllGlobals();
   });
@@ -315,5 +341,54 @@ describe("triggerSave — docx fidelity toasts", () => {
     await triggerSave("doc-1");
     expect(notified(notify, "error", "backed up")).toBe(true);
     expect(warnings()).toHaveLength(1); // the unpreserved half still speaks
+  });
+});
+
+describe("a refused .pmd save (#2799)", () => {
+  it("scrolls to the text and files the toast under the server's notice", async () => {
+    const notify = vi.fn();
+    const revealInDocument = vi.fn();
+    executor = mountActionExecutor(makeActionDeps({ notify, revealInDocument }));
+    const spot = { from: 4, to: 9 };
+    vi.stubGlobal(
+      "fetch",
+      fetchWith({
+        status: "error",
+        reason: "Put a space there.",
+        errorCode: "PMD_SAVE_REFUSED",
+        noticeId: "n-1",
+        spot,
+      }),
+    );
+    expect(await triggerSave("doc-1")).toBe(false);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      "error",
+      "Save failed for notes.md: Put a space there.",
+      {
+        type: "save-error",
+        errorCode: "PMD_SAVE_REFUSED",
+        documentId: "doc-1",
+        id: "n-1",
+        dedupKey: "manual:doc-1",
+      },
+    );
+    expect(revealInDocument).toHaveBeenCalledExactlyOnceWith("doc-1", spot);
+  });
+
+  it.each([
+    ["doc-1", "Save failed for a.pmd: No."],
+    ["doc-2", "Save failed: No."],
+  ])("names the file while its tab is the active one (%s)", async (active, message) => {
+    const notify = vi.fn();
+    executor = mountActionExecutor(
+      makeActionDeps({
+        notify,
+        getActiveTabId: () => active,
+        getActiveDocumentPath: () => "C:\\docs\\a.pmd",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchWith({ status: "error", reason: "No." }));
+    await triggerSave("doc-1");
+    expect(notify.mock.calls[0]?.[1]).toBe(message);
   });
 });

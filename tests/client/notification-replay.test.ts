@@ -99,6 +99,37 @@ describe("startup notice replay on reconnect", () => {
     expect(api.activity[0].count).toBe(2);
   });
 
+  // A failed save reaches the window that asked twice: its own answer, and the stream.
+  it.each(["stream first", "answer first"])("shows a failed save once (%s)", async (order) => {
+    const { api } = await mount();
+    const failed: TandemNotification = {
+      id: "save-1",
+      type: "save-error",
+      severity: "error",
+      message: "Save failed",
+      documentId: "doc-1",
+      dedupKey: "manual:doc-1",
+      timestamp: Date.now(),
+    };
+    const steps = [() => deliver(failed), () => api.push(failed)];
+    if (order === "answer first") steps.reverse();
+    for (const step of steps) step();
+    await tick();
+    expect(api.toasts.map((t) => t.count)).toEqual([1]);
+    expect(api.activity.map((a) => a.count)).toEqual([1]);
+    // A second failed save is a new notice and still counts.
+    api.push({ ...failed, id: "save-2" });
+    expect(api.activity.map((a) => a.count)).toEqual([2]);
+  });
+
+  it("still shows a client notice that reuses its own fixed id", async () => {
+    const { api } = await mount();
+    const busy = { ...STARTUP_NOTICE, id: "save-inflight", dedupKey: "save-inflight" };
+    api.push(busy);
+    api.push(busy);
+    expect(api.activity.map((a) => a.count)).toEqual([2]);
+  });
+
   it("pops the server's answer to Make editable, but no other info notice (#1590)", async () => {
     const { api } = await mount();
     const info = { ...STARTUP_NOTICE, severity: "info" as const };

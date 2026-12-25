@@ -1,0 +1,307 @@
+import { API_PMD_PAGE, API_PMD_PAGES } from "../../shared/api-paths.js";
+import { API_BASE } from "./fileUpload.js";
+
+/**
+ * The Pages view's reads (pmd-render page-layout plan): an open `.pmd` laid
+ * out into real pages by the server, from the file merged with the unsaved
+ * edits (or, when they cannot be merged, the file as last saved), and where a
+ * click on a page lands in the editor.
+ */
+
+export interface PmdPagesProblem {
+  line: number;
+  code: string;
+  message: string;
+  warning: boolean;
+}
+
+export interface PmdPages {
+  key: string;
+  pages: number;
+  /** Page size in points (1/72 inch). */
+  width: number;
+  height: number;
+  labels: string[];
+  problems: PmdPagesProblem[];
+  /** Images left out of the pages (an SVG, or one that failed Tandem's checks). */
+  replacedImages: number;
+  /** Laid out with the unsaved edits merged in. */
+  live: boolean;
+  /** The edits could not be merged (a save would refuse), so these are the saved file's pages. */
+  unmerged: boolean;
+  /** Clicks can find their block, while the editor's top-level blocks match `kinds`. */
+  hits: boolean;
+  kinds: string[];
+  /** Each page's first and last block path (null: none), when `hits` is on. */
+  ranges?: { starts: (number[] | null)[]; ends: (number[] | null)[] };
+}
+
+/** One page's click targets: `[baseline, firstX, lastX, path index]` in 1/1000 pt. */
+export interface PmdPageHits {
+  rows: [number, number, number, number][];
+  paths: number[][];
+}
+
+/** Why the pages are not shown: the file's own failure, its size, or the server. */
+export type PmdPagesRefusal = "cannot-lay-out" | "too-large" | "unavailable";
+
+const KEY = /^[0-9a-f]{64}:[0-9a-f]{16}$/;
+
+function isProblem(p: unknown): p is PmdPagesProblem {
+  const x = p as Partial<PmdPagesProblem> | null;
+  return (
+    typeof x === "object" &&
+    x !== null &&
+    Number.isInteger(x.line) &&
+    typeof x.code === "string" &&
+    typeof x.message === "string" &&
+    typeof x.warning === "boolean"
+  );
+}
+
+/** Read the server's answer, keeping only what has the expected shape. */
+export function readPages(data: unknown): PmdPages | null {
+  const d = data as Partial<PmdPages> | null;
+  if (typeof d !== "object" || d === null) return null;
+  if (typeof d.key !== "string" || !KEY.test(d.key)) return null;
+  const pages = d.pages;
+  if (!Number.isInteger(pages) || (pages as number) < 0) return null;
+  const size = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
+  if ((pages as number) > 0 && (!size(d.width) || !size(d.height))) return null;
+  const labels = Array.isArray(d.labels) ? d.labels.map((l) => String(l)) : [];
+  return {
+    key: d.key,
+    pages: pages as number,
+    width: size(d.width) ? (d.width as number) : 0,
+    height: size(d.height) ? (d.height as number) : 0,
+    labels,
+    problems: Array.isArray(d.problems) ? d.problems.filter(isProblem) : [],
+    replacedImages: Number.isInteger(d.replacedImages) ? (d.replacedImages as number) : 0,
+    ...readLive(d),
+  };
+}
+
+function readLive(
+  d: Partial<PmdPages> & { starts?: unknown; ends?: unknown },
+): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds" | "ranges"> {
+  const hits = d.hits === true;
+  const pages = d.pages as number;
+  const starts = hits ? readPaths(d.starts, pages) : null;
+  const ends = hits ? readPaths(d.ends, pages) : null;
+  return {
+    live: d.live === true,
+    unmerged: d.unmerged === true,
+    hits,
+    kinds: Array.isArray(d.kinds) ? d.kinds.map((k) => String(k)) : [],
+    ...(starts && ends ? { ranges: { starts, ends } } : {}),
+  };
+}
+
+/** Deepest path the server sends (`MAX_DEPTH` in the block parser). */
+const MAX_PATH = 32;
+
+/** One path or null per page, or null when the list has another shape. */
+function readPaths(v: unknown, pages: number): (number[] | null)[] | null {
+  if (!Array.isArray(v) || v.length !== pages) return null;
+  const ok = v.every(
+    (p) =>
+      p === null || (Array.isArray(p) && p.length > 0 && p.length <= MAX_PATH && p.every(isIndex)),
+  );
+  return ok ? (v as (number[] | null)[]) : null;
+}
+
+const isIndex = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+
+/** A page's click targets, or null when they do not have the expected shape. */
+export function readHits(data: unknown): PmdPageHits | null {
+  const d = data as Partial<PmdPageHits> | null;
+  if (typeof d !== "object" || d === null || !Array.isArray(d.rows) || !Array.isArray(d.paths))
+    return null;
+  const paths = d.paths;
+  if (!paths.every((p) => Array.isArray(p) && p.length > 0 && p.every(isIndex))) return null;
+  const rows = d.rows;
+  const ok = rows.every(
+    (r) =>
+      Array.isArray(r) &&
+      r.length === 4 &&
+      r.slice(0, 3).every((n) => Number.isInteger(n)) &&
+      (r[3] === -1 || (isIndex(r[3]) && r[3] < paths.length)),
+  );
+  return ok ? { rows: rows as PmdPageHits["rows"], paths: paths as number[][] } : null;
+}
+
+function refusal(status: number): PmdPagesRefusal {
+  if (status === 413) return "too-large";
+  if (status === 422) return "cannot-lay-out";
+  return "unavailable";
+}
+
+/** The editor's state vector, as the live request sends it (base64url). */
+export function stateVectorParam(sv: Uint8Array): string {
+  let bin = "";
+  for (const b of sv) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * The document's pages: with `sv` (the editor's state vector), laid out with
+ * the unsaved edits, or `behind` while the server has not yet received all of
+ * the editor's changes (ask again shortly).
+ */
+export async function fetchPmdPages(
+  documentId: string,
+  sv?: Uint8Array,
+): Promise<
+  | { ok: true; pages: PmdPages }
+  | { ok: true; behind: true }
+  | { ok: false; refusal: PmdPagesRefusal }
+> {
+  try {
+    const live = sv ? `&live=1&sv=${stateVectorParam(sv)}` : "";
+    const res = await fetch(
+      `${API_BASE}${API_PMD_PAGES}?documentId=${encodeURIComponent(documentId)}${live}`,
+    );
+    if (!res.ok) return { ok: false, refusal: refusal(res.status) };
+    const data = (await res.json()) as { behind?: unknown };
+    if (data?.behind === true) return { ok: true, behind: true };
+    const pages = readPages(data);
+    return pages ? { ok: true, pages } : { ok: false, refusal: "unavailable" };
+  } catch {
+    return { ok: false, refusal: "unavailable" };
+  }
+}
+
+/**
+ * One page as an SVG blob URL for an `<img>` (which runs no script and loads
+ * nothing) with its click targets, or "stale" when the document no longer
+ * holds the layout `key` names. The caller revokes the URL.
+ */
+export async function fetchPmdPage(
+  documentId: string,
+  key: string,
+  n: number,
+): Promise<{ url: string; hits: PmdPageHits | null } | "stale" | null> {
+  try {
+    const q = `documentId=${encodeURIComponent(documentId)}&key=${encodeURIComponent(key)}&n=${n}`;
+    const res = await fetch(`${API_BASE}${API_PMD_PAGE}?${q}`);
+    if (res.status === 409) return "stale";
+    if (!res.ok) return null;
+    const { svg, hits } = (await res.json()) as { svg?: unknown; hits?: unknown };
+    if (typeof svg !== "string" || !svg.startsWith("<svg ")) return null;
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    return { url, hits: hits === undefined ? null : readHits(hits) };
+  } catch {
+    return null;
+  }
+}
+
+/** What the banner over the pages says, in order; empty when there is nothing to say. */
+export function pagesNotices(p: PmdPages): string[] {
+  const notes: string[] = [];
+  if (p.pages === 0) {
+    const noFont = p.problems.some((x) => x.code === "no-font");
+    notes.push(
+      noFont
+        ? "This file has no fonts of its own, so it has no pages to show. Portable Markdown lays pages out only with the fonts a file carries."
+        : "This file has no pages to show.",
+    );
+  }
+  if (p.replacedImages > 0) {
+    notes.push(
+      p.replacedImages === 1
+        ? "One image is shown as a grey box: Tandem shows only PNG and JPEG images it has checked."
+        : `${p.replacedImages} images are shown as grey boxes: Tandem shows only PNG and JPEG images it has checked.`,
+    );
+  }
+  const errors = p.problems.filter((x) => !x.warning && x.code !== "no-font").length;
+  if (errors > 0) {
+    notes.push(
+      errors === 1
+        ? "The layout found one problem in this file, so some of it may not look as its author meant."
+        : `The layout found ${errors} problems in this file, so some of it may not look as its author meant.`,
+    );
+  }
+  return notes;
+}
+
+/** Rough height of a line's text above its baseline, in 1/1000 pt (a 12 pt face). */
+const ABOVE_BASELINE = 9_000;
+/** How far right of a run's last word's left edge still counts as on the run. */
+const PAST_LAST_WORD = 60_000;
+
+/**
+ * The path of the block under a click at `(x, y)` (1/1000 pt from the page's
+ * top left), or null. The nearest line wins, and among runs on that line the
+ * one whose words span the click, else the nearest.
+ */
+export function blockAt(hits: PmdPageHits, x: number, y: number): number[] | null {
+  let best: { score: number; path: number } | null = null;
+  for (const [baseline, firstX, lastX, path] of hits.rows) {
+    if (path < 0) continue;
+    const dy = Math.abs(y - (baseline - ABOVE_BASELINE / 2));
+    const dx =
+      x < firstX ? firstX - x : x > lastX + PAST_LAST_WORD ? x - lastX - PAST_LAST_WORD : 0;
+    const score = dy * 4 + dx;
+    if (!best || score < best.score) best = { score, path };
+  }
+  return best ? hits.paths[best.path] : null;
+}
+
+/** The structural shape `blockAt`'s paths are read against: a ProseMirror node, or enough of one. */
+export interface BlockTree {
+  childCount: number;
+  child(index: number): BlockTree & { nodeSize: number; type: { name: string } };
+}
+
+/** An empty paragraph: what Enter leaves before anything is typed, and what a save drops. */
+function isEmptyParagraph(node: { childCount: number; type: { name: string } }): boolean {
+  return node.type.name === "paragraph" && node.childCount === 0;
+}
+
+function sameKinds(doc: BlockTree, at: readonly number[], kinds: readonly string[]): boolean {
+  if (at.length !== kinds.length) return false;
+  return kinds.every((k, i) => k === "?" || doc.child(at[i]).type.name === k);
+}
+
+/**
+ * Each laid-out top-level block's index in the editor, or null when the
+ * editor's blocks are no longer the ones the pages were laid out from. The
+ * editor may hold empty paragraphs the layout lacks (a save writes none), so
+ * when the blocks don't line up one for one they are matched with those
+ * left out.
+ */
+export function blockMap(doc: BlockTree, kinds: readonly string[]): number[] | null {
+  const all = Array.from({ length: doc.childCount }, (_, i) => i);
+  if (sameKinds(doc, all, kinds)) return all;
+  const kept = all.filter((i) => !isEmptyParagraph(doc.child(i)));
+  return kept.length < all.length && sameKinds(doc, kept, kinds) ? kept : null;
+}
+
+/**
+ * The position just inside the block `path` names (as deep as the editor's
+ * tree allows). `map` turns its first, top-level index into the editor's
+ * (see `blockMap`).
+ */
+export function pathPosition(
+  doc: BlockTree,
+  path: readonly number[],
+  map?: readonly number[],
+): number {
+  let node: BlockTree = doc;
+  let pos = 0;
+  for (let depth = 0; depth < path.length; depth++) {
+    const index = depth === 0 && map ? (map[path[0]] ?? node.childCount) : path[depth];
+    if (index >= node.childCount) break;
+    let at = pos;
+    for (let i = 0; i < index; i++) at += node.child(i).nodeSize;
+    node = node.child(index);
+    pos = at + 1;
+  }
+  return pos;
+}
+
+export const REFUSAL_TEXT: Record<PmdPagesRefusal, string> = {
+  "cannot-lay-out": "This file couldn't be laid out into pages.",
+  "too-large": "This file is too large to lay out into pages.",
+  unavailable: "Pages aren't available right now. Try again in a moment.",
+};

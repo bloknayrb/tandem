@@ -75,6 +75,7 @@
  * microtask and is safe unconditionally.
  */
 
+import type { TandemNotification } from "../../shared/types.js";
 import { reportError } from "../sentry.js";
 import { logClientError, logClientWarning } from "../utils/client-log.js";
 import type { AiNotice } from "../utils/license-ui.js";
@@ -83,7 +84,11 @@ import { type Action, getActionsMap } from "./registry.svelte.js";
 /** Optional routing for a toast pushed by the executor rather than by App. */
 export interface ActionNotifyOptions {
   /** Activity-tray classification. Defaults to App's own choice when omitted. */
-  type?: "general-error";
+  type?: "general-error" | "save-error";
+  /** With `save-error`, the code of what went wrong. */
+  errorCode?: string;
+  /** The document it is about; with `save-error`, what the tray's Retry saves. */
+  documentId?: string;
   /** Coalesce repeats of the same failure onto one row. */
   dedupKey?: string;
   /** Stable toast id. Without one App mints `launcher-${Date.now()}`, and
@@ -91,6 +96,22 @@ export interface ActionNotifyOptions {
    * `dedupKey` (`toastKey`) — two such toasts in the same millisecond are an
    * `each_key_duplicate` throw. */
   id?: string;
+}
+
+/** The toast for a `notify` call. A caller that is not the launcher passes its own `type` and id. */
+export function actionToast(
+  severity: "info" | "warning" | "error",
+  message: string,
+  opts?: ActionNotifyOptions,
+): TandemNotification {
+  return {
+    type: "launcher",
+    ...opts,
+    id: opts?.id ?? `launcher-${Date.now()}`,
+    severity,
+    message,
+    timestamp: Date.now(),
+  };
 }
 
 export interface ActionDeps {
@@ -105,6 +126,8 @@ export interface ActionDeps {
     message: string,
     opts?: ActionNotifyOptions,
   ) => void;
+  /** Scroll to a range of flat offsets in a document, if that is the one on screen. */
+  revealInDocument: (documentId: string, range: { from: number; to: number }) => void;
   /**
    * Re-poll launcher-derived state after an action that moves or restarts
    * Claude (#1282).

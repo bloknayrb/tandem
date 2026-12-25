@@ -33,6 +33,7 @@ import {
   type LauncherSettingsPatch,
   parseLauncherSettings,
 } from "../../shared/launcher/contract.js";
+import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
@@ -50,7 +51,7 @@ import {
   fetchLauncherStatus,
   postLauncherMutation,
 } from "./launcher-requests.js";
-import { notifyPmdSave } from "./pmd-actions.js";
+import { notifyPmdSave, reportSaveError } from "./pmd-actions.js";
 import { type Action, registerActions } from "./registry.svelte.js";
 
 /**
@@ -72,19 +73,7 @@ function refusedByLicence(d: ActionDeps, verb: "restarted" | "started" = "restar
 // #1816: both save failure paths below append the structured error code as a
 // `" (CODE)"` parenthetical rather than folding it into the (now-generic)
 // headline message. One formatter keeps that suffix shape identical.
-//
-// Two codes are exempt because their accompanying `reason`/`message` is
-// already a complete sentence, mirroring `formatRenameErrorMessage`
-// (yjsSync.svelte.ts) and `formatActivityMessage` (activityCenter.ts), which
-// suppress the same pair for the same reason: `"UNKNOWN"` is
-// `document-service.ts`'s catch-all fallback when the underlying error
-// carried no `.code`, and carries no information of its own; `"VERIFY_BLOCKED"`
-// (`SaveVerificationError`) pairs with a message built by `blockReasonMessage`
-// specifically to be content-free — including the #1123-0e "your original
-// file was left unchanged" reassurance — so a jargon code tacked on would
-// undercut it rather than add a diagnostic detail.
-const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set(["UNKNOWN", "VERIFY_BLOCKED"]);
-
+// The exempt codes, and why, are `formatActivityMessage`'s (activityCenter.ts).
 function errorCodeSuffix(code?: string): string {
   return code && !SAVE_ERROR_CODE_SUFFIX_EXEMPT.has(code) ? ` (${code})` : "";
 }
@@ -505,6 +494,8 @@ export async function triggerSave(
           integrityWarnings?: string[];
           unpreservedImports?: number;
           pmdNotices?: string[];
+          noticeId?: string;
+          spot?: { from: number; to: number };
         };
       } | null;
       // A skipped or failed save is HTTP 200, so `resp.ok` alone would fire StatusBar's
@@ -527,10 +518,7 @@ export async function triggerSave(
         // fs error or its absolute path here, loopback or not); `errorCode`
         // is the one technical detail that does travel, appended as a
         // parenthetical rather than folded into the headline.
-        notifyUser(
-          "error",
-          `Save failed: ${result.reason ?? "The document could not be saved."}${errorCodeSuffix(result.errorCode)}`,
-        );
+        reportSaveError(activeDocId, result);
         return false;
       }
       if (result?.status !== "saved") {
