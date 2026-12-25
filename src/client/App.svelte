@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
-import { BYO_MODELS_ENABLED, COWORK_ENABLED, Y_MAP_ANNOTATIONS } from "../shared/constants";
+import { BYO_MODELS_ENABLED, Y_MAP_ANNOTATIONS } from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
 import {
   type Annotation,
@@ -26,7 +26,7 @@ import {
   triggerSaveAs,
   turnOffTandemClaude,
 } from "./actions/builtin.svelte.js";
-import { mountActionExecutor } from "./actions/executor.js";
+import { actionToast, mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
 import { deriveCwdFromDocPath } from "./actions/launcher-requests.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
@@ -38,10 +38,8 @@ import CommandPalette from "./components/CommandPalette.svelte";
 import CommentsExportModal from "./components/CommentsExportModal.svelte";
 import CompareModal from "./components/CompareModal.svelte";
 import ConnectionBanner from "./components/ConnectionBanner.svelte";
-import CoworkAdminDeclinedModal from "./components/CoworkAdminDeclinedModal.svelte";
 import EmptyState from "./components/EmptyState.svelte";
 import ExternalConflictBanner from "./components/ExternalConflictBanner.svelte";
-import FidelityReportBanner from "./components/FidelityReportBanner.svelte";
 import FileOpenDialog from "./components/FileOpenDialog.svelte";
 import FirstRunModelPickerModal from "./components/FirstRunModelPickerModal.svelte";
 import HelpModal from "./components/HelpModal.svelte";
@@ -51,19 +49,26 @@ import LicenseBanner from "./components/LicenseBanner.svelte";
 import OnboardingTutorial from "./components/OnboardingTutorial.svelte";
 import PanelSlot from "./components/PanelSlot.svelte";
 import PendingUpdateBanner from "./components/PendingUpdateBanner.svelte";
+import PmdCommentsBanner from "./components/PmdCommentsBanner.svelte";
+import PmdThumbs from "./components/PmdThumbs.svelte";
+import RailTab from "./components/RailTab.svelte";
+import RailTabs from "./components/RailTabs.svelte";
 import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
-import ReviewOnlyBanner from "./components/ReviewOnlyBanner.svelte";
 import SettingsModal from "./components/SettingsModal.svelte";
 import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
 import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
-import { isTauriRuntime } from "./cowork/cowork-helpers";
+import ThemedContextMenu from "./context-menu/ThemedContextMenu.svelte";
+import { themedMenu } from "./context-menu/themed-menu.svelte";
+import DirectEditsBar from "./editor/direct-edits/DirectEditsBar.svelte";
 import Editor from "./editor/Editor.svelte";
 import { annotationPluginKey } from "./editor/extensions/annotation";
 import { authorshipPluginKey } from "./editor/extensions/authorship";
 import { getFindState } from "./editor/extensions/find-replace.js";
 import FindReplaceBar from "./editor/find-replace/FindReplaceBar.svelte";
+import PmdPages from "./editor/PmdPages.svelte";
+import { revealSpot } from "./editor/reveal-range";
 import ScrollPill from "./editor/ScrollPill.svelte";
 import SourceView from "./editor/SourceView.svelte";
 import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
@@ -144,6 +149,7 @@ import { createCommentReveal } from "./layout/comment-reveal.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
 import { outlinePinnedNotice } from "./layout/outline-pinned-notice";
+import { createRailCollapse, type RailSide } from "./layout/rail-collapse.svelte";
 import { createRailContentModel } from "./layout/rail-content.svelte";
 import { createNotifierBackend } from "./notifications/backend";
 import { createChatAttention } from "./notifications/chat-attention";
@@ -216,6 +222,7 @@ import {
 } from "./status/status-ai-view";
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
+import { isTauriRuntime } from "./tauri/runtime";
 import { isRenamable } from "./types.js";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
@@ -223,6 +230,7 @@ import { createLaunchLatch } from "./utils/launch-latch.svelte";
 import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
+import * as pmdView from "./utils/pmd-pages-mode.svelte.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
@@ -258,7 +266,7 @@ onDestroy(() => scratchpadPersistence.destroy());
 // install refuses the AI, never the editor, so a transition needs no provider
 // rebuild. Dark builds (the default until v1.0) poll once and go quiet.
 licenseStore.start();
-const acp = createAcpAppBridge();
+const acp = createAcpAppBridge({ getSummary: () => yjsSync.ownershipSummary });
 onDestroy(() => {
   licenseStore.stop();
   acp.destroy();
@@ -434,7 +442,7 @@ setSettingsWriteRefusedHandler(() => {
   notifications.push({
     // `generateNotificationId()`, never `crypto.randomUUID()`: the latter is
     // secure-context-only and `undefined` over plain http to a LAN IP, which
-    // is exactly the Cowork surface this refusal has to stay legible on.
+    // is exactly where this refusal has to stay legible.
     id: generateNotificationId(),
     timestamp: Date.now(),
     type: "general-error",
@@ -1114,7 +1122,7 @@ $effect(() => {
     // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
     // ternary: `chip` has six non-null members, and a `=== "connect"` test once
     // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun, acp.active ? "OpenCode" : "Claude");
+    const toast = noticeAction(notice, noun, acp.recipient);
     const cta = toast.cta;
     notifications.push(
       {
@@ -1181,9 +1189,8 @@ function dismissForVersion(version: string): void {
 // value still triggers when the server says it's needed.
 // `firstRun.needed` is intentionally MCP-anchored: the Node server can only
 // see MCP-client config (it has no visibility into model state, which lives
-// in client localStorage, or Cowork state, which lives behind Tauri). The
-// unified wizard surfaces models + Cowork client-side under "More
-// integrations" — do NOT try to make `needed` "smart" about them.
+// in client localStorage). The unified wizard surfaces models client-side
+// under "More integrations" — do NOT try to make `needed` "smart" about them.
 //
 // The v1.0 walkthrough (#2198) ignores the per-version dismissal — closing it
 // brings it back next launch — see `resolveWizardAutoOpen`.
@@ -1515,22 +1522,8 @@ const actionExecutor = mountActionExecutor({
     const tab = yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId);
     return tab && !isUploadPath(tab.filePath) ? tab.filePath : null;
   },
-  // `opts` lets a non-launcher caller (the executor's failure funnel) classify
-  // its toast correctly instead of inheriting `type: "launcher"`, and supply a
-  // deterministic id. The default id is millisecond-keyed and ToastContainer
-  // keys its `{#each}` on it when the toast has no `dedupKey` (`toastKey`), so
-  // two such toasts pushed in the same millisecond are an `each_key_duplicate`
-  // throw.
-  notify: (severity, message, opts) => {
-    notifications.push({
-      id: opts?.id ?? `launcher-${Date.now()}`,
-      type: opts?.type ?? "launcher",
-      severity,
-      message,
-      timestamp: Date.now(),
-      dedupKey: opts?.dedupKey,
-    });
-  },
+  notify: (severity, message, opts) => notifications.push(actionToast(severity, message, opts)),
+  revealInDocument: (id, range) => id === yjsSync.activeTabId && revealSpot(editor, range),
   afterLauncherAction: refreshAiReadinessAfterLauncherAction,
   aiNotice: () => licenseStore.ui.aiNotice,
   openSettings: openSettingsModalWithAck,
@@ -1849,8 +1842,6 @@ function pinFromFloat(side: RailSide) {
 //      (the 14px collapsed shell stays in flow, so the editor never reflows).
 //      Click the edge/peek zone while floating to PIN (toggle*Panel). Float is
 //      transient: it auto-hides when neither the pointer nor focus is inside.
-type RailSide = "left" | "right";
-const railAnimating = $state({ left: false, right: false });
 // Per-side hover-float lifecycle is a small state machine: idle → floating
 // (railFloat) → closing (railFloatClosing) → idle, the two phases mutually
 // exclusive. railPinSnap is an orthogonal one-frame modifier (the float→pin
@@ -1876,7 +1867,6 @@ const railFloatClosing = $state({ left: false, right: false });
 // unmount-only $effect (below) clears them on teardown.
 const HOVER_ENTER_MS = 120;
 const HOVER_LEAVE_MS = 180;
-const RAIL_ANIM_FALLBACK_MS = 400;
 // Duration of the float-out slide; must match the slide-out keyframe duration in
 // CSS so the `float-closing` flag drops exactly as the panel finishes tucking
 // away (the keyframe's `forwards` fill holds it off-screen until then).
@@ -1895,15 +1885,15 @@ const closeTimer: Record<RailSide, ReturnType<typeof setTimeout> | undefined> = 
   left: undefined,
   right: undefined,
 };
-const animTimer: Record<RailSide, ReturnType<typeof setTimeout> | undefined> = {
-  left: undefined,
-  right: undefined,
-};
 const pointerInside: Record<RailSide, boolean> = { left: false, right: false };
 const focusInside: Record<RailSide, boolean> = { left: false, right: false };
 
 const railVisible = (side: RailSide) =>
   side === "left" ? effectiveLeftVisible : effectiveRightVisible;
+const railCollapse = createRailCollapse({
+  visible: railVisible,
+  reduceMotion: () => settingsState.settings.reduceMotion,
+});
 
 // Abandon an in-flight retreat: drop the flag AND kill the timer that would
 // otherwise drop it later (a live timer is harmless where the flag is already
@@ -1941,7 +1931,7 @@ function onRailShellEnter(side: RailSide) {
 
 function maybeHideFloat(side: RailSide) {
   // Float stays open while EITHER the pointer or focus is inside the shell.
-  if (pointerInside[side] || focusInside[side]) return;
+  if (pointerInside[side] || focusInside[side] || themedMenu.current) return;
   if (!railFloat[side]) return;
   railFloat[side] = false;
   // No retreat slide when the rail is pinned (still visible via its non-collapsed
@@ -1979,6 +1969,13 @@ function onRailShellLeave(side: RailSide) {
   hoverTimer[side] = setTimeout(() => maybeHideFloat(side), HOVER_LEAVE_MS);
 }
 
+// A card's menu (#1370) takes the pointer and focus out of a hover-float that
+// still belongs to it. Once it closes, judge the float as if the pointer had
+// just left: Reply… needs that moment to focus its box inside the panel.
+function onThemedMenuClosed() {
+  for (const side of ["left", "right"] as const) if (!pointerInside[side]) onRailShellLeave(side);
+}
+
 function onRailShellFocusIn(side: RailSide) {
   focusInside[side] = true;
 }
@@ -1994,58 +1991,25 @@ function onRailShellFocusOut(side: RailSide, e: FocusEvent) {
   maybeHideFloat(side);
 }
 
-function onRailShellTransitionEnd(side: RailSide, e: TransitionEvent) {
-  // Only the shell's OWN width transition clears the flag — `.rail-full.floating`
-  // bubbles transform/opacity transitionends, and a future descendant width
-  // transition would otherwise re-pop the content mid-collapse.
-  if (e.propertyName !== "width" || e.target !== e.currentTarget) return;
-  railAnimating[side] = false;
-  clearTimeout(animTimer[side]);
-}
-
-// Drive the collapse `animating` flag off visibility changes. Read both derives
-// to track them; mutate inside untrack so reduceMotion / prev-state reads don't
-// add spurious deps.
-// Seed with the mount-time visibility (untrack: this is a one-time snapshot the
-// $effect below diffs against, not a reactive reference).
-const prevRailVisible: Record<RailSide, boolean> = untrack(() => ({
-  left: effectiveLeftVisible,
-  right: effectiveRightVisible,
-}));
+// A rail that opens takes over from its float.
+let leftWasVisible = untrack(() => effectiveLeftVisible);
 $effect(() => {
-  const lv = effectiveLeftVisible;
-  const rv = effectiveRightVisible;
+  const visible = effectiveLeftVisible;
   untrack(() => {
-    if (lv && !prevRailVisible.left) {
+    if (visible && !leftWasVisible) {
       clearTimeout(hoverTimer.left);
       cancelFloatClose("left");
       railFloat.left = false;
     }
-    handleRailVisChange("left", lv);
-    handleRailVisChange("right", rv);
+    leftWasVisible = visible;
   });
 });
-function handleRailVisChange(side: RailSide, visible: boolean) {
-  if (visible === prevRailVisible[side]) return;
-  const collapsing = prevRailVisible[side] && !visible;
-  prevRailVisible[side] = visible;
-  // Under reduced motion the width snaps (no transition → no transitionend), so
-  // never set the flag: `.rail-full` drops to display:none synchronously.
-  if (!collapsing || settingsState.settings.reduceMotion) return;
-  railAnimating[side] = true;
-  clearTimeout(animTimer[side]);
-  animTimer[side] = setTimeout(() => {
-    railAnimating[side] = false;
-  }, RAIL_ANIM_FALLBACK_MS);
-}
 
 $effect(() => {
   // Unmount-only cleanup (no deps): clear every outstanding timer.
   return () => {
     clearTimeout(hoverTimer.left);
     clearTimeout(hoverTimer.right);
-    clearTimeout(animTimer.left);
-    clearTimeout(animTimer.right);
     clearTimeout(closeTimer.left);
     clearTimeout(closeTimer.right);
   };
@@ -2059,9 +2023,8 @@ const viewport = createViewportWidth();
 // `MARGIN_VIEW_RESERVE_PX` cascade so the margin reserve is taken PER SIDE, only
 // where a margin renders. The pinned-right-rail hide and the narrow auto-hide
 // threshold + hysteresis live in the model; the threshold reads persisted-at-mount
-// rail widths (not the live drag width) so it stays stable mid-drag. Non-docx only.
+// rail widths (not the live drag width) so it stays stable mid-drag.
 const editorStage = createEditorStageModel({
-  getFormat: () => activeTab?.format,
   getMarginView: () => settingsState.settings.marginView,
   getHideWithRightRail: () => settingsState.settings.hideMarginWithRightPanel,
   getEditorMeasure: () => settingsState.settings.editorMeasure,
@@ -2237,9 +2200,9 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
       findBarOpen = true;
       return;
     }
-    if (effectiveLeftVisible) {
-      outlineFocusTrigger += 1;
-    } else {
+    if (pmdRailId) pmdView.showPmdForFind(pmdRailId, effectiveLeftVisible);
+    if (effectiveLeftVisible) outlineFocusTrigger += 1;
+    else {
       findBarForceScope = "doc";
       findBarOpen = true;
     }
@@ -2435,6 +2398,9 @@ $effect(() => {
 // outside any tracking scope, so the effect registers once with current values.
 
 const activeTab = $derived(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId));
+// A `.pmd`'s left rail switches between its outline and its pages.
+const pmdRailId = $derived(activeTab?.format === "pmd" ? activeTab.id : null);
+const leftTab = $derived(pmdRailId ? pmdView.leftRailTab(pmdRailId) : "outline");
 
 // #1055: per-tab vertical scroll memory. The `.editor-scroll` container is
 // always-mounted across tab switches (only its inner content remounts via the
@@ -2578,8 +2544,8 @@ const documentWorkspace = createDocumentWorkspace({
  * document has neither — `editable: false` is not tabbable — and Chrome and
  * Firefox paper over that by making overflow scrollers implicitly focusable,
  * while **WebKit does not**. WebKit is the desktop app's WebView, so on macOS a
- * read-only document (the changelog after an update, or a `.docx` in
- * review-only) had no keyboard scroll path at all. Now
+ * read-only document (the changelog after an update, or an
+ * `.html` file) had no keyboard scroll path at all. Now
  * that the scroll pill hides the native scrollbar, it also has no visible one
  * until the mouse comes near — so this is the whole keyboard story for that
  * case, not a nicety.
@@ -3051,10 +3017,7 @@ function dismissModelPicker() {
           asked={tutorial.asked}
           edited={tutorial.edited}
           allDone={tutorial.allDone}
-          showCowork={tutorial.showCowork}
-          coworkStatus={tutorial.coworkStatus}
           onDismiss={tutorial.dismissTutorial}
-          onCoworkAdvance={tutorial.completeCowork}
         />
       {/if}
     </div>
@@ -3084,7 +3047,7 @@ function dismissModelPicker() {
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible}
+    {#if settingsState.settings.formattingBarVisible && !(pmdView.pmdPagesCover(activeTab?.id) && !documentWorkspace.inSourceView)}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
@@ -3148,9 +3111,9 @@ function dismissModelPicker() {
       <div
         class="rail-shell rail-shell-left"
         role="complementary"
-        aria-label="Document outline"
+        aria-label={pmdRailId ? "Outline and pages" : "Document outline"}
         class:collapsed={!effectiveLeftVisible}
-        class:animating={railAnimating.left}
+        class:animating={railCollapse.animating.left}
         class:dragging={dragResizeLeft.dragging}
         class:rail-floating-chrome={railFloat.left || railFloatClosing.left}
         class:floating={railFloat.left}
@@ -3162,7 +3125,7 @@ function dismissModelPicker() {
         onmouseleave={() => onRailShellLeave("left")}
         onfocusin={() => onRailShellFocusIn("left")}
         onfocusout={(e) => onRailShellFocusOut("left", e)}
-        ontransitionend={(e) => onRailShellTransitionEnd("left", e)}
+        ontransitionend={(e) => railCollapse.onTransitionEnd("left", e)}
       >
         {#if railFloat.left || railFloatClosing.left}
           <div
@@ -3176,6 +3139,12 @@ function dismissModelPicker() {
           class="rail-full rail-full-left"
           style={`width: ${dragResizeLeft.width}px;`}
         >
+          {#if pmdRailId}
+            <RailTabs label="Outline and pages">
+              <RailTab data-testid="outline-tab" on={leftTab === "outline"} onclick={() => pmdRailId && pmdView.setLeftRailTab(pmdRailId, "outline")}>Outline</RailTab>
+              <RailTab data-testid="pages-tab" on={leftTab === "pages"} onclick={() => pmdRailId && pmdView.setLeftRailTab(pmdRailId, "pages")}>Pages</RailTab>
+            </RailTabs>
+          {/if}
           <PanelSlot
             kind="outline"
             focusTrigger={outlineFocusTrigger}
@@ -3184,8 +3153,12 @@ function dismissModelPicker() {
             headings={headingsState.headings}
             onSectionChange={(i: number) => { sectionIndex = i; }}
             showPositions={consoleTheme}
-            visible={true}
+            visible={leftTab === "outline"}
+            showLabel={!pmdRailId}
           />
+          {#if pmdRailId && activeTab && leftTab === "pages"}
+            {#key pmdRailId}<PmdThumbs documentId={pmdRailId} ydoc={activeTab.ydoc} {editor} headings={headingsState.headings} active={effectiveLeftVisible} inSourceView={documentWorkspace.inSourceView} />{/key}
+          {/if}
           {#if consoleTheme}
             <ConsoleFooter
               editor={documentWorkspace.inSourceView ? null : editor}
@@ -3225,7 +3198,7 @@ function dismissModelPicker() {
         role="complementary"
         aria-label="Annotations and chat"
         class:collapsed={!effectiveRightVisible}
-        class:animating={railAnimating.right}
+        class:animating={railCollapse.animating.right}
         class:dragging={dragResizeRight.dragging}
         class:rail-floating-chrome={railFloat.right ||
           railFloatClosing.right ||
@@ -3239,48 +3212,24 @@ function dismissModelPicker() {
         onmouseleave={() => onRailShellLeave("right")}
         onfocusin={() => onRailShellFocusIn("right")}
         onfocusout={(e) => onRailShellFocusOut("right", e)}
-        ontransitionend={(e) => onRailShellTransitionEnd("right", e)}
+        ontransitionend={(e) => railCollapse.onTransitionEnd("right", e)}
       >
         {#if railFloat.right || railFloatClosing.right || railContent.revealOpen}
           <div class="rail-float-shadow rail-float-shadow-right" style={`width: ${dragResizeRight.width}px;`} aria-hidden="true"></div>
         {/if}
         <div class="rail-full rail-full-right" style={`width: ${dragResizeRight.width}px;`}>
           {@render edgeCollapse("right", toggleRightPanel)}
-          <div class="rail-tabs-row">
-            <div class="rail-tabs-track">
-              <!-- `aria-current` rather than role="tab"/aria-selected: this mirrors
-                   the Settings sidebar switcher (SettingsModal.svelte), which is the
-                   same shape — plain buttons that swap which always-mounted panel is
-                   displayed. role="tab" would oblige the APG pattern's roving
-                   tabindex, taking one of these two buttons out of the tab order;
-                   that is a keyboard behaviour change, not an additive fix. See #1452. -->
-              <button
-                data-testid="annotations-tab"
-                aria-current={layoutModel.activeRailTab === "annotations" ? "page" : undefined}
-                class={"rail-tab" + (layoutModel.activeRailTab === "annotations" ? " on" : "")}
-                onclick={() => layoutModel.selectRailTab("annotations")}
-              >
-                Annotations
-                {#if layoutModel.activeRailTab !== "annotations" && layoutModel.pendingAnnotationBadge > 0}
-                  <span class="rail-tab-badge">{layoutModel.pendingAnnotationBadge > 9 ? "9+" : layoutModel.pendingAnnotationBadge}</span>
-                {/if}
-              </button>
-              <button
-                data-testid="chat-tab"
-                aria-current={layoutModel.activeRailTab === "chat" ? "page" : undefined}
-                class={"rail-tab" + (layoutModel.activeRailTab === "chat" ? " on" : "")}
-                data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
-                onmousedown={() => railContent.captureSelectionForChat()}
-                onclick={() => layoutModel.selectRailTab("chat")}
-              >
-                Chat
-                {#if layoutModel.activeRailTab !== "chat" && chatState.unreadCount + acp.pendingPermissionCount > 0}
-                  {@const chatBadge = chatState.unreadCount + acp.pendingPermissionCount}
-                  <span class="rail-tab-badge">{chatBadge > 9 ? "9+" : chatBadge}</span>
-                {/if}
-              </button>
-            </div>
-          </div>
+          <RailTabs>
+            <RailTab data-testid="annotations-tab" on={layoutModel.activeRailTab === "annotations"} badge={layoutModel.pendingAnnotationBadge} onclick={() => layoutModel.selectRailTab("annotations")}>Annotations</RailTab>
+            <RailTab
+              data-testid="chat-tab"
+              on={layoutModel.activeRailTab === "chat"}
+              badge={chatState.unreadCount + acp.pendingPermissionCount}
+              data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
+              onmousedown={() => railContent.captureSelectionForChat()}
+              onclick={() => layoutModel.selectRailTab("chat")}>Chat</RailTab
+            >
+          </RailTabs>
           <!-- #1521: explains the disabled AI controls below; nothing on a dark build. -->
           <AiOffNotice onOpenLicenseSettings={openLicenseSettings} />
           <PanelSlot
@@ -3331,7 +3280,6 @@ function dismissModelPicker() {
             annotations={visibleAnnotations}
             {editor}
             ydoc={activeTab?.ydoc ?? null}
-            activeDocFormat={activeTab?.format}
             documentId={activeTab?.id}
             activeAnnotationId={railContent.activeAnnotationId}
             onActiveAnnotationChange={(id) => railContent.setActiveAnnotationId(id)}
@@ -3353,7 +3301,7 @@ function dismissModelPicker() {
             class="chat-unread-peek"
             data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
             aria-label={acp.pendingPermissionCount > 0
-              ? `${acp.pendingPermissionCount} pending OpenCode permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
+              ? `${acp.pendingPermissionCount} pending ${acp.agentName} permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
               : `${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
             title="Focus Chat"
             onclick={focusChat}
@@ -3438,6 +3386,8 @@ function dismissModelPicker() {
         })}
       onReplayTutorial={tutorial.restartTutorial}
     />
+
+    <ThemedContextMenu documentId={yjsSync.activeTabId} onClosed={onThemedMenuClosed} />
 
     <HelpModal
       open={showHelp}
@@ -3555,17 +3505,6 @@ function dismissModelPicker() {
       }}
     />
 
-    {#if COWORK_ENABLED && isTauriRuntime() && !shouldShowWizard}
-      <!-- Gated off while the wizard is open so only ONE createCoworkStatus
-           poller is live at a time and the wizard's Cowork sub-view owns the
-           declined state inline. On wizard close this re-mounts and re-derives
-           uacDeclined from its own poller (no App-level armed state).
-           COWORK_ENABLED (ADR-055): this modal's poller runs unconditionally
-           once mounted, so the mount is what keeps a dark desktop build from
-           invoking cowork_get_status every 30 s. -->
-      <CoworkAdminDeclinedModal />
-    {/if}
-
   {/if}
 </div>
 
@@ -3663,19 +3602,17 @@ function dismissModelPicker() {
 
 {#snippet editorColumn()}
   <div class="editor-column-wrap">
-    {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView && activeTab.format !== "docx"}
+    {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView}
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
-    <!-- `role="main"`, not `region`: this is the document being edited, so it
-         is the page's main content. As a bare region it satisfied no landmark
-         rule, and axe's `page-has-main` / `landmark-one-main` both fired —
-         invisibly, because the audit scoped itself to `#root`, where page-level
-         landmark rules do not apply. Exactly one editor column, so exactly one
-         `main`. -->
+    {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} tab={activeTab} openPaths={() => yjsSync.tabs.map((t) => t.filePath)} />{/key}
+    {/if}
+    <!-- `role="main"`, not `region`: the document being edited is the page's main
+         content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
+         unseen because the audit scoped itself to `#root`). One column, one `main`. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <!-- Wrong here: a scroll container with no focusable content is the
-         documented exception (axe's `scrollable-region-focusable`), and the value is
-         `undefined` whenever the editor IS focusable. See `editorScrollTabIndex`. -->
+    <!-- Wrong here: unfocusable scrollers are axe's documented exception. See `editorScrollTabIndex`. -->
     <div
       bind:this={editorScrollEl}
       data-testid="editor-scroll-container"
@@ -3693,11 +3630,7 @@ function dismissModelPicker() {
       ondragleave={fileDrop.handleEditorDragLeave}
       ondrop={fileDrop.handleEditorDrop}
     >
-    <ReviewOnlyBanner
-      visible={isReadOnly && activeTab?.format === "docx"}
-      documentId={activeTab?.id}
-    />
-    <!-- Every format, not just .docx (#1238): an external change while the
+    <!-- Every format (#1238): an external change while the
          document holds unsaved edits raises the same keep-vs-reload choice
          whatever the format, so this banner must be mountable for all of them.
          It renders nothing unless the server has flagged a conflict.
@@ -3731,16 +3664,13 @@ function dismissModelPicker() {
       {/key}
     {/if}
     <!-- #2273. Per-tab remount for the same in-flight reason as the conflict
-         banner above. Shown in source view too: it never reloads content, so
-         the stale-draft hazard that keeps the conflict banner out does not
-         apply, and a source-view commit is itself a save that can raise it. -->
+         banner above. Shown in source view too: neither reloads content, and a
+         source-view commit is itself a save that can raise them. -->
     {#if activeTab}
-      {#key activeTab.id}
-        <ReadOnlyFileBanner
-          ydoc={activeTab.ydoc}
-          documentId={activeTab.id}
-          fileName={activeTab.fileName}
-        />
+      {@const { ydoc, id: documentId, fileName } = activeTab}
+      {#key documentId}
+        <ReadOnlyFileBanner {ydoc} {documentId} {fileName} />
+        <PmdCommentsBanner {ydoc} {documentId} {fileName} />
       {/key}
     {/if}
     <!-- ADR-057 PR 2: Claude kept this document's unsaved edits. Per-tab remount
@@ -3763,13 +3693,6 @@ function dismissModelPicker() {
       stalledMs={aiReadiness.deliveryStalledMs}
       keyed={aiReadiness.deliveryKeyed}
     />
-    {#if activeTab && activeTab.format === "docx"}
-      <FidelityReportBanner
-        ydoc={activeTab.ydoc}
-        documentId={activeTab.id}
-        fileName={activeTab.fileName}
-      />
-    {/if}
     {#snippet editorContent()}
       <Editor
         ydoc={activeTab!.ydoc}
@@ -3797,27 +3720,17 @@ function dismissModelPicker() {
          handlers are identical, so the distinct annotation wiring lives at the
          call site rather than in two near-identical bodies. -->
     {#snippet marginColumn(side: "left" | "right", annotations: readonly Annotation[])}
-      <!-- Per-side geometry + mode resolved from `side`: the format clamp (docx
-           → full|off) and presence-collapse (empty side → off) both live in the
-           editorStage getters, so each call site gets its side-correct width.
+      <!-- Per-side geometry + mode resolved from `side`: presence-collapse
+           (empty side → off) lives in the editorStage getters, so each call site gets its side-correct width.
            A side rendered here is never `off` (the {#if leftVisible/rightVisible}
            guards gate mounting), so `geom` is always the live widthMode track. -->
       {@const geom = side === "left" ? editorStage.leftGeometry : editorStage.rightGeometry}
       {@const mode = side === "left" ? editorStage.leftMode : editorStage.rightMode}
-      <!-- Which box the column's inline geometry measures against. Derived here
-           rather than passed per call site: there are four `{@render}` sites but
-           only ONE <MarginColumn>, so a per-site prop is impossible — and
-           deriving it from the same condition the branch below tests means it
-           cannot drift out of sync. docx renders the column as a direct child of
-           the stage (no `.margin-track` wrapper), so percentage geometry there
-           would resolve against the whole stage. -->
-      {@const sizing = activeTab?.format === "docx" ? "layer" : "track"}
       <MarginColumn
         {side}
         {annotations}
         positions={marginPositions.byId}
         width={geom.column}
-        {sizing}
         edgeInset={geom.inset}
         gap={geom.gap}
         {mode}
@@ -3880,8 +3793,8 @@ function dismissModelPicker() {
 
          INVARIANT 2 — getEnabled() short-circuit ordering: recompute() reads
          layer.getBoundingClientRect() ONLY after the getEnabled() early-return.
-         When margins are off the layer is `display: contents` (docx) or a
-         collapsed grid (non-docx); measuring then would be meaningless, so the
+         When margins are off the layer is a collapsed
+         grid; measuring then would be meaningless, so the
          guard must stay ahead of the rect read. Don't move it.
 
          INVARIANT 3 — no padding/border on the stage: useMarginPositions reads
@@ -3890,71 +3803,61 @@ function dismissModelPicker() {
          every bubble. Spacing lives on `.editor-scroll`; the stage and its
          `.margin-track` cells stay padding/border-free.
 
-         Layout is format-aware (editorStage.layerStyle):
-         - docx keeps its own path — `position: relative` (margin siblings
-           absolutely position against the layer) / `display: contents` off.
-         - non-docx is a CSS Grid stage [1fr · marginL · content · marginR · 1fr]:
+         Layout (editorStage.layerStyle) is a CSS Grid stage
+         [1fr · marginL · content · marginR · 1fr]:
            content track at the reading measure, per-side margin tracks (272px
            shown / 0 hidden), `1fr` gutters centering the block. Reserve is
            taken only where a margin renders (the per-side fix). -->
     <div bind:this={marginLayerEl} data-testid="editor-stage" style={editorStage.layerStyle}>
-      {#if activeTab?.format === "docx"}
-        {#key activeTab.id}
-          {@render editorContent()}
-        {/key}
-        {#if editorStage.leftVisible && activeTab}{@render marginColumn("left", marginNotes)}{/if}
-        {#if editorStage.rightVisible && activeTab}{@render marginColumn("right", marginComments)}{/if}
-      {:else}
-        <!-- Content track (grid column 3). The grid template caps its width at
-             the reading measure; the `1fr` gutters (columns 1 & 5) center it.
+      <!-- Content track (grid column 3). The grid template caps its width at
+           the reading measure; the `1fr` gutters (columns 1 & 5) center it.
 
-             INVARIANT 5 — every cell pins `grid-row: 1`. The margin tracks are
-             declared AFTER the content in DOM order but at lower column indices
-             (2 & 4 vs 3). Under the default sparse `grid-auto-flow: row`, an
-             item whose explicit column is behind the auto-placement cursor is
-             bumped to the next row — so without an explicit row the margin
-             tracks land in row 2, BELOW the content, dumping every bubble at the
-             bottom of the stage. `grid-row: 1` on all three keeps the single-row
-             layout the bubble-offset math assumes. Don't drop it. -->
-        <div class="editor-content-track" style="grid-column: 3; grid-row: 1;">
-          {#if activeTab}
-            {#key activeTab.id}
-              {@render editorContent()}
-            {/key}
-          {:else}
-            <EmptyState
-              connected={yjsSync.connected}
-              aiChip={aiReadiness.chip}
-              onOpenFile={() => (fileOpenDialogOpen = true)}
-              onRetry={() => yjsSync.reconnect()}
-              onOpenSettings={() => openSection("document-sync")}
-              onConnectAi={connectAi}
-              onRestartClaude={restartClaude}
-              onStartFreshClaude={startFreshClaude}
-              onCarryOnClaude={carryOnClaude}
-              onRetryClaude={retryClaude}
-              startRefusal={aiReadiness.launcherStartRefusal}
-              onStartClaude={startClaude}
-              aiNotice={aiReadiness.aiNotice}
-              onOpenLicenseSettings={openLicenseSettings}
-            />
-          {/if}
+           INVARIANT 5 — every cell pins `grid-row: 1`. The margin tracks are
+           declared AFTER the content in DOM order but at lower column indices
+           (2 & 4 vs 3). Under the default sparse `grid-auto-flow: row`, an
+           item whose explicit column is behind the auto-placement cursor is
+           bumped to the next row — so without an explicit row the margin
+           tracks land in row 2, BELOW the content, dumping every bubble at the
+           bottom of the stage. `grid-row: 1` on all three keeps the single-row
+           layout the bubble-offset math assumes. Don't drop it. -->
+      <div class="editor-content-track" style="grid-column: 3; grid-row: 1;">
+        {#if activeTab}
+          {#key activeTab.id}
+            {@render editorContent()}
+          {/key}
+        {:else}
+          <EmptyState
+            connected={yjsSync.connected}
+            aiChip={aiReadiness.chip}
+            onOpenFile={() => (fileOpenDialogOpen = true)}
+            onRetry={() => yjsSync.reconnect()}
+            onOpenSettings={() => openSection("document-sync")}
+            onConnectAi={connectAi}
+            onRestartClaude={restartClaude}
+            onStartFreshClaude={startFreshClaude}
+            onCarryOnClaude={carryOnClaude}
+            onRetryClaude={retryClaude}
+            startRefusal={aiReadiness.launcherStartRefusal}
+            onStartClaude={startClaude}
+            aiNotice={aiReadiness.aiNotice}
+            onOpenLicenseSettings={openLicenseSettings}
+          />
+        {/if}
+      </div>
+      <!-- Per-side margin tracks (grid columns 2 & 4): a `position: relative`
+           cell of the reserve width. MarginColumn's existing absolute
+           geometry lands unchanged inside it, and the cell top equals the
+           layer top so layer-relative bubble offsets stay valid. Mounted only
+           when that side renders a margin. -->
+      {#if editorStage.leftVisible && activeTab}
+        <div class="margin-track" style="grid-column: 2; grid-row: 1;">
+          {@render marginColumn("left", marginNotes)}
         </div>
-        <!-- Per-side margin tracks (grid columns 2 & 4): a `position: relative`
-             cell of the reserve width. MarginColumn's existing absolute
-             geometry lands unchanged inside it, and the cell top equals the
-             layer top so layer-relative bubble offsets stay valid. Mounted only
-             when that side renders a margin. -->
-        {#if editorStage.leftVisible && activeTab}
-          <div class="margin-track" style="grid-column: 2; grid-row: 1;">
-            {@render marginColumn("left", marginNotes)}
-          </div>
-        {/if}
-        {#if editorStage.rightVisible && activeTab}
-          <div class="margin-track" style="grid-column: 4; grid-row: 1;">
-            {@render marginColumn("right", marginComments)}
-          </div>
-        {/if}
+      {/if}
+      {#if editorStage.rightVisible && activeTab}
+        <div class="margin-track" style="grid-column: 4; grid-row: 1;">
+          {@render marginColumn("right", marginComments)}
+        </div>
       {/if}
     </div>
     <!-- End-of-document marker — gives the editor enough trailing scroll
@@ -3974,16 +3877,15 @@ function dismissModelPicker() {
     {/if}
     {/if}
     </div>
-    <!-- Scroll pill: sibling of the scroll container, never a child — see the
-         mount-point note in `ScrollPill.svelte`. -->
+    <!-- Siblings of the scroll container, never children, so they float over the
+         editor column without scrolling with it (mount-point note in `ScrollPill.svelte`).
+         The two bars decide for themselves whether they show. -->
     <ScrollPill
       scrollEl={editorScrollEl}
       enabled={scrollPillEnabled}
       reduceMotion={settingsState.settings.reduceMotion}
     />
-    <!-- Find/Replace bar: sibling of the scroll container so it floats top-right
-         of the editor column without scrolling with the document. The `{#if open}`
-         gate lives inside the component. -->
+    <DirectEditsBar {editor} />
     <FindReplaceBar
       {editor}
       open={findBarOpen}
@@ -4348,80 +4250,6 @@ function dismissModelPicker() {
   :global(body.tandem-reduce-motion) .rail-shell.rail-floating-chrome .rail-float-shadow {
     animation: none;
   }
-  .rail-tabs-row {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-    margin: 12px 12px 10px;
-    flex-shrink: 0;
-  }
-  .rail-tabs-track {
-    display: flex;
-    flex: 1;
-    gap: 3px;
-    padding: 4px;
-    background: var(--tandem-surface-sunk);
-    border-radius: var(--tandem-r-pill);
-    font-size: 11.5px;
-  }
-  .rail-tab {
-    flex: 1;
-    text-align: center;
-    padding: 5px 8px;
-    border: none;
-    border-radius: var(--tandem-r-pill);
-    background: transparent;
-    color: var(--tandem-fg-subtle);
-    font: inherit;
-    font-weight: 500;
-    cursor: pointer;
-    position: relative;
-    white-space: nowrap;
-    transition: background 140ms ease, color 140ms ease;
-  }
-  .rail-tab:hover:not(.on) {
-    color: var(--tandem-fg);
-  }
-  .rail-tab.on {
-    background: var(--tandem-surface);
-    color: var(--tandem-fg);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  }
-  .rail-tab-badge {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    background: var(--tandem-error);
-    color: var(--tandem-error-fg);
-    font-size: 9px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-  }
-  /* Reduce motion (#1425): a colour-only crossfade, same shape as `.acb-btn`
-     (ApplyChangesButton.svelte) — but this one shipped without the guard pair
-     `.rail-shell`/`.rail-resize-handle` above already carry. The `@media`
-     guard has the SAME specificity as `.rail-tab` (one class each), so it
-     wins only by being declared AFTER it — the general hazard
-     `.rail-shell.dragging`'s note above documents. `.rail-tab.on` and
-     `.rail-tab:hover:not(.on)` are higher-specificity but declare no
-     `transition` of their own today, so neither is racing this guard; if
-     either ever gains one, it would need to join both halves below. No
-     `!important`: that's reserved for an `animation` guard racing a
-     higher-specificity or inline rule (ActivityTray.svelte, StatusBar.svelte)
-     — not the case here. */
-  @media (prefers-reduced-motion: reduce) {
-    .rail-tab {
-      transition: none;
-    }
-  }
-  :global(body.tandem-reduce-motion) .rail-tab {
-    transition: none;
-  }
 
   /* Only reachable when `editorScrollTabIndex` is 0 (a read-only document, see
      its doc comment). `:focus-visible` rather than `:focus` so a mouse click
@@ -4469,7 +4297,7 @@ function dismissModelPicker() {
     display: flex;
   }
 
-  /* Editor stage grid cells (Phase 3.5; non-docx). Both cells are
+  /* Editor stage grid cells (Phase 3.5). Both cells are
      padding/border-free so the grid's first row starts at the stage's
      border-box top — the origin useMarginPositions measures bubble offsets
      against (INVARIANT 3). */
@@ -4578,7 +4406,7 @@ function dismissModelPicker() {
      transition at all (opacity/transform are written there every frame — see
      its own comment). Both halves genuinely carry one here, so both are named.
      Same specificity-vs-source-order shape as `.rail-tab`
-     above: `.panel-edge-collapse:hover::before` (above) is higher-specificity
+     (RailTab.svelte): `.panel-edge-collapse:hover::before` (above) is higher-specificity
      but declares no `transition` of its own today, so it isn't racing this
      guard — it would need to join both halves below if that ever changes. */
   @media (prefers-reduced-motion: reduce) {

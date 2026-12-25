@@ -18,8 +18,10 @@ import type { RootContent } from "mdast";
 import { isCloserLine, isDirectiveOpen, parseBody } from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { bodyText, type PmdContainer, parseContainer } from "./container.js";
-import { readBack, textSignature } from "./normalize.js";
+import type { DiskReads } from "./disk-runs.js";
+import { readBack } from "./normalize.js";
 import { PmdSaveError } from "./save.js";
+import { textSignature } from "./signature.js";
 
 function isTableOpener(text: string): boolean {
   return isDirectiveOpen(text)?.[1] === "table";
@@ -64,6 +66,8 @@ export interface WrittenExpectation {
   lineMap: Map<number, number>;
   /** What the save verified the body against: canonical nodes of the edit. */
   verified: RootContent[];
+  /** What the disk body read as (`savedReads`). */
+  reads?: DiskReads;
   /** The save was accepted with the same text in a different block structure. */
   reshaped: boolean;
 }
@@ -87,7 +91,7 @@ function sameSections(text: string, container: PmdContainer): boolean {
 }
 
 function sameBlocks(body: string, w: WrittenExpectation): boolean {
-  const back = withoutClosers(readBack(body));
+  const back = withoutClosers(readBack(body, w.reads));
   const verified = withoutClosers(w.verified);
   if (w.reshaped) return textSignature(back) === textSignature(verified);
   const a = back.map(keyOf);

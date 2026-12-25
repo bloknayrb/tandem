@@ -136,28 +136,15 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   ENOENT: { status: 404, label: "NOT_FOUND" },
   FILE_NOT_FOUND: { status: 404, label: "NOT_FOUND" },
   NOT_FOUND: { status: 404, label: "NOT_FOUND" },
-  // `SOURCE_MISSING` and `FILE_MODIFIED` are `saveDocumentToDisk`'s skip codes
-  // (see `saveSkippedMessage`), which docx-apply reuses rather than minting a
-  // parallel vocabulary for the same two conditions. They reach sendApiError
-  // only from there — a skipped save returns 200 with a `skipCode`.
-  SOURCE_MISSING: { status: 404, label: "NOT_FOUND" },
   // Its own label, not NOT_FOUND (#1796). Both are 404, but they are different
   // conditions with different recoveries — "open a document first" versus
   // "that path is not on disk" — and folded together `POST /api/convert` with
-  // no document open and with an `outputPath` naming a missing directory
-  // returned byte-identical bodies to a non-loopback caller. Also reached by
-  // `reload-family.ts` and `docx-apply.ts`.
+  // no document open and with a missing file returned byte-identical bodies to
+  // a non-loopback caller. Also reached by `reload-family.ts`.
   NO_DOCUMENT: { status: 404, label: "NO_DOCUMENT" },
 
   INVALID_PATH: { status: 400, label: "INVALID_PATH" },
-  // A symlink at the backup destination is a bad caller-supplied path, not a
-  // server fault — 500 would read as "Tandem broke" for something the caller
-  // can fix by passing a different `backupPath`. `BACKUP_NOT_A_FILE` is the
-  // same verdict for a FIFO / directory / device node at the sidecar path.
-  BACKUP_SYMLINK: { status: 400, label: "INVALID_PATH" },
-  BACKUP_NOT_A_FILE: { status: 400, label: "INVALID_PATH" },
   UNSUPPORTED_FORMAT: { status: 400, label: "BAD_REQUEST" },
-  NO_SUGGESTIONS: { status: 400, label: "BAD_REQUEST" },
   INVALID_ARGUMENT: { status: 400, label: "BAD_REQUEST" },
   // A `.pmd` file Tandem cannot read as Portable Markdown (#2772): the file is
   // at fault, not the server, and the message says what is wrong with it.
@@ -167,8 +154,8 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   PATH_REJECTED: { status: 400 },
 
   READ_ONLY: { status: 403, label: "READ_ONLY" },
-  // Convert's realpath classification (#1796): EACCES/EPERM from `realpath`,
-  // the `fs.access` probe or the write — a distinct producer from the raw
+  // Convert's permission classification (#1796): EACCES/EPERM from the
+  // `fs.access` probe or the write — a distinct producer from the raw
   // `EACCES` errno below, but the same actionable meaning.
   PERMISSION_DENIED: { status: 403, label: "PERMISSION_DENIED" },
   EACCES: { status: 403, label: "PERMISSION_DENIED" },
@@ -179,11 +166,6 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   RENAME_IN_PROGRESS: { status: 409 },
   RELOAD_IN_PROGRESS: { status: 409, label: "RELOAD_IN_PROGRESS" },
   EXTERNAL_CONFLICT: { status: 409, label: "EXTERNAL_CONFLICT" },
-  // One condition with EXTERNAL_CONFLICT ("the file changed under us") reported
-  // by two code paths: `saveSkippedMessage` already gives them identical
-  // user-facing copy, and a novel label would be an unrecognized string to
-  // every existing client.
-  FILE_MODIFIED: { status: 409, label: "EXTERNAL_CONFLICT" },
   // `findAvailablePath` (convert.ts) exhausted its numbered-suffix budget.
   // Its own label, not folded onto EXTERNAL_CONFLICT: the two are different
   // conditions ("the file changed under us" vs. "every candidate name was
@@ -191,14 +173,9 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   // by reloading.
   CONFLICT: { status: 409, label: "CONFLICT" },
 
-  // DOCX_TOO_LARGE (#1310) is the decompressed-size sibling of FILE_TOO_LARGE's
-  // compressed cap, and deliberately carries the SAME label: both are "this
-  // file is too big to open", the distinction is in `message`, and a novel
-  // label would be an unrecognized string to every existing client.
   FILE_TOO_LARGE: { status: 413, label: "FILE_TOO_LARGE" },
-  DOCX_TOO_LARGE: { status: 413, label: "FILE_TOO_LARGE" },
-  // `tandem_convertToMarkdown`'s empty-output guard (#1796) — a content
-  // condition on the source `.docx`, not a server fault.
+  // `/api/convert`'s empty-output guard (#1796) — a content condition on the
+  // source document, not a server fault.
   EMPTY_CONVERSION: { status: 422, label: "EMPTY_CONVERSION" },
 
   EBUSY: { status: 423, label: "FILE_LOCKED" },
@@ -207,7 +184,7 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   // PERMISSION_DENIED before looking it up (#2008).
   EPERM: { status: 423, label: "FILE_LOCKED" },
 
-  // `tandem_convertToMarkdown`'s .md write succeeded and the file could not be
+  // `/api/convert`'s .md write succeeded and the file could not be
   // reopened as a tab — genuinely a server fault, but with its own label so the
   // RESPONSE BODY distinguishes "we wrote your file but couldn't open it" from
   // an undifferentiated internal failure: for a non-loopback caller that is the
@@ -217,7 +194,7 @@ const API_ERRORS: Readonly<Record<string, { status: number; label?: string }>> =
   // It changes nothing in the LOG: `sendApiError` logs `err` for a 500 and
   // never the label.
   OPEN_FAILED: { status: 500, label: "OPEN_FAILED" },
-  // `/api/apply-changes`' sidecar copy failed: a server fault. An editor route
+  // The unsaved edits could not be kept first: a server fault. An editor route
   // answers this code itself, as a 409 (`sendEditorBackupFailed`).
   BACKUP_FAILED: { status: 500, label: "INTERNAL" },
   // The markdown parse worker's queue is full, or the server is stopping (#2610).
@@ -291,7 +268,7 @@ export function sendApiError(res: Response, err: unknown): void {
  *
  * The distinction is load-bearing and was got wrong once: the original entry was
  * keyed `FILE_NOT_FOUND`, which `errorCodeToLabel` never emits (it folds ENOENT
- * / FILE_NOT_FOUND / NOT_FOUND / SOURCE_MISSING into `NOT_FOUND`), so the most
+ * / FILE_NOT_FOUND / NOT_FOUND into `NOT_FOUND`), so the most
  * common 404 fell through to the catch-all. Every label the mapper can return
  * needs an entry here or it silently degrades to "The operation failed.";
  * `path-scrub.test.ts` asserts that exhaustively.
@@ -325,9 +302,8 @@ export const ERROR_LABELS: readonly string[] = [
  * An editor route's answer when the unsaved edits its action would discard
  * could not be kept first (ADR-057): `409 BACKUP_FAILED` with the editor's own
  * `message`, so the client can offer its "… anyway". Answered per route, not
- * through `errorCodeToHttpStatus`, which maps BACKUP_FAILED to 500 for
- * `/api/apply-changes`' different meaning (its sidecar copy); the thrown
- * message is addressed to Claude and never reaches the editor. Returns
+ * through `errorCodeToHttpStatus`, which maps BACKUP_FAILED to 500; the
+ * thrown message is addressed to Claude and never reaches the editor. Returns
  * whether it answered.
  */
 export function sendEditorBackupFailed(res: Response, err: unknown, message: string): boolean {

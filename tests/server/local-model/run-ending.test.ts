@@ -276,10 +276,122 @@ describe("hiding <think> (R2)", () => {
     expect(final).toBe(chunks.join(""));
   });
 
-  it("a lone </think> stays visible, while streaming and at the end", async () => {
-    const { seen, final } = await cleanTurn(["reasoning</think>", "Answer."]);
-    expect(seen).toEqual(["reasoning</think>", "reasoning</think>Answer."]);
-    expect(final).toBe("reasoning</think>Answer.");
+  describe("a lone </think> ends reasoning whose opening tag the server consumed (#2471)", () => {
+    it("the answer replaces the reasoning on screen", async () => {
+      const { seen, final } = await cleanTurn([
+        "Let me think.",
+        " It is 4.\n</think>\n\n",
+        "Four.",
+      ]);
+      expect(seen).toEqual(["Let me think.", "Let me think.", "\n\nFour."]);
+      expect(final).toBe("\n\nFour.");
+      expect(row("u1")?.localRun?.status).toBe("replied");
+      expect(replyRows("u1")).toHaveLength(1);
+    });
+
+    it("a tag split across chunks cuts too, in any case", async () => {
+      const { final } = await cleanTurn(["reasoning</TH", "ink>Answer."]);
+      expect(final).toBe("Answer.");
+    });
+
+    it("nothing after the tag: the text goes back as it was written", async () => {
+      const { final } = await cleanTurn(["It is four.</Think>", "\n "]);
+      expect(final).toBe("It is four.</Think>\n ");
+      expect(row("u1")?.localRun?.status).toBe("replied");
+    });
+
+    it("the tag repeated at the end is no answer either: the text goes back", async () => {
+      const { final } = await cleanTurn(["The answer is 42.</think>", "</think>"]);
+      expect(final).toBe("The answer is 42.</think>");
+      expect(shownText("The answer is 42.\n</think>\n\n</think>", true)).toBe(
+        "The answer is 42.\n</think>\n\n",
+      );
+    });
+
+    it("nothing before the tag: only the tag goes", async () => {
+      const { final } = await cleanTurn(["\n</think>", "Answer."]);
+      expect(final).toBe("Answer.");
+    });
+
+    it("a second lone tag, or one after a block of the model's own, is text", async () => {
+      expect((await cleanTurn(["a</think>", "b</think>c"])).final).toBe("b</think>c");
+      expect(shownText("<think>x</think>Answer</think>.", true)).toBe("Answer</think>.");
+    });
+
+    it("a block that opens the answer is hidden like any other", async () => {
+      const { seen, final } = await cleanTurn(["reasoning</think>", `<think>${SECRET}</think>Hi.`]);
+      expectNoSecret(seen.slice(1));
+      expect(final).toBe("Hi.");
+    });
+
+    it("a leak in a tool-call turn never comes back in the next", async () => {
+      const net = streamFetch();
+      setupDoc("d");
+      const collab = collaborator();
+      collab.onEvent(userChat("u1", "d"));
+      const r1 = await net.next();
+      await streamTurn(r1, ["I should look.</think>"]);
+      r1.stream.push(OUTLINE());
+      r1.stream.close();
+      const r2 = await net.next();
+      await streamTurn(r2, ["Found it."]);
+      r2.stream.close();
+      await settle(collab);
+      expect(shownNow("u1")).toBe("Found it.");
+    });
+
+    it("reasoning dropped by the cut leaves the answer the whole cap", async () => {
+      const { final } = await cleanTurn(["r".repeat(CAP - 100), `</think>${"a".repeat(CAP - 1)}`]);
+      expect(final).toBe("a".repeat(CAP - 1));
+    });
+
+    // [text, what it shows]; undefined: shown as written.
+    const cases: Array<[string, string?]> = [
+      // Leaks, as templates produce them.
+      ["done.</think>Hi", "Hi"],
+      ["done.\n</think>\nHi", "\nHi"],
+      ["  Step one.\n\n  </think>\nHi", undefined],
+      ['He said "yes"</think>Hi', "Hi"],
+      ["**Sure**</think>Hi", "Hi"],
+      ["Ran `ls`</think>Hi", "Hi"],
+      ["```\ncode\n```\nok</think>Hi", "Hi"],
+      ["Ran ``a`b``</think>Hi", "Hi"],
+      ["1. ```sh\n   ls\n   ```\nok</think>Hi", "Hi"],
+      // The tag repeated: never an answer of its own.
+      ["reason</think>\n</think>\nHi", "\n\nHi"],
+      ["~~~\ncode\n~~~\nok</think>Hi", "Hi"],
+      // An answer that quotes the tag.
+      ["The tag is `</think>`, which closes it."],
+      ["Use </think> to close."],
+      ['It ends with "</think>" there.'],
+      ["The output is ``why</think>so`` ok."],
+      ["1. ```text\n   why</think>so\n   ```\nThat is all."],
+      ["(</think>) closes it."],
+      ["Write **</think>** last."],
+      ['"</think>" closes the block.'],
+      ["```\n<x>\n</think>\n```\nThat is all."],
+      ["~~~\ny</think>\n~~~\nThat is all."],
+      ["```html\ny</think>\nThat is all."],
+      ["\u201C</think>\u201D closes it."],
+    ];
+    for (const [text, shown] of cases) {
+      it(`${JSON.stringify(text)} shows ${JSON.stringify(shown ?? text)}`, () => {
+        expect(shownText(text, true)).toBe(shown ?? text);
+        // Chunking never changes the verdict.
+        const f = new ThinkFilter(Number.POSITIVE_INFINITY);
+        let out = "";
+        for (const c of text) {
+          const s = f.push(c);
+          const cut = f.takeCut();
+          out = cut === null ? out + s : s.slice(cut.at);
+        }
+        expect(out + f.finish(true)).toBe(shown ?? text);
+      });
+    }
+
+    it("a quoted tag does not use up the cut", () => {
+      expect(shownText("I close with `</think>` next.\n</think>\nHi", true)).toBe("\nHi");
+    });
   });
 
   it("a block in one turn does not leak into the next", async () => {

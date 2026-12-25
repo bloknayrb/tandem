@@ -47,8 +47,7 @@ export const TANDEM_ISSUES_NEW_URL = `${TANDEM_REPO_URL}/issues/new`;
  *
  * It is a choice, not a limitation — `POST /api/integrations/install-claude-code`
  * already shells out to install the Claude CLI, `apply.ts` already writes
- * `~/.claude.json` and the skill, and `cowork_installer.rs` already writes a
- * plugin registry. The capability plainly exists. Two things make this the one
+ * `~/.claude.json` and the skill. The capability plainly exists. Two things make this the one
  * we decline to automate: the personal-Claude-Code registry schema is
  * reverse-engineered rather than supported, so a write we get wrong breaks a
  * tool that is not ours; and enabling a plugin installs hooks that run in the
@@ -102,8 +101,8 @@ export const TANDEM_PURCHASE_URL = `${TANDEM_SITE_URL}/buy`;
  * *security reports* here — an address that bounces is worse than the GitHub
  * tracker it replaces.
  *
- * Three consumers now, not just licensing: the license surfaces, `docs/security.md`,
- * and `CoworkSettings.svelte`'s schema-drift **Report** link. The name says
+ * Two consumers, not just licensing: the license surfaces and `docs/security.md`.
+ * The name says
  * SUPPORT, not LICENSING, and this is a general support address — but keep this
  * list complete, because "who writes to this mailbox" is what decides whether it
  * can ever be repointed at a licensing-only inbox.
@@ -122,37 +121,6 @@ export const TANDEM_SUPPORT_EMAIL = "support@tandem.ink";
  * ADR-039's flip amendment (R-a) must be read first.
  */
 export const BYO_MODELS_ENABLED = true;
-
-/**
- * `.docx` support ships DARK (ADR-053, 2026-09-24): it isn't fit for serious
- * work, and its replacement engine (ADR-052) is shelved. The code and its
- * tests stay; a released build refuses `.docx` everywhere.
- *
- * This literal is what the client reads, and `tsup.config.ts` injects it into
- * the server and cli bundles as `__DOCX_ENABLED__` (read by
- * `src/server/file-io/docx-flag.ts`, where the define wins and the
- * `TANDEM_DOCX=1` env fallback exists only for tsx/vitest). It is coupled to
- * the Rust `DOCX_ENABLED` in `src-tauri/src/open_candidate.rs` and to the
- * `docx` entry in `tauri.conf.json`'s `fileAssociations`;
- * `tests/build/file-association-alignment.test.ts` fails on a half-flip.
- * ADR-053 carries the full re-enable checklist.
- */
-export const DOCX_ENABLED = false;
-
-/**
- * Tandem's Cowork setup ships DARK (ADR-055): the route it builds
- * (per-workspace plugin entries plus a firewall rule) is unverified under the
- * desktop sidecar's loopback pin. The code and its tests stay.
- *
- * Client-only on the TypeScript side: every site that mounts a Cowork
- * component or starts a status poller reads this literal, so a dark desktop
- * build sends no `cowork_*` invoke at all. It is coupled to the Rust
- * `COWORK_ENABLED` in `src-tauri/src/cowork_commands.rs`, which refuses the
- * enable-side commands and never spawns the heal task;
- * `tests/build/cowork-dark-gate.test.ts` fails on a half-flip. ADR-055 carries
- * the re-enable checklist.
- */
-export const COWORK_ENABLED = false;
 
 /**
  * Listening beyond this computer ships DARK (ADR-056): a non-loopback
@@ -190,18 +158,19 @@ export const LAN_BIND_ENABLED = false;
  */
 export const OWNERSHIP_ENABLED = true;
 
+/**
+ * Word support was removed (ADR-061). `.docx` stays named so a file someone
+ * opens by habit gets a reason and a way forward, not "unsupported format".
+ */
 export const DOCX_EXTENSION = ".docx";
 
-/** What a flag-refused `.docx` tells the user, on every surface that refuses one. */
+/** What a refused `.docx` tells the user, on every surface that refuses one. */
 export const DOCX_UNSUPPORTED_MESSAGE =
-  "Word (.docx) files aren't supported in this version of Tandem. " +
+  "Tandem doesn't open Word (.docx) files. " +
   "In Word, save a copy as Plain Text (.txt) to edit it here, or as Web Page (.html) to review it read-only.";
 
 /**
- * File extensions the server accepts for opening, excluding `.docx`, which is
- * added only while `.docx` support is enabled: the server's full set is
- * `supportedExtensions()` in `src/server/file-io/docx-flag.ts`, the client's
- * is `CLIENT_EXTENSIONS` below.
+ * File extensions Tandem opens, on the server and in the client.
  *
  * This set is the authority, and `src-tauri/tauri.conf.json`'s
  * `bundle.fileAssociations` is a PROMISE made against it: once an extension is
@@ -218,7 +187,7 @@ export const DOCX_UNSUPPORTED_MESSAGE =
  * PLAINTEXT adapter, render its syntax literally, and then auto-save back
  * through `extractText` instead of `saveMarkdown`, rewriting the user's file.
  */
-export const BASE_EXTENSIONS: ReadonlySet<string> = new Set([
+export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   ".md",
   ".markdown",
   ".txt",
@@ -226,17 +195,6 @@ export const BASE_EXTENSIONS: ReadonlySet<string> = new Set([
   ".htm",
   ".pmd", // Portable Markdown; no OS file association (PageMaker also uses .pmd)
 ]);
-
-/**
- * The client's view of the allowlist. It reads the source literal because the
- * client bundle gets no define; the two are one const, so they cannot differ.
- */
-/** The base set, plus `.docx` when `docxOn`. Each side passes its own flag reading. */
-export function extensionsFor(docxOn: boolean): ReadonlySet<string> {
-  return docxOn ? new Set([...BASE_EXTENSIONS, DOCX_EXTENSION]) : BASE_EXTENSIONS;
-}
-
-export const CLIENT_EXTENSIONS: ReadonlySet<string> = extensionsFor(DOCX_ENABLED);
 
 /**
  * Delta-attribute key for an inline run holding verbatim markdown source
@@ -247,60 +205,23 @@ export const CLIENT_EXTENSIONS: ReadonlySet<string> = extensionsFor(DOCX_ENABLED
 export const RAW_MARKDOWN_MARK = "rawMarkdown";
 
 /**
- * Delta-attribute key for a `.docx` footnote reference marker. MUST byte-match the
- * client `FootnoteRefMark` name (`footnote-ref.ts`) and the key `docx-html.ts` writes —
- * a one-char drift is silent XmlText deletion.
- */
-export const FOOTNOTE_REF_MARK = "footnote-ref";
-
-/**
  * Marks that new text does NOT pick up at their edge (#1823): the ProseMirror
- * `inclusive: false` set. Each one is a whole construct (verbatim markdown source, a
- * footnote reference), so text an edit or a keystroke puts beside one must stay
+ * `inclusive: false` set. Each one is a whole construct (verbatim markdown source), so text an edit or a keystroke puts beside one must stay
  * plain — a `rawMarkdown` run is emitted unescaped on save, so inheriting it would
  * turn the new text's `*` and `[` into markdown syntax.
  *
  * Server and client MUST agree: `tandem_edit` (`mcp/document-model.ts`) applies PM's
- * mark rules with this set, and the editor's `RawMarkdownMark` / `FootnoteRefMark`
- * declare `inclusive: false`, so typing, Accept and `tandem_edit` format alike.
+ * mark rules with this set, and the editor's `RawMarkdownMark`
+ * declares `inclusive: false`, so typing, Accept and `tandem_edit` format alike.
  * `tests/client/edit-mark-parity.test.ts` fails if either side drifts. Links and
  * `code` stay inclusive, as Tiptap configures them.
  */
-export const NON_INCLUSIVE_MARKS: ReadonlySet<string> = new Set([
-  RAW_MARKDOWN_MARK,
-  FOOTNOTE_REF_MARK,
-]);
-
-/**
- * Inline marks the `.docx` import path (`docx-html.ts#htmlToYDoc`) can emit onto
- * Y.XmlText. The client Tiptap schema MUST register a mark for every name here:
- * y-prosemirror's sync (`createTextNodesFromYText`) calls `schema.mark(name)` for
- * each delta attribute and, on an UNREGISTERED mark, its catch deletes the whole
- * offending Y.XmlText and propagates the deletion to disk — silent content loss,
- * not a crash. So this list is the contract the editor schema is tested against
- * (`tests/client/editor-schema-marks.test.ts`). Lives in shared (not docx-html)
- * so the client guard imports the real source rather than a drift-prone copy.
- * The markdown path (`mdast-ydoc.ts`) emits a different set (its core + the
- * `rawMarkdown` mark, already client-registered).
- */
-export const DOCX_INLINE_MARKS = [
-  "bold",
-  "italic",
-  "strike",
-  "code",
-  "link",
-  "underline",
-  "superscript",
-  "subscript",
-  // Footnote reference marker (#1123 Tier-A #3): `{ id, kind }` on mammoth's
-  // verbatim `[N]`, so export can emit a real `<w:footnoteReference>`.
-  FOOTNOTE_REF_MARK,
-] as const;
+export const NON_INCLUSIVE_MARKS: ReadonlySet<string> = new Set([RAW_MARKDOWN_MARK]);
 
 // DEFAULT_FONT_BY_EXTENSION removed as a #887 follow-up: seeded defaults
 // silently overrode the user's global editor-font choice for un-customized
-// formats (changing Settings > Editor Font did nothing for .docx / .html /
-// .txt until the user clicked every per-format radio group). The global
+// formats (changing Settings > Editor Font did nothing for .html / .txt
+// until the user clicked every per-format radio group). The global
 // setting is now the true default; `fontByExtension` is a sparse
 // user-overrides map.
 
@@ -326,13 +247,14 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *   1 — pre-#1448 (implicit; absent field reads as 0, which is also stale)
  *   2 — #1448: whitespace/hardBreak, frontmatter, table alignment, list spread,
  *       code-span fences, line endings
- *   3 — #1754/#1755: markdown images keep their source; `.docx` stamps `droppedImages`.
+ *   3 — #1754/#1755: markdown images keep their source.
  *   4 — #2775: `.pmd` links by reference and their definitions (raw blocks),
  *       GitHub table rows; an older session holds a definition as plain text.
  *   5 — PMD spec aad68c6: `.pmd` struck text (`~~x~~`), task boxes (`- [ ]`),
  *       GitHub tables without edge pipes; an older one holds escaped text.
  *   6 — `.md` math kept verbatim; an older session holds it stripped of backslashes.
- *   7 — #2362: a `.md` table's short rows are filled up with empty cells.
+ *   7 — #2362: a `.md` table's short rows are filled up with empty cells. Also
+ *       fewer backslashes in footnotes, definitions and images kept as source.
  */
 export const DOCUMENT_MODEL_REVISION = 7;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
@@ -409,6 +331,7 @@ export const Y_MAP_USER_AWARENESS = "userAwareness";
 export const Y_MAP_MODE = "mode";
 export const Y_MAP_MODE_LIVE = "modeLive"; // #1899, see `src/server/mode-liveness.ts`
 export const Y_MAP_DWELL_MS = "selectionDwellMs";
+export const Y_MAP_REVIEW_DIRECT_EDITS = "reviewDirectEdits";
 export const Y_MAP_CHAT = "chat";
 /** User-facing chat acknowledgement state. Separate from ChatMessage.read (AI inbox state). */
 export const Y_MAP_CHAT_SEEN = "chatSeen";
@@ -443,15 +366,13 @@ export const Y_MAP_CHAT_DOCUMENT_NAMES = "chatDocumentNames";
  *    chat row and deletes the entry. Durable snapshots never carry a LIVE
  *    entry — `persistCtrlSnapshot` folds outbound, `restoreCtrlDoc` sweeps
  *    inbound. (Deleted-entry tombstones remain in the encoded state, as with
- *    any Y.Map delete — the invariant is "no live entries", not byte-absence.)
- *  - Never empty. The update path returns before minting a sidecar for empty
- *    text, so an empty `Y.Text` here is malformed state from some other build:
- *    both folds DROP it instead of blanking the chat row it shadows.
+ *    any Y.Map delete: "no live entries", not byte-absence.)
+ *  - Never empty. The update path mints no sidecar for empty text, so an empty
+ *    `Y.Text` is malformed state from another build, and both folds DROP it.
  *  - Splice on code-point boundaries ONLY. `Y.Text.delete`/`insert` at a UTF-16
  *    offset inside a surrogate pair makes Yjs substitute U+FFFD on BOTH sides
- *    of the item split (`ContentString.splice`) — permanent CRDT corruption,
- *    not a render glitch. Clamp the split point like `updateClaudeChatMessage`
- *    does before writing.
+ *    of the item split (`ContentString.splice`): permanent CRDT corruption.
+ *    Clamp the split point like `updateClaudeChatMessage` does before writing.
  */
 export const Y_MAP_CHAT_STREAM = "chatStream";
 export const Y_MAP_DOCUMENT_META = "documentMeta";
@@ -468,6 +389,7 @@ export const THREAD_ANSWER_KEY_MAX = 128;
 export const THREAD_ANSWERS_MAX = 256;
 export const Y_MAP_SAVED_AT_VERSION = "savedAtVersion";
 export const Y_MAP_AUTHORSHIP = "authorship";
+export const Y_MAP_DIRECT_EDITS = "directEdits"; // see `direct-edits/record.ts`
 // Y.Map sub-keys: userAwareness
 export const Y_MAP_SELECTION = "selection";
 export const Y_MAP_ACTIVITY = "activity";
@@ -510,33 +432,10 @@ export const Y_MAP_EXTERNAL_CONFLICT = "externalConflict";
  * because the file is not writable; absent otherwise. A MIRROR of server
  * memory (`documents/read-only-file.ts`) for the banner to render — any WS
  * peer can write this map, so the server never decides anything from it.
- * Written via `withInternal`; cleared by a successful save, a writable probe,
- * a content reload, and at open.
  */
 export const Y_MAP_READ_ONLY_FILE = "readOnlyFile";
-/**
- * Per-document docx fidelity report (#1145, `.docx` only). Holds a
- * `FidelityReport` (see shared/types.ts): Word features mammoth dropped on
- * import (`importLosses`, set at open / force-reload / file-watcher reload) and
- * what the export downgraded on the most recent save (`exportDowngrades`). The
- * client renders a calm, self-erasing notice while either list is non-empty.
- * No observer is attached to the per-document `documentMeta` map (durable-sync
- * watches only annotations/replies; the only `documentMeta` channel observer is
- * `ctrl-meta` on CTRL_ROOM), so the write is inert at any origin — server
- * write-only, client read-only.
- */
-export const Y_MAP_FIDELITY_REPORT = "fidelityReport";
-/**
- * Per-document reconstructed Word footnote bodies (#1123 Tier-A #3 PR 2, `.docx`
- * only). Holds `Record<string, FootnoteBody>` (see shared/types.ts) keyed by the
- * OOXML footnote id, written off-fragment under Y_MAP_DOCUMENT_META so the inline
- * `[N]` marker stays offset-neutral (a footnote body is not document body text).
- * Written as a WHOLE-VALUE replace at import (so a force-reload of a doc with
- * fewer footnotes can't leave stale ids) and read by the exporter to emit real
- * `<w:footnote>` parts. Same inertness as Y_MAP_FIDELITY_REPORT: no observer on
- * per-document documentMeta, so the write is server-only, client/Claude-invisible.
- */
-export const Y_MAP_FOOTNOTE_BODIES = "footnoteBodies";
+/** Whether comments go into this `.pmd` (`PmdCommentsState`): the server's mirror, never an answer. */
+export const Y_MAP_PMD_COMMENTS = "pmdComments";
 /**
  * The line ending this document arrived with — `"\r\n"` or `"\n"` (#1448 W2).
  * Written off-fragment under Y_MAP_DOCUMENT_META at load and consumed at save,
@@ -548,8 +447,9 @@ export const Y_MAP_FOOTNOTE_BODIES = "footnoteBodies";
  * what the user sees. Normalizing at the boundary and restoring at the boundary
  * keeps one representation inside and honours the file's own on disk.
  *
- * Same inertness as Y_MAP_FIDELITY_REPORT and Y_MAP_FOOTNOTE_BODIES: no
- * observer on per-document documentMeta, so the write is server-only and
+ * No observer is attached to per-document documentMeta (durable-sync watches
+ * only annotations/replies; the only documentMeta channel observer is
+ * `ctrl-meta`, on CTRL_ROOM), so the write is server-only and
  * client/Claude-invisible.
  */
 export const Y_MAP_LINE_ENDING = "lineEnding";
@@ -588,7 +488,7 @@ export const Y_MAP_BOM = "bom";
  * never be persisted to disk without a Save As promotion, so a mirrored `true`
  * would be a dot with no code path able to clear it.
  *
- * Same inertness as Y_MAP_FIDELITY_REPORT / Y_MAP_LINE_ENDING: the dirty
+ * Same inertness as Y_MAP_LINE_ENDING: the dirty
  * observer watches the body XmlFragment only, so this off-fragment write cannot
  * feed back into the flag it mirrors, and there is no server-side observer on
  * per-document documentMeta (the only documentMeta channel observer is
@@ -657,20 +557,15 @@ export const TUTORIAL_PROGRESS_KEY = "tandem:tutorialProgress";
 // bug from PR #621 PR-A2b.
 export const TUTORIAL_ANNOTATION_PREFIX = "tutorial-";
 /**
- * Prefix of the deterministic ids minted for imported Word comments and their
- * replies (`import-<hash>` / `import-reply-<hash>`, `file-io/docx-comments.ts`).
+ * Prefix of the deterministic ids an importer mints for a file's own comments
+ * and their replies (`import-<hash>` / `import-reply-<hash>`). The `.pmd`
+ * importer mints them; records an older version imported from Word carry them too.
  * The id is a content hash, so re-importing the same file re-creates the same
  * id — which is why neither boot GC pass (compaction, the orphan sweep) drops
  * a tombstone with this prefix or `TUTORIAL_ANNOTATION_PREFIX` (#2009): the
  * tombstone is the only memory that the user deliberately deleted it.
  */
 export const IMPORT_ANNOTATION_ID_PREFIX = "import-";
-/** Persists "user skipped the Cowork onboarding step" across sessions. */
-export const COWORK_ONBOARDING_SKIPPED_KEY = "tandem:coworkOnboardingSkipped";
-/** Polling interval for `cowork_get_status` while the consumer is active. */
-export const COWORK_STATUS_POLL_MS = 30_000;
-/** Debounce interval for the "Re-scan workspaces" button. */
-export const COWORK_RESCAN_DEBOUNCE_MS = 2_000;
 
 // Channel / event queue
 /**
@@ -709,6 +604,8 @@ export const CHANNEL_MAX_SSE_BUFFER_BYTES = 1_000_000;
 
 /** Auth token filename inside the app-data directory. */
 export const TOKEN_FILE_NAME = "auth-token";
+/** A half-written token file; `src-tauri/src/token_store.rs` spells it for itself. */
+export const TOKEN_TEMP_PREFIX = `.${TOKEN_FILE_NAME}-tmp-`;
 
 /** Default MCP bind host — loopback only by default. */
 export const DEFAULT_BIND_HOST = "127.0.0.1";
@@ -750,25 +647,16 @@ export const ZOOM_DEFAULT = 1.0;
 // it never offers to "keep" edits for a format it can't write back (#1238).
 //
 // Three tiers, the restore prompt needs all three: "autosave will persist these edits
-// on its own" (`.md`/`.txt`), "only an explicit save will" (`.docx`, `.pmd`), and
+// on its own" (`.md`/`.txt`), "only an explicit save will" (`.pmd`), and
 // "nothing ever will" (`.html`). Since #1798 the third tier also opens READ-ONLY,
 // so "you cannot edit this" and "there is no unsaved work here worth protecting"
 // are no longer the same `readOnly` bit; `mayHoldUnsavedWork` below is the second.
 
-/** Formats eligible for disk auto-save (adapter.save defined && not binary). */
+/** Formats eligible for disk auto-save (adapter.save defined). */
 export const AUTO_SAVE_FORMATS: ReadonlySet<string> = new Set(["md", "txt"]);
 
-/**
- * Binary formats that write back via `adapter.saveBinary` + `atomicWriteBuffer`
- * (#576). EXPLICIT-SAVE-ONLY: deliberately disjoint from `AUTO_SAVE_FORMATS` so
- * the 60s auto-save timer never round-trips a lossy `.docx` import back to disk.
- * The protective layer for `.docx` is "never overwrite without an explicit
- * user save" (supersedes ADR-004's read-only default).
- */
-export const BINARY_SAVE_FORMATS: ReadonlySet<string> = new Set(["docx"]);
-
 // Saved only on an explicit Save (autosave skips them, `EXPLICIT_ONLY`); `.pmd`: Bryan, 2026-12-15.
-export const EXPLICIT_SAVE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"]);
+export const EXPLICIT_SAVE_FORMATS: ReadonlySet<string> = new Set(["pmd"]);
 
 /**
  * Every format with SOME path back to disk. `.html` is the one supported format
@@ -777,7 +665,7 @@ export const EXPLICIT_SAVE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"
  */
 export const SAVEABLE_FORMATS: ReadonlySet<string> = new Set([
   ...AUTO_SAVE_FORMATS,
-  ...EXPLICIT_SAVE_FORMATS, // includes BINARY_SAVE_FORMATS
+  ...EXPLICIT_SAVE_FORMATS,
 ]);
 
 /**

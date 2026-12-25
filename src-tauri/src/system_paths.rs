@@ -120,16 +120,6 @@ pub fn windows_exe(name: &str) -> Option<PathBuf> {
     Some(windows_dir()?.join(name))
 }
 
-/// Absolute path to Windows PowerShell 5.1.
-///
-/// It is NOT in System32 itself — it sits in `WindowsPowerShell\v1.0\` beneath
-/// it, which is why a bare `Command::new("powershell")` misses both System32 and
-/// `C:\Windows` and falls all the way through to the inherited `PATH`. That made
-/// it the widest-open of the sites this module closes.
-pub fn windows_powershell_exe() -> Option<PathBuf> {
-    Some(system_dir()?.join("WindowsPowerShell\\v1.0\\powershell.exe"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,7 +138,7 @@ mod tests {
     /// so comparing against it can never fire whatever `system32_exe` returns;
     /// it would read as coverage of the security property while providing none.
     /// What actually pins that property is the source-text check in
-    /// `tests/build/cowork-subnet-probe-contract.test.ts`, which fails if any
+    /// `tests/build/anchored-windows-binaries.test.ts`, which fails if any
     /// spawn site goes back to a bare program name.
     #[test]
     fn system32_exe_resolves_under_the_system_directory() {
@@ -156,16 +146,6 @@ mod tests {
         assert!(netsh.is_absolute());
         assert!(netsh.is_file(), "{netsh:?} should exist on any Windows install");
         assert_eq!(netsh.parent(), system_dir().as_deref());
-    }
-
-    /// Regression guard for the sub-path: `powershell.exe` is one level deeper
-    /// than every other binary this module resolves, so a `system32_exe` copy
-    /// paste would produce a path that never exists.
-    #[test]
-    fn windows_powershell_lives_below_system32() {
-        let ps = windows_powershell_exe().expect("powershell.exe path");
-        assert!(ps.is_file(), "{ps:?} should exist on a desktop Windows install");
-        assert_eq!(ps.parent().and_then(|p| p.file_name()), Some(std::ffi::OsStr::new("v1.0")));
     }
 
     #[test]
@@ -206,7 +186,7 @@ mod tests {
     fn a_resolver_never_returns_a_bare_name() {
         for path in [
             system32_exe("netsh.exe").expect("netsh.exe path"),
-            windows_powershell_exe().expect("powershell.exe path"),
+            windows_exe("explorer.exe").expect("explorer.exe path"),
         ] {
             assert!(path.is_absolute(), "{path:?} must never be a bare name");
             assert!(path.components().count() > 1, "{path:?} must never be a bare name");

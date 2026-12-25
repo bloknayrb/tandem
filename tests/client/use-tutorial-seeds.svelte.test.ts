@@ -1,25 +1,9 @@
 // @vitest-environment happy-dom
 import { flushSync } from "svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { createTutorial, type TutorialState } from "../../src/client/hooks/useTutorial.svelte.js";
 import { TUTORIAL_ANNOTATION_PREFIX } from "../../src/shared/constants.js";
 import type { Annotation } from "../../src/shared/types.js";
-
-// Same stub as use-tutorial-checklist: createCoworkStatus registers
-// onDestroy, which is illegal under $effect.root.
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte.js"), () => ({
-  createCoworkStatus: () => ({
-    get status() {
-      return null;
-    },
-    get error() {
-      return null;
-    },
-    loading: false,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
-import { createTutorial, type TutorialState } from "../../src/client/hooks/useTutorial.svelte.js";
 
 /**
  * #1725 — the tutorial's highlight seed is the user's own (`author: "user"`,

@@ -8,13 +8,12 @@
   //
   // 1. It fails before any lib question is reached -- `tsconfig.server.json`
   //    sets `rootDir: "src"`, so every `tests/**` file is TS6059.
-  // 2. Five files in this include set import a `src/client` module for a plain
+  // 2. Four files in this include set import a `src/client` module for a plain
   //    value or type, which pulls DOM-dependent client code into the program:
   //    `tests/server/annotation-promote-e2e.test.ts` (`promoteNotesToComments`),
   //    `tests/server/replies-privacy.test.ts` (`getVisibleReplies`),
   //    `tests/shared/models-contract.test.ts` (`ModelRegistryEntry`),
-  //    `tests/helpers/cowork-status-fixture.ts` (`CoworkStatus`) and
-  //    `tests/docs/welcome-links.test.ts` (`isSafeExternalHref`). Several test
+  //    and `tests/docs/welcome-links.test.ts` (`isSafeExternalHref`). Several test
   //    files also reach for `document` or `RequestInfo` directly.
   //
   // An earlier version of this comment named `tests/build`, `tests/scripts`,

@@ -18,7 +18,7 @@ import {
 import { createAcpStatusStore } from "../../src/client/hooks/useAcpStatus.svelte";
 import AcpChatControls from "../../src/client/panels/AcpChatControls.svelte";
 import AcpPermissionCard from "../../src/client/panels/AcpPermissionCard.svelte";
-import { permissionAction } from "../../src/client/panels/acp-permission-text";
+import { blockedText, permissionAction } from "../../src/client/panels/acp-permission-text";
 import { chatPickup, chatPickupLabel } from "../../src/client/panels/chat-pickup";
 import { acpStatusView } from "../../src/client/status/acp-status-view";
 import { addressedAiNotice } from "../../src/client/status/addressed-ai-notice";
@@ -106,7 +106,14 @@ describe("AcpPermissionCard", () => {
   const show = (over: Partial<AcpPermissionRequestView> = {}, props: object = {}) => {
     const onDecide = vi.fn();
     const view = render(AcpPermissionCard, {
-      props: { card: makePermission(over), waiting: 0, aiDisabled: false, onDecide, ...props },
+      props: {
+        card: makePermission(over),
+        agentName: "OpenCode",
+        waiting: 0,
+        aiDisabled: false,
+        onDecide,
+        ...props,
+      },
     });
     const find = <T extends HTMLElement>(id: string) =>
       view.container.querySelector<T>(`[data-testid='acp-permission-${id}']`);
@@ -208,8 +215,8 @@ describe("AcpChatControls", () => {
         aiDisabled: false,
         localPeriod: false,
         controls: {
-          active: true,
-          pickup: { state: "busy", pendingPermissions: 1 },
+          agentName: "OpenCode",
+          pickup: { agentName: "OpenCode", state: "busy", pendingPermissions: 1 },
           status: makeStatus({ state: "busy", pendingPermissionCount: 1 }),
           pendingPermissions: [makePermission()],
           waitingPermissions: 1,
@@ -516,15 +523,20 @@ describe("createAcpPermissionsStore", () => {
     });
     const [app, settings] = stores;
     await app.refresh();
-    expect(app.isOpencodeActive).toBe(false);
+    expect(app.activeAgent).toBe(null);
     await settings.setManagedAgent("opencode");
-    expect(app.isOpencodeActive).toBe(true);
+    expect(app.activeAgent).toBe("opencode");
     for (const store of stores) store.destroy();
     dispose();
   });
 
-  it("holds the card stream only while the tab is on screen", async () => {
-    fetchSpy.mockImplementation(async () => new Response(JSON.stringify(makeStatus())));
+  it.each([
+    ["opencode", "OpenCode"],
+    ["codex", "Codex"],
+  ])("holds the card stream of %s only while the tab is on screen", async (managedAgent, name) => {
+    fetchSpy.mockImplementation(
+      async () => new Response(JSON.stringify({ ...makeStatus(), managedAgent })),
+    );
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     const turn = (state: DocumentVisibilityState) => {
       visibility.mockReturnValue(state);
@@ -536,6 +548,10 @@ describe("createAcpPermissionsStore", () => {
     });
     const streams = () => MockEventSource.instances;
     await waitFor(() => expect(streams()).toHaveLength(1));
+    expect(bridge.agentName).toBe(name);
+    streams()[0].emit("permissions", { pending: [makePermission()], waiting: 0 });
+    expect(bridge.pendingPermissionCount).toBe(1);
+    expect(bridge.chatControls?.permissionAnnouncement).toMatch(`${name} asks`);
     turn("hidden");
     await waitFor(() => expect(streams()[0].closed).toBe(true));
     turn("visible");
@@ -547,7 +563,7 @@ describe("createAcpPermissionsStore", () => {
   });
 
   it("asks again for a stream the server refused, and leaves a dropped one to the browser", async () => {
-    const store = createAcpPermissionsStore({ enabled: true });
+    const store = createAcpPermissionsStore({ enabled: true, getAgent: () => "opencode" });
     await store.connect();
     vi.useFakeTimers();
     try {
@@ -576,7 +592,7 @@ describe("createAcpPermissionsStore", () => {
 
     let store!: ReturnType<typeof createAcpPermissionsStore>;
     const dispose = $effect.root(() => {
-      store = createAcpPermissionsStore({ enabled: true });
+      store = createAcpPermissionsStore({ enabled: true, getAgent: () => "opencode" });
     });
 
     await store.connect();
@@ -631,6 +647,20 @@ describe("ACP pure view helpers & App wiring pins", () => {
     });
   });
 
+  it("speaks of the agent that runs", () => {
+    const codex = { managedAgent: "codex", agentKind: "codex" } as const;
+    const view = (over: object) => acpStatusView(makeStatus({ ...codex, ...over }), 0, true);
+    expect(view({ state: "busy" })?.label).toBe("Codex working");
+    expect(view({ state: "error", lastError: "auth-required" })?.detail).toContain("codex login");
+    expect(blockedText("unknown-argument", "Codex")).toMatch(/^Codex sent/);
+    for (const over of [{ state: "ready" }, { state: "stopped" }, { state: "error" }]) {
+      expect(JSON.stringify(view(over))).not.toContain("OpenCode");
+    }
+    expect(chatPickupLabel({ kind: "acp-working", agentName: "Codex" })).toBe(
+      "Codex is working on this…",
+    );
+  });
+
   it("maps ACP busy and permission-waiting states in chatPickup and acpStatusView", () => {
     const now = Date.now();
     const msgs: ChatMessage[] = [
@@ -641,6 +671,7 @@ describe("ACP pure view helpers & App wiring pins", () => {
 
     const working = chatPickup(msgs, now, null, undefined, {
       state: "busy",
+      agentName: "OpenCode",
       pendingPermissions: 0,
     });
     expect(working?.kind).toBe("acp-working");
@@ -653,14 +684,19 @@ describe("ACP pure view helpers & App wiring pins", () => {
     ];
     for (const messages of [[], answered]) {
       for (const state of ["busy", "starting"] as const) {
-        expect(chatPickup(messages, now, null, undefined, { state, pendingPermissions: 0 })).toBe(
-          null,
-        );
+        expect(
+          chatPickup(messages, now, null, undefined, {
+            agentName: "OpenCode",
+            state,
+            pendingPermissions: 0,
+          }),
+        ).toBe(null);
       }
     }
 
     const waiting = chatPickup(msgs, now, null, undefined, {
       state: "busy",
+      agentName: "OpenCode",
       pendingPermissions: 1,
     });
     expect(waiting?.kind).toBe("acp-waiting-permission");
@@ -686,7 +722,9 @@ describe("ACP pure view helpers & App wiring pins", () => {
       join(import.meta.dirname, "..", "..", "src", "client", "App.svelte"),
       "utf-8",
     );
-    expect(appSrc).toContain("const acp = createAcpAppBridge();");
+    expect(appSrc).toContain(
+      "const acp = createAcpAppBridge({ getSummary: () => yjsSync.ownershipSummary });",
+    );
     expect(appSrc).toContain("acpControls={acp.chatControls}");
     expect(appSrc.match(/acpActive:\s*acp\.active/g)).toHaveLength(2);
   });

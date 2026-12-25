@@ -34,6 +34,7 @@ import { addStartupNotice } from "../startup-notices.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { cloneFallbackIntoDoc, openScratchpadAs } from "./open.js";
 import { sessionStateBytes } from "./open-state-cap.js";
+import { orderDocuments } from "./registry.js";
 import { inTabOrder, type PreviousTabs } from "./tab-order.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
@@ -167,6 +168,9 @@ export async function restoreScratchpads(
       console.error("[Tandem] Failed to reopen scratchpad %s:", scratchpad.uuid, err);
     }
   }
+
+  // They opened after the files, so the tabs are put back in the last run's order.
+  if (restored > 0 && previousTabs) orderDocuments(previousTabs.paths);
 
   if (failed > 0) {
     notice(

@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 
 /**
  * Whether the user is looking at this Tandem window (#2168): it is visible

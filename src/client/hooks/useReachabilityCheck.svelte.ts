@@ -24,8 +24,7 @@ import { API_HEALTH } from "../../shared/api-paths.js";
  *   2. `claudeConnected` — a bounded background poll of `/health.hasSession`
  *      flipping true (Claude restarted and connected). A one-way latch.
  *
- * Svelte-5 reactive contract (mirrors `useClaudeCliStatus` / `useAiReadiness` /
- * `useCoworkStatus`):
+ * Svelte-5 reactive contract (mirrors `useClaudeCliStatus` / `useAiReadiness`):
  *   - `getActive` is PURE (reads only externals). The verify `$effect` reads
  *     ONLY `getActive()` reactively; `getTargets()` is SNAPSHOTTED once via
  *     `untrack` so it never re-subscribes the effect to `wizard.applyResults` /

@@ -774,15 +774,6 @@ const ALLOWED_INDEXED_LOOPS: Record<string, { count: number; reason: string }> =
     count: 2,
     reason: "one listItem's children and one tableRow's cells: bounded by one item's width",
   },
-  "src/server/file-io/docx-export.ts": {
-    count: 3,
-    reason:
-      "listItem children, row cells, cell children: bounded by one item's width (.docx ships dark)",
-  },
-  "src/server/file-io/spike-docx-export.ts": {
-    count: 9,
-    reason: "the #576 spike: not wired into any tool or save path",
-  },
 };
 
 describe("#2624 source scan: no index loop over a Y type's children", () => {

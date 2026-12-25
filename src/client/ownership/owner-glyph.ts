@@ -28,6 +28,8 @@ const OWNER_GLYPHS: Record<OwnerGlyphKey, readonly string[]> = {
   "Tandem's Claude": ["M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"],
   // Code chevrons: Tandem's managed OpenCode ACP agent.
   OpenCode: ["M8 7l-4 5 4 5", "M16 7l4 5-4 5", "M13.5 5l-3 14"],
+  // A hexagon with a cursor: Tandem's managed Codex.
+  "Tandem's Codex": ["M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z", "M9 10l2.5 2L9 14", "M13 15h3"],
   // An empty seat: a dashed circle.
   unowned: [
     "M12 4a8 8 0 0 1 2.1.3",

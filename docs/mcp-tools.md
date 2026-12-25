@@ -9,9 +9,7 @@ aliases: [MCP tool reference, MCP tools, Tool reference]
 
 These tools are exposed over the MCP protocol. **Claude Code is Tandem's default and most-tested client** ([ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration)), but the tools are available to any MCP-capable client connecting to `http://127.0.0.1:3479/mcp`.
 
-Tandem registers 30 tools in source (28 active, 2 shipped dark); a release exposes 28 over MCP HTTP. The two dark tools, `tandem_applyChanges` and `tandem_convertToMarkdown`, are `.docx`-only and are registered only when `.docx` is enabled ([ADR-053](decisions.md#adr-053-docx-ships-dark)). 
-
-**`.docx` ships dark.** A release refuses `.docx` files, so every `.docx` behaviour described below (Word comment import and export, `allowImageLoss`, the `.docx` sidecar backup, the error codes only the two dark tools return) is reachable only in a build with `.docx` enabled. It stays documented so the re-enable starts from an accurate reference.
+Tandem registers 28 tools and exposes them over MCP HTTP.
 
 The [channel shim](glossary.md#channel-shim) also exposes `tandem_reply` for real-time push contexts — the shim itself is a Claude-specific stdio transport on top of the MCP contract; other MCP clients discover the HTTP transport automatically and subscribe to `/api/events` directly for the same real-time stream. All tools use [flat text offsets](glossary.md#flat-offsets) for positions, counted in **UTF-16 code units** rather than characters — use `tandem_resolveRange` to get safe offsets from text patterns.
 
@@ -20,9 +18,9 @@ The [channel shim](glossary.md#channel-shim) also exposes `tandem_reply` for rea
 - [Response Format](#response-format), including [structured output](#structured-output-outputschema--structuredcontent), [tool annotations](#tool-annotations-readonlyhint--idempotenthint) and [error codes](#error-codes)
 - [Coordinate System](#coordinate-system)
 - [Multi-Document Support](#multi-document-support)
-- [Document Tools](#document-tools): `tandem_open`, `tandem_scratchpad`, `tandem_getTextContent`, `tandem_getOutline`, `tandem_edit`, `tandem_appendContent`, `tandem_editList`, `tandem_save`, `tandem_status`, `tandem_close`, `tandem_rename`, `tandem_listDocuments`, `tandem_switchDocument`, `tandem_convertToMarkdown`
+- [Document Tools](#document-tools): `tandem_open`, `tandem_scratchpad`, `tandem_getTextContent`, `tandem_getOutline`, `tandem_edit`, `tandem_appendContent`, `tandem_editList`, `tandem_save`, `tandem_status`, `tandem_close`, `tandem_rename`, `tandem_listDocuments`, `tandem_switchDocument`
 - [Annotation Tools](#annotation-tools): `tandem_comment`, `tandem_getAnnotations`, `tandem_resolveAnnotation`, `tandem_removeAnnotation`, `tandem_editAnnotation`, `tandem_annotationReply`, `tandem_exportAnnotations`
-- [Apply Tools](#apply-tools): `tandem_applyChanges`, `tandem_restoreBackup`
+- [Restore Tools](#restore-tools): `tandem_restoreBackup`
 - [Navigation Tools](#navigation-tools): `tandem_search`, `tandem_resolveRange`, `tandem_getContext`
 - [Awareness Tools](#awareness-tools): `tandem_getActivity`, `tandem_checkInbox`, `tandem_reply`
 - [Diagnostics Tools](#diagnostics-tools): `tandem_diagnostics`
@@ -85,27 +83,22 @@ The hinted tools also carry `openWorldHint: false`. Everything else is unannotat
 |------|---------|
 | `NO_DOCUMENT` | Tool called before `tandem_open`, or specified `documentId` not found. |
 | `NOT_FOUND` | The named **annotation** does not exist (`tandem_resolveAnnotation`, `tandem_removeAnnotation`, `tandem_editAnnotation`, `tandem_annotationReply`), or `tandem_rename` was given a document id that is not open. Distinct from `NO_DOCUMENT`, which is about the document. |
-| `FILE_NOT_FOUND` | File doesn't exist, or (`tandem_applyChanges`) the backup directory doesn't. A UNC path is `INVALID_PATH`. |
-| `FILE_LOCKED` | File is open in another program (e.g., Word): `EBUSY`, or `EPERM` from any syscall but `open`. Close it first. On Windows, an `EPERM` on the atomic write's `rename` can also be a file with the read-only attribute, which the errno cannot tell apart from a lock. `tandem_open`, `tandem_save` and `tandem_applyChanges` all draw this split the same way. |
+| `FILE_NOT_FOUND` | File doesn't exist. A UNC path is `INVALID_PATH`. |
+| `FILE_LOCKED` | File is open in another program: `EBUSY`, or `EPERM` from any syscall but `open`. Close it first. On Windows, an `EPERM` on the atomic write's `rename` can also be a file with the read-only attribute, which the errno cannot tell apart from a lock. `tandem_open` and `tandem_save` draw this split the same way. |
 | `FORMAT_ERROR` | Unsupported format, file too large (over 16 MB, or too large to keep in sync), invalid regex, or a `tandem_save` write failure no more specific code covers (the errno is in `details.errorCode`). A read-only document is `READ_ONLY`, not this. |
 | `FILE_TOO_LARGE` | Inline content exceeds the tool's size cap (e.g. `tandem_appendContent`), or (#2618) `tandem_edit`, `tandem_appendContent` or `tandem_editList` would take the document past the 60 MB Tandem can keep in sync (nothing was written; the message says what to tell the user), or (#1982) `tandem_restoreBackup`'s backup is over the 16 MB file limit or would be too large to keep in sync. `tandem_open` reports the file and sync-state limits as `FORMAT_ERROR`. |
 | `INVALID_RANGE` | Offset out of bounds, non-integer, inverted, zero-length, splitting a surrogate pair, text not found, or a range overlapping heading markup. **Usually — not always — carries `details.reason`** (see `tandem_edit`): the two rejections that come from somewhere other than the range validator carry none, namely `tandem_resolveRange`'s "pattern not found" and `tandem_edit`'s heading-markup overlap. Treat `details.reason` as optional. |
 | `EMPTY_DOCUMENT` | `tandem_edit` called on an empty document — seed content with `tandem_appendContent` / `tandem_scratchpad({ content })` first. |
 | `INVALID_ARGUMENT` | The arguments were well-typed but not usable together. The ones you will actually hit: a newline in `tandem_edit`'s `newText` on a plaintext document (#1460); a `textSnapshot` on a point insertion; `tandem_editList` missing the `markdown` / `checked` its `op` needs; an ADR-027 private note or private comment aimed at `tandem_resolveAnnotation` / `tandem_removeAnnotation` / `tandem_editAnnotation` / `tandem_annotationReply`; an empty `tandem_editAnnotation` patch; `suggestedText` on a non-comment; and `tandem_annotationReply` against a highlight Claude authored, with over-long text, or with `inProgress` alongside `suggestedText` (a user's highlight answers `NOT_OWNED`). |
-| `EMPTY_CONVERSION` | `tandem_convertToMarkdown` produced no extractable text from the source `.docx`. |
-| `OPEN_FAILED` | `tandem_convertToMarkdown`'s converted file could not be reopened as a new tab. |
-| `CONFLICT` | `tandem_convertToMarkdown` could not find a free output filename after exhausting its numbered-suffix attempts; or `tandem_restoreBackup` found the file changed on disk (an autosave) while it was restoring, and wrote nothing (a file deleted meanwhile is still recreated from the backup). |
+| `CONFLICT` | `tandem_restoreBackup` found the file changed on disk (an autosave) while it was restoring, and wrote nothing (a file deleted meanwhile is still recreated from the backup). |
 | `RANGE_MOVED` | Target text has moved. Response includes `resolvedFrom`/`resolvedTo` with relocated coordinates. |
 | `RANGE_GONE` | Target text was deleted from the document. |
-| `PERMISSION_DENIED` | File path is not accessible (OS-level permission denied): `EACCES`, or on Windows `EPERM` from `open`, which is how a folder you can read but not write, or a file you cannot read, fails there. `tandem_open`, `tandem_save` and `tandem_applyChanges` all answer these with it. |
-| `READ_ONLY` | The document is read-only, so the mutation was refused: `tandem_edit`, `tandem_editList`, `tandem_appendContent`, `tandem_applyChanges`, `tandem_restoreBackup` and `tandem_rename`. `tandem_save` instead succeeds session-only with `saved: false` and `reason: "read-only"`, and the annotation tools do not check `readOnly` at all -- annotations are not document content and never reach the file. |
+| `PERMISSION_DENIED` | File path is not accessible (OS-level permission denied): `EACCES`, or on Windows `EPERM` from `open`, which is how a folder you can read but not write, or a file you cannot read, fails there. `tandem_open` and `tandem_save` answer these with it. |
+| `READ_ONLY` | The document is read-only, so the mutation was refused: `tandem_edit`, `tandem_editList`, `tandem_appendContent`, `tandem_restoreBackup` and `tandem_rename`. `tandem_save` instead succeeds session-only with `saved: false` and `reason: "read-only"`, and the annotation tools do not check `readOnly` at all -- annotations are not document content and never reach the file. |
 | `EXTERNAL_CONFLICT` | The file changed on disk since Tandem loaded it. Saving is blocked until the user answers the keep-vs-reload banner, so a save reports this rather than claiming success. |
-| `FILE_MODIFIED` | **`tandem_applyChanges` only.** The source file's mtime/size moved between the read and the write-back, so it refused to overwrite (`src/server/mcp/docx-apply.ts:345`). On `tandem_save` the same word is a *success* skip `reason`, never an error code -- see that tool's notes. |
-| `SOURCE_MISSING` | **`tandem_applyChanges` only.** The source file disappeared before the write-back (`src/server/mcp/docx-apply.ts:336`). Same `tandem_save` caveat as `FILE_MODIFIED`. |
 | `RELOAD_IN_PROGRESS` | A reload from disk is mid-flight, or (any build, ownership on or off) a browser tab connected and replaced the document during a reload's read or parse, so nothing was reloaded ([#2610](https://github.com/bloknayrb/tandem/issues/2610)); retry once it settles. `tandem_open` with `force` can answer it this way. |
 | `LICENSE_REQUIRED` | Tandem is unlicensed, so its AI features are off (#1521). No individual tool returns it: the `/mcp` transport refuses the session itself, as a JSON-RPC error with code `-32003` whose `data` is `{ error: "LICENSE_REQUIRED", kind, purchaseUrl? }` -- `kind` is `unlicensed` or `unverifiable`, and `purchaseUrl` appears only on `unlicensed`. A session already open is closed by its next request. `tandem_reply` can carry it too, as defence in depth. The editor itself is never refused. Never returned while the gate ships dark. |
-| `NO_SUGGESTIONS` | `tandem_applyChanges` found no accepted suggestions to write. |
-| `BACKUP_FAILED` | `tandem_applyChanges` could not write its backup, so it refused to touch the original. Also `tandem_open` with `force`, a `tandem_restoreBackup` restore and `tandem_close`: the document had unsaved edits and Tandem could not keep a backup of them, so it changed nothing ([ADR-057](decisions.md#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards)). |
+| `BACKUP_FAILED` | `tandem_open` with `force`, a `tandem_restoreBackup` restore and `tandem_close`: the document had unsaved edits and Tandem could not keep a backup of them, so it changed nothing ([ADR-057](decisions.md#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards)). |
 | `INVALID_NAME` | `tandem_rename` was given a name that is empty, path-separated, or otherwise unusable. |
 | `NOT_RENAMABLE` | `tandem_rename` on a document with no on-disk file (a scratchpad or upload). Use Save As instead. |
 | `EXTENSION_MISMATCH` | `tandem_rename` was given a name with a different extension. Renaming does not convert formats. |
@@ -114,10 +107,10 @@ The hinted tools also carry `openWorldHint: false`. Everything else is unannotat
 | `RENAME_IN_PROGRESS` | `tandem_rename` was called while a save of that document was in progress. Retry. |
 | `BAD_REQUEST` | **`tandem_rename` only, on the MCP surface.** The supplied `documentId` has no basename (`src/server/mcp/document.ts:1914`). `/api` routes use this code far more widely -- see [HTTP API](#http-api). |
 | `RENAME_FAILED` | `tandem_rename`'s residual arm: the rename failed carrying no more specific code, including a raw errno from the filesystem, which arrives in `details.errorCode`. Every anticipated refusal has its own code, so this one means something unclassified went wrong. |
-| `INVALID_PATH` | A supplied path was relative where an absolute one is required (including `tandem_open`'s `filePath`), or used a UNC / extended-length / device-namespace prefix -- or the document has no on-disk location to act on: `tandem_applyChanges` or `tandem_restoreBackup` on an upload or scratchpad. |
+| `INVALID_PATH` | A supplied path was relative where an absolute one is required (including `tandem_open`'s `filePath`), or used a UNC / extended-length / device-namespace prefix -- or the document has no on-disk location to act on: `tandem_restoreBackup` on an upload or scratchpad. |
 | `NOT_OWNED` | `tandem_editAnnotation` was aimed at an annotation Claude did not author, or `tandem_annotationReply` at a record that takes no Claude reply: an imported record or a user's highlight (and, on a build with multi-session ownership off, any user-authored record). Authority over a user's own card belongs to the user; answer a user's comment in its thread with `tandem_annotationReply`, or leave a fresh `tandem_comment` ([#1770](https://github.com/bloknayrb/tandem/issues/1770), [#2360](https://github.com/bloknayrb/tandem/issues/2360)). |
 | `DOCUMENT_BUSY` | Multi-session document ownership ([#2358](https://github.com/bloknayrb/tandem/issues/2358), ADR-054; on since the flip, never returned by a build with ownership off). The write tools and `tandem_open` run one at a time per document, and a call that finds the document busy waits at most 20 seconds for its turn. Past that it is refused with this code: **it was not run, nothing was changed, and the caller does not become the owner.** Retryable, but the message says to retry once and then tell the user, because an operation that never finishes (a save stalled on an unreachable drive) keeps the document busy until Tandem restarts; before retrying an edit, read the document again, since the operation ahead may have changed it. `details` is `{ reason, documentId, waitedMs? }` (`waitedMs` is the wait limit that applied, not a measurement) with `reason` `wait-expired`, or `cancelled` for a call whose own request was cancelled before its turn (which no client normally sees). It names no holder: it is about an unfinished operation, not about who owns the document, and it is answered before the ownership check. |
-| `NOT_DOC_OWNER` | Multi-session document ownership ([#2358](https://github.com/bloknayrb/tandem/issues/2358), ADR-054; on since the flip, never returned by a build with ownership off). At most one session owns each open document, and a write tool (`tandem_edit`, `tandem_appendContent`, `tandem_editList`, `tandem_save`, `tandem_rename`, `tandem_close`, `tandem_comment`, the four id-keyed annotation tools, `tandem_restoreBackup` in restore mode, `tandem_applyChanges`, `tandem_convertToMarkdown`), `tandem_open` or `tandem_switchDocument` called by another session is refused with this code before anything is written (one exception: a `tandem_open` that lost a race with another session's take while it was reading the disk has already opened or reloaded the document, and its message says so). Reads stay open. Distinct from `NOT_OWNED`, which is about who authored an annotation; `NOT_DOC_OWNER` is answered first. `details` is `{ reason, documentId, holder: { label, displayKind } \| null, cause?, heldDocumentIds? }`, and the message carries its own remedy. `reason`: `held` (another session opened it or was assigned it; only the user can move it), `claimed` (another session picked it up; for a write, `tandem_open` it only if the user asked you to work on it; for `tandem_annotationReply` the message says instead not to answer and not to take the document because of the comment), `default` (Tandem's own Claude is answering it; the same two remedies), `lost` (you held it and lost it; `cause` is `taken` or `taken back`), `answered` (`tandem_annotationReply` on a thread whose latest user reply another session already answered; `holder` is that session), `switch` (`tandem_switchDocument`: ask the user to click the tab), `not-present` (Tandem's own Claude, while off or stopped, holds nothing), `chat` (`tandem_reply` to a chat message another session answers or that is not this session's to answer now; see `tandem_reply`'s ownership paragraph; its `details` carry `documentId` only when the message names a document, and no `cause` or `heldDocumentIds`), `post` (a `tandem_reply` with no `replyTo`, or one naming no message, that is not about a document, while another session answers such chat; since the posts PR). `tandem_reply` also answers `answered` (a reply or acknowledgement to a chat message another session already answered) and, for a post, `held`, `claimed`, `default`, `lost` and `not-present` in forms that fit a post; a post's and a chat reply's `details` carry `documentId` only when there is one, and never `heldDocumentIds`. `heldDocumentIds` is present when the call named no `documentId` and so targeted the active document: it lists the documents the caller holds. A refusal decided by the arguments or by the document's format never makes the caller the owner; the ones each tool already answered first (no such document, read-only, wrong format) are answered before this code. `tandem_open` can also answer `RELOAD_IN_PROGRESS` with ownership on, when the document a path is open as kept changing while the call waited: retry it. |
+| `NOT_DOC_OWNER` | Multi-session document ownership ([#2358](https://github.com/bloknayrb/tandem/issues/2358), ADR-054; on since the flip, never returned by a build with ownership off). At most one session owns each open document, and a write tool (`tandem_edit`, `tandem_appendContent`, `tandem_editList`, `tandem_save`, `tandem_rename`, `tandem_close`, `tandem_comment`, the four id-keyed annotation tools, `tandem_restoreBackup` in restore mode), `tandem_open` or `tandem_switchDocument` called by another session is refused with this code before anything is written (one exception: a `tandem_open` that lost a race with another session's take while it was reading the disk has already opened or reloaded the document, and its message says so). Reads stay open. Distinct from `NOT_OWNED`, which is about who authored an annotation; `NOT_DOC_OWNER` is answered first. `details` is `{ reason, documentId, holder: { label, displayKind } \| null, cause?, heldDocumentIds? }`, and the message carries its own remedy. `reason`: `held` (another session opened it or was assigned it; only the user can move it), `claimed` (another session picked it up; for a write, `tandem_open` it only if the user asked you to work on it; for `tandem_annotationReply` the message says instead not to answer and not to take the document because of the comment), `default` (Tandem's own Claude is answering it; the same two remedies), `lost` (you held it and lost it; `cause` is `taken` or `taken back`), `answered` (`tandem_annotationReply` on a thread whose latest user reply another session already answered; `holder` is that session), `switch` (`tandem_switchDocument`: ask the user to click the tab), `not-present` (Tandem's own Claude, while off or stopped, holds nothing), `chat` (`tandem_reply` to a chat message another session answers or that is not this session's to answer now; see `tandem_reply`'s ownership paragraph; its `details` carry `documentId` only when the message names a document, and no `cause` or `heldDocumentIds`), `post` (a `tandem_reply` with no `replyTo`, or one naming no message, that is not about a document, while another session answers such chat; since the posts PR). `tandem_reply` also answers `answered` (a reply or acknowledgement to a chat message another session already answered) and, for a post, `held`, `claimed`, `default`, `lost` and `not-present` in forms that fit a post; a post's and a chat reply's `details` carry `documentId` only when there is one, and never `heldDocumentIds`. `heldDocumentIds` is present when the call named no `documentId` and so targeted the active document: it lists the documents the caller holds. A refusal decided by the arguments or by the document's format never makes the caller the owner; the ones each tool already answered first (no such document, read-only, wrong format) are answered before this code. `tandem_open` can also answer `RELOAD_IN_PROGRESS` with ownership on, when the document a path is open as kept changing while the call waited: retry it. |
 | `ANNOTATION_RESOLVED` | The annotation is already accepted or dismissed, so `tandem_resolveAnnotation`, `tandem_editAnnotation` and `tandem_annotationReply` refuse it. `tandem_resolveAnnotation` sent this as `ANNOTATION_NOT_PENDING` until #1823; that code is gone. |
 | `ACCEPT_REFUSED` | `tandem_resolveAnnotation({ action: "accept" })` on Claude's own annotation, or on one carrying `suggestedText`. Accept is the user's decision; `dismiss` withdraws instead (#1770). |
 | `PARSE_BUSY` | A Markdown parse could not start: large Markdown (over 4,096 characters) is read one file at a time in a bounded worker, and its queue was full, the server was shutting down, or start-up's shared reading budget was spent (#2610). Nothing was read or changed. Retry. Returned by `tandem_open`, `tandem_scratchpad`, `tandem_restoreBackup`, `tandem_appendContent` and `tandem_editList`; the last two answer a Markdown argument that the parser refuses as too large, too slow or nested too deeply with `FILE_TOO_LARGE`. |
@@ -188,7 +181,7 @@ When a `force` reload discarded unsaved edits, the response also carries `backup
 
 `wakeUrl` is omitted when no wake transport is running (stdio mode), and for a caller whose TCP connection does not come from the loopback address (#1952; a tunnel such as `ssh -L` arrives from loopback and still receives it). It is on the tool response only -- `POST /api/open` does not carry it.
 
-**Errors:** `FILE_NOT_FOUND` (doesn't exist), `INVALID_PATH` (relative path, including a drive-less root-relative path on Windows; UNC / extended-length / device-namespace path), `FILE_LOCKED` (open in Word: `EBUSY`, or `EPERM` from a syscall other than `open`), `PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`), `FORMAT_ERROR` (unsupported format, over 16 MB, or too large to keep in sync; with `force`, a refused reload leaves the document unchanged), `BACKUP_FAILED` (`force` on a document with unsaved edits Tandem could not keep a backup of; nothing was reloaded)
+**Errors:** `FILE_NOT_FOUND` (doesn't exist), `INVALID_PATH` (relative path, including a drive-less root-relative path on Windows; UNC / extended-length / device-namespace path), `FILE_LOCKED` (open in another program: `EBUSY`, or `EPERM` from a syscall other than `open`), `PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`), `FORMAT_ERROR` (unsupported format, over 16 MB, or too large to keep in sync; with `force`, a refused reload leaves the document unchanged), `BACKUP_FAILED` (`force` on a document with unsaved edits Tandem could not keep a backup of; nothing was reloaded)
 
 **Example:**
 ```
@@ -196,7 +189,7 @@ tandem_open({ filePath: "C:\\Users\\you\\Documents\\progress-report-feb.md" })
 ```
 
 **Notes:**
-- Supported formats: `.md`, `.markdown`, `.txt`, `.html`, `.htm`, `.pmd`. A Portable Markdown `.pmd` opens its body for editing; its other sections stay in the file, and it is written back only on an explicit save (`EXPLICIT_SAVE_FORMATS`, like `.docx`), merged into the file as it is on disk then. A `.pmd` the save cannot write back byte-exactly (a BOM, CRLF line ends, no `%PMD:end`) still opens editable, with a notice, and its saves are refused. `.docx` is refused while it ships dark, with a message saying Word files aren't supported in this version ([ADR-053](decisions.md#adr-053-docx-ships-dark)); with `.docx` enabled it is editable but written back only on an explicit save (auto-save skips it). `.md`/`.txt` auto-save; **`.html`/`.htm` open read-only (#1798)** — they are in neither save set, so nothing can write them back, and opening them editable meant edits that looked accepted and then vanished on tab close. Annotating an `.html` still works. `.markdown` and `.htm` are aliases — `detectFormat` folds them into `md` and `html`; a `.markdown` keeps its own extension on save.
+- Supported formats: `.md`, `.markdown`, `.txt`, `.html`, `.htm`, `.pmd`. A Portable Markdown `.pmd` opens its body for editing; its other sections stay in the file, and it is written back only on an explicit save (`EXPLICIT_SAVE_FORMATS`), merged into the file as it is on disk then. A `.pmd` the save cannot write back byte-exactly (a BOM, CRLF line ends, no `%PMD:end`) still opens editable, with a notice, and its saves are refused. `.docx` is refused, with a message saying how to save a copy from Word that Tandem can open ([ADR-061](decisions.md#adr-061-word-support-is-dropped)). `.md`/`.txt` auto-save; **`.html`/`.htm` open read-only (#1798)** — they are in neither save set, so nothing can write them back, and opening them editable meant edits that looked accepted and then vanished on tab close. Annotating an `.html` still works. `.markdown` and `.htm` are aliases — `detectFormat` folds them into `md` and `html`; a `.markdown` keeps its own extension on save.
 - **Nothing is launched.** Browser auto-open was removed in #477 (`src/cli/start.ts`), and no code path from this tool shows or focuses the desktop window -- `show_main_window` (`src-tauri/src/lib.rs:869`) is reached only from startup, the tray and app menu, a second-instance launch, and macOS's own file-open event. The document appears as a new tab in an editor that is already open. If none is, open one yourself: the desktop app, or the URL `tandem` prints on startup -- `http://127.0.0.1:3479` in a normal install, or `http://127.0.0.1:5173` when you are running the Vite dev server.
 - Opening a file that's already open switches to its tab (returns `alreadyOpen: true`).
 - **Auto-reload:** Open documents are automatically reloaded when the file changes on disk (e.g., Claude's Edit tool, `git pull`). Annotations are preserved. A toast notification appears in the editor.
@@ -334,7 +327,7 @@ Replace the text in `[from, to)` with `newText`, inserted literally and never pa
 |-----------|------|----------|-------------|
 | `from` | number | yes | Start position (flat text offset, in UTF-16 code units) |
 | `to` | number | yes | End position (flat text offset, in UTF-16 code units) |
-| `newText` | string | yes | Replacement text. Single-block only: a newline is inserted literally in markdown/`.docx` and **refused** in a plaintext document (see Notes) |
+| `newText` | string | yes | Replacement text. Single-block only: a newline is inserted literally in Markdown and **refused** in a plaintext document (see Notes) |
 | `documentId` | string | no | Target document ID (defaults to active document) |
 | `textSnapshot` | string | no | The text you expect to find at `[from, to]`. Strongly recommended: on mismatch the edit is refused rather than applied to whatever moved into that range. **Do not pass back a `textSnapshot` read from an annotation whose `textSnapshotTruncated` is `true`** — it is only the first 200 characters, so it relocates to a 200-character range and the edit lands on a shorter span than the annotation covers (#1486). Read the current text instead. |
 
@@ -373,10 +366,10 @@ tandem_edit({ from: 180, to: 193, newText: "$13.1 million" })
 
 **Notes:**
 - Always use `tandem_resolveRange` first to get safe offsets.
-- Newlines in `newText` are inserted as literal characters, not new paragraphs — **in a markdown or `.docx` document. In a plaintext one (`.txt`; `.html` is read-only and refused earlier) a newline is REFUSED with `INVALID_ARGUMENT` (#1460).** Those formats spell a paragraph boundary and an intra-paragraph break identically, so a literal newline would save to bytes that reopen as two paragraphs — the document coming back a different shape than the one written. Issue one `tandem_edit` per line instead. (`tandem_appendContent` is not a substitute — it refuses any non-markdown document outright.) The refusal is deliberate rather than a silent split: `newText` is inserted literally and never creates a block, and `RANGE_MOVED`'s retry contract assumes the inserted text stays inside one block.
+- Newlines in `newText` are inserted as literal characters, not new paragraphs — **in a Markdown document. In a plaintext one (`.txt`; `.html` is read-only and refused earlier) a newline is REFUSED with `INVALID_ARGUMENT` (#1460).** Those formats spell a paragraph boundary and an intra-paragraph break identically, so a literal newline would save to bytes that reopen as two paragraphs — the document coming back a different shape than the one written. Issue one `tandem_edit` per line instead. (`tandem_appendContent` is not a substitute — it refuses any non-markdown document outright.) The refusal is deliberate rather than a silent split: `newText` is inserted literally and never creates a block, and `RANGE_MOVED`'s retry contract assumes the inserted text stays inside one block.
 - Cross-element edits (spanning multiple paragraphs) are supported but merge into one paragraph.
 - Edits appear instantly in the editor.
-- Read-only documents (uploads, and files opened with `readOnly`) reject edits -- use annotations instead. A disk-opened `.docx` is **not** read-only (#576).
+- Read-only documents (uploads, and files opened with `readOnly`) reject edits -- use annotations instead.
 - On an **empty** document `tandem_edit` returns `EMPTY_DOCUMENT` -- seed content with `tandem_appendContent` or `tandem_scratchpad({ content })` first.
 
 ---
@@ -433,9 +426,9 @@ Target an item by a flat offset anywhere inside it. Flat text is structurally bl
 { "edited": true, "op": "insertAfter", "insertedCount": 1, "atItemIndex": 2 }
 ```
 
-**Errors:** `READ_ONLY` (read-only document), `FORMAT_ERROR` (a plaintext format, which has no list structure; or `setChecked` on a `.docx`, since Word lists have no checkbox state), `INVALID_RANGE` (offset is not inside a list -- the message names `tandem_edit` and `tandem_appendContent` as the alternatives), `INVALID_ARGUMENT` (missing `markdown` or `checked`), `FILE_TOO_LARGE`, `EMPTY_DOCUMENT`, `NO_DOCUMENT`
+**Errors:** `READ_ONLY` (read-only document), `FORMAT_ERROR` (a plaintext format, which has no list structure), `INVALID_RANGE` (offset is not inside a list -- the message names `tandem_edit` and `tandem_appendContent` as the alternatives), `INVALID_ARGUMENT` (missing `markdown` or `checked`), `FILE_TOO_LARGE`, `EMPTY_DOCUMENT`, `NO_DOCUMENT`
 
-**Format support:** markdown **and `.docx`** -- Word documents hold real bulleted and numbered lists and Tandem writes them back on save, so the ops apply there too; only `setChecked` is markdown-only (`.md` and `.pmd`, which has boxes since spec aad68c6). Plaintext formats (`.txt`, `.html`) have no list model at all.
+**Format support:** Markdown and `.pmd`, `setChecked` included (`.pmd` has boxes since spec aad68c6). Plaintext formats (`.txt`, `.html`) have no list model at all.
 
 **No `move` or list-type conversion, deliberately -- and reordering by hand is lossy.** Yjs has no move primitive and `nodeName` is immutable, so relocating an item or switching a list between bulleted and numbered means delete-and-rebuild, which destroys the annotations, authorship and CRDT anchors on everything it touches -- the same loss the range-replace design was rejected for. Composing `remove` + `insertAfter` to reorder has exactly that cost: **the moved item's annotations and authorship do not survive**, and nothing warns you. Prefer leaving the item where it is, or accept the loss knowingly.
 
@@ -460,7 +453,6 @@ Save the current document back to disk. Uses atomic write (temp file + rename).
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `documentId` | string | no | Target document ID (defaults to active document) |
-| `allowImageLoss` | boolean | no | **Registered only when `.docx` is enabled (ADR-053).** **Destructive.** Save a `.docx` whose body pictures the import dropped, permanently removing them from the file on disk. Defaults to `false` — the save is refused (#1755, #1941). Ask the user first; `tandem_convertToMarkdown` keeps both the pictures and the edits |
 
 **Returns:**
 ```json
@@ -494,10 +486,9 @@ Three further skip codes exist on `SaveResult` but **cannot reach `tandem_save`'
 
 **Notes:**
 - Read-only documents save their session only (annotations persist), not the source file, and answer `saved: false`.
-- A Portable Markdown (`.pmd`) document is written only by an explicit save. The save merges the edited body into the file as it is on disk and keeps every other section; the result's `notices` (present only when there are any) list what it changed besides the text, such as a signature that no longer matches or a comment whose passage was deleted. A file the save cannot write back exactly is refused as `FORMAT_ERROR` with `details.errorCode: "PMD_DISK_INVALID"`, and one whose merge Tandem could not verify as `"PMD_SAVE_REFUSED"`; neither writes anything, and the message names the way out (the editor's Save As writes a Markdown copy). A save the parse queue is too busy to run answers `PARSE_BUSY`: retry it. One cut short because the document changed inside Tandem meanwhile (a restore or reload) is skipped as `SAVE_IN_PROGRESS`, and one whose file is gone as `SOURCE_MISSING`.
-- Writable `.docx` documents save on **explicit save only** (never auto-save). The save writes the document body **plus pending `comment`-type annotations as Word comments** (`comments.xml` + range markers), anchored to their current ranges (#1068). `note` and `highlight` annotations are never written to the file (ADR-027), so un-promoted imported Word comments — which live as private notes until batch-promoted — are dropped from the saved file. Accepted/dismissed comments are dropped too (Word has no resolved-state channel we can write). Threaded replies flatten into the comment body with attribution lines; private replies (including imported Word reply threads) are never written.
+- A Portable Markdown (`.pmd`) document is written only by an explicit save. The save merges the edited body into the file as it is on disk and keeps every other section; the result's `notices` (present only when there are any) list what it changed besides the text, such as a signature that no longer matches or a comment whose passage was deleted. Comments made in Tandem go into the file's comments section only when the user has said yes for that file, in the editor, which asks once; no tool can answer for the user, and only the user's own save (never `tandem_save`) changes that section. That save writes the user's and Claude's comments and their replies, updates or removes the ones Tandem wrote before, and never touches a comment someone else wrote. Notes and highlights never go in, except a reply the user typed under one of the file's own comments; what Solo mode holds waits. A comment that can't be written is counted in `notices`, and the rest of the save goes ahead. A file the save cannot write back exactly is refused as `FORMAT_ERROR` with `details.errorCode: "PMD_DISK_INVALID"`, and one whose merge Tandem could not verify as `"PMD_SAVE_REFUSED"`; neither writes anything, and the message names the way out (the editor's Save As writes a Markdown copy). When bold, italic or strikethrough is what could not be written, the message says which and what to change, and `details.spot: { from, to }` gives the first such place as flat offsets (left out if the document changed meanwhile or the place can't be mapped; a whole block when no one mark is at fault). A save the parse queue is too busy to run answers `PARSE_BUSY`: retry it. One cut short because the document changed inside Tandem meanwhile (a restore or reload) is skipped as `SAVE_IN_PROGRESS`, and one whose file is gone as `SOURCE_MISSING`.
 
-**Errors:** `FILE_LOCKED` (file open in another program: `EBUSY`, or `EPERM` from the atomic write's `rename`; a file with the Windows Read-only attribute is caught before the write and answers `reason: "READ_ONLY_FILE"` instead), `PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`: on Windows, a folder you can read but not write), `FORMAT_ERROR` (any other write failure; the errno is in `details.errorCode`). A save refused before touching the file -- the regenerated `.docx` failed post-write verification, or the import dropped body pictures the export would strip (#1755) -- is also `FORMAT_ERROR`, with `details.errorCode: "VERIFY_BLOCKED"`; it is not a top-level code ([#2004](https://github.com/bloknayrb/tandem/issues/2004)). Of the two, only the **dropped-pictures** refusal is overridable: re-calling with `allowImageLoss: true` saves the document without those pictures (#1941). A failed post-write verification is not overridable at all — that verdict says the regenerated file is broken, a different claim — and the browser has its own exit, the **Save anyway without pictures** button in the document's fidelity notice.
+**Errors:** `FILE_LOCKED` (file open in another program: `EBUSY`, or `EPERM` from the atomic write's `rename`; a file with the Windows Read-only attribute is caught before the write and answers `reason: "READ_ONLY_FILE"` instead), `PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`: on Windows, a folder you can read but not write), `FORMAT_ERROR` (any other write failure; the errno is in `details.errorCode`).
 
 ---
 
@@ -519,7 +510,7 @@ Check editor status (running state, open documents, active document) and optiona
   "activeDocument": { "documentId": "report-a1b2c3", "filePath": "...", "format": "md" },
   "openDocuments": [
     { "documentId": "report-a1b2c3", "filePath": "...", "format": "md", "readOnly": false },
-    { "documentId": "invoice-d4e5f6", "filePath": "...", "format": "docx", "readOnly": true }
+    { "documentId": "invoice-d4e5f6", "filePath": "...", "format": "html", "readOnly": true }
   ],
   "documentCount": 2,
   "mode": "tandem",
@@ -585,7 +576,7 @@ Rename an open on-disk document's file, keeping the same directory and extension
 { "renamed": true, "from": "C:\\Users\\you\\docs\\draft.md", "to": "C:\\Users\\you\\docs\\final.md", "fileName": "final.md" }
 ```
 
-**Notes:** Only on-disk files (`source: "file"`) are renamable — scratchpads/uploads use Save As, and read-only docs (uploads, `readOnly` opens) are rejected. A disk-opened `.docx` is renamable (#576). The basename is validated against path separators, `..`, Windows-illegal characters (`< > : " | ? *`, the `:` NTFS alternate-data-stream vector), reserved device names (`CON`/`NUL`/`COM1`…), trailing dots/spaces, and UNC/symlink targets.
+**Notes:** Only on-disk files (`source: "file"`) are renamable — scratchpads/uploads use Save As, and read-only docs (uploads, `readOnly` opens) are rejected. The basename is validated against path separators, `..`, Windows-illegal characters (`< > : " | ? *`, the `:` NTFS alternate-data-stream vector), reserved device names (`CON`/`NUL`/`COM1`…), trailing dots/spaces, and UNC/symlink targets.
 
 **Errors:** `NOT_FOUND`, `READ_ONLY`, `NOT_RENAMABLE`, `INVALID_NAME`, `EXTENSION_MISMATCH`, `ALREADY_EXISTS`, `RENAME_IN_PROGRESS`, `INVALID_PATH`, `PATH_REJECTED`, `RENAME_FAILED` (an unclassified failure; the raw errno, when there is one, is in `details.errorCode`)
 
@@ -604,7 +595,7 @@ List all open documents with their IDs, file paths, and formats.
 {
   "documents": [
     { "id": "report-a1b2c3", "filePath": "...", "fileName": "report.md", "format": "md", "readOnly": false, "source": "file", "isActive": true },
-    { "id": "invoice-d4e5f6", "filePath": "...", "fileName": "invoice.docx", "format": "docx", "readOnly": true, "source": "upload", "isActive": false }
+    { "id": "invoice-d4e5f6", "filePath": "...", "fileName": "invoice.html", "format": "html", "readOnly": true, "source": "upload", "isActive": false }
   ],
   "activeDocumentId": "report-a1b2c3",
   "count": 2
@@ -625,7 +616,7 @@ Switch the active document. Tools will operate on this document by default.
 
 **Returns:**
 ```json
-{ "activeDocumentId": "invoice-d4e5f6", "filePath": "...", "fileName": "invoice.docx" }
+{ "activeDocumentId": "invoice-d4e5f6", "filePath": "...", "fileName": "invoice.html" }
 ```
 
 **Errors:** `NO_DOCUMENT` if document ID not found among open documents.
@@ -634,37 +625,9 @@ Switch the active document. Tools will operate on this document by default.
 
 ---
 
-### tandem_convertToMarkdown
-
-> **Ships dark ([ADR-053](decisions.md#adr-053-docx-ships-dark)).** Not registered in a release build, because `.docx` support is out of the live build for now. This entry documents the tool as it behaves with `.docx` enabled.
-
-Convert a `.docx` document to an editable Markdown file. Writes the `.md` file to disk and opens it as a new tab.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `documentId` | string | no | Document ID of the `.docx` to convert (defaults to active document) |
-| `outputPath` | string | no | Custom output **directory** for the `.md` file, which must already exist (defaults to the `.docx`'s own directory). The filename is always derived from the source document — a caller cannot name the file that gets created ([#1654](https://github.com/bloknayrb/tandem/issues/1654)). |
-
-**Returns:**
-```json
-{
-  "converted": true,
-  "outputPath": "C:\\Users\\you\\docs\\report.md",
-  "documentId": "report-a1b2c3",
-  "fileName": "report.md",
-  "message": "Converted to Markdown: report.md"
-}
-```
-
-**Notes:** The source document must be a `.docx` file. The converted Markdown file opens as a new editable tab alongside the original `.docx`.
-
-**Errors:** `NO_DOCUMENT` (no active document, or `documentId` names a document that is not open; message names the id), `FILE_NOT_FOUND` (the `outputPath` directory does not exist; message names the resolved directory), `INVALID_PATH` (relative path, UNC path, an upload with no disk location, `outputPath` naming an existing file, or the resolved output directory failing `realpath` with `ENOTDIR`/`ELOOP`/`ENAMETOOLONG`), `PERMISSION_DENIED` (`EACCES`/`EPERM` on the output directory, from whichever syscall trips first — `realpath`, `findAvailablePath`'s existence probe, or the write itself. A directory the caller can read but not write gets all the way to the *write*, which is the ordinary Windows shape), `FORMAT_ERROR` (source is not `.docx`), `EMPTY_CONVERSION` (conversion produced no extractable text), `CONFLICT` (`findAvailablePath` could not find a free filename after 1000 attempts), `OPEN_FAILED` (converted file could not be reopened as a new tab), `INTERNAL_ERROR` (write-path filesystem failures that are not permission errnos, e.g. `ENOSPC`/`EROFS`)
-
----
-
 ## Annotation Tools
 
-Annotations are metadata stored in `Y.Map('annotations')` on the shared document -- they don't modify the document text itself. Each annotation has an `id`, `author` (claude/user/import), `type`, `range`, `content`, `status` (pending/accepted/dismissed), and `timestamp`. A dismissed one may carry `dismissReason: "text-deleted"`: nobody pressed Dismiss, an edit deleted its whole text. The `import` author is used for Word comments extracted from `.docx` files on open.
+Annotations are metadata stored in `Y.Map('annotations')` on the shared document -- they don't modify the document text itself. Each annotation has an `id`, `author` (claude/user/import), `type`, `range`, `content`, `status` (pending/accepted/dismissed), and `timestamp`. A dismissed one may carry `dismissReason: "text-deleted"`: nobody pressed Dismiss, an edit deleted its whole text. The `import` author marks a comment that came in with a file. Only versions that opened Word documents wrote it, and those records are kept.
 
 ### tandem_comment
 
@@ -704,7 +667,7 @@ tandem_comment({
 
 Read annotations, optionally filtered by author/type/status. For checking new user actions, prefer `tandem_checkInbox`.
 
-User notes are **always excluded** — they are private to the user (ADR-027) and cannot be requested via any filter. Imported `.docx` reviewer comments land as private notes (`author: "import"`, `type: "note"`) and stay excluded until the user batch-promotes them via the side rail, at which point they surface as `author: "user"`, `type: "comment"`. The `notesExcluded` response field reports how many notes were filtered out (including not-yet-promoted imports). Each returned annotation includes a `replies` array (comment parents only; user-private replies are stripped, and so is any reply whose `private` flag is not literally `false` or absent, or whose author is not `user` or `claude` — #2460).
+User notes are **always excluded** — they are private to the user (ADR-027) and cannot be requested via any filter. Comments imported from a file are private notes (`author: "import"`, `type: "note"`) and stay excluded until the user batch-promotes them via the side rail, at which point they surface as `author: "user"`, `type: "comment"`. The `notesExcluded` response field reports how many notes were filtered out (including not-yet-promoted imports). Each returned annotation includes a `replies` array (comment parents only; user-private replies are stripped, and so is any reply whose `private` flag is not literally `false` or absent, or whose author is not `user` or `claude` — #2460).
 
 Since [#1619](https://github.com/bloknayrb/tandem/issues/1619)/[#1710](https://github.com/bloknayrb/tandem/issues/1710), records whose stored `audience` is not `outbound` are **excluded on every Claude-facing read**, matching the channel. That covers user highlights (ADR-027 has always said they are not sent to Claude) and any legacy or stale-tab `{type: "comment", audience: "private"}` record. The `privateExcluded` response field reports the count; it is omitted when zero.
 
@@ -776,13 +739,13 @@ party who can agree to Claude's proposal is the user. Two cases are refused with
   the user's verdict.
 - **Any annotation carrying `suggestedText`.** An MCP accept flips a status field
   and applies no text; the replacement lands only when the user accepts it in the
-  editor, or via `tandem_applyChanges`. Accepting one over MCP would leave the
+  editor. Accepting one over MCP would leave the
   document unchanged while the card claimed the suggestion had been taken.
 
 Everything else goes through. Dismissing a **user-authored** comment closes a
 thread rather than claiming agreement, and **accepting** one that carries no
 `suggestedText` is permitted too — there is no proposal of Claude's to agree to,
-and it is the only way an imported Word comment can be closed over MCP. Both are
+and it is the only way an imported comment can be closed over MCP. Both are
 stamped `resolvedBy: "claude"` and both stay out of `userResponses`, so the
 record never reads back as the user's own decision.
 
@@ -891,8 +854,7 @@ tandem_annotationReply({
   even after the document passes to another session; a user edit to the comment, or a new user
   reply, re-opens the thread. A comment answered in chat or by an edit is not seen as answered.
   The record of what a reply answers never reaches `tandem_getAnnotations`,
-  `tandem_exportAnnotations` or the reply event, and an `inProgress` reply is not written into a
-  `.docx`.
+  `tandem_exportAnnotations` or the reply event.
 - **On a build with multi-session ownership off** (`OWNERSHIP_ENABLED`), the tool keeps #1770's
   rule: a user-authored parent returns `NOT_OWNED`, whose message names `tandem_reply`, and the
   description and schema carry no `inProgress`.
@@ -929,7 +891,7 @@ Markdown inside a comment, reply or suggested text leaves Tandem as it was writt
 
 [Solo mode](glossary.md#solo-mode) applies here: while Solo is on, held comments and replies are withheld from the export and the count is disclosed as `heldFromExport` rather than being silently omitted.
 
-Once local models are on (from v0.32.0), a `claude`-authored record or reply the user's local model wrote carries `byLocalModel: true` in the JSON (derived as in `tandem_getAnnotations`), and the markdown labels it "Local model" instead of "Assistant" — never the model's display name. While local models are off, neither appears.
+Once local models are on (from v0.32.0), a `claude`-authored record or reply the user's local model wrote carries `byLocalModel: true` in the JSON (derived as in `tandem_getAnnotations`), and the markdown labels it "Local model" instead of "Claude" — never the model's display name. While local models are off, neither appears.
 
 An item whose CRDT anchor is untrustworthy carries the same `anchor` field as in `tandem_getAnnotations` ([#1823](https://github.com/bloknayrb/tandem/issues/1823)): `"degraded"` or `"failed"` in the JSON (response and sidecar), and an `Anchor: Degraded — …` or `Anchor: Failed — …` line under the item's status in the markdown. The quoted text and `textSnippet` then come from the last range the server trusted (for `failed`, the last one stored), so they may no longer be what the comment was written about. It is absent on every healthy refresh, so its absence is the normal case. Every record's range is refreshed before filtering, as for `tandem_getAnnotations`, but the field is emitted only for the records already in the export, after the privacy and Solo filters, and never for replies.
 
@@ -951,57 +913,12 @@ With `writeToDisk`, both forms also carry `writtenPath`, the absolute path of th
 
 ---
 
-## Apply Tools
-
-### tandem_applyChanges
-
-> **Ships dark ([ADR-053](decisions.md#adr-053-docx-ships-dark)).** Not registered in a release build, because `.docx` support is out of the live build for now. This entry documents the tool as it behaves with `.docx` enabled.
-
-**EXPERIMENTAL** (#1754). Apply all accepted suggestions back to the `.docx` file as tracked changes. The original file is backed up before modification. It refuses any document whose flat text it cannot reproduce from `word/document.xml` — some Word documents are a known limitation, and that refusal arrives as `INTERNAL_ERROR`.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `documentId` | string | no | Target document ID (defaults to active document) |
-| `author` | string | no | Attribution for tracked changes (defaults to `"Tandem Review"`) |
-| `backupPath` | string | no | Override backup file path (defaults to `{name}.backup.docx`) |
-
-**Returns:**
-```json
-{
-  "applied": 5,
-  "rejected": 1,
-  "rejectedDetails": [{"id": "ann-xyz", "reason": "..."}],
-  "backupPath": "C:\\Users\\you\\docs\\report.backup.docx",
-  "outputPath": "C:\\Users\\you\\docs\\report.docx",
-  "pendingWarning": "3 annotations are still pending review",
-  "commentsResolved": 2
-}
-```
-
-**Errors:** `NO_DOCUMENT` (document not found), `NO_SUGGESTIONS`, `FORMAT_ERROR` (not a `.docx` file), `INVALID_PATH` (an upload or scratchpad source, a UNC `backupPath`, or a symlinked `backupPath`), `FILE_NOT_FOUND` (the `backupPath` directory does not exist), `BACKUP_FAILED`, `READ_ONLY`, `EXTERNAL_CONFLICT`, `FILE_MODIFIED`, `SOURCE_MISSING`, `RELOAD_IN_PROGRESS` (a concurrent Y.Doc reload/swap mid-apply -- retry), `FILE_LOCKED` (`EBUSY`, or `EPERM` from a syscall other than `open`), `PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`), `INTERNAL_ERROR` (the flat-text mismatch above -- the experimental caveat). A licence refusal never reaches this tool: it is refused at the `/mcp` handshake (see `LICENSE_REQUIRED` above).
-
-**Example:**
-```
-tandem_applyChanges({ author: "Claude Review" })
-```
-
-**Notes:**
-- Document must be `.docx` format (`FORMAT_ERROR` otherwise).
-- Document must be a local file, not uploaded (`INVALID_PATH` for `upload://` paths).
-- At least one accepted suggestion is required — returns an error if none exist.
-- Applies changes as Word tracked revisions (`<w:ins>`/`<w:del>`), not silent edits. Reviewers in Word see the changes as tracked changes they can accept or reject.
-- Creates a backup of the original file before modifying. Override the backup path with `backupPath`.
-- Warns if pending annotations remain (`pendingWarning`), but does not block the operation.
-- Word comments that overlap applied suggestions are marked as resolved (`commentsResolved` count).
-- Individual suggestions can be refused while the rest apply — `rejectedDetails` carries the reason per annotation id. Beyond a stale `textSnapshot` and an overlapping range, a suggestion is refused when it would take a tab, line break or symbol with it, when the run it would rewrite carries more than one text segment (whole `<w:r>` runs are rewritten, not offset ranges, and only the first segment is recorded in the deletion), and when its text sits inside — or its span merely crosses — a `<w:hyperlink>`, a `<w:ins>` or another nested run, which this path does not edit.
-
----
+## Restore Tools
 
 ### tandem_restoreBackup
 
-Restore a document from a backup. Tandem keeps two kinds of snapshot under `{APP_DATA}/doc-backups/`, up to 3 of each per document, plus the run's first disk snapshot, which is never pruned while the server runs, and the snapshot a restore is reading, which that restore's own prune skips (so a document can briefly hold five disk-kind snapshots) ([ADR-057](decisions.md#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards)): `disk` — the document's on-disk bytes, copied before its first overwrite each server run and before every restore through this tool (`.md`/`.txt` verbatim text, `.docx` verbatim binary — byte-identical; for a `.pmd`, the whole file before the first save writes it); and `unsaved` — unsaved edits that `tandem_open` with `force`, a restore or `tandem_close` discarded (`.md`/`.txt`, as the next autosave would have written them, and a `.pmd`'s body as Markdown). Call without `backup` to list the available snapshots (newest first), then call again with `backup` set to a snapshot name to restore it. **A `.pmd` restore never writes the file** (`documents/pmd-restore.ts`): it puts the backup's text into the open document, which stays unsaved, and the file changes only when it is saved; no disk snapshot is taken for it.
+Restore a document from a backup. Tandem keeps two kinds of snapshot under `{APP_DATA}/doc-backups/`, up to 3 of each per document, plus the run's first disk snapshot, which is never pruned while the server runs, and the snapshot a restore is reading, which that restore's own prune skips (so a document can briefly hold five disk-kind snapshots) ([ADR-057](decisions.md#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards)): `disk` — the document's on-disk bytes, copied before its first overwrite each server run and before every restore through this tool (verbatim; for a `.pmd`, the whole file before the first save writes it); and `unsaved` — unsaved edits that `tandem_open` with `force`, a restore or `tandem_close` discarded (`.md`/`.txt`, as the next autosave would have written them, and a `.pmd`'s body as Markdown). Call without `backup` to list the available snapshots (newest first), then call again with `backup` set to a snapshot name to restore it. **A `.pmd` restore never writes the file** (`documents/pmd-restore.ts`): it puts the backup's text into the open document, which stays unsaved, and the file changes only when it is saved; no disk snapshot is taken for it.
 
-- **`.docx` sidecar** — the list also includes the `{name}.backup.docx` sidecar written by `tandem_applyChanges`, listed last (after the snapshots, and never re-sorted among them); restore it by name like any snapshot. When a sidecar is listed, `message` gains the sentence "The {name}.backup.docx sidecar is listed last and is not a Tandem-managed snapshot." — it is omitted when there is none, so a `.md`/`.txt` list never names a file that cannot exist. Calling without `backup` never restores anything, on any format.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -1027,10 +944,9 @@ Restore a document from a backup. Tandem keeps two kinds of snapshot under `{APP
 
 When the restore discarded unsaved edits, the response also carries `backupKept: { name, timestamp }` and `backupKeptNote`, as `tandem_open` does.
 
-**Errors:** `FILE_NOT_FOUND` if no backup exists for the document (or the named snapshot doesn't exist); `FORMAT_ERROR` for unsupported formats; `INVALID_PATH` for upload-source and scratchpad documents (list and restore mode alike), or when the named `.docx` sidecar is not a plain file Tandem could have written — a symbolic link, or a FIFO / directory / device node wearing that name (the sidecar is opened `O_NOFOLLOW|O_NONBLOCK` and the open handle is `fstat`ed, so a planted FIFO is refused rather than blocking the read forever); `READ_ONLY` for read-only documents; `RELOAD_IN_PROGRESS` when a concurrent reload holds the per-document guard; `BACKUP_FAILED` when the document has unsaved edits Tandem could not keep a backup of (nothing was written); `FILE_TOO_LARGE` when the backup is over the 16 MB file limit or would be too large to keep in sync (#1982), checked before anything is kept or written.
+**Errors:** `FILE_NOT_FOUND` if no backup exists for the document (or the named snapshot doesn't exist); `FORMAT_ERROR` for unsupported formats; `INVALID_PATH` for upload-source and scratchpad documents (list and restore mode alike); `READ_ONLY` for read-only documents; `RELOAD_IN_PROGRESS` when a concurrent reload holds the per-document guard; `BACKUP_FAILED` when the document has unsaved edits Tandem could not keep a backup of (nothing was written); `FILE_TOO_LARGE` when the backup is over the 16 MB file limit or would be too large to keep in sync (#1982), checked before anything is kept or written.
 
 **Notes:**
-- `.docx`: the `{name}.backup.docx` sidecar restores through the same reload lifecycle as a snapshot (#1768) — `readOnly` is honoured, the pre-restore bytes are snapshotted first, and the watcher's self-write filter is armed. It used to be a private copy-back on the no-`backup` call that took none of those. The sidecar is not deleted after restore — you can restore multiple times. `POST /api/backups/restore` accepts the sidecar name too; `GET /api/backups` still lists snapshots only (the editor's Version history therefore shows no sidecar row; `.docx` ships dark, ADR-053).
 - `.md`/`.txt`: the restore routes through the file-watcher reload lifecycle — the open document reloads in place, annotations are preserved and re-anchored, and Tandem's own write is not misread as an external edit. The pre-restore on-disk bytes are snapshotted first, so a restore is itself reversible: on every restore through this tool and through the editor's Version history (`POST /api/backups/restore`). Unsaved edits the tool's restore discards are kept before that snapshot (so a refusal writes nothing) and then marked newest, so they list first.
 - The editor's Version history (command palette: "Version history: restore a backup…"; the kept-edits banner's and the activity tray's View) is a client of the same machinery (`GET /api/backups` + `POST /api/backups/restore`). It lists every snapshot and restores the one the user picks. Its restore keeps the document's unsaved edits first, like this tool's (ADR-057, PR 2), but never records them in `kept-unseen.json`, so they raise no banner; it answers `404 FILE_NOT_FOUND` with editor wording for a snapshot gone since the list loaded, and `409 BACKUP_FAILED` when they cannot be kept; the user may then restore anyway (`discardUnsavedEdits: true`).
 - `GET /api/backups` also returns `keptNotice`: the `unsaved` snapshots a Claude action kept that the user has not dismissed (`{timestamp, names}` or `null`), which drives the editor's kept-edits banner. `POST /api/backups/acknowledge` records a dismissal in the document's `kept-unseen.json`. A restore of a kept snapshot, by Claude or in the editor, counts as seen too.
@@ -1301,7 +1217,7 @@ tandem_reply({ text: "I've finished reviewing the cost section. Two figures need
 
 ### tandem_diagnostics
 
-Read connection and boot health as a structured report: Node version, `.mcp.json` / `~/.claude.json` registration, port probes (3478 WebSocket + 3479 MCP HTTP), the `/health` endpoint, and the SSE event stream. Wraps the same `runDoctor()` collector that backs `GET /api/diagnostics`, but rides the MCP transport — so an MCP-connected agent (including a Cowork VM that **cannot** reach `localhost:3479`, see [ADR-023](decisions.md)) can self-diagnose a broken connection without a loopback HTTP round-trip it may not be able to make.
+Read connection and boot health as a structured report: Node version, `.mcp.json` / `~/.claude.json` registration, port probes (3478 WebSocket + 3479 MCP HTTP), the `/health` endpoint, and the SSE event stream. Wraps the same `runDoctor()` collector that backs `GET /api/diagnostics`, but rides the MCP transport — so an MCP-connected agent (including one in an isolated environment that **cannot** reach `localhost:3479`) can self-diagnose a broken connection without a loopback HTTP round-trip it may not be able to make.
 
 Read-only and takes **no parameters**. Like every MCP tool it is unreachable while Tandem is unlicensed, because the `/mcp` handshake is refused (#1521); `tandem doctor` and `GET /api/diagnostics` stay available regardless, and doctor reports the licence state as its own row.
 
@@ -1370,8 +1286,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `POST /api/rename` | Rename an on-disk file. | origin + loopback |
 | `POST /api/upload` | Open uploaded content (no disk path). | **one layer** |
 | `POST /api/scratchpad` | New scratchpad tab. | origin + loopback |
-| `POST /api/convert` | Convert `.docx` to Markdown. | origin (no loopback assert — the path-wide one covers it) |
-| `POST /api/apply-changes` | Write accepted suggestions into a `.docx`. | origin |
+| `POST /api/convert` | Save As on a `.pmd`: write a Markdown copy beside it. | origin (no loopback assert — the path-wide one covers it) |
 | `GET /api/document/raw` | Raw document bytes. | loopback-only by hand |
 | `POST /api/document/reload` | Reload the document from disk. | origin + loopback |
 | `POST /api/document/window-copy` | What an editor window still held when the server restarted under it (#2837). The body is the state of the window's old Y.Doc (`application/octet-stream`, 64 MiB), read as evidence and never merged into the open document. `part=text` keeps its text as an "unsaved edits" backup, or as a new scratchpad for a document that has no backups; `part=comments` writes the user's own pending comments that never arrived onto the open document, and answers `409 MODE_PENDING` until the window's `mode` matches the server's, so a comment made in Solo is not announced. `404` for `comments` when the document is not open. `503 BUSY` while another copy is being read. The editor's alone. | origin + loopback |
@@ -1380,8 +1295,12 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET /api/document/compare` | The compare view: the document as the next save would write it, beside the file on disk (`against=disk`) or a backup by name; the file read capped at 2 MB, the document at 2M characters (`truncated`). `.md`/`.txt` only (ADR-057 PR 4). | loopback-only by hand |
 | `GET /api/pmd/view` | What the editor draws from an open `.pmd`'s other sections: the style's page breaks and number marks (`number-decimal`, `number-group`, `number-minus`), the form's values, the meta's `lang` and the manifest of its checked image assets (`file-io/pmd/assets.ts`). Read from the registered file in the worker, cached until its size or mtime changes; an upload answers the default view, a file past the size cap answers 413 and an unreadable or unparseable one 503 (the editor then keeps the view it has). The editor's alone: no MCP tool or channel route reads it. | loopback-only by hand |
 | `GET /api/pmd/asset` | One checked image asset of an open `.pmd`, by the id and version (`v`, a hash of its bytes) the view's manifest named; 404 for any other, for a file that is gone and for a version whose parse failed; 503 for any other failure (a busy parse queue, a file another program holds open, a worker that exited, the last only once per file version), which the editor retries. Its bytes come from the same parse as the view, held in a 64 MB LRU across documents; the type comes from a fixed table, with `nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'`, `X-Frame-Options: DENY` and `no-store`, and a `no-cors` request from another origin (another page's `<img>`, another loopback port included) is refused when the browser sends `Sec-Fetch-*` headers (CORP still withholds the bytes from one that doesn't). A CORS `fetch` from an allowlisted localhost origin is answered, like every `/api` GET. Concurrent requests for one document share one parse. An upload answers 404. The editor's alone. | loopback-only by hand |
+| `GET /api/pmd/pages` | An open `.pmd` laid out into real pages (LAYOUT.md) from the file on disk, by the reference implementation's WebAssembly module (`vendor/pmd-web/`, `file-io/pmd/layout-engine.ts`) in its own long-lived worker (`file-io/pmd-pages-worker.ts`, one job at a time, 15 s limit, the module's memory capped at 512 MB). The file's recorded `%PMD:layout` section is removed first, and every image that is not a checked PNG or JPEG (every SVG among them) is replaced by a grey box of the same size. Answers the page count, the page size in points, the page labels, the layout's problems (capped at 100), and `key`, which names this layout; a file past the size cap answers 413, one the engine cannot lay out 422 `CANNOT_LAY_OUT`, any other failure 503. With `live=1&sv=<base64url state vector>` it lays out instead the text a save would write now (the file merged with the editor's unsaved edits; the merge runs in the pages worker, never in the parse queue, so it cannot delay a save), answering `{ behind: true }` until the server's Y.Doc holds every change the vector names, a state vector that does not decode 400, one over 8,000 characters (`MAX_SV_CHARS`) the file's own pages, and the file's own pages with `unmerged: true` when the edits cannot be merged. Every answer also carries `live`, `kinds` (the editor's top-level block kinds the laid-out body loads as) and `hits` (whether its pages carry click targets: off for a reshaping merge and under an external conflict). Answered only to Tandem's own window (`mayReadOwnWindowSetting`), because a layout costs a worker's time. An upload answers 404. The editor's alone. | loopback-only by hand, own window |
+| `GET /api/pmd/page` | Page `n` (from 0) of the layout `key` names (the file's, or the document's live one while the file is unchanged since that merge), as SVG inside JSON (`{ svg, hits? }`, never an `image/svg+xml` response), checked line by line against the grammar the module writes (`checkPageSvg`) before it leaves the server. `hits` holds the page's click targets: one row per run of words (`[baseline, firstX, lastX, path]`, numbers only, at most 20,000 a page) and the block paths they name. A `key` the document no longer holds answers 409 and the editor asks for the pages again. Same gate as `/api/pmd/pages`. | loopback-only by hand, own window |
+| `GET /api/pmd/pdf` | An open `.pmd` as a PDF, for **Export as PDF** in the Pages view: with `sv=<base64url state vector>` (required; one past 8,000 characters is not compared, and the server's text is exported), the text a save would write now (the file merged with the editor's unsaved edits), with its recorded layout and its `%PMD:comments` section removed and unchecked images replaced as for the pages, drawn by the module's `pmd_pdf` and then checked by `file-io/pmd/pdf-check.ts` before it leaves the worker: an allowlist reader that walks the file from its trailer by role, refuses any key a role does not list, any object the walk does not reach and any cross-reference entry that does not land on an object it read, and allows only `http://`, `https://` and `mailto:` (no `?` or `%`) links written in printable ASCII. Each export runs in a worker of its own (15 s limit), one at a time: a second answers 429 `BUSY`. Answers `{ behind: true }` until the server holds the vector's changes, `application/pdf` with `Content-Disposition: attachment` (no file name), `nosniff` and `no-store`; 422 `PDF_LINKS` with up to three refused targets as `links`, 409 `CANNOT_MERGE` when a save would refuse the edits, 413 past the size cap, 422 `CANNOT_EXPORT` when the engine cannot draw the file or the checker refuses its output, 503 otherwise. Same gate as `/api/pmd/pages`; an upload answers 404. The editor's alone. | loopback-only by hand, own window |
 | `POST /api/external-conflict/resolve` | Answer the keep-vs-reload banner. Keep snapshots the version on disk first; Reload keeps the unsaved edits first, answering `409 BACKUP_FAILED` when it can't (then `discardUnsavedEdits: true`, a strict boolean valid only with Reload) (ADR-057 PR 3). | origin + loopback |
 | `POST /api/read-only-file/resolve` | Answer the read-only-file prompt (#2273): `overwrite` (POSIX only) or `dismiss`, naming the prompt's `documentId` and `detectedAt`. | origin + loopback |
+| `POST /api/pmd/comments` | The user's answer for one open `.pmd`: do the comments made in Tandem go into the file (`{ documentId, answer: "in" \| "out", name }`). Stored for the file in `pmd-comments.json`; the file is saved when the answer is, or was, `"in"`, and the reply carries that save's result. No MCP tool can give this answer. | Tandem's own window + loopback |
 | `POST /api/document/make-editable` | The status bar's **Make editable** / **Edit a copy** (#1590): `{documentId}`, required. A read-only file of the user's own becomes editable in place; a `.md` file that came with Tandem, or an uploaded one, opens as an editable scratchpad copy. Answers `{how: "in-place" \| "copy", documentId}`. While the document stays open nothing else clears its read-only flag: not a second open, not `force`, and no MCP tool. | Tandem's own window + loopback |
 | `POST /api/annotation-reply` | Post a reply to an annotation. | **one layer** |
 | `POST /api/remove-annotation` | Delete an annotation (the browser's Archive). With `highlightToggle: true` (the highlight toggle-off and eraser, #2553; needs `documentId`, optional `expectColor`), the server deletes only a pending, empty user highlight of that color, and answers `200 {data: {removed: false, reason}}` with no toast when the record is `absent`, `changed`, or its document is not open (`no-document`). | **one layer** |
@@ -1398,10 +1317,11 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET/POST /api/models` | The models registry (Settings → Models & chat), with an ETag. | POST: Tandem's own window only (exact `Origin`, `src/server/models/own-window.ts`, #2404); GET: own window only while local models are on, LAN-scrubbed |
 | `GET/POST /api/models/local-settings` | Whether local models may comment and suggest changes. | loopback; Tandem's own window only |
 | `GET/POST /api/models/chat-answerer` | Who answers chat (`claude` or `local`), and whether a local model would answer now. | loopback; Tandem's own window only |
+| `GET/POST /api/codex/wake` | Whether Tandem wakes a Codex session the user opened, how many it could wake now, and why the last try failed. | loopback; Tandem's own window only |
 | `POST/DELETE /api/models/secrets/:ref` | Store (`{secret, endpoint}`) or remove a local model's API key, in `model-keys.json` in app data. It is sent only to the origin of the `endpoint` it was saved with. There is no read route. | loopback; Tandem's own window only |
 | `GET/POST /api/launcher/*` | Claude launcher status, nonce, relaunch, working directory. | origin + loopback + nonce; relaunch, start-fresh and the deferred start answer 403 `LAUNCHER_UNLICENSED` (with the licence envelope) while Tandem is unlicensed; relaunch with `allowAccountSwitch: true` and settings with `skipSafetyCheck: true` also need Tandem's own window |
-| `GET /api/acp/status` · `GET/POST /api/acp/managed-agent` · `GET/POST /api/acp/settings` | The assistant Tandem runs itself (Claude Code or OpenCode, ADR-060), its state and start mode. | status: loopback-readable, error details only for Tandem's own window; the rest: loopback; Tandem's own window only, plus the per-launch token on desktop |
-| `POST /api/acp/{start,stop,relaunch,cancel}` · `GET /api/acp/permissions` · `GET /api/acp/permissions/stream` · `POST /api/acp/permissions/decide` | Run that OpenCode and answer its cards. | loopback; Tandem's own window only, plus the per-launch token on desktop; start, relaunch and Allow are refused while Tandem is unlicensed |
+| `GET /api/acp/status` · `GET/POST /api/acp/managed-agent` · `GET/POST /api/acp/settings` | The assistant Tandem runs itself (Claude Code, OpenCode or Codex; ADR-060), its state and start mode. | status: loopback-readable, error details only for Tandem's own window; the rest: loopback; Tandem's own window only, plus the per-launch token on desktop |
+| `POST /api/acp/{start,stop,relaunch,cancel}` · `GET /api/acp/permissions` · `GET /api/acp/permissions/stream` · `POST /api/acp/permissions/decide` | Run that agent, when it is not Claude, and answer its cards. | loopback; Tandem's own window only, plus the per-launch token on desktop; start, relaunch and Allow are refused while Tandem is unlicensed |
 | `/api/channel-*`, `DELETE /api/chat` | Channel shim + monitor transport. | carved out of the loopback invariant by name; `POST /api/channel-reply` answers 403 `LICENSE_REQUIRED` while Tandem is unlicensed |
 | `/api/wake` | WebSocket upgrade for the self-armed idle watch (ADR-049). | own Origin guard; never reaches Express; refused 403 (JSON body) while unlicensed, and a live socket is closed `4403 LICENSE_REQUIRED` |
 
@@ -1560,8 +1480,6 @@ Open a file from uploaded content (no disk path). Used by the editor's drag-and-
 { "fileName": "notes.md", "content": "# My Notes\n\nSome content..." }
 ```
 
-For binary formats (.docx), `content` is base64-encoded.
-
 **Response (200):**
 ```json
 { "data": { "documentId": "notes-x1y2z3", "fileName": "notes.md", "format": "md", "readOnly": true, "source": "upload", "filePath": "upload://uuid/notes.md", ... } }
@@ -1575,7 +1493,7 @@ Uploaded files are always read-only — there is no disk path to save to. The sy
 
 Every `/api/*` route registered today passes the CORS + Host middleware explicitly as its `mw` argument. It is threaded **per route**, not mounted path-wide — only `enforceLoopbackMutation` is `app.use("/api", …)` — so a registration that omits `mw` loses both the CORS allowlist and the Host-header DNS-rebinding check (`isHostAllowed`). True by convention, not by construction.
 
-The allowlist is three origins: `http(s)://127.0.0.1` and `http(s)://tauri.localhost` with any port, plus the Linux Tauri scheme `tauri://localhost` matched as an **exact string, never a `tauri://*` wildcard**. Bare `localhost` was narrowed out in PR #637. Absence of `Access-Control-Allow-Origin` is the denial — never `null` (#1291). Full posture: [security.md](security.md#cors-allowlist). The body size limit is 70 MB for `/api/upload`: whole files arrive as JSON, base64 for binary formats, and text as a JSON string whose escaping expands it. 70 MB covers a 16 MB file at up to ~4.3x, which takes base64 and the 2x of newlines and quotes; a text file made mostly of control characters escapes up to 6x, and over ~11.6 MB it is refused with `413 PAYLOAD_TOO_LARGE` rather than `FILE_TOO_LARGE`; the other routes' limits are in `ROUTE_OWNED_BODY_PARSERS` (`src/server/mcp/api-body-preparse.ts`), and a route not listed there gets 100 kB (#1981).
+The allowlist is three origins: `http(s)://127.0.0.1` and `http(s)://tauri.localhost` with any port, plus the Linux Tauri scheme `tauri://localhost` matched as an **exact string, never a `tauri://*` wildcard**. Bare `localhost` was narrowed out in PR #637. Absence of `Access-Control-Allow-Origin` is the denial — never `null` (#1291). Full posture: [security.md](security.md#cors-allowlist). The body size limit is 70 MB for `/api/upload`: whole files arrive as JSON, base64 for binary formats, and text as a JSON string whose escaping expands it. 70 MB covers a 16 MB file at up to ~4.3x, which takes base64 and the 2x of newlines and quotes; a text file made mostly of control characters escapes up to 6x, and over ~11.6 MB it is refused with `413 PAYLOAD_TOO_LARGE` rather than `FILE_TOO_LARGE`; each other route names its parser from `src/server/mcp/body-parsers.ts`, 100 kB unless it says otherwise (#1981).
 
 ---
 

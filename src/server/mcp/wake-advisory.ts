@@ -46,8 +46,8 @@
  *
  * The arm command itself. Emitting an executable shell command into the same
  * `content` array as document text teaches Claude that Tandem tool output
- * legitimately carries commands to run — which a malicious `.docx` or an
- * imported Word comment can then imitate. The command lives in `SKILL.md`, one
+ * legitimately carries commands to run — which a malicious document or an
+ * imported comment can then imitate. The command lives in `SKILL.md`, one
  * place, and this points at it.
  *
  * No counts and no content either. A pending count would need a read-only,
@@ -106,13 +106,15 @@ export function takeWakeAdvisory(
   // of AI surfacing entirely, and nagging a session into arming a watch is the
   // opposite of the mode's promise.
   //
-  // `indeterminate` is currently silent here, the same as Solo. That is NOT the
-  // fail-closed rule the push gates use, and it is not a settled choice: the
-  // key is absent from server start until the first editor client syncs, so
-  // this suppresses the advisory in the window where it is most needed (#1953).
-  // Whether an indeterminate read should speak is an open policy decision for
-  // Bryan. Until it is made, this gate is left as it is.
-  if (readModeState() !== "tandem") return null;
+  // Only a KNOWN Solo is silent. `indeterminate` speaks (#1953), unlike the push
+  // gates, which fail closed on it: the text is a constant that says nothing
+  // about the user, their documents or how much is waiting, and tandem_status
+  // already reports Tandem mode then. The mode key is saved with the control
+  // session, so it is absent on a first run, after a crash before that
+  // session's first save, or when its file is unreadable. In the crash case
+  // someone in Solo can have this one line said to their Claude before the
+  // editor reconnects. The one shot is spent then, like any other time.
+  if (readModeState() === "solo") return null;
 
   // #1123 A2 (R1.1a): while a local model answers Tandem chat, no tool result
   // carries the advisory, and the once-per-period latch is neither consulted

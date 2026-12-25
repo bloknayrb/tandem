@@ -179,6 +179,7 @@ describe("registry primitives stay out of production code", () => {
       "closeDocument",
       "openDocument",
       "openDocumentWhenReady",
+      "orderDocuments",
       "updateDocumentWhenReady",
       // #2358 PR 5a-3: the owner fields' republish and restore, which write only
       // `Y_MAP_OPEN_DOCUMENTS` from what the last broadcast published (never

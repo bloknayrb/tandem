@@ -33,6 +33,7 @@ import {
   type LauncherSettingsPatch,
   parseLauncherSettings,
 } from "../../shared/launcher/contract.js";
+import { SAVE_ERROR_CODE_SUFFIX_EXEMPT } from "../components/activityCenter.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { otherAgent, tandemAgentName } from "../status/tandem-agent.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
@@ -50,7 +51,7 @@ import {
   fetchLauncherStatus,
   postLauncherMutation,
 } from "./launcher-requests.js";
-import { notifyPmdSave } from "./pmd-actions.js";
+import { notifyPmdSave, reportSaveError } from "./pmd-actions.js";
 import { type Action, registerActions } from "./registry.svelte.js";
 
 /**
@@ -72,19 +73,7 @@ function refusedByLicence(d: ActionDeps, verb: "restarted" | "started" = "restar
 // #1816: both save failure paths below append the structured error code as a
 // `" (CODE)"` parenthetical rather than folding it into the (now-generic)
 // headline message. One formatter keeps that suffix shape identical.
-//
-// Two codes are exempt because their accompanying `reason`/`message` is
-// already a complete sentence, mirroring `formatRenameErrorMessage`
-// (yjsSync.svelte.ts) and `formatActivityMessage` (activityCenter.ts), which
-// suppress the same pair for the same reason: `"UNKNOWN"` is
-// `document-service.ts`'s catch-all fallback when the underlying error
-// carried no `.code`, and carries no information of its own; `"VERIFY_BLOCKED"`
-// (`SaveVerificationError`) pairs with a message built by `blockReasonMessage`
-// specifically to be content-free — including the #1123-0e "your original
-// file was left unchanged" reassurance — so a jargon code tacked on would
-// undercut it rather than add a diagnostic detail.
-const SAVE_ERROR_CODE_SUFFIX_EXEMPT = new Set(["UNKNOWN", "VERIFY_BLOCKED"]);
-
+// The exempt codes, and why, are `formatActivityMessage`'s (activityCenter.ts).
 function errorCodeSuffix(code?: string): string {
   return code && !SAVE_ERROR_CODE_SUFFIX_EXEMPT.has(code) ? ` (${code})` : "";
 }
@@ -195,7 +184,7 @@ export async function createScratchpad({
 
 /**
  * Detect whether the page is running inside the Tauri WebView. Re-implemented
- * here (rather than imported from `cowork/cowork-helpers`) so this module
+ * here (rather than imported from `tauri/runtime`) so this module
  * stays free of UI-tree dependencies — registering builtins at import time
  * must not pull in Svelte component code.
  */
@@ -451,10 +440,7 @@ async function runBrowserSaveAs(
  */
 export async function triggerSave(
   activeDocId: string | null,
-  {
-    announceBusy = false,
-    allowImageLoss = false,
-  }: { announceBusy?: boolean; allowImageLoss?: boolean } = {},
+  { announceBusy = false }: { announceBusy?: boolean } = {},
 ): Promise<boolean> {
   if (!activeDocId) return false;
   if (inflight) {
@@ -473,14 +459,7 @@ export async function triggerSave(
     const resp = await fetch(`${API_BASE}${API_SAVE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // `allowImageLoss` (#1941) is OMITTED unless asked for, rather than sent
-      // as `false`: the server tests `=== true`, so the two are identical on
-      // the wire, and an absent field keeps every ordinary save's body exactly
-      // what it was.
-      body: JSON.stringify({
-        documentId: activeDocId,
-        ...(allowImageLoss ? { allowImageLoss: true } : {}),
-      }),
+      body: JSON.stringify({ documentId: activeDocId }),
     });
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({}));
@@ -488,10 +467,6 @@ export async function triggerSave(
       console.warn("[Tandem] Save failed:", message);
       notifyUser("error", `Save failed: ${message}`);
     } else {
-      // Surface export-fidelity downgrades (#1145, 0c). The server already
-      // returns these on a .docx save (SaveResult.fidelityWarnings) but the
-      // success body was previously dropped here. The persistent fidelity
-      // notice carries the specifics; this is the immediate "it happened" nudge.
       // `notifyUser` covers two windows at once: before App has bound the bag, and
       // after it has released it (this fetch can settle long after an ErrorBoundary
       // recovery tore the old App down). In both it reports the drop, never swallows it.
@@ -501,10 +476,9 @@ export async function triggerSave(
           reason?: string;
           errorCode?: string;
           skipCode?: string;
-          fidelityWarnings?: string[];
-          integrityWarnings?: string[];
-          unpreservedImports?: number;
           pmdNotices?: string[];
+          noticeId?: string;
+          spot?: { from: number; to: number };
         };
       } | null;
       // A skipped or failed save is HTTP 200, so `resp.ok` alone would fire StatusBar's
@@ -527,10 +501,7 @@ export async function triggerSave(
         // fs error or its absolute path here, loopback or not); `errorCode`
         // is the one technical detail that does travel, appended as a
         // parenthetical rather than folded into the headline.
-        notifyUser(
-          "error",
-          `Save failed: ${result.reason ?? "The document could not be saved."}${errorCodeSuffix(result.errorCode)}`,
-        );
+        reportSaveError(activeDocId, result);
         return false;
       }
       if (result?.status !== "saved") {
@@ -538,47 +509,6 @@ export async function triggerSave(
         return false;
       }
       ok = true;
-      // Post-write verification advisory (#1123 0e) — louder + distinct from an
-      // announced downgrade: the save may have lost content UNEXPECTEDLY. Point
-      // at the restore on-ramp; the persistent notice carries the specifics.
-      // Deliberately NOT folded into the "N features simplified" line below.
-      const integrity = json?.data?.integrityWarnings?.length ?? 0;
-      if (integrity > 0) {
-        notifyUser(
-          "error",
-          'Saved, but some content may not have been preserved — your original is backed up. See the document notice, or run "Version history: restore a backup…" from the command palette.',
-        );
-      }
-      // Two distinct facts, ONE toast (#1142 G3). A third toast would fire on
-      // almost every .docx save — nearly any real Word file has an unrecognized
-      // style — and a three-toast stack trains people to dismiss it unread,
-      // destroying the signal G3 exists to send.
-      //
-      // Deliberately NO number on the unpreserved-imports half: it counts fidelity-report
-      // LINES (feature categories), and that list is capped, so "N Word features" would be
-      // a falsifiable claim on the one surface built for honesty; the notice has the counts.
-      //
-      // It repeats on every save, NOT because "the loss is re-incurred" (after the
-      // first save the file on disk already lacks those features) but because the
-      // comparison is against the BACKED-UP ORIGINAL, which the user can still get back.
-      const downgraded = json?.data?.fidelityWarnings?.length ?? 0;
-      const unpreserved = json?.data?.unpreservedImports ?? 0;
-      if (downgraded > 0 && unpreserved > 0) {
-        notifyUser(
-          "warning",
-          `Saved — ${downgraded} Word feature${downgraded === 1 ? " was" : "s were"} simplified on export, and the backed-up original has features this file doesn't. See the document notice for details.`,
-        );
-      } else if (downgraded > 0) {
-        notifyUser(
-          "warning",
-          `Saved — ${downgraded} Word feature${downgraded === 1 ? " was" : "s were"} simplified on export; see the document notice for details.`,
-        );
-      } else if (unpreserved > 0) {
-        notifyUser(
-          "warning",
-          "Saved — the backed-up original has Word features this file doesn't. Your original can still be restored; see the document notice for details.",
-        );
-      }
       notifyPmdSave(json);
     }
   } catch (err) {

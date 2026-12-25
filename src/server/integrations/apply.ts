@@ -72,7 +72,9 @@ import {
 import {
   ERROR_CODE_CONFIG_MALFORMED,
   ERROR_CODE_CONFIG_TOO_LARGE,
+  isOtherClient,
   MAX_CLIENT_CONFIG_BYTES,
+  type TargetKind,
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
 import {
@@ -107,27 +109,20 @@ import {
   prepareBridgeCopy,
   pruneBridgeCopies,
 } from "./bridge-copy.js";
+import { durableRunningNode, hasGitAncestor, mayKeepClaudeCodeNode } from "./claude-code-node.js";
 import { devClientConfigHome } from "./client-config-home.js";
 import {
   BARE_NODE,
   findSystemNodeAsync,
   isAppImageMountPath,
-  isDurableNodeRealPath,
   isRecordedPathAbsolute,
   isRecordedPathGone,
   isScratchPath,
-  meetsSystemNodeFloor,
   peekSystemNode,
   probeNodeBinary,
   resolveNodeBinary,
-  screenedRealPath,
-  stableManagerPath,
 } from "./node-binary.js";
-import {
-  detectOpencodeTargets,
-  removeOpencodeConfigEntryForScrub,
-  rotateOpencodeToken,
-} from "./opencode-config.js";
+import { detectOtherClients, removeOtherClientEntry, rotateOtherClient } from "./other-clients.js";
 import {
   assertPathSafe,
   ConfigRefusalError,
@@ -268,6 +263,8 @@ export function resolveStdioBridgeDist(
 const STDIO_BRIDGE_DIST = resolveStdioBridgeDist();
 
 const MCP_URL = `http://127.0.0.1:${DEFAULT_MCP_PORT}`;
+/** Where an MCP client on this computer reaches this server. */
+export const TANDEM_MCP_ENDPOINT = `${MCP_URL}/mcp`;
 
 /**
  * `homeOverride`, else the development/test stand-in home (only when the build
@@ -625,36 +622,6 @@ export function durableBridgeScript(): string | null {
 }
 
 /**
- * The running Node, if it may be recorded: not the bare name, not a
- * translocated `.app` or an AppImage mount, and — for the desktop sidecar — not
- * a checkout build; for any other process, the same durability rules as a
- * system Node, on its screened real path.
- */
-export function durableRunningNode(
-  env: NodeJS.ProcessEnv = process.env,
-  runningVersion: string = process.version,
-): string | null {
-  // The same 22.12 floor a PATH Node must meet. This one needs no probe: the
-  // running Node is this process.
-  if (!meetsSystemNodeFloor(runningVersion)) return null;
-  const exec = resolveNodeBinary();
-  if (exec === BARE_NODE) return null;
-  if (isAppTranslocatedPath(exec) || isAppImageMountPath(exec, env)) return null;
-  if (isTauriSidecar() && isBundledSidecarNode(exec)) {
-    // The same scratch / removable-volume refusal as every other recorded path:
-    // a desktop app run from a mounted disk image or an extracted copy under
-    // /tmp has a Node that disappears with it.
-    if (isScratchPath(exec)) return null;
-    return hasGitAncestor(dirname(exec), existsSync) ? null : exec;
-  }
-  const real = screenedRealPath(exec);
-  if (real === null || !isDurableNodeRealPath(real, { env })) return null;
-  // Homebrew's and Scoop's stable link where one fronts this Node: their
-  // upgrades delete the versioned directory `process.execPath` names.
-  return stableManagerPath(real, { env });
-}
-
-/**
  * The Node Claude Code's entry should name: system first, then the durable
  * running one. Never probes: it reads what {@link warmClaudeCodeBridge} left
  * (`peekSystemNode`), so a caller that did not warm gets the running Node. The
@@ -815,7 +782,7 @@ export function buildMcpEntries(
   return entries;
 }
 
-export type TargetKind = "claude-code" | "claude-desktop" | "opencode";
+export type { TargetKind };
 
 export interface DetectedTarget {
   label: string;
@@ -837,7 +804,7 @@ export const MSIX_PACKAGE_PATTERN = /^Claude_[A-Za-z0-9]+$/;
  *
  * Deliberately wider than {@link MSIX_PACKAGE_PATTERN}. A removal pass must
  * be as wide as everywhere a Tandem entry could have ended up: the desktop's
- * Cowork installer writes under `AnthropicPBC.Claude*`, and a Claude Desktop
+ * Cowork setup, removed since, wrote under `AnthropicPBC.Claude*`, and a Claude Desktop
  * re-published under that name could carry its config, Tandem's entry
  * included, with it. Setup never writes there (#2144, decided by Bryan
  * 2026-10-06: widen removal only).
@@ -1105,9 +1072,8 @@ function detectWith(
     targets.push({ label: "Claude Desktop", configPath: desktopConfig, kind: "claude-desktop" });
   }
 
-  // OpenCode — cross-platform (ADR-060 D3). Screened and detected via lstatSync
-  // before the win32 MSIX block (whose early returns would otherwise skip it).
-  targets.push(...detectOpencodeTargets(opts, onLeafRefused));
+  // Before the win32 MSIX block, whose early returns would otherwise skip them.
+  targets.push(...detectOtherClients(opts, onLeafRefused));
 
   // Claude Desktop (MSIX) — Windows only.
   // MSIX-packaged installs (Microsoft Store) redirect %APPDATA% to a per-package
@@ -1754,7 +1720,7 @@ export async function applyConfig(configPath: string, opsIn: ApplyOps): Promise<
 
 export type RemoveEntriesResult =
   | ConfigReadRefusal
-  /** `left` names OpenCode files that still hold (or may hold) the entry and
+  /** `left` names OpenCode or Codex files that still hold (or may hold) the entry and
    *  that Tandem won't edit, so no caller can report a clean removal. */
   | { status: "removed"; removed: RemovableEntry[]; left?: string[] }
   | { status: "left-in-place"; left: string[] }
@@ -1907,15 +1873,6 @@ export async function removeConfigEntries(
   return { status: "removed", removed };
 }
 
-/** Dispatch MCP entry removal by target kind so uninstall-scrub cleans `opencode.json` too. */
-export async function removeTargetConfigEntries(
-  target: DetectedTarget,
-  keys: RemovableEntry[],
-): Promise<RemoveEntriesResult> {
-  if (target.kind === "opencode") return removeOpencodeConfigEntryForScrub(target.configPath);
-  return removeConfigEntries(target.configPath, keys);
-}
-
 /**
  * What {@link repairEntryInPlace} alone can return.
  *
@@ -1946,7 +1903,15 @@ type EntryRepairResult =
   | { status: "converged" }
   /** `from`/`to` are null when only the SCRIPT path needed repair — the two are
    *  checked independently, so either can move without the other. */
-  | { status: "rewritten"; from: string | null; to: string | null; scriptRefreshed: boolean };
+  | {
+      status: "rewritten";
+      from: string | null;
+      to: string | null;
+      scriptRefreshed: boolean;
+      /** The recorded Node is not known to be gone, but does not pass the rules a
+       *  new one must (#2480), so it was replaced. */
+      nodeRefused?: true;
+    };
 
 export type RefreshNodeBinaryResult = ConfigReadRefusal | EntryRepairResult;
 
@@ -2177,23 +2142,6 @@ export function isDurableInstallLayout(
     return !hasGitAncestor(dirname(script), exists);
   }
   return false;
-}
-
-/**
- * Does `dir` or any ancestor contain a `.git`?
- *
- * `exists`, not `isDirectory`: in a git worktree or submodule `.git` is a FILE
- * holding a `gitdir:` pointer, and this repo uses worktrees — an `isDirectory`
- * test would wave a worktree through as an installed bundle.
- */
-function hasGitAncestor(from: string, exists: (p: string) => boolean): boolean {
-  let dir = from;
-  for (;;) {
-    if (exists(join(dir, ".git"))) return true;
-    const parent = dirname(dir);
-    if (parent === dir) return false;
-    dir = parent;
-  }
 }
 
 /**
@@ -2446,6 +2394,32 @@ function repairEntryInPlace(
   };
 }
 
+/** Which Node a repaired bridge entry names: the recorded one, or this
+ *  install's (`current`). The rules are {@link repairClaudeCodeBridgeEntry}'s. */
+function pickBridgeNode(
+  recorded: string,
+  current: string,
+  entry: { gone: boolean; movedForward: boolean; scriptRefreshed: boolean },
+): { to: string; nodeRefused: boolean } {
+  if (recorded === current) return { to: recorded, nodeRefused: false };
+  const recordedBundled = isBundledSidecarNode(recorded);
+  const currentBundled = isBundledSidecarNode(current);
+  // A forward move also takes this install's Node — except that a live system
+  // Node is never traded for the bundled one. The move is one-directional, so
+  // the Node it brings cannot flip back either.
+  const keepsLiveSystemNode = currentBundled && !recordedBundled;
+  if (
+    entry.gone ||
+    (entry.movedForward && !keepsLiveSystemNode) ||
+    (recordedBundled && !currentBundled)
+  ) {
+    return { to: current, nodeRefused: false };
+  }
+  // Written back beside a new script, so screened like a new one (#2480).
+  const nodeRefused = entry.scriptRefreshed && !mayKeepClaudeCodeNode(recorded);
+  return { to: nodeRefused ? current : recorded, nodeRefused };
+}
+
 /**
  * Repair a Tandem-written Claude Code bridge entry (the `tandem` key, already
  * classified `ours-node`). The rules, from §3.6 "Re-picking Node":
@@ -2465,6 +2439,10 @@ function repairEntryInPlace(
  *   the bundled one (a desktop started from the dock usually sees no system
  *   Node on its PATH; taking its pick would put every terminal on the Node a
  *   desktop update replaces).
+ * - A recorded Node that would be written back beside a new script is screened
+ *   again (#2480, `mayKeepClaudeCodeNode`): one that no longer passes moves to
+ *   this install's Node, the bundled one included. An entry nothing else makes
+ *   Tandem rewrite is not touched for this.
  */
 function repairClaudeCodeBridgeEntry(
   record: Record<string, unknown>,
@@ -2498,17 +2476,12 @@ function repairClaudeCodeBridgeEntry(
   }
 
   const gone = isRecordedPathGone(command, deps.probe);
-  // A forward move also takes this install's Node — except that a live system
-  // Node is never traded for the bundled one (`keepsLiveSystemNode`). The move
-  // is one-directional, so the Node it brings cannot flip back either.
-  const keepsLiveSystemNode =
-    isBundledSidecarNode(bridge.command) && !isBundledSidecarNode(command);
-  const wantsRewrite =
-    gone ||
-    (movedForward && !keepsLiveSystemNode) ||
-    (isBundledSidecarNode(command) && !isBundledSidecarNode(bridge.command));
-  const commandRewrite =
-    wantsRewrite && bridge.command !== command ? { from: command, to: bridge.command } : null;
+  const { to, nodeRefused } = pickBridgeNode(command, bridge.command, {
+    gone,
+    movedForward,
+    scriptRefreshed,
+  });
+  const commandRewrite = to !== command ? { from: command, to } : null;
   const noValidReplacement = gone && commandRewrite === null;
 
   if (commandRewrite === null && !scriptRefreshed) {
@@ -2524,6 +2497,7 @@ function repairClaudeCodeBridgeEntry(
       from: commandRewrite?.from ?? null,
       to: commandRewrite?.to ?? null,
       scriptRefreshed,
+      ...(nodeRefused ? { nodeRefused: true as const } : {}),
     },
   };
 }
@@ -2555,7 +2529,17 @@ function keepWorkingClaudeCodeBridge(
   const shape = classifyClaudeCodeTandemEntry(existing.mcpServers?.tandem, MCP_URL);
   if (shape.kind !== "bridge") return ops;
   const { command, script } = shape;
-  if (!isRecordedPathAbsolute(command) || probeNodeBinary(command) !== true) return ops;
+  // Screened first: `probeNodeBinary` follows links, `mayKeepClaudeCodeNode`
+  // refuses one whose target it has not judged.
+  if (!mayKeepClaudeCodeNode(command) || probeNodeBinary(command) !== true) {
+    console.error(
+      "[Tandem] Not keeping the Node path in Claude Code's tandem entry: it is missing, could not " +
+        "be checked, or is in a place Tandem does not record (such as a temporary folder or one " +
+        "other users can change). Writing a direct connection instead, which works; an installed " +
+        "Tandem sets the entry up again the next time it starts, if it finds a Node it can record.",
+    );
+    return ops;
+  }
   if (rejectUnsafeWindowsPrefix(script) !== null || probeNodeBinary(script) !== true) return ops;
   const token = bearerTokenOf(planned.headers?.Authorization) ?? undefined;
   console.error(
@@ -2860,7 +2844,11 @@ export async function refreshAllMcpEntryBinaries(
           result.from === null
             ? "script path refreshed"
             : `${result.from} → ${result.to}` +
-              (result.scriptRefreshed ? ", script path also refreshed" : "");
+              (result.scriptRefreshed ? ", script path also refreshed" : "") +
+              (result.nodeRefused
+                ? "; the old Node could not be checked, or is in a place Tandem does not record, " +
+                  "such as a temporary folder or one other users can change"
+                : "");
         changeLines.push(`[Tandem] Repaired the ${entryKey} entry in ${target.label} (${what}).`);
       } else if (result.status === "skipped") {
         skipLines.push(
@@ -2897,8 +2885,7 @@ export async function refreshAllMcpEntryBinaries(
     );
   };
 
-  // OpenCode's file holds no Claude entry to refresh.
-  targetLoop: for (const target of targets.filter((t) => t.kind !== "opencode")) {
+  targetLoop: for (const target of targets.filter((t) => !isOtherClient(t))) {
     /** The last read's "left untouched" lines, printed once when this config settles. */
     let skipLines: string[] = [];
     try {
@@ -3556,6 +3543,12 @@ export function shouldRegisterChannelShim(
   return override ?? false;
 }
 
+/** Take Tandem's entries out of any client's config, for uninstall. */
+export const removeTargetConfigEntries = (target: DetectedTarget, names: RemovableEntry[]) =>
+  isOtherClient(target)
+    ? removeOtherClientEntry(target)
+    : removeConfigEntries(target.configPath, names);
+
 /** Re-exported for `tandem setup` orchestration in `src/cli/setup.ts`. */
 export { CHANNEL_DIST, MCP_URL, PACKAGE_ROOT, resolveCliVersion, STDIO_BRIDGE_DIST };
 
@@ -3739,6 +3732,8 @@ export async function applyConfigWithToken(
   staleTokenTargets: { label: string; kind: TargetKind }[];
   /** Installs found with no Tandem entry to update: a rotation adds none. */
   unconnected: string[];
+  /** Installs whose entry never holds a token, so a rotation changes nothing. */
+  tokenless: string[];
 }> {
   // `homeOverride` exists for tests only, and it earns its keep: the
   // preserve-vs-re-derive distinction below is a property of the WIRING, not of
@@ -3750,11 +3745,13 @@ export async function applyConfigWithToken(
   const errors: string[] = [];
   const staleTokenTargets: { label: string; kind: TargetKind }[] = [];
   const unconnected: string[] = [];
+  const tokenless: string[] = [];
   for (const t of targets) {
     try {
-      if (t.kind === "opencode") {
-        if (await rotateOpencodeToken(t.configPath, `${MCP_URL}/mcp`, token)) updated++;
-        else unconnected.push(t.label);
+      if (isOtherClient(t)) {
+        const outcome = await rotateOtherClient(t, TANDEM_MCP_ENDPOINT, token);
+        if (outcome === "updated") updated++;
+        else (outcome === "unconnected" ? unconnected : tokenless).push(t.label);
         continue;
       }
       const preserveShim = await resolveChannelShimIntent(
@@ -3796,5 +3793,5 @@ export async function applyConfigWithToken(
       errors.push(`${t.label}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return { updated, errors, staleTokenTargets, unconnected };
+  return { updated, errors, staleTokenTargets, unconnected, tokenless };
 }

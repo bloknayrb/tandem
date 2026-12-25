@@ -49,7 +49,7 @@ The [History map](maps/history.md) indexes the dated plans, reviews, spikes and 
 | [History](maps/history.md) | Dated plans, reviews, spikes and design records |
 | [Glossary](glossary.md) | Every term above, in plain language |
 
-Several features are built but switched off in releases. The docs call this "ships dark"; the
+Some features are built but switched off in releases. The docs call this "ships dark"; the
 [glossary](glossary.md#ships-dark) lists them, and no map presents one as available.
 
 ## Reading these docs in Obsidian

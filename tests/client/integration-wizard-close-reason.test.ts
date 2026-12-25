@@ -109,15 +109,6 @@ vi.mock(import("../../src/client/hooks/useClaudeCliStatus.svelte"), () => ({
   }),
 }));
 
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: null,
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
-
 // The "AI models: Set up" button renders only with the flag on, on the
 // connect step AND on Done; one case below presses it on Done. Every other
 // case here is independent of the flag. Lit as the other mock-true files do

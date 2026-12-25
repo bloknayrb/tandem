@@ -39,8 +39,9 @@ export function makeShutdownHandler(deps: ShutdownRouteDeps): Handler {
     // assertOriginAllowlisted rejects. A process-kill endpoint must never
     // be reachable from the network, even by a caller holding a valid Bearer
     // token on a TANDEM_BIND_HOST LAN bind: remote shutdown is a DoS
-    // primitive the LAN opt-in did not consent to, and the only legitimate
-    // caller (the Tauri shell's reqwest client) is always loopback.
+    // primitive the LAN opt-in did not consent to, and the legitimate callers
+    // (the Tauri shell's reqwest client, and curl run by the Windows installer
+    // before it closes an open Tandem) are always loopback.
     if (!isLoopback(req.socket.remoteAddress)) {
       res.status(403).json({
         error: "FORBIDDEN",
@@ -52,7 +53,8 @@ export function makeShutdownHandler(deps: ShutdownRouteDeps): Handler {
     // 2. CSRF gate: when an Origin header IS present (browser caller), it
     // must be on the localhost/Tauri allowlist — same check the mutating
     // integration routes use. An ABSENT Origin is allowed: the primary caller
-    // is the Tauri shell's reqwest client (sends no Origin header), and
+    // is the Tauri shell's reqwest client (sends no Origin header, as the
+    // installer's curl doesn't: `src-tauri/windows/installer-hook.nsi`), and
     // browsers always attach Origin to cross-site POSTs, so a missing Origin
     // cannot be a CSRF vector.
     const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;

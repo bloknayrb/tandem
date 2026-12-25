@@ -1,5 +1,6 @@
 import {
   ACP_ENABLED,
+  type AcpAgentKind,
   type AcpSettingsPatch,
   type AcpStatusResponse,
   API_ACP_CANCEL,
@@ -9,17 +10,18 @@ import {
   API_ACP_START,
   API_ACP_STATUS,
   API_ACP_STOP,
+  isAcpAgentKind,
   type ManagedAgentKind,
 } from "../../shared/acp/contract";
 import { desktopAcpAuthHeaders } from "../utils/desktop-acp-token";
 import { API_BASE } from "../utils/fileUpload";
 
 /**
- * Reactive store for managed ACP agent status & actions (OpenCode v1, ADR-060).
+ * Reactive store for managed ACP agent status & actions (OpenCode or Codex, ADR-060).
  *
  * Dark-flag invariant: when `ACP_ENABLED` is false, performs ZERO network
  * requests, starts ZERO timers, and always reports `status = null` and
- * `isOpencodeActive = false`.
+ * `activeAgent = null`.
  */
 
 const DEFAULT_POLL_MS = 4_000;
@@ -34,7 +36,8 @@ const stores = new Set<() => Promise<unknown>>();
 
 export interface AcpStatusStore {
   readonly status: AcpStatusResponse | null;
-  readonly isOpencodeActive: boolean;
+  /** The agent other than Claude that Tandem runs, or null. */
+  readonly activeAgent: AcpAgentKind | null;
   readonly loading: boolean;
   readonly error: string | null;
   /** Whether `error` is why an action failed, and not a failed read. */
@@ -173,7 +176,7 @@ export function createAcpStatusStore(opts?: {
     let skipped = 0;
     pollTimer = setInterval(() => {
       if (!getActive()) return;
-      const idle = status !== null && status.managedAgent !== "opencode";
+      const idle = status !== null && !isAcpAgentKind(status.managedAgent);
       if (idle && skipped < IDLE_POLLS_SKIPPED) {
         skipped += 1;
         return;
@@ -198,8 +201,9 @@ export function createAcpStatusStore(opts?: {
     get status() {
       return status;
     },
-    get isOpencodeActive() {
-      return isEnabled && status !== null && status.enabled && status.managedAgent === "opencode";
+    get activeAgent() {
+      if (!isEnabled || !status?.enabled) return null;
+      return isAcpAgentKind(status.managedAgent) ? status.managedAgent : null;
     },
     get loading() {
       return loading;

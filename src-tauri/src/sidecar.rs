@@ -39,7 +39,7 @@
 //! **`#[tauri::command]` names are not module-qualified**, so `restart_sidecar`
 //! stays `restart_sidecar` on the wire; the `generate_handler!` entry in
 //! `lib.rs` becomes `sidecar::`-qualified, matching `pending_update::`,
-//! `context_menu::`, `native_theme::` and `cowork_commands::`. Its `pub(crate)`
+//! `context_menu::` and `native_theme::`. Its `pub(crate)`
 //! is not merely a privacy fix: tauri-macros emits the two helper macros with
 //! `#[macro_export]` only when the fn's visibility is public or restricted, so a
 //! private cross-module command leaves `sidecar::__cmd__restart_sidecar!`
@@ -1938,14 +1938,14 @@ pub(crate) async fn start_sidecar(
 
     // Obtain or create the auth token before spawning — the Node sidecar
     // reads TANDEM_AUTH_TOKEN and skips its own generation when it's present.
-    // Token-less is acceptable for now; PR b will enforce it.
-    let auth_token: Option<String> = match token_store::get_or_create_token() {
-        Ok(token) => Some(token),
-        Err(e) => {
-            log::error!("Failed to obtain auth token (sidecar will start token-less): {e}");
-            None
-        }
-    };
+    // Off the async worker: a keychain read can wait on a prompt.
+    let auth_token: Option<String> =
+        tauri::async_runtime::spawn_blocking(token_store::token_for_sidecar)
+            .await
+            .inspect_err(|e| {
+                log::error!("Failed to obtain auth token (sidecar will start token-less): {e}")
+            })
+            .ok();
 
     // Resolve the bundled channel-shim path and inject it as TANDEM_CHANNEL_DIST
     // so the Node server can register Claude Code's push transport from the

@@ -89,6 +89,33 @@ function mountReview(params: Parameters<typeof useAnnotationReview>[0]) {
   return api;
 }
 
+describe("useAnnotationReview: a file's own comment", () => {
+  it("can't be accepted, whichever shortcut or menu asks", () => {
+    const ydoc = new Y.Doc();
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    const anns = ["note.pmd", "note.docx"].map((file) =>
+      makeAnnotation({
+        id: file,
+        author: "import",
+        type: "note",
+        status: "pending",
+        importSource: { author: "Sam", file, commentId: "a" },
+      }),
+    );
+    for (const a of anns) map.set(a.id, a);
+    const api = mountReview({
+      getAnnotations: () => anns,
+      getYdoc: () => ydoc,
+      getEditor: () => null,
+      onActiveAnnotationChange: () => {},
+      getScrollBehavior: () => "auto",
+    });
+    for (const a of anns) api.handleAccept(a.id);
+    expect(map.get("note.pmd")).toMatchObject({ status: "pending" });
+    expect(map.get("note.docx")).toMatchObject({ status: "accepted" });
+  });
+});
+
 describe("useAnnotationReview — onApplyFailed (B2)", () => {
   it("reverts to pending and calls onApplyFailed when the suggestion range can't resolve", () => {
     const ydoc = new Y.Doc();

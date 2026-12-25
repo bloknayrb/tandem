@@ -222,7 +222,7 @@ describe("POST /api/license/deactivate from a page on another local port", () =>
   });
 });
 
-describe("the body pre-parser's licence gate answers before any body is read", () => {
+describe("the licence gate ahead of the parser answers before any body is read", () => {
   const run = (headers: Record<string, string>, verb: "activated" | "removed") => {
     const res = fakeRes();
     const next = vi.fn();

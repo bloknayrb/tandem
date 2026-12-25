@@ -18,8 +18,7 @@
 //!   - Cowork plugin entries in every detected workspace, and the temp copies
 //!     an interrupted Cowork write leaves beside them (Windows; #2144)
 //!   - The Tandem Cowork firewall rules (Windows)
-//!   - `cowork-meta.json`, the one app-data file the scrub removes (Windows;
-//!     ADR-055 — a surviving `enabled: true` would re-arm a later lit build)
+//!   - `cowork-meta.json`, the one app-data file the scrub removes (Windows)
 //!   - The start-at-login registration (all platforms)
 //!
 //! MCP config entries in `~/.claude.json` and the bundled skill directory stay
@@ -206,7 +205,7 @@ pub fn run_uninstall_scrub() -> i32 {
 
     #[cfg(target_os = "windows")]
     {
-        use crate::cowork_installer::{WorkspaceWriteReport, WriteStatus};
+        use crate::cowork_cleanup::{WorkspaceWriteReport, WriteStatus};
 
         /// A workspace counts as cleared only when all three registry files came
         /// back clean. `uninstall_tandem_plugin_from_workspace` returns `Ok` even
@@ -220,7 +219,7 @@ pub fn run_uninstall_scrub() -> i32 {
                 &report.cowork_settings,
             ]
             .iter()
-            .all(|s| matches!(s, WriteStatus::Ok | WriteStatus::AlreadyPresent))
+            .all(|s| matches!(s, WriteStatus::Ok | WriteStatus::NothingToRemove))
         }
 
         // With stats: the scan's refusals go to `log::`, which is not
@@ -241,7 +240,7 @@ pub fn run_uninstall_scrub() -> i32 {
         }
         let mut removed = 0usize;
         for ws in &workspaces {
-            match crate::cowork_installer::uninstall_tandem_plugin_from_workspace(ws) {
+            match crate::cowork_cleanup::uninstall_tandem_plugin_from_workspace(ws) {
                 Ok(report) if fully_cleared(&report) => removed += 1,
                 Ok(report) => eprintln!(
                     "[scrub] workspace {} partially cleared: plugins={:?} marketplaces={:?} settings={:?}",
@@ -255,7 +254,7 @@ pub fn run_uninstall_scrub() -> i32 {
             // Separate from `removed`, which `fully_cleared` defines by the
             // three registry files: a crashed write's temp copy can hold the
             // token too (#2144).
-            match crate::cowork_installer::sweep_orphaned_temps(ws) {
+            match crate::cowork_cleanup::sweep_orphaned_temps(ws) {
                 Ok(outcome) => {
                     if outcome.removed > 0 {
                         eprintln!(
@@ -287,8 +286,7 @@ pub fn run_uninstall_scrub() -> i32 {
             eprintln!("[scrub] firewall rule removal failed: {e}");
         }
 
-        // ADR-055: a surviving `enabled: true` would re-arm the heal pass of a
-        // later build that ships Cowork lit, with nobody having asked.
+        // Left by a Tandem that had the Cowork setup; nothing reads it now.
         if let Err(e) = crate::cowork_meta::remove_meta_file() {
             eprintln!("[scrub] {e}");
         }

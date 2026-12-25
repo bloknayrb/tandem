@@ -12,6 +12,8 @@ interface Props {
   undoable?: boolean;
   onAccept?: (id: string) => void;
   onDismiss?: (id: string) => void;
+  /** `dismissLabel(annotation)`: "Hide" on a comment the file holds. */
+  dismissText?: string;
   onUndo?: (id: string) => boolean;
   onRemove?: (id: string) => void;
   /** #2360: close the user's own comment (status `dismissed`) without deleting it. */
@@ -46,6 +48,7 @@ let {
   undoable,
   onAccept,
   onDismiss,
+  dismissText = "Dismiss",
   onUndo,
   onRemove,
   onResolve,
@@ -189,7 +192,7 @@ onDestroy(() => {
           onDismiss!(annotationId);
         }}
       >
-        Dismiss
+        {dismissText}
       </button>
     {/if}
   </div>

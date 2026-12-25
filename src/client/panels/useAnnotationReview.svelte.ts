@@ -18,7 +18,11 @@ import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
 import { revealRange } from "../editor/reveal-range";
 import { RefusedChange, ranChange, runChange } from "../editor/utils/applied-run";
 import type { RestoreBreak } from "../editor/utils/literal-content";
-import { literalInlineContent, literalRestoreContent } from "../editor/utils/literal-content";
+import {
+  isCodeContext,
+  literalInlineContent,
+  literalRestoreContent,
+} from "../editor/utils/literal-content";
 import { annotationToPmRange, flatTextForPmRange, pmDocFlatText } from "../positions";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { setsEqual } from "../utils/sets";
@@ -26,6 +30,7 @@ import {
   canAccept,
   canAcceptReplySuggestion,
   isAcceptableReplyRewrite,
+  isFileComment,
   isUnverifiableTarget,
 } from "./annotation-context-menu";
 import {
@@ -36,34 +41,6 @@ import {
 
 /** Why undo refused, permanently. See `onUndoFailed`. */
 export type UndoDeclineReason = "truncated-snapshot" | "block-structure";
-
-/**
- * Is this position inside a node that stores newlines literally?
- *
- * `codeBlock` declares `code: true` and does not admit `hardBreak` in its
- * content expression, so the two contexts need different representations of the
- * same newline. See `literalInlineContent`.
- */
-function isCodeContext(editor: TiptapEditor, pos: number): boolean {
-  try {
-    // Not named `$pos` despite the ProseMirror convention: this is a
-    // `.svelte.ts` module and the Svelte compiler reserves the `$` prefix.
-    const resolvedPos = editor.state.doc.resolve(pos);
-    // Depth 0 — parent is the DOC rather than a textblock — is reachable: it is
-    // where `flatOffsetToPmPos` clamps an over-long flat offset, at
-    // `doc.content.size`. `doc.spec.code` is undefined there so this answers
-    // "prose", and that is CORRECT rather than a gap: `insertContentAt` at the
-    // document end appends a NEW PARAGRAPH, so the receiving node is a paragraph
-    // even when the last block is a code block. Reading the preceding node
-    // instead looks more careful and is wrong — it puts a literal newline, i.e.
-    // a soft wrap, into that paragraph. Measured, not reasoned.
-    return resolvedPos.parent.type.spec.code === true;
-  } catch {
-    // A position that will not resolve is about to fail the surrounding
-    // transaction anyway; prose is the safe assumption.
-    return false;
-  }
-}
 
 /**
  * The flat text a PM range covers, with "\n" for both block boundaries and
@@ -132,7 +109,7 @@ function canRestoreBlockBoundary(editor: TiptapEditor, pos: number): boolean {
  * The marks spanning a range, as JSON, for `literalInlineContent` to stamp.
  *
  * `marksAcross` takes the marks of the first replaced character, dropping a
- * non-inclusive mark (`rawMarkdown`, `footnote-ref`) that the character at `to`
+ * non-inclusive mark (`rawMarkdown`) that the character at `to`
  * does not continue; it is null only when nothing follows `from` in its block. The
  * server's `tandem_edit` applies the same rule (`resolveReplacementMarks`, #1823),
  * so Accept and a direct edit of the same text format alike.
@@ -156,7 +133,7 @@ function marksAcrossRange(
 /**
  * The marks of the first character of `[from, …)`, UNFILTERED — what Undo needs to
  * put the replaced text back as it was (#1823). Not `marksAcrossRange`: that drops a
- * non-inclusive mark (`rawMarkdown`, `footnote-ref`) the character past the range
+ * non-inclusive mark (`rawMarkdown`) the character past the range
  * does not continue, which is right for NEW text and wrong for restoring the old —
  * undoing an accept over exactly `[^1]` would bring the footnote back as plain,
  * escaped text. Read before the accept deletes the span; undo uses it in place of
@@ -974,6 +951,10 @@ export function useAnnotationReview({
   }
 
   function handleAccept(id: string) {
+    // The palette and the shortcut take whatever is selected; a file's comment
+    // has nothing to accept, and its card offers no Accept.
+    const ann = getAnnotations().find((a) => a.id === id);
+    if (ann && isFileComment(ann)) return;
     resolveAnnotation(id, "accepted");
   }
 

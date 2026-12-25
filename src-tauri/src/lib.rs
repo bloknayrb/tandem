@@ -37,7 +37,6 @@ mod autostart;
 mod autostart_win;
 mod comments_export;
 mod context_menu;
-mod cowork_commands;
 mod desktop_acp_token;
 mod file_open;
 mod health_body;
@@ -66,25 +65,22 @@ mod token_store;
 mod tray_probe;
 mod uninstall_scrub;
 
-// #1371: both of these are deliberately UNGATED even though their only consumer
-// today (`firewall.rs`) is Windows-only. A `#[cfg(target_os = "windows")]` module
-// is never parsed on another target, so gating them would put the two pieces of
-// genuinely tricky logic — a process deadline that must bound the whole call, and
-// an in-flight guard replacing the serialization the main thread used to provide
-// for free — where they could not be unit-tested locally. `#[allow(dead_code)]`
+// #1371: deliberately UNGATED although one of its consumers (`firewall.rs`) is
+// Windows-only. A `#[cfg(target_os = "windows")]` module is never parsed on
+// another target, so gating it would put its tricky part, a process deadline that
+// must bound the whole call, where it could not be unit-tested locally. `#[allow(dead_code)]`
 // on `bounded_command` covers macOS release builds, where nothing calls it —
 // scoped with `cfg_attr` (as `port_holder.rs`'s `PortHolder` is) so that on Windows
 // (`firewall.rs`) and Linux (`sidecar_anchor.rs`'s reaper probe, #1988), where
 // the module IS live, a genuinely unused helper added later still warns.
 #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 mod bounded_command;
-mod single_flight;
 
 #[cfg(target_os = "windows")]
 mod cowork_atomic_json;
 
 /// Process-wide mutex for tests that mutate `TANDEM_COWORK_ROOT_OVERRIDE`.
-/// Shared across `cowork_installer` and `cowork_workspace_scan` test modules so
+/// Shared across `cowork_cleanup` and `cowork_workspace_scan` test modules so
 /// they serialize against each other and do not race on the env var.
 #[cfg(test)]
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -92,7 +88,7 @@ pub(crate) static COWORK_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(
 #[cfg(target_os = "windows")]
 mod cowork_workspace_scan;
 #[cfg(target_os = "windows")]
-mod cowork_installer;
+mod cowork_cleanup;
 #[cfg(target_os = "windows")]
 mod firewall;
 // Absolute System32 paths, so a bare program name is never resolved by the
@@ -136,7 +132,7 @@ pub mod open_candidate;
 // these as `app_lib::…`, and this file's `#[cfg(test)]` submodules reach them
 // through `use super::*`.
 pub use open_candidate::{
-    extract_file_arg, RejectionReason, ScreenedOpenPath, DOCX_ENABLED, DOCX_FILE_ASSOC_EXT,
+    extract_file_arg, RejectionReason, ScreenedOpenPath, DOCX_FILE_ASSOC_EXT,
     SUPPORTED_FILE_ASSOC_EXTS,
 };
 
@@ -184,11 +180,7 @@ pub(crate) use startup_rejection::{
 
 // Bare `PathBuf` survives only in the `#[cfg(test)]` modules now. Every
 // unconditionally-compiled use went to `open_candidate.rs` with the
-// open-candidate cluster (#1415), and the Windows Cowork self-heal pass — the
-// last non-test user — went to `cowork_commands.rs` with Unit 11d. An ungated
-// import warns on the Linux and macOS release builds; keeping the
-// `target_os = "windows"` half after 11d would warn on a Windows RELEASE build,
-// which no CI leg and no `cargo test` can see.
+// open-candidate cluster (#1415). An ungated import warns on release builds.
 #[cfg(test)]
 use std::path::PathBuf;
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
@@ -265,13 +257,6 @@ const fn is_https_url(s: &str) -> bool {
     true
 }
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(8 * 60 * 60);
-
-/// Cadence of the Cowork self-heal pass (see `cowork_heal_pass`): installs
-/// plugin entries into workspaces that appear after the integration was
-/// enabled (e.g. the user's first Cowork run) without requiring a settings
-/// visit. The first tick fires immediately at launch.
-#[cfg(target_os = "windows")]
-const COWORK_HEAL_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Set to `true` once the sidecar's /health endpoint has responded 200 AND the
 /// pending-opens queue has been drained. Read by the `RunEvent::Opened` handler
@@ -362,20 +347,8 @@ impl TrayAvailable {
     }
 }
 
-/// `Some(reasons)` when the tray backend cannot be loaded, so `setup()` must
-/// skip `TrayIconBuilder::build` rather than let it panic (#2359). Linux only:
-/// macOS and Windows link their tray APIs and never take this branch.
 #[cfg(target_os = "linux")]
-fn tray_backend_unavailable() -> Option<String> {
-    match tray_probe::probe_appindicator() {
-        Ok(soname) => {
-            log::debug!("Tray backend: loaded {soname}");
-            None
-        }
-        Err(reasons) => Some(reasons),
-    }
-}
-
+use tray_probe::tray_backend_unavailable;
 #[cfg(not(target_os = "linux"))]
 fn tray_backend_unavailable() -> Option<String> {
     None
@@ -588,9 +561,14 @@ pub(crate) enum OpenRoute {
 /// run; the callers below run on a tokio worker (or, for the Apple-Event batch,
 /// used to run on the main event-loop thread), and neither is a place to block
 /// synchronously. Mirrors `look_up_port_holder`'s (`port_holder.rs`) `spawn_blocking` shape.
-async fn best_effort_token_off_thread(context: &'static str) -> Option<String> {
-    match tauri::async_runtime::spawn_blocking(move || best_effort_token(context)).await {
-        Ok(token) => token,
+///
+/// Loopback callers are exempt from bearer enforcement (`createAuthMiddleware`),
+/// so a missing token is not fatal — but the header is still sent when
+/// available so the same call works if the server is ever bound non-loopback.
+/// One definition so the fallback posture can't drift between its callers.
+async fn best_effort_token(context: &str) -> Option<String> {
+    match tauri::async_runtime::spawn_blocking(token_store::token_for_local_request).await {
+        Ok(token) => Some(token),
         Err(e) => {
             log::warn!("Token retrieval task failed for {context}: {e}");
             None
@@ -606,7 +584,7 @@ async fn best_effort_token_off_thread(context: &'static str) -> Option<String> {
 /// double-clicked a document, the window came forward, and they were looking at
 /// `welcome.md` with no explanation. The server refuses things the Rust validator
 /// cannot see — a 16 MB cap, a document too large to keep in sync, UNC paths, an
-/// unreadable-by-permissions file, a `.docx` the parser rejects — so this is a
+/// unreadable-by-permissions file — so this is a
 /// reachable class, not a corner.
 ///
 /// `batch` comes IN rather than starting empty: validation rejections and
@@ -676,7 +654,7 @@ async fn post_batch_for_app(
     // structural here: there is one fetch site, and it is unreachable when there
     // is nothing to POST. Falls back to anonymous on failure; loopback bypasses
     // Bearer enforcement, so that is non-fatal.
-    let token = best_effort_token_off_thread(what).await;
+    let token = best_effort_token(what).await;
     post_paths_and_surface(
         what,
         paths,
@@ -825,7 +803,7 @@ fn note_user_presence(app: &tauri::AppHandle) {
             return;
         }
         let client = app.state::<reqwest::Client>().inner().clone();
-        let token = best_effort_token("deferred launcher start");
+        let token = best_effort_token("deferred launcher start").await;
         if let Err(e) = request_launcher_start(
             &client,
             token.as_deref(),
@@ -871,23 +849,6 @@ async fn await_sidecar_healthy(deadline: Duration) -> bool {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     sidecar_is_healthy()
-}
-
-/// Fetch the auth token for a loopback POST, falling back to anonymous.
-///
-/// Loopback callers are exempt from bearer enforcement (`createAuthMiddleware`),
-/// so a missing token is not fatal — but the header is still sent when
-/// available so the same call works if the server is ever bound non-loopback.
-/// One definition so the fallback posture can't drift between the four callers
-/// that need it.
-fn best_effort_token(context: &str) -> Option<String> {
-    match token_store::get_or_create_token() {
-        Ok(t) => Some(t),
-        Err(e) => {
-            log::warn!("Token retrieval failed for {context}: {e}");
-            None
-        }
-    }
 }
 
 /// Show, unminimize, and focus the main window.
@@ -1473,44 +1434,6 @@ pub fn run() {
                 }
             });
 
-            // Cowork self-heal: when the integration is enabled, periodically
-            // install plugin entries into workspaces that appeared after
-            // enable (e.g. the user's first Cowork session) — headless, no
-            // settings visit required. The first tick fires immediately so a
-            // workspace created while Tandem was closed heals at launch.
-            // No firewall work, no UAC; see `cowork_heal_pass` guards.
-            //
-            // Spawned only when `COWORK_ENABLED`, and `cowork_heal_pass`
-            // re-checks it: a stale `enabled: true` in meta must not drive
-            // writes while no UI exists to turn the pass off (ADR-055).
-            #[cfg(target_os = "windows")]
-            {
-                if cowork_commands::COWORK_ENABLED {
-                    tauri::async_runtime::spawn(async move {
-                        let mut interval = tokio::time::interval(COWORK_HEAL_INTERVAL);
-                        loop {
-                            interval.tick().await;
-                            match tauri::async_runtime::spawn_blocking(cowork_commands::cowork_heal_pass).await {
-                                Ok(Ok(0)) => {}
-                                Ok(Ok(n)) => {
-                                    log::info!("[cowork] heal pass installed into {n} workspace(s)");
-                                }
-                                Ok(Err(e)) => log::warn!("[cowork] heal pass failed: {e}"),
-                                Err(e) => log::warn!("[cowork] heal task join error: {e}"),
-                            }
-                        }
-                    });
-                } else if cowork_commands::cowork_was_enabled() {
-                    // `warn!` so it clears the release log floor. For someone
-                    // reading tandem.log after "Tandem stopped showing up in
-                    // Cowork", this is the only trace that the entries are
-                    // unmaintained on purpose.
-                    log::warn!(
-                        "[cowork] setup is not in this version (ADR-055); existing workspace entries are no longer maintained"
-                    );
-                }
-            }
-
             let open_i = MenuItem::with_id(app, MENU_OPEN, "Open Editor", true, None::<&str>)?;
             let setup_i = MenuItem::with_id(app, MENU_SETUP, "Setup AI Assistant", true, None::<&str>)?;
             let update_i = MenuItem::with_id(app, MENU_UPDATE, "Check for Updates", true, None::<&str>)?;
@@ -1818,19 +1741,17 @@ pub fn run() {
             native_theme::get_app_theme,
             native_theme::set_native_theme,
             sentry_reporting::sentry_enabled,
-            cowork_commands::cowork_toggle_integration,
-            cowork_commands::cowork_rescan,
-            cowork_commands::cowork_get_status,
-            cowork_commands::cowork_detect_vethernet_subnet,
-            cowork_commands::cowork_set_lan_ip_override,
-            cowork_commands::cowork_retry_admin_elevation,
             sidecar::restart_sidecar,
             desktop_acp_token::get_desktop_acp_token,
             startup_rejection::get_startup_rejection,
             pending_update::get_pending_update_hint,
             check_for_update_now,
             comments_export::save_comments_export,
+            comments_export::save_pdf_export,
             show_in_file_manager,
+            context_menu::context_menu_items,
+            context_menu::tab_context_menu_items,
+            context_menu::annotation_context_menu_items,
             context_menu::show_context_menu,
             context_menu::show_tab_context_menu,
             context_menu::show_annotation_context_menu,
@@ -1885,7 +1806,6 @@ pub fn run() {
             }
         });
 }
-
 
 /// Parent a dialog builder to the main window if it exists, else warn and
 /// leave it parentless. Shared by every `show_*_dialog` function below —
@@ -2209,8 +2129,6 @@ fn show_in_file_manager(path: String) -> Result<(), String> {
         Err(e) => Err(format!("Failed to reveal {path} in file manager: {e}")),
     }
 }
-
-
 
 /// Copy sample/ files from resources to the writable data dir.
 /// Copies each file only if the destination doesn't already exist (first-run).
@@ -2693,9 +2611,7 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
                 // Security note: `update.version` is signature-verified by
                 // tauri-plugin-updater before reaching this point, so it's
                 // safe to display.
-                log::warn!(
-                    "Failed to emit update-available event: {e}; falling back to dialog",
-                );
+                log::warn!("Failed to emit update-available event: {e}; falling back to dialog");
             }
         }
     }
@@ -3570,7 +3486,6 @@ mod url_constants_tests {
     }
 }
 
-
 #[cfg(test)]
 mod reveal_command_tests {
     use super::*;
@@ -3669,7 +3584,6 @@ mod reveal_command_tests {
         assert!(!is_unc_or_network_path("/notes.md"));
     }
 }
-
 
 /// Cross-platform unit tests for `classify_opened_url` (#630 sub-task #3). The
 /// helper is unconditionally compiled and free of Tauri runtime handles — its

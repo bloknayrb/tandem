@@ -44,8 +44,8 @@ export const SCHEMA_VERSION = 1 as const;
  * durable-schema sanity ceiling — deliberately large so it can NEVER drop a
  * legitimate existing user/claude reply on load (`normalizeReply` discards rows
  * that fail `safeParse`). The tight, product-sensible truncation of untrusted
- * imported Word reply bodies happens at the injection door
- * (`IMPORT_REPLY_BODY_CAP`), well under this ceiling. `IMPORT_AUTHOR_MAX` only
+ * imported reply bodies happens in the importer (`IMPORT_REPLY_BODY_CAP`), well
+ * under this ceiling. `IMPORT_AUTHOR_MAX` only
  * ever bounds our own injection-written field, so it is safe to validate tightly.
  */
 export const REPLY_TEXT_MAX = 100_000;
@@ -194,7 +194,7 @@ export const AnnotationReplyRecordSchemaV1 = z
     id: z.string().min(1),
     annotationId: z.string().min(1),
     author: ReplyAuthorSchema,
-    // Bounded to defend against pathological/oversized .docx reply bodies that
+    // Bounded to defend against pathological/oversized imported reply bodies that
     // bypass the SNAPSHOT_CAP path (#1000 security review R2).
     text: z.string().max(REPLY_TEXT_MAX),
     timestamp: z.number(),

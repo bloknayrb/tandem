@@ -3,6 +3,8 @@ import type { Snippet } from "svelte";
 import type { Annotation } from "../../shared/types";
 import { isAnnotationUnsent } from "../hooks/unsent-changes.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
+import { localCommentWaitsText } from "../status/addressed-ai-notice";
+import { recipientInProse } from "../status/tandem-agent.svelte";
 import { agentColor } from "../utils/agent-color";
 import {
   displayStatus,
@@ -21,17 +23,29 @@ interface Props {
   isEditing: boolean;
   canEdit: boolean;
   onEnterEdit: () => void;
+  /** #2461: it waits for the connected assistant while chat is on the local model. */
+  waiting?: boolean;
   /** Optional extra pill rendered next to the type badge (e.g. Private pill on NoteCard). */
   extraPill?: Snippet;
 }
 
-let { annotation, isPending, isReviewTarget, isEditing, canEdit, onEnterEdit, extraPill }: Props =
-  $props();
+let {
+  annotation,
+  isPending,
+  isReviewTarget,
+  isEditing,
+  canEdit,
+  onEnterEdit,
+  waiting = false,
+  extraPill,
+}: Props = $props();
 
 const agentLabel = createAgentLabel();
 const displayType = $derived(getDisplayType(annotation));
 // "resolved" for a user's own closed comment (#2360), else the raw status.
 const statusWord = $derived(displayStatus(annotation));
+/** Closed with nobody turned down, so not in the red of a rejection. */
+const neutralStatus = $derived(["resolved", "text deleted", "hidden"].includes(statusWord));
 // The DISPLAY author, not the stored one. A promoted import reads "user" here
 // and would say "You" over a colleague's unedited words (#1714).
 const authorLabel = $derived(
@@ -122,6 +136,15 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
         Held
       </span>
     {/if}
+    {#if waiting}
+      <span
+        class="ach-held-pill"
+        data-testid="annotation-waiting-pill-{annotation.id}"
+        title={localCommentWaitsText(recipientInProse())}
+      >
+        Waiting
+      </span>
+    {/if}
     {#if isAnnotationUnsent(annotation.id)}
       <span
         class="ach-held-pill"
@@ -135,10 +158,8 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
       <span
         class="ach-status"
         class:is-accepted={annotation.status === "accepted"}
-        class:is-resolved={statusWord === "resolved" || statusWord === "text deleted"}
-        class:is-rejected={annotation.status !== "accepted" &&
-          statusWord !== "resolved" &&
-          statusWord !== "text deleted"}
+        class:is-resolved={neutralStatus}
+        class:is-rejected={annotation.status !== "accepted" && !neutralStatus}
       >
         {statusWord}
       </span>
@@ -180,7 +201,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
   </span>
 </div>
 
-<!-- Reviewer attribution byline. Imports carry the original Word commenter's
+<!-- Reviewer attribution byline. Imports carry the original commenter's
      name; surfacing it lets the user decide which reviewer's comments to
      promote without opening the source file.
 
@@ -212,6 +233,12 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
     gap: 8px;
     overflow: hidden;
   }
+  /* In the 160px margin band the pill leaves no room for the author and time,
+     which `overflow: hidden` would cut off: they go to a second line. */
+  .ach-row:has(.ach-held-pill) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
   .ach-type {
     font-weight: 600;
     text-transform: capitalize;
@@ -242,8 +269,9 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
     white-space: nowrap;
   }
   /* WS-A2: amber pill, matching the held-annotation banner token family
-     (--tandem-warning-*). "Held" is a Solo comment the AI hasn't seen yet;
-     "Not saved yet" is one the server hasn't received (#1134). */
+     (--tandem-warning-*). "Held" (Solo) and "Waiting" (chat is on the local
+     model, #2461) are comments the assistant hasn't been given yet; "Not saved
+     yet" is one the server hasn't received (#1134). */
   .ach-held-pill {
     font-size: var(--tandem-text-2xs);
     font-weight: 600;

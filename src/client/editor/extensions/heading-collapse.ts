@@ -1,7 +1,7 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 /**
  * Heading section collapse (basic scope, issue #650).
@@ -357,6 +357,28 @@ function buildChevronWidget(pos: number, hash: string, isCollapsed: boolean): De
   );
 }
 
+/** Where the section of `headings[index]` ends: the next heading at the same or a higher level, or the end. */
+function sectionEnd(doc: PmNode, headings: HeadingEntry[], index: number): number {
+  const { level } = headings[index];
+  return headings.slice(index + 1).find((h) => h.level <= level)?.pos ?? doc.content.size;
+}
+
+/** Expand every collapsed section that hides `pos`, before scrolling to it. */
+export function expandSectionsAround(view: EditorView, pos: number): void {
+  const state = headingCollapseKey.getState(view.state);
+  if (!state) return;
+  const hiding = state.headings.filter(
+    (h, i) =>
+      state.collapsed.has(h.hash) &&
+      h.pos + (view.state.doc.nodeAt(h.pos)?.nodeSize ?? 0) <= pos &&
+      pos < sectionEnd(view.state.doc, state.headings, i),
+  );
+  for (const { hash } of hiding) {
+    const meta: HeadingCollapseMeta = { type: "toggle", hash };
+    view.dispatch(view.state.tr.setMeta(headingCollapseKey, meta));
+  }
+}
+
 /**
  * For a collapsed heading at `headings[index]`, build node decorations that
  * hide every subsequent sibling until the next heading at same-or-higher level
@@ -364,14 +386,7 @@ function buildChevronWidget(pos: number, hash: string, isCollapsed: boolean): De
  */
 function buildHideDecorations(doc: PmNode, headings: HeadingEntry[], index: number): Decoration[] {
   const start = headings[index];
-  // Find the next heading at same-or-higher level (lower numeric level value).
-  let endPos = doc.content.size;
-  for (let j = index + 1; j < headings.length; j++) {
-    if (headings[j].level <= start.level) {
-      endPos = headings[j].pos;
-      break;
-    }
-  }
+  const endPos = sectionEnd(doc, headings, index);
 
   const decos: Decoration[] = [];
   // Iterate top-level siblings between (start.pos + startNode.size) and endPos.

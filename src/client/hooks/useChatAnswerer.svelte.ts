@@ -6,17 +6,21 @@ import {
   ERROR_CODE_CHAT_ANSWERER_SUPERSEDED,
   ERROR_CODE_CHAT_ANSWERER_WRITE_FAILED,
   ERROR_CODE_OWN_WINDOW_ONLY,
-  LOCAL_MODEL_STATES,
-  type LocalModelState,
 } from "../../shared/models/contract.js";
 import type { ChatMessage, TandemMode, TandemNotification } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { onModelsWriteCommitted } from "../models/models-write-signal.js";
 import { noteModelsWriteRefused } from "../models/write-refusal.js";
 import { localCommentInfoText } from "../status/addressed-ai-notice.js";
-import { recipientName } from "../status/tandem-agent.svelte.js";
-import { API_BASE } from "../utils/fileUpload.js";
-import { modelsPageAccess } from "./useModelsWriteAccess.svelte.js";
+import { recipientInProse } from "../status/tandem-agent.svelte.js";
+import {
+  type ChatAnswererReadStatus,
+  fetchRead,
+  type LocalModelReadState,
+  REQUEST_TIMEOUT_MS,
+  type ReadOutcome,
+  CHAT_ANSWERER_URL as url,
+} from "./chat-answerer-read.js";
 import type { ToastAction } from "./useNotifications.svelte.js";
 
 /**
@@ -53,33 +57,12 @@ import type { ToastAction } from "./useNotifications.svelte.js";
  * the flag. Nothing here runs at import time while dark.
  */
 
-export type ChatAnswererReadStatus =
-  | "pending"
-  | "known"
-  | "refused"
-  | "unreadable"
-  | "failed"
-  | "unavailable";
-
-/** The local model's state from a known read; `"threw"` when the server's
- *  check threw (the field was absent): neither usable nor unusable. */
-export type LocalModelReadState = LocalModelState | "threw";
-
-/** What one read ended in. `"dark"` only while the flag is off. */
-export type ReadOutcome =
-  | {
-      status: "known";
-      answerer: ChatAnswerer;
-      localModelState: LocalModelReadState;
-      runGeneration: string;
-    }
-  | { status: Exclude<ChatAnswererReadStatus, "known" | "pending"> }
-  | { status: "dark" };
-
-/** Long enough for a busy loopback server, short enough that a hung one ends
- *  in the failed state while the user is still looking. */
-export const REQUEST_TIMEOUT_MS = 10_000;
-const url = `${API_BASE}${API_MODELS_CHAT_ANSWERER}`;
+export {
+  type ChatAnswererReadStatus,
+  type LocalModelReadState,
+  REQUEST_TIMEOUT_MS,
+  type ReadOutcome,
+};
 
 // --- Reactive state ------------------------------------------------------------
 
@@ -87,6 +70,8 @@ let _status = $state<ChatAnswererReadStatus>("pending");
 let _answerer = $state<ChatAnswerer>("claude");
 let _localModelState = $state<LocalModelReadState>("none");
 let _runGeneration = $state<string | null>(null);
+/** When the local period began, as the last known read had it (#2461). */
+let _localSince = $state<number | null>(null);
 let _reading = $state(false);
 let _postPending = $state(false);
 /** R2.4's outcome line (`role="alert"`), or null. */
@@ -143,45 +128,6 @@ let _capTimers = new Set<ReturnType<typeof setTimeout>>();
 
 // --- The read --------------------------------------------------------------------
 
-function validLocalModelState(v: unknown): v is LocalModelState {
-  return typeof v === "string" && (LOCAL_MODEL_STATES as readonly string[]).includes(v);
-}
-
-async function fetchRead(): Promise<ReadOutcome> {
-  let res: Response;
-  try {
-    res = await fetch(url, { method: "GET", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-  } catch (err) {
-    // A page whose own origin the server never answers readably cannot read
-    // any answer at all: that is not a failure a Retry could fix.
-    if (modelsPageAccess() === "foreign") return { status: "unreadable" };
-    console.warn("[chat-answerer] read failed", err);
-    return { status: "failed" };
-  }
-  if (res.status === 404) return { status: "unavailable" };
-  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (res.status === 403 && body?.code === ERROR_CODE_OWN_WINDOW_ONLY) return { status: "refused" };
-  if (
-    res.status !== 200 ||
-    body === null ||
-    (body.answerer !== "claude" && body.answerer !== "local") ||
-    typeof body.runGeneration !== "string" ||
-    !("localModelState" in body
-      ? validLocalModelState(body.localModelState)
-      : body.localModelResolves === false)
-  ) {
-    console.warn(`[chat-answerer] unreadable answer (${res.status})`);
-    return { status: "failed" };
-  }
-  return {
-    status: "known",
-    answerer: body.answerer,
-    localModelState:
-      "localModelState" in body ? (body.localModelState as LocalModelState) : "threw",
-    runGeneration: body.runGeneration,
-  };
-}
-
 function adopt(outcome: ReadOutcome): void {
   if (outcome.status === "dark") return;
   if (_outcomeLine !== null && (outcome.status !== "known" || outcome.answerer !== _outcomeFor)) {
@@ -194,10 +140,18 @@ function adopt(outcome: ReadOutcome): void {
     _answerer = outcome.answerer;
     _localModelState = outcome.localModelState;
     _runGeneration = outcome.runGeneration;
+    _localSince = outcome.localSince;
   }
   _status = outcome.status;
   // The confirmation says chat is set to Connected assistant: no longer true (CR-4).
   if (outcome.status === "known" && outcome.answerer === "local") withdrawConfirmation();
+}
+
+/** A switch's own answer: who answers now. When the period began comes with
+ *  the re-read, and until then an earlier period's start must not stand in. */
+function adoptSwitch(effective: ChatAnswerer): void {
+  _answerer = effective;
+  _localSince = null;
 }
 
 function startRead(): Promise<ReadOutcome> {
@@ -327,7 +281,7 @@ export async function setChatAnswerer(value: ChatAnswerer): Promise<SwitchResult
         (res.status === 409 && body?.code === ERROR_CODE_CHAT_ANSWERER_SUPERSEDED))
     ) {
       // The server's body always carries the value in effect: adopt it.
-      if (readBefore === "known") _answerer = effective;
+      if (readBefore === "known") adoptSwitch(effective);
       if (effective === "local") withdrawConfirmation();
       setToClaude = effective === "claude" && value === "claude";
       result =
@@ -339,7 +293,7 @@ export async function setChatAnswerer(value: ChatAnswerer): Promise<SwitchResult
       res.status === 500 &&
       body?.code === ERROR_CODE_CHAT_ANSWERER_WRITE_FAILED
     ) {
-      if (readBefore === "known") _answerer = effective;
+      if (readBefore === "known") adoptSwitch(effective);
       if (effective === "local") withdrawConfirmation();
       result = { kind: "answered", effective, saved: false, superseded: false };
       line =
@@ -673,7 +627,7 @@ export function createCardSendNotice(deps: {
       id: `ai-local-comment-comment-${now}`,
       type: "launcher",
       severity: "info",
-      message: localCommentInfoText(recipientName("Claude")),
+      message: localCommentInfoText(recipientInProse()),
       dedupKey: "ai-local-comment-comment",
       timestamp: now,
     });
@@ -912,6 +866,9 @@ export interface ChatAnswererState {
   readonly localModelState: LocalModelReadState;
   /** The server process's run id, or null when not known. */
   readonly runGeneration: string | null;
+  /** When chat was set to the local model (epoch ms); null while it is not,
+   *  and while that is not known (#2461). */
+  readonly localSince: number | null;
   readonly reading: boolean;
   readonly postPending: boolean;
   readonly outcomeLine: string | null;
@@ -938,6 +895,9 @@ export function createChatAnswerer(): ChatAnswererState {
     },
     get runGeneration() {
       return _runGeneration;
+    },
+    get localSince() {
+      return isKnownLocal() ? _localSince : null;
     },
     get reading() {
       return _reading;
@@ -969,6 +929,7 @@ export function _resetChatAnswererForTests(): void {
   _answerer = "claude";
   _localModelState = "none";
   _runGeneration = null;
+  _localSince = null;
   _reading = false;
   _postPending = false;
   _postInFlight = false;

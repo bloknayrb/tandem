@@ -22,6 +22,7 @@ import type { ChatMessage, ExternalConflictState, SessionData } from "../../shar
 import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash, ENVELOPE_FILENAME_RE } from "../annotations/doc-hash.js";
+import { filesWithComments } from "../annotations/pmd-comment-store.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
   getAnnotationsDir,
@@ -46,6 +47,7 @@ import {
 import { pushNotification } from "../notifications.js";
 import { SESSION_DIR } from "../platform.js";
 import { quarantineNaming } from "./scratchpad-file.js";
+import { stripWordFootnoteMarks } from "./word-footnote-marks.js";
 
 const AUTO_SAVE_INTERVAL = 60 * 1000; // 60 seconds
 let sessionDirReady = false;
@@ -558,6 +560,7 @@ export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
   if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
     stripThreadFields(doc);
   }
+  stripWordFootnoteMarks(doc);
 }
 
 /**
@@ -566,11 +569,9 @@ export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
  * way `restoreYDoc` does — the caller catches and quarantines the fallback's
  * path too.
  *
- * Lives here (not in `documents/open.ts`) so `open.ts` keeps its type-only
- * yjs import and the `open.ts → session/manager.ts` boundary pin stays x1.
- * The caller wraps the clone in `try { … } finally { scratch.destroy(); }`
- * with the destroy in its OWN inner try/catch: a throw out of `finally`
- * would override the restore result and re-break the open.
+ * Lives here so `open.ts` keeps its type-only yjs import. The caller destroys
+ * the clone in a `finally`, in its OWN try/catch: a throw out of `finally` would
+ * override the restore result and re-break the open.
  */
 export function decodeSessionToScratchDoc(session: SessionData): Y.Doc {
   const scratch = new Y.Doc();
@@ -1470,12 +1471,12 @@ export async function clearAllSessions(): Promise<number> {
  * producer re-creates the SAME id on its next run (#2009): the onboarding
  * tutorial's seeds (`tutorial-*`, re-injected on every open of
  * `sample/welcome.md`) and imported Word comments and replies
- * (`import-<hash>` / `import-reply-<hash>`, re-created on every re-import).
+ * (`import-<hash>` / `import-reply-<hash>`, which the Word importer re-created on every re-import).
  *
  * Random ids can never match: `generateId` always joins its prefix with an
  * underscore (`ann_…`, `rpl_…`), and both prefixes here end in a hyphen. An
- * import id must also have the hash shape `importAnnotationId` and
- * `importReplyId` mint (12 hex characters), because the pre-#337 format
+ * import id must also have the hash shape the importer minted
+ * (12 hex characters), because the pre-#337 format
  * `import-{commentId}-{timestamp}` shares the prefix but was never
  * re-created, so exempting its tombstones would keep them forever for nothing.
  */
@@ -1498,9 +1499,9 @@ export function isDeterministicAnnotationId(id: string): boolean {
  * Safety contract:
  *   - Only CLOSED docs are swept. `openDocHashes` (the docHashes of currently
  *     open documents) is the guard: an open doc's in-memory `tombstonesByDoc`
- *     ledger is authoritative and MUST NOT be contradicted by a disk rewrite.
- *     (At the current pre-`restoreOpenDocuments` call site this set is empty,
- *     but the guard is load-bearing if the call site ever moves.)
+ *     ledger is authoritative and MUST NOT be contradicted by a disk rewrite
+ *     (empty at today's call site; it matters if that moves). So is that of
+ *     a `.pmd` whose file may still hold a comment deleted here.
  *   - Only tombstones with `deletedAt` older than `SESSION_MAX_AGE` are
  *     dropped. Annotations, replies, and fresh tombstones are preserved.
  *   - Tombstones of deterministic ids (`isDeterministicAnnotationId`) are
@@ -1536,14 +1537,13 @@ export async function cleanupStaleTombstones(
   }
 
   const now = Date.now();
+  const skip = new Set([...openDocHashes, ...filesWithComments()]);
   let compacted = 0;
 
   for (const file of files) {
     if (!ENVELOPE_FILENAME_RE.test(file)) continue;
     const fileHash = file.slice(0, -".json".length);
-    // Open-doc guard: never mutate an open doc's envelope from disk — its
-    // in-memory tombstone ledger is authoritative.
-    if (openDocHashes.has(fileHash)) continue;
+    if (skip.has(fileHash)) continue;
 
     let raw: string;
     try {

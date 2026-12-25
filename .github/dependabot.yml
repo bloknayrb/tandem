@@ -77,13 +77,6 @@ updates:
       # file rather than by `@dependabot ignore` comments, which live on GitHub
       # and are invisible to anyone reading the repo.
       #
-      # REMOVE with #2148. Not a major, but the same known-red shape: mammoth
-      # 1.13 imports Word move revisions that 1.12 dropped, so docx-walker's
-      # flat text no longer matches the import and the move warning becomes
-      # false. A minor rides in the npm group, so without this hold it would
-      # turn every weekly group PR red.
-      - dependency-name: "mammoth"
-        versions: [">=1.13.0"]
       # REMOVE when `engines.node` rises to >=22.19 (undici 8's own floor).
       # undici is bundled into the stdio bridge, the channel shim and the
       # monitor (#2422) and Tandem supports Node >=22.12.0, so a major whose

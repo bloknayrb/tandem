@@ -34,7 +34,7 @@ export interface AgentLabel {
   readonly family: string;
   /** Status pill only: "Claude" lit; dark, the registry's model name. */
   readonly specific: string;
-  /** "Send to …" controls: OpenCode while Tandem runs it, else `family`. */
+  /** "Send to …" controls: the agent Tandem runs or the AI connected (`recipientKind`), else `family`. */
   readonly recipient: string;
 }
 

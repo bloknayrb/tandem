@@ -1,10 +1,11 @@
 import { HIGHLIGHT_COLOR_VARS, normalizeHighlightColor } from "../../shared/constants";
 import type { AgentIdentity, Annotation, ClientAttribution } from "../../shared/types";
 import { agentBylineLabel } from "../utils/agentLabel";
+import { isFileComment } from "./annotation-context-menu";
 
 /**
- * Whether a record should PRESENT as an import — either because it carries a
- * `.docx` reviewer's name that survived whatever happened to `author`, or
+ * Whether a record should PRESENT as an import — either because it carries an
+ * imported reviewer's name that survived whatever happened to `author`, or
  * because it is simply still stored as one.
  *
  * `promotedAnnotation` rewrites `author: "import" -> "user"` so the user can
@@ -126,11 +127,13 @@ export function truncate(text: string | undefined, max: number): string {
  * "Dismissed/resolved" by hand; an auto-dismissed record files under it.)
  */
 export function displayStatus(
-  ann: Pick<Annotation, "author" | "status" | "resolvedBy" | "dismissReason">,
+  ann: Pick<Annotation, "author" | "status" | "resolvedBy" | "dismissReason" | "importSource">,
 ): string {
   // Nobody clicked Dismiss: the annotated text was deleted. Checked first, so a
   // user's own comment whose text went reads this, not "resolved".
   if (ann.status === "dismissed" && ann.dismissReason === "text-deleted") return "text deleted";
+  // The file still has it; it is only out of the margin.
+  if (ann.status === "dismissed" && isFileComment(ann)) return "hidden";
   if (ann.author === "user" && ann.status === "dismissed" && ann.resolvedBy !== "claude") {
     return "resolved";
   }
@@ -154,8 +157,7 @@ export function getCardLabel(ann: Annotation): string {
  *
  * Extracted rather than left inline in `AnnotationCard.svelte` so the `import`
  * branch is reachable from a unit test. The other two are pinned end-to-end by
- * `annotation-lifecycle.spec.ts`, but rendering an imported card needs a
- * `.docx` import, so that branch would otherwise be covered by nothing.
+ * `annotation-lifecycle.spec.ts`, but no shipped format imports comments today, so that branch would otherwise be covered by nothing.
  *
  * The review-target override (`--tandem-accent-bg`) is NOT here: it is a state,
  * not a taxonomy row, and it belongs with the rest of the card's state styling.

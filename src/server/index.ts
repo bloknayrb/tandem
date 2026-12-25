@@ -23,11 +23,13 @@ import {
   releaseStoreLock,
 } from "./annotations/store.js";
 import { dropAppImageMediaEnv } from "./appimage-env.js";
-import { loadOrCreateToken, readTokenFromFile } from "./auth/token-store.js";
+import { loadOrCreateToken, readTokenAtStartup } from "./auth/token-store.js";
 import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check.js";
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
+import { lookForCodexWork } from "./codex-wake/index.js";
+import { sweepClosed } from "./documents/closed-attribution.js";
 import { startCrashSaves } from "./documents/crash-saves.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
@@ -37,6 +39,7 @@ import { requestOwnershipChangedEvent } from "./events/sse.js";
 import { requestOwnershipFrame } from "./events/wake-socket.js";
 import { sweepDocBackups } from "./file-io/doc-backup.js";
 import { shutdownMarkdownParser } from "./file-io/md-parse.js";
+import { shutdownPmdPages } from "./file-io/pmd-pages.js";
 import { reapOrphanedTemps } from "./file-io/reaper.js";
 import { unwatchAll } from "./file-watcher.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
@@ -140,7 +143,7 @@ import { startHocuspocus } from "./yjs/provider.js";
 // In HTTP mode this is defense-in-depth; in stdio mode it's critical.
 
 // In production (Tauri sidecar, TANDEM_TAURI_SIDECAR=1), suppress known noisy
-// warnings from dependencies (mammoth, Y.js). In dev mode, show everything.
+// warnings from Y.js. In dev mode, show everything.
 // The pattern set and the formatting both live in `./log-filter.ts` — a pure
 // module, because this file cannot be imported by a test: importing it runs
 // `main()`, which frees the product ports and would kill a running dev server.
@@ -386,11 +389,10 @@ async function shutdown(signal: string) {
   //
   // Raced, for the same reason the disk flush above is. `process.exit(0)` at the
   // bottom is reached only if this settles, so a terminate that never settled
-  // would strand the store lockfile. Terminating a worker mid-exec was measured
-  // at 4.7-9.8 ms, so the ceiling should never be reached; a wedged terminate
-  // then costs a leaked handle at exit instead.
+  // would strand the store lockfile. A worker terminates in 4.7-9.8 ms, so the
+  // ceiling should never be reached; a wedged one costs a leaked handle instead.
   const workersStopped = settlesWithin(
-    Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]),
+    Promise.all([shutdownSearchWorker(), shutdownMarkdownParser(), shutdownPmdPages()]),
     2000,
   ).catch((err) => console.error("[Tandem] search worker shutdown failed:", err));
   // Annotations still debounced, or retrying a file another program holds. After
@@ -644,7 +646,8 @@ async function main() {
     }
   }
 
-  // Clean up sessions older than 30 days
+  // Clean up sessions, and what closed files left (#1517), older than 30 days
+  void sweepClosed();
   cleanupSessions()
     .then((n) => {
       if (n > 0) console.error(`[Tandem] Cleaned up ${n} stale session(s)`);
@@ -653,11 +656,9 @@ async function main() {
       console.error("[Tandem] Failed to clean up stale sessions:", err);
     });
 
-  // Sweep orphaned atomic-write temp files (`.tandem-tmp-*`) left behind when
-  // the process was SIGKILLed between writeFile and rename. Only the app-data
-  // dirs we own — never user document dirs. Skipped in read-only mode (another
-  // instance holds the store lock). Fire-and-forget with a belt-and-braces
-  // .catch(): an escaping rejection would hit the unhandledRejection handler.
+  // Sweep atomic-write temp files (`.tandem-tmp-*`) a SIGKILL orphaned. Only the
+  // app-data dirs we own, never user document dirs, and not in read-only mode
+  // (another instance holds the lock). An escaping rejection would exit.
   if (!isStoreReadOnly()) {
     // #2266: owner-only store dirs, tightened even if an older build made them
     // wider. Not awaited, for the reason in `ensurePrivateStoreDir`.
@@ -745,7 +746,7 @@ async function main() {
   });
 
   // Re-open documents from previous session before Hocuspocus starts.
-  // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
+  // `.docx` sessions are dropped (ADR-053, ADR-061) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
   await restoreOpenDocuments(previousTabs, {
@@ -849,7 +850,7 @@ async function main() {
   // Read the existing token (without generating) so the fail-closed check fires
   // when there is no pre-provisioned token. loadOrCreateToken() runs AFTER this
   // check passes — so a first-time LAN bind correctly refuses to auto-generate.
-  const existingToken = process.env.TANDEM_AUTH_TOKEN || (await readTokenFromFile());
+  const existingToken = process.env.TANDEM_AUTH_TOKEN || (await readTokenAtStartup());
 
   const bindCheck = checkBindConfig({
     bindHost,
@@ -904,13 +905,12 @@ async function main() {
   // licence when it writes. In stdio mode no wake socket is attached, so a
   // request does nothing. Only a flag-on change of owner calls it. The same
   // change nudges every `/api/events` stream with the payload-free
-  // `ownership-changed` event (#2358 PR 4a; ownership design §8.6, §9.1), so
-  // a session reached only by a push stream (the channel shim, the plugin
-  // monitor) polls too; its writer asks the licence when it writes, and with
-  // no stream open a request does nothing.
+  // `ownership-changed` event (#2358 PR 4a; §8.6, §9.1), for a session only a
+  // push stream reaches (its writer asks the licence too), and a user's Codex.
   setOwnershipFrameSink(() => {
     requestOwnershipFrame();
     requestOwnershipChangedEvent();
+    lookForCodexWork();
   });
   // The open documents, for the waiting decision's claimable work (#2358 PR
   // 3b-2b1b-claimable): an open document nobody holds counts for Tandem's

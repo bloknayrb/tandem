@@ -189,6 +189,35 @@ export function getSection(c: PmdContainer, name: SectionName): PmdSection | und
   return c.sections.find((s) => s.name === name);
 }
 
+/**
+ * Where a file's `%PMD:layout` section stands, marker and line ends included,
+ * without splitting the file: it can be megabytes, and this runs on the main
+ * thread. No line inside another section starts with `%PMD:`.
+ */
+export function layoutSpan(
+  text: string,
+): { from: number; to: number; firstLine: string } | undefined {
+  const lineAt = (from: number) => text.slice(from, text.indexOf("\n", from));
+  const opener = `\n${MARKER_PREFIX}layout`;
+  let at = text.indexOf(opener);
+  while (at !== -1 && sectionNameOf(lineAt(at + 1)) !== "layout") {
+    at = text.indexOf(opener, at + 1);
+  }
+  if (at === -1) return undefined;
+  const end = text.indexOf(`\n${MARKER_PREFIX}`, at + 1);
+  if (end === -1) return undefined;
+  const marker = text.indexOf("\n", at + 1);
+  const firstEnd = text.indexOf("\n", marker + 1);
+  const firstLine = marker === end ? "" : text.slice(marker + 1, firstEnd);
+  return { from: at + 1, to: end + 1, firstLine };
+}
+
+/** The file without its `%PMD:layout` section, to the byte. */
+export function withoutLayout(text: string): string {
+  const span = layoutSpan(text);
+  return span ? text.slice(0, span.from) + text.slice(span.to) : text;
+}
+
 /** The body as text: its lines joined by LF, with no trailing newline added. */
 export function bodyText(c: PmdContainer): string {
   return (getSection(c, "body")?.lines ?? []).join("\n");
@@ -215,4 +244,15 @@ export function withSection(
   const next = [...sections];
   next.splice(at === -1 ? next.length : at, 0, section);
   return { ...c, sections: next };
+}
+
+/** What a change to the file did to the sections that vouch for the whole of it. */
+export type StaleNotice = { kind: "layout-dropped" } | { kind: "signature-kept" };
+
+/** A changed file: a recorded layout is stale (LAYOUT 10.3) and goes, a signature stays. */
+export function withoutStale(c: PmdContainer): { container: PmdContainer; notices: StaleNotice[] } {
+  const notices: StaleNotice[] = [];
+  if (getSection(c, "layout")) notices.push({ kind: "layout-dropped" });
+  if (getSection(c, "signature")) notices.push({ kind: "signature-kept" });
+  return { container: withSection(c, "layout", null), notices };
 }

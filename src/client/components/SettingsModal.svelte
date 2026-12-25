@@ -4,9 +4,8 @@ export type { SettingsTabContext } from "../settings/ids";
 
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
-import { ACP_ENABLED } from "../../shared/acp/contract";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "../../shared/acp/contract";
 import { scrollFade } from "../actions/scrollFade.svelte";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { createAppInfo } from "../hooks/useAppInfo.svelte";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte";
 import {
@@ -21,6 +20,7 @@ import type { SettingsTab, SettingsTabContext } from "../settings/ids";
 import { createLeaveGuard, provideSettingsNav } from "../settings/nav";
 import { createSectionJump } from "../settings/section-jump";
 import { DEFAULT_SETTINGS_TABS } from "../settings/tabs";
+import { isTauriRuntime } from "../tauri/runtime";
 import { modalDialogOpen } from "../utils/escape-owner";
 import { focusablesWithin, trapTab } from "../utils/focus-trap";
 import { activationKeydown } from "../utils/keyboard-activate";
@@ -130,6 +130,7 @@ const facts = $derived({
   desktop: isTauriRuntime(),
   consoleTheme: settings.theme === "console",
   managedAgents: ACP_ENABLED,
+  codexAgent: ACP_ENABLED && CODEX_AGENT_ENABLED,
   readOnly: settings._readOnly === true,
   marginCardsOff: !settings.marginView,
   replySoundOff: settings.chatSound === "none",

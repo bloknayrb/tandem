@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enforceLoopbackMutation } from "../../src/server/mcp/api-routes.js";
 import {
   API_ANNOTATION_REPLY,
-  API_APPLY_CHANGES,
   API_CHANNEL_AWARENESS,
   API_CHANNEL_ERROR,
   API_CHANNEL_REPLY,
@@ -75,7 +74,6 @@ const PREVIOUSLY_UNGATED = [
   API_CONVERT,
   API_UPLOAD,
   API_CLOSE,
-  API_APPLY_CHANGES,
   API_ANNOTATION_REPLY,
   API_REMOVE_ANNOTATION,
   API_ROTATE_TOKEN,

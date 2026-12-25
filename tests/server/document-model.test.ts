@@ -410,7 +410,7 @@ describe("image embeds — flat-offset alignment (issue #153)", () => {
     expect(getElementTextLength(img)).toBe(0);
   });
 
-  it("base64 data-URI image (mammoth .docx style) round-trips its src", () => {
+  it("base64 data-URI image round-trips its src", () => {
     const dataUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ";
     doc = makeMarkdownDoc(`![embedded](${dataUri})`);
     const img = getFragment(doc).get(0) as Y.XmlElement;

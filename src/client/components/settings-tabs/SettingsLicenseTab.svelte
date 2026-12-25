@@ -7,10 +7,10 @@ import {
   licenseRemovalConsequence,
   unverifiableLicenseMessage,
 } from "../../../shared/license-copy";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { deactivateLicenseClient } from "../../hooks/useLicense";
 import { licenseStore } from "../../hooks/useLicense.svelte";
 import { DETAILS_UNREAD } from "../../settings/help-actions.svelte";
+import { isTauriRuntime } from "../../tauri/runtime";
 import LicenseActivateForm from "../LicenseActivateForm.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsActionButton from "./SettingsActionButton.svelte";

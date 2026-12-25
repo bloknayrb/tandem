@@ -18,7 +18,7 @@ The server stays attached to the terminal. Press `Ctrl+C` to stop.
 
 ### `tandem setup`
 
-Bare `tandem setup` prints setup guidance and points at the in-app integration wizard (the recommended path). `tandem setup --apply` writes Tandem's MCP entries to the integrations it detects (Claude Code and Claude Desktop) non-interactively, and installs the Claude Code skill at `~/.claude/skills/tandem/SKILL.md` (installed if absent, and re-written unless the installed copy is stamped with a newer version).
+Bare `tandem setup` prints setup guidance and points at the in-app integration wizard (the recommended path). `tandem setup --apply` writes Tandem's MCP entries to the integrations it detects (Claude Code, Claude Desktop, OpenCode and Codex) non-interactively, and, unless only OpenCode or Codex was asked for, installs the Claude Code skill at `~/.claude/skills/tandem/SKILL.md` (installed if absent, and re-written unless the installed copy is stamped with a newer version).
 
 ```bash
 tandem setup            # guidance only
@@ -30,11 +30,13 @@ tandem setup --apply    # write config non-interactively
 | Flag | Effect |
 |---|---|
 | `--force` | Write entries to default paths regardless of auto-detection. Useful if your AI client config lives at a non-standard location. |
-| `--target=claude-code\|claude-desktop\|opencode` | Restrict the apply to specific client(s). Repeatable. |
+| `--target=claude-code\|claude-desktop\|opencode\|codex` | Restrict the apply to specific client(s). Repeatable. |
 | `--with-channel-shim` | Also register the `tandem-channel` stdio entry, which powers Claude Code's `--dangerously-load-development-channels` real-time push. On a target with no push transport (Claude Desktop) it neither creates nor removes an entry. |
 | `--without-channel-shim` | Remove the `tandem-channel` entry. This is the only `tandem setup` flag that removes it — absent both flags, an existing registration is preserved, on every target kind. (`tandem --uninstall-scrub` also removes it, along with every other Tandem entry, and the in-app wizard removes it when you confirm a diff that lists it.) Mutually exclusive with `--with-channel-shim`. |
 | `--without-opencode-wake` | Remove the plugin that wakes OpenCode, and leave it out of later setups too. Unless you have switched it off, setting up OpenCode adds `plugins/tandem-wake.js` to OpenCode's settings folder: when something new arrives in Tandem, it starts a turn in the last OpenCode session that used Tandem (one for each folder OpenCode is open in), until 12 hours after you last wrote in that session. It needs OpenCode 1.4 or newer. Instead of the flag you can rename that file to `tandem-wake.off`. |
 | `--with-opencode-wake` | Add that plugin again after you switched it off. Removing OpenCode in the wizard and connecting it again does the same. |
+
+**Codex.** Tandem adds its entry to `config.toml` in `$CODEX_HOME` (default `~/.codex`) and changes nothing else in the file. Codex must have been started once, so that the folder exists. The new entry lets Codex read, comment, reply, and resolve or revise comments without asking you; it still asks before it edits a document, unless your Codex settings allow that. If you already have a `tandem` entry there, only its address is corrected, and the command prints any setting that would make Codex stop to ask before it replies. A file Tandem won't change (a link, or a layout it can't edit safely) is left alone, and the command says what to change yourself.
 
 If the Tandem plugin is installed and `--apply` writes a Claude Code entry, it warns that the plugin already provides the `tandem_*` tools, so they would appear twice, and suggests `claude plugin uninstall <plugin>`. It still writes the entry.
 
@@ -53,7 +55,7 @@ The desktop app's **Settings → Help & about → Copy diagnostics** button runs
 
 ### `tandem --uninstall-scrub`
 
-Removes every reference Tandem wrote into other programs' config: `mcpServers.tandem` / `mcpServers["tandem-channel"]` from `~/.claude.json` and any detected Claude Desktop config, the bundled skill at `~/.claude/skills/tandem/` (only when it holds nothing Tandem didn't install), the start-at-login registration on macOS/Linux, and (Windows) Cowork plugin registration plus, when run as administrator, the `Tandem Cowork*` firewall rules. The Cowork scan covers both places Claude Desktop keeps its Cowork workspaces, `%LOCALAPPDATA%\Packages\Claude_*\…\local-agent-mode-sessions` (or an `AnthropicPBC.Claude*` package) and `%APPDATA%\Claude\local-agent-mode-sessions`, and its log names each folder it checked and what it removed. It refuses a junction or symlink it finds in those folders rather than following it, and it also deletes the temporary copy an interrupted Cowork settings write leaves behind, which can hold the auth token. It goes where the `%APPDATA%` and `%LOCALAPPDATA%` variables point. A value outside your user folder is skipped with a warning, and if you have changed `%APPDATA%` from the Windows default it may look somewhere the desktop app never wrote. Uninstalling the desktop app covers both cases, unless the folder is redirected to a network share, which neither removes.
+Removes every reference Tandem wrote into other programs' config: `mcpServers.tandem` / `mcpServers["tandem-channel"]` from `~/.claude.json` and any detected Claude Desktop config, the `tandem` entry in OpenCode's and Codex's settings, the bundled skill at `~/.claude/skills/tandem/` (only when it holds nothing Tandem didn't install), the start-at-login registration on macOS/Linux, and (Windows) Cowork plugin registration plus, when run as administrator, the `Tandem Cowork*` firewall rules. The Cowork scan covers both places Claude Desktop keeps its Cowork workspaces, `%LOCALAPPDATA%\Packages\Claude_*\…\local-agent-mode-sessions` (or an `AnthropicPBC.Claude*` package) and `%APPDATA%\Claude\local-agent-mode-sessions`, and its log names each folder it checked and what it removed. It refuses a junction or symlink it finds in those folders rather than following it, and it also deletes the temporary copy an interrupted Cowork settings write leaves behind, which can hold the auth token. It goes where the `%APPDATA%` and `%LOCALAPPDATA%` variables point. A value outside your user folder is skipped with a warning, and if you have changed `%APPDATA%` from the Windows default it may look somewhere the desktop app never wrote. Uninstalling the desktop app covers both cases, unless the folder is redirected to a network share, which neither removes.
 
 **The Windows uninstaller does not run this command.** It runs the desktop binary's own narrower scrub — Cowork workspace entries, `cowork-meta.json`, the firewall rules, and the start-at-login registration — because this CLI's bundle is not shipped as a Tauri resource. The MCP entries and the bundled skill survive a Windows uninstall unless you run the command yourself. On every platform, run it **before** removing the app, while the binary still exists:
 
@@ -184,7 +186,7 @@ Prints usage and exits.
 | `npm run dev:server` | Backend only: Hocuspocus + MCP HTTP. |
 | `npm run dev:client` | Frontend only: Vite dev server on `:5173`. |
 | `npm run dev` | Alias for `vite` (frontend only). |
-| `npm run dev:tauri` | Downloads the bundled Node sidecar, builds `tandem-reaper`, then runs `cargo tauri dev` (Vite hot-reload + Rust rebuild). |
+| `npm run dev:tauri` | Downloads the bundled Node sidecar, builds `tandem-reaper`, then runs `tauri dev` (Vite hot-reload + Rust rebuild). |
 
 ### Build
 
@@ -192,8 +194,8 @@ Prints usage and exits.
 |---|---|
 | `npm run build` | Production build: typecheck, Vite client build, font-asset check, then tsup's five bundles — `dist/server`, `dist/cli`, `dist/channel`, `dist/monitor`, `dist/stdio-bridge` — then writes `dist/THIRD_PARTY_NOTICES.txt`. The client step is `scripts/build-client.mjs`, not a bare `vite build`. |
 | `npm run build:server` | tsup only — bundles server, CLI, channel shim, monitor and the stdio bridge into `dist/`. A missing `dist/stdio-bridge/` is not a build error: the generated `tandem` MCP entry silently falls back to bare `npx` behind a `log::warn!`. |
-| `npm run build:reaper` | Builds the `tandem-reaper` sidecar. Both declared `externalBin`s must exist or `cargo tauri dev/build` fails its existence check. |
-| `npm run build:tauri` | Downloads the Node sidecar, builds `tandem-reaper`, then runs the Tauri production build — produces installers. |
+| `npm run build:reaper` | Builds the `tandem-reaper` sidecar. Both declared `externalBin`s must exist or `tauri dev` / `tauri build` fails its existence check. |
+| `npm run build:tauri` | Downloads the Node sidecar, builds `tandem-reaper`, then runs the Tauri production build with the repo's own `@tauri-apps/cli` — produces installers. |
 | `npm run check:fonts` | Validates that all referenced font assets are present. Requires a prior `npm run build`: it inspects the built `dist/client/index.html` and errors if that file is absent. |
 
 ### Testing

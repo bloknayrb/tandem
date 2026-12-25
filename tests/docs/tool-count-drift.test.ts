@@ -30,43 +30,18 @@ const SRC = allMcpSource();
 
 const read = (relative: string): string => readFileSync(join(REPO_ROOT, relative), "utf-8");
 
-/**
- * `.docx`-only tools that are not registered while `.docx` ships dark (ADR-053). The
- * source scan still sees them, so they count toward the total but not the active figure,
- * and a release exposes TOTAL − DARK. The companion assertion below fails if a name here
- * stops being gated, which is what should force a look at this list on the re-enable.
- */
-const DARK_TOOLS = ["tandem_applyChanges", "tandem_convertToMarkdown"];
-
 const REGISTERED = registeredToolNames(SRC);
 const TOTAL = REGISTERED.size;
-const ACTIVE = TOTAL - DARK_TOOLS.length;
-// A release exposes every active tool; the docs state both figures.
-const EXPOSED = ACTIVE;
 
 describe("MCP tool count stated in docs", () => {
-  it("every named dark tool is registered and gated on the .docx flag", () => {
-    for (const name of DARK_TOOLS) {
-      expect(REGISTERED, `${name} is no longer registered`).toContain(name);
-      expect(SRC, `${name} is no longer gated on docxEnabled()`).toMatch(
-        new RegExp(String.raw`if \(docxEnabled\(\)\)\s*server\.tool\(\s*"${name}"`),
-      );
-    }
-  });
-
   it("docs/mcp-tools.md states the counts that source actually registers", () => {
-    expect(read("docs/mcp-tools.md")).toContain(
-      `Tandem registers ${TOTAL} tools in source (${ACTIVE} active, ${DARK_TOOLS.length} shipped dark); ` +
-        `a release exposes ${EXPOSED} over MCP HTTP`,
-    );
+    expect(read("docs/mcp-tools.md")).toContain(`Tandem registers ${TOTAL} tools`);
   });
 
   it("CLAUDE.md mirrors the same counts", () => {
     const claudeMd = read("CLAUDE.md");
-    expect(claudeMd).toContain(
-      `All ${TOTAL} MCP tools (${ACTIVE} active, ${DARK_TOOLS.length} shipped dark)`,
-    );
-    expect(claudeMd).toContain(`${ACTIVE} active MCP tools`);
+    expect(claudeMd).toContain(`All ${TOTAL} MCP tools`);
+    expect(claudeMd).toContain(`${TOTAL} active MCP tools`);
   });
 });
 

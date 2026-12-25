@@ -262,18 +262,6 @@ describe("populate goldens (#2610)", () => {
       expect(golden(doc, true)).toMatchSnapshot();
     });
   });
-
-  describe("docx adapter (structure only: apply stamps timestamped maps)", () => {
-    it.each(corpusFiles(".docx"))("%s", async (f) => {
-      const adapter = getAdapter("docx");
-      const prepared = await adapter.parse(readFileSync(path.join(CORPUS_DIR, f)));
-      const doc = freshDoc();
-      withInternal(doc, () => {
-        adapter.apply(doc, prepared, { fileName: path.basename(f) });
-      });
-      expect(golden(doc, false)).toMatchSnapshot();
-    });
-  });
 });
 
 // -- Durable oracles --------------------------------------------------------

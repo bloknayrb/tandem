@@ -52,14 +52,11 @@ pub(crate) const PLUGIN_FILES: [&str; 3] = [
 // ---------------------------------------------------------------------------
 
 /// Errors that can occur during Cowork workspace file operations.
-///
-/// All variants are `Display`-formatted so they can be returned as `String`
-/// from Tauri invoke commands via `.map_err(|e| e.to_string())`.
 #[derive(Debug)]
 pub enum CoworkError {
     /// The top-level JSON shape of a Cowork file does not match the expected
     /// schema. Raised instead of silently coercing so that schema drift from a
-    /// Cowork update surfaces immediately in the UI.
+    /// Cowork update is reported rather than overwritten.
     SchemaDriftSuspected { file: PathBuf, detail: String },
     /// Could not acquire an exclusive file lock within the total wall-clock
     /// budget (30 seconds with exponential backoff).
@@ -68,13 +65,9 @@ pub enum CoworkError {
     IoError(io::Error),
     /// JSON serialisation or deserialisation failed.
     JsonError(serde_json::Error),
-    /// The parent directory's ACL indicates it may grant write access to
-    /// identities beyond the current user — write refused for security.
-    InsecureAcl { path: PathBuf },
     /// A junction, symlink or other reparse point sits where a plain folder or
     /// file was expected (#2144). Refused rather than followed; maps to
-    /// `WriteStatus::Failed`, which the heal pass retries, so a planted link
-    /// stays visible in the log instead of going quiet.
+    /// `WriteStatus::Failed`, which the scrub prints.
     ReparsePoint { path: PathBuf },
 }
 
@@ -95,11 +88,6 @@ impl fmt::Display for CoworkError {
             ),
             CoworkError::IoError(e) => write!(f, "I/O error: {e}"),
             CoworkError::JsonError(e) => write!(f, "JSON error: {e}"),
-            CoworkError::InsecureAcl { path } => write!(
-                f,
-                "Insecure ACL on {} — write refused (path may be outside %LOCALAPPDATA% or OneDrive-synced)",
-                path.display()
-            ),
             CoworkError::ReparsePoint { path } => write!(
                 f,
                 "Refusing to follow a reparse point (junction or symlink) at {}",
@@ -162,14 +150,14 @@ const LOCK_BUDGET: Duration = Duration::from_secs(30);
 ///    JSON object `{}`.
 /// 3. Asserts the top-level value is a JSON object; returns
 ///    `CoworkError::SchemaDriftSuspected` otherwise.
-/// 4. Calls `mutate(&mut Value)` — the caller performs the merge.
+/// 4. Calls `mutate(&mut Value)` — the caller makes the edit.
 /// 5. Serialises the (possibly mutated) value into a temp file **in the same
 ///    directory** as `path`, `fsync`s, then renames into place (NTFS-atomic).
 /// 6. Releases the lock.
 ///
 /// # Preconditions
 /// - `path`'s parent directory must already exist; this function will not
-///   create it (callers should create it if needed).
+///   create it.
 /// - The caller is responsible for path-traversal validation (invariant §3)
 ///   before supplying `path`. That validation covers the vm dir; this function
 ///   refuses a reparse point at `path`'s folder, its lockfile or `path`
@@ -290,9 +278,9 @@ fn acquire_plugin_lock(path: &Path) -> Result<std::fs::File, CoworkError> {
     // Open/create the sibling lock file AND acquire the exclusive lock, both
     // inside the backoff loop. The open is inside deliberately: while the npm
     // scrub holds its share-mode-0 handle, `open` itself fails with sharing
-    // violation 32. Outside the loop that was an immediate hard failure, and
-    // the Cowork install writes its three files in separate calls with no
-    // rollback, so one such failure left a partial registration.
+    // violation 32. Outside the loop that would be an immediate hard failure,
+    // and the scrub rewrites its three files in separate calls with no
+    // rollback, so one such failure would leave some entries behind.
     //
     // Only builds that contain this change get that protection. A desktop app
     // released before #1600 still hard-fails here while a newer npm scrub holds
@@ -393,21 +381,6 @@ pub(crate) fn require_plain_dir(dir: &Path) -> Result<(), CoworkError> {
     }
 }
 
-/// Create `cowork_plugins` if it is absent, then require it to be a plain
-/// directory. Replaces `create_dir_all`, whose already-exists branch calls
-/// `is_dir()` and so followed a junction planted there.
-pub(crate) fn ensure_plugins_dir(dir: &Path) -> Result<(), CoworkError> {
-    if matches!(probe(dir), Probe::Absent) {
-        match std::fs::create_dir(dir) {
-            Ok(()) => {}
-            // Another writer (Claude Desktop, say) made it in between.
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
-    require_plain_dir(dir)
-}
-
 /// Is there a registry file at `path`, looked at without following anything?
 ///
 /// `Ok(false)` when it or its folder is absent (or the folder is not a
@@ -485,7 +458,7 @@ const CLI_SCRUB_TEMP_PREFIX: &str = ".tandem-scrub-tmp-";
 ///   `Math.random().toString(36).slice(2, 10)`). A removal pass must match every
 ///   shape any version wrote.
 ///
-/// `.tandem-meta-tmp-*` (`cowork_meta.rs`) is deliberately not matched: it
+/// `.tandem-meta-tmp-*` (v0.28.0 and earlier) is deliberately not matched: it
 /// lives in Tandem's app data, not here, and holds no token.
 pub(crate) fn is_orphaned_temp_name(name: &str) -> bool {
     if let Some(rest) = name.strip_prefix(CLI_SCRUB_TEMP_PREFIX) {
@@ -976,29 +949,6 @@ mod reparse_tests {
             read_plugin_file(&data).unwrap().as_deref(),
             Some(r#"{"a":1}"#)
         );
-    }
-
-    #[test]
-    fn ensure_plugins_dir_creates_once_and_refuses_a_junction_or_a_file() {
-        let mut s = Scratch::new("atomic");
-        let fresh = s.dir.join("cowork_plugins");
-        ensure_plugins_dir(&fresh).unwrap();
-        ensure_plugins_dir(&fresh).unwrap();
-        assert!(fresh.is_dir());
-
-        let target = s.dir.join("elsewhere");
-        std::fs::create_dir_all(&target).unwrap();
-        let link = s.dir.join("linked_plugins");
-        s.junction(&link, &target);
-        assert_refused(ensure_plugins_dir(&link), &link);
-
-        // A FILE there still fails, as `create_dir_all` made it fail.
-        let file = s.dir.join("file_plugins");
-        std::fs::write(&file, "").unwrap();
-        assert!(matches!(
-            ensure_plugins_dir(&file),
-            Err(CoworkError::IoError(_))
-        ));
     }
 
     #[test]
