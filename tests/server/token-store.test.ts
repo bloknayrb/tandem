@@ -16,6 +16,7 @@ vi.mock("env-paths", () => ({
 // Import after mocks are registered.
 const {
   loadOrCreateToken,
+  readTokenAtStartup,
   readTokenFromFile,
   writeTokenToFile,
   getTokenFilePath,
@@ -173,6 +174,66 @@ describe("token-store", () => {
       expect(result).toBe(winnerToken);
       // Verify the EEXIST branch actually fired (not just the file-read path).
       expect(exclAttempted).toBe(true);
+    });
+
+    it("waits for a token another process has created the file for but not written yet", async () => {
+      const winnerToken = crypto.randomBytes(32).toString("base64url");
+      const filePath = getTokenFilePath();
+      await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.promises.writeFile(filePath, "", "utf8");
+      const filled = new Promise<void>((resolve, reject) => {
+        setTimeout(() => {
+          fs.promises.writeFile(filePath, winnerToken, "utf8").then(resolve, reject);
+        }, 10);
+      });
+
+      expect(await loadOrCreateToken()).toBe(winnerToken);
+      await filled;
+      expect(await readTokenFromFile()).toBe(winnerToken);
+    });
+
+    /** Reading the token file fails `times` times, as when a scanner holds it. */
+    function lockTokenFile(times: number) {
+      const readFile = fs.promises.readFile.bind(fs.promises);
+      let left = times;
+      return vi.spyOn(fs.promises, "readFile").mockImplementation(((...args: unknown[]) => {
+        if (args[0] === getTokenFilePath() && left-- > 0) {
+          return Promise.reject(Object.assign(new Error("EBUSY"), { code: "EBUSY" }));
+        }
+        return (readFile as (...a: unknown[]) => Promise<unknown>)(...args);
+      }) as never);
+    }
+
+    it("looks again when the token file is locked for a moment", async () => {
+      const token = await loadOrCreateToken();
+      lockTokenFile(2);
+      expect(await loadOrCreateToken()).toBe(token);
+      expect(mockExit).not.toHaveBeenCalled();
+    });
+
+    it("is what every read of the token at server start goes through", async () => {
+      const token = await loadOrCreateToken();
+      lockTokenFile(2);
+      expect(await readTokenAtStartup()).toBe(token);
+      const index = await fs.promises.readFile("src/server/index.ts", "utf8");
+      expect(index).toContain("readTokenAtStartup()");
+      expect(index).not.toContain("readTokenFromFile");
+    });
+
+    it("looks again when the file is locked after losing the race to create it", async () => {
+      const token = await loadOrCreateToken();
+      lockTokenFile(2);
+      expect(await writeTokenToFile("mine")).toBe(token);
+    });
+
+    it("stops, and leaves the file alone, when it stays locked", async () => {
+      const token = await loadOrCreateToken();
+      const spy = lockTokenFile(Number.POSITIVE_INFINITY);
+      await expect(loadOrCreateToken()).rejects.toThrow("process.exit called");
+      expect(mockExit).toHaveBeenCalledWith(1);
+      await expect(writeTokenToFile("mine")).rejects.toThrow("EBUSY");
+      spy.mockRestore();
+      expect(await readTokenFromFile()).toBe(token);
     });
 
     it("calls process.exit(1) when randomBytes throws", async () => {

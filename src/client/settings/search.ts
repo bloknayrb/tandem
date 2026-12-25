@@ -62,6 +62,7 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
     preference: true,
     words: "color scheme, colour, light mode, dark mode, night mode, warm, match system",
   },
+  "console-colors": { words: "console palette, color scheme, colour, classic, slate, grey, blue" },
   "accent-color": {
     preference: true,
     words: "hue, tint, colour",

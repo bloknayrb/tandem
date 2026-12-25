@@ -10,7 +10,7 @@ import {
   refusalMessage,
 } from "../../src/server/app-data-owner.js";
 import { ATOMIC_TEMP_PREFIX } from "../../src/server/file-io/index.js";
-import { TOKEN_FILE_NAME } from "../../src/shared/constants.js";
+import { TOKEN_FILE_NAME, TOKEN_TEMP_PREFIX } from "../../src/shared/constants.js";
 import { modeOf } from "../helpers/file-mode.js";
 
 /**
@@ -171,6 +171,7 @@ describe("claimAppDataDir — one-time legacy migration", () => {
     const temp = `${ATOMIC_TEMP_PREFIX}1700000000-abc`;
     fs.writeFileSync(path.join(source, "sessions", temp), "partial");
     fs.writeFileSync(path.join(source, TOKEN_FILE_NAME), "s3cret");
+    fs.writeFileSync(path.join(source, `${TOKEN_FILE_NAME}.stand-in`), "s3cret2");
     fs.writeFileSync(path.join(source, "sessions", "a.json"), "{}");
     fs.writeFileSync(path.join(source, "doc-backups", "y.md"), "# y");
 
@@ -178,7 +179,7 @@ describe("claimAppDataDir — one-time legacy migration", () => {
 
     expect(fs.existsSync(path.join(target, "annotations", "store.lock"))).toBe(false);
     expect(fs.existsSync(path.join(target, "sessions", temp))).toBe(false);
-    expect(fs.existsSync(path.join(target, TOKEN_FILE_NAME))).toBe(false);
+    expect(fs.readdirSync(target).filter((f) => f.startsWith(TOKEN_FILE_NAME))).toEqual([]);
     expect(fs.existsSync(path.join(target, "sessions", "a.json"))).toBe(true);
     expect(fs.existsSync(path.join(target, "doc-backups", "y.md"))).toBe(true);
     // The legacy stamp said `npm`; ours must be the one on disk.
@@ -220,6 +221,41 @@ describe("claimAppDataDir — migration completion marker", () => {
   it("records the completed migration in its own file", async () => {
     const { target } = await migrateOnce();
     expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(true);
+  });
+
+  it("still imports an npm install that comes after the desktop shell's own token files (#2570)", async () => {
+    const source = tempDir("legacy-shell-only");
+    const target = tempDir("desktop-shell-only");
+    withLegacyRoot(source);
+    fs.writeFileSync(path.join(source, `${TOKEN_FILE_NAME}.in-keychain`), "");
+    fs.writeFileSync(path.join(source, `${TOKEN_TEMP_PREFIX}0a1b2c3d`), "s3cret");
+    await claimAppDataDir(target, "1.0.0", "desktop");
+    expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(false);
+    expect(fs.readdirSync(target)).toEqual([OWNER_STAMP_FILE]);
+
+    fs.mkdirSync(path.join(source, "sessions"));
+    fs.writeFileSync(path.join(source, "sessions", "a.json"), "{}");
+    // A document's backup may start with the same words, and is not a token.
+    fs.mkdirSync(path.join(source, "doc-backups"));
+    fs.writeFileSync(path.join(source, "doc-backups", `${TOKEN_FILE_NAME}.notes-1.md`), "# n");
+    await claimAppDataDir(target, "1.0.0", "desktop");
+    expect(fs.existsSync(path.join(target, "sessions", "a.json"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "doc-backups", `${TOKEN_FILE_NAME}.notes-1.md`))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(true);
+  });
+
+  it("spells the token files as the desktop shell does", () => {
+    const rust = fs.readFileSync("src-tauri/src/token_store.rs", "utf8");
+    for (const name of [
+      TOKEN_FILE_NAME,
+      `${TOKEN_FILE_NAME}.stand-in`,
+      `${TOKEN_FILE_NAME}.in-keychain`,
+      TOKEN_TEMP_PREFIX,
+    ]) {
+      expect(rust).toContain(`"${name}"`);
+    }
   });
 
   // The headline regression: the product's own printed remedy must not

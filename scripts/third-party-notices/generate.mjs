@@ -477,12 +477,20 @@ const inlinedTable = (() => {
   return { table, used: new Set() };
 })();
 
+/** The version in a pnpm store path (`.pnpm/ajv@8.18.0/…`), or undefined for a path without one. */
+function inlinedVersion(name, mod) {
+  const store = `/.pnpm/${name.replace("/", "+")}@`;
+  const path = mod.split("\\").join("/");
+  const at = path.lastIndexOf(store);
+  return at < 0 ? undefined : /^[^/_(]+/.exec(path.slice(at + store.length))?.[0];
+}
+
 function inlinedComponent(name, bundle, mod) {
   const entry = inlinedTable.table[name];
   if (!entry) {
     fail(
       `bundle ${bundle} contains ${name} (via ${relative(REPO, mod)}), which is not installed — a dependency ` +
-        "inlined it. Add it to scripts/third-party-notices/overrides/npm-inlined.json with the host package.",
+        "inlined it, or inlined another version than the installed one. Add it to scripts/third-party-notices/overrides/npm-inlined.json with the host package.",
     );
   }
   inlinedTable.used.add(name);
@@ -501,11 +509,7 @@ function inlinedComponent(name, bundle, mod) {
     };
   }
   if (entry.version) {
-    const traced = mod
-      .split("\\")
-      .join("/")
-      .includes(`/${name.replace("/", "+")}@${entry.version}`);
-    if (!traced) {
+    if (inlinedVersion(name, mod) !== entry.version) {
       fail(
         `${name} is listed as ${entry.version} in npm-inlined.json, but ${relative(REPO, mod)} does not ` +
           "name that version. Check what the host inlined now, and its licence text.",
@@ -575,9 +579,14 @@ function collectNpm() {
         // Same chaining: a dependency that inlined ANOTHER package into its own
         // dist reports it under a path that only existed in its build tree
         // (@hocuspocus/server → .../node_modules/node_modules/lib0). That code
-        // ships too, so attribute it to the installed package of that name.
+        // ships too, so attribute it to the installed package of that name,
+        // unless the path names a version that is not the installed one.
         root = join(REPO, "node_modules", hit.name);
-        if (!existsSync(join(root, "package.json"))) {
+        const inlined = inlinedVersion(hit.name, mod);
+        if (
+          !existsSync(join(root, "package.json")) ||
+          (inlined && inlined !== readNpmPackage(root).version)
+        ) {
           const c = inlinedComponent(hit.name, bundle, mod);
           const key = `${c.name}@${c.version}`;
           if (!byKey.has(key)) byKey.set(key, c);

@@ -142,7 +142,7 @@ describe("buildAnnotationMenuContext", () => {
       canCopy: true,
       canRemove: true,
       isNote: true,
-      tandemAgent: "claude",
+      sendTo: "claude",
     });
   });
 
@@ -182,7 +182,7 @@ describe("buildAnnotationMenuContext", () => {
       canCopy: true,
       canRemove: false,
       isNote: false,
-      tandemAgent: "claude",
+      sendTo: "claude",
     });
   });
 });

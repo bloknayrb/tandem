@@ -257,7 +257,7 @@ export interface AddressedAiToast {
  * The toast for each notice kind. An exhaustive `switch` with a `never`
  * default, so a new kind is a compile error here rather than falling through to
  * the `no-push` toast in App (#1521).
- * `recipient` is who a comment goes to, "Claude" or "OpenCode" (ADR-060 D1).
+ * `recipient` is who a comment goes to, as a sentence names it (`recipientInProse`).
  */
 export function noticeAction(
   notice: AddressedAiNotice,
@@ -289,7 +289,7 @@ export function noticeAction(
       return {
         idPrefix: "ai-off",
         severity: "warning",
-        message: `${noun} saved. ${recipient} won't see it while AI features are off. See Settings → License.`,
+        message: `${noun} saved. ${recipient[0].toUpperCase()}${recipient.slice(1)} won't see it while AI features are off. See Settings → License.`,
         cta: "ai-off",
       };
     case "no-agent":

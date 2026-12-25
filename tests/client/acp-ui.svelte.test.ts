@@ -722,7 +722,9 @@ describe("ACP pure view helpers & App wiring pins", () => {
       join(import.meta.dirname, "..", "..", "src", "client", "App.svelte"),
       "utf-8",
     );
-    expect(appSrc).toContain("const acp = createAcpAppBridge();");
+    expect(appSrc).toContain(
+      "const acp = createAcpAppBridge({ getSummary: () => yjsSync.ownershipSummary });",
+    );
     expect(appSrc).toContain("acpControls={acp.chatControls}");
     expect(appSrc.match(/acpActive:\s*acp\.active/g)).toHaveLength(2);
   });

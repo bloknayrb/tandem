@@ -537,6 +537,18 @@ function withAnchorVerdicts(refreshed: readonly RefreshResult[]): {
   };
 }
 
+/**
+ * The `default` arm of a switch over a lifecycle result. A new arm fails to
+ * compile at the call, naming itself; without a `default` the switch would fall
+ * off the end, and the only complaint would be about an `undefined` return.
+ *
+ * `INTERNAL_ERROR`, not `INTERNAL`: MCP's own catch-all (`response.ts`) is the
+ * former, and `INTERNAL` is the `/api` surface's code (`routes/_shared.ts`).
+ */
+function unhandledOutcome(verb: "resolve" | "remove" | "edit", result: never): McpToolResult {
+  return mcpError("INTERNAL_ERROR", `unhandled ${verb} outcome: ${JSON.stringify(result)}`);
+}
+
 export function registerAnnotationTools(server: ToolHost): void {
   // `tandem_getAnnotations`' output shape, decided once per registration
   // (#2465; the local-model mark, #1123 item 31 F1): with local-period records
@@ -807,8 +819,8 @@ export function registerAnnotationTools(server: ToolHost): void {
           case "not-found":
             return noClaim(mcpError("NOT_FOUND", `Annotation ${id} not found`));
           case "invalid-note":
-            // Same envelope `tandem_editAnnotation` returns for a note, so the two
-            // write paths now answer identically rather than disagreeing.
+            // The same code `tandem_editAnnotation` returns for a note; the
+            // sentence names this tool's own verb.
             return noClaim(
               mcpError(
                 "INVALID_ARGUMENT",
@@ -834,21 +846,8 @@ export function registerAnnotationTools(server: ToolHost): void {
                   : `Annotation ${id} carries suggestedText, which an MCP accept does not apply. Leave it for the user to accept in the editor.`,
               ),
             );
-          default: {
-            // A new `LifecycleResult` arm errors HERE, naming it — the shape the
-            // remove switch uses, for the same reason.
-            //
-            // `INTERNAL_ERROR`, not `INTERNAL`: the two are different strings on
-            // the wire, and MCP's own catch-all is `INTERNAL_ERROR`
-            // (`response.ts:118`). `INTERNAL` is the `/api` surface's code
-            // (`routes/_shared.ts`) and stays there — these two sites had it by
-            // accident, which gave the MCP surface two codes for one condition.
-            const unhandled: never = result;
-            return mcpError(
-              "INTERNAL_ERROR",
-              `unhandled resolve outcome: ${JSON.stringify(unhandled)}`,
-            );
-          }
+          default:
+            return unhandledOutcome("resolve", result);
         }
       }),
     ),
@@ -888,18 +887,8 @@ export function registerAnnotationTools(server: ToolHost): void {
                 `Annotation ${id} is user-private (a note, a private comment or a user highlight) and cannot be removed by Claude`,
               ),
             );
-          default: {
-            // A new `RemoveResult` arm errors HERE, naming it. Without this the
-            // switch falls off the end and the only complaint is `withErrorBoundary`
-            // rejecting the inferred `Promise<… | undefined>` — a message that
-            // never mentions the arm or this switch, and whose obvious fix is a
-            // generic `default` that swallows it.
-            const unhandled: never = result;
-            return mcpError(
-              "INTERNAL_ERROR",
-              `unhandled remove outcome: ${JSON.stringify(unhandled)}`,
-            );
-          }
+          default:
+            return unhandledOutcome("remove", result);
         }
       }),
     ),
@@ -983,6 +972,8 @@ export function registerAnnotationTools(server: ToolHost): void {
                 editedAt: result.annotation.editedAt,
                 documentId: store.documentId,
               });
+            default:
+              return unhandledOutcome("edit", result);
           }
         }),
     ),

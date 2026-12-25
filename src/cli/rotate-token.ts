@@ -5,6 +5,7 @@ import { applyConfigWithToken, type TargetKind } from "../server/integrations/ap
 import { API_ROTATE_TOKEN } from "../shared/api-paths.js";
 import { getTokenFilePath, readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate, resolveTandemUrl } from "../shared/cli-runtime.js";
+import { TOKEN_TEMP_PREFIX } from "../shared/constants.js";
 import { loopbackFetch } from "../shared/loopback-fetch.js";
 
 /**
@@ -80,7 +81,7 @@ export async function rotateToken(): Promise<void> {
   const newToken = generateToken();
   const tokenPath = getTokenFilePath();
   const dir = path.dirname(tokenPath);
-  const tmpPath = path.join(dir, `.auth-token-tmp-${randomBytes(4).toString("hex")}`);
+  const tmpPath = path.join(dir, `${TOKEN_TEMP_PREFIX}${randomBytes(4).toString("hex")}`);
   try {
     await fsPromises.writeFile(tmpPath, newToken, { encoding: "utf8", mode: 0o600 });
     await fsPromises.rename(tmpPath, tokenPath);

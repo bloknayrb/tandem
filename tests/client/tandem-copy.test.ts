@@ -72,7 +72,7 @@ describe("copying between two Markdown files", () => {
     ["a heading", "# Big title\n", "Big", "Big\n"],
     ["a bold run", "Hello **big** world\n", "big", "**big**\n"],
     ["an HTML block", "<div>\nx\n</div>\n", "<div>", "\\<div>\n"],
-    ["a footnote mark", "a[^1] b\n\n[^1]: n\n", "[^", "\\[^\n"],
+    ["a footnote mark", "a[^1] b\n\n[^1]: n\n", "[^", "[^\n"],
   ])("takes part of %s as words", (_name, md, needle, out) => {
     expect(carried(md, needle)).toBe(out);
   });

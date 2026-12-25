@@ -1136,7 +1136,7 @@ Both deadlines were 5s until 2026-08-12, when a beta user's v0.21.1 → v0.22.0 
 
 ### Origin Handling
 
-Production WebView requests use the `tauri://localhost` origin on Linux (Windows: `http://tauri.localhost`). The Tandem server's CORS and DNS-rebinding middleware accept these origins alongside `http://127.0.0.1:*` only — bare `http://localhost:*` was narrowed out in PR #637 to harden against DNS-rebinding. This is handled in `createMcpExpressApp` and `apiMiddleware`.
+Production WebView requests use the `tauri://localhost` origin on Linux (Windows: `http://tauri.localhost`). The Tandem server's CORS and DNS-rebinding middleware accept these origins alongside `http://127.0.0.1:*` only — bare `http://localhost:*` was narrowed out in PR #637 to harden against DNS-rebinding. This is handled in `sdkRequestGateFor` (`src/server/mcp/sdk-request-gate.ts`) and `apiMiddleware`.
 
 ### Windows Path Prefix
 
@@ -1324,7 +1324,7 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `src/os_floor.rs` -- The updater's macOS floor guard (#2687): reads `minimum_macos` from the update manifest, compares it with the running macOS, and refuses (fail closed) in both `check_for_update` and `install_update` before anything is downloaded
 - `src/health_body.rs` -- Reads the sidecar's `/health` answer: its `pid`, whether it is an older Tandem's, and a size cap
 - `src/port_holder.rs` -- What holds a server port, and the text of the "Server Error" dialog
-- `src/comments_export.rs` -- `save_comments_export`: the native save dialog and the write for Export comments. The WebView suggests a folder and a name, and only the user's click in the dialog chooses the target; only `.md` is written, a file open in Tandem is refused, and WebView-supplied paths are UNC-screened before any filesystem call
+- `src/comments_export.rs` -- `save_comments_export` and `save_pdf_export`: the native save dialog and the write for Export comments (`.md`) and a `.pmd`'s Export as PDF (`.pdf`, checked to start `%PDF-`, given the source's internet-zone mark on Windows). The WebView suggests a folder and a name, and only the user's click in the dialog chooses the target; only that kind's extension is written, a file open in Tandem is refused, and WebView-supplied paths are UNC-screened before any filesystem call
 - `src/update_dialogs.rs` -- The updater's native dialogs (available, up to date, in progress, error, withheld, window ended, below the macOS floor), moved out of `lib.rs` (#2687)
 - `src/startup_rejection.rs` -- The one-slot buffer that carries a startup-file rejection code to the WebView, its four wire codes and the `RejectionBatch` that collapses one OS batch into one of them (#630, #1344, #1416, Unit 11f)
 - `src/system_paths.rs` -- Anchored System32 program paths, so no planted `netsh.exe`/`powershell.exe` on PATH is ever spawned

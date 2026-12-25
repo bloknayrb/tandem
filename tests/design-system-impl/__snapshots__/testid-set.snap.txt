@@ -145,6 +145,7 @@ compare-refresh
 connection-banner
 connection-banner-live
 connection-banner-retry
+console-colors-{*}-btn
 console-sounds-toggle
 console-sounds-volume
 context-menu
@@ -485,6 +486,8 @@ pmd-comments-name
 pmd-comments-out-btn
 pmd-page
 pmd-pages-view
+pmd-pdf-export
+pmd-pdf-status
 pmd-thumb
 pmd-thumbs
 pmd-view-switch-pages

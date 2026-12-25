@@ -668,3 +668,25 @@ test.describe("at a display scale that splits a pixel", () => {
     }
   });
 });
+
+test("Slate is chosen in Settings and is there after a reload", async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = "tandem:settings";
+    const saved = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ ...saved, theme: "console" }));
+  });
+  await boot(page);
+  const frame = () =>
+    page
+      .locator(".title-bar-spacer-fixed")
+      .evaluate((el) => getComputedStyle(el, "::before").borderTopColor);
+  expect(await frame()).toBe("rgb(242, 172, 102)");
+  await page.locator(BRAND).click();
+  await page.getByTestId("brand-menu-settings").click();
+  await page.getByTestId("settings-modal-tab-appearance").click();
+  await page.getByTestId("console-colors-slate-btn").click();
+  await expect.poll(frame).toBe("rgb(109, 116, 140)");
+  await page.reload();
+  await page.locator(BRAND).waitFor({ state: "visible", timeout: 15_000 });
+  await expect.poll(frame).toBe("rgb(109, 116, 140)");
+});

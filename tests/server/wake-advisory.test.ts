@@ -76,13 +76,11 @@ describe("takeWakeAdvisory", () => {
     expect(takeWakeAdvisory(0)).toBeNull();
   });
 
-  it("is currently silent when mode is indeterminate (not a fail-closed guarantee, #1953)", () => {
-    // Pins today's behaviour, not a settled policy: an indeterminate read is
-    // silent here, unlike the push gates' fail-closed rule. Whether it should
-    // speak is an open decision (#1953). If that flips, this test flips with it.
-    // `null` is this helper's "indeterminate": it DELETES the mode key, which is
-    // the lost/not-yet-broadcast state the comment above describes.
+  // `null` is this helper's "indeterminate": it DELETES the mode key, the state
+  // of a first run before any editor window has synced.
+  it("speaks once while the mode is unknown (#1953)", () => {
     setCtrlMode(null);
+    expect(takeWakeAdvisory(0)).toBe(WAKE_ADVISORY_TEXT);
     expect(takeWakeAdvisory(0)).toBeNull();
   });
 

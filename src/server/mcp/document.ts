@@ -5,7 +5,6 @@ import { z } from "zod";
 import {
   CTRL_ROOM,
   TANDEM_MODE_DEFAULT,
-  Y_MAP_ANNOTATIONS,
   Y_MAP_AWARENESS,
   Y_MAP_CLAUDE,
   Y_MAP_MODE,
@@ -16,7 +15,6 @@ import { withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
 import { isTopLevel, sameTextblock } from "../../shared/positions/types.js";
 import { childrenOf, elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
-import { snapshotContradicts } from "../../shared/snapshot.js";
 import type { ClaudeAwareness } from "../../shared/types.js";
 import { TandemModeSchema, ToolErrorCodeSchema, toFlatOffset } from "../../shared/types.js";
 import { isStoreReadOnly } from "../annotations/store.js";
@@ -38,13 +36,7 @@ import {
 import { buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
 import { readModeProvenance } from "../mode.js";
 // Position system
-import {
-  anchoredRange,
-  describeRangeFailure,
-  relPosToFlatOffset,
-  remapRangeAcrossReplacement,
-  validateRange,
-} from "../positions.js";
+import { validateRange } from "../positions.js";
 import { saveSession } from "../session/manager.js";
 import { presenceStamp } from "../sessions/ownership.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
@@ -83,8 +75,8 @@ import {
   toDocListEntry,
 } from "./document-service.js";
 import { captureDeletionCandidates, dismissDeletedCandidates } from "./edit-deleted-annotations.js";
-import { captureLiveAnchors } from "./edit-live-anchors.js";
 import { editRangeRefusal, nestedRangeRefusal } from "./edit-range-refusal.js";
+import { captureLiveAnchors, reanchorOrphaned } from "./edit-reanchor.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
   type ParsedArgument,
@@ -378,11 +370,9 @@ function ownedDescription(note: string): string {
  * (ownership design §5.1); the body calls this too, so there is one copy.
  */
 function editEarlyRefusal(documentId: string | undefined, newText: string): McpToolResult | null {
-  const r = requireDocument(documentId);
-  if (!r) return noClaim(noDocumentError());
-
   const docState = getCurrentDoc(documentId);
-  if (docState?.readOnly) {
+  if (!docState) return noClaim(noDocumentError());
+  if (docState.readOnly) {
     return noClaim(
       mcpError("READ_ONLY", readOnlyToolMessage(docState.format, "Use annotations instead.")),
     );
@@ -403,11 +393,11 @@ function editEarlyRefusal(documentId: string | undefined, newText: string): McpT
   // contract, assume the inserted text stays inside one textblock. Silently promoting it to a
   // multi-block insert would change that contract for every caller to fix a case the caller can
   // trivially avoid, and the error names the fix.
-  if (isPlaintextFormat(docState?.format) && /[\r\n]/.test(newText)) {
+  if (isPlaintextFormat(docState.format) && /[\r\n]/.test(newText)) {
     return noClaim(
       mcpError(
         "INVALID_ARGUMENT",
-        `Cannot insert a newline into a '${docState?.format}' document: plaintext formats ` +
+        `Cannot insert a newline into a '${docState.format}' document: plaintext formats ` +
           "cannot represent a line break inside a paragraph, so it would reopen as " +
           "separate paragraphs. Issue one tandem_edit per line instead.",
       ),
@@ -421,14 +411,12 @@ function editEarlyRefusal(documentId: string | undefined, newText: string): McpT
  * answered them; see {@link editEarlyRefusal}.
  */
 function editListEarlyRefusal(documentId: string | undefined): McpToolResult | null {
-  const r = requireDocument(documentId);
-  if (!r) return noClaim(noDocumentError());
-
   const docState = getCurrentDoc(documentId);
-  if (docState?.readOnly) {
+  if (!docState) return noClaim(noDocumentError());
+  if (docState.readOnly) {
     return noClaim(mcpError("READ_ONLY", "Document is read-only — cannot edit lists."));
   }
-  const refusal = listFormatRefusal(docState?.format);
+  const refusal = listFormatRefusal(docState.format);
   if (refusal) return noClaim(mcpError("FORMAT_ERROR", refusal));
   return null;
 }
@@ -906,8 +894,9 @@ export function registerDocumentTools(server: ToolHost): void {
                 const startIndex = startPos.path[0];
                 const endIndex = endPos.path[0];
 
-                // Before the edit: it destroys the tail block, and every anchor in it (#1765).
-                const preEdit = captureLiveAnchors(r.doc, r.filePath);
+                // #1765: this branch deletes the tail block's element, which kills every
+                // anchor inside it. Read their live positions now, re-anchor after.
+                const anchored = captureLiveAnchors(r.doc, r.filePath);
 
                 recorded = recordBlockEdit(r.doc, fragment, [], startIndex, endIndex + 1);
                 withMcp(r.doc, () => {
@@ -922,63 +911,7 @@ export function registerDocumentTools(server: ToolHost): void {
                   front.finish();
                 });
 
-                // #1765, second half. The population is exactly the captured entries whose anchor
-                // no longer resolves — the ones the delete in step 5 killed. Its own transaction,
-                // as `stampClaudeRange` below is: `anchoredRange` must read POST-edit state.
-                const orphaned = preEdit.filter(
-                  (e) =>
-                    relPosToFlatOffset(r.doc, e.relRange.fromRel) === null ||
-                    relPosToFlatOffset(r.doc, e.relRange.toRel) === null,
-                );
-                if (orphaned.length > 0) {
-                  withMcp(r.doc, () => {
-                    const annotationMap = r.doc.getMap(Y_MAP_ANNOTATIONS);
-                    // Hoisted: this pass writes only annotation records, so the flat
-                    // text is identical on every iteration.
-                    const postText = extractText(r.doc);
-                    for (const entry of orphaned) {
-                      const next = remapRangeAcrossReplacement(
-                        entry.range,
-                        from,
-                        to,
-                        newText.length,
-                      );
-                      // Intersecting the replacement: no correct destination, so
-                      // leave it for #1764 to report as `degraded`.
-                      if (!next) continue;
-                      // `rejectHeadingOverlap` is deliberately omitted — this relocates an EXISTING
-                      // annotation rather than creating one, and refusing would drop exactly the
-                      // records the destroyed element held. Precedent: the reload remap
-                      // (`documents/reload-remap.ts`), which does the same.
-                      // `allowEmpty` because point annotations are a real population
-                      // (imported comments include them) and the remap preserves
-                      // `to - from`, so it can never turn a real span into one.
-                      // No `surrogates: "ignore"` — Critical Rule 4 names one
-                      // caller and this must not be a second.
-                      const anchored = anchoredRange(r.doc, next.from, next.to, undefined, {
-                        allowEmpty: true,
-                      });
-                      if (!anchored.ok) {
-                        console.error(
-                          `[tandem_edit] cross-block re-anchor rejected for ${entry.id}: ` +
-                            describeRangeFailure(anchored),
-                        );
-                        continue;
-                      }
-                      if (!anchored.fullyAnchored) continue;
-                      // The arithmetic's fail-safe. With a correct remap this never
-                      // fires; a violated assumption leaves the record for #1764 to
-                      // report rather than pinning it to a confident wrong anchor.
-                      if (snapshotContradicts(entry.ann, postText.slice(next.from, next.to)))
-                        continue;
-                      annotationMap.set(entry.id, {
-                        ...entry.ann,
-                        range: anchored.range,
-                        relRange: anchored.relRange,
-                      });
-                    }
-                  });
-                }
+                reanchorOrphaned(r.doc, anchored, from, to, newText.length);
               }
 
               // Record authorship for the inserted text (Y.Map overlay strategy), in its own
@@ -1204,16 +1137,14 @@ export function registerDocumentTools(server: ToolHost): void {
       // Refusals decided by the arguments or by facts fixed at open are answered before the
       // queue; only PARSE_BUSY (server state) is answered inside it, and claims (#2610).
       const earlyRefusal = (documentId: string | undefined): McpToolResult | null => {
-        const r = requireDocument(documentId);
-        if (!r) return noClaim(noDocumentError());
-
         const docState = getCurrentDoc(documentId);
-        if (docState?.readOnly) {
+        if (!docState) return noClaim(noDocumentError());
+        if (docState.readOnly) {
           return noClaim(
             mcpError("READ_ONLY", readOnlyToolMessage(docState.format, "Cannot append content.")),
           );
         }
-        if (docState && docState.format !== "md") {
+        if (docState.format !== "md") {
           return noClaim(
             mcpError("FORMAT_ERROR", "tandem_appendContent supports markdown documents only."),
           );

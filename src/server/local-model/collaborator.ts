@@ -57,7 +57,7 @@ import type {
 } from "../../shared/types.js";
 import { generateMessageId } from "../../shared/utils.js";
 import { contentGeneration } from "../documents/content-generation.js";
-import { getActiveDocId, requireDocument } from "../documents/registry.js";
+import { getActiveDocId, hasDoc, requireDocument } from "../documents/registry.js";
 import { type SubscriberKind, subscribe, unsubscribe } from "../events/queue.js";
 import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import {
@@ -588,9 +588,7 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
     let leaked: string | null = null;
 
     const isOwner = () =>
-      current?.token === ctx.token &&
-      !ctx.abort.signal.aborted &&
-      requireDocument(ctx.docName) !== null;
+      current?.token === ctx.token && !ctx.abort.signal.aborted && hasDoc(ctx.docName);
 
     const cancelTimer = () => {
       if (timer) {
@@ -1437,7 +1435,7 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
     // It wins over "no local model can answer" — opening a document is the
     // first thing either remedy needs.
     const docName = event.documentId ?? getActiveDocId();
-    if (!docName || !requireDocument(docName)) {
+    if (!docName || !hasDoc(docName)) {
       if (messageId) postNotice("no-document", messageId);
       return;
     }

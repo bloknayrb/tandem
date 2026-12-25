@@ -151,13 +151,14 @@ describe("MarkdownAdapter — two-phase parse/apply", () => {
       }
     });
 
-    it("still escapes the wikilink on save — the warning replaces support, it is not a fix", async () => {
+    it("keeps the wikilink as text — the warning replaces support, it is not a fix", async () => {
       const adapter = getAdapter("md");
       const doc = new Y.Doc();
       adapter.apply(doc, await adapter.parse("See [[Note]]\n"));
-      // Pinning today's output keeps a "while I'm here" wikilink node from
-      // landing unreviewed: decision A says do not build one.
-      expect(adapter.save?.(doc)).toBe("See \\[[Note]]\n");
+      // Pinning plain text keeps a "while I'm here" wikilink node from landing
+      // unreviewed: decision A says do not build one.
+      expect(doc.getXmlFragment("default").toString()).toBe("<paragraph>See [[Note]]</paragraph>");
+      expect(adapter.save?.(doc)).toBe("See [[Note]]\n");
     });
   });
 });

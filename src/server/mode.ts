@@ -27,10 +27,12 @@ import { getOrCreateDocument } from "./yjs/provider.js";
  */
 
 /** The mode as stored, distinguishing genuine absence ("indeterminate") from
- * a present value. Absence happens when the CTRL_ROOM session was lost/corrupt
- * on restart — the fail-CLOSED case (WS-A2): we must NOT default an
- * indeterminate mode to "tandem" and surface previously-held items. A
- * present-but-garbage value still collapses to the default ("tandem"). */
+ * a present value. Absence happens on a first run before an editor window
+ * syncs, after a crash before the CTRL_ROOM session was first saved, and when
+ * that session was lost/corrupt on restart — the fail-CLOSED case (WS-A2): we
+ * must NOT default an indeterminate mode to "tandem" and surface
+ * previously-held items. A present-but-garbage value still collapses to the
+ * default ("tandem"). */
 export type ModeState = "solo" | "tandem" | "indeterminate";
 
 /** Hoisted so the per-call `.catch(...)` wrapper isn't re-allocated on every

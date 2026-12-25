@@ -90,8 +90,8 @@ a `dev:server` restart. Claude Code normally reconnects on its next Tandem call;
 | `npm run dev:server` | Backend only |
 | `npm run dev` / `npm run dev:client` | Vite only |
 | `npm run build` | typecheck + client build (`scripts/build-client.mjs`, not a bare `vite build`) + font-asset check + tsup + third-party notices |
-| `npm run dev:tauri` | The desktop shell: downloads the bundled Node sidecar, builds `tandem-reaper`, then runs `cargo tauri dev` |
-| `cargo tauri dev --features ui-inspector` | Desktop shell + the element picker (see below); run `npm run dev:tauri` once first so the sidecar and reaper exist |
+| `npm run dev:tauri` | The desktop shell: downloads the bundled Node sidecar, builds `tandem-reaper`, then runs `tauri dev` |
+| `npx tauri dev --features ui-inspector` | Desktop shell + the element picker (see below); run `npm run dev:tauri` once first so the sidecar and reaper exist |
 | `npm run doctor` | Diagnose ports, Node version, MCP config, server health |
 
 See [docs/cli.md](docs/cli.md#npm-run-scripts-source-checkouts-only) for the full list of npm
@@ -112,7 +112,7 @@ cargo install tauri-ui-inspector    # the CLI; not a repo dependency
 rustup update stable                # tandem-desktop needs rustc >= 1.95
 ```
 
-Then `cargo tauri dev --features ui-inspector`, and either press `Ctrl+Shift+C` (`Cmd+Shift+C` on
+Then `npx tauri dev --features ui-inspector`, and either press `Ctrl+Shift+C` (`Cmd+Shift+C` on
 macOS) or run `ui-inspector pick` in a second terminal.
 
 Three things about it that are easy to get wrong:
@@ -120,7 +120,7 @@ Three things about it that are easy to get wrong:
 - **It is off by default and gated in three places that must agree** — the cargo feature (adds the
   plugin + grants `ui-inspector:default` at runtime), `import.meta.env.DEV` (keeps the two
   `@tauri-ui-inspector/*` devDependencies out of the production bundle), and `isTauriRuntime()` (the
-  npm global install serves the same client into a plain browser). A `cargo tauri dev` *without*
+  npm global install serves the same client into a plain browser). A `npx tauri dev` *without*
   the feature still installs the frontend bridge, so every capture is then rejected by the ACL and
   the CLI reports only a timeout — the WebView console names the flag.
 - **Screenshots are off, and that is what makes it work.** `capture_screenshots(false)` is set in
@@ -136,7 +136,7 @@ Three things about it that are easy to get wrong:
   whatever document was open. It is gitignored; never attach one to an issue or PR. The path is
   pinned to the repo root via `CARGO_MANIFEST_DIR` rather than left at the plugin's CWD-relative
   default — the CLI finds a store by walking *up* from where you invoke it, and the app's CWD under
-  `cargo tauri dev` is `src-tauri/`, a descendant. Left at the default, every CLI call from the repo
+  `npx tauri dev` is `src-tauri/`, a descendant. Left at the default, every CLI call from the repo
   root fails with exit 3, which reads as "the app isn't running".
 - **One upstream version floor sits above ours**: the npm packages declare `engines.node >= 26`
   (ours is >= 22.12.0). That is an `npm install` warning only — nothing in this repo sets
@@ -233,7 +233,7 @@ apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patch
 
 Debian has no `libappindicator3-dev`; install `libayatana-appindicator3-dev` in its place. Neither
 is linked (the tray `dlopen`s its library), so `cargo build` and `cargo test` work with either. What
-differs is a local `cargo tauri build`: tauri-cli reads whichever pkg-config file is present to pick
+differs is a local `npx tauri build`: tauri-cli reads whichever pkg-config file is present to pick
 the `.deb`'s tray dependency, so a package built against ayatana depends on
 `libayatana-appindicator3-1`. Release builds pin libappindicator on purpose; the reason is at
 `TAURI_LINUX_AYATANA_APPINDICATOR` in `.github/workflows/tauri-release.yml`.

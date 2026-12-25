@@ -9,9 +9,10 @@
  *      normalizer before status branching reads them.
  *   2. Validates the mutation against the annotation's current state and
  *      returns a TAGGED RESULT arm (e.g. `not-pending`) instead of throwing a
- *      stringly-typed error. The union is per-family, not shared:
- *      `LifecycleResult` for accept/dismiss, `CreateResult`, `EditResult` —
- *      see {@link EditResult} for why they did not converge.
+ *      stringly-typed error. Each family keeps its own union
+ *      (`LifecycleResult` for accept/dismiss, `CreateResult`, `EditResult`, …),
+ *      so a `switch` shows exactly the arms that can occur; an arm that more
+ *      than one family answers is declared once, under "Shared refusal arms".
  *   3. Computes the next `rev` via `nextRev` and writes via `withMcp`.
  *
  * Current scope: `create` (Unit 8b), `editPending` (Unit 8c), plus `accept` /
@@ -128,20 +129,52 @@ import { nextRev, REPLY_TEXT_MAX } from "./schema.js";
 import { boundThreadAnswers, settledThreadKeys, type ThreadEntry } from "./thread-handled.js";
 
 // ---------------------------------------------------------------------------
+// Shared refusal arms (#1687)
+// ---------------------------------------------------------------------------
+//
+// A refusal that more than one result family can answer is declared here, once,
+// and the families name it, so its payload cannot change in one family and not
+// another. The families stay separate unions on purpose: `not-pending` cannot
+// occur on a remove and `empty-patch` cannot occur on an accept, and one wide
+// union would hand every caller arms that are dead by construction.
+// `tests/server/lifecycle-shared-arms.test.ts` fails if a `kind` is declared a
+// second time.
+//
+// Module-private: callers switch on a family, never on a bare arm.
+
+type NotFound = { kind: "not-found"; id: string };
+
+type NotPending = { kind: "not-pending"; currentStatus: AnnotationStatus };
+
+/** ADR-027: the record is private to the user, so Claude may not write to it. */
+type InvalidNote = { kind: "invalid-note" };
+
+/** #1770: Claude may edit, or reply under, only what it authored. */
+type NotOwned = { kind: "not-owned"; author: Annotation["author"] };
+
+/**
+ * #1626: a `suggestedText` was proposed over a live span that did not survive
+ * the screen, so the deferred rewrite must not be stored.
+ *
+ * **Carries a `cause`, and deliberately nothing else — no
+ * `failure: RangeValidation`, no `resolvedFrom` / `resolvedTo`.** Neither an
+ * edit nor a reply refusal is a range-resolution surface, and a geometry payload
+ * is the only mechanism by which one could ever describe a record's offsets to a
+ * caller; {@link SuggestionRangeCause} carries no offsets, so that channel stays
+ * closed. What it does buy is a message that is TRUE: see that type's docblock
+ * for the wrong diagnosis it replaced.
+ */
+type InvalidSuggestionRange = { kind: "invalid-suggestion-range"; cause: SuggestionRangeCause };
+
+// ---------------------------------------------------------------------------
 // Result variants
 // ---------------------------------------------------------------------------
 
 /**
  * Tagged outcome of a lifecycle mutation.
  *
- * `invalid-note` was added by #1680 and carries no payload. Note that this is
- * **inconsistent with its own union** — every other non-`ok` arm here carries
- * `id` — and consistent instead with the edit path's identically-named arm. It
- * is harmless because the sole consumer already closes over `id` from the tool
- * arguments, but "it mirrors `EditResult`" is not a justification for a shape
- * inside `LifecycleResult`; the honest reason is that the shared-`LifecycleError`
- * refactor this union needs has not happened yet. **The arm was
- * chosen over `not-found` knowing `not-found` was the alternative.** Notes are
+ * `invalid-note` was added by #1680. **The arm was chosen over `not-found`
+ * knowing `not-found` was the alternative.** Notes are
  * structurally unenumerable through the read surface, so answering `not-found`
  * would be the more consistent story; it is also a silent-failure shape, and it
  * buys nothing here, because a note-typed id CAN be one Claude legitimately
@@ -165,9 +198,9 @@ import { boundThreadAnswers, settledThreadKeys, type ThreadEntry } from "./threa
  */
 export type LifecycleResult<T> =
   | { kind: "ok"; data: T }
-  | { kind: "not-found"; id: string }
-  | { kind: "invalid-note" }
-  | { kind: "not-pending"; id: string; currentStatus: AnnotationStatus }
+  | NotFound
+  | InvalidNote
+  | NotPending
   // #1770: an arm only the ACCEPT verb produces, on a union that serves both
   // verbs — the verb-specific-arm-on-a-shared-union deviation the `EditResult`
   // docblock argues against, taken knowingly. One function
@@ -199,7 +232,7 @@ export type LifecycleResult<T> =
  * only at the alternative. The `never` anchors at both call sites are what make
  * the claim true rather than incidentally true.
  */
-export type RemoveRecordResult = { kind: "ok"; id: string } | { kind: "not-found"; id: string };
+export type RemoveRecordResult = { kind: "ok"; id: string } | NotFound;
 
 /**
  * The remove family's result: the mechanism's outcomes plus the one arm only
@@ -215,23 +248,8 @@ export type RemoveRecordResult = { kind: "ok"; id: string } | { kind: "not-found
  * because the caller reports its new status; there is no post-state to report
  * for a record that no longer exists, and returning the pre-delete copy would
  * invite a caller to treat it as live.
- *
- * **The third bespoke result family in this file**, and {@link EditResult}
- * labels the convergence onto a shared `LifecycleError` base as *deferred, not
- * rejected*. That deferral covered this one, and named its own trigger: a fourth
- * family is where it should stop being deferred.
- *
- * **Unit 8f added the fourth, so the trigger has fired.** ({@link ReplyResult}
- * and {@link ClaudeReplyResult} are one family under this file's own counting,
- * the same way `RemoveRecordResult` and `RemoveResult` are — a positive base
- * and the union that widens it. An earlier draft called them the fourth AND
- * fifth, which counts a pair two ways in one sentence.) It is tracked in
- * #1687 with a date in the title and a criterion answerable from this file —
- * `not-pending` is currently spelled independently in three families and
- * `not-found` in four — rather than deferred a fifth time in a comment nothing
- * reads on a schedule.
  */
-export type RemoveResult = RemoveRecordResult | { kind: "invalid-note" };
+export type RemoveResult = RemoveRecordResult | InvalidNote;
 
 /**
  * What a reply write can answer for the USER path — and the base
@@ -253,38 +271,28 @@ export type RemoveResult = RemoveRecordResult | { kind: "invalid-note" };
  */
 export type ReplyResult =
   | { kind: "ok"; replyId: string }
-  | { kind: "not-found"; id: string }
+  | NotFound
   | { kind: "too-long"; max: number }
   | { kind: "not-repliable"; annotationType: AnnotationType }
-  | { kind: "not-pending"; currentStatus: AnnotationStatus };
+  | NotPending;
 
 /**
  * The reply family's result: the shared outcomes plus the one arm only the
  * ADR-027 guard on {@link AnnotationLifecycle.reply} produces.
  *
- * `invalid-note` rather than a name like `claude-cannot-reply-to-note`: three
- * unions in this file already spell this condition that way, and an arm should
- * name what is wrong, not who asked. It covers **"not a Claude-facing
+ * `invalid-note` rather than a name like `claude-cannot-reply-to-note`: it is the
+ * arm every family answers this condition with, and an arm should name what is
+ * wrong, not who asked. It covers **"not a Claude-facing
  * comment"** — a note, or a `comment` record whose stored `audience` is
  * `private`. The second case is the write-side twin of #1619 and is why the
  * arm is not simply `is-note`.
  */
 export type ClaudeReplyResult =
   | ReplyResult
-  | { kind: "invalid-note" }
-  // #1770: Claude may only reply in a thread on an annotation it authored.
-  | { kind: "not-owned"; author: Annotation["author"] }
-  // #1626: the reply carried a `suggestedText` and the parent's LIVE span did
-  // not survive the screen, so the deferred rewrite must not be stored.
-  //
-  // **Carries a `cause`, and deliberately nothing else — no
-  // `failure: RangeValidation`, no `resolvedFrom` / `resolvedTo`.** A reply
-  // refusal is not a range-resolution surface, and a geometry payload is the
-  // only mechanism by which one could ever describe a record's offsets to a
-  // caller; the two-value {@link SuggestionRangeCause} carries no offsets, so
-  // that channel stays closed. What it does buy is a message that is TRUE: see
-  // that type's docblock for the wrong diagnosis it replaced.
-  | { kind: "invalid-suggestion-range"; cause: SuggestionRangeCause };
+  | InvalidNote
+  | NotOwned
+  // The span screened is the PARENT's: a reply proposes over its thread's text.
+  | InvalidSuggestionRange;
 
 /**
  * Why a suggestion's screen refused the parent's live span (#1626).
@@ -530,37 +538,23 @@ export type CreateResult = { kind: "created"; annotation: Annotation };
  * actually occur. (`invalid-note` used to be a third; #1680 gave
  * `LifecycleResult` its own, so it no longer counts toward this argument.)
  *
- * **DEFERRED, not rejected — and the cost is smaller than it looks.** The
- * honest end state is a shared `LifecycleError` base holding the two arms that
- * really are one concept, extended per family; that way `not-pending`'s payload
- * cannot change in one family and not the other. The only thing in the way is
- * `LifecycleResult`'s `id` field, which these arms do not carry — and review
- * measured that `id` is read by **no production consumer** (`annotations.ts`
- * has the id in scope from the tool's own arguments; one test reads it). So
- * "reconciling two payload shapes across every consumer" — which is what this
- * docblock used to claim — was never true. It is deferred because Unit 8c's
- * whole contract is that behaviour does not change, not because it is
- * expensive. Do not read this paragraph as an argument against doing it.
- *
- * Unit 8f added a fourth family and moved this deferral into #1687, which is
- * where the decision now has to be made rather than restated. (`this` in an
- * earlier draft read as `EditResult`, which predates 8f and is not fifth under
- * any counting.)
- *
- * Note also that `AnnotationStatus` and `Annotation["status"]` below are the
- * same type spelled two ways; that is drift, not divergence.
- *
- * Structurally identical to the `EditAnnotationResult` it replaces, so no
- * adapter's arm-mapping moves. `document-store.ts` aliases that name.
+ * **The arms are shared; the wording is not, and that half was retired
+ * (#1687).** Replies have one describer because three consumers answer the same
+ * refusal ({@link describeReplyWriteRefusal}). Resolve, remove and edit are each
+ * put into words by one consumer, their MCP tool, for the verb it refused
+ * ("cannot be resolved", "Cannot edit"). A describer over them would take the
+ * verb as a parameter and rebuild sentences that read well today. The cost left
+ * standing: the not-found line in three handlers, and a near-identical
+ * private-record sentence in two. Revisit when a second consumer has to word one
+ * family's refusals.
  */
 export type EditResult =
   | { kind: "ok"; annotation: Annotation }
-  | { kind: "not-found" }
-  | { kind: "invalid-note" }
-  // #1770: Claude may only edit an annotation it authored. The author is echoed
-  // so the caller can say whose it is.
-  | { kind: "not-owned"; author: Annotation["author"] }
-  | { kind: "not-pending"; currentStatus: Annotation["status"] }
+  | NotFound
+  | InvalidNote
+  // The author is echoed so the caller can say whose it is.
+  | NotOwned
+  | NotPending
   | { kind: "empty-patch" }
   | { kind: "invalid-suggestion-target"; annotationType: AnnotationType }
   // #1626 review: `tandem_editAnnotation` is the FOURTH carrier of Critical
@@ -568,7 +562,7 @@ export type EditResult =
   // through the PLAIN arm — endpoint-only by design, so `tandem_comment(0, 17)`
   // over "para\n## Head\nnext" is accepted — and the stored replacement is then
   // a deferred rewrite of a span whose interior is a heading prefix.
-  | { kind: "invalid-suggestion-range"; cause: SuggestionRangeCause };
+  | InvalidSuggestionRange;
 
 /**
  * The mutable fields an edit may set.
@@ -1049,7 +1043,7 @@ function transitionPending(
   if (isWithheldFromClaude(ann)) return { kind: "invalid-note" };
 
   if (ann.status !== "pending") {
-    return { kind: "not-pending", id, currentStatus: ann.status };
+    return { kind: "not-pending", currentStatus: ann.status };
   }
 
   // #1770 (decision 3): Claude may DISMISS or withdraw, never ACCEPT. Accepting
@@ -1134,7 +1128,7 @@ function editPendingAnnotation(
   onLossy: OnLossy,
 ): EditResult {
   const raw = map.get(id) as Annotation | undefined;
-  if (!raw) return { kind: "not-found" };
+  if (!raw) return { kind: "not-found", id };
 
   // Sanitize legacy shapes before editing (matches the pre-seam handler).
   const ann = sanitizeAnnotation(raw, onLossy);

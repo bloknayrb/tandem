@@ -40,8 +40,10 @@ anything. The copy excludes five things: `owner.json` itself (so an interrupted 
 retries instead of leaving a foreign stamp), `npm-migration-complete` (so a
 half-finished copy can never read as finished), `annotations/store.lock` (a copied live
 lock would make the new directory read-only for annotations forever), in-flight
-`.tandem-tmp-*` atomic-write temporaries, and `auth-token` (whose only reader derives
-the npm path directly — see the note under its row).
+`.tandem-tmp-*` atomic-write temporaries, and `auth-token` with the desktop app's own
+`auth-token.stand-in` and `auth-token.in-keychain` and any `.auth-token-tmp-*` leftover
+(their only readers derive the npm path directly — see the note under its row). If those
+are all the npm directory holds, the copy is not recorded as done.
 
 Two consequences worth knowing. The annotation-store lock is **per-flavor** now, so
 running both flavors against the same document on different ports lets each write its
@@ -67,7 +69,7 @@ Inside either directory:
 | `pmd-comments.json` | For each `.pmd` file you answered for: whether the comments you make in Tandem go into the file, the name you gave them, and the ids Tandem wrote them under (that is how one you delete here later comes out of the file, and none of yours is taken for someone else's; deleting this file loses that). It holds a hash of the file's path, not the path, and no comment text. Missing or unreadable means Tandem asks again and puts nothing in meanwhile. |
 | `managed-agent.json` | Which assistant Tandem runs itself: Claude Code or OpenCode (Settings → AI Assistant → Assistant Tandem runs). Missing or unreadable means Claude. |
 | `acp-settings.json` | How the OpenCode that Tandem runs starts: automatically, when you click Start, or off, and after how long idle it stops. Missing or unreadable means automatically. |
-| `acp-settings-codex.json` | The same for Codex, once Tandem can run it (switched off in this version). |
+| `acp-settings-codex.json` | The same for Codex. |
 | `acp-workdir/` | The empty folder that agent runs in. Tandem puts nothing there. OpenCode keeps its own history in its own data folder, including the text it read from your documents. |
 | `launcher-settings.json` | How Tandem's own Claude starts and how long it runs (Settings → AI Assistant → Tandem's Claude, #2195). Deleting it restores the defaults: start automatically, keep running. |
 | `v1-walkthrough.json` | **From the next release.** Whether you have been through the setup wizard on v1.0 (#2198). Not written before v1.0, unless `TANDEM_FORCE_V1_WALKTHROUGH=1` is set for release-candidate testing. Written once, when you click **Keep this setup** or an Apply succeeds. Until it exists, every launch of a v1.0 release opens the wizard and holds Tandem's Claude until you confirm. Deleting it brings the walkthrough back on the next launch; an unreadable one is treated as done. |
@@ -76,7 +78,7 @@ Inside either directory:
 | `launcher-session.json` | The conversation Tandem's own Claude resumes, and the folder it was started in. Deleting it makes the next start a fresh conversation. |
 | `owner.json` | Which install claimed this directory (`{"version", "flavor"}`). Delete it only to hand the directory to the other flavor deliberately; doing so does not re-run the one-time npm import. |
 | `npm-migration-complete` | **Desktop location only.** The record that the one-time copy from the npm directory already happened. Deleting it makes the next desktop launch re-import that directory, so leave it alone. |
-| `auth-token` | **npm location only.** Its path is derived from the `env-paths` root directly and deliberately ignores `TANDEM_APP_DATA_DIR`, so it never appears in the desktop directory. The desktop keeps its token in the OS keychain and passes it to the sidecar, but it also uses this npm-location file as its fallback: it reads the file when the keychain has no entry (adopting a token an npm install already minted, which it then keeps file-only rather than copying into the keychain, so the two installs share one token), and writes it when the keychain is unavailable (for example Linux without Secret Service). So the file can exist on a machine with no npm install at all. The auto-generated Bearer token (mode `0o600` on POSIX; the desktop fallback writer narrows it to that just after writing) that non-loopback callers must present. Deleting it makes Tandem mint a new one on next launch, which invalidates any config still carrying the old value — run `tandem rotate-token` instead of deleting it by hand. |
+| `auth-token` | **npm location only.** Its path is derived from the `env-paths` root directly and deliberately ignores `TANDEM_APP_DATA_DIR`, so it never appears in the desktop directory. The desktop keeps its token in the OS keychain and passes it to the sidecar, but it also uses this npm-location file as its fallback: it reads the file when the keychain has no entry (adopting a token an npm install already minted, which it then keeps file-only rather than copying into the keychain, so the two installs share one token), and writes it when the keychain can't store the token (for example Linux without Secret Service). If a keychain that should work can't be read, it writes nothing here and uses the token in this file, or with none here the one in `auth-token.stand-in`, until it can. So the file can exist on a machine with no npm install at all. The auto-generated Bearer token (mode `0o600` on POSIX) that non-loopback callers must present. Deleting it makes Tandem mint a new one on next launch, which invalidates any config still carrying the old value — run `tandem rotate-token` instead of deleting it by hand. |
 | `license.json` | **Your activated license.** Contains the signed blob, which carries your email address — the only identity information Tandem writes to disk. To remove it, use Settings → License → **Remove license** or `tandem deactivate` (#1943) rather than deleting it by hand: both also clear `license-grace.json`, and nothing is sent anywhere. Either way, getting it back means re-activating from the key you were emailed. |
 | `license-grace.json` | The licence grace period's record (#2231): when each installed license file first failed its check, keyed by a SHA-256 of the file's contents (`0o600` on POSIX). Written only on a build where licensing is enforced, never by a dark build; cleared when a license verifies and by Remove license. Deleting it restarts a grace period, exactly as deleting `trial.json` restarts the trial — it is no stronger than the trial clock. |
 | `trial.json` | The trial clock's start timestamp. Deleting it restarts the trial (the clock is deliberately soft — see [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license)). This file and `license.json` both live under `TANDEM_APP_DATA_DIR`, so pointing that variable at a new directory presents a fresh trial and an apparently-unlicensed device. |
@@ -161,9 +163,15 @@ macOS Keychain, Linux Secret Service):
 
 - `tandem` — the desktop app's Bearer auth token, under the entry `auth-token`.
   Desktop app only; the npm install keeps its token in the `auth-token` file
-  listed above instead. When the keychain is unavailable, the desktop app falls
+  listed above instead. When the keychain can't store it, the desktop app falls
   back to that same file at the npm location (and reads it first if the keychain
-  holds no token), so it can create or adopt that file too. An adopted token is
+  holds no token), so it can create or adopt that file too. When the keychain or
+  the file can't be read, it writes neither. It uses the one it can read, or a
+  stand-in token kept in `auth-token.stand-in` beside that file, until the real
+  one can be read. On Linux a keychain that can't be read counts as one that isn't there,
+  unless the empty file `auth-token.in-keychain`, also there, says that it has
+  held the token before. If you reset the keychain, delete that marker, or the
+  app keeps using the stand-in. An adopted token is
   never copied into the keychain, so on a machine where the npm install came
   first this entry does not exist, by design. A desktop whose keychain write
   failed on an earlier launch has no entry either, so the entry's absence

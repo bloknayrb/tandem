@@ -24,6 +24,7 @@ import {
   notifyTandemReply,
   REPLY_TO_UNMATCHED_WARNING,
 } from "./awareness.js";
+import { smallBody } from "./body-parsers.js";
 import { getCurrentDoc, getOpenDocs } from "./document.js";
 import { isGreetingReply } from "./greeting-reply.js";
 
@@ -73,7 +74,7 @@ export function registerChannelRoutes(app: Express, apiMiddleware: Handler): voi
   // returns nothing). They described Claude's cursor, which this caller has
   // never had first-hand knowledge of.
   app.options(API_CHANNEL_AWARENESS, apiMiddleware);
-  app.post(API_CHANNEL_AWARENESS, apiMiddleware, (req: Request, res: Response) => {
+  app.post(API_CHANNEL_AWARENESS, apiMiddleware, smallBody, (req: Request, res: Response) => {
     const { documentId, status, active } = (req.body ?? {}) as Record<string, unknown>;
     if (typeof status !== "string") {
       res.status(400).json({ error: "BAD_REQUEST", message: "status is required" });
@@ -107,7 +108,7 @@ export function registerChannelRoutes(app: Express, apiMiddleware: Handler): voi
 
   // Channel error: shim reports errors for browser display
   app.options(API_CHANNEL_ERROR, apiMiddleware);
-  app.post(API_CHANNEL_ERROR, apiMiddleware, (req: Request, res: Response) => {
+  app.post(API_CHANNEL_ERROR, apiMiddleware, smallBody, (req: Request, res: Response) => {
     const { error, message } = (req.body ?? {}) as Record<string, unknown>;
     // Validate the code so a future caller can't smuggle a free-form string
     // through unfiltered logs. Out-of-schema codes are logged as UNKNOWN_CODE
@@ -135,7 +136,7 @@ export function registerChannelRoutes(app: Express, apiMiddleware: Handler): voi
 
   // Channel reply: shim forwards Claude's chat replies
   app.options(API_CHANNEL_REPLY, apiMiddleware);
-  app.post(API_CHANNEL_REPLY, apiMiddleware, (req: Request, res: Response) => {
+  app.post(API_CHANNEL_REPLY, apiMiddleware, smallBody, (req: Request, res: Response) => {
     // Refusal first, before body validation, like every other AI channel
     // route: an unlicensed caller hears why it is refused, not a 400 about its
     // body. `appendClaudeChatMessage` refuses again below, as defence.

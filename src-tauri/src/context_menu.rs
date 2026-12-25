@@ -541,10 +541,23 @@ pub(crate) struct AnnotationContextMenuRequest {
     can_remove: bool,
     /// Remove item label: note → "Archive", else → "Remove".
     is_note: bool,
-    /// Send item label: the agent Tandem runs. `default` for a webview that
+    /// Send item label: who the comment goes to. `default` for a webview that
     /// predates the field, as `can_resolve` above.
     #[serde(default)]
-    tandem_agent: TandemAgent,
+    send_to: SendTo,
+}
+
+/// Whom the Send item names (#2455), the webview's `ClientAttribution`.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SendTo {
+    #[default]
+    Claude,
+    Opencode,
+    Codex,
+    /// Some other AI, and any value this build does not know.
+    #[serde(other)]
+    Other,
 }
 
 fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec<CtxItem> {
@@ -565,10 +578,11 @@ fn build_annotation_context_menu_spec(req: &AnnotationContextMenuRequest) -> Vec
         (
             req.can_send_to_claude,
             "ctx:annotation:sendToClaude",
-            match req.tandem_agent {
-                TandemAgent::Claude => "Send to Claude",
-                TandemAgent::Opencode => "Send to OpenCode",
-                TandemAgent::Codex => "Send to Codex",
+            match req.send_to {
+                SendTo::Claude => "Send to Claude",
+                SendTo::Opencode => "Send to OpenCode",
+                SendTo::Codex => "Send to Codex",
+                SendTo::Other => "Send to Assistant",
             },
         ),
     ]
@@ -1085,7 +1099,7 @@ mod annotation_context_menu_tests {
             can_copy: false,
             can_remove: false,
             is_note: false,
-            tandem_agent: TandemAgent::Claude,
+            send_to: SendTo::Claude,
         }
     }
 
@@ -1273,7 +1287,7 @@ mod annotation_context_menu_tests {
     }
 
     #[test]
-    fn send_item_names_the_agent_tandem_runs() {
+    fn send_item_names_who_the_comment_goes_to() {
         let mut r = none();
         r.can_send_to_claude = true;
         let label = |r: &AnnotationContextMenuRequest| {
@@ -1288,8 +1302,10 @@ mod annotation_context_menu_tests {
         for (agent, name) in [
             ("opencode", "Send to OpenCode"),
             ("codex", "Send to Codex"),
+            ("other", "Send to Assistant"),
+            ("a-later-agent", "Send to Assistant"),
         ] {
-            r.tandem_agent = serde_json::from_value(serde_json::json!(agent))
+            r.send_to = serde_json::from_value(serde_json::json!(agent))
                 .expect("every agent the webview can name");
             assert_eq!(label(&r), Some(name));
         }
@@ -1311,7 +1327,7 @@ mod annotation_context_menu_tests {
         }))
         .expect("a request without canResolve should deserialize");
         assert!(!r.can_resolve);
-        assert!(matches!(r.tandem_agent, TandemAgent::Claude));
+        assert!(matches!(r.send_to, SendTo::Claude));
     }
 
     #[test]
@@ -1435,7 +1451,7 @@ mod context_menu_id_space_tests {
                     can_copy: flags & 32 != 0,
                     can_remove: flags & 64 != 0,
                     is_note: flags & 128 != 0,
-                    tandem_agent: TandemAgent::default(),
+                    send_to: SendTo::default(),
                 }),
                 &mut ids,
             );

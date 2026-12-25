@@ -71,8 +71,8 @@ const markdownAdapter: FormatAdapter = {
     if (prepared.tree === null) throw parseLimitError("block-count");
     loadMarkdownTree(doc, prepared.content, prepared.tree);
     // Obsidian-style vaults are out of scope for v1 (#1753): `[[wikilinks]]`
-    // and `![[embeds]]` have no mdast representation here, so they survive as
-    // literal text and pick up a `\` escape on save. Warn once per file per
+    // and `![[embeds]]` have no mdast representation here, so they are plain
+    // text: no link to follow, and a save may escape one. Warn once per file per
     // open rather than pretending to support them — `notifyIssue`
     // dedups on `load-other:${dedupSource}`. This is `apply` rather than
     // `parse` because only `ApplyContext` carries the file name.
@@ -86,8 +86,8 @@ const markdownAdapter: FormatAdapter = {
       return [
         {
           message:
-            `${ctx?.fileName ?? "This document"} contains [[wikilinks]]. Tandem does not ` +
-            `preserve them — they are saved as literal text. Obsidian-style vaults are not ` +
+            `${ctx?.fileName ?? "This document"} contains [[wikilinks]]. Tandem reads ` +
+            `them as plain text, not as links. Obsidian-style vaults are not ` +
             `supported in this release.`,
         },
       ];

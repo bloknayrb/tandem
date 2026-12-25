@@ -473,7 +473,8 @@ const TOKEN_FILE_REFERENCES = [
   "src/shared/constants.ts",
 ] as const;
 
-const TOKEN_FILE_API = /\b(getTokenFilePath|writeTokenToFile|readTokenFromFile|TOKEN_FILE_NAME)\b/;
+const TOKEN_FILE_API =
+  /\b(getTokenFilePath|writeTokenToFile|readTokenFromFile|readTokenAtStartup|TOKEN_FILE_NAME)\b/;
 
 /** Shared with `tests/docs/loopback-gate-claims.test.ts`. */
 function stripComments(src: string): string {

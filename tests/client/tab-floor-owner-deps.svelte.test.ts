@@ -39,6 +39,7 @@ const SUMMARY: OwnershipSummary = {
   tandemStartable: true,
   notPresentReason: null,
   otherAiAttached: true,
+  connectedClient: null,
   chatWaiting: false,
   chatStale: false,
 };
