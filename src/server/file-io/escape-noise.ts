@@ -136,6 +136,14 @@ export function opensTaskBox(escaped: string, facts: TextFacts | undefined): boo
 }
 
 /**
+ * Does this text come right after what may be a reference? In `[a]\[b]` a bare
+ * second bracket makes `[a][b]`, which is no link when only `[a]` is defined.
+ */
+export function followsReference(info: Info, context: NoiseContext): boolean {
+  return info.before === "]" && context.definitions;
+}
+
+/**
  * `escaped` (from `state.safe`) without the backslashes that change nothing.
  * `source` is the text node's own text; `shielded` says formulas were taken out
  * of `escaped`, so that a bracket may be missing from it.
@@ -154,7 +162,7 @@ export function freeNoise(
 
   // A bare `[` inside a link's own text would take the `]` that ends it.
   if (s.includes("\\[") && !state.stack.includes("label")) {
-    s = freeBrackets(s, info, facts, context.definitions, shielded);
+    s = freeBrackets(s, info, facts, context, shielded);
   }
 
   // Between two spaces neither can open or close anything. The first on a line
@@ -172,18 +180,17 @@ function freeBrackets(
   s: string,
   info: Info,
   facts: TextFacts,
-  definitions: boolean,
+  context: NoiseContext,
   shielded: boolean,
 ): string {
   // A formula taken out of `s` may hold either, so assume the last thing in it does.
   const lastClose = shielded ? s.length : s.lastIndexOf("]");
   const lastColon = shielded ? s.length : Math.max(s.lastIndexOf("]:"), s.lastIndexOf("]\\:"));
   const joinsNext = s.endsWith("]") && /[(:]/.test(info.after.slice(0, 1) + facts.next);
-  const mayLink = definitions || facts.linksLater || joinsNext;
+  const mayLink = context.definitions || facts.linksLater || joinsNext;
   return s.replace(/\\([\s\S])/g, (pair, char: string, at: number) => {
     if (char !== "[") return pair;
-    // `[a][`: a bare one would stop `[a]` before it from being a reference.
-    if (at === 0 && info.before === "]" && definitions) return pair;
+    if (at === 0 && followsReference(info, context)) return pair;
     if (lastClose < at && !facts.closesLater) return "[";
     if (mayLink || lastColon > at) return pair;
     return at === 0 && opensTaskBox(s, facts) ? pair : "[";
