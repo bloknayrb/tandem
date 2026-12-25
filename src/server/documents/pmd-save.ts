@@ -240,9 +240,12 @@ function unchangedSince(
   return null;
 }
 
-/** The comments the merged text holds: none after `merge()` fell back to the text alone. */
-const commentsWritten = (input: PmdSaveInput, payload: PmdSavePayload): CommentsOut["put"] =>
-  payload.commentsLeft === undefined ? (input.comments?.put ?? []) : [];
+/** A merge's result, and whether it fell back to the text alone (`commentsLeft` is set either way). */
+type Merged = PmdSavePayload & { textOnly?: true };
+
+/** The comments the merged text may hold: none after `merge()` fell back to the text alone. */
+export const commentsWritten = (input: PmdSaveInput, payload: Merged): CommentsOut["put"] =>
+  payload.textOnly ? [] : (input.comments?.put ?? []);
 
 /** A read's rejection: null for a file that is gone, otherwise rethrown. */
 function nullIfMissing(err: unknown): null {
@@ -250,11 +253,7 @@ function nullIfMissing(err: unknown): null {
   throw err;
 }
 
-async function merge(
-  diskText: string,
-  edited: string,
-  comments?: CommentsOut,
-): Promise<PmdSavePayload> {
+async function merge(diskText: string, edited: string, comments?: CommentsOut): Promise<Merged> {
   try {
     return JSON.parse(await savePmdInWorker(diskText, edited, comments)) as PmdSavePayload;
   } catch (err) {
@@ -262,7 +261,11 @@ async function merge(
     // comments, and a comment never costs an edit: once more without them.
     const code = (err as { code?: unknown } | null)?.code;
     if (!comments || err instanceof PmdWorkerRefusal || code === "PARSE_BUSY") throw err;
-    return { ...(await merge(diskText, edited)), commentsLeft: comments.put.length };
+    return {
+      ...(await merge(diskText, edited)),
+      commentsLeft: comments.put.length,
+      textOnly: true,
+    };
   }
 }
 
@@ -282,7 +285,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   } catch {
     throw invalidDisk();
   }
-  let payload: PmdSavePayload;
+  let payload: Merged;
   try {
     payload = await merge(diskText, edited, input.comments);
   } catch (err) {

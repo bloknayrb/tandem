@@ -80,17 +80,35 @@ function update(change: (all: Map<string, CommentChoice>) => boolean): Promise<v
   const write = writes.then(async () => {
     const all = readAll(true);
     if (!change(all)) return;
-    let room = MAX_BYTES - 100;
-    const files: [string, CommentChoice][] = [];
-    for (const e of [...all].reverse()) {
-      room -= Buffer.byteLength(JSON.stringify(e)) + 1;
-      if (room < 0 || files.length === MAX_FILES) break;
-      files.unshift(e);
-    }
-    await atomicWriteConfigFile(storePath(), `${JSON.stringify({ version: VERSION, files })}\n`);
+    await atomicWriteConfigFile(
+      storePath(),
+      `${JSON.stringify({ version: VERSION, files: kept([...all]) })}\n`,
+    );
   });
   writes = write.catch(() => {});
   return write;
+}
+
+/**
+ * What fits, newest first, in the order given. An entry holding ids goes
+ * before any that holds none: its ids are what keep its file's records, and
+ * so its comments known as Tandem's (`filesWithComments`). An answer alone is
+ * asked for again at the next save.
+ */
+export function kept(entries: [string, CommentChoice][]): [string, CommentChoice][] {
+  let room = MAX_BYTES - 100;
+  const keep = new Set<string>();
+  const newest = [...entries].reverse();
+  for (const withIds of [true, false]) {
+    for (const e of newest) {
+      if (e[1].ids.length > 0 !== withIds) continue;
+      const cost = Buffer.byteLength(JSON.stringify(e)) + 1;
+      if (cost > room || keep.size === MAX_FILES) continue;
+      room -= cost;
+      keep.add(e[0]);
+    }
+  }
+  return entries.filter(([key]) => keep.has(key));
 }
 
 /** The user's answer for this file, read when it is needed: a save is not often. */

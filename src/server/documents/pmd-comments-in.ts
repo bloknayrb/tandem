@@ -147,9 +147,18 @@ async function syncOnce(id: string, filePath: string): Promise<void> {
 }
 
 function hasImports(doc: Y.Doc): boolean {
-  for (const value of doc.getMap(Y_MAP_ANNOTATIONS).values()) {
-    if ((value as Annotation | undefined)?.author === "import") return true;
-  }
+  let found = false;
+  // Judged as every reader sees a record: sanitized (a legacy shape normalized), keyed by its map key.
+  doc.getMap<Annotation>(Y_MAP_ANNOTATIONS).forEach((value, key) => {
+    if (found || !value) return;
+    found =
+      atMapKey(
+        key,
+        sanitizeAnnotation(value, () => {}),
+      ).author === "import";
+  });
+  if (found) return true;
+  // Replies have no sanitizer; `author` is read as stored, as `sortComments` does.
   for (const value of doc.getMap(Y_MAP_ANNOTATION_REPLIES).values()) {
     if ((value as AnnotationReply | undefined)?.author === "import") return true;
   }
@@ -221,12 +230,13 @@ export function importComments(
 
   const known = new Map<string, Known>();
   notes.forEach((value, key) => {
-    const commentId = value?.importSource?.commentId;
-    if (commentId === undefined) return;
+    if (!value) return;
     const a = atMapKey(
       key,
       sanitizeAnnotation(value, () => {}),
     );
+    const commentId = a.importSource?.commentId;
+    if (commentId === undefined) return;
     const entry = getOrAdd(known, commentId, () => ({ notes: [], sent: [] }));
     if (isNote(a)) entry.notes.push(a);
     else entry.sent.push(a);

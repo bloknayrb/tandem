@@ -34,14 +34,18 @@ import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { removeAnnotationRecord } from "../../src/server/annotations/lifecycle.js";
 import { cleanupOrphanedAnnotationFiles } from "../../src/server/annotations/orphan-sweep.js";
 import {
+  type CommentChoice,
   commentChoice,
+  kept,
   PMD_COMMENTS_FILE_NAME,
 } from "../../src/server/annotations/pmd-comment-store.js";
 import { forgetTombstones, getTombstones } from "../../src/server/annotations/sync.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { fileCommentsSettled } from "../../src/server/documents/pmd-comments-in.js";
 import { mayStillGo, ownCommentId } from "../../src/server/documents/pmd-comments-out.js";
+import { commentsWritten } from "../../src/server/documents/pmd-save.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
+import type { CommentsOut } from "../../src/server/file-io/pmd/comments-out.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { renameDocument, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { makePmdCommentsHandler } from "../../src/server/mcp/routes/pmd-comments.js";
@@ -356,6 +360,17 @@ describe("what goes in", () => {
     removeAnnotationRecord(doc, a);
     expect(mayStillGo(doc, out)).toBe(false);
   });
+
+  it("that check gets the comments the merged text holds, which the worker's count does not tell", () => {
+    const put = [{ id: "tandem-1" }] as unknown as CommentsOut["put"];
+    const input = { comments: { put, remove: [] } } as unknown as Parameters<
+      typeof commentsWritten
+    >[0];
+    // The worker sets `commentsLeft` on every reply, 0 when all were written.
+    const merged = { text: "", changed: true, notices: [], commentsLeft: 0 };
+    expect(commentsWritten(input, merged)).toBe(put);
+    expect(commentsWritten(input, { ...merged, commentsLeft: 1, textOnly: true })).toEqual([]);
+  });
 });
 
 describe("whose a comment in the file is", () => {
@@ -499,6 +514,23 @@ describe("whose a comment in the file is", () => {
     expect((await say({ answer: "in", name: "Bryan" })).status).toBe(500);
     expect(await fs.readFile(file, "utf-8")).toBe(newer);
     expect(commentChoice(p)).toBeUndefined();
+  });
+});
+
+describe("the store of answers and ids", () => {
+  it("past its cap drops answers alone before an entry whose ids keep a file's records", () => {
+    const entry = (n: number, ids: string[]): [string, CommentChoice] => [
+      `f${n}`,
+      { answer: "in", name: "Bryan", ids },
+    ];
+    const entries = [
+      entry(0, ["tandem-1"]),
+      ...Array.from({ length: 2_000 }, (_, i) => entry(i + 1, [])),
+    ];
+    const out = kept(entries);
+    expect(out).toHaveLength(2_000);
+    expect(out[0][0]).toBe("f0");
+    expect(out.some(([k]) => k === "f1")).toBe(false);
   });
 });
 

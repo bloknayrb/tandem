@@ -50,15 +50,35 @@ export function failedSave(err: unknown, noticeId: string): SaveResult {
   };
 }
 
-/** What goes into the file, noted as ours first. A comment never costs an edit. */
-async function prepared(doc: Y.Doc, filePath: string, choice: CommentChoice) {
+/**
+ * The ids of what goes into the file, noted as ours before it is written. A
+ * comment never costs an edit.
+ */
+async function noted(doc: Y.Doc, filePath: string, choice: CommentChoice) {
+  try {
+    const ids = outgoingComments(doc, choice).want.put.map((c) => c.id);
+    await recordCommentIds(filePath, ids);
+    return new Set(ids);
+  } catch (err) {
+    console.error("[Save] could not prepare a .pmd's comments:", errorKind(err));
+    return undefined;
+  }
+}
+
+const notedFor = (doc: Y.Doc, filePath: string, choice: CommentChoice | undefined) =>
+  choice ? noted(doc, filePath, choice) : Promise.resolve(undefined);
+
+/**
+ * What goes into the file, worked out again after the wait for `noted`: its
+ * places are of the tree `savePmdToDisk` snapshots, which the caller takes
+ * with no await in between. One made meanwhile was not noted, so it waits for
+ * the next save.
+ */
+function placed(doc: Y.Doc, choice: CommentChoice | undefined, ids: Set<string> | undefined) {
+  if (!choice || !ids) return undefined;
   try {
     const out = outgoingComments(doc, choice);
-    await recordCommentIds(
-      filePath,
-      out.want.put.map((c) => c.id),
-    );
-    return out;
+    return { ...out, want: { ...out.want, put: out.want.put.filter((c) => ids.has(c.id)) } };
   } catch (err) {
     console.error("[Save] could not prepare a .pmd's comments:", errorKind(err));
     return undefined;
@@ -107,7 +127,9 @@ export async function savePmdBranch(
   // Only the user's own save touches the file's comments, once they have said
   // whether theirs go in (`pmd-comment-store.ts`). Claude's never does.
   const choice = source === "manual" ? commentChoice(docState.filePath) : undefined;
-  const out = choice && (await prepared(doc, docState.filePath, choice));
+  const ids = await notedFor(doc, docState.filePath, choice);
+  // No await from here to `savePmdToDisk`'s own snapshot of the tree.
+  const out = placed(doc, choice, ids);
   const r = await savePmdToDisk({ id, doc, docState, rawConflict, comments: out?.want });
   if (r.kind === "skipped") {
     const conflict = r.skipCode === "EXTERNAL_CONFLICT";

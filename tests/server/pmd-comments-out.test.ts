@@ -207,6 +207,13 @@ describe("beside comments written elsewhere", () => {
     expect(problems(out.text)).toEqual([]);
   });
 
+  it("gives someone else's comment no id when the answer to it can't be written", () => {
+    const [, jo] = list(file);
+    const out = write(file, { put: [one({ root: jo.key, text: "x".repeat(20_000) })] });
+    expect(out).toMatchObject({ changed: false, left: 1 });
+    expect(out.text).toBe(file);
+  });
+
   it("answers the right one of two that open alike, as often as the user likes", () => {
     const twins = pmd(
       "One.",

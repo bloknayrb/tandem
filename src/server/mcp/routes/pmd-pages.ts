@@ -161,13 +161,18 @@ function load(entry: OpenPmd): Promise<Current | "too-large"> {
   const running = inflight.get(entry.id);
   if (running) return running;
   const job = (async () => {
-    const read = await readPmdBytes(entry.filePath);
-    if (read === "too-large") return "too-large" as const;
     const was = current.get(entry.id);
-    const { mtimeMs, size } = read.stat;
-    if (was && was.path === entry.filePath && was.mtimeMs === mtimeMs && was.size === size)
-      return was;
-    const text = decodePmd(read.bytes);
+    // A stat answers when the file is unchanged: no page draw reads the whole file.
+    const read = await readWithin(entry.filePath, (st) =>
+      was && was.path === entry.filePath && was.mtimeMs === st.mtimeMs && was.size === st.size
+        ? was
+        : null,
+    );
+    if (read === "too-large") return "too-large" as const;
+    if (read === was) return was;
+    const { bytes, stat } = read as { bytes: Buffer; stat: { mtimeMs: number; size: number } };
+    const { mtimeMs, size } = stat;
+    const text = decodePmd(bytes);
     const key = await layoutKey(text);
     const laidOut = was?.key === key ? was.laidOut : await layOut(key, text);
     const next = { path: entry.filePath, mtimeMs, size, key, laidOut };

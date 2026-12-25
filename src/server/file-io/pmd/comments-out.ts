@@ -167,20 +167,12 @@ function write(
   for (const given of want.put) {
     const c = wellFormed(given);
     const old = chunks.find((x) => x.id === c.id);
-    // An answer under a comment someone took out of the file has nothing to
-    // answer there. It stays in Tandem with that comment, and is not a failure
-    // to tell of at every save.
-    if (c.root !== undefined && !ours.has(c.root) && idOf(chunks, c.root) === undefined) continue;
-    const next =
-      (old || room > 0) && performance.now() < until
-        ? attempt(() => {
-            const content = contentLines(c, linkable);
-            if (!content) return undefined;
-            const where =
-              c.root === undefined ? anchorFor(c, old, placer) : { re: idOf(chunks, c.root) };
-            return commentChunk(c, where, content);
-          })
-        : undefined;
+    const answers = answered(c, chunks, ours, idOf);
+    if (answers === "gone") continue;
+    const fits = (old !== undefined || room > 0) && performance.now() < until;
+    const next = fits ? attempt(() => chunkFor(c, old, answers, placer, linkable)) : undefined;
+    // The id an answer needs goes onto someone else's comment only with the answer.
+    if (next) answers?.give();
     if (!next) left++;
     else if (old) old.lines = next.lines;
     else {
@@ -212,6 +204,37 @@ function attempt<T>(make: () => T): T | undefined {
   }
 }
 
+/**
+ * What an answer answers, as the file names it. "gone" for a comment someone
+ * took out of the file: the answer has nothing to answer there, stays in
+ * Tandem with that comment, and is not a failure to tell of at every save.
+ */
+function answered(
+  c: OutComment,
+  chunks: Chunk[],
+  ours: Set<string>,
+  idOf: ReturnType<typeof idGiver>,
+): ReturnType<ReturnType<typeof idGiver>> | "gone" {
+  const { root } = c;
+  if (root === undefined) return undefined;
+  const found = attempt(() => idOf(chunks, root));
+  return found === undefined && !ours.has(root) ? "gone" : found;
+}
+
+/** One comment's chunk: an answer's under what it answers, any other at its place. */
+function chunkFor(
+  c: OutComment,
+  old: Chunk | undefined,
+  answers: { id: string } | undefined,
+  placer: Parameters<typeof anchorFor>[2],
+  linkable: Parameters<typeof contentLines>[1],
+): Chunk | undefined {
+  const content = contentLines(c, linkable);
+  if (!content) return undefined;
+  const where = c.root === undefined ? anchorFor(c, old, placer) : { re: answers?.id };
+  return commentChunk(c, where, content);
+}
+
 /** One comment's lines, or undefined when they wouldn't read back as one comment. */
 function commentChunk(c: OutComment, where: Where, content: string[]): Chunk | undefined {
   // What it answers isn't in the file.
@@ -221,21 +244,29 @@ function commentChunk(c: OutComment, where: Where, content: string[]): Chunk | u
   return readsAs([chunk]) ? chunk : undefined;
 }
 
-/** Finds the id an answer names, and gives it to the comment in `chunks` if that has none. */
+/**
+ * Finds the id an answer names. For a comment in `chunks` that has none,
+ * `give()` writes it there: call it only once the answer is written too.
+ */
 function idGiver(lines: string[]) {
   const lineOf = lazy(() => new Map(readSection(lines).read.map((c) => [c.key, c.line])));
-  return (chunks: Chunk[], root: string): string | undefined => {
-    if (chunks.some((c) => c.id === root)) return root;
+  const nothing = () => {};
+  return (chunks: Chunk[], root: string): { id: string; give: () => void } | undefined => {
+    if (chunks.some((c) => c.id === root)) return { id: root, give: nothing };
     const line = lineOf().get(root);
     const now = line === undefined ? undefined : chunks.find((c) => c.line === line);
-    if (!now || now.id !== undefined) return now?.id;
+    if (!now) return undefined;
+    if (now.id !== undefined) return { id: now.id, give: nothing };
     const id = idForKey(root);
     if (id === undefined) return undefined;
-    const brace = now.lines[0].indexOf("{") + 1;
-    const first = `${now.lines[0].slice(0, brace)}#${id} ${now.lines[0].slice(brace).trimStart()}`;
-    now.lines = [first, ...now.lines.slice(1)];
-    now.id = id;
-    return id;
+    const give = () => {
+      if (now.id !== undefined) return;
+      const brace = now.lines[0].indexOf("{") + 1;
+      const first = `${now.lines[0].slice(0, brace)}#${id} ${now.lines[0].slice(brace).trimStart()}`;
+      now.lines = [first, ...now.lines.slice(1)];
+      now.id = id;
+    };
+    return { id, give };
   };
 }
 
