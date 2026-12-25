@@ -207,7 +207,7 @@ describe("reclaimPorts", () => {
   it("reports a leftover that will not end, after trying once, by a name people know", async () => {
     const pc = computer([{ port: MCP, pid: 50, name: "node-sidecar", protected: true }]);
     expect(await reclaimPorts([MCP], pc.deps)).toEqual([
-      { port: MCP, pid: 50, name: "the Tandem desktop app" },
+      { port: MCP, pid: 50, name: "the leftover Tandem server" },
     ]);
     expect(pc.ended).toEqual([50]);
   });
@@ -230,7 +230,9 @@ describe("reclaimPorts", () => {
   // An npm `tandem` can reach here when only the WebSocket port is shared.
   it("leaves the desktop app's server alone unless the desktop app is starting", async () => {
     const pc = computer([{ port: WS, pid: 50, name: "node-sidecar" }], { desktop: false });
-    expect(await reclaimPorts([WS], pc.deps)).toHaveLength(1);
+    expect(await reclaimPorts([WS], pc.deps)).toEqual([
+      { port: WS, pid: 50, name: "the Tandem desktop app" },
+    ]);
     expect(pc.ended).toEqual([]);
   });
 });
@@ -328,6 +330,22 @@ describe("with real processes", () => {
       { port: other.port, pid: other.pid, name: expect.stringMatching(/^node(\.exe)?$/i) },
     ]);
     expect(alive(other.child)).toBe(true);
+  }, 30_000);
+
+  // Being named as closing is what lets a start end a process.
+  it("believes a closing answer only from the process that gives it", async () => {
+    const other = await program(`"x"`);
+    const closing = (pid: string) =>
+      `JSON.stringify({ app: "tandem", status: "shutting-down", pid: ${pid} })`;
+    const liar = await program(closing(String(other.pid)));
+    expect(await readTandemHealth(liar.port)).toEqual({ pid: other.pid, closing: true });
+    expect(await systemReclaimDeps(liar.port).health()).toBeNull();
+
+    const tandem = await program(closing("process.pid"));
+    expect(await systemReclaimDeps(tandem.port).health()).toEqual({
+      pid: tandem.pid,
+      closing: true,
+    });
   }, 30_000);
 
   it("ends a leftover Tandem and gets its port", async () => {

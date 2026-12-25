@@ -48,6 +48,8 @@ export const HEALTH_APP_ID = "tandem";
 /** What a report calls a Tandem, whose program name would not say what to close. */
 const RUNNING_TANDEM = "another Tandem";
 const DESKTOP_TANDEM = "the Tandem desktop app";
+/** To the desktop app, `DESKTOP_TANDEM` would name the window the user is looking at. */
+const LEFTOVER_TANDEM = "the leftover Tandem server";
 
 /** A program on one of the ports. `pid` and `name` are null when the system won't say. */
 export interface PortHolder {
@@ -153,7 +155,7 @@ async function classify(port: number, deps: ReclaimDeps, seen: Seen) {
     if (pid === process.pid) continue;
     const exe = await deps.executableName(pid);
     const sidecar = isDesktopSidecarName(exe);
-    const name = sidecar ? DESKTOP_TANDEM : exe;
+    const name = sidecar ? (deps.desktop ? LEFTOVER_TANDEM : DESKTOP_TANDEM) : exe;
     if (seen.closing.has(pid) || (deps.desktop && sidecar)) {
       ours.push({ port, pid, name });
     } else {
@@ -179,6 +181,16 @@ export async function readTandemHealth(mcpPort: number): Promise<TandemHealth | 
   } catch {
     return null;
   }
+}
+
+/**
+ * A closing Tandem's pid is one this start may end, so it counts only when that
+ * process itself holds the MCP port: any program can answer with another's pid.
+ */
+async function trustedHealth(mcpPort: number): Promise<TandemHealth | null> {
+  const health = await readTandemHealth(mcpPort);
+  if (!health?.closing) return health;
+  return (await systemListeners(mcpPort)).pids.includes(health.pid) ? health : null;
 }
 
 /**
@@ -251,7 +263,7 @@ export function systemReclaimDeps(mcpPort: number): ReclaimDeps {
     canBind: (port) => tryBind(port).catch(() => true),
     listeners: systemListeners,
     executableName,
-    health: () => readTandemHealth(mcpPort),
+    health: () => trustedHealth(mcpPort),
     end: endProcess,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: Date.now,
