@@ -60,6 +60,7 @@
 ; NSIS_HOOK_PREFINISHPAGE is the one hook Tauri inserts outside any section after
 ; that point, so the functions are made there. Were Tauri to drop that hook, the
 ; calls below would name missing functions and the installer would not build.
+; Tauri CLI 2.10.1 has no such hook; build with the pinned one (`npm run build:tauri`).
 ; ---------------------------------------------------------------------------
 
 !define TANDEM_SHELL_EXE "tandem-desktop.exe"

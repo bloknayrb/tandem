@@ -170,7 +170,13 @@ function main() {
   try {
     run(process.execPath, ["scripts/download-node-sidecar.mjs"]);
     run(process.execPath, ["scripts/build-reaper.mjs"]);
-    run("cargo", ["tauri", "build", "--config", overlayPath]);
+    // The project's own Tauri, as the release uses: installer-hook.nsi needs its template.
+    run(process.execPath, [
+      "node_modules/@tauri-apps/cli/tauri.js",
+      "build",
+      "--config",
+      overlayPath,
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

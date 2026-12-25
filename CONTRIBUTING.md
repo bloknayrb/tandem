@@ -90,7 +90,7 @@ a `dev:server` restart. Claude Code normally reconnects on its next Tandem call;
 | `npm run dev:server` | Backend only |
 | `npm run dev` / `npm run dev:client` | Vite only |
 | `npm run build` | typecheck + client build (`scripts/build-client.mjs`, not a bare `vite build`) + font-asset check + tsup + third-party notices |
-| `npm run dev:tauri` | The desktop shell: downloads the bundled Node sidecar, builds `tandem-reaper`, then runs `cargo tauri dev` |
+| `npm run dev:tauri` | The desktop shell: downloads the bundled Node sidecar, builds `tandem-reaper`, then runs `tauri dev` |
 | `cargo tauri dev --features ui-inspector` | Desktop shell + the element picker (see below); run `npm run dev:tauri` once first so the sidecar and reaper exist |
 | `npm run doctor` | Diagnose ports, Node version, MCP config, server health |
 

@@ -214,7 +214,7 @@ Full enumeration: [docs/semantic-tokens.md](docs/semantic-tokens.md). `check-tok
 
 ## Desktop App (Tauri)
 
-`npm run dev:tauri` / `npm run build:tauri` (they fetch the node sidecar and build the reaper before `cargo tauri`). Plugin-registration order, the Cowork ACL rules, the
+`npm run dev:tauri` / `npm run build:tauri` (they fetch the node sidecar and build the reaper before `npx tauri`). Plugin-registration order, the Cowork ACL rules, the
 titlebar hit-test and the devtools/log exclusion all bite silently and are in
 [docs/gotchas.md](docs/gotchas.md#desktop--tauri); architecture is in
 [docs/architecture.md](docs/architecture.md). Two reach *outside* Tauri work, so they stay here:
