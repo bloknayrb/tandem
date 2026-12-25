@@ -19,10 +19,10 @@ import {
  *
  * Each case starts `__fixtures__/loopback-no-proxy-child.ts` in its own
  * process (through `tsx`), with Node's environment proxy on, `HTTP_PROXY`
- * naming a recording `CONNECT` tunnel and `NO_PROXY` / `no_proxy` removed. The
+ * naming a recording proxy and `NO_PROXY` / `no_proxy` removed. The
  * child calls the shipped `chat()` or `probeTandemInstance`. A control child
  * (a bare global `fetch` to the same upstream, under the same variables) must
- * see a `CONNECT`, so a clean run means the code avoided the proxy rather than
+ * see the request, so a clean run means the code avoided the proxy rather than
  * that the harness could not show one. The upstream records the request, so a
  * child that never really made it fails too.
  *
@@ -161,12 +161,12 @@ async function runChild(
 async function expectControlProxied(url: string, connectTarget: string) {
   const tunnel = await makeTunnel(reg);
   await bareFetchThroughEnvProxy(reg, url, tunnel.url);
-  expect(tunnel.connects, "the harness must be able to show a proxied request").toContain(
+  expect(tunnel.proxied, "the harness must be able to show a proxied request").toContain(
     connectTarget,
   );
 }
 
-/** Run a chat child; assert no CONNECT and that the upstream got the prompt. */
+/** Run a chat child; assert not proxied and that the upstream got the prompt. */
 async function chatCase(
   up: Awaited<ReturnType<typeof makeUpstream>>,
   endpoint: string,
@@ -180,7 +180,7 @@ async function chatCase(
     style,
   );
   expect(result).toMatchObject({ ok: true });
-  expect(tunnel.connects).toEqual([]);
+  expect(tunnel.proxied).toEqual([]);
   const posts = up.seen.filter((s) => s.method === "POST");
   expect(posts.map((s) => s.url)).toEqual(["/v1/chat/completions"]);
   expect(posts[0]?.body).toContain(SENTINEL);
@@ -201,13 +201,13 @@ suite("the local-model client never uses an environment proxy (#1123, #2422)", (
     );
   }, 30_000);
 
-  it("http://127.0.0.1:<port>, non-streaming: no CONNECT, the upstream gets the prompt", async () => {
+  it("http://127.0.0.1:<port>, non-streaming: not proxied, the upstream gets the prompt", async () => {
     const up = await makeUpstream();
     const result = await chatCase(up, up.base, false);
     expect(result.content).toBe("plain-answer");
   }, 60_000);
 
-  it("http://127.0.0.1:<port>, streaming: no CONNECT, the callback gets the upstream's delta", async () => {
+  it("http://127.0.0.1:<port>, streaming: not proxied, the callback gets the upstream's delta", async () => {
     const up = await makeUpstream();
     const result = await chatCase(up, up.base, true);
     expect(result.deltas).toEqual([DELTA]);
@@ -259,11 +259,11 @@ suite("the start-up instance probe never uses an environment proxy (#1758, #2422
     await expectControlProxied(`${up.base}/health`, `127.0.0.1:${up.port}`);
   }, 30_000);
 
-  it("probeTandemInstance on 127.0.0.1: no CONNECT, and it identifies the instance by pid", async () => {
+  it("probeTandemInstance on 127.0.0.1: not proxied, and it identifies the instance by pid", async () => {
     const up = await makeUpstream();
     const tunnel = await makeTunnel(reg);
     const result = await runChild({ kind: "probe", port: up.port, host: "127.0.0.1" }, tunnel.url);
-    expect(tunnel.connects).toEqual([]);
+    expect(tunnel.proxied).toEqual([]);
     expect(up.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /health"]);
     expect(result).toMatchObject({
       ok: true,
@@ -277,12 +277,12 @@ suite("the start-up instance probe never uses an environment proxy (#1758, #2422
     await expectControlProxied(`${up.base}/health`, `[::1]:${up.port}`);
   }, 30_000);
 
-  it("probeTandemInstance on ::1: no CONNECT, identified by pid; skipped where the host has no IPv6", async (ctx) => {
+  it("probeTandemInstance on ::1: not proxied, identified by pid; skipped where the host has no IPv6", async (ctx) => {
     const up = await makeIpv6Upstream();
     if (!up) return ctx.skip();
     const tunnel = await makeTunnel(reg);
     const result = await runChild({ kind: "probe", port: up.port, host: "::1" }, tunnel.url);
-    expect(tunnel.connects).toEqual([]);
+    expect(tunnel.proxied).toEqual([]);
     expect(up.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /health"]);
     expect(result).toMatchObject({ ok: true, probe: { pid: PID, host: "::1" } });
   }, 60_000);

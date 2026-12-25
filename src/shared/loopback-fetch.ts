@@ -4,10 +4,12 @@
  *
  * Node 22.21+ can route its global `fetch` through `HTTP_PROXY` when
  * `NODE_USE_ENV_PROXY=1` (or `--use-env-proxy`) is set, and it does not exempt
- * loopback: a request for `http://127.0.0.1:<port>` leaves as a plain-HTTP
- * `CONNECT` tunnel through the proxy, where `Authorization` and every other
- * header can be read. The choice is fixed when the process starts, so nothing
- * Tandem does afterwards can switch it off on the global `fetch`.
+ * loopback: a request for `http://127.0.0.1:<port>` goes to the proxy, as a
+ * `CONNECT` tunnel on Node 22 and as an ordinary request naming the whole URL
+ * on Node 26 (measured on 22.24.0 and 26.15.1). Either way the proxy can read
+ * `Authorization` and every other header. The choice is fixed when the process
+ * starts, so nothing Tandem does afterwards can switch it off on the global
+ * `fetch`.
  *
  * So `loopbackFetch` sends a request whose host is `127.0.0.1` or `[::1]`
  * through undici's own `fetch` and a plain `Agent`, which reads no proxy

@@ -171,6 +171,33 @@ function moveTrailingSiblings(node: Node, into: Node): void {
 }
 
 /**
+ * Split every inline ancestor between `br` and `container`, and return the child
+ * of `container` that now ends with the break.
+ */
+function splitInlineAncestors(br: Element, container: Element): Node {
+  let node: Node = br;
+  for (let parent = br.parentNode; parent && parent !== container; parent = node.parentNode) {
+    const clone = parent.cloneNode(false);
+    moveTrailingSiblings(node, clone);
+    (parent as Element).after(clone);
+    node = parent;
+  }
+  return node;
+}
+
+/** Split the block `container` in two where `br` stands, dropping the `br`. */
+export function splitBlockAt(br: Element, container: Element): void {
+  const node = splitInlineAncestors(br, container);
+  // `cloneNode(false)` keeps the tag and its attributes but no children, so
+  // the second half stays the same kind of block as the first — a list item
+  // splits into two list items.
+  const sibling = container.cloneNode(false) as Element;
+  moveTrailingSiblings(node, sibling);
+  container.after(sibling);
+  br.remove();
+}
+
+/**
  * Split `container` at `br`, dropping the `br`.
  *
  * Walks up from the `<br>` cloning each intervening inline element, so
@@ -195,27 +222,11 @@ function splitAtBreak(br: Element, root: Element, doc: Document): void {
     return;
   }
 
-  const container = plan.kind === "split" ? plan.container : root;
-
-  // Split every inline ancestor between the break and the container.
-  let node: Node = br;
-  for (let parent = br.parentNode; parent && parent !== container; parent = node.parentNode) {
-    const clone = parent.cloneNode(false);
-    moveTrailingSiblings(node, clone);
-    (parent as Element).after(clone);
-    node = parent;
-  }
-
   if (plan.kind === "split") {
-    // `cloneNode(false)` keeps the tag and its attributes but no children, so
-    // the second half stays the same kind of block as the first — a list item
-    // splits into two list items.
-    const sibling = container.cloneNode(false) as Element;
-    moveTrailingSiblings(node, sibling);
-    container.after(sibling);
-    br.remove();
+    splitBlockAt(br, plan.container);
     return;
   }
+  const node = splitInlineAncestors(br, root);
 
   // At the top level there is no block to clone, so wrapping both halves in
   // paragraphs is what makes them parse as two blocks instead of one. Order
@@ -240,20 +251,11 @@ function unwrapIfBlock(wrapper: Element): Node[] {
 
 /**
  * Turn every `hardBreak` in an already-parsed clipboard Slice into a block
- * boundary — the `text/plain` counterpart of `splitPastedHardBreaks`.
+ * boundary — the slice counterpart of `splitPastedHardBreaks`.
  *
- * Needed because a clipboard carrying no `text/html` flavour never reaches
- * `transformPastedHTML` at all. That is an ordinary Ctrl+V out of a terminal, a
- * code editor, `less`, or an OS text field, and `clipboardTextParser` hands the
- * text to `markdownToSlice`, whose token spec maps markdown break syntax straight
- * onto a `hardBreak` node. A sixth producer, found in review after the commit that
- * claimed five were the complete set.
- *
- * Operates on the Slice rather than on the text, so the markdown parse is KEPT: a
- * heading, a list or bold in the pasted text still arrives as itself. Falling back
- * to the plain-text splitter instead would have pasted `**bold**` as four literal
- * characters whenever the text also contained a break, and as real bold when it
- * did not — the same paste behaving two ways.
+ * For pasted lines that hold only inline Markdown (`markdown-paste.ts`): each is a
+ * paragraph, as it is when no line has any Markdown in it. It works on the slice,
+ * not on the text, so the inline marks are kept.
  *
  * `openStart`/`openEnd` are carried through unchanged: they describe the first and
  * last node's open depth, and a split leaves a first and a last node of the same

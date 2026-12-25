@@ -40,3 +40,7 @@ export function generateDirectEditId(): string {
 export function generateAuthorshipId(author: "user" | "claude"): string {
   return generateId(author);
 }
+
+export function generateCopyId(): string {
+  return generateId("cpy");
+}

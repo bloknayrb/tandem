@@ -391,7 +391,9 @@ export async function openAnnotatePopup(page: Page): Promise<void> {
   const annotateBtn = page.locator("[data-testid='popup-annotate-btn']");
   await expect(annotateBtn).toBeVisible({ timeout: 3_000 });
   await annotateBtn.click();
-  await expect(page.locator("[data-testid='popup-annotation-input']")).toBeVisible({
+  // Focused, not only visible: focus arrives a frame later, and keys typed before
+  // it would replace the selected text and close the popup.
+  await expect(page.locator("[data-testid='popup-annotation-input']")).toBeFocused({
     timeout: 3_000,
   });
 }

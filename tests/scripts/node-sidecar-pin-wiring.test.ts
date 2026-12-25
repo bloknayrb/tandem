@@ -39,8 +39,8 @@ const mainAt = (opts: Parameters<typeof main>[0] = {}) =>
 /**
  * #1747 — the bundled Node sidecar was pinned at 22.17.0 (2025-06-24) for
  * fourteen months, five security releases behind, and every desktop user ran it.
- * CI never noticed because its own jobs use `node-version: 22` (the latest), so
- * the suite never exercises the runtime that actually ships.
+ * CI never noticed because its own jobs used `node-version: 22` (the latest), so
+ * the suite never exercised the runtime that actually shipped.
  *
  * The detection lives in an ADVISORY job, because it reaches the network and a
  * nodejs.org outage must not block merges. This is the ADR-051 half: the job
@@ -111,7 +111,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       // Not `/^22\.\d+\.\d+$/`: under a shape assertion, "22.0.0" — fourteen
       // months of security releases behind — passes everything in `check` and
       // reddens only an advisory job. A bump edits this line, deliberately.
-      expect(DEFAULT_NODE_VERSION).toBe("22.24.0");
+      expect(DEFAULT_NODE_VERSION).toBe("26.15.1");
     });
 
     it("carries a committed hash for every triple the downloader can build", () => {
@@ -490,11 +490,12 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       // Drive it against an index that is AHEAD of the pin: this can only come
       // back BEHIND if main() really passed DEFAULT_NODE_VERSION through. The
       // floors are injected and current, so the BEHIND is the pin's alone.
+      const major = DEFAULT_NODE_VERSION.split(".")[0];
       const code = await mainAt({
-        floors: [floor("22.99.0")],
+        floors: [floor(`${major}.99.0`)],
         load: async () => [
-          entry("v22.99.0", "2026-08-01", true),
-          entry("v22.23.2", "2026-07-28", true),
+          entry(`v${major}.99.0`, "2026-08-01", true),
+          entry(`v${DEFAULT_NODE_VERSION}`, "2026-07-28", true),
         ],
       });
       expect(code).toBe(EXIT_BEHIND);

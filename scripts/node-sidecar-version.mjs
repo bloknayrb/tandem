@@ -23,10 +23,15 @@
  * `tests/scripts/node-sidecar-pin-wiring.test.ts` asserts the key set matches
  * the downloader's `TRIPLE_MAP`, so a dropped entry fails `check` rather than
  * surfacing on someone's first real download.
+ *
+ * A new MAJOR also needs its macOS floor (`NODE_MIN_MACOS` and
+ * `tests/scripts/macos-floor-wiring.test.ts`), the shared libraries its Linux
+ * binary needs (`tests/build/linux-runtime-deps.test.ts`), and CI's
+ * `node-version` (`tests/scripts/node-ci-lines-wiring.test.ts`).
  */
 
 /** Pinned Node.js version for the bundled sidecar. Verified against nodejs.org's release index. */
-export const DEFAULT_NODE_VERSION = "22.24.0";
+export const DEFAULT_NODE_VERSION = "26.15.1";
 
 /**
  * The oldest macOS that `DEFAULT_NODE_VERSION`'s official darwin binaries run
@@ -36,19 +41,19 @@ export const DEFAULT_NODE_VERSION = "22.24.0";
  * stamps it into `latest.json` as `minimum_macos`, which the updater's floor
  * guard reads (#2687). `tests/scripts/macos-floor-wiring.test.ts` holds both.
  */
-export const NODE_MIN_MACOS = "11.0";
+export const NODE_MIN_MACOS = "13.5";
 
 /**
  * SHA-256 of each release archive for `DEFAULT_NODE_VERSION`, keyed by Rust
- * target triple. Taken from the official SHASUMS256.txt on 2026-12-09; its signature
+ * target triple. Taken from the official SHASUMS256.txt on 2026-12-22; its signature
  * (`SHASUMS256.txt.sig`) verified against releaser key
- * 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356 from nodejs/release-keys.
+ * 890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4 from nodejs/release-keys.
  */
 export const NODE_ARCHIVE_SHA256 = {
-  "x86_64-pc-windows-msvc": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366",
-  "aarch64-pc-windows-msvc": "05f458a6f16a9f035b1ee8e007416892b081fc3e3ce89f8f60feba99a8efae61",
-  "x86_64-apple-darwin": "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741",
-  "aarch64-apple-darwin": "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
-  "x86_64-unknown-linux-gnu": "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463",
-  "aarch64-unknown-linux-gnu": "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85",
+  "x86_64-pc-windows-msvc": "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+  "aarch64-pc-windows-msvc": "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
+  "x86_64-apple-darwin": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+  "aarch64-apple-darwin": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+  "x86_64-unknown-linux-gnu": "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd",
+  "aarch64-unknown-linux-gnu": "445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5",
 };

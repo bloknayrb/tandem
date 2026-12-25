@@ -291,7 +291,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -396,7 +396,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -597,8 +597,8 @@ jobs:
   # Is the Node runtime we BUNDLE still current on its line? (#1747)
   #
   # The pin sat at 22.17.0 for fourteen months while five security releases went
-  # past it, and nothing noticed -- the jobs above all run `node-version: 22`,
-  # the latest, so the suite never exercises the runtime that ships to desktop
+  # past it, and nothing noticed -- the jobs above then ran `node-version: 22`,
+  # the latest, so the suite never exercised the runtime that ships to desktop
   # users. Nothing in the test tree can notice either: the version is a constant,
   # and whether it is STALE is a fact about the outside world.
   #
@@ -627,7 +627,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
 
       - name: Bundled Node pin is current
@@ -651,7 +651,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
 
       - name: Download and unpack the bundled Node as the release build does
@@ -661,6 +661,47 @@ jobs:
       - name: The unpacked sidecar runs
         shell: bash
         run: src-tauri/binaries/node-sidecar-x86_64-pc-windows-msvc.exe --version
+
+  # Tandem's server on the bundled Node, on a real Mac of each kind (#2742). The
+  # release build starts only the Apple silicon one, so a new Node major would
+  # otherwise reach Intel Macs without ever having run on one. This is the
+  # nodejs.org binary, before Tandem signs it, on macOS 15 or 26: it proves the server
+  # starts and answers MCP calls there, not that the signed app opens, nor
+  # anything about the oldest macOS Tandem supports. Advisory, and on master or
+  # by hand only, for the reasons `macos-arm64` gives. The Intel image goes away
+  # in fall 2027.
+  # tests/scripts/node-ci-lines-wiring.test.ts pins this job.
+  node-sidecar-macos:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            triple: x86_64-apple-darwin
+          - os: macos-latest
+            triple: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          check-latest: true
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build:server
+
+      - name: Download the bundled Node as the release build does
+        run: node scripts/download-node-sidecar.mjs --target ${{ matrix.triple }}
+
+      # The probe starts the server with the Node that runs the probe.
+      - name: The server runs on the bundled Node
+        run: src-tauri/binaries/node-sidecar-${{ matrix.triple }} scripts/ci/ownership-bundle-probe.mjs --expect on
 
   # Does the committed page-layout engine (vendor/pmd-web/pmd.wasm) come from
   # the pmd-rs commit its pin names? Rebuilds it from source, reproducibly, and
@@ -677,7 +718,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
 
       - name: Rebuild the layout engine and compare
         run: node scripts/build-pmd-wasm.mjs --check
@@ -705,7 +746,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -749,7 +790,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -914,6 +955,25 @@ jobs:
         run: node scripts/ci/monitor-smoke.mjs
         timeout-minutes: 1
 
+      # Everything above ran on the desktop app's Node. The npm install
+      # promises `engines.node` (22.12.0), so start the bundles just built on
+      # exactly that version: the server (the ownership probe boots it and makes
+      # MCP calls), stdio mode through the CLI, and the monitor. Last, because it
+      # changes `node` for the rest of the job. Steps here rather than a job of
+      # their own, because this one has the build and `check` already needs it.
+      # tests/scripts/node-ci-lines-wiring.test.ts pins the version and commands.
+      - name: Set up the oldest supported Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.12.0
+
+      - name: The npm bundles run on the oldest supported Node
+        run: |
+          node scripts/ci/ownership-bundle-probe.mjs --expect on
+          node scripts/ci/stdio-smoke.mjs
+          node scripts/ci/monitor-smoke.mjs
+        timeout-minutes: 4
+
   # The vitest suite, half per shard. Its file list is split by path, so each
   # shard holds about half the files and, as measured, about half the time.
   check-unit:
@@ -928,7 +988,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -1008,7 +1068,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -1124,7 +1184,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: ${{ !cancelled() }}
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 

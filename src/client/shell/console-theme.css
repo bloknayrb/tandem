@@ -1377,7 +1377,8 @@
     display: none;
   }
 }
-:root[data-theme="console"] .rail-full-left > div:first-child {
+/* The footer's own keys end the column, so what is above needs no clearance. */
+:root[data-theme="console"] .rail-full-left > :is(div:has(> nav), .pmd-thumbs) {
   padding-bottom: 0 !important;
 }
 :root[data-theme="console"] .rail-full-left nav {
@@ -2515,5 +2516,182 @@
 @media (max-width: 900px) {
   :root[data-theme="console"] .toast-stack {
     bottom: calc(var(--tandem-space-3) + var(--console-band) * 2 + 12px);
+  }
+}
+
+/* ── Portable Markdown ─────────────────────────────────────────────────────
+   Tandem's controls around a .pmd take the theme. The laid-out pages and
+   their thumbnails are the file's own: white paper in every theme. */
+
+/* The left rail's Outline and Pages keys are two blocks of the frame, cut from
+   the pieces above and below, not a rounded tab strip like the right panel's. */
+:root[data-theme="console"] .rail-full-left .rail-tabs-row {
+  margin: 0;
+  padding: 6px 0;
+  background: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .rail-full-left .rail-tab:first-child {
+  border-radius: 0;
+}
+:root[data-theme="console"] .pmd-thumbs {
+  border-left: 14px solid var(--tandem-lcars-trim);
+}
+:root[data-theme="console"] .pmd-thumbs-head {
+  margin: 0 0 6px 6px;
+  padding: 5px 12px;
+  background: var(--tandem-lcars-periwinkle);
+  color: var(--tandem-lcars-ink);
+  font-size: 14px;
+}
+:root[data-theme="console"] .pmd-thumbs-at {
+  color: inherit;
+}
+:root[data-theme="console"] .pmd-thumbs-note {
+  padding-top: 6px;
+  font-size: 14px;
+}
+:root[data-theme="console"] .pmd-thumbs-grid {
+  padding: 6px;
+  gap: 10px;
+}
+:root[data-theme="console"] :is(.pmd-thumb, .pmd-thumb-row) {
+  --row: var(--tandem-lcars-bluegrey);
+  border-radius: 0;
+}
+:root[data-theme="console"] :is(.pmd-thumb, .pmd-thumb-row)[aria-current="page"] {
+  --row: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .pmd-thumb .pmd-thumb-num {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 3px 8px 2px;
+  background: var(--row);
+  color: var(--tandem-lcars-ink);
+  font: 500 14px / 1.2 var(--tandem-font-sans);
+  text-align: right;
+}
+:root[data-theme="console"] .pmd-thumbs-grid.list {
+  gap: 3px;
+}
+:root[data-theme="console"] .pmd-thumb-row {
+  align-items: end;
+  min-height: 32px;
+  padding: 4px 12px;
+  background: var(--row);
+  color: var(--tandem-lcars-ink);
+  font: 500 15px / 1.25 var(--tandem-font-sans);
+}
+:root[data-theme="console"] .pmd-thumb-row[aria-current="page"] {
+  box-shadow: inset 5px 0 var(--tandem-lcars-ink);
+}
+
+/* Start the pages under the readout. Covering its row hid it, cut the frame's
+   inner corner square, and broke the line off where the pages sit beside. */
+:root[data-theme="console"] .pmd-pages {
+  top: var(--readout-bottom, 0px);
+  padding-top: 14px;
+}
+:root[data-theme="console"] .pmd-pages.beside {
+  top: auto;
+  margin-top: var(--readout-bottom, 0px);
+  border-left: 6px solid var(--tandem-lcars-bluegrey);
+}
+:root[data-theme="console"] :is(.pmd-pages-note, .pmd-pdf-status) {
+  font-size: 14px;
+}
+:root[data-theme="console"] .pmd-pages-notice {
+  border: 0;
+  border-left: 8px solid var(--tandem-lcars-warning);
+  border-radius: 14px 0 0 14px;
+  font-size: 14px;
+}
+/* The column already ends above the footer here. */
+:root[data-theme="console"] .pmd-view-switch {
+  bottom: 12px;
+  gap: 3px;
+  padding: 3px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--tandem-lcars-ink);
+  box-shadow: none;
+}
+:root[data-theme="console"]
+  :is(.pmd-view-switch button, .pmd-pages-actions button, .tandem-banner__cta) {
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  font: 500 14px / 1.25 var(--tandem-font-sans);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] :is(.pmd-view-switch, .pmd-pages-actions) button {
+  min-height: 30px;
+  padding: 0 16px;
+}
+:root[data-theme="console"] .pmd-view-switch button {
+  background: var(--tandem-lcars-bluegrey);
+}
+:root[data-theme="console"] .pmd-view-switch button:first-child {
+  border-radius: 15px 0 0 15px;
+}
+:root[data-theme="console"] .pmd-view-switch button:last-child {
+  border-radius: 0 15px 15px 0;
+}
+:root[data-theme="console"] .pmd-view-switch button[aria-pressed="true"] {
+  background: var(--tandem-lcars-orange);
+  box-shadow: none;
+}
+:root[data-theme="console"] .tandem-banner__cta {
+  padding: 4px 12px;
+}
+@media (forced-colors: none) {
+  :root[data-theme="console"] .tandem-banner__cta:hover:not(:disabled) {
+    background: var(--tandem-lcars-orange);
+    color: var(--tandem-lcars-ink);
+  }
+}
+:root[data-theme="console"]
+  :is(.pmd-view-switch button, .pmd-pages-actions button, .pmd-thumb-row):hover:enabled,
+:root[data-theme="console"] .pmd-thumb:hover:enabled .pmd-thumb-num {
+  filter: brightness(1.15);
+}
+:root[data-theme="console"]
+  :is(
+    .pmd-view-switch button,
+    .pmd-pages-actions button,
+    .pmd-thumb-row,
+    .tandem-banner__cta
+  ):focus-visible {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--tandem-lcars-periwinkle);
+}
+/* Orange is the current page's own mark. */
+:root[data-theme="console"] .pmd-thumb:focus-visible {
+  outline-color: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .pmd-comments input {
+  border-radius: 0;
+}
+:root[data-theme="console"] .pmd-comments input:focus-visible {
+  outline: 2px solid var(--tandem-lcars-periwinkle);
+  outline-offset: 0;
+}
+:root[data-theme="console"]
+  .tandem-editor
+  :is(.pmd-box-note, .pmd-box-other, .pmd-leaf, .pmd-token, .pmd-id-tag, .pmd-image) {
+  border-radius: 0;
+}
+/* A flat key is told apart by its fill alone, which high contrast takes away. */
+@media (forced-colors: active) {
+  :root[data-theme="console"]
+    :is(
+      .pmd-view-switch button:not([aria-pressed="true"]),
+      .pmd-pages-actions button,
+      .pmd-thumb-row:not([aria-current]),
+      .tandem-banner__cta
+    ) {
+    border: 1px solid ButtonBorder;
   }
 }

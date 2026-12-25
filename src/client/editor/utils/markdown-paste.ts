@@ -27,6 +27,21 @@ import {
   readFormula,
   readMathShape,
 } from "../../../shared/math/scan";
+import {
+  attrString,
+  countLabels,
+  inlineTag,
+  keepLineEnds,
+  type MdCoreState,
+  type MdToken,
+  readListSpacing,
+  readTableAlign,
+  readTaskItems,
+  unusedDefinition,
+} from "./markdown-paste-rules";
+import { splitSliceHardBreaks } from "./paste-breaks";
+import { textForLoneTags } from "./paste-source";
+import { keepsLineEnds, type PlainPasteTarget } from "./plain-paste";
 import { sanitizeHrefForPaste, sanitizeImageSrcForPaste } from "./url-safety";
 
 // Link-href sanitization uses the shared ALLOWLIST in ./url-safety.ts
@@ -37,48 +52,6 @@ import { sanitizeHrefForPaste, sanitizeImageSrcForPaste } from "./url-safety";
 // paste time too (no drift between the two defense layers). Image sources
 // go through the sibling allowlist `sanitizeImageSrcForPaste` (same file) —
 // see `normalizeImagesForPaste` below.
-
-/**
- * Minimal structural types for the markdown-it tokens/state our core-ruler
- * plugins (below) read and write. This local shape covers exactly the members
- * we touch, and markdown-it's bundled `StateCore` (15+) must stay assignable
- * to it — `core.ruler.push` checks that, so a type change upstream that
- * matters here fails `tsc` rather than drifting.
- *
- * `attrGet` returns `string | number | null` because that is what
- * markdown-it's own `Token.attrGet` declares. Never pass its result straight
- * into a sanitizer or a node attr: read string attributes through
- * {@link attrString}, which drops anything that is not a string, and numeric
- * ones through a typed reader such as {@link orderedListStart}.
- */
-interface MdToken {
-  type: string;
-  tag: string;
-  nesting: 0 | 1 | -1;
-  content: string;
-  children: MdToken[] | null;
-  attrGet(name: string): string | number | null;
-}
-
-interface MdCoreState {
-  tokens: MdToken[];
-  Token: new (type: string, tag: string, nesting: 0 | 1 | -1) => MdToken;
-}
-
-/**
- * Read a token attribute as a string, or `null` when it is absent or not a
- * string. markdown-it types attribute values as `string | number`; every
- * attribute this file reads (`src`, `href`, `title`, `alt`) feeds a URL
- * sanitizer or a schema attr that expects a string, so a non-string value is
- * treated as missing rather than coerced.
- */
-function attrString(
-  tok: { attrGet(name: string): string | number | null },
-  name: string,
-): string | null {
-  const value = tok.attrGet(name);
-  return typeof value === "string" ? value : null;
-}
 
 /**
  * `ordered_list`'s `start` as a number. markdown-it stores it as a number
@@ -127,6 +100,24 @@ function wrapCellParagraphs(state: MdCoreState): void {
   state.tokens = out;
 }
 
+/**
+ * What a paste into this file may keep. Off by default, which is what a file
+ * whose format is not known gets.
+ */
+interface MarkdownPasteRules {
+  /** LaTeX formulas. */
+  math: boolean;
+  /**
+   * A line end inside a paragraph: a space, the soft line end the source has, or
+   * a line of its own, unless the paragraph was wrapped by hand.
+   */
+  lineEnds: "space" | "soft" | "break";
+  /** An image within a line, as its source. */
+  inlineImages: boolean;
+  /** `<br>`, `<kbd>`, `<sub>` and `<sup>`, as their source. */
+  inlineTags: boolean;
+}
+
 /** True when an inline `image` token's `src` passes the paste-time allowlist. */
 function isSafeImageToken(tok: MdToken): boolean {
   return sanitizeImageSrcForPaste(attrString(tok, "src")) != null;
@@ -139,10 +130,38 @@ function isSafeImageToken(tok: MdToken): boolean {
  * (markdown-it stores it pre-inline-parse on the `image` token itself), which
  * is exactly the `alt` text for the common case of a plain-text label.
  */
-function imageFallbackToken(state: MdCoreState, tok: MdToken): MdToken {
+function imageFallbackToken(state: MdCoreState, tok: MdToken, source: boolean): MdToken {
+  const written = source && isSafeImageToken(tok) ? imageSource(tok) : null;
+  if (written) {
+    const raw = new state.Token("raw_inline", "", 0);
+    raw.content = written;
+    return raw;
+  }
   const fallback = new state.Token("text", "", 0);
   fallback.content = tok.content || attrString(tok, "alt") || "";
   return fallback;
+}
+
+/**
+ * An image within a line, written as the Markdown it was: the editor has no node
+ * for one, and holds a file's own as source too. It is saved unescaped, so it is
+ * `null` for any text that could end the image early, start a tag or (as a decoded
+ * `&#13;`) a block of its own, or end a table cell. The address and the title are
+ * decoded ones, so an `&` that would start an entity is written out, or the file
+ * would decode them again into an address nobody checked.
+ */
+function imageSource(tok: MdToken): string | null {
+  const src = attrString(tok, "src");
+  const title = attrString(tok, "title");
+  const alt = tok.content;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: those are what it refuses.
+  if (!src || /[\u0000-\u001f\u007f<>|`]/.test(alt + src + (title ?? ""))) return null;
+  // Behind a `<`, `![CDATA[` would open an HTML block that runs to the end of the file.
+  if (/^CDATA\[/i.test(alt)) return null;
+  const written = (text: string): string => text.replace(/&(?=#?\w+;)/g, "&amp;");
+  const words = title ? ` "${written(title).replace(/["\\]/g, "\\$&")}"` : "";
+  const address = written(src);
+  return `![${alt}](${/[()\s]/.test(address) ? `<${address}>` : address}${words})`;
 }
 
 /**
@@ -185,7 +204,7 @@ function imageFallbackToken(state: MdCoreState, tok: MdToken): MdToken {
  * `listItem > image` the importer does — the convergence is real, and this path
  * needs no special case.
  */
-function normalizeImagesForPaste(state: MdCoreState): void {
+function normalizeImagesForPaste(state: MdCoreState, source: boolean): void {
   const tokens = state.tokens;
   const out: MdToken[] = [];
   // Tracks whether the token currently being visited is nested inside a
@@ -221,7 +240,7 @@ function normalizeImagesForPaste(state: MdCoreState): void {
     if (tok.type === "inline" && tok.children) {
       for (let j = 0; j < tok.children.length; j++) {
         if (tok.children[j].type === "image") {
-          tok.children[j] = imageFallbackToken(state, tok.children[j]);
+          tok.children[j] = imageFallbackToken(state, tok.children[j], source);
         }
       }
     }
@@ -343,11 +362,20 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
   const tokens: { [name: string]: ParseSpec } = {
     blockquote: { block: "blockquote" },
     paragraph: { block: "paragraph" },
-    list_item: { block: "listItem" },
-    bullet_list: { block: "bulletList" },
+    list_item: {
+      block: "listItem",
+      getAttrs: (tok) => ({
+        checked: tok.meta?.checked ?? null,
+        spread: tok.meta?.spread ?? null,
+      }),
+    },
+    bullet_list: { block: "bulletList", getAttrs: (tok) => ({ spread: tok.meta?.spread ?? null }) },
     ordered_list: {
       block: "orderedList",
-      getAttrs: (tok) => ({ start: orderedListStart(tok.attrGet("start")) }),
+      getAttrs: (tok) => ({
+        start: orderedListStart(tok.attrGet("start")),
+        spread: tok.meta?.spread ?? null,
+      }),
     },
     heading: {
       block: "heading",
@@ -371,7 +399,7 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
     hr: { node: "horizontalRule" },
     hardbreak: { node: "hardBreak" },
     // `softbreak` is left to prosemirror-markdown's own handler, which writes a
-    // space. Ignoring the token joined the words either side of the line break.
+    // space, wherever `keepLineEnds` has not made something else of it.
     // `html: false` causes markdown-it to emit raw HTML as text tokens — but
     // some plugins still surface html_block/html_inline tokens for things
     // like comments. Ignore them defensively so the parser doesn't throw.
@@ -384,7 +412,7 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
     // `html_inline`). `th`/`td` map to Tiptap's `block+` cell nodes; their
     // inline content is paragraph-wrapped by the `wrapCellParagraphs`
     // core-ruler plugin before this spec ever sees them.
-    table: { block: "table" },
+    table: { block: "table", getAttrs: (tok) => ({ align: tok.meta?.align ?? null }) },
     thead: { ignore: true },
     tbody: { ignore: true },
     tr: { block: "tableRow" },
@@ -411,6 +439,7 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
     s: { mark: "strike" },
     code_inline: { mark: "code", noCloseToken: true },
     raw_dollar: { mark: "rawMarkdown", noCloseToken: true },
+    raw_inline: { mark: "rawMarkdown", noCloseToken: true },
     link: {
       mark: "link",
       getAttrs: (tok) => ({
@@ -447,7 +476,7 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
  * `.enable(["table"])` no table tokens are ever emitted and `| a | b |`
  * pastes as a plain paragraph of pipe-delimited text.
  *
- * The two core-ruler plugins run in this order, both AFTER markdown-it's
+ * Two of the core-ruler plugins depend on their order, and all run AFTER markdown-it's
  * default `inline` core rule (so `children` arrays are already populated):
  * `wrapCellParagraphs` first, so every `th`/`td`'s inline content is
  * paragraph-wrapped before `normalizeImagesForPaste` walks the stream —
@@ -464,7 +493,11 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
  * place against the `block+` schema — so the cell would still be dropped,
  * just for a different reason.
  */
-export function createMarkdownParser(schema: Schema, math = true): MarkdownParser {
+function createMarkdownParser(
+  schema: Schema,
+  { math, lineEnds, inlineImages, inlineTags }: MarkdownPasteRules,
+  uses: ReadonlyMap<string, number>,
+): MarkdownParser {
   const tokenizer = MarkdownIt("commonmark", { html: false }).enable([
     "strikethrough",
     "linkify",
@@ -479,8 +512,22 @@ export function createMarkdownParser(schema: Schema, math = true): MarkdownParse
       tokenizer.core.ruler.before("text_join", "tandem-escaped-dollars", keepEscapedDollars);
     }
   }
+  const hasSource = !!schema.marks.rawMarkdown;
+  if (hasSource && inlineTags) {
+    tokenizer.inline.ruler.before("autolink", "tandem-inline-tag", inlineTag);
+  }
+  tokenizer.block.ruler.before("reference", "tandem-definition", unusedDefinition(uses));
+  // Before the cells' paragraphs are made: a cell holds no line end.
+  if (lineEnds !== "space") {
+    tokenizer.core.ruler.push("tandem-line-ends", keepLineEnds(lineEnds));
+  }
+  tokenizer.core.ruler.push("tandem-tasks", readTaskItems);
+  tokenizer.core.ruler.push("tandem-list-spacing", readListSpacing);
+  tokenizer.core.ruler.push("tandem-table-align", readTableAlign);
   tokenizer.core.ruler.push("tandem-wrap-cell-paragraphs", wrapCellParagraphs);
-  tokenizer.core.ruler.push("tandem-normalize-images", normalizeImagesForPaste);
+  tokenizer.core.ruler.push("tandem-normalize-images", (state: MdCoreState) =>
+    normalizeImagesForPaste(state, hasSource && inlineImages),
+  );
   return new MarkdownParser(schema, tokenizer, buildTokenSpec(schema));
 }
 
@@ -603,10 +650,13 @@ const MAX_INLINE_SPAN = 2000;
 const INLINE_MARKDOWN_PATTERN = new RegExp(
   `(\\*\\*\\S(?:[^*\\n]{0,${MAX_INLINE_SPAN}}\\S)?\\*\\*|` +
     `__\\S(?:[^_\\n]{0,${MAX_INLINE_SPAN}}\\S)?__|` +
-    `\\*\\S(?:[^*\\n]{0,${MAX_INLINE_SPAN}}\\S)?\\*|` +
+    // Not `2*3*4`, and underscores inside a word or a name in code are part of it.
+    `(?<![\\p{L}\\p{N}*])\\*\\S(?:[^*\\n]{0,${MAX_INLINE_SPAN}}\\S)?\\*|` +
+    `(?<![\\p{L}\\p{N}_.:/\\\\$>#@-])_[^\\s_](?:[^_\\n]{0,${MAX_INLINE_SPAN}}[^\\s_])?_(?![\\p{L}\\p{N}_(/])|` +
     `\`[^\`\\n]{1,${MAX_INLINE_SPAN}}\`|` +
     `~~\\S(?:[^~\\n]{0,${MAX_INLINE_SPAN}}\\S)?~~|` +
     `!?\\[[^\\]\\n]{0,${MAX_INLINE_SPAN}}\\]\\([^)\\n]{1,${MAX_INLINE_SPAN}}\\))`,
+  "u",
 );
 
 /**
@@ -618,8 +668,11 @@ const INLINE_MARKDOWN_PATTERN = new RegExp(
  * text with no markers returns false so ordinary paste behavior is preserved.
  */
 export function looksLikeMarkdown(text: string, math = true): boolean {
-  if (!text) return false;
+  return !!text && (hasMarkdownBlocks(text, math) || INLINE_MARKDOWN_PATTERN.test(text));
+}
 
+/** Does the text have the shape of a Markdown document, beyond marks within a line? */
+function hasMarkdownBlocks(text: string, math: boolean): boolean {
   // Block-level markers (anchored to line starts).
   const blockPattern =
     /^\s{0,3}(#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|```|~~~|-{3,}\s*$|\*{3,}\s*$|_{3,}\s*$)/m;
@@ -628,11 +681,7 @@ export function looksLikeMarkdown(text: string, math = true): boolean {
   // A `$$` block: as plain text each of its lines would become a paragraph.
   if (math && hasMathBlock(text)) return true;
 
-  if (INLINE_MARKDOWN_PATTERN.test(text)) return true;
-
-  if (hasMarkdownTable(text)) return true;
-
-  return false;
+  return hasMarkdownTable(text);
 }
 
 /**
@@ -661,15 +710,26 @@ export function looksLikeMarkdown(text: string, math = true): boolean {
 export function markdownToSlice(
   text: string,
   schema: Schema,
-  format?: string | null,
+  { format, inside }: PlainPasteTarget = {},
 ): Slice | null {
   // Elsewhere a `$$` block would be saved as a code block, or lose its dollars.
   const math = formatHasMath(format);
   if (!looksLikeMarkdown(text, math)) return null;
 
+  // A document's own line ends are soft. Without any block syntax the text is
+  // ordinary lines with a mark or two in them, and they are kept as lines.
+  const lined = keepsLineEnds(format) && !inside;
+  const lineEnds = !lined ? "space" : hasMarkdownBlocks(text, math) ? "soft" : "break";
+
   let doc: ProseMirrorNode;
   try {
-    const parser = createMarkdownParser(schema, math);
+    const rules = {
+      math,
+      lineEnds,
+      inlineImages: keepsLineEnds(format),
+      inlineTags: format === "md",
+    } as const;
+    const parser = createMarkdownParser(schema, rules, countLabels(text));
     const parsed = parser.parse(text);
     if (!parsed) return null;
     doc = parsed;
@@ -682,5 +742,11 @@ export function markdownToSlice(
   // the default plain-text path handle it.
   if (doc.childCount === 0) return null;
 
-  return Slice.maxOpen(doc.content, false);
+  const slice = textForLoneTags(Slice.maxOpen(doc.content, false));
+  // As plain text has it: without a blank line anywhere, each line is a paragraph,
+  // unless the text asks for a line break itself.
+  const ownBreaks = /(?: {2}|\\)\r?\n/.test(text);
+  return lineEnds === "break" && doc.childCount === 1 && !ownBreaks
+    ? splitSliceHardBreaks(slice)
+    : slice;
 }
