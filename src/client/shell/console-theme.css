@@ -67,7 +67,7 @@
 :root[data-theme="console"] .console-elbow::before {
   bottom: 0;
   height: calc(var(--tandem-status-clearance-total) - var(--tandem-space-3) - 6px);
-  color: var(--tandem-lcars-red);
+  color: var(--tandem-lcars-trim);
   border-bottom: var(--console-band) solid;
   border-bottom-left-radius: 60px;
   background:
@@ -91,12 +91,12 @@
   --d: max(72%, 240px);
   --e: calc(var(--d) + 5px);
   height: 0;
-  border-top: var(--console-band) solid var(--tandem-lcars-red);
+  border-top: var(--console-band) solid var(--tandem-lcars-trim);
   border-image: linear-gradient(
       to left,
       var(--tandem-lcars-bluegrey) var(--a),
       var(--tandem-lcars-peach) 0 var(--c),
-      var(--tandem-lcars-red) 0 var(--d),
+      var(--tandem-lcars-trim) 0 var(--d),
       var(--tandem-lcars-lilac) 0
     )
     1 0 0 0;
@@ -324,7 +324,7 @@
   background: transparent;
 }
 :root[data-theme="console"] .selection-popup .pill-row .popup-swap-btn {
-  --popup-key: var(--tandem-lcars-red);
+  --popup-key: var(--tandem-lcars-trim);
   border-radius: 0 15px 15px 0;
 }
 :root[data-theme="console"] .selection-popup .pill-row .popup-annotate-btn {
@@ -415,7 +415,7 @@
   border: 0 !important;
   border-left: 16px solid var(--tandem-lcars-amber) !important;
   border-block: 8px solid var(--tandem-lcars-amber) !important;
-  border-bottom-color: var(--tandem-lcars-red) !important;
+  border-bottom-color: var(--tandem-lcars-trim) !important;
   border-radius: 32px 0 0 32px !important;
   box-shadow: 0 0 0 5px var(--tandem-lcars-ink) !important;
 }
@@ -718,7 +718,7 @@
   --key-color: var(--tandem-lcars-blue);
 }
 :root[data-theme="console"] .title-bar-controls .title-bar-close {
-  --key-color: var(--tandem-lcars-red);
+  --key-color: var(--tandem-lcars-trim);
   width: clamp(68px, 5vw, 80px);
   padding-right: 16px;
   border-radius: 0 20px 20px 0;
@@ -915,7 +915,7 @@
 }
 :root[data-theme="console"] .brand-menu-foot {
   height: 20px;
-  background: var(--tandem-lcars-red);
+  background: var(--tandem-lcars-trim);
   border-radius: 0 0 12px 24px;
 }
 :root[data-theme="console"]
@@ -989,7 +989,7 @@
   margin: 0;
   width: 24px;
   height: 100%;
-  background: var(--tandem-lcars-red);
+  background: var(--tandem-lcars-trim);
   color: var(--tandem-lcars-ink);
   border: 0;
   border-left: 3px solid var(--tandem-lcars-ink);
@@ -1340,7 +1340,7 @@
   order: 5;
   flex: 0 0 44px;
   border-radius: 0 0 20px 20px;
-  background: var(--tandem-lcars-red);
+  background: var(--tandem-lcars-trim);
 }
 :root[data-theme="console"] .peek-strip-right:hover .peek-chevron {
   background: var(--tandem-lcars-tan);
@@ -1425,7 +1425,7 @@
 /* The red block fills whatever height the headings leave in the column. */
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y {
   padding: 0 !important;
-  background: var(--tandem-lcars-red);
+  background: var(--tandem-lcars-trim);
   mask-image: none;
 }
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y > div {
@@ -1492,7 +1492,7 @@
   display: grid;
   gap: 6px;
   padding: 6px 12px 10px;
-  background: var(--tandem-lcars-red);
+  background: var(--tandem-lcars-trim);
   color: var(--tandem-lcars-ink);
   text-align: right;
 }
@@ -1506,7 +1506,7 @@
   background: linear-gradient(
     to right,
     var(--tandem-lcars-tan) var(--segment-fill),
-    color-mix(in srgb, var(--tandem-lcars-red) 45%, var(--tandem-lcars-ink)) var(--segment-fill)
+    color-mix(in srgb, var(--tandem-lcars-trim) 45%, var(--tandem-lcars-ink)) var(--segment-fill)
   );
 }
 :root[data-theme="console"] .console-footer button {
@@ -1701,7 +1701,7 @@
   background: var(--tandem-lcars-bluegrey);
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap .fmtbar-hide {
-  --key-fill: var(--tandem-lcars-red);
+  --key-fill: var(--tandem-lcars-trim);
   border-radius: 0 20px 20px 0;
   padding-right: 12px;
 }
@@ -2254,7 +2254,7 @@
   display: inline;
 }
 :root[data-theme="console"] .ProseMirror :is(h1, h2) {
-  color: var(--tandem-lcars-amber);
+  color: var(--tandem-lcars-heading);
 }
 :root[data-theme="console"] .ProseMirror h3 {
   color: var(--tandem-lcars-peach);
@@ -2447,7 +2447,7 @@
 }
 :root[data-theme="console"] .editor-end-marker::after {
   max-width: 40px;
-  background: var(--tandem-lcars-red);
+  background: var(--tandem-lcars-trim);
   border-radius: 0 6px 6px 0;
 }
 :root[data-theme="console"] .editor-end-pill {

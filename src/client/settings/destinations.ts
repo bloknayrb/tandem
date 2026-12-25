@@ -45,6 +45,7 @@ export const SETTINGS_SECTIONS = {
   startup: { page: "general", label: "Start Tandem at login", needs: "desktop" },
 
   theme: { page: "appearance", label: "Theme" },
+  "console-colors": { page: "appearance", label: "Console colors", needs: "consoleTheme" },
   "accent-color": { page: "appearance", label: "Accent color" },
   spacing: { page: "appearance", label: "Spacing" },
   "document-tabs": { page: "appearance", label: "Document tabs" },

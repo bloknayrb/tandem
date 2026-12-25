@@ -468,7 +468,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 ### Settings — Appearance, Editor and Panels & annotations
 Several ids keep an `appearance-` prefix from the page their control used to be
 on. Ids never change when a control moves (Critical Rule 7).
-- `theme-{*}-btn`, `default-tab-{chat,annotations}-btn`,
+- `theme-{*}-btn`, `console-colors-{*}-btn`, `default-tab-{chat,annotations}-btn`,
   `text-size-{*}-btn`, `accent-hue-slider`, `accent-hue-console-note`,
   `density-{*}-btn`, `reduce-motion-toggle`, `appearance-formatting-bar` (1.11),
   `appearance-uniform-tab-width`, `appearance-scroll-pill`,

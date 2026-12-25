@@ -145,6 +145,7 @@ compare-refresh
 connection-banner
 connection-banner-live
 connection-banner-retry
+console-colors-{*}-btn
 console-sounds-toggle
 console-sounds-volume
 convert-to-markdown-btn

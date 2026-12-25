@@ -793,6 +793,9 @@
         --tandem-lcars-blue: #99ccff;
         --tandem-lcars-green: #99cc99;
         --tandem-lcars-pink: #ff99cc;
+        /* Frame pieces and plain keys. Red itself marks errors and removal. */
+        --tandem-lcars-trim: #cc6666;
+        --tandem-lcars-heading: #f2ac66;
         --tandem-font-sans: "Antonio", "SN Pro", "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         --tandem-font-serif: var(--tandem-font-sans);
         --tandem-r-3: 10px;
@@ -868,6 +871,66 @@
           inset 0 -1px 2px rgba(255, 255, 255, 0.10);
         --tandem-rail-shadow-left: none;
         --tandem-rail-shadow-right: none;
+      }
+      /* Console's second color set (shell/console-colors.svelte.ts): slate and
+         steel with one bright blue, after the LCARS in Star Trek: Picard. Only
+         what differs from the block above. Token names keep the classic hues;
+         what matters is the job each one does (orange = active, amber = frame).
+         `:where` keeps this at one attribute's weight, so high contrast and
+         forced colors, later in this file, still win. The page stays #000:
+         black on the frame's slate is 4.53:1, and any lighter page fails. */
+      [data-console-colors="slate"]:where([data-theme="console"]) {
+        --tandem-lcars-orange: #37a6d1;
+        --tandem-lcars-amber: #6d748c;
+        --tandem-lcars-tan: #9ea5ba;
+        --tandem-lcars-peach: #ff977b;
+        --tandem-lcars-lilac: #7c88ad;
+        --tandem-lcars-periwinkle: #a9b4cc;
+        --tandem-lcars-bluegrey: #7f86a0;
+        --tandem-lcars-red: #e7442a;
+        --tandem-lcars-blue: #b8d4e6;
+        --tandem-lcars-green: #7fc4a8;
+        --tandem-lcars-pink: #ff9fb5;
+        --tandem-lcars-trim: #6d748c;
+        --tandem-lcars-heading: #80c8ec;
+        --tandem-fg: #f3f4f7;
+        --tandem-surface: #0b0d11;
+        --tandem-surface-muted: #111419;
+        --tandem-border: #53596c;
+        --tandem-border-strong: #9ea5ba;
+        --tandem-fg-muted: #d3d7e2;
+        --tandem-fg-subtle: #b7bdce;
+        --tandem-fg-faint: #a7aec2;
+        --tandem-accent: #37a6d1;
+        --tandem-accent-hover: #41c4f7;
+        --tandem-accent-bg: #0a2733;
+        --tandem-accent-fg-strong: #8fdcfb;
+        --tandem-accent-border: #28779a;
+        --tandem-author-user: #80c8ec;
+        --tandem-author-claude: #ff977b;
+        --tandem-author-user-bg: #0c1f2a;
+        --tandem-author-claude-bg: #2e1710;
+        --tandem-author-claude-fg-strong: #ffb8a3;
+        --tandem-author-claude-border: #b3614b;
+        --tandem-filetype-txt: #b7bdce;
+        --tandem-filetype-html: #7fc4a8;
+        --tandem-warning: #eebb55;
+        --tandem-warning-fg-strong: #f7dba3;
+        --tandem-error: #e7442a;
+        --tandem-error-fg-strong: #ff9b87;
+        --tandem-error-bg: #2e0f0a;
+        --tandem-error-border: #8a2f20;
+        --tandem-info: #80c8ec;
+        --tandem-info-fg-strong: #c9e8f7;
+        --tandem-info-bg: #0c1f2a;
+        --tandem-info-border: #336b85;
+        --tandem-suggestion: #a6aee8;
+        --tandem-suggestion-fg-strong: #d5d9f5;
+        --tandem-suggestion-bg: #181b30;
+        --tandem-suggestion-border: #4c5385;
+        --tandem-scrollbar-thumb: #53596c;
+        --tandem-page-paper: #0b0d11;
+        --tandem-page-shadow: 0 0 0 1px #53596c;
       }
       /* Warm canvas theme — v7 floating chrome. OKLCH values come straight
          from calm-v7.css. Foundational tokens only: surface family + border
@@ -1074,6 +1137,13 @@
             );
           }
         } catch (e) { /* incognito / storage disabled — no-op, Svelte resolves on mount */ }
+        try {
+          // Console's color set. Its own try, so a damaged settings blob above
+          // can't skip it. Key and value match shell/console-colors.svelte.ts.
+          if (localStorage.getItem("tandem:console-colors") === "slate") {
+            document.documentElement.dataset.consoleColors = "slate";
+          }
+        } catch (e) { /* storage disabled — the classic colors */ }
       })();
     </script>
     <script type="module" src="/src/client/main.ts"></script>

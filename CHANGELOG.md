@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Highlight from the desktop right-click menu.** With text selected, a new **Highlight** submenu offers the four colors and **Remove Highlight**. Picking the color the text already has takes it off, as on the toolbar. On macOS, plain text keeps the system's own menu, so highlight from the toolbar there. (#1361)
 - **Accept or dismiss several comments together.** **Select…**, beside Accept All and Dismiss All in the Annotations panel, puts a checkbox on each pending comment, so you can act on just the ones you pick. (#989)
 - **A comment that hasn't reached Tandem yet says "Not saved yet" (#1134).** When the window loses its connection to Tandem's server, a comment, highlight or note you add or change is marked until the server has it. Reloading the window, or closing its browser tab, while text, comments or chat messages are still waiting asks you first. If you go ahead, or quit the desktop app, those changes are lost.
+- **The Console theme has a second set of colors.** With Console on, **Console colors** in Settings > Appearance switches between Classic, the orange and lilac it has had so far, and Slate, in grey and blue.
 
 ### Changed
 

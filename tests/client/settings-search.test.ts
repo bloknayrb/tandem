@@ -229,6 +229,7 @@ describe("what is not offered, and what says why", () => {
   it.each<[string, SettingsSectionId, Partial<SettingsSearchFacts>]>([
     ["autostart", "startup", { desktop: false }],
     ["console sounds", "console-sounds", {}],
+    ["console colors", "console-colors", {}],
     ["managed agent", "managed-agent", { managedAgents: false }],
     ["opencode startup", "opencode-startup", { managedAgents: false }],
   ])("%s, only while it exists", (query, section, without) => {

@@ -31,6 +31,8 @@ exports[`where each control is > every control on appearance, in order 1`] = `
   "theme-system-btn",
   "theme-console-btn",
   "settings-link-console-sounds",
+  "console-colors-classic-btn",
+  "console-colors-slate-btn",
   "accent-hue-slider",
   "settings-link-contrast",
   "density-compact-btn",
