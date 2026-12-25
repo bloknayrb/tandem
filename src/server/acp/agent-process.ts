@@ -40,8 +40,7 @@ import { AcpRpcError, type AcpTransport, createAcpTransport } from "./transport.
  */
 
 const HANDSHAKE_TIMEOUT_MS = 30_000;
-/** With any plugin of the user's, OpenCode 1.x first downloads a helper package:
- * 93 s seen on a slow machine, and offline it gives up after about 70 s. */
+/** Room for a download the agent does here rather than before its first answer. */
 const NEW_SESSION_TIMEOUT_MS = 150_000;
 const BIND_TIMEOUT_MS = 60_000;
 /** How long a dead connection's child gets to exit by itself, so its own
@@ -350,7 +349,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
       await transport.request(
         "initialize",
         initializeParams(adapter.clientCapabilities),
-        HANDSHAKE_TIMEOUT_MS,
+        adapter.firstAnswerMs ?? HANDSHAKE_TIMEOUT_MS,
       ),
     );
     const session = AcpSessionNewResultSchema.parse(

@@ -524,7 +524,7 @@ async function addWakePlugin(configPath: string): Promise<void> {
     console.error(
       "    Added a plugin, plugins/tandem-wake.js in OpenCode's settings folder. Restart OpenCode\n" +
         "    (1.4 or newer), and new comments, replies and messages in Tandem wake a session that has used it.\n" +
-        "    OpenCode 1 downloads a helper package at its next start, which can take a minute or two;\n" +
+        "    OpenCode 1 downloads a helper package at its next start, which can take several minutes;\n" +
         "    while it can't reach the internet, each start waits about 70 seconds.\n" +
         "    To remove it: tandem setup --apply --target=opencode --without-opencode-wake",
     );

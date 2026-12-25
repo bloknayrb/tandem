@@ -119,7 +119,7 @@ const NO_PUSH_TRANSPORT: PushSupportNote = {
 };
 
 const OPENCODE_WAKES: PushSupportNote = {
-  text: "Tandem added a plugin to OpenCode, for version 1.4 or newer. Restart OpenCode to load it; on OpenCode 1 that start can take a minute or two. The plugin watches for new comments, replies and messages once a session has used Tandem.",
+  text: "Tandem added a plugin to OpenCode, for version 1.4 or newer. Restart OpenCode to load it; on OpenCode 1 that start can take several minutes. The plugin watches for new comments, replies and messages once a session has used Tandem.",
   wakes: true,
 };
 const OPENCODE_WAKE_OFF: PushSupportNote = {

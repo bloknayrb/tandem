@@ -719,6 +719,25 @@ describe.skipIf(!realReaperBuilt()).each<Agent>(["opencode", "codex"])(
         expect(notices).toEqual(agent === "codex" ? [failed] : []);
       });
 
+      it("waits for a first answer as long as the agent's adapter says", async () => {
+        const waits = (firstAnswerMs: number) =>
+          create({ start: { silent: true } }, { adapter: () => ({ ...adapter, firstAnswerMs }) });
+        waits(100);
+        sup.gateOpened();
+        await eventually(() => expect(sup.status().lastError).toBeDefined());
+        await sup.stop();
+
+        waits(60_000);
+        sup.gateOpened();
+        const before = starts().length;
+        await eventually(() => expect(starts().length).toBeGreaterThan(before));
+        await settled();
+        expect(state()).toBe("starting");
+        // A Stop still takes effect at once, however long the wait may be.
+        await sup.stop();
+        expect(starts().filter(alive)).toEqual([]);
+      });
+
       it("stops a run that never connects back", async () => {
         create({ start: { noBind: true } }, { bindTimeoutMs: 100 });
         sup.gateOpened();

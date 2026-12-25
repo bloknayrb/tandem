@@ -597,7 +597,7 @@ The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background
 - It reads, comments, replies and resolves comments without asking. Before it changes text, opens, saves, renames or closes a file, restores a backup, or removes a comment, a card in the chat panel shows what it wants to do, with **Allow once** and **Deny**. A card nobody answers is denied after two minutes.
 - What it reads goes to the model provider you set up in OpenCode, and OpenCode keeps its own history of it.
 - Its **Start mode** is in the same place: automatic, on click, or off. It stops after 15 idle minutes and starts again when you write. Each start is a new conversation: it can read the chat and the comments again, but it doesn't remember its earlier thinking.
-- OpenCode 1 downloads helper files the first time it starts, so its first answer can take a minute or two.
+- OpenCode 1 downloads helper files the first time it starts, so that start can take several minutes. Leave it running until then.
 
 An OpenCode you open yourself is separate from this one: the setup wizard connects it, and it keeps its own tools and permissions. By default it runs commands without asking. With the npm version of Tandem, this is the way to use OpenCode.
 
