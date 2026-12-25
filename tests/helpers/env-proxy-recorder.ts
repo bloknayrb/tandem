@@ -1,11 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import { connect as netConnect } from "node:net";
 
 /**
- * The shared pieces of the #2422 real-process proofs: a recording `CONNECT`
- * tunnel, the child environment that turns Node's environment proxy on, and
- * the control that proves the tunnel does see a bare global `fetch`.
+ * The shared pieces of the #2422 real-process proofs: a recording HTTP proxy,
+ * the child environment that turns Node's environment proxy on, and
+ * the control that proves the proxy does see a bare global `fetch`.
  *
  * Used by `tests/cli/loopback-no-proxy.test.ts` (the bridge, the shim, the
  * monitor, the licence commands) and
@@ -55,13 +55,55 @@ export function createRegistry() {
 }
 export type Registry = ReturnType<typeof createRegistry>;
 
-/** A CONNECT tunnel that records what it was asked to reach, then pipes. */
-export async function makeTunnel(reg: Registry) {
-  const connects: string[] = [];
-  const proxy = createServer();
+/**
+ * A proxy that records every host it was asked to reach, then passes the
+ * request on. Node carries a plain-HTTP request through a proxy in one of two
+ * ways, and both land in `proxied`: a `CONNECT` tunnel (Node 22), or an
+ * ordinary request whose target is the whole URL (measured on Node 26.15.1).
+ * A recorder that heard only `CONNECT` would call a Node 26 leak clean.
+ */
+export async function makeTunnel(reg: Pick<Registry, "servers">) {
+  const proxied: string[] = [];
+  const proxy = createServer((req, res) => {
+    let target: URL;
+    try {
+      target = new URL(String(req.url));
+    } catch {
+      // Not a proxy request, but something still sent this port its traffic.
+      proxied.push(`${req.headers.host} (not a proxy request)`);
+      res.writeHead(400).end();
+      return;
+    }
+    proxied.push(target.host);
+    // The host is one of two literals and never the caller's, so this proxy can
+    // reach nothing off this computer. Anything else (the private LAN control)
+    // is recorded and refused: a control asserts only that the proxy saw it.
+    const host = { "127.0.0.1": "127.0.0.1", localhost: "127.0.0.1", "[::1]": "::1" }[
+      target.hostname
+    ];
+    if (host === undefined) {
+      res.writeHead(502).end();
+      return;
+    }
+    const upstream = httpRequest(
+      {
+        host,
+        port: target.port,
+        path: target.pathname + target.search,
+        method: req.method,
+        headers: req.headers,
+      },
+      (upstreamRes) => {
+        res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
+        upstreamRes.pipe(res);
+      },
+    );
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
   proxy.on("connect", (req, client) => {
     const target = String(req.url);
-    connects.push(target);
+    proxied.push(target);
     const cut = target.lastIndexOf(":");
     const host = target.slice(0, cut).replace(/^\[|\]$/g, "");
     const upstream = netConnect(Number(target.slice(cut + 1)), host, () => {
@@ -76,7 +118,7 @@ export async function makeTunnel(reg: Registry) {
   await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
   const addr = proxy.address();
   if (!addr || typeof addr === "string") throw new Error("address");
-  return { connects, url: `http://127.0.0.1:${addr.port}` };
+  return { proxied, url: `http://127.0.0.1:${addr.port}` };
 }
 
 /**
@@ -114,7 +156,7 @@ export function childEnv(extra: Record<string, string | undefined>): NodeJS.Proc
 /**
  * The control: a child that makes a bare global `fetch` of `url` with Node's
  * environment proxy on and `HTTP_PROXY` naming `tunnelUrl`. Resolves once the
- * child exits; the caller asserts the tunnel saw the `CONNECT`.
+ * child exits; the caller asserts the proxy saw the request.
  */
 export async function bareFetchThroughEnvProxy(
   reg: Registry,

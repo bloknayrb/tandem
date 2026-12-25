@@ -19,8 +19,6 @@ Nothing new joins this release. The aim is to publish before 2027-01-27.
 What is left of it:
 
 - **A run with Claude Desktop** on MCP SDK v2 (#2796). The desktop app has passed.
-- **Node 26 in the desktop app, macOS 13.5 or later** (#2742, #2794). Node 22 ends on 2027-04-30.
-  Needs a run on a real Mac.
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
 
 ## 1.4: lost work
@@ -98,7 +96,6 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
 | 2027-03-13 | #1363 | Native theme push on Linux; sooner if tao in `src-tauri/Cargo.lock` passes 0.37.1 |
 | 2027-03-17 | #2752 | Whether to widen the audience beyond Claude users |
-| 2027-03-31 | #2742 | Node 26 in the desktop app (in 1.3 above) |
 | 2027-04-22 | #2278 | Accepted: Windows DACL and ownership not kept on save |
 | 2027-04-28 | #2323 | Accepted: the signing job shares a runner with the npm build |
 | 2027-04-30 | #2797, #2687, #2373 | Node 22 ends; rotate the Linux smoke images |
