@@ -30,6 +30,9 @@ import {
   API_OWNERSHIP,
   API_OWNERSHIP_OWNERS,
   API_PMD_ASSET,
+  API_PMD_COMMENTS,
+  API_PMD_PAGE,
+  API_PMD_PAGES,
   API_PMD_VIEW,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
@@ -79,6 +82,8 @@ import {
   handleOwnersList,
   ownershipRouteGate,
 } from "./routes/ownership.js";
+import { makePmdCommentsHandler } from "./routes/pmd-comments.js";
+import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
 import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
 import { handleRemoveAnnotation } from "./routes/remove-annotation.js";
@@ -536,6 +541,11 @@ export function registerApiRoutes(
   app.get(API_PMD_VIEW, mw, handleGetPmdView);
   // One of its checked image assets, by the version the view named: loopback-only by hand.
   app.get(API_PMD_ASSET, mw, handleGetPmdAsset);
+  // Its real pages, laid out by the layout engine: loopback and own window only, in the handler.
+  app.get(API_PMD_PAGES, mw, makePmdPagesHandler(licenseDeps?.ownWindow));
+  app.get(API_PMD_PAGE, mw, makePmdPageHandler(licenseDeps?.ownWindow));
+  app.options(API_PMD_COMMENTS, mw);
+  app.post(API_PMD_COMMENTS, mw, largeBody, makePmdCommentsHandler(licenseDeps?.ownWindow));
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, largeBody, handleReloadFromMarkdown);
   // What a window still held when the server restarted (#2837). Same gates, in the handler.

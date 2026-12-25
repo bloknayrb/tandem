@@ -180,50 +180,65 @@ function replyWaits(
   }).success;
 }
 
-/**
- * Whether the document holds a user comment or user thread reply a fresh
- * cursor reader for Tandem's Claude would be handed now (see the module
- * docblock). Pure: it reads its input and writes nothing.
- */
-export function isDocumentWaiting(input: DocumentWaitingInput): boolean {
-  if (input.mode !== "tandem") return false;
+/** One waiting item: its kind, id and version, and when it was last written. */
+interface WaitingItem {
+  readonly kind: "a" | "r";
+  readonly id: string;
+  readonly version: number;
+  readonly at: number;
+}
+
+/** Every item that waits, comments first. Pure: it reads its input and writes nothing. */
+function* waitingItems(input: DocumentWaitingInput): Generator<WaitingItem> {
+  if (input.mode !== "tandem") return;
   for (const ann of input.annotations) {
-    if (commentWaits(input, ann)) return true;
+    if (!commentWaits(input, ann)) continue;
+    yield { kind: "a", id: ann.id, version: ann.editedAt ?? 0, at: writtenAt(ann) };
   }
   for (const ann of input.annotations) {
     if (input.isLocalModelRecord(ann)) continue;
     for (const reply of input.repliesOf(ann)) {
-      if (replyWaits(input, ann, reply)) return true;
+      if (!replyWaits(input, ann, reply)) continue;
+      yield { kind: "r", id: reply.id, version: 0, at: writtenAt(reply) };
     }
   }
+}
+
+/**
+ * Whether the document holds a user comment or user thread reply a fresh
+ * cursor reader for Tandem's Claude would be handed now (see the module
+ * docblock). Pure.
+ */
+export function isDocumentWaiting(input: DocumentWaitingInput): boolean {
+  for (const _item of waitingItems(input)) return true;
   return false;
 }
 
 /**
  * When the oldest item {@link isDocumentWaiting} counts was last written
  * (created, or edited after), or null when it counts none (#2358 PR 5a-3; the
- * badge's stale flag and hints, ownership design §10.2). The same rule item
- * by item, so `oldestDocumentWaitingAt(x) !== null` exactly when
- * `isDocumentWaiting(x)` (`tests/server/ownership-published-state.test.ts`
- * holds the two together). Pure.
+ * badge's stale flag and hints, ownership design §10.2). The same items, so
+ * `oldestDocumentWaitingAt(x) !== null` exactly when `isDocumentWaiting(x)`
+ * (`tests/server/ownership-published-state.test.ts` holds the two together).
+ * Pure.
  */
 export function oldestDocumentWaitingAt(input: DocumentWaitingInput): number | null {
-  if (input.mode !== "tandem") return null;
   let oldest: number | null = null;
-  const consider = (item: { timestamp?: number; editedAt?: number }) => {
-    const at = writtenAt(item);
+  for (const { at } of waitingItems(input)) {
     if (oldest === null || at < oldest) oldest = at;
-  };
-  for (const ann of input.annotations) {
-    if (commentWaits(input, ann)) consider(ann);
-  }
-  for (const ann of input.annotations) {
-    if (input.isLocalModelRecord(ann)) continue;
-    for (const reply of input.repliesOf(ann)) {
-      if (replyWaits(input, ann, reply)) consider(reply);
-    }
   }
   return oldest;
+}
+
+/**
+ * A name for each item {@link isDocumentWaiting} counts, different for each
+ * version of a comment, so a caller can tell what is new since it last asked
+ * (`codex-wake/`). Pure.
+ */
+export function documentWaitingKeys(input: DocumentWaitingInput): string[] {
+  return [...waitingItems(input)].map(
+    ({ kind, id, version }) => `${kind}:${input.documentId}:${id}:${version}`,
+  );
 }
 
 // ---------------------------------------------------------------------------

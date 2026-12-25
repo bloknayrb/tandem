@@ -36,6 +36,10 @@ One line per file, taken from its opening lines.
   documentation-grounded check that skill auto-loading in newer Claude Code needed no fix
   (2026-06-07).
 
+- [2026-12-22-codex-wake-probe.md](2026-12-22-codex-wake-probe.md): waking an open Codex terminal
+  with `codex queue`, measured on Codex 0.179.0, first against a stand-in and then against a real
+  Tandem server (2026-12-22).
+
 ## Claude Code sessions, identity and transport
 
 - [nested-claude-md-loading.md](nested-claude-md-loading.md): which actions load a per-directory

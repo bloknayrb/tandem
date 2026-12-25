@@ -1,5 +1,5 @@
 /**
- * Shared wire contract for managed ACP agents (OpenCode v1, ADR-060).
+ * Shared wire contract for managed ACP agents (OpenCode and Codex, ADR-060).
  *
  * Every `/api/acp/*` route constant lives here so server routes,
  * `api-body-preparse.ts`, client hooks, and `api-body-limit.test.ts` share
@@ -15,6 +15,13 @@
  * user picks OpenCode in Settings.
  */
 export const ACP_ENABLED = true;
+
+/**
+ * Codex as a second choice there (ADR-060), on since the 2026-12-24 run on
+ * Windows with a real account. Injected as `__CODEX_AGENT_ENABLED__`; means nothing
+ * while `ACP_ENABLED` is off.
+ */
+export const CODEX_AGENT_ENABLED = true;
 
 /** Desktop-only per-launch shared secret env var (ADR-060 D5) — stripped by `childEnv()`. */
 export const TANDEM_DESKTOP_ACP_TOKEN_ENV = "TANDEM_DESKTOP_ACP_TOKEN";
@@ -38,7 +45,22 @@ export const API_ACP_SETTINGS = "/api/acp/settings";
 
 // --- Managed agent selector --------------------------------------------------
 
-export type ManagedAgentKind = "claude" | "opencode";
+/**
+ * The agents Tandem can run besides its Claude, with their names. Everything
+ * else that differs between them hangs on this type, so a new one does not
+ * compile until each place has an answer for it.
+ */
+export const ACP_AGENT_NAMES = { opencode: "OpenCode", codex: "Codex" } as const;
+export type AcpAgentKind = keyof typeof ACP_AGENT_NAMES;
+export type ManagedAgentKind = "claude" | AcpAgentKind;
+
+export function managedAgentName(agent: ManagedAgentKind): string {
+  return agent === "claude" ? "Claude" : ACP_AGENT_NAMES[agent];
+}
+
+export function isAcpAgentKind(value: unknown): value is AcpAgentKind {
+  return typeof value === "string" && Object.hasOwn(ACP_AGENT_NAMES, value);
+}
 
 export interface ManagedAgentResponse {
   agent: ManagedAgentKind;
@@ -84,6 +106,11 @@ export type AcpErrorCode =
   | "auth-required"
   /** The agent's model provider says a limit is reached or credit is gone. */
   | "usage-limit"
+  /** The agent would not say how it is set up, so its limits are unknown. */
+  | "config-unreadable"
+  | "config-conflict"
+  /** The part of Tandem that speaks for the agent is not installed. */
+  | "bridge-missing"
   | "handshake-failed"
   | "protocol-error"
   | "crashed"
@@ -103,7 +130,7 @@ export type AcpErrorCode =
 export interface AcpStatusResponse {
   enabled: boolean;
   managedAgent: ManagedAgentKind;
-  agentKind: "opencode";
+  agentKind: AcpAgentKind;
   state: AcpSupervisorState;
   agentName?: string;
   startMode: AcpStartMode;

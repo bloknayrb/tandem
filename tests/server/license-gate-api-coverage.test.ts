@@ -54,6 +54,7 @@ const ROUTE_GATES: RouteGate[] = [
   { constant: "API_REPLAY_TUTORIAL", gate: "open", why: BROWSER_WRITE },
   { constant: "API_EXTERNAL_CONFLICT_RESOLVE", gate: "open", why: BROWSER_WRITE },
   { constant: "API_READ_ONLY_FILE_RESOLVE", gate: "open", why: BROWSER_WRITE },
+  { constant: "API_PMD_COMMENTS", gate: "open", why: BROWSER_WRITE },
   { constant: "API_DOCUMENT_MAKE_EDITABLE", gate: "open", why: BROWSER_WRITE },
   { constant: "API_ANNOTATION_REPLY", gate: "open", why: BROWSER_WRITE },
   { constant: "API_REMOVE_ANNOTATION", gate: "open", why: BROWSER_WRITE },
@@ -253,6 +254,11 @@ const ROUTE_GATES: RouteGate[] = [
     constant: "API_ACP_SETTINGS",
     gate: "open",
     why: "writes Tandem's own ACP start-mode and idle-timeout settings; starts nothing and turning OpenCode off must work keyless",
+  },
+  {
+    constant: "API_CODEX_WAKE",
+    gate: "open",
+    why: "whether Tandem may wake a Codex the user opened; it starts nothing, each wake is refused by `aiRefusal()` in `codex-wake/index.ts`, and turning it off must never be refused",
   },
 ];
 

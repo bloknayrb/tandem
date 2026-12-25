@@ -250,6 +250,10 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
     words: "restart agent, start mode, relaunch, start automatically",
     note: "Requires OpenCode as the assistant Tandem runs",
   },
+  "codex-startup": {
+    words: "restart agent, start mode, relaunch, start automatically, OpenAI",
+    note: "Requires Codex as the assistant Tandem runs",
+  },
   "tandem-claude": {
     words:
       "Claude Code startup, start automatically, idle timeout, inactivity, background, stop Claude, account switch, safety check, auto mode, permission, can't edit",
@@ -258,6 +262,10 @@ export const SETTINGS_SEARCH: Record<SettingsSectionId, Section> = {
   "real-time-updates": {
     words: "realtime, push, channel, plugin install, watch, monitor",
     note: CLAUDE_CODE,
+  },
+  codex: {
+    words: "OpenAI, ChatGPT, GPT, notify, real-time updates",
+    controls: [{ label: "Wake Codex when I comment, reply or chat" }],
   },
 
   "chat-answerer": {

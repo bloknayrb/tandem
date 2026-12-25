@@ -13,6 +13,7 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as Y from "yjs";
 
 vi.mock(import("../../src/server/platform"), async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/server/platform")>();
@@ -272,6 +273,37 @@ describe(".pmd open, edit and Save", () => {
     );
     expect(JSON.stringify(saved)).not.toContain("Docs");
     expect(await fs.readFile(p, "utf-8")).toBe(body);
+  });
+
+  it("a save refused for formatting says what to change, and where, without quoting it", async () => {
+    const p = await writeFixture("touching.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const paragraph = getOrCreateDocument(opened.documentId)
+      .getXmlFragment("default")
+      .get(1) as Y.XmlElement;
+    const inner = paragraph.get(0) as Y.XmlText;
+    inner.insert(inner.length, " v2", {});
+    inner.insert(inner.length, "(draft)", { italic: {} });
+    const content = (await call("tandem_getTextContent")).data as { text: string };
+    const from = content.text.indexOf("(draft)");
+
+    const saved = await call("tandem_save");
+    expect(saved).toMatchObject({
+      error: true,
+      details: { errorCode: "PMD_SAVE_REFUSED", spot: { from, to: from + "(draft)".length } },
+    });
+    expect(JSON.stringify(saved)).toContain("Put a space before the italic text");
+    expect(JSON.stringify(saved)).not.toContain("(draft)");
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+
+    // The window that asked is told once: its answer names the notice it also gets.
+    const manual = await saveDocumentToDisk(opened.documentId, "manual");
+    expect(manual.noticeId).toBe(getBuffer().at(-1)?.id);
+    expect(getBuffer().at(-1)?.message).not.toContain("(draft)");
+
+    inner.insert(inner.length - "(draft)".length, " ", {});
+    expect((await saveDocumentToDisk(opened.documentId, "manual")).status).toBe("saved");
+    expect(await fs.readFile(p, "utf-8")).toContain("v2 *(draft)*");
   });
 
   it("a save whose file vanished before it was read is skipped, never an error", async () => {

@@ -47,6 +47,31 @@ function makeReply(overrides: Partial<AnnotationReply> = {}): AnnotationReply {
   };
 }
 
+describe("ReplyThread on a comment a .pmd file holds", () => {
+  it.each([
+    ["a.pmd", true],
+    ["a.docx", false],
+  ])("under one from %s, says where the reply stays: %s", async (file, says) => {
+    const { container, getByTestId } = render(ReplyThread, {
+      props: {
+        aiDisabled: false,
+        annotation: makeAnnotation({
+          type: "note",
+          author: "import",
+          audience: "private",
+          importSource: { author: "Sam", file, commentId: "c1" },
+        } as Partial<Annotation>),
+        replies: [],
+        isPending: true,
+        isEditing: false,
+        onReply: async () => true,
+      },
+    });
+    await fireEvent.click(getByTestId("reply-btn-annotation-1"));
+    expect(container.textContent?.includes("Claude doesn't see this here")).toBe(says);
+  });
+});
+
 describe("ReplyThread — A13 disclosure", () => {
   it("collapses replies behind a toggle; expanding reveals the thread", async () => {
     const replies = [makeReply()];

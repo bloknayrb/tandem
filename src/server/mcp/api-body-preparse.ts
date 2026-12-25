@@ -47,7 +47,7 @@
  * handler-level `assertOriginAllowlisted` / `assertLoopbackForMutation` still
  * run after the parse, exactly as before.
  *
- * **Two exceptions: the four local-model POSTs** (kind
+ * **Two exceptions: the four local-model POSTs and the Codex wake setting's** (kind
  * `models-own-window`, #2404) **and the licence activate and deactivate**
  * (kinds `license` and `license-remove`, #2707). For those the origin decision
  * is made in THIS router, between `mw` and the parser, so a request that is not
@@ -91,6 +91,7 @@ import {
   API_LICENSE_DEACTIVATE,
   API_MODE_RELEASE,
   API_OPEN,
+  API_PMD_COMMENTS,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
   API_RENAME,
@@ -102,6 +103,7 @@ import {
   API_UPLOAD,
   API_WINDOW_COPY,
 } from "../../shared/api-paths.js";
+import { API_CODEX_WAKE } from "../../shared/codex/contract.js";
 import { TAURI_HOSTNAME } from "../../shared/constants.js";
 import { API_INTEGRATIONS, API_INTEGRATIONS_APPLY } from "../../shared/integrations/contract.js";
 import {
@@ -222,7 +224,7 @@ export type RouteBodyKind =
  *   limit does not depend on an SDK default and this table stays complete.
  *
  * - `models-own-window` (100 kB, after the own-window test): the four
- *   local-model POSTs (#2404, #2778). Their `Origin` must be one of Tandem's
+ *   local-model POSTs (#2404, #2778) and the "wake Codex" setting. Their `Origin` must be one of Tandem's
  *   own page origins, and that is decided HERE, before the parser, so
  *   a refused request's body is never read. The handlers decide again.
  * - `acp-own-window` (100 kB, after `acpOwnWindowGate`): the mutating ACP
@@ -251,6 +253,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_BACKUPS_ACKNOWLEDGE]: "small",
   [API_EXTERNAL_CONFLICT_RESOLVE]: "small",
   [API_READ_ONLY_FILE_RESOLVE]: "small",
+  [API_PMD_COMMENTS]: "small",
   [API_DOCUMENT_MAKE_EDITABLE]: "small",
   [API_ANNOTATION_REPLY]: "small",
   [API_REMOVE_ANNOTATION]: "small",
@@ -263,6 +266,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_MODELS]: "models-own-window",
   [API_MODELS_LOCAL_SETTINGS]: "models-own-window",
   [API_MODELS_CHAT_ANSWERER]: "models-own-window",
+  [API_CODEX_WAKE]: "models-own-window",
   [API_MODELS_SECRET]: "models-own-window",
   [API_ACP_START]: "acp-own-window",
   [API_ACP_STOP]: "acp-own-window",

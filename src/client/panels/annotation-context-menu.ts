@@ -13,10 +13,12 @@
 // `AnnotationCardActions.svelte` (whose if/else-if branch priority means, e.g., an
 // import-authored note renders Accept/Reject — not Send to Claude).
 
+import type { ManagedAgentKind } from "../../shared/acp/contract";
+import { isPmdPath } from "../../shared/pmd/path";
 import { isPrivateReplyMarker } from "../../shared/sanitize";
 import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
-import { otherAgent } from "../status/tandem-agent.svelte";
+import { managedAgentKind } from "../status/tandem-agent.svelte";
 
 /**
  * Closed set of annotation action ids Rust may emit back over `context-menu-action`.
@@ -45,15 +47,27 @@ export function isAnnotationContextMenuActionId(id: unknown): id is AnnotationCo
 }
 
 /** Minimal annotation shape the gating needs — `Pick` so callers can pass a full Annotation. */
-export type AnnotationGate = Pick<Annotation, "type" | "author" | "status">;
+export type AnnotationGate = Pick<Annotation, "type" | "author" | "status" | "importSource">;
 
 const isPending = (a: AnnotationGate): boolean => a.status === "pending";
 
 // ---- Gating predicates (shared with the in-card buttons) -------------------
 // Each mirrors the EFFECTIVE rendered button in AnnotationCardActions.svelte.
 
+/**
+ * A comment a `.pmd` file holds, not sent to Claude. The file owns it: there is
+ * nothing to accept, and dismissing it only takes it out of the margin, so its
+ * card says "Hide" (`dismissLabel`).
+ */
+export const isFileComment = (a: Pick<Annotation, "author" | "importSource">): boolean =>
+  a.author === "import" && isPmdPath(a.importSource?.file ?? "");
+
+export const dismissLabel = (a: Pick<Annotation, "author" | "importSource">): string =>
+  isFileComment(a) ? "Hide" : "Dismiss";
+
 /** Accept/Reject — review actions on non-user annotations (claude comments, import notes/comments). */
-export const canAccept = (a: AnnotationGate): boolean => a.author !== "user" && isPending(a);
+export const canAccept = (a: AnnotationGate): boolean =>
+  a.author !== "user" && isPending(a) && !isFileComment(a);
 export const canDismiss = (a: AnnotationGate): boolean => a.author !== "user" && isPending(a);
 
 /**
@@ -222,8 +236,8 @@ export interface AnnotationContextMenuRequest {
   canRemove: boolean;
   /** Remove item label: note → "Archive", else → "Remove". */
   isNote: boolean;
-  /** Send item label: "Send to OpenCode" while Tandem runs it, else "Send to Claude". */
-  toOpenCode: boolean;
+  /** Whom the Send item names: the agent Tandem runs. */
+  tandemAgent: ManagedAgentKind;
 }
 
 /**
@@ -242,7 +256,8 @@ export function buildAnnotationMenuContext(
 ): AnnotationContextMenuRequest {
   return {
     canAccept: canAccept(a) && !isAcceptBlocked(a, targetLost),
-    canDismiss: canDismiss(a),
+    // The native item reads "Dismiss", which is not what it does to a file's comment.
+    canDismiss: canDismiss(a) && !isFileComment(a),
     canResolve: canResolve(a),
     canReply: canReply(a, aiDisabled),
     canEdit: canEdit(a),
@@ -250,7 +265,7 @@ export function buildAnnotationMenuContext(
     canCopy: canCopy(a),
     canRemove: canRemove(a) && !needsRemoveConfirm(a, replyCount),
     isNote: a.type === "note",
-    toOpenCode: otherAgent() !== null,
+    tandemAgent: managedAgentKind(),
   };
 }
 

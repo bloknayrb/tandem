@@ -1,4 +1,5 @@
 import {
+  ACP_AGENT_NAMES,
   ACP_ENABLED,
   type AcpPermissionRequestView,
   type AcpStatusResponse,
@@ -19,7 +20,8 @@ import { createAcpStatusStore } from "./useAcpStatus.svelte";
  * completely inert (0 fetches, 0 EventSources, `chatControls = null`).
  */
 export interface AcpChatControlsData {
-  active: boolean;
+  /** The agent chat goes to when it isn't Claude, else null. */
+  agentName: string | null;
   pickup: AcpPickupInputs | null;
   status: AcpStatusResponse | null;
   pendingPermissions: AcpPermissionRequestView[];
@@ -41,6 +43,8 @@ export interface AcpChatControlsData {
 
 export interface AcpAppBridge {
   readonly active: boolean;
+  /** The chosen agent's name when it isn't Claude, else null. */
+  readonly agentName: string | null;
   /** The chosen agent is up or starting, so a Start would change nothing. */
   readonly running: boolean;
   readonly pendingPermissionCount: number;
@@ -53,7 +57,7 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
   const statusStore = createAcpStatusStore({ enabled: isEnabled });
   const permStore = createAcpPermissionsStore({
     enabled: isEnabled,
-    getActive: () => statusStore.isOpencodeActive,
+    getAgent: () => statusStore.activeAgent,
   });
 
   if (isEnabled) {
@@ -68,7 +72,7 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
       return () => document.removeEventListener("visibilitychange", onChange);
     });
     $effect(() => {
-      if (statusStore.isOpencodeActive && visible) {
+      if (statusStore.activeAgent !== null && visible) {
         void permStore.connect();
       } else {
         permStore.disconnect();
@@ -83,8 +87,9 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
   const start = () => void reportFailure(statusStore.start());
 
   const otherAgent = $derived<OtherAgent | null>(
-    statusStore.isOpencodeActive
+    statusStore.activeAgent !== null
       ? {
+          kind: statusStore.activeAgent,
           view: acpStatusView(statusStore.status, permStore.pendingCount, isEnabled),
           start,
           turnOff: () => void reportFailure(statusStore.updateSettings({ startMode: "off" })),
@@ -93,13 +98,16 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
   );
   const clearOtherAgent = isEnabled ? setOtherAgentSource(() => otherAgent) : () => {};
 
+  const agentName = $derived(statusStore.activeAgent && ACP_AGENT_NAMES[statusStore.activeAgent]);
+
   const chatControls = $derived<AcpChatControlsData | null>(
     isEnabled
       ? {
-          active: statusStore.isOpencodeActive,
+          agentName,
           pickup:
-            statusStore.isOpencodeActive && statusStore.status
+            agentName && statusStore.status
               ? {
+                  agentName,
                   state: statusStore.status.state,
                   pendingPermissions: permStore.pendingCount,
                 }
@@ -121,10 +129,13 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
 
   return {
     get active() {
-      return statusStore.isOpencodeActive;
+      return statusStore.activeAgent !== null;
+    },
+    get agentName() {
+      return agentName;
     },
     get running() {
-      const state = statusStore.isOpencodeActive ? statusStore.status?.state : undefined;
+      const state = statusStore.activeAgent !== null ? statusStore.status?.state : undefined;
       return state === "starting" || state === "ready" || state === "busy";
     },
     get pendingPermissionCount() {

@@ -263,10 +263,10 @@ describe("parseMarkdownTree (#2610)", () => {
       fileURLToPath(new URL("../../../tsup.config.ts", import.meta.url)),
       "utf-8",
     );
-    // Two entries share the base `src/server`, so the worker lands at
+    // The entries share the base `src/server`, so the worker lands at
     // `dist/server/file-io/md-parse-worker.js`, the bundled URL below.
-    expect(config).toContain(
-      'entry: ["src/server/index.ts", "src/server/file-io/md-parse-worker.ts"]',
+    expect(config).toMatch(
+      /entry: \[\s*"src\/server\/index\.ts",\s*"src\/server\/file-io\/md-parse-worker\.ts",/,
     );
     const source = readFileSync(
       fileURLToPath(new URL("../../../src/server/file-io/md-parse.ts", import.meta.url)),

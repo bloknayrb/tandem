@@ -671,7 +671,7 @@ export function yDocToMdast(doc: Y.Doc): Root {
 }
 
 /** Convert a Y.XmlElement back to an MDAST block node */
-function yxmlToMdast(el: Y.XmlElement): RootContent | null {
+export function yxmlToMdast(el: Y.XmlElement): RootContent | null {
   switch (el.nodeName) {
     case "heading": {
       const depth = Number(el.getAttribute("level") ?? 1) as 1 | 2 | 3 | 4 | 5 | 6;

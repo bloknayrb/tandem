@@ -427,18 +427,21 @@ describe("reserved backups (#2358 PR 2b: prepared before the read they hold)", (
     fs.mkdirSync(backups, { recursive: true, mode: 0o700 });
     const stale = path.join(backups, `${SWEEP_BACKUP_PREFIX}20260101-000000-deadbeef.json.part`);
     const fresh = path.join(backups, `${SWEEP_BACKUP_PREFIX}20260101-000001-cafebabe.json.part`);
-    const unrelated = path.join(backups, "claude-json-20260101-000000-deadbeef.json.part");
-    for (const p of [stale, fresh, unrelated]) fs.writeFileSync(p, "");
+    const codex = path.join(backups, "codex-toml-20260101-000000-deadbeef.json.part");
+    const finished = path.join(backups, "codex-toml-20260101-000000-cafebabe.json");
+    for (const p of [stale, fresh, codex, finished]) fs.writeFileSync(p, "");
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
     fs.utimesSync(stale, twoHoursAgo, twoHoursAgo);
-    fs.utimesSync(unrelated, twoHoursAgo, twoHoursAgo);
+    fs.utimesSync(codex, twoHoursAgo, twoHoursAgo);
+    fs.utimesSync(finished, twoHoursAgo, twoHoursAgo);
 
     await sweepBackupsOnStartup(appData);
 
     expect(fs.existsSync(stale)).toBe(false);
     expect(fs.existsSync(fresh)).toBe(true);
-    // Only the sweep's own prefix: setup's backups never use `.part`.
-    expect(fs.existsSync(unrelated)).toBe(true);
+    // Any writer's: each can hold a config's keys.
+    expect(fs.existsSync(codex)).toBe(false);
+    expect(fs.existsSync(finished)).toBe(true);
   });
 });
 

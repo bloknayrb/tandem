@@ -1,5 +1,7 @@
-import { statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
+
+import { rejectUnsafeWindowsPrefix } from "../windows-path-safety.js";
 
 /**
  * Generic PATH-lookup primitives, pure built-ins only.
@@ -48,6 +50,41 @@ export function isFile(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * `candidate` as the absolute path of a file that can be started without a
+ * shell, or null. Resolved first, and that resolved path is both what is checked
+ * and what is returned: on Windows a root-relative `\bin\claude.exe` counts as
+ * absolute but names a different drive from the reaper's cwd than from this
+ * process's (#2199 review). A Windows network path is refused before any `stat`,
+ * because the `stat` itself would send the user's credentials.
+ */
+export function startableFile(candidate: string, platform: NodeJS.Platform): string | null {
+  const path = resolve(candidate);
+  if (platform === "win32") {
+    return rejectUnsafeWindowsPrefix(path) === null && isFile(path) ? path : null;
+  }
+  if (!isFile(path)) return null;
+  try {
+    accessSync(path, constants.X_OK);
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PATH's directories a program may be started from, in order. An empty or
+ * relative entry means the working directory, so it is dropped, and so is a
+ * Windows network path.
+ */
+export function startablePathDirs(pathVar: string, platform: NodeJS.Platform): string[] {
+  const win32 = platform === "win32";
+  return pathVar
+    .split(delimiter)
+    .map((raw) => (win32 ? raw.replace(/^"(.*)"$/, "$1") : raw))
+    .filter((dir) => isAbsolute(dir) && (!win32 || rejectUnsafeWindowsPrefix(dir) === null));
 }
 
 /**

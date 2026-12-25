@@ -19,7 +19,7 @@
  */
 import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
-import { htmlCloser } from "../../../shared/pmd/html.js";
+import { htmlBlockStart, htmlCloser } from "../../../shared/pmd/html.js";
 import { sameRefs } from "../../../shared/pmd/refs.js";
 import {
   isCloserLine,
@@ -450,7 +450,7 @@ function layBoxed(
   // A marker kept alone on its line (`-`, then the text below) needs its
   // space back before a box, or `-[ ]` would be a paragraph.
   const spaced = /[ \t]$/.test(marker) ? marker : `${marker} `;
-  if (!boxAlone(node, boxed)) {
+  if (!boxAlone(node, content, boxed)) {
     // A box that stood alone set the content one column after the marker;
     // inline, the content column is the marker's as written, spaces and all,
     // counted by length, so with no tab in them.
@@ -466,12 +466,23 @@ function layBoxed(
     return layInlineBox(spaced, box, content, w, disk);
   }
   const keptLine = was?.alone ? (disk?.lines[0]?.abs ?? null) : null;
-  const head = { text: (spaced + box).trimEnd(), abs: keptLine };
   const under = markerEnd(marker, boxed) + 1;
-  return [
-    head,
-    ...layItem(marker, [{ text: "", abs: null }, ...content], under, disk, true).slice(1),
-  ];
+  return layUnderBox(marker, (spaced + box).trimEnd(), keptLine, content, under, disk);
+}
+
+/** A box alone on its line (`keptLine`, the disk's), the content under it indented by `width`. */
+function layUnderBox(
+  marker: string,
+  text: string,
+  keptLine: number | null,
+  content: OutLine[],
+  width: number,
+  disk?: PmdItem,
+): OutLine[] {
+  // Content the disk began on the box's own line holds that line already, empty.
+  const holdsLine = keptLine !== null && content[0]?.abs === keptLine;
+  const items = holdsLine ? content : [{ text: "", abs: null }, ...content];
+  return [{ text, abs: keptLine }, ...layItem(marker, items, width, disk, true).slice(1)];
 }
 
 /** A box and the item's first paragraph on the marker's line, the rest indented by `width`. */
@@ -489,8 +500,11 @@ function layInlineBox(
 }
 
 /** Does a boxed item's box stand alone on its line (no first paragraph, or alone on disk over content)? */
-function boxAlone(node: ListItem, disk?: PmdItem): boolean {
+function boxAlone(node: ListItem, content: OutLine[], disk?: PmdItem): boolean {
   if (!textOnBoxLine(node)) return true;
+  // Under the box a tag could start a block; on the box's line it cannot.
+  const first = content.find((l) => l.text !== "")?.text ?? "";
+  if (htmlBlockStart(first, false) !== 0) return false;
   return disk?.box?.alone === true && disk.children.length > 0;
 }
 
@@ -746,7 +760,7 @@ function directiveDepth(value: string): number {
   return net;
 }
 
-export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
+export function mergeBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const before = diskReads(diskBody);
   const { root: closed, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const edited = typedDefinitions(closed, before);

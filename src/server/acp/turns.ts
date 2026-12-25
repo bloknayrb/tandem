@@ -1,3 +1,5 @@
+import type { AcpAgentAdapter } from "./adapters/types.js";
+import type { AcpCallNews } from "./call-book.js";
 import { AcpPromptResultSchema, type AcpSessionUpdateParams } from "./protocol.js";
 import { type AcpTransport, AcpTransportClosedError } from "./transport.js";
 
@@ -73,11 +75,7 @@ export interface AcpModelRetry {
 export interface AcpTurnDeps {
   transport: AcpTransport;
   sessionId: string;
-  tandemTool: (call: { title?: string; name?: string }) => string | null;
-  /** What the agent's error means. Must not throw: it is given whatever came. */
-  classifyError: (err: unknown) => AcpProviderRefusal | "error";
-  /** Set when the update only says the agent is asking its model again. */
-  modelRetry: (update: AcpUpdate) => AcpModelRetry | null;
+  adapter: Pick<AcpAgentAdapter, "classifyTurnError" | "modelRetry" | "cancelsByItself">;
   /** The agent ignored a cancel; its child must go. */
   onStuck: () => void;
   timings?: AcpTurnTimings;
@@ -85,7 +83,8 @@ export interface AcpTurnDeps {
 
 export interface AcpTurn {
   readonly settled: Promise<AcpTurnResult>;
-  noteUpdate(update: AcpUpdate): void;
+  /** Any sign of life, with the tool call it is about if there is one. */
+  noteUpdate(update: AcpUpdate, news: AcpCallNews | null): void;
   /** A card is up: the agent is waiting for the user, not stuck. */
   setPaused(paused: boolean): void;
   cancel(by: AcpCancelledBy): void;
@@ -95,8 +94,8 @@ export interface AcpTurn {
 
 export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
   const timings = deps.timings ?? TURN_TIMINGS;
-  /** Tool calls seen and not finished, with the tool each names. */
-  const calls = new Map<string, { title?: string; name?: string }>();
+  /** Tool calls seen and not finished. */
+  const calls = new Set<string>();
   let replied = false;
   let changed = false;
   let paused = false;
@@ -128,19 +127,11 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
     timer = setTimeout(deps.onStuck, timings.cancelMs);
   };
 
-  const noteToolCall = (update: AcpUpdate): void => {
-    const id = update.toolCallId;
-    if (!id) return;
-    // Completion comes without the tool's name, so it is kept from the start.
-    const call = { ...calls.get(id) };
-    if (update.title !== undefined) call.title ??= update.title;
-    if (update.name !== undefined) call.name ??= update.name;
-    calls.set(id, call);
-    if (update.status !== "completed" && update.status !== "failed") return;
+  const noteToolCall = ({ id, call: { tool }, status }: AcpCallNews): void => {
+    calls.add(id);
+    if (status !== "completed" && status !== "failed") return;
     calls.delete(id);
-    if (update.status === "failed") return;
-    const tool = deps.tandemTool(call);
-    if (tool === null) return; // `tool-watch.ts` deals with it
+    if (status === "failed" || tool === null) return;
     if (REPLY_TOOLS.has(tool)) replied = true;
     else if (!READ_TOOLS.has(tool)) changed = true;
   };
@@ -151,11 +142,14 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
         sessionId: deps.sessionId,
         prompt: [{ type: "text", text: ACP_WAKE_PROMPT }],
       });
-      AcpPromptResultSchema.parse(raw);
-      return { kind: "done" };
+      const { stopReason } = AcpPromptResultSchema.parse(raw);
+      // One we asked for never counts: `ended` wins over it.
+      return stopReason === "cancelled" && deps.adapter.cancelsByItself
+        ? { kind: "failed", reason: "error" }
+        : { kind: "done" };
     } catch (err) {
       if (err instanceof AcpTransportClosedError) return { kind: "failed", reason: "crashed" };
-      return { kind: "failed", reason: deps.classifyError(err) };
+      return { kind: "failed", reason: deps.adapter.classifyTurnError(err) };
     }
   };
 
@@ -168,11 +162,9 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
 
   return {
     settled,
-    noteUpdate: (update) => {
+    noteUpdate: (update, news) => {
       if (over) return;
-      const toolCall =
-        update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update";
-      const retry = toolCall ? null : deps.modelRetry(update);
+      const retry = news ? null : deps.adapter.modelRetry?.(update);
       if (retry) {
         limited = retry.limit;
         // A try that begins gets its full time. Retrying itself is no sign of
@@ -182,7 +174,7 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
       }
       limited = false;
       lastSign = Date.now();
-      if (toolCall) noteToolCall(update);
+      if (news) noteToolCall(news);
       arm();
     },
     setPaused: (next) => {

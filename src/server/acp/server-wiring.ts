@@ -1,6 +1,6 @@
 import type { Express, Request } from "express";
 
-import { TANDEM_ACP_HANDLE_HEADER } from "../../shared/acp/contract.js";
+import { type AcpAgentKind, TANDEM_ACP_HANDLE_HEADER } from "../../shared/acp/contract.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import { childEnv } from "../launcher/child-env.js";
 import { resolveLauncherReaperPath } from "../launcher/reaper-path.js";
@@ -29,7 +29,9 @@ import {
 import { isShuttingDown } from "../shutdown-state.js";
 import { acpEnabled } from "./acp-flag.js";
 import { type AcpSettingsStore, createAcpSettingsStore } from "./acp-settings.js";
+import { createCodexAdapter } from "./adapters/codex.js";
 import { createOpenCodeAdapter } from "./adapters/opencode.js";
+import type { AcpAgentAdapter } from "./adapters/types.js";
 import {
   connectAcp,
   connectClaude,
@@ -39,7 +41,12 @@ import {
 } from "./agent-seam.js";
 import { claudeHold, switchManagedAgent } from "./agent-switch.js";
 import { registerAcpRoutes } from "./api-routes.js";
-import { isAcpManagedAgentSelected, isAgentSwitching, primeManagedAgent } from "./managed-agent.js";
+import {
+  isAcpManagedAgentSelected,
+  isAgentSwitching,
+  primeManagedAgent,
+  selectedAcpAgent,
+} from "./managed-agent.js";
 import { pushAcpNotice } from "./notices.js";
 import { type AcpSupervisor, createAcpSupervisor } from "./supervisor.js";
 import { tandemWorkUnanswered } from "./unanswered.js";
@@ -56,8 +63,11 @@ let settings: AcpSettingsStore | null = null;
 let deferred = false;
 let unsubscribeLocalPeriod: (() => void) | null = null;
 
+/** The agent the routes and the engine speak of; OpenCode while Claude is chosen. */
+const agentNow = (): AcpAgentKind => selectedAcpAgent() ?? "opencode";
+
 function settingsStore(): AcpSettingsStore {
-  settings ??= createAcpSettingsStore();
+  settings ??= createAcpSettingsStore(agentNow);
   return settings;
 }
 
@@ -78,8 +88,12 @@ function initAcpServer(opts: AcpServerOptions): void {
   const appDataDir = resolveAppDataDir();
   // The window may have been opened, and Claude's launcher with it, already.
   deferred = opts.deferred && claude === null;
+  const adapters: Record<AcpAgentKind, AcpAgentAdapter> = {
+    opencode: createOpenCodeAdapter(),
+    codex: createCodexAdapter(),
+  };
   supervisor = createAcpSupervisor({
-    adapter: createOpenCodeAdapter(),
+    adapter: () => adapters[agentNow()],
     appDataDir,
     settings: settingsStore(),
     mcpAddress: opts.mcpAddress,
