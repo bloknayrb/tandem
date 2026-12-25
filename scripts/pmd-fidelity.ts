@@ -7,7 +7,8 @@
  * For each sample in `tests/fixtures/pmd/`, at every desktop zoom step, once
  * as CSS zoom and once as a device pixel ratio, it draws every run the way the
  * editable page will and measures each word against the engine:
- * - start and baseline: within `startPt` of the record;
+ * - start and baseline: within `startPt` of the record, or the step does
+ *   not pass (ADR rule 7: editing is offered only at a step that passed);
  * - width (end minus start): within `a + 0.75 / (64 · z) + k · advance` pt of
  *   HarfBuzz's advance, where `a` and `k` are measured per leg and recorded in
  *   `scripts/pmd-fidelity/bounds.json` (empirical, not derived; the ADR keeps
@@ -18,11 +19,12 @@
  * It also fails when a sample's run or word count differs from its golden
  * count (by a raw line scan), when `readRuns` disagrees with that scan, when a
  * face fails to load or lacks a glyph it is asked for, when a leg measures no
- * words, and when a zoom step the bounds file lists as passing fails.
+ * words, when zoom 1 (the default) does not pass, and when a zoom step the
+ * bounds file lists as passing fails.
  *
  * `--measure` skips only the per-leg width bounds, for a leg whose bounds are
- * not recorded yet: starts and baselines, counts, faces, glyphs and HarfBuzz
- * agreement still fail; `--dump <file>` writes
+ * not recorded yet: a start or baseline miss still takes its step out, and
+ * zoom 1, counts, faces, glyphs and HarfBuzz agreement still fail; `--dump <file>` writes
  * every word's width error for fitting them. Bounds are recorded by hand. HarfBuzz (`harfbuzzjs`) is installed by the CI job only;
  * `PMD_FIDELITY_HARFBUZZ` names its directory when it is not resolvable.
  *
@@ -257,6 +259,8 @@ async function main(): Promise<void> {
   console.log(`leg ${leg}, ${browserVersion}`);
   const script = gapsScript();
   const passing: number[] = [];
+  // Printed, never hidden: each takes its step out of the passing steps.
+  const startMisses: string[] = [];
   let measured = 0;
   const fit = { a: 0, perPt: 0 };
   for (const zoom of ZOOM_STEPS) {
@@ -283,9 +287,9 @@ async function main(): Promise<void> {
         measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
         fit.a = Math.max(fit.a, r.worstWidth);
         fit.perPt = Math.max(fit.perPt, r.worstPerPt);
-        if (r.failures.length) stepOk = false;
+        if (r.failures.length || r.misses.length) stepOk = false;
         for (const m of r.misses.slice(0, 3))
-          problems.push(
+          startMisses.push(
             `z ${zoom.toFixed(1)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
           );
         console.log(
@@ -309,6 +313,11 @@ async function main(): Promise<void> {
     return;
   }
   console.log(`passing steps: ${passing.join(" ")}`);
+  if (startMisses.length)
+    console.log(`steps taken out by a start or baseline miss:\n  ${startMisses.join("\n  ")}`);
+  // Even in --measure: the default zoom must pass, so a broken read-back
+  // cannot hide behind every step being taken out.
+  if (!passing.includes(1)) problems.push("zoom 1 did not pass");
   console.log(
     `measured: worst width ${fit.a.toFixed(4)} pt, worst per pt of advance beyond one LayoutUnit ${fit.perPt.toExponential(2)}`,
   );
