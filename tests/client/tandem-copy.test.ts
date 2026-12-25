@@ -190,7 +190,8 @@ describe("what other programs get", () => {
     expect(html).toContain("☑ ");
     // The box stands in for the bullet.
     expect(html).toContain("list-style-type: none");
-    expect(html).toMatch(/<td style="text-align: right; border: 1px solid gray/);
+    expect(html).toMatch(/<td style="text-align: right; border: 1px solid gray;?"/);
+    expect(html).toContain('cellpadding="6"');
     // Without the kept copy, as after a restart.
     const to = editorFor("md");
     caretAt(to);

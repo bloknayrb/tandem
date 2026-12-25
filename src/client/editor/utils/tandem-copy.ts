@@ -187,15 +187,19 @@ function dressForOthers(root: DocumentFragment): void {
     if (a.getAttribute("title") === a.getAttribute("href")) a.removeAttribute("title");
   }
   for (const table of root.querySelectorAll("table")) dressTable(table);
-  // A copied row or cell stands without its table.
   for (const cell of root.querySelectorAll("td, th")) {
-    add(cell, "border: 1px solid gray; padding: 4px 8px");
+    add(cell, "border: 1px solid gray");
+    // A copied row or cell stands without its table.
+    if (!cell.closest("table")) add(cell, "padding: 4px 8px");
   }
 }
 
 function dressTable(table: Element): void {
   table.removeAttribute("style");
   add(table, "border-collapse: collapse");
+  // Not as `padding` on the cells: LibreOffice then makes the columns so narrow that
+  // their words break.
+  table.setAttribute("cellpadding", "6");
   table.querySelector("colgroup")?.remove();
   const align = parseAlignAttribute(table.getAttribute("data-align"));
   if (!align) return;

@@ -238,8 +238,30 @@ function plainCodeBlocks(root: Element): void {
 const levelOf = (list: Element): number =>
   Number(list.querySelector(":scope > li")?.getAttribute("aria-level") ?? 1);
 
+/** What stands before or after `list`, past the breaks that draw blank lines between lists. */
+function besideList(list: Element, before: boolean): Node | null {
+  let next = beside(list, before);
+  while (isBreak(next)) next = beside(next, before);
+  return next;
+}
+
+/** Takes away the breaks that stand straight after `list`. */
+function dropBreaksAfter(list: Element): void {
+  for (let br = beside(list, false); isBreak(br); br = beside(list, false)) br.remove();
+}
+
 const isList = (n: Node | null | undefined): n is HTMLUListElement | HTMLOListElement =>
   isElement(n) && (n.tagName === "UL" || n.tagName === "OL");
+
+/** Puts the items of `next` at the end of `list`, when both are the same kind and level. */
+function goesOn(list: Element | null, next: Element): boolean {
+  if (!isList(list) || list.tagName !== next.tagName || levelOf(list) !== levelOf(next)) {
+    return false;
+  }
+  list.append(...next.childNodes);
+  next.remove();
+  return true;
+}
 
 /**
  * Google Docs closes a checklist where plain bullets start below one of its items,
@@ -248,8 +270,10 @@ const isList = (n: Node | null | undefined): n is HTMLUListElement | HTMLOListEl
  */
 function nestLooseLists(root: Element): void {
   for (const list of root.querySelectorAll("ul,ol")) {
-    const before = beside(list, true);
-    if (levelOf(list) < 2 || !isList(before) || isList(list.parentElement)) continue;
+    if (levelOf(list) < 2) continue;
+    const before = besideList(list, true);
+    if (!isList(before) || levelOf(before) >= levelOf(list)) continue;
+    if (isList(list.parentElement)) continue;
     let into = before;
     for (let depth = levelOf(list) - 1; depth > levelOf(before); depth--) {
       const last = into.lastElementChild;
@@ -257,13 +281,11 @@ function nestLooseLists(root: Element): void {
       if (!isList(deeper)) break;
       into = deeper;
     }
-    const after = beside(list, false);
+    const after = besideList(list, false);
+    dropBreaksAfter(before);
     // A list straight inside a list is how Google Docs writes a deeper level.
-    into.append(list);
-    if (isList(after) && after.tagName === before.tagName && levelOf(after) === levelOf(before)) {
-      before.append(...after.childNodes);
-      after.remove();
-    }
+    if (!goesOn(into.lastElementChild, list)) into.append(list);
+    if (isList(after) && goesOn(before, after)) dropBreaksAfter(before);
   }
 }
 

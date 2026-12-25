@@ -99,6 +99,22 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
     md: "- [x] Done\n  - Below\n    - Deeper\n- [ ] Todo\n",
   },
   {
+    name: "gdocs blank lines between a checklist and its bullets",
+    html: gd(
+      `<ul><li dir="ltr" role="checkbox" aria-checked="false" aria-level="1"><img src="data:image/png;base64,iVBORw0KGgo=" alt="unchecked" aria-roledescription="checkbox" />${gp(gs("Task"))}</li></ul><br />` +
+        `<ul>${gli(gs("Below"), 2)}</ul><br /><br /><ul>${gli(gs("Also below"), 2)}</ul><br />` +
+        `<ul><li dir="ltr" role="checkbox" aria-checked="true" aria-level="1"><img src="data:image/png;base64,iVBORw0KGgo=" alt="checked" aria-roledescription="checkbox" />${gp(gs("Next"))}</li></ul><br />${gp(gs("End"))}`,
+    ),
+    md: "- [ ] Task\n  - Below\n  - Also below\n- [x] Next\n\nEnd\n",
+  },
+  {
+    name: "gdocs separate lists copied from below other items",
+    html: gd(
+      `<ul>${gli(gs("One"), 2)}</ul><br /><ol>${gli(gs("Two"), 2)}</ol><ul>${gli(gs("Three"), 3)}</ul>`,
+    ),
+    md: "- One\n\n1. Two\n   - Three\n",
+  },
+  {
     name: "break beside a picture that can't be kept",
     html: `<p>One<br><img src="cid:part1.x" alt="">Two</p>`,
     md: "One\n\nTwo\n",
