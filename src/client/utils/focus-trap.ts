@@ -2,17 +2,17 @@
  * Tab focus trap for modal dialogs.
  *
  * Extracted because the client had hand-copied this trap into several dialogs
- * (`SettingsModal`, `IntegrationWizardModal`, `CoworkAdminDeclinedModal`,
- * `HelpModal`), and the copies had already drifted: SettingsModal filters
+ * (`SettingsModal`, `IntegrationWizardModal`, `HelpModal`), and the
+ * copies had already drifted: SettingsModal filters
  * `:not([inert])`, others filter `offsetParent !== null`, one filters nothing
  * and omits `summary` from its selector. An accessibility fix has to be made in
  * every copy to actually land.
  *
  * `SettingsModal` migrated in #1258 — its copy filtered `[inert]` but not
  * `offsetParent`, and the dialog has both a `display:none` control and an
- * `inert` region, so only the union of the two filters is correct. Three
- * copies remain: `IntegrationWizardModal`, `CoworkAdminDeclinedModal`, and
- * `HelpModal` (inline in its `onkeydown`, filtering `[hidden]`).
+ * `inert` region, so only the union of the two filters is correct. Two
+ * copies remain: `IntegrationWizardModal` and `HelpModal` (inline in its
+ * `onkeydown`, filtering `[hidden]`).
  * New dialogs should use this.
  */
 

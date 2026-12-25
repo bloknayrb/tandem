@@ -192,7 +192,7 @@ function logEntries(): ClientLogEntry[] {
       at: 9,
       firstAt: 8,
       level: "error",
-      scope: "cowork",
+      scope: "probe",
       event: "e5",
       detail: "NEWEST_MARKER",
       count: 2,

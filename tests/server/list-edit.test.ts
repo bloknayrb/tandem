@@ -275,12 +275,8 @@ describe("format gate", () => {
     expect(refusal).toContain("tandem_edit");
   });
 
-  it("allows markdown and .docx", () => {
-    // .docx builds real bulletList/orderedList on import and docx-export writes
-    // them back to Word, so refusing it would decline an operation the system
-    // already performs correctly.
+  it("allows markdown", () => {
     expect(listFormatRefusal("md")).toBeNull();
-    expect(listFormatRefusal("docx")).toBeNull();
   });
 
   it("refuses html and unknown extensions, which route to the plaintext adapter", () => {
@@ -313,7 +309,7 @@ describe("offsets stay usable after an edit", () => {
  * `extractText(doc).length` silently changes a bounds verdict.
  *
  * The four heading rows at the end are unreachable from today's writers
- * (`document-model.ts`, `mdast-ydoc.ts` and `docx-html.ts` all emit 1-6 or
+ * (`document-model.ts` and `mdast-ydoc.ts` both emit 1-6 or
  * `?? 1`), and the VITEST-only equality check inside `validateRange` compares
  * `extractText` to ITSELF and can never see them — so they are pinned here,
  * against the OTHER length function, or nothing checks them at all.

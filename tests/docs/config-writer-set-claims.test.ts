@@ -338,7 +338,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // doc-backups folder. Tandem's OWN app-data root, never a Claude config
   // file, so the accepted #1599 scope is unchanged.
   "src/server/file-io/doc-backup.ts": 4,
-  "src/server/file-io/index.ts": 3,
+  "src/server/file-io/index.ts": 2,
   // #2266: `hardenPrivateDir`'s `O_RDONLY | O_DIRECTORY | O_NOFOLLOW` open of
   // an app-data store DIRECTORY, so it can `fchmod` the descriptor. The idiom
   // list counts every `fs.open` conservatively; this one writes no file at
@@ -389,22 +389,15 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // the accepted #1599 scope is unchanged.
   "src/server/mcp/routes/replay-tutorial.ts": 1,
   "src/server/mcp/convert.ts": 1,
-  "src/server/mcp/document-service.ts": 4,
+  "src/server/mcp/document-service.ts": 3,
   "src/server/mcp/document.ts": 1,
-  // #1768: 4 -> 2. `tandem_restoreBackup`'s private sidecar copy-back (its own
-  // `fs.open` + `atomicWriteBuffer`) is gone; the sidecar now restores through
-  // `restoreDocumentFromBackup`, which is where the O_NOFOLLOW open moved to.
-  "src/server/mcp/docx-apply.ts": 2,
-  // 2 writes: the docx buffer arm and the text arm of one restore triple (moved out of
-  // reload-family.ts with the shared write-and-reload core, #2605).
-  "src/server/documents/replace-content.ts": 2,
+  // The write of one restore triple (moved out of reload-family.ts with the
+  // shared write-and-reload core, #2605).
+  "src/server/documents/replace-content.ts": 1,
   // A .pmd's explicit save: the user's own document, merged into its file.
   "src/server/documents/pmd-save.ts": 1,
   // `pmd-comments.json` in app data: which `.pmd` files the user said yes or no to.
   "src/server/annotations/pmd-comment-store.ts": 1,
-  // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
-  // conservatively (#1768), moved out of reload-family.ts (#2621 review).
-  "src/server/documents/docx-sidecar-read.ts": 1,
   // #2404: `local-model-announced.json` (what the user last set in Tandem's own
   // window, or was told, about local-model commenting and the answering model)
   // and `local-model-baseline.json` (the once-only marker of the first start

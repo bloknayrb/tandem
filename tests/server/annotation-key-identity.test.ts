@@ -2,7 +2,7 @@
  * An annotation's identity is its Y.Map key, never the stored `value.id`.
  *
  * Every minting path stores a record under its own id, but a browser CRDT
- * update, a session blob or the `.docx` drift path can leave a record under
+ * update or a session blob can leave a record under
  * key K whose stored `id` is X. Readers then took `value.id` as identity, and
  * writers keyed by it — so a refresh of K's record was written OVER the record
  * really stored at X.

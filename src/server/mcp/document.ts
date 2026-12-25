@@ -31,7 +31,6 @@ import {
   toWireResult,
   type UnsavedEditsHolder,
 } from "../documents/open.js";
-import { docxEnabled } from "../file-io/docx-flag.js";
 import {
   appendMarkdownTree,
   judgeFrontmatterEdit,
@@ -55,7 +54,6 @@ import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
 import { noRoomForBlocks, noRoomForItems, noRoomForText } from "./content-room.js";
-import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
 // Document model (pure logic)
 import {
   collectBlocks,
@@ -131,7 +129,7 @@ type SaveSkipReason = SkipCode | "upload" | "read-only";
  * `md` is perfectly writable, it is this particular document that is not.
  *
  * The unsaveable arm deliberately states the consequence rather than naming
- * `AUTO_SAVE_FORMATS`/`BINARY_SAVE_FORMATS` — a user-facing string that names a
+ * `AUTO_SAVE_FORMATS`/`EXPLICIT_SAVE_FORMATS` — a user-facing string that names a
  * symbol goes stale silently on a rename, and the test asserting it goes with
  * it. The wording is the client's own copy for the same condition, so the two
  * surfaces say the same thing about the same document.
@@ -184,7 +182,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from "./tool-annotations.js";
-import { noCheckboxes, saveFailed } from "./tool-refusals.js";
+import { saveFailed } from "./tool-refusals.js";
 import { withTypingPresence } from "./typing-presence.js";
 
 // ElementPosition re-exported as ResolvedOffset for backward compatibility — prefer ElementPosition.
@@ -590,7 +588,7 @@ export function registerDocumentTools(server: ToolHost): void {
         const keptNote = (e as { keptBackupNote?: unknown }).keptBackupNote;
         return mcpError(
           "FILE_LOCKED",
-          `File is locked — another program (likely Microsoft Word) has it open. Close it and try again.` +
+          `File is locked — another program has it open. Close it and try again.` +
             (typeof keptNote === "string" ? ` ${keptNote}` : ""),
         );
       }
@@ -982,10 +980,10 @@ export function registerDocumentTools(server: ToolHost): void {
                       // records the destroyed element held. Precedent: the reload remap
                       // (`documents/reload-remap.ts`), which does the same.
                       // `allowEmpty` because point annotations are a real population
-                      // (Word comment import emits them) and the remap preserves
+                      // (imported comments include them) and the remap preserves
                       // `to - from`, so it can never turn a real span into one.
-                      // No `surrogates: "ignore"` — Critical Rule 4 enumerates three
-                      // callers and this must not be a fourth.
+                      // No `surrogates: "ignore"` — Critical Rule 4 names one
+                      // caller and this must not be a second.
                       const anchored = anchoredRange(r.doc, next.from, next.to, undefined, {
                         allowEmpty: true,
                       });
@@ -1046,7 +1044,7 @@ export function registerDocumentTools(server: ToolHost): void {
     "Change the SHAPE of a list: add an item, remove one, or tick a checkbox. Does not change " +
       "the wording of an item — use tandem_edit for that. Target an item by a flat offset " +
       "anywhere inside it; call tandem_getOutline({ includeBlocks: true }) to see the list's " +
-      `items and their offsets. ${docxEnabled() ? "Markdown and .docx documents only." : "Markdown documents only."}`,
+      "items and their offsets. Markdown documents only.",
     {
       at: z
         .number()
@@ -1078,7 +1076,7 @@ export function registerDocumentTools(server: ToolHost): void {
         .optional()
         .describe(
           "setChecked only. true ticks the box, false unticks it, null removes the checkbox and " +
-            `leaves an ordinary bullet. ${docxEnabled() ? "Markdown only — Word lists have no checkbox state." : "Markdown only."}`,
+            "leaves an ordinary bullet. Markdown only.",
         ),
       documentId: z
         .string()
@@ -1099,7 +1097,6 @@ export function registerDocumentTools(server: ToolHost): void {
               if (early) return early;
               const r = requireDocument(documentId);
               if (!r) return noClaim(noDocumentError());
-              const docState = getCurrentDoc(documentId);
 
               const fragment = r.doc.getXmlFragment("default");
               if (fragment.length === 0) {
@@ -1145,8 +1142,6 @@ export function registerDocumentTools(server: ToolHost): void {
                     ),
                   );
                 }
-                const noBoxes = noCheckboxes(docState?.format);
-                if (noBoxes) return noClaim(mcpError("FORMAT_ERROR", noBoxes));
                 withMcp(r.doc, () => {
                   if (checked === null) target.item.removeAttribute("checked");
                   // Stored as a real boolean, matching what y-prosemirror writes when a
@@ -1303,11 +1298,6 @@ export function registerDocumentTools(server: ToolHost): void {
       "original bytes before its first write each server run, so a save is reversible via " +
       "tandem_restoreBackup. A Portable Markdown (.pmd) file saves only when you call this, so call it " +
       "on a .pmd only when the user asks; its `notices` say what the save changed besides the text. " +
-      (docxEnabled()
-        ? "On .docx this also writes shared comments back as native Word " +
-          "comments and returns `fidelityWarnings` when the export downgraded anything — report those " +
-          "rather than claiming a clean round-trip. "
-        : "") +
       "Check `saved` in the result: it is true only when the file on disk was written. When the " +
       "disk write is skipped the call still succeeds, with saved: false, a machine-readable " +
       "`reason` and only the session saved — for example upload (an uploaded document has no " +
@@ -1319,24 +1309,8 @@ export function registerDocumentTools(server: ToolHost): void {
         .string()
         .optional()
         .describe("Target document ID (defaults to active document)"),
-      // `.docx`-only, so a build with `.docx` dark doesn't offer it (ADR-053).
-      ...(docxEnabled()
-        ? {
-            allowImageLoss: z
-              .boolean()
-              .optional()
-              .describe(
-                "DESTRUCTIVE. A .docx whose body pictures Tandem couldn't import refuses to save, " +
-                  "because the regenerated file would drop them. Pass true to save anyway, " +
-                  "permanently removing those pictures from the file on disk. Ask the user first — " +
-                  "tandem_convertToMarkdown keeps both the pictures and the edits. Ignored for " +
-                  "documents with no dropped pictures, and never overrides a failed post-write " +
-                  "verification.",
-              ),
-          }
-        : {}),
     },
-    withErrorBoundary("tandem_save", async ({ documentId: rawGiven, allowImageLoss }, caller) => {
+    withErrorBoundary("tandem_save", async ({ documentId: rawGiven }, caller) => {
       // The id the body acts on is the basename, so that is the id ownership
       // checks: a check on the raw string and a write on its basename could
       // name two different documents.
@@ -1379,8 +1353,7 @@ export function registerDocumentTools(server: ToolHost): void {
           // while one that is read-only BECAUSE its format has no way back to disk
           // (#1798, `.html`) gets the cause. Saying "the document is read-only" to
           // the second names the mechanism instead of the reason, and the user
-          // never asked for read-only. `.docx` is not read-only at all (#576); it
-          // round-trips through the binary save branch below.
+          // never asked for read-only.
           if (readOnly) {
             await saveSession(r.filePath, format, r.doc);
             const unsaveable = !canSaveToDisk(format);
@@ -1396,32 +1369,11 @@ export function registerDocumentTools(server: ToolHost): void {
             });
           }
 
-          // Delegate to shared save function (handles .docx body export back to disk)
-          const result = await saveDocumentToDisk(r.docId, "mcp", { allowImageLoss });
+          const result = await saveDocumentToDisk(r.docId, "mcp");
           if (result.status === "saved") {
-            // Surface .docx body-export fidelity warnings (#576) so the agent knows
-            // what the round-trip downgraded (e.g. unsupported blocks → plain text).
             return mcpSuccess({
               saved: true,
               filePath: r.filePath,
-              ...(result.fidelityWarnings && result.fidelityWarnings.length > 0
-                ? { fidelityWarnings: result.fidelityWarnings }
-                : {}),
-              // Post-write verification advisories (#1123 0e). Content-free strings;
-              // surfaced so the agent knows the save may have lost content
-              // unexpectedly (the user's original is backed up). A `blocked` verdict
-              // never reaches here — it aborts the save (result.status === "error").
-              ...(result.integrityWarnings && result.integrityWarnings.length > 0
-                ? { integrityWarnings: result.integrityWarnings }
-                : {}),
-              // How many KINDS of Word feature the import couldn't bring in (#1142
-              // G3) — so the agent knows this save overwrote an original that had
-              // things the model never held. A capped category count, NOT a feature
-              // count, and the lines themselves stay user-only (see the note in
-              // docx-lost-features.ts on why import losses don't cross to Claude).
-              ...(result.unpreservedImports
-                ? { unpreservedImports: result.unpreservedImports }
-                : {}),
               notices: result.pmdNotices, // only a `.pmd` save's, and absent when none
             });
           }
@@ -1474,11 +1426,9 @@ export function registerDocumentTools(server: ToolHost): void {
             });
           }
           // result.status === "error"
-          // One code per condition, matching `tandem_open` and `tandem_applyChanges`
+          // One code per condition, matching `tandem_open`
           // (#1823): a permission refusal is not a lock, and on Windows the syscall
-          // is what tells them apart (`lockOrPermissionCode`). VERIFY_BLOCKED still
-          // falls through to FORMAT_ERROR, carried in `details.errorCode`; giving it
-          // its own wire code is #2004.
+          // is what tells them apart (`lockOrPermissionCode`).
           return saveFailed(result);
         },
       );
@@ -1775,89 +1725,6 @@ export function registerDocumentTools(server: ToolHost): void {
       });
     }),
   );
-
-  // `.docx`-only, so it is not registered while `.docx` ships dark (ADR-053).
-  // Its `/api/convert` twin stays mounted: the editor's Save As for a `.pmd`.
-  if (docxEnabled())
-    server.tool(
-      "tandem_convertToMarkdown",
-      "Convert a .docx document to an editable Markdown file. Writes the .md file to disk and opens it as a new tab.",
-      {
-        documentId: z
-          .string()
-          .optional()
-          .describe("Document ID of the .docx to convert (defaults to active document)"),
-        outputPath: z
-          .string()
-          .optional()
-          .describe(
-            "Custom output DIRECTORY for the .md file (must already exist; defaults to the .docx's own directory). The filename is always derived from the source document and cannot be chosen.",
-          ),
-      },
-      withErrorBoundary(
-        "tandem_convertToMarkdown",
-        async ({ documentId: rawGiven, outputPath }, caller) => {
-          // Checked on the basename, the id the body converts (see tandem_save).
-          const givenId = rawGiven !== undefined ? path.basename(rawGiven) : undefined;
-          return ownedWrite(
-            caller,
-            "tandem_convertToMarkdown",
-            { given: rawGiven, resolve: () => writeTarget(givenId) },
-            async (documentId) => {
-              // path.basename eliminates directory components so CodeQL does not trace
-              // user input through Map.get(id) to existing.filePath (js/path-injection).
-              const safeDocId = documentId !== undefined ? path.basename(documentId) : undefined;
-              try {
-                const result = await convertToMarkdown(safeDocId, outputPath, DOCX_ONLY);
-                // The Markdown document this call created is the caller's.
-                await takeFreshDocument(caller, result.documentId);
-                return mcpSuccess({
-                  converted: true,
-                  outputPath: result.outputPath,
-                  documentId: result.documentId,
-                  fileName: result.fileName,
-                  message: `Converted to Markdown: ${result.fileName}`,
-                });
-              } catch (err: unknown) {
-                const e = err as NodeJS.ErrnoException;
-                if (e.code === "NO_DOCUMENT") {
-                  // `safeDocId` is what `convertToMarkdown` actually received. A
-                  // named-but-closed id gets a message echoing the (possibly
-                  // basename-rewritten) id itself, like `tandem_switchDocument` above —
-                  // `convertToMarkdown`'s own thrown message is the generic "No
-                  // document is open, or..." sentence, which never names the id that
-                  // was actually looked up.
-                  //
-                  // TRUTHINESS, not `!== undefined`: `getCurrentDoc` (registry.ts)
-                  // resolves `"" ?? activeDocId` to `""`, then returns null from its
-                  // `if (!id)` guard WITHOUT consulting the open-document map — so an
-                  // empty id genuinely took the no-document-at-all path and belongs on
-                  // the shared text. Treating it as "named" printed
-                  // `"Document  is not open."`: a sentence with a hole and a double
-                  // space, naming an id the server never looked up.
-                  return noClaim(
-                    safeDocId
-                      ? mcpError("NO_DOCUMENT", `Document ${safeDocId} is not open.`)
-                      : noDocumentError(),
-                  );
-                }
-                if (e.code === "FILE_NOT_FOUND") return mcpError("FILE_NOT_FOUND", e.message);
-                // A path the caller must change, and a source that is not a .docx:
-                // decided by the arguments and the format, so they never claim.
-                if (e.code === "INVALID_PATH") return noClaim(mcpError("INVALID_PATH", e.message));
-                if (e.code === "PERMISSION_DENIED") return mcpError("PERMISSION_DENIED", e.message);
-                if (e.code === "EMPTY_CONVERSION") return mcpError("EMPTY_CONVERSION", e.message);
-                if (e.code === "CONFLICT") return mcpError("CONFLICT", e.message);
-                if (e.code === "OPEN_FAILED") return mcpError("OPEN_FAILED", e.message);
-                if (e.code === "UNSUPPORTED_FORMAT")
-                  return noClaim(mcpError("FORMAT_ERROR", e.message));
-                throw err; // Let withErrorBoundary handle unexpected errors
-              }
-            },
-          );
-        },
-      ),
-    );
 }
 
 /**

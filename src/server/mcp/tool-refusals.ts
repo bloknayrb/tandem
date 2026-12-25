@@ -1,19 +1,10 @@
 /**
- * Two small refusal rules of the document tools, kept out of `document.ts`,
+ * A small refusal rule of the document tools, kept out of `document.ts`,
  * which is at its size ceiling.
  */
 
 import { lockOrPermissionCode, mcpError } from "./response.js";
 import type { SaveResult } from "./save-result.js";
-
-/**
- * Why setChecked refuses a format with no checkbox state, or null where it
- * applies. A `.pmd` has boxes (`- [ ]`, spec aad68c6), so only Word refuses.
- */
-export function noCheckboxes(format: string | undefined): string | null {
-  if (format !== "docx") return null;
-  return "Word lists have no checkbox state, so setChecked does not apply to a .docx. The other ops work on this document.";
-}
 
 /** A failed save's wire code: a lock or permission, a busy parse queue (retry), else FORMAT_ERROR. */
 export function saveErrorCode(result: { errorCode?: string; errorSyscall?: string }) {

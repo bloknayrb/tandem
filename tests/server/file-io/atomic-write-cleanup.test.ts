@@ -1,5 +1,5 @@
 /**
- * `atomicWrite` / `atomicWriteBuffer` must not leave a partial `.tandem-tmp-*`
+ * `atomicWrite` must not leave a partial `.tandem-tmp-*`
  * sibling in the USER's document directory when the temp-file write itself
  * fails (#1850).
  *
@@ -12,7 +12,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { atomicWrite, atomicWriteBuffer } from "../../../src/server/file-io/index.js";
+import { atomicWrite } from "../../../src/server/file-io/index.js";
 import { ATOMIC_TEMP_RE } from "../../../src/server/file-io/reaper.js";
 
 let dir: string;
@@ -47,22 +47,6 @@ describe("atomicWrite temp-sibling cleanup (#1850)", () => {
     });
 
     await expect(atomicWrite(target, "full content")).rejects.toMatchObject({ code: "ENOSPC" });
-    expect(await leakedTemps()).toEqual([]);
-  });
-
-  it("does the same for atomicWriteBuffer — the .docx path", async () => {
-    // The discriminating spec: a fix applied to `atomicWrite` alone leaves the
-    // binary path leaking the largest files Tandem writes.
-    const target = path.join(dir, "doc.docx");
-    const real = fs.writeFile;
-    vi.spyOn(fs, "writeFile").mockImplementation(async (p, _content) => {
-      await real.call(fs, p, Buffer.from("partial") as never);
-      throw enospc();
-    });
-
-    await expect(atomicWriteBuffer(target, Buffer.from("full"))).rejects.toMatchObject({
-      code: "ENOSPC",
-    });
     expect(await leakedTemps()).toEqual([]);
   });
 

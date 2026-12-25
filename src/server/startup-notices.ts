@@ -12,7 +12,7 @@
  * under the same `dedupKey` REPLACES the first rather than stacking.
  *
  * In-memory and per-process by design. A notice is only put here for a
- * condition that cannot outlive this process: ADR-053's `.docx` session drop
+ * condition that cannot outlive this process: the `.docx` session drop (ADR-053)
  * deletes the records it names, and a boot-time "not watching" warning
  * (#1662, `file-watcher.ts`) describes a handle that only this process holds.
  * The second kind can also stop being true while the process runs — a later

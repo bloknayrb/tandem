@@ -13,8 +13,8 @@
 import type { Editor } from "@tiptap/core";
 import type { Selection } from "@tiptap/pm/state";
 import type { HighlightColor } from "../../../shared/types";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
-import { loadInvoke } from "../../cowork/cowork-invoke";
+import { loadInvoke } from "../../tauri/invoke";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { detectContext, normalizePlatform, type Platform } from "./detect";
 import { dispatchContextAction } from "./dispatch";
 import { type ContextMenuRequest, isContextMenuActionId } from "./types";

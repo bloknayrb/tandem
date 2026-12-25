@@ -33,21 +33,11 @@ vi.mock(import("../../src/shared/constants"), async (importOriginal) => ({
   BYO_MODELS_ENABLED: false as typeof import("../../src/shared/constants").BYO_MODELS_ENABLED,
 }));
 
-// isTauriRuntime → false: the Cowork row hides (its poller early-returns) but the
-// AI-models row is not Tauri-gated, so it still renders. Keeps the mock set lean.
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+// isTauriRuntime → false: the AI-models row is not Tauri-gated, so it still renders.
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return { ...actual, isTauriRuntime: () => false };
 });
-
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: null,
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
 
 vi.mock(import("../../src/client/hooks/useClaudeCliStatus.svelte"), () => ({
   createClaudeCliStatus: () => ({

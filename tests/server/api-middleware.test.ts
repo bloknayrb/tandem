@@ -1,6 +1,5 @@
 import type { Response } from "express";
 import { describe, expect, it, vi } from "vitest";
-import { DocxTooLargeError } from "../../src/server/file-io/docx-size-gate.js";
 import {
   createApiMiddleware,
   errorCodeToHttpStatus,
@@ -315,10 +314,15 @@ describe("createApiMiddleware — CORS headers (#1291)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// sendApiError — the DOCX_TOO_LARGE mapping (#1310)
+// sendApiError — an input refusal is a 413, not a server fault (#1310)
 // ---------------------------------------------------------------------------
 
-describe("sendApiError with a decompressed-size refusal", () => {
+describe("sendApiError with a size refusal", () => {
+  const tooLarge = () =>
+    Object.assign(new Error("The document holds more than Tandem can open."), {
+      code: "FILE_TOO_LARGE",
+    });
+
   // `remoteAddress` is load-bearing since #1294: `sendApiError` reads the peer off `res.req` and
   // fails CLOSED, so a double that omits it is treated as a LAN caller and gets the generic copy —
   // which is not what the local UI receives, and would silently weaken every message assertion
@@ -355,15 +359,13 @@ describe("sendApiError with a decompressed-size refusal", () => {
     }
   }
 
-  it("answers 413, not 500, for an over-expanding .docx", () => {
-    // The gate refuses hostile INPUT. Reported as 500 it is indistinguishable from a Tandem fault,
+  it("answers 413, not 500, for a file that is too large", () => {
+    // The gate refuses INPUT. Reported as 500 it is indistinguishable from a Tandem fault,
     // and no caller can tell a policy refusal from a server bug.
-    const { status, body } = capture(
-      new DocxTooLargeError("A part of this .docx expands past…", 3),
-    );
+    const { status, body } = capture(tooLarge());
     expect(status).toBe(413);
     expect(body.error).toBe("FILE_TOO_LARGE");
-    expect(body.message).toContain("expands past");
+    expect(body.message).toContain("more than Tandem can open");
   });
 
   it("gives a non-loopback caller the generic copy, still as a 413 (#1294)", () => {
@@ -371,19 +373,16 @@ describe("sendApiError with a decompressed-size refusal", () => {
     // being closed — and uniformity is the point: a message allowlisted case-by-case is how the
     // convention drifted before. What must survive for every caller is the actionable part: a 413
     // with the FILE_TOO_LARGE label, so a client can tell a refused file from a server fault.
-    const { status, body } = capture(
-      new DocxTooLargeError("A part of this .docx expands past…", 3),
-      "192.168.1.50",
-    );
+    const { status, body } = capture(tooLarge(), "192.168.1.50");
     expect(status).toBe(413);
     expect(body.error).toBe("FILE_TOO_LARGE");
-    expect(body.message).not.toContain("expands past");
+    expect(body.message).not.toContain("more than Tandem can open");
   });
 
   it("does not log it as an unhandled server error", () => {
     // `[Tandem] Unhandled API error:` plus a stack is what Copy Diagnostics shows the user, and it
-    // is what a 5xx status triggers. Refusing a bomb is not a crash.
-    const { errors, warns } = capture(new DocxTooLargeError("too big", 1));
+    // is what a 5xx status triggers. Refusing a file is not a crash.
+    const { errors, warns } = capture(tooLarge());
     expect(errors).toEqual([]);
     // Positive control on the same sample: the refusal IS logged, just at the level a rejected
     // request warrants. Without this, an assertion that nothing was logged as unhandled would also
@@ -392,6 +391,6 @@ describe("sendApiError with a decompressed-size refusal", () => {
   });
 
   it("still maps the code through the exported status mapper", () => {
-    expect(errorCodeToHttpStatus("DOCX_TOO_LARGE")).toBe(413);
+    expect(errorCodeToHttpStatus("FILE_TOO_LARGE")).toBe(413);
   });
 });

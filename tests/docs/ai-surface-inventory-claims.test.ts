@@ -221,7 +221,6 @@ describe("AI surface inventory (#1346 discovery)", () => {
     const ROUTE_CONSTS = [
       "API_ANNOTATION_REPLY",
       "API_REMOVE_ANNOTATION",
-      "API_APPLY_CHANGES",
       "API_SCRATCHPAD",
       "API_DOCUMENT_RELOAD",
       "API_BACKUPS_RESTORE",

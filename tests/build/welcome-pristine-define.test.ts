@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
  */
 
 type Entry = { outDir?: string; define?: Record<string, string> };
-// Imported by URL, like docx-define-wiring: a static import pulls tsup.config.ts
+// Imported by URL: a static import pulls tsup.config.ts
 // into the tests' typecheck program.
 const REPO = join(import.meta.dirname, "..", "..");
 const tsupConfig: unknown = (await import(pathToFileURL(join(REPO, "tsup.config.ts")).href))

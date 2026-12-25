@@ -142,7 +142,7 @@ import { startHocuspocus } from "./yjs/provider.js";
 // In HTTP mode this is defense-in-depth; in stdio mode it's critical.
 
 // In production (Tauri sidecar, TANDEM_TAURI_SIDECAR=1), suppress known noisy
-// warnings from dependencies (mammoth, Y.js). In dev mode, show everything.
+// warnings from Y.js. In dev mode, show everything.
 // The pattern set and the formatting both live in `./log-filter.ts` — a pure
 // module, because this file cannot be imported by a test: importing it runs
 // `main()`, which frees the product ports and would kill a running dev server.
@@ -746,7 +746,7 @@ async function main() {
   });
 
   // Re-open documents from previous session before Hocuspocus starts.
-  // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
+  // `.docx` sessions are dropped (ADR-053, ADR-061) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
   await restoreOpenDocuments(previousTabs, {

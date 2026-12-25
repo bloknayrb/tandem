@@ -163,7 +163,7 @@ describe("trapTab", () => {
    * NOTE ON REACHABILITY: for a dialog that binds `onkeydown` to the container,
    * a keypress originating outside it never reaches this function and the
    * branch cannot fire there. It is meaningful only for a window/document-level
-   * listener, which is how `SettingsModal` and `CoworkAdminDeclinedModal` bind.
+   * listener, which is how `SettingsModal` binds.
    * Keeping and testing it means the shared helper is correct for both wirings
    * rather than silently wrong for one.
    */

@@ -24,7 +24,7 @@ import {
   apiIntegrationsSecretPath,
   ERROR_CODE_KEYCHAIN_UNAVAILABLE,
 } from "../../shared/integrations/contract";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { type InvokeFn, keychainDelete, keychainSet, loadInvoke } from "./keychain-invoke";
 
 /** Outcome of a `set` call. The wizard branches on this to drive UX. */

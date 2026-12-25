@@ -309,8 +309,6 @@ describe("the session-restore fallback mirror carries `bom` (#1823)", () => {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    expect(new Set(mirrored)).toEqual(
-      new Set(["Y_MAP_FOOTNOTE_BODIES", "Y_MAP_FIDELITY_REPORT", "Y_MAP_LINE_ENDING", "Y_MAP_BOM"]),
-    );
+    expect(new Set(mirrored)).toEqual(new Set(["Y_MAP_LINE_ENDING", "Y_MAP_BOM"]));
   });
 });

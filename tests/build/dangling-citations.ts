@@ -34,7 +34,7 @@
  * subsection numerals (`§3.4`, `§2.5.39`) are included, because a bare
  * `(§3.4)` is the same defect written with a finer numeral, and #1531 found
  * seven of them citing a plan that lives in gitignored `.claude/plans/`. The
- * one legitimate dotted citation the widening reached, `docx-apply.ts`'s
+ * one legitimate dotted citation the widening reached, an
  * OOXML backreference, was given back the `OOXML ` label it was missing
  * rather than carved out — the pattern stays uniform.
  *

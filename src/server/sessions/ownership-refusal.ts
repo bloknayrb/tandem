@@ -268,7 +268,7 @@ export const CHANGE_CAUSE_FACTS: Readonly<Record<ChangeCause, string>> = Object.
   "a chat post of yours claimed it":
     "a tandem_reply of yours that named no chat message (no replyTo, or one that matched none) and passed this document's documentId claimed it",
   "you opened or created it":
-    "an open or create of yours (tandem_open, tandem_scratchpad, or tandem_convertToMarkdown where Tandem offers it) made it yours",
+    "an open or create of yours (tandem_open or tandem_scratchpad) made it yours",
   "another session took it": "another session opened or created it and took it",
   "its tab was closed": "its tab was closed",
   "Tandem stopped counting this session as attached":

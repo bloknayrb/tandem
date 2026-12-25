@@ -216,15 +216,6 @@ impl Keychain for OsKeychain {
     }
 }
 
-/// An auth token and whether it will still be this machine's token next launch.
-#[derive(Debug, Clone, PartialEq)]
-struct AuthToken {
-    value: String,
-    /// `false` for a token that stands in while the real one can't be read.
-    /// Never write one of those into another program's configuration.
-    durable: bool,
-}
-
 /// Where the token lives and what may be concluded from a failed read.
 struct Policy<'a> {
     keychain: &'a dyn Keychain,
@@ -280,13 +271,13 @@ impl Policy<'_> {
     /// An adopted file token is deliberately never copied into the keychain, so
     /// the machine keeps one token, the one `tandem rotate-token` rewrites (why:
     /// docs/security.md, "Auth tokens").
-    fn resolve(&self, stand_in: &mut StandIn) -> AuthToken {
+    fn resolve(&self, stand_in: &mut StandIn) -> String {
         let read = self.keychain.read();
         let mut keychain_writable = false;
         match &read {
             KeychainRead::Token(token) => {
                 self.keychain_holds_our_token();
-                return AuthToken { value: token.clone(), durable: true };
+                return token.clone();
             }
             // A locked Secret Service can answer "no entry" for one it has, and
             // a write would then unlock it and replace that one.
@@ -314,7 +305,7 @@ impl Policy<'_> {
         }
 
         match self.file.as_deref().map(read_token_file_settled) {
-            Some(FileState::Token(token)) => return AuthToken { value: token, durable: true },
+            Some(FileState::Token(token)) => return token,
             Some(FileState::Unreadable(e)) => {
                 return self.use_stand_in(stand_in, &format!("the token file can't be read: {e}"));
             }
@@ -338,7 +329,7 @@ impl Policy<'_> {
             match self.keychain.write(&token) {
                 Ok(()) => {
                     self.keychain_holds_our_token();
-                    return AuthToken { value: token, durable: true };
+                    return token;
                 }
                 Err(e) => {
                     log::warn!("{KEYRING_LOG_PREFIX} write failed (writing the token file instead): {e}");
@@ -349,17 +340,17 @@ impl Policy<'_> {
             return self.use_stand_in(stand_in, "the data folder can't be found");
         };
         match save_to_file(path, &token) {
-            Ok(value) => AuthToken { value, durable: true },
+            Ok(value) => value,
             Err(e) => self.use_stand_in(stand_in, &format!("the token file can't be written: {e}")),
         }
     }
 
     /// The keychain probably holds the token and can't be read just now. The
     /// file may be used, but nothing is saved.
-    fn without_the_keychain(&self, stand_in: &mut StandIn) -> AuthToken {
+    fn without_the_keychain(&self, stand_in: &mut StandIn) -> String {
         if stand_in.is_none() {
             if let Some(FileState::Token(value)) = self.file.as_deref().map(read_token_file_settled) {
-                return AuthToken { value, durable: false };
+                return value;
             }
         }
         self.use_stand_in(stand_in, "the keychain can't be read")
@@ -367,7 +358,7 @@ impl Policy<'_> {
 
     /// Saved in a file of its own and used again, so that a store that never
     /// works again does not mean a new token at every launch.
-    fn use_stand_in(&self, stand_in: &mut StandIn, why: &str) -> AuthToken {
+    fn use_stand_in(&self, stand_in: &mut StandIn, why: &str) -> String {
         // Once for each reason: this runs again on every retry.
         static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let mut warned = WARNED.lock().unwrap_or_else(|p| p.into_inner());
@@ -385,7 +376,7 @@ impl Policy<'_> {
                 _ => save_to_file(&path, &token).unwrap_or(token),
             }
         });
-        AuthToken { value: value.clone(), durable: false }
+        value.clone()
     }
 }
 
@@ -393,7 +384,7 @@ impl Policy<'_> {
 /// can't each mint a token. Holds the stand-in.
 static STATE: Mutex<StandIn> = Mutex::new(None);
 
-fn os_resolve(stand_in: &mut StandIn) -> AuthToken {
+fn os_resolve(stand_in: &mut StandIn) -> String {
     Policy {
         keychain: &OsKeychain,
         file: token_file_path(),
@@ -408,7 +399,7 @@ fn os_resolve(stand_in: &mut StandIn) -> AuthToken {
 /// Can block on a keychain prompt, so never call it on an async worker.
 pub fn token_for_sidecar() -> String {
     let mut stand_in = STATE.lock().unwrap_or_else(|p| p.into_inner());
-    let token = os_resolve(&mut stand_in).value;
+    let token = os_resolve(&mut stand_in);
     *stand_in = Some(token.clone());
     token
 }
@@ -419,22 +410,7 @@ pub fn token_for_local_request() -> String {
     let mut stand_in = STATE.lock().unwrap_or_else(|p| p.into_inner());
     match &*stand_in {
         Some(token) => token.clone(),
-        None => os_resolve(&mut stand_in).value,
-    }
-}
-
-/// The token to write into another program's configuration. Fails, for the
-/// caller to retry, while only a stand-in is available. If the real token has
-/// come back since the sidecar started on a stand-in, this is the real one,
-/// which the server accepts from its next start.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub fn durable_token() -> Result<String, String> {
-    let mut stand_in = STATE.lock().unwrap_or_else(|p| p.into_inner());
-    let token = os_resolve(&mut stand_in);
-    if token.durable {
-        Ok(token.value)
-    } else {
-        Err("Tandem's auth token can't be read from its store right now. Try again later.".into())
+        None => os_resolve(&mut stand_in),
     }
 }
 
@@ -607,6 +583,9 @@ mod tests {
         fn file(&self) -> PathBuf {
             self.0.path().join("tandem").join(TOKEN_FILE_NAME)
         }
+        fn stand_in(&self) -> PathBuf {
+            self.file().with_file_name(STAND_IN_FILE_NAME)
+        }
         fn policy<'a>(&self, keychain: &'a FakeKeychain, keychain_expected: bool) -> Policy<'a> {
             Policy { keychain, file: Some(self.file()), keychain_expected }
         }
@@ -618,7 +597,7 @@ mod tests {
         let home = Home::with_file(format!("\u{feff}{KEPT}\r\n").as_bytes());
         let keychain = FakeKeychain::new(KeychainRead::Absent);
         let token = home.policy(&keychain, true).resolve(&mut None);
-        assert_eq!(token, AuthToken { value: KEPT.to_string(), durable: true });
+        assert_eq!(token, KEPT);
         assert_eq!(keychain.writes(), 0);
     }
 
@@ -627,7 +606,7 @@ mod tests {
         let home = Home::new();
         let keychain = FakeKeychain::new(KeychainRead::Absent);
         let first = home.policy(&keychain, true).resolve(&mut None);
-        assert!(first.durable);
+        assert!(!home.stand_in().exists());
         assert!(!home.file().exists());
         assert_eq!(home.policy(&keychain, true).resolve(&mut None), first);
         assert_eq!(keychain.writes(), 1);
@@ -639,8 +618,8 @@ mod tests {
         let mut keychain = FakeKeychain::new(KeychainRead::Absent);
         keychain.accepts_writes = false;
         let token = home.policy(&keychain, true).resolve(&mut None);
-        assert!(token.durable);
-        assert_eq!(std::fs::read_to_string(home.file()).unwrap(), token.value);
+        assert!(!home.stand_in().exists());
+        assert_eq!(std::fs::read_to_string(home.file()).unwrap(), token);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -663,7 +642,7 @@ mod tests {
                 let keychain = FakeKeychain::new(read);
                 let mut stand_in = None;
                 let token = home.policy(&keychain, false).resolve(&mut stand_in);
-                assert!(!token.durable && is_token(&token.value));
+                assert!(is_token(&token) && stand_in.is_some());
                 assert_eq!(home.policy(&keychain, false).resolve(&mut stand_in), token);
                 assert_eq!(keychain.writes(), 0);
                 assert_eq!(std::fs::read(home.file()).unwrap(), bytes);
@@ -671,7 +650,7 @@ mod tests {
                 // The real token wins as soon as it can be read again.
                 std::fs::write(home.file(), KEPT).unwrap();
                 let healed = home.policy(&keychain, false).resolve(&mut stand_in);
-                assert_eq!(healed, AuthToken { value: KEPT.to_string(), durable: true });
+                assert_eq!(healed, KEPT);
             }
         }
     }
@@ -682,18 +661,20 @@ mod tests {
         for read in [locked(), not_started()] {
             let home = Home::new();
             let keychain = FakeKeychain::new(read);
-            let token = home.policy(&keychain, true).resolve(&mut None);
-            assert!(!token.durable);
+            home.policy(&keychain, true).resolve(&mut None);
+            assert!(home.stand_in().exists());
             assert_eq!(keychain.writes(), 0);
             assert!(!home.file().exists());
 
-            // An npm install's file is used, but not as something to spread.
+            // An npm install's file is used, and nothing is saved.
             let home = Home::with_file(KEPT.as_bytes());
             let token = home.policy(&keychain, true).resolve(&mut None);
-            assert_eq!(token, AuthToken { value: KEPT.to_string(), durable: false });
+            assert_eq!(token, KEPT);
+            assert_eq!(keychain.writes(), 0);
+            assert!(!home.stand_in().exists());
             // The running sidecar's token comes first.
             let token = home.policy(&keychain, true).resolve(&mut Some("sidecar".to_string()));
-            assert_eq!(token.value, "sidecar");
+            assert_eq!(token, "sidecar");
         }
     }
 
@@ -702,7 +683,7 @@ mod tests {
         let home = Home::new();
         let keychain = FakeKeychain::new(KeychainRead::Absent);
         let token = home.policy(&keychain, true).resolve(&mut Some("sidecar".to_string()));
-        assert_eq!(token, AuthToken { value: "sidecar".to_string(), durable: true });
+        assert_eq!(token, "sidecar");
         assert_eq!(*keychain.writes.lock().unwrap(), ["sidecar"]);
     }
 
@@ -715,14 +696,15 @@ mod tests {
             let home = Home::new();
             let keychain = FakeKeychain::new(failing.clone());
             let first = home.policy(&keychain, false).resolve(&mut None);
-            assert!(first.durable);
+            assert!(!home.stand_in().exists());
             assert_eq!(home.policy(&keychain, false).resolve(&mut None), first);
 
             let home = Home::new();
             let keychain = FakeKeychain::new(KeychainRead::Token(KEPT.to_string()));
-            assert_eq!(home.policy(&keychain, false).resolve(&mut None).value, KEPT);
+            assert_eq!(home.policy(&keychain, false).resolve(&mut None), KEPT);
             *keychain.read.lock().unwrap() = failing;
-            assert!(!home.policy(&keychain, false).resolve(&mut None).durable);
+            home.policy(&keychain, false).resolve(&mut None);
+            assert!(home.stand_in().exists());
             assert!(!home.file().exists());
             assert_eq!(keychain.writes(), 0);
         }
@@ -732,13 +714,15 @@ mod tests {
     fn a_working_keychain_is_enough_without_a_data_folder() {
         let keychain = FakeKeychain::new(KeychainRead::Absent);
         let policy = Policy { keychain: &keychain, file: None, keychain_expected: true };
-        let first = policy.resolve(&mut None);
-        assert!(first.durable);
+        let mut stand_in = None;
+        let first = policy.resolve(&mut stand_in);
+        assert!(stand_in.is_none());
         assert_eq!(policy.resolve(&mut None), first);
 
         let keychain = FakeKeychain::new(KeychainRead::Unusable("bad".to_string()));
         let policy = Policy { keychain: &keychain, file: None, keychain_expected: true };
-        assert!(!policy.resolve(&mut None).durable);
+        policy.resolve(&mut stand_in);
+        assert!(stand_in.is_some());
     }
 
     #[test]
@@ -746,7 +730,7 @@ mod tests {
         let home = Home::new();
         let keychain = FakeKeychain::new(KeychainRead::Unusable("bad".to_string()));
         let first = home.policy(&keychain, true).resolve(&mut None);
-        assert!(first.durable);
+        assert!(!home.stand_in().exists());
         assert_eq!(home.policy(&keychain, true).resolve(&mut None), first);
         assert_eq!(keychain.writes(), 0);
     }
@@ -767,7 +751,7 @@ mod tests {
                 policy.keychain_holds_our_token();
             }
             let first = policy.resolve(&mut None);
-            assert!(!first.durable);
+            assert!(home.stand_in().exists());
             assert_eq!(policy.resolve(&mut None), first);
             assert_eq!(keychain.writes(), 0);
             assert_eq!(std::fs::read(home.file()).ok().as_deref(), file);
@@ -783,7 +767,7 @@ mod tests {
         let policy = home.policy(&keychain, false);
         policy.keychain_holds_our_token();
         let first = policy.resolve(&mut None);
-        assert!(!first.durable);
+        assert!(home.stand_in().exists());
         assert_eq!(policy.resolve(&mut None), first);
         assert_eq!(keychain.writes(), 0);
         assert!(!home.file().exists());
@@ -810,8 +794,9 @@ mod tests {
         std::fs::write(home.file().parent().unwrap(), "").unwrap();
         let mut keychain = FakeKeychain::new(KeychainRead::Absent);
         keychain.accepts_writes = false;
-        let token = home.policy(&keychain, true).resolve(&mut None);
-        assert!(!token.durable && is_token(&token.value));
+        let mut stand_in = None;
+        let token = home.policy(&keychain, true).resolve(&mut stand_in);
+        assert!(is_token(&token) && stand_in.is_some());
     }
 
     #[test]
@@ -856,13 +841,13 @@ mod tests {
     #[test]
     fn every_entry_point_resolves_under_the_lock() {
         let prod = include_str!("token_store.rs").split("#[cfg(test)]").next().unwrap();
-        for f in ["token_for_sidecar", "token_for_local_request", "durable_token"] {
+        for f in ["token_for_sidecar", "token_for_local_request"] {
             let body = prod.split(&format!("pub fn {f}(")).nth(1).expect(f);
             let body = body.split("\n}\n").next().unwrap();
             let lock = body.find("STATE.lock()").expect(f);
             assert!(lock < body.find("os_resolve(").expect(f), "{f} must lock first");
         }
-        assert_eq!(prod.matches("pub fn ").count(), 3, "a new entry point needs a row above");
-        assert_eq!(prod.matches("os_resolve(").count(), 4, "one definition, three callers");
+        assert_eq!(prod.matches("pub fn ").count(), 2, "a new entry point needs a row above");
+        assert_eq!(prod.matches("os_resolve(").count(), 3, "one definition, two callers");
     }
 }

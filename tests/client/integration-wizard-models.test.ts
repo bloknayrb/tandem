@@ -4,16 +4,13 @@
  * "AI models" row in the unified onboarding wizard's "More integrations"
  * section (#1123 M2b §3.6), FLAG-ON path.
  *
- * While dark the row renders a disabled "coming soon" line (asserted in
- * `integration-wizard-cowork.test.ts`, which runs with the shipped
- * `BYO_MODELS_ENABLED=false`). This file mocks the constant ON to exercise the
+ * While dark the row renders a disabled "coming soon" line. This file mocks the constant ON to exercise the
  * `{:else}` enabled row: a "Set up" button that closes the wizard and invokes
  * the `onSetupModels` callback (App opens Settings → Models & chat → Local models). This is
  * the thin gate-wiring seam from #1123's plan §3.8 — the constant stays a literal
  * `false` in production; only this test flips it.
  *
- * The hook mocks mirror `integration-wizard-cowork.test.ts` so the MAIN view +
- * "More integrations" section render with no real /api round-trip.
+ * The hook mocks let the "More integrations" section render with no real /api round-trip.
  */
 
 import { render } from "@testing-library/svelte";
@@ -26,21 +23,11 @@ vi.mock(import("../../src/shared/constants"), async (importOriginal) => ({
   BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants").BYO_MODELS_ENABLED,
 }));
 
-// isTauriRuntime → false: the Cowork row hides (its poller early-returns) but the
-// AI-models row is not Tauri-gated, so it still renders. Keeps the mock set lean.
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+// isTauriRuntime → false: the AI-models row is not Tauri-gated, so it still renders.
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return { ...actual, isTauriRuntime: () => false };
 });
-
-vi.mock(import("../../src/client/hooks/useCoworkStatus.svelte"), () => ({
-  createCoworkStatus: () => ({
-    status: null,
-    loading: false,
-    error: null,
-    refetch: vi.fn(async () => true),
-  }),
-}));
 
 vi.mock(import("../../src/client/hooks/useClaudeCliStatus.svelte"), () => ({
   createClaudeCliStatus: () => ({

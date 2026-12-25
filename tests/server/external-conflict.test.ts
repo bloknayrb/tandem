@@ -4,9 +4,9 @@
  *
  * Covers:
  *  - file-watcher delivery on an externally-changed file: dirty doc → conflict
- *    flag (NO auto-reload); clean doc → reload from disk (binary-safe).
- *  - own-save suppression seam: the binary save branch arms suppressNextChange
- *    BEFORE atomicWriteBuffer (arrival-time consumption semantics are covered
+ *    flag (NO auto-reload); clean doc → reload from disk.
+ *  - own-save suppression seam: an explicit save arms suppressNextChange BEFORE
+ *    its write (arrival-time consumption semantics are covered
  *    by tests/server/file-watcher.test.ts).
  *  - resolveExternalConflict: "keep" clears the flag + re-baselines savedAt,
  *    "reload" routes through reloadFromDisk.
@@ -100,20 +100,7 @@ import {
 import type { ExternalConflictState } from "../../src/shared/types.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
-
-/** Build a minimal one-paragraph .docx buffer with the given text. */
-async function buildSimpleDocx(text: string): Promise<Buffer> {
-  const JSZip = (await import("jszip")).default;
-  const zip = new JSZip();
-  zip.file(
-    "word/document.xml",
-    `<?xml version="1.0"?>` +
-      `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
-      `<w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body>` +
-      `</w:document>`,
-  );
-  return (await zip.generateAsync({ type: "nodebuffer" })) as Buffer;
-}
+import { pmdText } from "../helpers/pmd-fixture.js";
 
 /** The LATEST watcher onChanged callback captured for `filePath` by the
  *  watchFile mock (reopen paths re-wire; the real watchFile would no-op). */
@@ -189,69 +176,12 @@ afterAll(async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Watcher delivery — dirty doc flags, clean doc reloads
-// ---------------------------------------------------------------------------
-describe("docx watcher — external change with unsaved edits", () => {
-  it("flags an external-edit conflict and does NOT reload the content", async () => {
-    const filePath = path.join(tmpDir, "conflict.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Original body"));
-
-    const opened = await openFromDisk(filePath);
-    const doc = getOrCreateDocument(opened.documentId);
-    const watcherPath = vi.mocked(watchFile).mock.calls[0][0];
-
-    makeDirty(doc);
-    const textBefore = extractText(doc);
-    expect(textBefore).toContain("local unsaved edit");
-
-    // External tool rewrites the .docx, then the (debounced) watcher delivers.
-    await fs.writeFile(filePath, await buildSimpleDocx("External rewrite"));
-    await capturedWatcherCallback(watcherPath)(watcherPath);
-
-    // Flag set, content untouched — never auto-reload over unsaved edits.
-    expect(conflictOf(doc)).toMatchObject({ kind: "external-edit", diskChanged: true });
-    expect(extractText(doc)).toBe(textBefore);
-    expect(extractText(doc)).not.toContain("External rewrite");
-
-    // A warning notification was pushed for the client toast surface.
-    const note = getBuffer().find((n) => n.type === "external-conflict");
-    expect(note).toBeDefined();
-    expect(note!.severity).toBe("warning");
-    expect(note!.documentId).toBe(opened.documentId);
-  });
-
-  it("reloads a CLEAN .docx from disk (binary-safe) and clears nothing it shouldn't", async () => {
-    const filePath = path.join(tmpDir, "clean-reload.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("First version"));
-
-    const opened = await openFromDisk(filePath);
-    const doc = getOrCreateDocument(opened.documentId);
-    const watcherPath = vi.mocked(watchFile).mock.calls[0][0];
-    expect(extractText(doc)).toContain("First version");
-
-    await fs.writeFile(filePath, await buildSimpleDocx("Second version"));
-    const stat = await fs.stat(filePath);
-    await capturedWatcherCallback(watcherPath)(watcherPath);
-
-    expect(extractText(doc)).toContain("Second version");
-    expect(conflictOf(doc)).toBeUndefined();
-    // savedAt baseline refreshed to the new disk mtime so future explicit
-    // saves aren't permanently blocked by the external-modification guard.
-    const savedAt = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_SAVED_AT_VERSION) as number;
-    expect(savedAt).toBe(stat.mtimeMs);
-
-    const note = getBuffer().find((n) => n.type === "file-reloaded");
-    expect(note).toBeDefined();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Own-save suppression seam
 // ---------------------------------------------------------------------------
-describe("docx own-save suppression", () => {
-  it("arms suppressNextChange for the file path on an explicit binary save", async () => {
-    const filePath = path.join(tmpDir, "own-save.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Save me"));
+describe("explicit-save own-save suppression", () => {
+  it("arms suppressNextChange for the file path on an explicit .pmd save", async () => {
+    const filePath = path.join(tmpDir, "own-save.pmd");
+    await fs.writeFile(filePath, pmdText("Save me"));
 
     const opened = await openFromDisk(filePath);
     const doc = getOrCreateDocument(opened.documentId);
@@ -275,13 +205,13 @@ describe("docx own-save suppression", () => {
 // ---------------------------------------------------------------------------
 describe("resolveExternalConflict", () => {
   async function flaggedSetup() {
-    const filePath = path.join(tmpDir, "resolve.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Disk body"));
+    const filePath = path.join(tmpDir, "resolve.md");
+    await fs.writeFile(filePath, "Disk body");
     const opened = await openFromDisk(filePath);
     const doc = getOrCreateDocument(opened.documentId);
     const watcherPath = vi.mocked(watchFile).mock.calls[0][0];
     makeDirty(doc);
-    await fs.writeFile(filePath, await buildSimpleDocx("Newer disk body"));
+    await fs.writeFile(filePath, "Newer disk body");
     await capturedWatcherCallback(watcherPath)(watcherPath);
     expect(conflictOf(doc)).toBeDefined();
     return { filePath, id: opened.documentId, doc };
@@ -389,8 +319,8 @@ describe("resolveExternalConflict", () => {
   });
 
   it("is a no-op success when no conflict is pending", async () => {
-    const filePath = path.join(tmpDir, "no-conflict.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Quiet"));
+    const filePath = path.join(tmpDir, "no-conflict.pmd");
+    await fs.writeFile(filePath, pmdText("Quiet"));
     const opened = await openFromDisk(filePath);
     const doc = getOrCreateDocument(opened.documentId);
     makeDirty(doc);
@@ -462,8 +392,8 @@ describe("resolveExternalConflict", () => {
 // focused tab, so the handler must resolve the conflict on the body's
 // `documentId`, not on `getActiveDocId()`. Regression: on an upgrade boot the
 // read-only CHANGELOG.md becomes server-active, and clicking "Reload from file"
-// on a restored .docx tab silently no-op'd because the handler resolved the
-// active (CHANGELOG) doc instead of the docx.
+// on a restored tab silently no-op'd because the handler resolved the active
+// (CHANGELOG) doc instead of that tab's.
 // ---------------------------------------------------------------------------
 describe("handleResolveExternalConflict — route doc selection", () => {
   function makeRes() {
@@ -490,10 +420,10 @@ describe("handleResolveExternalConflict — route doc selection", () => {
     } as unknown as Request;
   }
 
-  /** Open a docx, dirty it, deliver an external change → pending conflict flag. */
-  async function flaggedDocx(name: string, diskBody: string) {
+  /** Open a file, dirty it, deliver an external change → pending conflict flag. */
+  async function flaggedDoc(name: string, diskBody: string) {
     const filePath = path.join(tmpDir, name);
-    await fs.writeFile(filePath, await buildSimpleDocx("Original"));
+    await fs.writeFile(filePath, "Original");
     const opened = await openFromDisk(filePath);
     const doc = getOrCreateDocument(opened.documentId);
     const watcherPath = vi
@@ -501,42 +431,42 @@ describe("handleResolveExternalConflict — route doc selection", () => {
       .mock.calls.filter(([p]) => p === filePath)
       .at(-1)![0];
     makeDirty(doc);
-    await fs.writeFile(filePath, await buildSimpleDocx(diskBody));
+    await fs.writeFile(filePath, diskBody);
     await capturedWatcherCallback(watcherPath)(watcherPath);
     expect(conflictOf(doc)).toBeDefined();
     return { id: opened.documentId, doc };
   }
 
   it("honors the body documentId over a DIFFERENT server-active doc (the regression)", async () => {
-    // The docx that carries the conflict and is the client's focused tab.
-    const { id: docxId, doc: docxDoc } = await flaggedDocx("focused.docx", "Newer disk body");
+    // The document that carries the conflict and is the client's focused tab.
+    const { id: focusedId, doc: focusedDoc } = await flaggedDoc("focused.md", "Newer disk body");
 
     // A second, conflict-free doc that the server considers active (mimics the
     // read-only CHANGELOG.md opened on upgrade).
-    const otherPath = path.join(tmpDir, "active-other.docx");
-    await fs.writeFile(otherPath, await buildSimpleDocx("Other doc"));
+    const otherPath = path.join(tmpDir, "active-other.md");
+    await fs.writeFile(otherPath, "Other doc");
     const other = await openFromDisk(otherPath);
     setActiveDocId(other.documentId);
-    expect(hasDoc(docxId)).toBe(true);
+    expect(hasDoc(focusedId)).toBe(true);
 
     const res = makeRes();
     await handleResolveExternalConflict(
-      makeReq({ documentId: docxId, choice: "reload" }),
+      makeReq({ documentId: focusedId, choice: "reload" }),
       res as unknown as Response,
     );
 
     expect(res._status).toBe(0); // success (no error status)
     expect(res._body).toMatchObject({ success: true });
-    // The docx — NOT the active doc — was reloaded: flag cleared, disk content in.
-    expect(conflictOf(docxDoc)).toBeUndefined();
-    expect(extractText(docxDoc)).toContain("Newer disk body");
-    expect(extractText(docxDoc)).not.toContain("local unsaved edit");
+    // It — NOT the active doc — was reloaded: flag cleared, disk content in.
+    expect(conflictOf(focusedDoc)).toBeUndefined();
+    expect(extractText(focusedDoc)).toContain("Newer disk body");
+    expect(extractText(focusedDoc)).not.toContain("local unsaved edit");
   });
 
   it("rejects an unknown documentId with 400 instead of falling back to the active doc", async () => {
     // A valid, different active doc proves the body id was consulted + rejected,
     // not silently bypassed via getActiveDocId().
-    const { id: activeId } = await flaggedDocx("active.docx", "Active disk body");
+    const { id: activeId } = await flaggedDoc("active.md", "Active disk body");
     setActiveDocId(activeId);
 
     const res = makeRes();
@@ -561,7 +491,7 @@ describe("handleResolveExternalConflict — route doc selection", () => {
   });
 
   it("falls back to the active doc when documentId is absent", async () => {
-    const { id, doc } = await flaggedDocx("fallback.docx", "Fallback disk body");
+    const { id, doc } = await flaggedDoc("fallback.md", "Fallback disk body");
     setActiveDocId(id);
 
     const res = makeRes();
@@ -576,7 +506,7 @@ describe("handleResolveExternalConflict — route doc selection", () => {
     // The `documentId.length > 0` / `documentId?.length` ladder deliberately
     // treats "" as "not supplied" rather than an invalid id — pin it so a
     // refactor (e.g. to `documentId ?? getActiveDocId()`) can't silently change it.
-    const { id, doc } = await flaggedDocx("empty-id.docx", "Empty-id disk body");
+    const { id, doc } = await flaggedDoc("empty-id.md", "Empty-id disk body");
     setActiveDocId(id);
 
     const res = makeRes();
@@ -593,7 +523,7 @@ describe("handleResolveExternalConflict — route doc selection", () => {
   it("forwards choice 'keep' for the body documentId (clears flag, retains edits, re-baselines)", async () => {
     // Every other handler test uses "reload"; this proves the handler forwards
     // the validated `choice` rather than hard-coding/swapping it.
-    const { id, doc } = await flaggedDocx("keep.docx", "Keep disk body");
+    const { id, doc } = await flaggedDoc("keep.md", "Keep disk body");
     setActiveDocId(null); // no active doc — proves the body id is what's used
     const textBefore = extractText(doc);
 
@@ -632,7 +562,7 @@ describe("handleResolveExternalConflict — route doc selection", () => {
   });
 
   it("forwards a matching detectedAt through to resolveExternalConflict (resolves normally)", async () => {
-    const { id, doc } = await flaggedDocx("detected-at-match.docx", "Matching disk body");
+    const { id, doc } = await flaggedDoc("detected-at-match.md", "Matching disk body");
     const matchingDetectedAt = conflictOf(doc)!.detectedAt;
 
     const res = makeRes();
@@ -648,7 +578,7 @@ describe("handleResolveExternalConflict — route doc selection", () => {
   });
 
   it("no-ops via a stale detectedAt (episode race, #1238) instead of resolving the wrong conflict", async () => {
-    const { id, doc } = await flaggedDocx("detected-at-stale.docx", "First disk body");
+    const { id, doc } = await flaggedDoc("detected-at-stale.md", "First disk body");
     const staleDetectedAt = conflictOf(doc)!.detectedAt;
 
     // A second external write replaces the pending conflict with a newer
@@ -680,15 +610,17 @@ describe("handleResolveExternalConflict — route doc selection", () => {
 // ---------------------------------------------------------------------------
 // Session restore — restore-vs-reload detection
 // ---------------------------------------------------------------------------
-describe("docx session restore (#1069)", () => {
+// .pmd throughout: a format that saves only on an explicit save, so autosave
+// cannot resolve the restored edits and the banner is the only way out.
+describe(".pmd session restore (#1069)", () => {
   it("restores a dirty session over an UNCHANGED file and flags unsaved-restore (diskChanged: false)", async () => {
-    const filePath = path.join(tmpDir, "restore-unchanged.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Stable disk"));
+    const filePath = path.join(tmpDir, "restore-unchanged.pmd");
+    await fs.writeFile(filePath, pmdText("Stable disk"));
 
     const first = await openFromDisk(filePath);
     const doc = getOrCreateDocument(first.documentId);
     makeDirty(doc);
-    await saveSession(filePath, "docx", doc, { dirty: true });
+    await saveSession(filePath, "pmd", doc, { dirty: true });
     removeDoc(first.documentId);
     setActiveDocId(null);
 
@@ -704,7 +636,7 @@ describe("docx session restore (#1069)", () => {
     // restarts), so a SUBSEQUENT external change flags instead of auto-
     // reloading over the only copy of the restored unsaved edits.
     const textBefore = extractText(restoredDoc);
-    await fs.writeFile(filePath, await buildSimpleDocx("Post-restore external rewrite"));
+    await fs.writeFile(filePath, pmdText("Post-restore external rewrite"));
     const watcherPath = vi.mocked(watchFile).mock.calls[0][0];
     await capturedWatcherCallback(watcherPath)(watcherPath);
     expect(extractText(restoredDoc)).toBe(textBefore);
@@ -712,18 +644,18 @@ describe("docx session restore (#1069)", () => {
   });
 
   it("restores a dirty session over a CHANGED file (no silent data loss) and flags diskChanged: true", async () => {
-    const filePath = path.join(tmpDir, "restore-changed.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Old disk"));
+    const filePath = path.join(tmpDir, "restore-changed.pmd");
+    await fs.writeFile(filePath, pmdText("Old disk"));
 
     const first = await openFromDisk(filePath);
     const doc = getOrCreateDocument(first.documentId);
     makeDirty(doc);
-    await saveSession(filePath, "docx", doc, { dirty: true });
+    await saveSession(filePath, "pmd", doc, { dirty: true });
     removeDoc(first.documentId);
     setActiveDocId(null);
 
     // External rewrite + explicit mtime bump (filesystem mtime granularity).
-    await fs.writeFile(filePath, await buildSimpleDocx("New disk"));
+    await fs.writeFile(filePath, pmdText("New disk"));
     await fs.utimes(filePath, new Date(), new Date(Date.now() + 10_000));
 
     const second = await openFromDisk(filePath);
@@ -754,16 +686,16 @@ describe("docx session restore (#1069)", () => {
   });
 
   it("falls back to disk for a CLEAN session over a changed file (unchanged behavior, no flag)", async () => {
-    const filePath = path.join(tmpDir, "restore-clean.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Old disk"));
+    const filePath = path.join(tmpDir, "restore-clean.pmd");
+    await fs.writeFile(filePath, pmdText("Old disk"));
 
     const first = await openFromDisk(filePath);
     const doc = getOrCreateDocument(first.documentId);
-    await saveSession(filePath, "docx", doc); // no dirty flag
+    await saveSession(filePath, "pmd", doc); // no dirty flag
     removeDoc(first.documentId);
     setActiveDocId(null);
 
-    await fs.writeFile(filePath, await buildSimpleDocx("New disk"));
+    await fs.writeFile(filePath, pmdText("New disk"));
     await fs.utimes(filePath, new Date(), new Date(Date.now() + 10_000));
 
     const second = await openFromDisk(filePath);
@@ -782,7 +714,7 @@ describe("docx session restore (#1069)", () => {
     setActiveDocId(null);
 
     // Still no prompt after #1238 widened the path — but for a narrower reason
-    // than "docx only". `.md` is autosaveable and the disk didn't change, so
+    // than "explicit-save formats only". `.md` is autosaveable and the disk didn't change, so
     // the next 60s tick persists the restored edits with nothing to choose
     // between. A prompt here would be a choice with only one branch.
     const second = await openFromDisk(filePath);
@@ -796,17 +728,17 @@ describe("docx session restore (#1069)", () => {
 // ---------------------------------------------------------------------------
 describe("saveSession dirty flag", () => {
   it("persists dirty: true and omits the field when clean", async () => {
-    const filePath = path.join(tmpDir, "flag.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Body"));
+    const filePath = path.join(tmpDir, "flag.pmd");
+    await fs.writeFile(filePath, pmdText("Body"));
     const doc = new Y.Doc();
 
-    await saveSession(filePath, "docx", doc, { dirty: true });
+    await saveSession(filePath, "pmd", doc, { dirty: true });
     expect((await loadSession(filePath))?.dirty).toBe(true);
 
-    await saveSession(filePath, "docx", doc, { dirty: false });
+    await saveSession(filePath, "pmd", doc, { dirty: false });
     expect((await loadSession(filePath))?.dirty).toBeUndefined();
 
-    await saveSession(filePath, "docx", doc);
+    await saveSession(filePath, "pmd", doc);
     expect((await loadSession(filePath))?.dirty).toBeUndefined();
   });
 });
@@ -956,14 +888,14 @@ describe("conflict flag blocks saves (#1238)", () => {
   it("still permits an explicit save on an unsaved-restore over an UNCHANGED disk", async () => {
     // The one case the `diskChanged` discriminator deliberately leaves open:
     // nothing on disk diverged, so an explicit Ctrl+S is unambiguous intent.
-    // This is the pre-#1238 .docx behaviour, preserved.
-    const filePath = path.join(tmpDir, "restore-then-save.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Stable disk"));
+    // This is the pre-#1238 behaviour, preserved.
+    const filePath = path.join(tmpDir, "restore-then-save.pmd");
+    await fs.writeFile(filePath, pmdText("Stable disk"));
 
     const first = await openFromDisk(filePath);
     const doc = getOrCreateDocument(first.documentId);
     makeDirty(doc);
-    await saveSession(filePath, "docx", doc, { dirty: true });
+    await saveSession(filePath, "pmd", doc, { dirty: true });
     removeDoc(first.documentId);
     setActiveDocId(null);
 
@@ -1268,7 +1200,7 @@ describe("session restore across a restart (#1238)", () => {
   });
 
   it("prompts for a dirty .html session even over an UNCHANGED file", async () => {
-    // .html is in neither AUTO_SAVE_FORMATS nor BINARY_SAVE_FORMATS, so
+    // .html is in neither AUTO_SAVE_FORMATS nor EXPLICIT_SAVE_FORMATS, so
     // saveDocumentToDisk refuses it outright — nothing will ever persist these
     // edits on its own. That is a real choice to surface, unlike the .md case
     // above where the next autosave tick resolves it.
@@ -1296,28 +1228,28 @@ describe("session restore across a restart (#1238)", () => {
   // CHANGELOG raises a keep-vs-reload banner over a document that refuses every
   // save path — the noise the gate exists to suppress.
   //
-  // The fixture is a read-only `.docx` over an UNCHANGED file, and the format
+  // The fixture is a read-only `.pmd` over an UNCHANGED file, and the format
   // choice is load-bearing. The gate is
   //   `carried !== undefined || (<readOnly test> && dirty && (changed || !AUTO_SAVE_FORMATS.has(format)))`
   // With a read-only `.md` over an unchanged file, `changed` is false and
   // `!AUTO_SAVE_FORMATS.has("md")` is false, so the inner disjunction is already
   // false and the case stays green with the conjunct DELETED — it would kill
-  // nothing. `!AUTO_SAVE_FORMATS.has("docx")` is TRUE (the gate keys on
+  // nothing. `!AUTO_SAVE_FORMATS.has("pmd")` is TRUE (the gate keys on
   // AUTO_SAVE_FORMATS, not SAVEABLE_FORMATS — that asymmetry is the point), so
   // the mutant yields a prompt and this assertion goes red.
   //
   // It also fills the one partition cell nothing else reaches: read-only,
   // `source: "file"`, saveable-but-explicit-save-only — the cell where the two
   // format sets disagree and `mayHoldUnsavedWork` must still answer false.
-  it("does NOT prompt for a dirty read-only .docx over an unchanged file", async () => {
-    const filePath = path.join(tmpDir, "restore-readonly.docx");
-    await fs.writeFile(filePath, await buildSimpleDocx("Stable disk body"));
+  it("does NOT prompt for a dirty read-only .pmd over an unchanged file", async () => {
+    const filePath = path.join(tmpDir, "restore-readonly.pmd");
+    await fs.writeFile(filePath, pmdText("Stable disk body"));
 
     const first = await openFromDisk(filePath, { readOnly: true });
     expect(first.readOnly).toBe(true);
     const doc = getOrCreateDocument(first.documentId);
     makeDirty(doc);
-    await saveSession(filePath, "docx", doc, { dirty: true });
+    await saveSession(filePath, "pmd", doc, { dirty: true });
     removeDoc(first.documentId);
     setActiveDocId(null);
 

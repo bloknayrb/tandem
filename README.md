@@ -49,7 +49,7 @@ I built Tandem for one person working on their own documents. Those three are ex
 
 Then connect your AI. Tandem opens a setup wizard the first time you run it. If [Claude Code](https://claude.com/claude-code) isn't installed it can install it for you in one click on all three platforms, and it writes the connection settings itself. You can reopen the wizard any time from **Settings → AI Assistant**. Two things before you start. **A Claude Pro or Max subscription includes Claude Code** (pay-as-you-go API billing works too). And **the Claude you use at claude.ai in a browser can't connect**, because a web page has no way to reach a file on your disk. The subscription alone doesn't do it: you need Claude Code, or Claude Desktop, installed locally as well. If Claude Code isn't signed in yet (for example, because the wizard just installed it), Tandem asks you to sign in once by running `claude` in a terminal.
 
-Prefer a different AI? Any MCP-capable client can connect to the same endpoint. [docs/integrations.md](docs/integrations.md) covers what's supported and what's untested. Claude Desktop is set up by the same wizard on all three platforms; [Cowork](#cowork), its local agent mode, is not supported in this version.
+Prefer a different AI? Any MCP-capable client can connect to the same endpoint. [docs/integrations.md](docs/integrations.md) covers what's supported and what's untested. Claude Desktop is set up by the same wizard on all three platforms; there is no separate setup for [Cowork](#cowork).
 
 <details>
 <summary><b>System requirements</b></summary>
@@ -93,7 +93,7 @@ Either way, the rest is the same:
 
 - Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save or ask Claude to, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; `[[wikilinks]]` and `![[embeds]]` are plain text to Tandem, not links, and a save may put a backslash before one, so Obsidian, Logseq and Foam vaults are not a supported input for this release.
 - Tandem snapshots a file before its first write, so you can restore the original from inside the app.
-- Word (`.docx`) files are not supported in this version. Word support wasn't reliable enough for serious work, so it has been taken out of the app for now; to bring a Word document in, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only.
+- Word (`.docx`) files are not supported, and there are no plans to add them. To bring a Word document in, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only.
 - From Google Docs, choose **File → Download → Markdown (.md)** and open that file. Tandem edits the copy, not the Google Doc.
 - A scratchpad (`Ctrl+N` on desktop; the **+** button in the tab bar in the browser build, where the browser itself owns `Ctrl+N`) for drafts you don't want to save to disk.
 - A command palette (`Ctrl+Shift+P`) with fuzzy search, ranked by how well each result matches.
@@ -239,9 +239,9 @@ Without any of them nothing breaks and nothing is lost: your messages and commen
 
 ## Cowork
 
-[Cowork](https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview) is Claude Desktop's agent mode, where Claude works through tasks in an isolated environment of its own. **Tandem's Cowork setup is not in this version, and Cowork is not a supported surface.** Earlier versions had an "Enable Cowork" control in the Windows desktop app; it is gone, because the connection it set up was never verified against how the desktop app now runs its server.
+Cowork has been Claude Desktop's separate agent mode, and Anthropic [is merging it with chat](https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude). **Tandem has no Cowork setup of its own, and Cowork is not a supported surface.** Earlier versions had an "Enable Cowork" control in the Windows desktop app; that code has been removed.
 
-If you turned Cowork on in an earlier version, the update leaves what it wrote in place (the Tandem entries in your Cowork workspaces, and the firewall rule if one was added) but no longer maintains it. Uninstalling the desktop app removes the entries. [docs/data-locations.md](docs/data-locations.md#if-you-enabled-cowork-in-an-earlier-version) says exactly what is left and how to remove it.
+If you turned Cowork on in an earlier version, the update leaves what it wrote in place (the Tandem entries in your Cowork workspaces, and the firewall rule if one was added) and no longer maintains it. Uninstalling the desktop app removes the entries. [docs/data-locations.md](docs/data-locations.md#if-you-enabled-cowork-in-an-earlier-version) says exactly what is left and how to remove it.
 
 Claude Desktop itself is still set up by the wizard, as before.
 

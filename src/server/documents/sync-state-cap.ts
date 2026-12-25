@@ -28,7 +28,6 @@ import path from "path";
 import * as Y from "yjs";
 import { MAX_FILE_SIZE, Y_MAP_AWARENESS, Y_MAP_USER_AWARENESS } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
-import { assertDocxWithinSizeLimits } from "../file-io/docx-size-gate.js";
 import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import type { ParseLimitReason } from "../file-io/md-parse.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
@@ -65,8 +64,7 @@ export function fileTooLargeError(fileName?: string): TooLargeError {
 
 /**
  * Read a backup from Tandem's own backup folder, refused by its size before the
- * read. Not for the `.docx` sidecar beside the document: that one is read by
- * `readDocxSidecarBytes`, which never follows a link and sizes the open handle.
+ * read.
  */
 // Safe FS sink (CodeQL js/path-injection): `snapshotPath` is never caller-named.
 // It is `docBackupSnapshotPath`'s join of the app-data root, a hash of the open
@@ -215,8 +213,6 @@ export async function assertSourceFits(
   source: string | Buffer,
   fileName: string,
 ): Promise<Prepared> {
-  // #1310's call site 3 for a restore: the decompressed-size gate before the parse.
-  if (format === "docx") await assertDocxWithinSizeLimits(source as Buffer);
   const prepared = await getAdapter(format).parse(source);
   assertReloadFits(doc, prepared, fileName);
   return prepared;
@@ -248,9 +244,8 @@ export async function assertDiskVersionFits(
 /**
  * The checks for a restore, which writes the file BEFORE its reload runs:
  * refusing only in the reload would leave the backup's bytes on disk under the
- * previous content, the split #1310 fixed for `.docx`. The file limit, then
- * (in `assertSourceFits`) that fix's decompressed-size gate and the sync-state
- * limit (#1982). The restore runs this before it keeps anything and again just
+ * previous content (#1310). The file limit, then (in `assertSourceFits`) the
+ * sync-state limit (#1982). The restore runs this before it keeps anything and again just
  * before its write; its reload then swaps in the content that second check
  * parsed (`reloadFromDisk`'s `checked`), without reading or parsing again, so
  * nothing refuses once the file is written: a second worker parse could
@@ -259,7 +254,7 @@ export async function assertDiskVersionFits(
 export async function assertRestoreFits(
   doc: Y.Doc,
   target: { filePath: string; format: string },
-  content: string | Buffer,
+  content: string,
 ): Promise<Prepared> {
   const fileName = path.basename(target.filePath);
   if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError(fileName);

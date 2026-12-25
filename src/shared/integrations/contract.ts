@@ -247,16 +247,7 @@ export type TargetPushSupport = "none" | "possible";
  * child it spawned; and the plugin monitor rides Claude Code's plugin host.
  *
  * SCOPE, deliberately narrow: this is a claim about the MCP client config the
- * wizard writes for this target, not a claim about the whole machine. The
- * Cowork sub-view of that same wizard writes Cowork's own plugin registry
- * (`src-tauri/src/cowork_installer.rs`), and while it installs only the
- * `mcp-stdio` server into `installed_plugins.json` — no channel entry, no
- * monitor — it does add `tandem@tandem` to `enabledPlugins` alongside a
- * marketplace pointing at this repo, whose `.claude-plugin/plugin.json` DOES
- * declare both. Whether a Cowork guest ever resolves and activates those is
- * unverified: ADR-028's Sub-task D gate is still open. If it is ever confirmed,
- * this predicate needs a Cowork-aware third state — not a quiet flip to
- * `"possible"`, which would re-hide the fact rather than correct it.
+ * wizard writes for this target, not a claim about the whole machine.
  */
 export function targetPushSupport(kind: DetectedTarget["kind"]): TargetPushSupport {
   return kind === "claude-code" ? "possible" : "none";

@@ -21,13 +21,11 @@ import {
   Y_MAP_AWARENESS,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
-  Y_MAP_FIDELITY_REPORT,
   Y_MAP_READ_ONLY,
   Y_MAP_SAVED_AT_VERSION,
   Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { withFileSync, withInternal } from "../../shared/origins.js";
-import type { FidelityReport } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers, clearFileSyncContext, getFileSyncContext } from "../events/queue.js";
 import { getAdapter, type LoadIssue, type Prepared } from "../file-io/index.js";
@@ -58,64 +56,20 @@ interface PopulateContext {
  * issues are surfaced together.
  */
 async function prepareContent(format: string, source: string | Buffer): Promise<Prepared> {
-  if (format === "docx" && !Buffer.isBuffer(source)) {
-    throw Object.assign(new Error("prepareContent: docx requires Buffer source"), {
-      code: "INVALID_SOURCE",
-    });
-  }
   return getAdapter(format).parse(source);
 }
 
 /**
  * Sync apply step — must run INSIDE the caller's origin-tagged transact.
  *
- * Delegates doc mutation to `adapter.apply`. The docx adapter owns the
- * snapshot/undo dance around `injectCommentsAsAnnotations` (Yjs does NOT roll
- * back inner-transact writes when a callback throws). Parse-time and apply-
- * time `LoadIssue`s surface as deduped user-facing notifications; distinct
- * dedupKey namespaces per failure kind so a docx hitting both comments-failed
- * AND inject-failed shows two toasts, not one collapsed.
+ * Delegates doc mutation to `adapter.apply`. Parse-time and apply-time
+ * `LoadIssue`s surface as deduped user-facing notifications.
  */
 function applyPreparedContent(doc: Y.Doc, prepared: Prepared, ctx: PopulateContext): void {
   const adapter = getAdapter(prepared.format);
   const applyIssues = adapter.apply(doc, prepared, { fileName: ctx.displayName });
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
   for (const issue of applyIssues) notifyIssue(issue, ctx);
-  writeImportLossReport(doc, prepared);
-}
-
-/**
- * Write/refresh the docx fidelity report's import-loss half (#1145, the
- * "honesty layer" / phase 0f). MUST run inside the caller's origin-tagged
- * transaction — `applyPreparedContent` is always wrapped in `withInternal`
- * (open + force-reload). docx-only; resets `exportDowngrades` because a
- * re-import makes any prior save's downgrades stale. Always writes for docx so
- * a re-import with no losses clears a prior report (the client hides the banner
- * when both lists are empty). The write is inert for the channel + durable-sync
- * subsystems regardless of origin (no observer on per-doc documentMeta).
- */
-export function writeImportLossReport(doc: Y.Doc, prepared: Prepared): void {
-  if (prepared.format !== "docx") return;
-  let importLosses: string[] = [];
-  let structuralLosses = 0;
-  let droppedImages = 0;
-  for (const issue of prepared.issues) {
-    if (issue.kind === "other" && issue.importLosses) {
-      importLosses = issue.importLosses;
-      structuralLosses = issue.structuralLosses ?? 0;
-      // #1755. Easy to miss because an omitted optional field is NOT a type
-      // error — and the save-side refusal reads exactly this persisted value.
-      droppedImages = issue.droppedImages ?? 0;
-    }
-  }
-  const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-  meta.set(Y_MAP_FIDELITY_REPORT, {
-    importLosses,
-    structuralLosses,
-    droppedImages,
-    exportDowngrades: [],
-    updatedAt: Date.now(),
-  } satisfies FidelityReport);
 }
 
 /**
@@ -132,70 +86,16 @@ export function notifyReloadIssues(prepared: Prepared, filePath: string): void {
   for (const issue of prepared.issues) notifyIssue(issue, ctx);
 }
 
-/** Translate a single LoadIssue to a user-facing notification. */
+/** Tell the user about one LoadIssue. This is its only user-facing half. */
 function notifyIssue(issue: LoadIssue, ctx: PopulateContext): void {
-  switch (issue.kind) {
-    case "comments-failed":
-      pushNotification({
-        id: generateNotificationId(),
-        type: "annotation-error",
-        severity: "warning",
-        message: `Failed to import Word comments from ${ctx.displayName}. Document opened without comments.`,
-        dedupKey: `docx-comments:${ctx.dedupSource}`,
-        timestamp: Date.now(),
-      });
-      return;
-    case "inject-failed":
-      pushNotification({
-        id: generateNotificationId(),
-        type: "annotation-error",
-        severity: "warning",
-        message: `Failed to import some Word comments from ${ctx.displayName}. Document opened, but comments may be missing.`,
-        dedupKey: `docx-comments-inject:${ctx.dedupSource}`,
-        timestamp: Date.now(),
-      });
-      return;
-    case "comments-clamped":
-      pushNotification({
-        id: generateNotificationId(),
-        type: "annotation-error",
-        severity: "warning",
-        // "moved to the end" would be wrong for half the cases: the clamp is a
-        // `Math.min` per END independently, so `(2, len + 5)` becomes `(2, len)`
-        // — a comment STRETCHED to the end of the document, not moved there.
-        // Only a comment whose `from` also overshoots collapses to a point at
-        // the end. One sentence has to cover both shapes.
-        message:
-          `${issue.count === 1 ? "1 Word comment" : `${issue.count} Word comments`} from ` +
-          `${ctx.displayName} could not be placed exactly where Word had ` +
-          `${issue.count === 1 ? "it" : "them"} and ` +
-          `${issue.count === 1 ? "was" : "were"} shortened or moved to the end of the document ` +
-          `(largest adjustment: ${issue.maxClamp} characters).`,
-        dedupKey: `docx-comments-clamped:${ctx.dedupSource}`,
-        timestamp: Date.now(),
-      });
-      return;
-    case "other":
-      pushNotification({
-        id: generateNotificationId(),
-        type: "annotation-error",
-        severity: "warning",
-        message: issue.message ?? `Loading ${ctx.displayName} produced a warning.`,
-        dedupKey: `load-other:${ctx.dedupSource}`,
-        timestamp: Date.now(),
-      });
-      return;
-    default: {
-      // Exhaustiveness, not defensive coding. Without it, DELETING an arm above
-      // compiles and stays green — the switch simply returns undefined and the
-      // user silently stops being told their document lost something. Every arm
-      // here is the only user-facing half of a `LoadIssue`, so a missing one is
-      // invisible by construction.
-      const _never: never = issue;
-      void _never;
-      return;
-    }
-  }
+  pushNotification({
+    id: generateNotificationId(),
+    type: "annotation-error",
+    severity: "warning",
+    message: issue.message,
+    dedupKey: `load-other:${ctx.dedupSource}`,
+    timestamp: Date.now(),
+  });
 }
 
 /**
@@ -250,8 +150,8 @@ export async function populateDocFromContent(
       withInternal(doc, () => {
         const fragment = doc.getXmlFragment("default");
         fragment.delete(0, fragment.length);
-        // injectCommentsAsAnnotations can leave partial entries even when its
-        // own catch fires (Yjs does not roll back inner-transact writes).
+        // An adapter may have written records before it threw (Yjs does not
+        // roll back inner-transact writes).
         const annotations = doc.getMap(Y_MAP_ANNOTATIONS);
         annotations.forEach((_, k) => annotations.delete(k));
       });
@@ -327,14 +227,9 @@ export function evictPartialDocState(doc: Y.Doc, docId: string | undefined): voi
  * wraps with the appropriate origin helper and is responsible for the
  * XmlFragment if it also needs clearing.
  *
- * NOT exhaustive by design: `documentMeta` keys owned by the docx adapter — the
- * fidelity report (Y_MAP_FIDELITY_REPORT) and footnote bodies
- * (Y_MAP_FOOTNOTE_BODIES) — are intentionally NOT cleared here. Each is rewritten
- * as a whole-value replace on every (re)import (`writeImportLossReport` /
- * `docxAdapter.apply`), so a reload of the same path can't strand a stale value,
- * and a document's format is stable across reloads (Save-As to another format
- * yields a new document/tab). Don't add them here assuming this is the canonical
- * reset — the adapter owns their lifecycle.
+ * NOT exhaustive by design: the `documentMeta` keys an adapter's import owns
+ * (`Y_MAP_LINE_ENDING`, `Y_MAP_BOM`) are intentionally NOT cleared here. Each
+ * import rewrites them, so the adapter owns their lifecycle.
  */
 function clearDocMaps(doc: Y.Doc, keepAnnotations = false): void {
   const maps = [doc.getMap(Y_MAP_AWARENESS), doc.getMap(Y_MAP_USER_AWARENESS)];
@@ -344,15 +239,7 @@ function clearDocMaps(doc: Y.Doc, keepAnnotations = false): void {
   for (const m of maps) m.forEach((_, k) => m.delete(k));
 }
 
-/**
- * `notifyIssue` is the ONLY user-facing half of a `LoadIssue` — an arm that
- * pushes no notification means the user is never told their document lost
- * something, and nothing else in the system would notice. Exported under this
- * file's existing `__test` convention so each arm can be pinned directly,
- * rather than only through a full parse+apply of a synthetic `.docx` that can
- * reach one arm at a time.
- */
-export { evictPartialDocState as __testEvictPartialDocState, notifyIssue as __testNotifyIssue };
+export { evictPartialDocState as __testEvictPartialDocState };
 
 /**
  * Replace a document's content in place from a pre-read buffer, keeping its
@@ -367,10 +254,7 @@ export { evictPartialDocState as __testEvictPartialDocState, notifyIssue as __te
  * re-merging the durable envelope afterwards (#1813) lost every record the
  * envelope did not hold — a scratchpad's (no envelope), a failed flush's, an
  * unwired or read-only store's, the tutorial seeds' — and came back with
- * pre-reload offsets. A `.docx` re-import into the kept map is the same
- * idempotent import `reloadFromDisk` has always run (offset-id dedupe plus the
- * #1150 commentId drift path), and a record the import rewrites is skipped by
- * the remap because it is already anchored to the new content.
+ * pre-reload offsets.
  *
  * Returns the {@link ReloadRemap}. A file-backed caller re-wires the durable
  * store next and must pass `afterMerge: (ids) => remapEnvelopeWins(doc, remap,
@@ -384,10 +268,7 @@ export { evictPartialDocState as __testEvictPartialDocState, notifyIssue as __te
  * resolveAndValidatePath — keeps CodeQL path-injection tracking local.
  *
  * Shares parse + apply helpers with `populateDocFromContent` (closes #611).
- * That means force-reload now inherits the rollback containment + docx
- * comment-extract/inject notification UX that #612 added to the normal-open
- * path: a malformed Word comment no longer silently drops on reload, and an
- * inject mid-transact failure rolls back partial annotation writes.
+ * A `LoadIssue` therefore notifies on a force-reload as on a normal open.
  *
  * `opts.markCleanAfter` (default true): force-reload reads FROM disk, so the
  * repopulated body matches disk and the doc is clean. The source-view reload
@@ -437,9 +318,8 @@ export async function clearAndReload(
 ): Promise<ReloadRemap | undefined> {
   console.error("[Tandem] clearAndReload: reloading %s from disk", id);
 
-  // 0. Pre-parse OUTSIDE the transaction (async I/O / docx parsing). Reuses
-  //    prepareContent so the docx pre-parse and comment-extract notification
-  //    UX match populateDocFromContent exactly. Ahead of step 1 (#1982), so
+  // 0. Pre-parse OUTSIDE the transaction (async I/O). Reuses
+  //    prepareContent, as populateDocFromContent does. Ahead of step 1 (#1982), so
   //    the teardown below is followed by no await at all before the swap.
   const ctx: PopulateContext = {
     displayName: path.basename(resolved),
@@ -460,8 +340,8 @@ export async function clearAndReload(
   //    cleanup phase, which does `tombstonesByDoc.delete(docHash)`; the flushed
   //    thunk reads that ledger and `performWrite` is a full clobber, so
   //    flushing AFTER the cleanup would write `tombstones: []` and erase every
-  //    historical tombstone — re-opening the Word-comment resurrection window
-  //    the union seed exists to close.
+  //    historical tombstone — re-opening the resurrection window the union
+  //    seed exists to close.
   //
   //    And the CANCEL, not the flush, is what makes the teardown total.
   //    `flushOne` awaits real disk I/O with the annotation observer still

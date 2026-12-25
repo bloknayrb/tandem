@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
-import path from "path";
 import { PANEL_MIN_WIDTH } from "../../src/client/panel-layout";
-import { DOCX_ENABLED, PANEL_WIDTH_KEY } from "../../src/shared/constants";
+import { PANEL_WIDTH_KEY } from "../../src/shared/constants";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
-  createFixtureDir,
+  createImportedNotesFixture,
   McpTestClient,
   switchToAnnotationsTab,
 } from "./helpers";
@@ -35,20 +34,15 @@ import {
  */
 
 test.setTimeout(90_000);
-// `.docx` ships dark (ADR-053): CI's backend is the built bundle, where the
-// define turns `.docx` off and no env can turn it back on. Pinned by
-// tests/scripts/e2e-docx-skip-wiring.test.ts; un-skip on the re-enable.
-test.skip(!DOCX_ENABLED, ".docx ships dark (ADR-053)");
 
 let mcp: McpTestClient;
 let tmpDir: string;
-
-const DOCX_FIXTURE = "reviewer-comments.docx";
+let filePath: string;
 
 test.beforeEach(async () => {
   mcp = new McpTestClient();
   await mcp.connect();
-  tmpDir = createFixtureDir(DOCX_FIXTURE);
+  ({ dir: tmpDir, filePath } = createImportedNotesFixture());
 });
 
 test.afterEach(async () => {
@@ -61,7 +55,7 @@ test.afterEach(async () => {
 // width is the tightest surface a user can actually produce by dragging.
 for (const density of ["cozy", "spacious"]) {
   test(`confirm row fits the minimum-width rail (${density})`, async ({ page }) => {
-    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, DOCX_FIXTURE) });
+    await mcp.callTool("tandem_open", { filePath });
     await page.addInitScript(([key, width]) => localStorage.setItem(key as string, String(width)), [
       PANEL_WIDTH_KEY,
       PANEL_MIN_WIDTH,

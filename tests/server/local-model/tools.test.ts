@@ -159,8 +159,8 @@ describe("dispatch — annotation writes", () => {
 
   it("propose_replacement refuses a quote whose INTERIOR spans a heading prefix", () => {
     // The local-model twin of `tandem_comment`'s suggestion arm. A
-    // `propose_replacement` stores `suggestedText`, and the editor accept and
-    // the `.docx` apply both replace the stored flat span verbatim — so a quote
+    // `propose_replacement` stores `suggestedText`, and the editor
+    // accept replaces the stored flat span verbatim — so a quote
     // stepping over `"## "` deletes the heading, which is what #1766 closed for
     // `tandem_edit`. `resolveAnchor` now takes the kind as a REQUIRED parameter,
     // so the two arms cannot silently share a verdict.

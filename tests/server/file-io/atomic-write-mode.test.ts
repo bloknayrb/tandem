@@ -1,5 +1,5 @@
 /**
- * `atomicWrite` / `atomicWriteBuffer` must not widen the mode of the file they
+ * `atomicWrite` must not widen the mode of the file they
  * replace (#2266). Before the fix the temp sibling was created at the umask
  * default and renamed over the target, so a `chmod 600` document came back
  * from its first save at 0644.
@@ -17,11 +17,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  atomicWrite,
-  atomicWriteBuffer,
-  derivedFileModeCeiling,
-} from "../../../src/server/file-io/index.js";
+import { atomicWrite, derivedFileModeCeiling } from "../../../src/server/file-io/index.js";
 import { ATOMIC_TEMP_RE } from "../../../src/server/file-io/reaper.js";
 import { modeOf } from "../../helpers/file-mode.js";
 
@@ -50,16 +46,6 @@ describe.skipIf(process.platform === "win32")(
       await atomicWrite(target, "still secret");
 
       expect(await fs.readFile(target, "utf-8")).toBe("still secret");
-      expect(modeOf(target)).toBe(0o600);
-    });
-
-    it("does the same on the binary (.docx) path", async () => {
-      const target = path.join(dir, "private.docx");
-      await fs.writeFile(target, Buffer.from("old"));
-      await fs.chmod(target, 0o600);
-
-      await atomicWriteBuffer(target, Buffer.from("new"));
-
       expect(modeOf(target)).toBe(0o600);
     });
 
@@ -201,7 +187,7 @@ describe.skipIf(process.platform === "win32")("atomicWrite maxMode ceiling (#226
     await fs.writeFile(target, "x");
     await fs.chmod(target, 0o600);
 
-    await atomicWriteBuffer(target, Buffer.from("y"), { maxMode: 0o644 });
+    await atomicWrite(target, "y", { maxMode: 0o644 });
 
     expect(modeOf(target)).toBe(0o600);
   });

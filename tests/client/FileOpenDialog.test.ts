@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FileOpenDialog from "../../src/client/components/FileOpenDialog.svelte";
-import * as coworkHelpers from "../../src/client/cowork/cowork-helpers.js";
+import * as tauriRuntime from "../../src/client/tauri/runtime.js";
 import { loadRecentFiles, recentFilePaths } from "../../src/client/utils/recentFiles.js";
 import * as serverPaths from "../../src/client/utils/server-paths.js";
 import {
@@ -12,13 +12,14 @@ import {
   API_SESSIONS_CLEAR,
   API_SESSIONS_DELETE,
 } from "../../src/shared/api-paths.js";
-import { RECENT_FILES_KEY } from "../../src/shared/constants.js";
+import { DOCX_UNSUPPORTED_MESSAGE, RECENT_FILES_KEY } from "../../src/shared/constants.js";
 
-vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("../../src/client/tauri/runtime.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 
-vi.mock(import("../../src/client/utils/server-paths.js"), () => ({
+vi.mock(import("../../src/client/utils/server-paths.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
   openServerPath: vi.fn(),
 }));
 
@@ -32,14 +33,13 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 vi.mock(import("../../src/client/utils/fileUpload.js"), () => ({
   API_BASE: "",
-  readFileForUpload: vi.fn(async () => "file-contents"),
 }));
 
 describe("FileOpenDialog unified (#378)", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
     vi.mocked(serverPaths.openServerPath).mockReset();
     fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
     vi.stubGlobal("fetch", fetchMock);
@@ -53,7 +53,7 @@ describe("FileOpenDialog unified (#378)", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
   });
 
   it("renders a single Browse button (no tab toggle, retired #808 testids stay gone)", () => {
@@ -68,7 +68,7 @@ describe("FileOpenDialog unified (#378)", () => {
   });
 
   it("browser runtime: Browse triggers the hidden file input and uploads on change", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
     const onClose = vi.fn();
     const { getByTestId, container } = render(FileOpenDialog, { props: { onClose } });
 
@@ -90,8 +90,41 @@ describe("FileOpenDialog unified (#378)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses a Word file by name, without uploading it (ADR-061)", async () => {
+    const { container, getByText } = render(FileOpenDialog, { onClose: vi.fn() });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(["zip"], "report.docx");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await fireEvent.change(input);
+    await tick();
+    expect(getByText(DOCX_UNSUPPORTED_MESSAGE)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/upload"),
+      expect.anything(),
+    );
+  });
+
+  it("blames the file, not the server, when the browser can't read it", async () => {
+    const { container, findByText } = render(FileOpenDialog, { props: { onClose: vi.fn() } });
+    const file = new File(["x"], "x.md");
+    file.text = () => Promise.reject(new DOMException("gone", "NotReadableError"));
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file] });
+    await fireEvent.change(input);
+    expect(await findByText("The browser couldn't read the file.")).toBeTruthy();
+  });
+
+  it("says the server can't be reached when the upload request fails", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const { container, findByText } = render(FileOpenDialog, { props: { onClose: vi.fn() } });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [new File(["x"], "x.md")] });
+    await fireEvent.change(input);
+    expect(await findByText("Cannot reach server. Is it running?")).toBeTruthy();
+  });
+
   it("Tauri runtime: Browse calls plugin-dialog and opens path editable", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { open } = await import("@tauri-apps/plugin-dialog");
     vi.mocked(open).mockResolvedValue("C:/path/to/file.md");
     vi.mocked(serverPaths.openServerPath).mockResolvedValue({ ok: true });
@@ -109,7 +142,7 @@ describe("FileOpenDialog unified (#378)", () => {
         filters: [
           expect.objectContaining({
             name: "Documents",
-            // Exact, so the absence of docx (ADR-053: .docx ships dark) is asserted.
+            // Exact, so the absence of docx (ADR-061) is asserted.
             extensions: ["htm", "html", "markdown", "md", "pmd", "txt"],
           }),
         ],
@@ -120,7 +153,7 @@ describe("FileOpenDialog unified (#378)", () => {
   });
 
   it("Tauri runtime: cancel (null) is a no-op — no openServerPath, no onClose, no error", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { open } = await import("@tauri-apps/plugin-dialog");
     vi.mocked(open).mockResolvedValue(null);
 
@@ -136,7 +169,7 @@ describe("FileOpenDialog unified (#378)", () => {
   });
 
   it("Recent file click routes through openServerPath (regression guard)", async () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
     vi.mocked(serverPaths.openServerPath).mockResolvedValue({ ok: true });
     const past = "C:/notes/old.md";
     try {
@@ -157,12 +190,12 @@ describe("FileOpenDialog unified (#378)", () => {
   });
 
   it("shows the drop-anywhere hint only in Tauri runtime", () => {
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(false);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(false);
     const browser = render(FileOpenDialog, { props: { onClose: vi.fn() } });
     expect(browser.container.textContent).not.toContain("drop a file anywhere");
     cleanup();
 
-    vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+    vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const tauri = render(FileOpenDialog, { props: { onClose: vi.fn() } });
     expect(tauri.container.textContent).toContain("drop a file anywhere");
   });
@@ -579,7 +612,7 @@ describe("FileOpenDialog unified (#378)", () => {
       expect(browser.queryByTestId("file-open-path-submit")).toBeTruthy();
       cleanup();
 
-      vi.mocked(coworkHelpers.isTauriRuntime).mockReturnValue(true);
+      vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
       const tauri = render(FileOpenDialog, { props: { onClose: vi.fn() } });
       expect(tauri.queryByTestId("file-open-path-input")).toBeNull();
       expect(tauri.queryByTestId("file-open-path-submit")).toBeNull();

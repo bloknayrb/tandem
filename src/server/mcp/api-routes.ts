@@ -3,7 +3,6 @@ import express from "express";
 
 import {
   API_ANNOTATION_REPLY,
-  API_APPLY_CHANGES,
   API_BACKUPS,
   API_BACKUPS_ACKNOWLEDGE,
   API_BACKUPS_RESTORE,
@@ -55,7 +54,6 @@ import { isLoopback } from "../auth/middleware.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import type { Handler } from "./routes/_shared.js";
 import { handleAnnotationReply } from "./routes/annotation-reply.js";
-import { handleApplyChanges } from "./routes/apply-changes.js";
 import { handleListBackups, handleRestoreBackup } from "./routes/backups.js";
 import { handleAcknowledgeKeptEdits } from "./routes/backups-ack.js";
 import { handleClose } from "./routes/close.js";
@@ -527,9 +525,6 @@ export function registerApiRoutes(
 
   app.options(API_CONVERT, mw);
   app.post(API_CONVERT, mw, largeBody, handleConvert);
-
-  app.options(API_APPLY_CHANGES, mw);
-  app.post(API_APPLY_CHANGES, mw, largeBody, handleApplyChanges);
 
   // Raw-markdown source view/edit (#1021). GET is loopback-only (full doc
   // content must not be disclosed to LAN peers, #1121 F5); POST is gated on

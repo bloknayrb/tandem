@@ -189,7 +189,7 @@ describe("force-open keeps the durable annotation envelope (#1813)", () => {
     // cannot pass by accident.
     expect(ann.range.from).not.toBe(before.range.from);
     // Read the STORED range straight out of the map — no refreshRange in front
-    // of it, because the client, `.docx` comment export and
+    // of it, because the client and
     // `tandem_getAnnotations` all read exactly this.
     expect(extractText(live).slice(ann.range.from, ann.range.to)).toBe("second paragraph");
   });

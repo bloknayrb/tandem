@@ -264,8 +264,9 @@ These are what go stale if you delete Tandem without cleaning up:
 
 ## If you enabled Cowork in an earlier version
 
-Tandem's [Cowork setup](glossary.md#cowork-setup) is not in this version ([ADR-055](decisions.md#adr-055-cowork-setup-ships-dark)). If you turned it on in
-v0.28.0 or earlier, updating leaves what it wrote in place and stops maintaining it:
+Tandem's [Cowork setup](glossary.md#cowork-setup) has been removed
+([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)). If you turned it on in v0.28.0
+or earlier, updating leaves what it wrote in place, and Tandem no longer maintains it:
 
 - A Tandem entry in three files in each Cowork workspace: `installed_plugins.json`,
   `known_marketplaces.json` and `cowork_settings.json`. The first of those carries
@@ -378,5 +379,5 @@ On a Linux AppImage, Claude Code's `tandem` entry runs the bridge copy in `bin/<
 - [Troubleshooting → Reset session state](troubleshooting.md#reset-session-state): clearing sessions without removing everything.
 - [CLI → `tandem --uninstall-scrub`](cli.md#tandem---uninstall-scrub): the command behind a clean uninstall.
 - [Security → Privacy](security.md#privacy): what Tandem sends anywhere, and what it never does.
-- [ADR-055](decisions.md#adr-055-cowork-setup-ships-dark): why Cowork setup was taken out, and what that left behind.
+- [ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed): why the Cowork setup was removed, and what still cleans up after it.
 - [Glossary](glossary.md#app-data-directory): the app-data directory and auth token in plain language.

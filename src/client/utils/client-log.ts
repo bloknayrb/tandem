@@ -41,8 +41,8 @@
  * `~/Documents/board-minutes.md` still names the document. A `string` cause is
  * captured verbatim (scrubbed and capped) — kept deliberately, because Tauri
  * `invoke` rejects with the Rust error's `Display` string rather than an
- * `Error`, and dropping that branch would blind the Cowork pre-flight call site
- * to every failure it has. In short: layers 1–3 constrain what we *ask* to be
+ * `Error`, and dropping that branch would blind every such call site
+ * to the failures it has. In short: layers 1–3 constrain what we *ask* to be
  * logged; they cannot vouch for the content of a string handed to us.
  */
 
@@ -250,9 +250,8 @@ function record(level: "warn" | "error", scope: string, event: string, cause: un
   // Coalesce against ANY matching entry, not just the newest one. Two failures
   // alternating (A, B, A, B …) would otherwise consume all 20 slots with two
   // distinct facts and flush every other scope out — and alternation is the
-  // expected shape here, since the Cowork pre-flight is retry-driven and its
-  // catch covers several distinct causes. Matching anywhere makes CAPACITY a
-  // count of distinct facts.
+  // expected shape where a retried call can fail for several causes. Matching
+  // anywhere makes CAPACITY a count of distinct facts.
   const index = buffer.findIndex(
     (entry) =>
       entry.level === level && entry.scope === scope && entry.event === event && entry.key === key,

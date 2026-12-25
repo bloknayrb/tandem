@@ -1,9 +1,8 @@
 /**
- * `snapshotContradicts` is the single question both destructive write paths ask
- * before replacing user text: the `.docx` tracked-changes apply and, since
- * #1629, accepting a suggestion in the editor.
+ * `snapshotContradicts` is the question a destructive write asks before
+ * replacing user text: accepting a suggestion in the editor (#1629).
  *
- * It exists as one function because the `.docx` guard spelled the rule out
+ * It exists as one function because an earlier guard spelled the rule out
  * inline and had already drifted against ITSELF — the truncated branch compared
  * `snapshotSearchPrefix(s)`, the other raw `s.textSnapshot`. Those agree only
  * because `snapshotSearchPrefix` is the identity on a complete snapshot, and a
@@ -38,8 +37,8 @@ describe("snapshotContradicts", () => {
     //
     // An earlier draft of this predicate keyed the carve-out on
     // `typeof !== "string"`, which answered "no contradiction" and let the
-    // delete through — the #1629 defect, inside the fix for #1629. The old
-    // `.docx` guard reached the safe verdict by accident (`actual !== null` is
+    // delete through — the #1629 defect, inside the fix for #1629. An older
+    // inline guard reached the safe verdict by accident (`actual !== null` is
     // always true); this reaches it on purpose and says so.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -55,7 +54,7 @@ describe("snapshotContradicts", () => {
     // The distinction the extraction had to preserve. `snapshotSearchPrefix`
     // collapses absent and empty to the same `""`, so keying the carve-out on
     // it would have made this case silently unguarded — and this is the case
-    // the `.docx` guard has always checked, via `s.textSnapshot !== undefined`.
+    // a `s.textSnapshot !== undefined` test gets right.
     expect(snapshotContradicts(ann({ textSnapshot: "" }), "text arrived here")).toBe(true);
     expect(snapshotContradicts(ann({ textSnapshot: "" }), "")).toBe(false);
   });
@@ -182,8 +181,8 @@ describe("#1767: snapshotSearchPrefix heals a split-pair tail", () => {
 
   it("treats an EMPTY truncated prefix as a contradiction rather than a free pass", () => {
     // **`!actual.startsWith("")` is always false, so an empty prefix does not
-    // weaken the gate — it disarms it entirely**, and the `.docx` apply and the
-    // editor accept both proceed against a snapshot that asserts nothing.
+    // weaken the gate — it disarms it entirely**, and the
+    // editor accept proceeds against a snapshot that asserts nothing.
     // `snapshotSearchPrefix`'s own docblock warns that an empty needle matches
     // at offset 0; the watcher guards on it (`if (probe.length === 0) continue`)
     // and this predicate did not.

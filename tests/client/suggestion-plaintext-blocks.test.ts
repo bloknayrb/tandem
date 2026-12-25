@@ -106,7 +106,7 @@ describe("#1460: a multi-line suggestion in a plaintext document", () => {
 
   it("covers every plaintext-routed format, not just .txt", () => {
     // `getAdapter` falls back to `plaintextAdapter` for anything that is not `md`
-    // or `docx`, so the defect is not a property of the `.txt` extension. A guard
+    // or `pmd`, so the defect is not a property of the `.txt` extension. A guard
     // keyed on the literal string would have looked right and covered one case.
     for (const format of ["html", "log", "csv", "conf"]) {
       const local = new Editor({

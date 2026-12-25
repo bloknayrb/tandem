@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { THEMES } from "../../src/client/hooks/useTandemSettings.js";
 import { THEME_COLOR_META } from "../../src/client/hooks/useTheme.svelte.js";
 
-vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
+vi.mock(import("../../src/client/tauri/runtime.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 

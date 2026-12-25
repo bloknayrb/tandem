@@ -14,8 +14,8 @@ import { loadSettings } from "../../src/client/hooks/useTandemSettings";
 
 // Set BEFORE mount — the tab reads the runtime once at init.
 let tauri = false;
-vi.mock(import("../../src/client/cowork/cowork-helpers"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/client/cowork/cowork-helpers")>();
+vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/tauri/runtime")>();
   return { ...actual, isTauriRuntime: () => tauri };
 });
 
