@@ -165,7 +165,8 @@ macOS Keychain, Linux Secret Service):
   stand-in token kept in `auth-token.stand-in` beside that file, until the real
   one can be read. On Linux a keychain that can't be read counts as one that isn't there,
   unless the empty file `auth-token.in-keychain`, also there, says that it has
-  held the token before. An adopted token is
+  held the token before. If you reset the keychain, delete that marker, or the
+  app keeps using the stand-in. An adopted token is
   never copied into the keychain, so on a machine where the npm install came
   first this entry does not exist, by design. A desktop whose keychain write
   failed on an earlier launch has no entry either, so the entry's absence

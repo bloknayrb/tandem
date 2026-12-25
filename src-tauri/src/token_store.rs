@@ -355,7 +355,7 @@ impl Policy<'_> {
     /// file may be used, but nothing is saved.
     fn without_the_keychain(&self, stand_in: &mut StandIn) -> AuthToken {
         if stand_in.is_none() {
-            if let Some(FileState::Token(value)) = self.file.as_deref().map(read_token_file) {
+            if let Some(FileState::Token(value)) = self.file.as_deref().map(read_token_file_settled) {
                 return AuthToken { value, durable: false };
             }
         }

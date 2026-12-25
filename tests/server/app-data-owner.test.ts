@@ -171,6 +171,7 @@ describe("claimAppDataDir — one-time legacy migration", () => {
     const temp = `${ATOMIC_TEMP_PREFIX}1700000000-abc`;
     fs.writeFileSync(path.join(source, "sessions", temp), "partial");
     fs.writeFileSync(path.join(source, TOKEN_FILE_NAME), "s3cret");
+    fs.writeFileSync(path.join(source, `${TOKEN_FILE_NAME}.stand-in`), "s3cret2");
     fs.writeFileSync(path.join(source, "sessions", "a.json"), "{}");
     fs.writeFileSync(path.join(source, "doc-backups", "y.md"), "# y");
 
@@ -178,7 +179,7 @@ describe("claimAppDataDir — one-time legacy migration", () => {
 
     expect(fs.existsSync(path.join(target, "annotations", "store.lock"))).toBe(false);
     expect(fs.existsSync(path.join(target, "sessions", temp))).toBe(false);
-    expect(fs.existsSync(path.join(target, TOKEN_FILE_NAME))).toBe(false);
+    expect(fs.readdirSync(target).filter((f) => f.startsWith(TOKEN_FILE_NAME))).toEqual([]);
     expect(fs.existsSync(path.join(target, "sessions", "a.json"))).toBe(true);
     expect(fs.existsSync(path.join(target, "doc-backups", "y.md"))).toBe(true);
     // The legacy stamp said `npm`; ours must be the one on disk.
@@ -224,6 +225,21 @@ describe("claimAppDataDir — migration completion marker", () => {
 
   // The headline regression: the product's own printed remedy must not
   // resurrect deleted state.
+  it("still imports an npm install that comes after the desktop shell's own token files (#2570)", async () => {
+    const source = tempDir("legacy-shell-only");
+    const target = tempDir("desktop-shell-only");
+    withLegacyRoot(source);
+    fs.writeFileSync(path.join(source, `${TOKEN_FILE_NAME}.in-keychain`), "");
+    await claimAppDataDir(target, "1.0.0", "desktop");
+    expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(false);
+
+    fs.mkdirSync(path.join(source, "sessions"));
+    fs.writeFileSync(path.join(source, "sessions", "a.json"), "{}");
+    await claimAppDataDir(target, "1.0.0", "desktop");
+    expect(fs.existsSync(path.join(target, "sessions", "a.json"))).toBe(true);
+    expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(true);
+  });
+
   it("does not re-import the legacy tree after the stamp is deleted", async () => {
     const { target } = await migrateOnce();
     fs.rmSync(path.join(target, "sessions", "a.json"));
