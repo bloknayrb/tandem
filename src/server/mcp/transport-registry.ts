@@ -22,7 +22,7 @@
  * the "stop throwing it away" half. Two facts from the SDK shape the design:
  *
  *  1. **One `McpServer` cannot serve two live transports.**
- *     `shared/protocol.js`'s `connect()` throws "Already connected to a
+ *     The SDK's `Protocol.connect()` throws "Already connected to a
  *     transport" when `this._transport` is set. So each session owns its own
  *     `McpServer` instance — the spec's "Shape 2". Tool registration is pure
  *     and cheap, so this costs little.

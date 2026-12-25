@@ -23,7 +23,7 @@ const { constructed, notificationHandlers } = vi.hoisted(() => ({
   notificationHandlers: [] as unknown[],
 }));
 
-vi.mock("@modelcontextprotocol/sdk/server/index.js", () => ({
+vi.mock("@modelcontextprotocol/server", () => ({
   Server: class {
     constructor(info: unknown, options: Record<string, unknown>) {
       constructed.push({ info, options });
@@ -35,7 +35,7 @@ vi.mock("@modelcontextprotocol/sdk/server/index.js", () => ({
     async connect(): Promise<void> {}
   },
 }));
-vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
+vi.mock("@modelcontextprotocol/server/stdio", () => ({
   StdioServerTransport: class {},
 }));
 // The SSE consumer never settles; it is not what this file is about.

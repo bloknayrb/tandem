@@ -1,4 +1,3 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { FlatOffset } from "../../shared/positions/types.js";
 import { toFlatOffset } from "../../shared/positions/types.js";
@@ -17,6 +16,7 @@ import {
 } from "./response.js";
 import { searchRegexInWorker } from "./search-worker.js";
 import { READ_ONLY_TOOL } from "./tool-annotations.js";
+import type { ToolHost } from "./tool-host.js";
 
 export interface SearchMatch {
   from: FlatOffset;
@@ -217,7 +217,7 @@ export function extractContext(
   };
 }
 
-export function registerNavigationTools(server: McpServer): void {
+export function registerNavigationTools(server: ToolHost): void {
   server.registerTool(
     "tandem_search",
     {

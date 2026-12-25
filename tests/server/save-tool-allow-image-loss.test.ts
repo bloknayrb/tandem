@@ -18,7 +18,7 @@
  * forwarding it at all. Every assertion is over the ARGUMENT, mirroring
  * `tests/server/routes/save-allow-image-loss.test.ts` on the route side.
  */
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const saveDocumentToDisk = vi.hoisted(() => vi.fn());

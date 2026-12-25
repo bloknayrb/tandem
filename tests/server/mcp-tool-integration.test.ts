@@ -9,7 +9,7 @@
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
@@ -757,9 +757,9 @@ describe("MCP tool integration — annotation tools", () => {
     })) as { isError?: boolean; content: { type: string; text: string }[] };
 
     expect(result.isError).toBe(true);
-    // Loose on the CODE only: matching Zod's wording pins a dependency's prose,
-    // and matching `/text/` is satisfied by the envelope's own `type: "text"`.
-    expect(result.content[0].text).toMatch(/-32602/);
+    // Loose on the SDK's prefix only: matching Zod's wording pins a dependency's
+    // prose, and matching `/text/` is satisfied by the envelope's own `type: "text"`.
+    expect(result.content[0].text).toMatch(/^Input validation error/);
     // And the other half — a rejection that still wrote is not a rejection.
     expect(map.size).toBe(0);
   });
@@ -934,13 +934,13 @@ describe("MCP tool integration — annotation tools", () => {
       arguments: { type: "note" },
     });
     // `isError` alone is any failure (a missing document, a thrown handler).
-    // The refusal is the input schema's: JSON-RPC InvalidParams (-32602) on the
+    // The refusal is the input schema's, on the
     // `type` argument, before the handler can read a note.
     expect(result.isError).toBe(true);
     const text = (result.content as Array<{ type: string; text?: string }>)[0]?.text ?? "";
-    // Loose on the code and the argument's name, never Zod's or the SDK's
-    // wording, which can change shape (one line or many) on an upgrade.
-    expect(text).toContain("-32602");
+    // Loose on the SDK's prefix and the argument's name, never Zod's wording,
+    // which can change shape (one line or many) on an upgrade.
+    expect(text).toMatch(/^Input validation error/);
     expect(text).toMatch(/\btype\b/);
   });
 
@@ -1301,7 +1301,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
   });
 
   // For Zod schema rejections (refine failures), the MCP server returns a
-  // content payload whose `text` starts with "MCP error -32602: ...". This is
+  // content payload whose `text` starts with "Input validation error: ...". This is
   // a separate response shape from handler-level mcpError() (which returns
   // structured JSON). Tests that expect Zod rejection use rawErrorText().
   function rawErrorText(result: CallToolResponse) {
@@ -1321,7 +1321,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       arguments: { format: "json", writeToDisk: true, outputPath: "subdir/foo.json" },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
     expect(errText).toMatch(/absolute path/i);
   });
 
@@ -1381,7 +1381,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
   });
 
   it("rejects outputPath with \\\\?\\UNC\\ extended UNC prefix", async () => {
@@ -1399,7 +1399,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
   });
 
   it("rejects outputPath with bare \\\\server\\share UNC", async () => {
@@ -1417,7 +1417,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
       },
     });
     const errText = rawErrorText(result);
-    expect(errText).toMatch(/MCP error/);
+    expect(errText).toMatch(/^Input validation error/);
   });
 });
 
