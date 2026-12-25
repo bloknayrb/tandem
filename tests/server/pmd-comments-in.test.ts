@@ -57,6 +57,7 @@ import { clearOpenDocs } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
 import { SRC_FILES, stripComments } from "../helpers/src-tree.js";
+import { expectWithinMs } from "../helpers/timing.js";
 
 const pmd = (body: string, comments: string) =>
   `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n${comments === "" ? "" : `%PMD:comments\n${comments}\n`}%PMD:end\n`;
@@ -225,7 +226,8 @@ describe("a stranger's section", () => {
     importComments(doc, "/t/a.pmd", listed, true);
     importComments(doc, "/t/a.pmd", listed, true);
     // About 1 s here; walking the whole document for each comment took 20 s.
-    expect(performance.now() - start).toBeLessThan(8000);
+    // Under coverage it measured 6 to 9 s, the profiler and not the code.
+    expectWithinMs(performance.now() - start, 8000, "importComments walks the document once");
     expect(textAt(doc, notesOf(doc)[n - 1])).toBe("here");
   });
 
