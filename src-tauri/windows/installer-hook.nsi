@@ -53,8 +53,13 @@
 ;   - curl by absolute path in the system folder, never by bare name, which
 ;     would search the user-writable install directory.
 ;
-; This file is included before Tauri defines ${MAINBINARYNAME} and $PassiveMode.
-; The macros may use them, because they expand later; the functions may not.
+; This file is included before Tauri names the folder that holds nsis_tauri_utils
+; and before it defines ${MAINBINARYNAME} and $PassiveMode. The macros may use
+; them, because they expand later. A function compiles where it stands, so one
+; that calls the plugin can't stand here: makensis stops with "Plugin not found".
+; NSIS_HOOK_PREFINISHPAGE is the one hook Tauri inserts outside any section after
+; that point, so the functions are made there. Were Tauri to drop that hook, the
+; calls below would name missing functions and the installer would not build.
 ; ---------------------------------------------------------------------------
 
 !define TANDEM_SHELL_EXE "tandem-desktop.exe"
@@ -176,8 +181,10 @@ Function ${un}TandemSaveAndClose
 FunctionEnd
 !macroend
 
-!insertmacro TandemSaveAndCloseFunction ""
-!insertmacro TandemSaveAndCloseFunction "un."
+!macro NSIS_HOOK_PREFINISHPAGE
+    !insertmacro TandemSaveAndCloseFunction ""
+    !insertmacro TandemSaveAndCloseFunction "un."
+!macroend
 
 ; MUI2 gives this to the next page defined, which is Tauri's Welcome page.
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE TandemWelcomeLeave

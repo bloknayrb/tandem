@@ -141,10 +141,21 @@ function saveFirstViolations(source: string): string[] {
     typeof needle === "string" ? fn.indexOf(needle) : fn.search(needle);
 
   // Where it runs.
-  rule("defined for the installer", src.includes('!insertmacro TandemSaveAndCloseFunction ""'));
+  // Tauri includes this file before it names its plugin folder, so a plugin call
+  // that compiles on the spot stops makensis. A macro body compiles later.
+  const functions = block(src, "!macro NSIS_HOOK_PREFINISHPAGE", "!macroend");
+  rule(
+    "defined for the installer",
+    functions.includes('!insertmacro TandemSaveAndCloseFunction ""'),
+  );
   rule(
     "defined for the uninstaller",
-    src.includes('!insertmacro TandemSaveAndCloseFunction "un."'),
+    functions.includes('!insertmacro TandemSaveAndCloseFunction "un."'),
+  );
+  const atInclude = src.replace(/^!macro [\s\S]*?^!macroend$/gm, "");
+  rule(
+    "compiles nothing from a Tauri plugin at include time",
+    !/nsis_tauri_utils::|!insertmacro/.test(atInclude),
   );
   const leave = /^!define MUI_PAGE_CUSTOMFUNCTION_LEAVE (\w+)$/m.exec(src)?.[1];
   rule(
@@ -256,6 +267,12 @@ describe("the installer saves before it closes Tandem", () => {
       "closes the app before its server",
       'KillProcessCurrentUser "${TANDEM_SHELL_EXE}"',
       'KillProcessCurrentUser "node-sidecar.exe"',
+    ],
+    [
+      "functions made where the file is included",
+      "compiles nothing from a Tauri plugin at include time",
+      /!macro NSIS_HOOK_PREFINISHPAGE\n([\s\S]*?)!macroend\n/,
+      "$1",
     ],
     ["a bare curl", "runs curl from the system folder only", "$SYSDIR\\curl.exe", "curl.exe"],
     ["an endless request", "bounds every curl call", "--max-time 5 ", ""],
