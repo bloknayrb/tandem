@@ -20,7 +20,7 @@ import { installContextMenu } from "./context-menu/install";
 // Schema-defining extensions (nodes + marks + static plugins) live in one shared
 // module so the editor and tests register the same schema — see editor-extensions.ts.
 import { buildSchemaExtensions } from "./editor-extensions";
-import { makeEditorProps } from "./editor-props";
+import { makeEditorProps, PASTE_RULES } from "./editor-props";
 import { AnnotationExtension, annotationPluginKey } from "./extensions/annotation";
 import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
@@ -258,6 +258,7 @@ $effect(() => {
       // Joins a Markdown file's hand-wrapped lines on screen; decorations only.
       SoftWrapExtension.configure({ getFormat: () => format ?? undefined }),
     ],
+    enablePasteRules: PASTE_RULES,
     editorProps: makeEditorProps(
       untrack(() => spellcheckOn),
       () => format ?? undefined,

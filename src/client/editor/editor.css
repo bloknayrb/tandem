@@ -130,17 +130,19 @@
 
 /* GFM task lists (#982): a `listItem` with a non-null `checked` attribute
  * renders a checkbox widget (`.tandem-list-checkbox`, decoration — see
- * list-item-checkbox.ts) as its first child, before the paragraph. Lay the
- * item out as a row and drop the bullet marker; plain list items (no
- * `data-checked`) are unaffected. Tokens only. */
+ * list-item-checkbox.ts) as its first child, before the paragraph. Drop the
+ * bullet marker and use two columns: the box, then everything else stacked, so
+ * a nested list or second paragraph sits below the first line, not beside it.
+ * Plain list items (no `data-checked`) are unaffected. Tokens only. */
 .tandem-editor li[data-checked] {
   list-style: none;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--tandem-space-2);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--tandem-space-2);
 }
 .tandem-editor li[data-checked] > .tandem-list-checkbox {
-  flex: 0 0 auto;
+  grid-column: 1;
   /* Nudge the box onto the first text line. */
   margin-top: 0.25em;
   cursor: pointer;
@@ -152,7 +154,7 @@
   margin: 0;
 }
 .tandem-editor li[data-checked] > :not(.tandem-list-checkbox) {
-  flex: 1 1 auto;
+  grid-column: 2;
   min-width: 0;
 }
 .tandem-editor li[data-checked="true"] {

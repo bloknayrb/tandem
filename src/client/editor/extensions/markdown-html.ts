@@ -29,7 +29,8 @@ import { ReplaceStep } from "@tiptap/pm/transform";
  * They use `parseHTML: () => null` so the attribute is NEVER reconstructed from
  * pasted/loaded HTML — it is a server-Y.Doc-only attribute. Re-deriving it from
  * the DOM would let pasted content masquerade as raw passthrough and serialize
- * back as un-escaped source, corrupting the document.
+ * back as un-escaped source, corrupting the document. A copy between two files
+ * in Tandem keeps them another way (`utils/tandem-copy.ts`), not through HTML.
  *
  * Splitting a raw line (Enter in a `.pmd` directive marker, an HTML block)
  * makes the new, empty half an ordinary paragraph. Otherwise it stayed raw,
@@ -87,7 +88,7 @@ export const MarkdownHtmlExtension = Extension.create({
 export const RAW_ATTRS = ["markdownHtml", "markdownRaw", "markdownFrontmatter"] as const;
 
 /** A paragraph that holds Markdown source as text (an HTML block, a raw `.pmd` block, frontmatter). */
-export function isRaw(node: PmNode | null | undefined): node is PmNode {
+export function isRaw(node: PmNode | null | undefined): boolean {
   return !!node && node.type.name === "paragraph" && RAW_ATTRS.some((k) => node.attrs[k]);
 }
 

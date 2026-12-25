@@ -121,6 +121,16 @@ Select some text and click **Link** on the selection popup or the formatting bar
 
 Clicking a link to a web page opens it in your default browser. A relative link to another Markdown, plain-text or HTML file opens that file in a new Tandem tab, resolved from the current document's folder; a link that points outside that folder is refused, and so is a relative link in a document that hasn't been saved to disk yet.
 
+### Copy and Paste
+
+**Into a Markdown document.** Text copied from Word, Google Docs, Outlook, Gmail, Excel or a web page keeps its headings, bold and italic, links, lists, checklists, tables and code blocks. Colors, fonts and the blank paragraphs used as spacing are left out, because a Markdown file has no place for them. Text that is written in Markdown becomes formatting. In other text that has blank lines, a blank line starts a paragraph and a single line end is kept as a line break. Text with no blank line in it, such as a list of names, gets a paragraph for each line. Spaces before a bullet or at the start of a paragraph are left out; the indents of code and outlines are kept. Text that was wrapped at a fixed width, as in an old e-mail, becomes one paragraph.
+
+**Into a plain-text document.** The text goes in line for line, exactly as copied.
+
+**Paste as plain text** (`Ctrl+Shift+V`, or **Paste as Raw Text** in the right-click menu) leaves all formatting out, and shows Markdown as the characters it is.
+
+**Out of Tandem.** Programs that take formatting get it, including table lines and checkboxes. A plain-text program gets one line for each paragraph, with `-` or a number in front of list items and tabs between table cells. Between two Markdown documents in the same window nothing is lost, footnotes and HTML included.
+
 ### Collapsing Sections
 
 Hover over a heading and a small chevron appears to its left. Click it to collapse everything under that heading, down to the next heading of the same or a higher level; click it again to expand. A collapsed heading keeps its chevron visible so you can find your way back. Collapsing is a personal view: it only hides the section on your screen, doesn't change the file, and isn't shared with the AI. Tandem remembers which sections you collapsed in each file (not in scratchpads or uploaded files).

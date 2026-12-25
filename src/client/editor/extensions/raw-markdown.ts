@@ -16,6 +16,10 @@ import { Mark } from "@tiptap/core";
  * NEVER reconstructed from pasted/loaded HTML — the mark only ever originates
  * from the collaboration (Y.Doc) binding, so re-deriving it from the DOM would
  * let pasted spans masquerade as raw source and corrupt the document on save.
+ * Two other places make one, both from text they check first: Markdown pasted as
+ * text (`utils/markdown-paste.ts`: `<br>`, `<kbd>`, `<sub>`, `<sup>` without
+ * attributes, and an image within a line), and a copy made in Tandem
+ * (`utils/tandem-copy.ts`).
  */
 export const RawMarkdownMark = Mark.create({
   name: "rawMarkdown",
