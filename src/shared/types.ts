@@ -574,9 +574,8 @@ export interface SessionData {
    * Persisting this deliberately makes read-only sticky. Before it, restarting
    * silently downgraded a read-only tab to writable — which is the bug, since
    * the autosave gates stop protecting the file — but that accident was also
-   * the only way back to editable, and read-only is otherwise a one-way door
-   * (`openFromDisk` only upgrades; `handleAlreadyOpen` never downgrades).
-   * Accepted knowingly; an explicit downgrade affordance is #1590.
+   * the only way back to editable. No later open downgrades it: the way
+   * back is the status bar's "Make editable" (#1590, `make-editable.ts`).
    *
    * Absent means false — that is the shape of every record written before this
    * field existed, and of every writable document today.
@@ -814,6 +813,7 @@ export interface TandemNotification {
     | "session-restored"
     | "general-error"
     | "file-reloaded"
+    | "made-editable"
     | "review-pending"
     | "external-conflict"
     | "read-only-file"

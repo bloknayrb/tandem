@@ -13,6 +13,7 @@ import {
   backupBrokenJsonFile,
   createIntegrationsStore,
   INTEGRATIONS_FILE_NAME,
+  IntegrationsMalformedError,
   MAX_BROKEN_BACKUPS,
   normalizeLocalhostUrls,
   sweepBrokenIntegrationsBackupsOnStartup,
@@ -66,6 +67,28 @@ describe("createIntegrationsStore", () => {
     const store = createIntegrationsStore(tmpDir);
     const result = await store.read();
     expect(result).toEqual(emptyIntegrationsFile());
+  });
+
+  // #2145: a restart that retries must not take a half-written file for "no
+  // integration", nor file it away as broken while it is being written.
+  it.each([
+    ["half-written", '{"schemaVersion": 4, "integr'],
+    ["empty", ""],
+    ["without a version", "{}"],
+  ])("readOrThrowIfMalformed() throws on a %s file, and leaves it alone", async (_what, raw) => {
+    const store = createIntegrationsStore(tmpDir);
+    await fs.promises.writeFile(store.filePath, raw);
+    await expect(store.readOrThrowIfMalformed()).rejects.toBeInstanceOf(IntegrationsMalformedError);
+    expect(await fs.promises.readdir(tmpDir)).toEqual([INTEGRATIONS_FILE_NAME]);
+    // Control: `read` still answers empty and keeps a copy.
+    expect(await store.read()).toEqual(emptyIntegrationsFile());
+    expect(await fs.promises.readdir(tmpDir)).toContain(BROKEN_BACKUPS_DIR_NAME);
+  });
+
+  it("readOrThrowIfMalformed() still answers empty when there is no file", async () => {
+    expect(await createIntegrationsStore(tmpDir).readOrThrowIfMalformed()).toEqual(
+      emptyIntegrationsFile(),
+    );
   });
 
   it("write() then read() round-trips a populated config", async () => {

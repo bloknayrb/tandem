@@ -114,6 +114,8 @@ const EXCLUDED: Record<string, string> = {
   "post API_OPEN": "driven as the setup step: it opens the document every other route acts on",
   "post API_UPLOAD":
     "opens a second document from a multipart body; the open path is covered by API_OPEN",
+  "post API_DOCUMENT_MAKE_EDITABLE":
+    "Tandem's own window only, and it clears a flag or opens a new document; driven in make-editable.test.ts",
   "post API_WINDOW_COPY":
     "what a window held when the server restarted (#2837), sent as a Y.Doc state rather than JSON; driven in window-copy.test.ts",
   "post API_SCRATCHPAD": "opens a new document; the open path is covered by API_OPEN",

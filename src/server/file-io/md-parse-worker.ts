@@ -48,7 +48,7 @@ interface Limits {
 }
 
 export type WorkerRequest =
-  | ({ kind: "md"; text: string; math: boolean } & Limits)
+  | ({ kind: "md"; text: string; math: boolean; evenTables: boolean } & Limits)
   | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
   | ({ kind: "pmd-view"; text: string } & Limits)
   | ({ kind: "pmd-save"; diskText: string; editedJson: string; maxComments: number } & Limits)

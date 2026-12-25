@@ -34,7 +34,7 @@ import {
 } from "../annotations/sync.js";
 import { carryThreadFieldsTrustOnRename } from "../annotations/thread-answers-trust.js";
 import { wireAnnotationStore } from "../documents/annotation-wiring.js";
-import { readPendingConflict } from "../documents/conflict.js";
+import { changedOnDiskSince, readPendingConflict } from "../documents/conflict.js";
 import {
   clearDirtyState,
   isDirty,
@@ -419,12 +419,8 @@ export async function saveDocumentToDisk(
     try {
       const stat = await fs.stat(docState.filePath);
       // Compare to the session's mtime — if the file changed externally, skip
-      // We use a 1-second tolerance because fs.watch debounce + atomic rename
-      // can cause minor mtime drift
       const meta = getOrCreateDocument(safeDocId).getMap(Y_MAP_DOCUMENT_META);
-      const lastSavedAt = meta.get(Y_MAP_SAVED_AT_VERSION) as number | undefined;
-      // If the file is newer than our last save, someone else modified it
-      if (lastSavedAt && stat.mtimeMs > lastSavedAt + 1000) {
+      if (changedOnDiskSince(stat.mtimeMs, meta.get(Y_MAP_SAVED_AT_VERSION))) {
         return {
           status: "skipped",
           reason: "File modified externally",
@@ -464,7 +460,7 @@ export async function saveDocumentToDisk(
         endReadOnlyFileEpisode(safeDocId, doc);
         return { status: "skipped", reason: "No unsaved changes", skipCode: "NO_CHANGES" };
       }
-      if (!gateReadOnlyFileSave(safeDocId, doc, docState.filePath, source)) {
+      if (!(await gateReadOnlyFileSave(safeDocId, doc, docState.filePath, source))) {
         return {
           status: "skipped",
           reason: READ_ONLY_FILE_SKIP_REASON,

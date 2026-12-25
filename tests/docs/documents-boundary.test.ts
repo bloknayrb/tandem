@@ -395,6 +395,7 @@ const FAN_IN = [
   "server/mcp/routes/document-raw.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/routes/make-editable.ts -> server/documents/make-editable.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/read-only-file.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/mode-release.ts -> server/documents/registry.ts (value) x1",
@@ -448,6 +449,7 @@ const FAN_OUT = [
   "server/documents/conflict.ts -> shared/origins.ts (value) x1",
   "server/documents/conflict.ts -> shared/types.ts (type) x1",
   "server/documents/conflict.ts -> shared/utils.ts (value) x1",
+  "server/documents/read-only-file.ts -> server/file-watcher.ts (value) x1",
   "server/documents/read-only-file.ts -> server/notifications.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/constants.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/origins.ts (value) x1",
@@ -531,6 +533,20 @@ const FAN_OUT = [
   // size check reads the limit), and an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
   "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
+  "server/documents/editable-tier.ts -> server/file-io/short-names.ts (value) x1",
+  "server/documents/editable-tier.ts -> server/mcp/repo-files.ts (value) x1",
+  "server/documents/editable-tier.ts -> server/platform.ts (value) x1",
+  "server/documents/editable-tier.ts -> shared/constants.ts (value) x1",
+  "server/documents/editable-tier.ts -> shared/editable-tier.ts (type) x1",
+  "server/documents/make-editable.ts -> server/file-io/line-endings.ts (value) x1",
+  "server/documents/make-editable.ts -> server/file-io/markdown.ts (value) x1",
+  "server/documents/make-editable.ts -> server/notifications.ts (value) x1",
+  "server/documents/make-editable.ts -> server/session/manager.ts (value) x1",
+  "server/documents/make-editable.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/make-editable.ts -> shared/constants.ts (value) x1",
+  "server/documents/make-editable.ts -> shared/editable-tier.ts (type) x1",
+  "server/documents/make-editable.ts -> shared/origins.ts (value) x1",
+  "server/documents/make-editable.ts -> shared/utils.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/notifications.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/session/manager.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/yjs/provider.ts (value) x1",
@@ -650,6 +666,8 @@ const FAN_OUT = [
   // recovery's own merge of two files' tombstones) carries its records over.
   "server/documents/short-name-records.ts -> server/annotations/orphan-sweep.ts (value) x1",
   "server/documents/short-name-records.ts -> server/annotations/rename-recovery.ts (value) x1",
+  // #2362: the shape of the callback `wireAnnotationStore` hands to that module.
+  "server/documents/stale-session-anchors.ts -> server/annotations/rename-recovery.ts (type) x1",
   // The four below serve one check: was the moved annotation file fully loaded
   // into the document, so that rewriting it cannot drop anything.
   "server/documents/short-name-records.ts -> server/annotations/schema.ts (value) x1",

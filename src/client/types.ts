@@ -1,5 +1,6 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type * as Y from "yjs";
+import type { EditableTier } from "../shared/editable-tier";
 
 export interface DocListEntry {
   id: string;
@@ -13,6 +14,8 @@ export interface DocListEntry {
    * renamable (scratchpads/uploads use Save As). See #1017.
    */
   source: "file" | "upload";
+  /** Set by the server on a read-only document the user can edit (#1590). */
+  editable?: EditableTier;
 }
 
 export interface OpenTab extends DocListEntry {

@@ -48,6 +48,8 @@ One line per file, taken from its opening lines.
 - [launcher-child-env.md](launcher-child-env.md): what the launched Claude Code inherits from
   Tandem's environment and what it reads, with the options for #2479; decision still owed
   (2026-11-24).
+- [launcher-cli-refusals.md](launcher-cli-refusals.md): what the launched Claude Code reports when it
+  refuses to start or can't safety-check a tool call, and what could not be seen (2026-12-24).
 - [per-client-identity-spec.md](per-client-identity-spec.md): a design spec for telling
   concurrent clients apart; its transport-multiplexing part shipped as ADR-045.
 - [session-identity-transport-probe.md](session-identity-transport-probe.md): a proposed probe

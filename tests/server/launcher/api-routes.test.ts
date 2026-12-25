@@ -24,9 +24,12 @@ import {
 import { ReaperNeedsDesktopAppError } from "../../../src/server/launcher/reaper-path.js";
 import { SettingsNewerError } from "../../../src/server/launcher/settings.js";
 import type { RespawnResult, Supervisor } from "../../../src/server/launcher/supervisor.js";
+import { createOwnWindowPolicy } from "../../../src/server/models/own-window.js";
 import { TAURI_HOSTNAME } from "../../../src/shared/constants.js";
 import {
   DEFAULT_LAUNCHER_SETTINGS,
+  LAUNCHER_ERROR_CONVERSATION_UNAVAILABLE,
+  LAUNCHER_ERROR_NO_ACCOUNT_QUESTION,
   LAUNCHER_ERROR_OFF_NOT_SAVED,
   LAUNCHER_ERROR_REAPER_NOT_FOUND,
   type LauncherSettings,
@@ -55,6 +58,8 @@ interface FakeSupervisorOpts {
   updateSettings?: (patch: LauncherSettingsPatch) => Promise<LauncherSettings>;
   /** What the supervisor is acting on (#2195). */
   appliedSettings?: LauncherSettings | null;
+  safetyCheckForcedOn?: boolean;
+  carryOnHook?: () => void;
 }
 
 const FAKE_SESSION_ID = "11111111-1111-4111-8111-111111111111";
@@ -72,6 +77,10 @@ function makeFakeSupervisor(opts: FakeSupervisorOpts = {}): Supervisor {
       await opts.startFreshHook?.(cwd);
       return opts.respawnResult ?? { spawned: true };
     },
+    carryOnAfterAccountSwitch: async () => {
+      await opts.carryOnHook?.();
+      return opts.respawnResult ?? { spawned: true };
+    },
     refreshConfigured: async () => {},
     startAfterSetup: async () => "unknown" as const,
     resumeAfterLicence: async () => {},
@@ -80,6 +89,7 @@ function makeFakeSupervisor(opts: FakeSupervisorOpts = {}): Supervisor {
     updateSettings:
       opts.updateSettings ?? (async (patch) => ({ ...DEFAULT_LAUNCHER_SETTINGS, ...patch })),
     appliedSettings: () => opts.appliedSettings ?? null,
+    safetyCheckForcedOn: () => opts.safetyCheckForcedOn ?? false,
     status: () =>
       opts.running
         ? {
@@ -885,6 +895,7 @@ describe("loopback vs LAN redaction for running:false (T6)", () => {
       stop: async () => {},
       relaunch: async () => ({ spawned: true }),
       startFresh: async () => ({ spawned: true }),
+      carryOnAfterAccountSwitch: async () => ({ spawned: true }),
       refreshConfigured: async () => {},
       startAfterSetup: async () => "unknown" as const,
       resumeAfterLicence: async () => {},
@@ -892,6 +903,7 @@ describe("loopback vs LAN redaction for running:false (T6)", () => {
       startByUser: async () => ({ spawned: true }),
       updateSettings: async () => DEFAULT_LAUNCHER_SETTINGS,
       appliedSettings: () => null,
+      safetyCheckForcedOn: () => false,
       status: () => ({ running: false, lastError: "spawn-failed" as const }),
     };
     const { app: appLoop } = makeApp(baseDeps(sup));
@@ -931,6 +943,7 @@ describe("/status try/catch on supervisor throw (B4)", () => {
       stop: async () => {},
       relaunch: async () => ({ spawned: true }),
       startFresh: async () => ({ spawned: true }),
+      carryOnAfterAccountSwitch: async () => ({ spawned: true }),
       refreshConfigured: async () => {},
       startAfterSetup: async () => "unknown" as const,
       resumeAfterLicence: async () => {},
@@ -938,6 +951,7 @@ describe("/status try/catch on supervisor throw (B4)", () => {
       startByUser: async () => ({ spawned: true }),
       updateSettings: async () => DEFAULT_LAUNCHER_SETTINGS,
       appliedSettings: () => null,
+      safetyCheckForcedOn: () => false,
       status: () => {
         throw new Error("simulated supervisor crash");
       },
@@ -958,6 +972,7 @@ describe("/status try/catch on supervisor throw (B4)", () => {
       stop: async () => {},
       relaunch: async () => ({ spawned: true }),
       startFresh: async () => ({ spawned: true }),
+      carryOnAfterAccountSwitch: async () => ({ spawned: true }),
       refreshConfigured: async () => {},
       startAfterSetup: async () => "unknown" as const,
       resumeAfterLicence: async () => {},
@@ -965,6 +980,7 @@ describe("/status try/catch on supervisor throw (B4)", () => {
       startByUser: async () => ({ spawned: true }),
       updateSettings: async () => DEFAULT_LAUNCHER_SETTINGS,
       appliedSettings: () => null,
+      safetyCheckForcedOn: () => false,
       status: () => {
         throw new Error("simulated");
       },
@@ -1707,7 +1723,12 @@ describe("GET /api/launcher/settings (#2195)", () => {
   });
 
   it("an unreadable file shows what the supervisor is acting on, not the fallback", async () => {
-    const applied = { startMode: "auto", lifetime: "idle", idleMinutes: 10 } as const;
+    const applied = {
+      startMode: "auto",
+      lifetime: "idle",
+      idleMinutes: 10,
+      skipSafetyCheck: false,
+    } as const;
     const deps = baseDeps(makeFakeSupervisor({ appliedSettings: applied }));
     fs.writeFileSync(path.join(deps.settingsBase, "launcher-settings.json"), "{ truncated");
     const { app } = makeApp(deps);
@@ -1715,10 +1736,28 @@ describe("GET /api/launcher/settings (#2195)", () => {
     expect(res.body).toEqual({ settings: applied, unreadable: true, keptLastGood: true });
   });
 
+  it("a safety check turned back on but not saved reads as on, whatever the file says", async () => {
+    const deps = baseDeps(makeFakeSupervisor({ safetyCheckForcedOn: true }));
+    fs.writeFileSync(
+      path.join(deps.settingsBase, "launcher-settings.json"),
+      JSON.stringify({ version: 1, ...DEFAULT_LAUNCHER_SETTINGS, skipSafetyCheck: true }),
+    );
+    const { app } = makeApp(deps);
+    const res = await request(app, "GET", "/api/launcher/settings");
+    expect(res.body).toEqual({
+      settings: { ...DEFAULT_LAUNCHER_SETTINGS, skipSafetyCheck: false },
+    });
+  });
+
   it("a readable file is answered from the file, whatever the supervisor last read", async () => {
     const deps = baseDeps(
       makeFakeSupervisor({
-        appliedSettings: { startMode: "auto", lifetime: "idle", idleMinutes: 10 },
+        appliedSettings: {
+          startMode: "auto",
+          lifetime: "idle",
+          idleMinutes: 10,
+          skipSafetyCheck: false,
+        },
       }),
     );
     const { app } = makeApp(deps);
@@ -1765,7 +1804,13 @@ describe("POST /api/launcher/settings (#2195)", () => {
     expect(res.status).toBe(200);
     expect(
       JSON.parse(fs.readFileSync(path.join(deps.settingsBase, "launcher-settings.json"), "utf8")),
-    ).toEqual({ version: 1, startMode: "auto", lifetime: "idle", idleMinutes: 5 });
+    ).toEqual({
+      version: 1,
+      startMode: "auto",
+      lifetime: "idle",
+      idleMinutes: 5,
+      skipSafetyCheck: false,
+    });
     expect(started).toBe(0);
   });
 
@@ -2184,5 +2229,119 @@ describe("GET /api/launcher/status — the failed bind and the bound transports 
     expect((await request(app, "GET", "/api/launcher/status")).body).not.toHaveProperty(
       "boundTransports",
     );
+  });
+});
+
+describe("Tandem's own window decides (#2727, #2387)", () => {
+  // As a desktop sidecar: `request`'s default Origin is the app's window. A
+  // page on another port of this computer passes the shared origin gate.
+  const ownWindow = createOwnWindowPolicy({ getBound: () => null, desktop: true });
+  const OTHER_PAGE = { Origin: "http://127.0.0.1:8080" };
+
+  async function carryOn(
+    opts: FakeSupervisorOpts,
+    extra: { body?: object; headers?: Record<string, string>; policy?: boolean } = {},
+  ) {
+    const calls: string[] = [];
+    const sup = makeFakeSupervisor({
+      carryOnHook: () => calls.push("carry-on"),
+      relaunchHook: async () => {
+        calls.push("relaunch");
+      },
+      ...opts,
+    });
+    const deps = baseDeps(sup);
+    const { app } = makeApp(extra.policy === false ? deps : { ...deps, ownWindow });
+    const res = await request(
+      app,
+      "POST",
+      "/api/launcher/relaunch",
+      { nonce: await freshNonce(app), allowAccountSwitch: true, ...extra.body },
+      extra.headers,
+    );
+    return { status: res.status, code: (res.body as { code?: string } | null)?.code, calls };
+  }
+
+  it("carries on from the app's own window, and only then", async () => {
+    expect(await carryOn({})).toMatchObject({ status: 200, calls: ["carry-on"] });
+    expect(await carryOn({}, { headers: OTHER_PAGE })).toMatchObject({ status: 403, calls: [] });
+    expect(await carryOn({}, { policy: false })).toMatchObject({ status: 403, calls: [] });
+  });
+
+  it("takes no folder beside it, and anything but `true` is a plain relaunch", async () => {
+    expect(await carryOn({}, { body: { cwd: os.homedir() } })).toMatchObject({
+      status: 400,
+      calls: [],
+    });
+    expect(await carryOn({}, { body: { allowAccountSwitch: "true" } })).toMatchObject({
+      status: 200,
+      calls: ["relaunch"],
+    });
+  });
+
+  it.each([
+    ["no-account-question", LAUNCHER_ERROR_NO_ACCOUNT_QUESTION],
+    ["conversation-unavailable", LAUNCHER_ERROR_CONVERSATION_UNAVAILABLE],
+  ] as const)("answers %s with its own 409", async (why, code) => {
+    expect(await carryOn({ respawnResult: { spawned: false, why } })).toMatchObject({
+      status: 409,
+      code,
+    });
+  });
+
+  async function setSkip(value: boolean, headers?: Record<string, string>, fails = false) {
+    const patches: LauncherSettingsPatch[] = [];
+    const sup = makeFakeSupervisor({
+      updateSettings: async (patch) => {
+        patches.push(patch);
+        if (fails) throw new SettingsNewerError();
+        return { ...DEFAULT_LAUNCHER_SETTINGS, ...patch };
+      },
+    });
+    const { app } = makeApp({ ...baseDeps(sup), ownWindow });
+    const res = await request(
+      app,
+      "POST",
+      "/api/launcher/settings",
+      { nonce: await freshNonce(app), patch: { skipSafetyCheck: value } },
+      headers,
+    );
+    return { status: res.status, code: (res.body as { code?: string }).code, patches };
+  }
+
+  it("skips the check only for the app's own window; any allowed page may bring it back", async () => {
+    expect(await setSkip(true)).toMatchObject({
+      status: 200,
+      patches: [{ skipSafetyCheck: true }],
+    });
+    expect(await setSkip(true, OTHER_PAGE)).toMatchObject({ status: 403, patches: [] });
+    expect(await setSkip(false, OTHER_PAGE)).toMatchObject({ status: 200 });
+  });
+
+  it("says when the check is back but could not be saved", async () => {
+    expect(await setSkip(false, undefined, true)).toMatchObject({
+      status: 409,
+      code: LAUNCHER_ERROR_OFF_NOT_SAVED,
+    });
+    expect(await setSkip(true, undefined, true)).toMatchObject({
+      status: 409,
+      code: "LAUNCHER_SETTINGS_NEWER",
+    });
+  });
+});
+
+describe("what Claude Code itself stopped or limited, on the status (#2339, #2387)", () => {
+  it.each([
+    [{ running: false, restartPending: true, startRefusal: "config" }, "startRefusal"],
+    [
+      { ...makeFakeSupervisor({ running: true }).status(), actionsUnchecked: "no-check" },
+      "actionsUnchecked",
+    ],
+  ] as const)("%j reaches loopback and never the LAN", async (status, field) => {
+    const sup: Supervisor = { ...makeFakeSupervisor(), status: () => status };
+    const loop = await request(makeApp(baseDeps(sup)).app, "GET", "/api/launcher/status");
+    expect(loop.body).toHaveProperty(field);
+    const lan = makeApp(baseDeps(sup), { remoteAddress: "192.168.1.50" }).app;
+    expect((await request(lan, "GET", "/api/launcher/status")).body).not.toHaveProperty(field);
   });
 });

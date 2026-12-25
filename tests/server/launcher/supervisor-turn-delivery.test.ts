@@ -2273,7 +2273,8 @@ describe("#2125 — a crash restart whose integrations read fails", () => {
   });
 
   it("a start() whose read straddles a breaker trip does not spawn", async () => {
-    const { sup } = makeSupervisor();
+    // Not the harness's 0 ms: the start's read has to come before the restart's.
+    const { sup } = makeSupervisor({ restartBackoffsMs: [30] });
     await sup.startFresh(cwdDir);
     const startRead = deferred<string>();
     let startPass: (() => Promise<string>) | undefined;
@@ -2759,6 +2760,7 @@ describe("#2195 — Start (startByUser)", () => {
       startMode: "on-click",
       lifetime: "idle",
       idleMinutes: 1,
+      skipSafetyCheck: false,
     });
     // The child runs by "stop when idle", not the fallback's "always".
     pushJson(child1, RESULT_OK);
@@ -3080,7 +3082,12 @@ describe("#2195 — review fixes", () => {
         await held;
         return {
           source: "default",
-          settings: { startMode: "on-click", lifetime: "always", idleMinutes: 30 },
+          settings: {
+            startMode: "on-click",
+            lifetime: "always",
+            idleMinutes: 30,
+            skipSafetyCheck: false,
+          },
         };
       },
     });
@@ -4567,5 +4574,444 @@ describe("#2199 — no Claude Code to start: nothing is spawned, and nothing is 
     writeIntegrations([]);
     await expect(sup.relaunch()).resolves.toEqual({ spawned: false, why: "no-integration" });
     expect(children).toHaveLength(0);
+  });
+});
+
+// --- #2727, #2339, #2387, #2678: what Claude Code says about the session ------
+
+const launcherSession = () => path.join(baseDir, "launcher-session.json");
+const savedConversation = () =>
+  (JSON.parse(fs.readFileSync(launcherSession(), "utf8")) as { sessionId: string }).sessionId;
+const argvOf = (n: number) => (vi.mocked(spawn).mock.calls[n - 1][1] as string[]).slice(2);
+const resumedId = (n: number) => {
+  const args = argvOf(n);
+  const at = args.indexOf("--resume");
+  return at === -1 ? null : args[at + 1];
+};
+
+/** Child 1 saves a conversation and stops; child 2 resumes it. */
+async function resumeSavedConversation(extra: ExtraOpts = {}) {
+  const first = makeSupervisor().sup;
+  await first.startFresh(cwdDir);
+  await first.stop();
+  const id = savedConversation();
+  const { sup, emit } = makeSupervisor(extra);
+  await sup.start();
+  const child2 = await nthChild(2);
+  expect(resumedId(2)).toBe(id);
+  return { sup, emit, child2, id };
+}
+
+/** The account texts are Claude Code's documented ones: the stop itself could
+ * not be produced (docs/spikes/launcher-cli-refusals.md). */
+const ACCOUNT_CHANGED = {
+  type: "result",
+  subtype: "error_during_execution",
+  is_error: true,
+  errors: [
+    "This session was started with someone@example.com. Re-run with --allow-account-switch to continue.",
+  ],
+};
+
+const refusedStart = (reason: string) => ({
+  type: "result",
+  subtype: "error_during_execution",
+  is_error: true,
+  startup_failure_reason: reason,
+  errors: ["it would not start"],
+});
+
+describe("#2727: the saved conversation belongs to another account", () => {
+  it("stops, keeps the conversation and starts nothing until the user chooses", async () => {
+    const { sup, emit, child2, id } = await resumeSavedConversation();
+    pushJson(child2, ACCOUNT_CHANGED);
+    await waitFor(() => sup.status().lastError === "account-changed", "the account question");
+    await settle();
+    expect(child2.kills).toEqual(["SIGTERM"]);
+    expect(savedConversation()).toBe(id);
+
+    emit(annotationEvent());
+    await sleep(50);
+    expect(children).toHaveLength(2);
+    expect(stoppedStatusOf(sup)).toMatchObject({ running: false, lastError: "account-changed" });
+    expect(logText()).not.toContain("someone@example.com");
+  });
+
+  it.each([
+    ["before the exit", true],
+    ["after the exit", false],
+  ])(
+    "reads the text off stderr, %s, and keeps the address out of the log",
+    async (_when, first) => {
+      const { sup, child2, id } = await resumeSavedConversation();
+      const say = () =>
+        child2.stderr.write(
+          "This session was started with someone@example.com\nsecond line someone@example.com\n",
+        );
+      if (first) {
+        say();
+        await settle();
+        // An MCP server prints here too: a running Claude is not judged by it.
+        expect(sup.status().running).toBe(true);
+      }
+      exitChild(child2, 1, null, true);
+      if (!first) say();
+      child2.stdout.end();
+      child2.stderr.end();
+      await waitFor(() => sup.status().lastError === "account-changed", "the account question");
+      await sleep(50);
+      expect(children).toHaveLength(2);
+      expect(savedConversation()).toBe(id);
+      expect(logText()).not.toContain("someone@example.com");
+    },
+  );
+
+  it("carrying on resumes that conversation with the flag, for that one start", async () => {
+    const { sup, child2, id } = await resumeSavedConversation();
+    pushJson(child2, ACCOUNT_CHANGED);
+    await waitFor(() => sup.status().lastError === "account-changed", "the account question");
+    await waitFor(() => child2.signalCode !== null, "child 2's exit");
+    expect(await sup.carryOnAfterAccountSwitch()).toEqual({ spawned: true });
+    const child3 = await nthChild(3);
+    expect(resumedId(3)).toBe(id);
+    expect(argvOf(3)).toContain("--allow-account-switch");
+    expect(sup.status().lastError).toBeUndefined();
+
+    exitChild(child3, 1);
+    await nthChild(4);
+    expect(argvOf(4)).not.toContain("--allow-account-switch");
+  });
+
+  it("starting fresh drops the old conversation and never sends the flag", async () => {
+    const { sup, child2, id } = await resumeSavedConversation();
+    pushJson(child2, ACCOUNT_CHANGED);
+    await waitFor(() => sup.status().lastError === "account-changed", "the account question");
+    await sup.startFresh();
+    await nthChild(3);
+    expect(resumedId(3)).toBeNull();
+    expect(argvOf(3)).not.toContain("--allow-account-switch");
+    expect(savedConversation()).not.toBe(id);
+  });
+
+  it("carrying on refuses when nothing was asked, and never starts a fresh conversation instead", async () => {
+    const { sup, child2 } = await resumeSavedConversation();
+    expect(await sup.carryOnAfterAccountSwitch()).toEqual({
+      spawned: false,
+      why: "no-account-question",
+    });
+    expect(child2.killed).toBe(false);
+
+    pushJson(child2, ACCOUNT_CHANGED);
+    await waitFor(() => sup.status().lastError === "account-changed", "the account question");
+    await waitFor(() => child2.signalCode !== null, "child 2's exit");
+    fs.unlinkSync(launcherSession());
+    expect(await sup.carryOnAfterAccountSwitch()).toEqual({
+      spawned: false,
+      why: "conversation-unavailable",
+    });
+    expect(children).toHaveLength(2);
+    expect(sup.status().lastError).toBe("account-changed");
+  });
+
+  it("carrying on works while the stopped Claude is still exiting", async () => {
+    const { sup, child2, id } = await resumeSavedConversation();
+    pushJson(child2, ACCOUNT_CHANGED);
+    // No wait for the exit: the buttons are on screen from this moment.
+    while (sup.status().lastError !== "account-changed") await Promise.resolve();
+    expect(await sup.carryOnAfterAccountSwitch()).toEqual({ spawned: true });
+    await nthChild(3);
+    expect(resumedId(3)).toBe(id);
+    expect(argvOf(3)).toContain("--allow-account-switch");
+  });
+
+  it("after a finished turn, a quoted flag neither stops Claude nor hides its later errors", async () => {
+    const { sup, child2, id } = await resumeSavedConversation();
+    child2.stderr.write("some server says: pass --allow-account-switch\n");
+    await settle();
+    pushJson(child2, { type: "result", subtype: "success", is_error: false, result: "Hello." });
+    pushJson(child2, ACCOUNT_CHANGED);
+    await settle();
+    expect(child2.killed).toBe(false);
+    child2.stderr.write("some server says: pass --allow-account-switch\nFATAL: out of memory\n");
+    await settle();
+    exitChild(child2, 134);
+    await nthChild(3);
+    expect(resumedId(3)).toBe(id);
+    expect(sup.status().lastError).toBeUndefined();
+    expect(logText()).toContain("FATAL: out of memory");
+  });
+
+  it("a fresh Claude that prints the same words is not asked about", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    pushJson(children[0], ACCOUNT_CHANGED);
+    await settle();
+    expect(children[0].killed).toBe(false);
+    expect(sup.status().lastError).toBeUndefined();
+  });
+});
+
+describe("#2339: Claude Code refuses to start and says why", () => {
+  it("keeps the conversation however often it repeats, then stops with the reason", async () => {
+    onSpawn = (child, index) => {
+      if (index === 0) return;
+      child.once("spawn", () => {
+        pushJson(child, refusedStart("config_file_invalid"));
+        setTimeout(() => child.exitCode === null && exitChild(child, 1), 5);
+      });
+    };
+    const first = makeSupervisor().sup;
+    await first.startFresh(cwdDir);
+    await first.stop();
+    const id = savedConversation();
+    const { sup } = makeSupervisor();
+    await sup.start();
+    await waitFor(() => sup.status().lastError === "start-refused", "the refusal to settle");
+    expect(sup.status()).toMatchObject({ running: false, startRefusal: "config" });
+    expect(children.length).toBeGreaterThan(3);
+    for (let n = 2; n <= children.length; n++) expect(resumedId(n)).toBe(id);
+    expect(savedConversation()).toBe(id);
+    expect(logText()).toContain("config_file_invalid");
+  });
+
+  it("a conversation Claude Code cannot find is dropped at once", async () => {
+    const { child2, id } = await resumeSavedConversation();
+    pushJson(child2, refusedStart("resume_target_not_found"));
+    await settle();
+    exitChild(child2, 1);
+    await nthChild(3);
+    expect(resumedId(3)).toBeNull();
+    expect(savedConversation()).not.toBe(id);
+  });
+
+  it("hands the unread wake to the next start", async () => {
+    const { emit, child2 } = await resumeSavedConversation();
+    emit(annotationEvent());
+    expect(texts(child2)).toEqual([SUPERVISOR_WAKE_PROMPT]);
+    pushJson(child2, refusedStart("cli_version_too_old"));
+    await settle();
+    exitChild(child2, 1);
+    const child3 = await nthChild(3);
+    expect(texts(child3)).toEqual([SUPERVISOR_WAKE_PROMPT]);
+  });
+});
+
+describe("#2387, #2678: actions Claude Code could not safety-check", () => {
+  const noted = (sup: Supervisor) => {
+    const status = sup.status();
+    return status.running ? status.actionsUnchecked : undefined;
+  };
+  const unchecked = (cause: string) => ({
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    result: "I couldn't edit it.",
+    terminal_reason: "completed",
+    api_error_status: null,
+    errors: ["[auto_mode_unchecked] 1 action was not checked"],
+    permission_denials: [
+      {
+        tool_name: "mcp__tandem__tandem_edit",
+        tool_input: { newText: "SECRET TEXT" },
+        auto_mode_unchecked: cause,
+      },
+    ],
+  });
+
+  it("no check in the session: said until the next spawn, and Claude keeps running", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    pushJson(children[0], unchecked("no_check_in_session"));
+    await waitFor(() => noted(sup) === "no-check", "the note");
+    pushJson(children[0], RESULT_OK);
+    await settle();
+    expect(sup.status()).toMatchObject({ running: true, actionsUnchecked: "no-check" });
+    expect(children[0].killed).toBe(false);
+    expect(logText()).toContain("mcp__tandem__tandem_edit");
+    expect(logText()).not.toContain("SECRET TEXT");
+    await sup.relaunch();
+    await nthChild(2);
+    expect((sup.status() as { actionsUnchecked?: unknown }).actionsUnchecked).toBeUndefined();
+  });
+
+  it("no answer this time: cleared by the next turn without one", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    pushJson(children[0], unchecked("no_verdict"));
+    await waitFor(() => noted(sup) === "no-verdict", "the note");
+    pushJson(children[0], RESULT_OK);
+    await waitFor(() => noted(sup) === undefined, "the note to clear");
+  });
+});
+
+describe("#2145: a crash restart that meets a half-written integrations.json", () => {
+  it("tries again instead of staying stopped with no error", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const reads = interceptIntegrationsReads((n, pass) =>
+      n === 1 ? Promise.resolve('{"schemaVersion": 4, "integr') : pass(),
+    );
+    try {
+      exitChild(children[0], 1);
+      await nthChild(2);
+    } finally {
+      reads.restore();
+    }
+    expect(sup.status().running).toBe(true);
+    expect(fs.existsSync(path.join(baseDir, "integrations.json"))).toBe(true);
+  });
+});
+
+describe("#2387: the setting that skips the safety check", () => {
+  const ON = {
+    startMode: "auto",
+    lifetime: "always",
+    idleMinutes: 30,
+    skipSafetyCheck: true,
+  } as const;
+  const settingsFile = () => path.join(baseDir, "launcher-settings.json");
+  const saveSettings = (s: object) =>
+    fs.writeFileSync(settingsFile(), JSON.stringify({ version: 1, ...s }));
+  const allowed = (n: number) => {
+    const args = argvOf(n);
+    return args[args.indexOf("--allowedTools") + 1].split(",");
+  };
+  const EDIT = "mcp__tandem__tandem_edit";
+
+  it("is off unless saved on, and adds the four document tools and no other", async () => {
+    const { sup } = makeSupervisor();
+    await sup.start();
+    await nthChild(1);
+    const before = allowed(1);
+    expect(before).not.toContain(EDIT);
+    await sup.updateSettings({ skipSafetyCheck: true });
+    await nthChild(2);
+    expect(children[0].killed).toBe(true);
+    const added = allowed(2).filter((rule) => !before.includes(rule));
+    expect(added.map((rule) => rule.replace(/^mcp__(plugin_tandem_)?tandem__/, "")).sort()).toEqual(
+      [
+        "tandem_appendContent",
+        "tandem_appendContent",
+        "tandem_edit",
+        "tandem_edit",
+        "tandem_editList",
+        "tandem_editList",
+        "tandem_save",
+        "tandem_save",
+      ],
+    );
+  });
+
+  it("keeps the conversation when it is switched, both ways", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const id = savedConversation();
+    await sup.updateSettings({ skipSafetyCheck: true });
+    await nthChild(2);
+    expect(resumedId(2)).toBe(id);
+    await sup.updateSettings({ skipSafetyCheck: false });
+    await nthChild(3);
+    expect(resumedId(3)).toBe(id);
+    expect(allowed(3)).not.toContain(EDIT);
+  });
+
+  it("an unrelated save, or the same value again, restarts nothing", async () => {
+    saveSettings(ON);
+    const { sup } = makeSupervisor();
+    await sup.start();
+    await nthChild(1);
+    expect(allowed(1)).toContain(EDIT);
+    await sup.updateSettings({ skipSafetyCheck: true });
+    await sup.updateSettings({ idleMinutes: 45 });
+    await settle();
+    expect(children).toHaveLength(1);
+  });
+
+  it("Off stops the running Claude even when no other could be started", async () => {
+    saveSettings(ON);
+    let refusal: AiRefusal | null = null;
+    const { sup } = makeSupervisor({ aiRefusal: () => refusal });
+    await sup.start();
+    const child1 = await nthChild(1);
+    refusal = LICENCE_REFUSAL;
+    await sup.updateSettings({ skipSafetyCheck: false });
+    expect(child1.killed).toBe(true);
+    expect(children).toHaveLength(1);
+    expect(sup.status().running).toBe(false);
+  });
+
+  it("Off holds for this run even when it cannot be saved, and the caller hears of it", async () => {
+    saveSettings(ON);
+    const { sup } = makeSupervisor();
+    await sup.start();
+    await nthChild(1);
+    // A file from a newer Tandem is never overwritten.
+    fs.writeFileSync(settingsFile(), JSON.stringify({ version: 2, ...ON }));
+    await expect(sup.updateSettings({ skipSafetyCheck: false })).rejects.toThrow(/newer Tandem/);
+    const child2 = await nthChild(2);
+    expect(allowed(2)).not.toContain(EDIT);
+    expect(sup.appliedSettings()).toMatchObject({ skipSafetyCheck: false });
+    exitChild(child2, 1);
+    await nthChild(3);
+    expect(allowed(3)).not.toContain(EDIT);
+  });
+
+  it("an Off that could not be saved goes in with the next save that can", async () => {
+    saveSettings(ON);
+    const { sup } = makeSupervisor();
+    await sup.start();
+    await nthChild(1);
+    fs.writeFileSync(settingsFile(), JSON.stringify({ version: 2, ...ON }));
+    await expect(sup.updateSettings({ skipSafetyCheck: false })).rejects.toThrow(/newer Tandem/);
+    expect(sup.safetyCheckForcedOn()).toBe(true);
+    saveSettings(ON);
+    expect(await sup.updateSettings({ idleMinutes: 45 })).toMatchObject({ skipSafetyCheck: false });
+    expect(sup.safetyCheckForcedOn()).toBe(false);
+    expect(JSON.parse(fs.readFileSync(settingsFile(), "utf8"))).toMatchObject({
+      skipSafetyCheck: false,
+      idleMinutes: 45,
+    });
+  });
+
+  it.each([
+    ["unreadable", () => fs.writeFileSync(settingsFile(), "{ truncated")],
+    ["missing", () => fs.unlinkSync(settingsFile())],
+    ["not exactly true", () => saveSettings({ ...ON, skipSafetyCheck: "true" })],
+  ])("a file that is now %s takes the grant away at the next start", async (_what, spoil) => {
+    saveSettings(ON);
+    const { sup } = makeSupervisor();
+    await sup.start();
+    const child1 = await nthChild(1);
+    expect(allowed(1)).toContain(EDIT);
+    spoil();
+    exitChild(child1, 1);
+    await nthChild(2);
+    expect(allowed(2)).not.toContain(EDIT);
+  });
+
+  it("an Off saved while a crash restart is reading its plan reaches that restart", async () => {
+    saveSettings(ON);
+    const { sup } = makeSupervisor();
+    await sup.start();
+    const child1 = await nthChild(1);
+    const read = deferred<string>();
+    let pass1: (() => Promise<string>) | undefined;
+    const reads = interceptIntegrationsReads((n, pass) => {
+      if (n !== 1) return pass();
+      pass1 = pass;
+      return read.promise;
+    });
+    try {
+      exitChild(child1, 1);
+      await waitFor(() => reads.count() >= 1, "the restart's read");
+      const saved = sup.updateSettings({ skipSafetyCheck: false });
+      await settle();
+      read.resolve(await (pass1 as () => Promise<string>)());
+      await saved;
+      await waitFor(() => sup.status().running, "a running Claude");
+    } finally {
+      reads.restore();
+    }
+    expect(allowed(children.length)).not.toContain(EDIT);
   });
 });
