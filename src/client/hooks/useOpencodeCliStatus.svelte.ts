@@ -5,11 +5,13 @@ import {
   type BareNameLaunchable,
   type OpencodeCliPresence,
   type OpencodeCliStatusResponse,
+  type OpencodeNpmPackage,
 } from "../../shared/integrations/contract.js";
 
 export interface OpencodeCliStatusState {
   readonly presence: OpencodeCliPresence | null;
   readonly bareNameLaunchable: boolean | null;
+  readonly unfinishedInstall: OpencodeNpmPackage | null;
   readonly loading: boolean;
   readonly error: string | null;
   refetch: () => Promise<void>;
@@ -26,6 +28,7 @@ export function createOpencodeCliStatus(
 ): OpencodeCliStatusState {
   let presence = $state<OpencodeCliPresence | null>(null);
   let bareNameLaunchable = $state<boolean | null>(null);
+  let unfinishedInstall = $state<OpencodeNpmPackage | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
 
@@ -46,6 +49,7 @@ export function createOpencodeCliStatus(
       if (!mounted || isStale()) return;
       presence = body.presence;
       bareNameLaunchable = readLaunchable(body);
+      unfinishedInstall = body.unfinishedInstall ?? null;
       error = null;
     } catch (err) {
       if (!mounted || isStale()) return;
@@ -80,6 +84,9 @@ export function createOpencodeCliStatus(
     },
     get bareNameLaunchable() {
       return bareNameLaunchable;
+    },
+    get unfinishedInstall() {
+      return unfinishedInstall;
     },
     get loading() {
       return loading;

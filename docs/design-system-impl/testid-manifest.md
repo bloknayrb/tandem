@@ -127,6 +127,15 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `editor/extensions/heading-collapse.ts`; backs 7 Playwright locators in
   `tests/e2e/heading-collapse.spec.ts`
 
+### Properties list (front matter)
+
+- `properties-panel`, `properties-toggle`, `properties-as-text`, `properties-why-text`
+- `property-row`, `property-name`, `property-value`, `property-problem`, `property-remove`
+- `property-item`, `property-item-add`, `property-item-remove` (chips of a list)
+- `property-add`, and its form: `property-add-form`, `property-add-kind`, `property-add-name`,
+  `property-add-problem`, `property-add-submit`, `property-add-cancel`
+  (`src/client/editor/properties/`)
+
 ### Selection popup (audience-first, ADR-027)
 - `popup-{annotate-btn,annotation-input,note-submit,comment-submit,highlight-{*},show-formatbar-btn}`
 - `popup-annotation-submit` — the composer's primary submit (note or comment,
@@ -217,20 +226,23 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   for an unseen Claude answer on a user's comment, #2360), `comment-thread`, `reply-{*}`,
   `reply-import-byline-{*}` (Word reviewer byline on imported note replies, #1000),
   `reply-suggestion-{*}` and `accept-reply-btn-{*}` (a reply's suggested text
-  on a comment thread, and its Accept button while the parent is pending).
+  on a comment thread, and its Accept button while the parent is pending),
+  `reply-suggestion-view-{*}` (switches that text to its word-by-word changes, #2062).
   (`reply-thread-expand-{*}` + `reply-thread-overlay*` retired with the
   portaled overlay — A13 #798, Bryan decision 2026-06-01.)
 - Suggestion + import variants: `suggestion-diff-{*}`,
   `suggestion-original-truncated-{*}` (the original was stored cut at 200
   characters, so the comparison is partial),
-  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`
+  `annotation-import-byline-{*}`, `annotation-select-checkbox-{*}`, `annotation-pick-checkbox-{*}`
 - Margin column: `margin-column-{*}`, `margin-bubble-{*}`, `margin-anchor-dot`
   (the leader line's anchor dot),
   `margin-leaders-{*}`, `margin-pin-btn-{*}` (pin a crowd-minimized card open;
   lives on the bubble wrapper, not in the card header, so it never appears in
   the side rail)
 - Batch + bulk: `batch-promote-{bar,count,clear,confirm,commit,cancel}`,
-  `bulk-{confirm,cancel,accept,dismiss}-btn`. Since #1444 the batch promote is
+  `bulk-{confirm,cancel,accept,dismiss}-btn`, and select mode (#989)
+  `bulk-{select,select-done,accept-selected,dismiss-selected}-btn`,
+  `bulk-select-all`, `bulk-selected-count`. Since #1444 the batch promote is
   two-step, and `batch-promote-confirm` names the button that **requests** the
   confirm while `batch-promote-commit` is the one that performs it — the name
   drifted from the meaning, and it was kept anyway because this set may gain a
@@ -325,6 +337,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   write; every format since #1238), `external-conflict-reload-anyway-btn`
   (ADR-057 PR 3 — shown only after Reload was refused because the unsaved
   edits could not be kept)
+- `make-editable-btn` (#1590 — beside the "Review Only" pill; absent when there is no way to edit)
 - `read-only-file-banner`, `read-only-file-overwrite-btn` (absent on Windows),
   `read-only-file-dismiss-btn`, `read-only-file-live` (#2273 — ask before
   overwriting a file that is read-only on disk)
@@ -337,6 +350,11 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `version-history-live` (ADR-057 PR 2 — every backup of a document, restorable by name),
   `version-history-compare`, `version-history-compare-view`, `version-history-compare-back`
   (PR 4 — compare a backup with the document now)
+- `comments-export-open` (annotations panel header), `comments-export-modal`,
+  `comments-export-close`, `comments-export-notes`, `comments-export-highlights`,
+  `comments-export-resolved`, `comments-export-preview`, `comments-export-empty`,
+  `comments-export-nothing-selected`, `comments-export-copy`, `comments-export-save`,
+  `comments-export-status`, `comments-export-live` (Export comments)
 - `diff-view`, `diff-line` (`data-kind` add/remove/same/gap), `diff-none`, `diff-truncated`,
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)

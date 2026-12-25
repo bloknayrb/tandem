@@ -52,6 +52,7 @@ import {
 import { withInternal } from "../../shared/origins.js";
 import { publishedOwnerFields } from "../sessions/ownership.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
+import { editableTier } from "./editable-tier.js";
 
 export interface OpenDoc {
   id: string;
@@ -254,11 +255,13 @@ function notifyOpenDocsWritten(): void {
  * An entry as the `Y_MAP_OPEN_DOCUMENTS` broadcast publishes it: the tool
  * shape ({@link toDocListEntry}, which `tandem_listDocuments` also returns and
  * which therefore never carries owner fields) plus, flag on, the owner fields
- * (`publishedOwnerFields`). Flag off it is exactly the tool shape.
+ * (`publishedOwnerFields`), and for a read-only document how it can be edited
+ * (`editable`, #1590). Otherwise it is exactly the tool shape.
  */
 function toPublishedEntry(d: OpenDoc) {
   const owner = publishedOwnerFields(d.id);
-  return owner === undefined ? toDocListEntry(d) : { ...toDocListEntry(d), ...owner };
+  const editable = editableTier(d);
+  return { ...toDocListEntry(d), ...(editable ? { editable } : {}), ...owner };
 }
 
 /** The ids of the rooms the last broadcast wrote: `CTRL_ROOM` and each published document still open. */
@@ -349,13 +352,18 @@ export function openDocument(entry: OpenDoc): void {
  *
  * A throw from `prepare` propagates and skips the broadcast, matching the
  * hand-rolled sequences this replaces: a failed open must not publish a tab.
+ *
+ * `activate: false` adds the tab without switching to it, for a document the
+ * user did not ask for: activating moves every window, and Claude's calls that
+ * name no document (#2837).
  */
 export async function openDocumentWhenReady(
   entry: OpenDoc,
   prepare: () => void | Promise<void>,
+  { activate = true }: { activate?: boolean } = {},
 ): Promise<void> {
   openDocs.set(entry.id, entry);
-  setActive(entry.id);
+  if (activate) setActive(entry.id);
   await prepare();
   broadcastOpenDocs();
 }
@@ -422,6 +430,18 @@ export async function updateDocumentWhenReady(
 ): Promise<void> {
   openDocs.set(entry.id, entry);
   await prepare();
+  broadcastOpenDocs();
+}
+
+/**
+ * Clear a document's read-only flag and publish it, without activating. Only
+ * `make-editable.ts` calls this (#1590). The entry object is kept, because an
+ * operation in flight compares it to learn whether the tab was closed.
+ */
+export function allowEditing(id: string): void {
+  const entry = openDocs.get(id);
+  if (!entry) return;
+  entry.readOnly = false;
   broadcastOpenDocs();
 }
 

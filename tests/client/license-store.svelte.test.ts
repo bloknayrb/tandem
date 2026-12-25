@@ -463,10 +463,113 @@ describe("licenseStore — a poll superseded by set()", () => {
   });
 });
 
-// The `status === null` row is deliberately NOT here: `stop()` never clears
-// `status` and `set()` always assigns a non-null one, so within this file the
-// singleton has held a status since the first describe's `beforeEach`. That row
-// needs a fresh module instance and lives in `settings-license-tab.test.ts`.
+/**
+ * The desktop window opens before its server is up, so the first poll fails.
+ * Each test takes a FRESH module instance: `stop()` never clears `status`, so
+ * the shared singleton above has held one since the first `beforeEach`, and
+ * with a status there is no early retry to observe.
+ */
+describe("licenseStore — before the first answer", () => {
+  let store: typeof licenseStore;
+  let hidden = false;
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    fetchLicenseStatus.mockReset();
+    fetchLicenseStatus.mockRejectedValue(new Error("ECONNREFUSED"));
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    hidden = false;
+    Object.defineProperty(document, "hidden", { get: () => hidden, configurable: true });
+    vi.resetModules();
+    store = (await import("../../src/client/hooks/useLicense.svelte")).licenseStore;
+    expect(store.status).toBeNull();
+  });
+
+  afterEach(() => {
+    store.stop();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    delete (document as unknown as { hidden?: boolean }).hidden;
+  });
+
+  /** The first poll has failed; the retry is pending. */
+  async function startAndFail(): Promise<void> {
+    store.start();
+    await flush();
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(1);
+    expect(store.statusUnavailable).toBe(true);
+  }
+
+  it("asks again every second until the server answers, then every 60 s", async () => {
+    await startAndFail();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(2);
+
+    fetchLicenseStatus.mockResolvedValue(TRIAL(14));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(3);
+    expect(store.status).toEqual(TRIAL(14));
+    expect(store.statusUnavailable).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it("a failure after a known status waits for the normal interval", async () => {
+    fetchLicenseStatus.mockResolvedValueOnce(TRIAL(14));
+    store.start();
+    await flush();
+    await store.refresh(); // fails
+    expect(store.statusUnavailable).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("stop() cancels the pending retry", async () => {
+    await startAndFail();
+    store.stop();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("a poll failing after stop() schedules nothing", async () => {
+    store.start();
+    store.stop();
+    await flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("set() cancels the pending retry", async () => {
+    await startAndFail();
+    store.set(LICENSED);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("a window hidden while the retry is pending polls once when it comes back", async () => {
+    await startAndFail();
+    hidden = true;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(1);
+
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("a read still waiting for its answer is not overtaken by a retry", async () => {
+    await startAndFail();
+    fetchLicenseStatus.mockReturnValue(new Promise(() => {}));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(fetchLicenseStatus).toHaveBeenCalledTimes(2);
+  });
+});
 
 /**
  * #1521: the Surface-A provider rebuild is retired. A keyless install refuses

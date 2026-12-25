@@ -60,6 +60,8 @@ export interface RailContentOptions {
   getVisibleAnnotations: () => Annotation[];
   /** First remaining review target, for `activeOrFirstPending`'s fallback branch. */
   getFirstReviewTarget: () => Annotation | undefined;
+  /** Escape closed the reveal: let go of whatever else is holding the rail open. */
+  onEscapeClose?: () => void;
 }
 
 export interface RailContentModel {
@@ -71,8 +73,11 @@ export interface RailContentModel {
   readonly activeAnnotationId: string | null;
   setCapturedAnchor(anchor: CapturedAnchor | null): void;
   setActiveAnnotationId(id: string | null): void;
-  /** Open the reveal over a collapsed rail, remembering which document it belongs to. */
-  openReveal(): void;
+  /**
+   * Open the reveal over a collapsed rail, remembering which document it belongs
+   * to. Escape then focuses `returnFocusTo()`, or the editor without one.
+   */
+  openReveal(returnFocusTo?: () => HTMLElement | null): void;
   /** Tear the reveal down. Idempotent. */
   closeReveal(): void;
   /** Attach the editor's current selection to the next chat message. */
@@ -97,6 +102,8 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   // the document-switch effect already writes one of its own dependencies
   // (`chatReveal`, read unconditionally) and converges anyway.
   let chatRevealDocumentId: string | null = null;
+  // Plain for the same reason: read once, when Escape closes the reveal.
+  let returnFocus: (() => HTMLElement | null) | undefined;
   let capturedAnchor = $state<CapturedAnchor | null>(null);
   let activeAnnotationId = $state<string | null>(null);
 
@@ -104,14 +111,16 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
     if (!chatReveal) return;
     chatReveal = false;
     chatRevealDocumentId = null;
+    returnFocus = undefined;
   }
 
-  function openReveal(): void {
+  function openReveal(returnFocusTo?: () => HTMLElement | null): void {
     // A command reveal is intentionally independent from hover-float state and
     // saved rail/Solo preferences. Pinned rails simply switch to Chat, so this
     // is a no-op when the rail is already up.
     if (opts.getEffectiveRightVisible()) return;
     chatRevealDocumentId = opts.getActiveTabId();
+    returnFocus = returnFocusTo;
     chatReveal = true;
   }
 
@@ -150,13 +159,24 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
       const rail = document.querySelector(".rail-shell-right");
       // A click inside the rail is a click on the reveal itself.
       if (target && rail?.contains(target)) return;
+      // A margin dot still in reach is about to show its card in this reveal
+      // (#928); closing first would make the panel blink.
+      if (target instanceof Element && target.closest('[data-density="stub"]')) return;
       closeReveal();
     };
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      // A reply or edit box in a card cancels itself on Escape; closing the
+      // panel around it would throw away the comment being read as well.
+      const target = event.target;
+      if (target instanceof HTMLTextAreaElement && target.closest(".tandem-annotation-card"))
+        return;
       event.preventDefault();
+      const back = returnFocus?.();
       closeReveal();
-      opts.getEditor()?.view.focus();
+      opts.onEscapeClose?.();
+      if (back) back.focus({ preventScroll: true });
+      else opts.getEditor()?.view.focus();
     };
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onEscape, true);

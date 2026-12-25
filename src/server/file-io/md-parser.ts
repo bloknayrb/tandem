@@ -7,6 +7,7 @@ import remarkParse from "remark-parse";
 import { type Processor, unified } from "unified";
 import { DOLLAR_REFERENCE } from "../../shared/math/scan.js";
 import { parseWithMath } from "./md-math.js";
+import { squareTables } from "./md-tree.js";
 
 // Split out of `markdown.ts` (which re-exports both) so the parse worker
 // (`md-parse-worker.ts`, #2610) bundles the parser and nothing else.
@@ -50,12 +51,19 @@ const holdsDollar = (text: string): boolean => text.includes("$") || DOLLAR_REFE
  * because math needs a look at the whole text first (`parseWithMath`).
  */
 export const mdParser = {
-  /** `math: false` reads formulas as prose, as the versions before document model 6 did. */
-  parse(text: string, { math = true } = {}): Root {
-    if (!math || !holdsDollar(text)) return processor.parse(text) as Root;
-    return parseWithMath(
-      text,
-      (syntax, tree) => newProcessor().use(remarkMath, syntax, tree).parse(text) as Root,
-    );
+  /**
+   * `math: false` reads formulas as prose, as the versions before document model 6
+   * did; `evenTables: false` leaves short table rows short, as those before 7 did.
+   */
+  parse(text: string, { math = true, evenTables = true } = {}): Root {
+    const root =
+      !math || !holdsDollar(text)
+        ? (processor.parse(text) as Root)
+        : parseWithMath(
+            text,
+            (syntax, tree) => newProcessor().use(remarkMath, syntax, tree).parse(text) as Root,
+          );
+    if (evenTables) squareTables(root);
+    return root;
   },
 };

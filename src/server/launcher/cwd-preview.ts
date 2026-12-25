@@ -29,7 +29,7 @@ import path from "node:path";
 
 import type { LauncherCwdPreview } from "../../shared/launcher/contract.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
-import { resolveRouteCwdAsync, resolveSafeCwdAsync, samePath } from "./supervisor.js";
+import { resolveRouteCwdAsync, resolveSafeCwdAsync, samePath } from "./safe-cwd.js";
 
 /** Cap on how many trailing segments a distinguishing label may carry before it
  * is elided. Three fits the status pill; beyond that the label stops being a

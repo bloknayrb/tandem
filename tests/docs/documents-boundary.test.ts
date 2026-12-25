@@ -289,6 +289,7 @@ const FAN_IN = [
   "server/file-io/index.ts -> server/documents/block-count.ts (value) x1",
   // The .pmd adapter caps the blocks its worker may read by the same floor.
   "server/file-io/pmd-adapter.ts -> server/documents/block-count.ts (value) x1",
+  "server/index.ts -> server/documents/crash-saves.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
@@ -352,7 +353,14 @@ const FAN_IN = [
   // #2273: the read-only-file prompt, the conflict flag's sibling. Its state
   // is server memory the save path, close and the resolve route all consult.
   "server/mcp/document-service.ts -> server/documents/read-only-file.ts (value) x1",
+  // #2619: what happens to a session whose document did not reopen, and the
+  // copying out of the unsaved edits that failure would strand.
+  "server/mcp/document-service.ts -> server/documents/restore-failure.ts (value) x1",
+  // #2618: a save that leaves the file too large to open again says so.
+  "server/mcp/document-service.ts -> server/documents/file-size-notice.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/stranded-edits.ts (value) x1",
   // The last run's tab order, read as the restore starts and applied as it opens.
+  "server/mcp/document-service.ts -> server/documents/restore-window.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/tab-order.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/watcher.ts (value) x1",
   // The restore path, by its name on the seam. This edge replaced a dynamic
@@ -387,6 +395,7 @@ const FAN_IN = [
   "server/mcp/routes/document-raw.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/routes/make-editable.ts -> server/documents/make-editable.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/read-only-file.ts (value) x1",
   "server/mcp/routes/read-only-file.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/mode-release.ts -> server/documents/registry.ts (value) x1",
@@ -396,6 +405,7 @@ const FAN_IN = [
   "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/scratchpad.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/upload.ts -> server/documents/open.ts (value) x1",
+  "server/mcp/routes/window-copy.ts -> server/documents/window-copy.ts (value) x1",
   // #2358 PR 5a-3: the published ownership state's republish, restore and guard.
   "server/ownership-publish.ts -> server/documents/registry.ts (value) x1",
   "server/startup-file.ts -> server/documents/open.ts (value) x1",
@@ -439,6 +449,7 @@ const FAN_OUT = [
   "server/documents/conflict.ts -> shared/origins.ts (value) x1",
   "server/documents/conflict.ts -> shared/types.ts (type) x1",
   "server/documents/conflict.ts -> shared/utils.ts (value) x1",
+  "server/documents/read-only-file.ts -> server/file-watcher.ts (value) x1",
   "server/documents/read-only-file.ts -> server/notifications.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/constants.ts (value) x1",
   "server/documents/read-only-file.ts -> shared/origins.ts (value) x1",
@@ -522,12 +533,48 @@ const FAN_OUT = [
   // size check reads the limit), and an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
   "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
+  "server/documents/editable-tier.ts -> server/file-io/short-names.ts (value) x1",
+  "server/documents/editable-tier.ts -> server/mcp/repo-files.ts (value) x1",
+  "server/documents/editable-tier.ts -> server/platform.ts (value) x1",
+  "server/documents/editable-tier.ts -> shared/constants.ts (value) x1",
+  "server/documents/editable-tier.ts -> shared/editable-tier.ts (type) x1",
+  "server/documents/make-editable.ts -> server/file-io/line-endings.ts (value) x1",
+  "server/documents/make-editable.ts -> server/file-io/markdown.ts (value) x1",
+  "server/documents/make-editable.ts -> server/notifications.ts (value) x1",
+  "server/documents/make-editable.ts -> server/session/manager.ts (value) x1",
+  "server/documents/make-editable.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/make-editable.ts -> shared/constants.ts (value) x1",
+  "server/documents/make-editable.ts -> shared/editable-tier.ts (type) x1",
+  "server/documents/make-editable.ts -> shared/origins.ts (value) x1",
+  "server/documents/make-editable.ts -> shared/utils.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/notifications.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/session/manager.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
+  // #2619: a document that no longer reopens. Its session's unsaved edits are
+  // read in the parse worker, kept as a backup, and the user is told once.
+  "server/documents/restore-failure.ts -> server/session/manager.ts (value) x1",
+  "server/documents/restore-failure.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/file-size-notice.ts -> server/notifications.ts (value) x1",
+  "server/documents/file-size-notice.ts -> shared/constants.ts (value) x1",
+  "server/documents/file-size-notice.ts -> shared/utils.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/notifications.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/platform.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/session/manager.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/session/session-sweep.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/shutdown-state.ts (value) x1",
+  "server/documents/stranded-edits.ts -> server/startup-notices.ts (value) x1",
+  "server/documents/stranded-edits.ts -> shared/constants.ts (value) x1",
+  "server/documents/stranded-edits.ts -> shared/redact-user-paths.ts (value) x1",
+  "server/documents/stranded-edits.ts -> shared/types.ts (type) x1",
+  "server/documents/stranded-edits.ts -> shared/utils.ts (value) x1",
   // PR 2816 review: a file closed at the model-6 upgrade has no session, so its
   // old text is read from the file and checked against the envelope's hash.
   "server/documents/stale-session-anchors.ts -> server/annotations/doc-hash.ts (value) x1",
@@ -619,6 +666,8 @@ const FAN_OUT = [
   // recovery's own merge of two files' tombstones) carries its records over.
   "server/documents/short-name-records.ts -> server/annotations/orphan-sweep.ts (value) x1",
   "server/documents/short-name-records.ts -> server/annotations/rename-recovery.ts (value) x1",
+  // #2362: the shape of the callback `wireAnnotationStore` hands to that module.
+  "server/documents/stale-session-anchors.ts -> server/annotations/rename-recovery.ts (type) x1",
   // The four below serve one check: was the moved annotation file fully loaded
   // into the document, so that rewriting it cannot drop anything.
   "server/documents/short-name-records.ts -> server/annotations/schema.ts (value) x1",
@@ -627,9 +676,31 @@ const FAN_OUT = [
   "server/documents/short-name-records.ts -> server/events/queue.ts (value) x1",
   "server/documents/short-name-records.ts -> server/session/manager.ts (value) x1",
   "server/documents/short-name-records.ts -> shared/constants.ts (value) x1",
+  // #2837: what a window held when the server restarted: its text kept like any
+  // discarded edit, its unsent comments written onto the live document.
+  "server/documents/window-copy.ts -> server/annotations/key-identity.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/pick-winner.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/schema.ts (value) x1",
+  "server/documents/window-copy.ts -> server/annotations/sync.ts (value) x1",
+  "server/documents/window-copy.ts -> server/events/file-sync-registry.ts (value) x1",
+  "server/documents/window-copy.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/window-copy.ts -> server/mcp/document-model.ts (value) x1",
+  "server/documents/window-copy.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/constants.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/origins.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/paths.ts (value) x1",
+  "server/documents/window-copy.ts -> shared/window-copy.ts (type) x1",
   // #2361: a scratchpad's session is its only copy, so it is saved within
   // seconds of a change and reopened at startup, with its replies' trust.
   "server/documents/open.ts -> server/annotations/thread-answers-trust.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/platform.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/session/manager.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/shutdown-state.ts (value) x1",
+  "server/documents/restore-window.ts -> server/session/manager.ts (type) x1",
+  "server/documents/crash-saves.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/crash-saves.ts -> shared/constants.ts (value) x1",
+  "server/documents/crash-saves.ts -> shared/paths.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> server/session/manager.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> shared/constants.ts (value) x1",

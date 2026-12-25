@@ -1,5 +1,5 @@
 import type { AcpPermissionBlock, AcpPermissionRequestView } from "../../shared/acp/contract";
-import type { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../shared/launcher/contract";
+import type { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../shared/launcher/claude-flags";
 
 /** What a permission card says in Tandem's own words (ADR-060 D6). */
 

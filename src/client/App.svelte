@@ -1,14 +1,8 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
-import {
-  BYO_MODELS_ENABLED,
-  COWORK_ENABLED,
-  canCompareWithDisk,
-  Y_MAP_ANNOTATIONS,
-} from "../shared/constants";
+import { BYO_MODELS_ENABLED, COWORK_ENABLED, Y_MAP_ANNOTATIONS } from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
-import { isHeldInSoloMarker } from "../shared/sanitize";
 import {
   type Annotation,
   type ChatMessage,
@@ -18,10 +12,11 @@ import {
 import { generateNotificationId } from "../shared/utils";
 import { bannerStackHeight } from "./actions/bannerStackHeight.svelte.js";
 import {
+  carryOnAfterAccountSwitch,
   createScratchpad,
-  deriveCwdFromDocPath,
   relaunchClaudeCode,
   relaunchClaudeHere,
+  retryTandemClaude,
   SCRATCHPAD_EMPTY_STATE_DEBOUNCE_MS,
   saveStore,
   shouldAutoOpenScratchpad,
@@ -33,12 +28,14 @@ import {
 } from "./actions/builtin.svelte.js";
 import { mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
+import { deriveCwdFromDocPath } from "./actions/launcher-requests.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
 import ActivityTray from "./components/ActivityTray.svelte";
 import AiOffNotice from "./components/AiOffNotice.svelte";
 import { resolveActivityAction } from "./components/activityActions.js";
 import CommandPalette from "./components/CommandPalette.svelte";
+import CommentsExportModal from "./components/CommentsExportModal.svelte";
 import CompareModal from "./components/CompareModal.svelte";
 import ConnectionBanner from "./components/ConnectionBanner.svelte";
 import CoworkAdminDeclinedModal from "./components/CoworkAdminDeclinedModal.svelte";
@@ -74,13 +71,7 @@ import Toolbar from "./editor/toolbar/Toolbar.svelte";
 import { bumpBackupsRevision } from "./hooks/backupsRevision.svelte";
 import { createAccentHue } from "./hooks/useAccentHue.svelte";
 import { createAcpAppBridge } from "./hooks/useAcpAppBridge.svelte";
-import {
-  AI_CTA,
-  type AiCtaAction,
-  type AiRemedy,
-  createAiReadiness,
-  ctaHandler,
-} from "./hooks/useAiReadiness.svelte";
+import { createAiReadiness } from "./hooks/useAiReadiness.svelte";
 import {
   nextAnnotationId,
   prevAnnotationId,
@@ -108,6 +99,7 @@ import { createClosedTabStack } from "./hooks/useClosedTabStack.svelte";
 import { createConnectionBanner } from "./hooks/useConnectionBanner.svelte";
 import { createCwdDrift } from "./hooks/useCwdDrift.svelte";
 import { createDensity } from "./hooks/useDensity.svelte";
+import { createDocumentModals } from "./hooks/useDocumentModals.svelte";
 import { createDocumentWorkspace } from "./hooks/useDocumentWorkspace.svelte";
 import { createDragResize } from "./hooks/useDragResize.svelte";
 import { createRootEditorFont } from "./hooks/useEditorFont.svelte";
@@ -146,7 +138,9 @@ import { createUpdaterBanner } from "./hooks/useUpdaterBanner.svelte";
 import { createViewportWidth } from "./hooks/useViewportWidth.svelte";
 import { createWebViewZoom } from "./hooks/useWebViewZoom.svelte";
 import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
+import { reportWindowCopy } from "./hooks/window-copy-notice";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
+import { createCommentReveal } from "./layout/comment-reveal.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
 import { outlinePinnedNotice } from "./layout/outline-pinned-notice";
@@ -158,13 +152,10 @@ import {
   buildCommentNotificationText,
   type CommentAnswerItem,
   combineAttention,
-  PENDING_REVEAL_MS,
-  type PendingReveal,
-  resolvePendingReveal,
   routeNotificationActivation,
-  startCommentReveal,
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
+import { reopenNotice } from "./notifications/reopen-notice";
 import { REMEDY_SECTION, withLocalModel } from "./ownership/local-model-line";
 import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "./panel-layout";
@@ -180,6 +171,8 @@ import { claudeCodeOfferEligible } from "./panels/chat-claude-code-offer";
 import { exportChatToScratchpad } from "./panels/chat-export";
 import { type GreetingAction, greetingNoteAction } from "./panels/chat-greeting";
 import { insertChatMarkdown } from "./panels/chat-insert";
+import { captureCommentsExport } from "./panels/comments-export-capture";
+import { focusToggleTarget } from "./panels/focus-toggle-target";
 import MarginColumn from "./panels/MarginColumn.svelte";
 import { isLeftMarginAnnotation, isRightMarginAnnotation } from "./panels/marginSides";
 import PeekStrip from "./panels/PeekStrip.svelte";
@@ -200,6 +193,13 @@ import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
 import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
+import {
+  AI_CTA,
+  type AiCtaAction,
+  type AiRemedy,
+  ctaHandler,
+  remedySection,
+} from "./status/ai-cta";
 import { attributeActivity } from "./status/attributed-activity";
 import {
   dismissDrift,
@@ -207,6 +207,7 @@ import {
   noteDriftSeen,
   optOutOfDriftNudge,
 } from "./status/cwdDriftDismiss.svelte";
+import { countHeldInSolo } from "./status/held-count";
 import StatusBar from "./status/StatusBar.svelte";
 import {
   cwdDriftPill,
@@ -239,6 +240,9 @@ import {
 // safely closes over `settingsState`, which is initialized further down.
 const yjsSync = createYjsSync({
   getRetryStrategy: () => settingsState.settings.sidecarRetryStrategy,
+  getMode: () => modeState.tandemMode,
+  onWindowCopy: (report) =>
+    reportWindowCopy(report, yjsSync, notifications.push, docModals.openVersionHistory),
 });
 onDestroy(() => yjsSync.destroy());
 
@@ -342,6 +346,7 @@ const railContent = createRailContentModel({
   getActiveTabId: () => yjsSync.activeTabId,
   getVisibleAnnotations: () => visibleAnnotations,
   getFirstReviewTarget: () => review.getReviewTargets()[0],
+  onEscapeClose: () => dropRightFloat(),
 });
 const connectionBanner = createConnectionBanner(
   () => yjsSync.disconnectedSince,
@@ -816,6 +821,20 @@ function startFreshClaude(): void {
   startFreshClaudeCode();
 }
 
+/** "Try again" after Claude Code refused to start (#2339), and "Carry on" after
+ *  an account switch (#2727). Wrapped, so a click's event is not taken for the
+ *  actions' `onDone`. */
+function retryClaude(): void {
+  retryTandemClaude();
+}
+function carryOnClaude(): void {
+  carryOnAfterAccountSwitch();
+}
+
+function openClaudeSettings(): void {
+  openSection("tandem-claude");
+}
+
 /** The Start control (#2195): start Tandem's Claude from standby. */
 function startClaude(): void {
   startTandemClaude();
@@ -976,7 +995,9 @@ function aiCtaHandler(action: AiCtaAction): () => void {
   return ctaHandler(action, {
     connect: connectAi,
     restart: restartClaude,
+    retry: retryClaude,
     start: startClaude,
+    openClaudeSettings,
     openLicenseSettings,
   });
 }
@@ -1372,10 +1393,8 @@ function togglePalette() {
   }
   // #1123 (RW-2, RW-8): its own guard line, so the pin above stays exact.
   if (!untrack(() => paletteOpen) && modelPickerOpen) return;
-  // ADR-057 PR 2: nor over the Version history. Its own line, same reason.
-  if (!untrack(() => paletteOpen) && versionHistoryOpen) return;
-  // ADR-057 PR 4: nor over the compare view. Same reason.
-  if (!untrack(() => paletteOpen) && compareOpen) return;
+  // Nor over a document's window (Version history, Compare, Export). Same reason.
+  if (!untrack(() => paletteOpen) && docModals.anyOpen) return;
   paletteOpen = !untrack(() => paletteOpen);
 }
 let fileOpenDialogOpen = $state(false);
@@ -1515,7 +1534,8 @@ const actionExecutor = mountActionExecutor({
   afterLauncherAction: refreshAiReadinessAfterLauncherAction,
   aiNotice: () => licenseStore.ui.aiNotice,
   openSettings: openSettingsModalWithAck,
-  openVersionHistory,
+  openVersionHistory: (id) => docModals.openVersionHistory(id),
+  openCommentsExport: (id) => docModals.openCommentsExport(id),
   toggleSoloMode: () =>
     modeState.setTandemMode(modeState.tandemMode === "solo" ? "tandem" : "solo"),
   openFindBar: () => {
@@ -1722,76 +1742,23 @@ $effect(() => {
 
 let showHelp = $state(false);
 
-// --- Version history (ADR-057 PR 2) -----------------------------------------
-// The document it was opened for, fixed while it is open: Claude switching the
-// active tab must not retarget a restore. Null when closed.
-let versionHistoryDocId = $state<string | null>(null);
-const versionHistoryOpen = $derived(versionHistoryDocId !== null);
-const versionHistoryTab = $derived(yjsSync.tabs.find((t) => t.id === versionHistoryDocId));
-const versionHistoryFileName = $derived(versionHistoryTab?.fileName ?? "");
-const versionHistoryCanCompare = $derived(
-  versionHistoryTab !== undefined && canCompareWithDisk(versionHistoryTab),
-);
-
-/**
- * Open the Version history for `documentId`. The one entry point for the
- * palette, the kept-edits banner and the activity tray's "View".
- */
-function openVersionHistory(documentId: string): void {
-  // Not over another exclusive surface (the guards those surfaces keep for the
-  // palette apply here too).
-  if (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen) return;
-  if (modelPickerOpen || compareOpen) return;
-  if (!yjsSync.tabs.some((t) => t.id === documentId)) {
-    notifications.push({
-      id: `version-history-closed-${documentId}`,
-      type: "general-error",
-      severity: "warning",
-      message: "Reopen the document to see its version history.",
-      dedupKey: `version-history-closed:${documentId}`,
-      timestamp: Date.now(),
-    });
-    return;
-  }
-  // A restore from source view would be undone by the stale draft's next
-  // commit (see the conflict banner's mount comment below). Source view is the
-  // active tab's state, so it only matters for the active document.
-  if (documentId === yjsSync.activeTabId && documentWorkspace.inSourceView) {
-    notifications.push({
-      id: "version-history-source-view",
-      type: "general-error",
-      severity: "info",
-      message: "Leave source view to use Version history.",
-      dedupKey: "version-history-source-view",
-      timestamp: Date.now(),
-    });
-    return;
-  }
-  versionHistoryDocId = documentId;
-}
-
-// The document's tab went away (closed by the user or by Claude): close too.
-$effect(() => {
-  const id = versionHistoryDocId;
-  if (id !== null && !yjsSync.tabs.some((t) => t.id === id)) versionHistoryDocId = null;
-});
-
-// --- Compare with the file on disk (ADR-057 PR 4) ----------------------------
-// Opened from the "changed on disk" banner. Read-only, so no source-view guard.
-let compareDocId = $state<string | null>(null);
-const compareOpen = $derived(compareDocId !== null);
-const compareFileName = $derived(yjsSync.tabs.find((t) => t.id === compareDocId)?.fileName ?? "");
-
-function openCompare(documentId: string): void {
-  if (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen) return;
-  if (modelPickerOpen || versionHistoryOpen) return;
-  if (!yjsSync.tabs.some((t) => t.id === documentId)) return;
-  compareDocId = documentId;
-}
-
-$effect(() => {
-  const id = compareDocId;
-  if (id !== null && !yjsSync.tabs.some((t) => t.id === id)) compareDocId = null;
+// Version history, Compare and Export comments: one document's window each,
+// never two at once. The other exclusive surfaces are read live.
+const docModals = createDocumentModals({
+  getTabs: () => yjsSync.tabs,
+  getActiveTabId: () => yjsSync.activeTabId,
+  isBlocked: () =>
+    settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen || modelPickerOpen,
+  isInSourceView: () => documentWorkspace.inSourceView,
+  captureComments: (fileName) =>
+    captureCommentsExport({
+      fileName,
+      editor,
+      ydoc: activeTab?.ydoc ?? null,
+      annotations: visibleAnnotations,
+      repliesById: marginReplies.byId,
+    }),
+  push: (n) => notifications.push(n),
 });
 let editor = $state<TiptapEditor | null>(null);
 let marginLayerEl = $state<HTMLDivElement | null>(null);
@@ -1828,21 +1795,6 @@ const dragResizeRight = createDragResize({
 // LayoutModel owns Console pinning and the solo-mode override (ADR-037).
 const effectiveLeftVisible = $derived(layoutModel.leftVisible);
 const effectiveRightVisible = $derived(layoutModel.rightVisible);
-// After a keyboard-driven toggle the activated element unmounts (collapse
-// zone → peek strip and vice versa). Without explicit focus restoration the
-// browser drops focus to <body> and the user loses their tab position.
-// queueMicrotask defers until after Svelte mounts the replacement element.
-function focusToggleTarget(side: "left" | "right", nextVisible: boolean) {
-  queueMicrotask(() => {
-    const id = nextVisible ? `panel-edge-collapse-${side}` : `peek-strip-${side}`;
-    const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-    if (el) {
-      el.focus();
-    } else {
-      console.warn(`[tandem] focusToggleTarget: ${id} not mounted; focus dropped to body`);
-    }
-  });
-}
 const toggleLeftPanel = () => {
   if (consoleTheme) return notifications.push(outlinePinnedNotice());
   // Clear the float before committing an expanded width.
@@ -1962,6 +1914,12 @@ const railVisible = (side: RailSide) =>
 function cancelFloatClose(side: RailSide) {
   clearTimeout(closeTimer[side]);
   railFloatClosing[side] = false;
+}
+
+/** Escape on the reveal: the pointer resting on it would hold it open as a hover float. */
+function dropRightFloat() {
+  clearTimeout(hoverTimer.right);
+  railFloat.right = false;
 }
 
 function onRailShellEnter(side: RailSide) {
@@ -2344,10 +2302,8 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     // #1123 (RW-2): nor behind the first-run local-model window's scrim. Its
     // own line, so the exact pin on the set above stays as it is.
     if (modelPickerOpen) return;
-    // ADR-057 PR 2: nor behind the Version history. Its own line, same reason.
-    if (versionHistoryOpen) return;
-    // ADR-057 PR 4: nor behind the compare view.
-    if (compareOpen) return;
+    // Nor behind a document's window (Version history, Compare, Export).
+    if (docModals.anyOpen) return;
     if (!hasSelection) {
       notifications.push({
         id: `comment-shortcut-no-selection-${Date.now()}`,
@@ -2685,7 +2641,7 @@ const commentAttention = createChatAttention<CommentAnswerItem>({
   backend: notifierBackends.comment,
   playChime: consoleSounds.playReply,
   buildText: buildCommentNotificationText,
-  openTarget: (target) => revealCommentAnswer(target),
+  openTarget: (target) => commentReveal.revealAnswer(target),
 });
 onDestroy(() => chatAttention.destroy());
 onDestroy(() => commentAttention.destroy());
@@ -2723,44 +2679,18 @@ const threadAnswers = createThreadAnswers({
 });
 setThreadAnswersContext(threadAnswers);
 
-// A comment-answer notification click: the annotations rail (as `focusChat`
-// does for chat), the answer's document if it is still open, then the card
-// once that document's annotations have arrived — switching tabs repopulates
-// them asynchronously. The target is held here, never sent over IPC.
-let pendingReveal = $state<PendingReveal | null>(null);
-function revealCommentAnswer(target: CommentAnswerItem | undefined): void {
-  const pending = startCommentReveal(target, {
-    isOpen: (id) => yjsSync.tabs.some((tab) => tab.id === id),
-    switchTo: (id) => yjsSync.setActiveTabId(id),
-    showAnnotationsRail: () => {
-      layoutModel.selectRailTab("annotations");
-      railContent.openReveal();
-      cancelFloatClose("right");
-    },
-  });
-  if (!pending) return;
-  pendingReveal = pending;
-  setTimeout(() => {
-    if (pendingReveal === pending) pendingReveal = null;
-  }, PENDING_REVEAL_MS);
-}
-$effect(() => {
-  const pending = pendingReveal;
-  if (!pending) return;
-  const annotations = yjsSync.annotations;
-  const decision = resolvePendingReveal(pending, {
-    activeDocumentId: yjsSync.activeTabId,
-    openDocumentIds: yjsSync.tabs.map((tab) => tab.id),
-    hasAnnotation: (id) => annotations.some((a) => a.id === id),
-  });
-  if (decision === "wait") return;
-  pendingReveal = null;
-  if (decision !== "reveal") return;
-  untrack(() => {
-    const ann = annotations.find((a) => a.id === pending.annotationId);
-    railContent.setActiveAnnotationId(pending.annotationId);
-    if (ann) review.scrollToAnnotation(ann);
-  });
+const commentReveal = createCommentReveal({
+  getActiveDocumentId: () => yjsSync.activeTabId,
+  getOpenDocumentIds: () => yjsSync.tabs.map((tab) => tab.id),
+  switchTo: (id) => yjsSync.setActiveTabId(id),
+  getAnnotations: () => yjsSync.annotations,
+  showAnnotationsRail: (returnFocusTo) => {
+    layoutModel.selectRailTab("annotations");
+    railContent.openReveal(returnFocusTo);
+    cancelFloatClose("right");
+  },
+  setActiveAnnotationId: (id) => railContent.setActiveAnnotationId(id),
+  scrollToAnnotation: (ann, options) => review.scrollToAnnotation(ann, options),
 });
 const chatState = createChatState({
   getCtrlYdoc: () => yjsSync.bootstrapYdoc,
@@ -2806,8 +2736,7 @@ function insertChatMessage(message: ChatMessage): boolean {
   if (!chatCanInsert || !targetEditor) return false;
   // A notice row is Tandem's, not a reply: never inserted (#1123 part B, R6.1).
   if (BYO_MODELS_ENABLED && isChatNoticeRow(message)) return false;
-  insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
-  return true;
+  return insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
 }
 
 // Reusable webview-local intents for the native-menu slice. No selection text,
@@ -2898,7 +2827,7 @@ const review = useAnnotationReview({
       message:
         reason === "no-editor"
           ? "Couldn't apply the suggestion — the editor isn't open. Switch out of source view and try again. The annotation was left pending."
-          : "Couldn't apply the suggestion — the text has changed, or the change would merge source with ordinary text. The annotation was left pending.",
+          : "Couldn't apply the suggestion — the text has changed, the change would merge source with ordinary text, or it was too large. The annotation was left pending.",
       dedupKey: `suggestion-apply-failed:${ann.id}`,
       timestamp: Date.now(),
     }),
@@ -2955,23 +2884,7 @@ const marginReplies = createAnnotationReplies({
   getYdoc: () => activeTab?.ydoc ?? null,
 });
 
-// WS-A2: umbrella held-count for the StatusBar signal. Counts every item the
-// AI hasn't seen yet because the user is in Solo — held comments plus held
-// replies ON comments (note/highlight replies never reach the AI, so a held
-// marker there is not "held from the AI" and must not inflate the count).
-// Derived from the persisted `heldInSolo` field, NEVER from live mode, so it
-// matches the per-card "Held" pill and survives a server restart.
-const heldCount = $derived.by(() => {
-  let n = 0;
-  for (const a of visibleAnnotations) {
-    if (isHeldInSoloMarker(a.heldInSolo)) n++;
-    if (a.type === "comment") {
-      const replies = marginReplies.byId.get(a.id);
-      if (replies) for (const r of replies) if (isHeldInSoloMarker(r.heldInSolo)) n++;
-    }
-  }
-  return n;
-});
+const heldCount = $derived(countHeldInSolo(visibleAnnotations, marginReplies.byId));
 
 // All six handlers + ydoc/docId in one $derived so closures capture the same
 // activeTab snapshot. Per-property access at call sites preserves reactivity
@@ -3269,7 +3182,8 @@ function dismissModelPicker() {
             {editor}
             ydoc={activeTab?.ydoc ?? null}
             headings={headingsState.headings}
-            onSectionChange={consoleTheme ? (i: number) => { sectionIndex = i; } : undefined}
+            onSectionChange={(i: number) => { sectionIndex = i; }}
+            showPositions={consoleTheme}
             visible={true}
           />
           {#if consoleTheme}
@@ -3288,6 +3202,7 @@ function dismissModelPicker() {
           collapsed={!effectiveLeftVisible}
           kind="outline"
           headingLevels={headingsState.headings.map((h) => h.level)}
+          activeHeading={sectionIndex}
           onActivate={toggleLeftPanel}
         />
       </div>
@@ -3401,7 +3316,11 @@ function dismissModelPicker() {
             ownerLine={ownerComposerLine}
             ownerLineTakeBack={ownerTakeBackText}
             onOwnerLineRemedy={(remedy) =>
-              remedy === "start" ? startClaude() : openSection(REMEDY_SECTION[remedy])}
+              remedy === "start"
+                ? startClaude()
+                : remedy === "settings"
+                  ? openSection(remedySection(aiReadiness.launcherRemedy))
+                  : openSection(REMEDY_SECTION[remedy])}
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
             acpControls={acp.chatControls}
@@ -3421,6 +3340,8 @@ function dismissModelPicker() {
             claudeWorkingAnnotationId={claudeActivity.working?.annotationId ?? null}
             tandemMode={modeState.tandemMode}
             {review}
+            onExport={() => activeTab && docModals.openCommentsExport(activeTab.id)}
+            cardFocusRequest={commentReveal.focusRequest}
             visible={layoutModel.activeRailTab === "annotations"}
           />
         </div>
@@ -3464,6 +3385,7 @@ function dismissModelPicker() {
         aiLocalChat={localChatSetting}
         aiLauncherRestarting={aiReadiness.launcherRestarting}
         aiLauncherStarting={aiReadiness.launcherStarting}
+        aiLauncherActionsUnchecked={aiReadiness.launcherActionsUnchecked}
         aiLauncherStandby={aiReadiness.launcherStandby}
         aiLauncherStandbyRecent={aiReadiness.launcherStandbyRecent}
         aiSessionCount={aiReadiness.sessionCount}
@@ -3474,6 +3396,8 @@ function dismissModelPicker() {
         onConnectAi={connectAi}
         onRestartClaude={restartClaude}
         onStartClaude={startClaude}
+        onRetryClaude={retryClaude}
+        onOpenClaudeSettings={openClaudeSettings}
         startTakeBack={ownerTakeBackText}
         onOpenLicenseSettings={openLicenseSettings}
         aiNotice={aiReadiness.aiNotice}
@@ -3481,7 +3405,7 @@ function dismissModelPicker() {
         pushDelivery={aiReadiness.pushDelivery}
         claudeWorkingTool={claudeActivity.working?.tool ?? null}
         claudeWorkingBy={claudeActivity.workingBy}
-        readOnly={isReadOnly}
+        readOnlyDoc={isReadOnly && activeTab ? activeTab : null}
         saving={saveStore.saving}
         lastSaveOk={saveStore.lastSaveOk}
         {editor}
@@ -3522,23 +3446,30 @@ function dismissModelPicker() {
     />
 
     <CompareModal
-      documentId={compareDocId}
-      fileName={compareFileName}
-      onClose={() => (compareDocId = null)}
+      documentId={docModals.compareDocId}
+      fileName={docModals.fileName}
+      onClose={docModals.close}
+    />
+
+    <CommentsExportModal
+      snapshot={docModals.commentsExport}
+      aiOff={licenseStore.ui.aiOff}
+      openPaths={yjsSync.tabs.map((t) => t.filePath)}
+      onClose={docModals.close}
     />
 
     <!-- The server's own "Restored … from backup" notice (same dedupKey)
          coalesces with this toast in the tray. -->
     <VersionHistoryModal
-      documentId={versionHistoryDocId}
-      fileName={versionHistoryFileName}
-      canCompare={versionHistoryCanCompare}
-      onClose={() => (versionHistoryDocId = null)}
+      documentId={docModals.versionHistoryDocId}
+      fileName={docModals.fileName}
+      canCompare={docModals.canCompare}
+      onClose={docModals.close}
       onRestored={(editsKept) => {
         // The server's notice also re-reads the banner, but not while the
         // stream is down; a second read is coalesced by the banner's sequence.
         bumpBackupsRevision();
-        const docId = versionHistoryDocId;
+        const docId = docModals.versionHistoryDocId;
         notifications.push({
           id: generateNotificationId(),
           type: "file-reloaded",
@@ -3609,7 +3540,7 @@ function dismissModelPicker() {
       onAction={(item) => {
         const action = resolveActivityAction(item);
         if (!action) return;
-        if (action.kind === "view-backups") return openVersionHistory(action.documentId);
+        if (action.kind === "view-backups") return docModals.openVersionHistory(action.documentId);
         if (action.kind === "review-setup") return connectAi();
         // The failed doc may have been closed since the error fired; triggerSave
         // would silently skip a closed doc, so tell the user to reopen instead.
@@ -3619,16 +3550,7 @@ function dismissModelPicker() {
           // exactly what a broken retry looks like.
           void triggerSave(action.documentId, { announceBusy: true });
         } else {
-          notifications.push({
-            // Deterministic per-doc id (matches the dedupKey) so repeat clicks
-            // coalesce on one stable row instead of risking a same-ms id clash.
-            id: `retry-unavailable-${action.documentId}`,
-            type: "general-error",
-            severity: "warning",
-            message: "Reopen the document to retry the save.",
-            dedupKey: `retry-unavailable:${action.documentId}`,
-            timestamp: Date.now(),
-          });
+          notifications.push(reopenNotice("retry-unavailable", action.documentId));
         }
       }}
     />
@@ -3804,7 +3726,7 @@ function dismissModelPicker() {
           format={activeTab.format}
           source={activeTab.source}
           readOnly={isReadOnly}
-          onCompare={openCompare}
+          onCompare={docModals.openCompare}
         />
       {/key}
     {/if}
@@ -3829,7 +3751,7 @@ function dismissModelPicker() {
         <KeptEditsBanner
           documentId={activeTab.id}
           fileName={activeTab.fileName}
-          onOpenHistory={openVersionHistory}
+          onOpenHistory={docModals.openVersionHistory}
         />
       {/key}
     {/if}
@@ -3862,13 +3784,12 @@ function dismissModelPicker() {
           layoutModel.selectRailTab("annotations");
           railContent.setActiveAnnotationId(id);
         }}
-        onClearAnnotation={() => {
-          railContent.setActiveAnnotationId(null);
-        }}
+        onClearAnnotation={() => railContent.setActiveAnnotationId(null)}
         onSlashCommandMenuChange={(open) => (slashCommandMenuOpen = open)}
         onFocusChat={focusChat}
         onComposeAnnotation={requestAnnotationComposer}
         onNotify={(n) => notifications.push(n)}
+        removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
       />
     {/snippet}
     <!-- One snippet, two call sites: left wires `marginNotes`, right wires
@@ -3904,6 +3825,7 @@ function dismissModelPicker() {
         repliesById={marginReplies.byId}
         reduceMotion={settingsState.settings.reduceMotion}
         onClick={(ann) => {
+          if (mode === "stub") return commentReveal.openFromDot(ann);
           railContent.setActiveAnnotationId(ann.id);
           review.scrollToAnnotation(ann);
         }}
@@ -4009,6 +3931,9 @@ function dismissModelPicker() {
               onConnectAi={connectAi}
               onRestartClaude={restartClaude}
               onStartFreshClaude={startFreshClaude}
+              onCarryOnClaude={carryOnClaude}
+              onRetryClaude={retryClaude}
+              startRefusal={aiReadiness.launcherStartRefusal}
               onStartClaude={startClaude}
               aiNotice={aiReadiness.aiNotice}
               onOpenLicenseSettings={openLicenseSettings}

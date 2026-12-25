@@ -35,7 +35,7 @@ import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../../src/shared
 import {
   TANDEM_CLASSIFIER_GATED_TOOLS,
   TANDEM_PREAPPROVED_TOOLS,
-} from "../../../src/shared/launcher/contract.js";
+} from "../../../src/shared/launcher/claude-flags.js";
 import { withInternal } from "../../../src/shared/origins.js";
 import { allMcpSource } from "../../helpers/mcp-source.js";
 

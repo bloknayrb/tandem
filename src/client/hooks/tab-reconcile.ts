@@ -1,3 +1,5 @@
+import type { OpenTab } from "../types.js";
+
 /**
  * Decide the active tab id after a server document-list reconcile.
  *
@@ -20,8 +22,10 @@ export function resolveActiveTabId(params: {
   removedCount: number;
   /** Activation epoch carried by this reconcile (null if the key is absent). */
   serverEpoch: number | null;
-  /** Epoch the client last applied. */
+  /** Epoch the client last applied; null after the server restarted. */
   lastAppliedEpoch: number | null;
+  /** The server's active id when the client last applied one, kept across a restart. */
+  lastServerActiveId?: string | null;
 }): string | null {
   const { prev, serverActiveId, serverIds, removedCount, serverEpoch, lastAppliedEpoch } = params;
 
@@ -35,10 +39,49 @@ export function resolveActiveTabId(params: {
   // keep current (no switch intended).
   if (removedCount > 0 && serverActiveId === prev) return prev;
 
+  // First list after a restart, with the active document as it was: keep the tab
+  // the user was on, since the server never hears about a tab click. A different
+  // one was opened meanwhile, and is followed below.
+  if (lastAppliedEpoch === null && serverActiveId === params.lastServerActiveId) return prev;
+
   // Genuine (re)activation: the epoch advanced since we last applied. Includes
   // re-opening the already-active doc (intentional focus-steal).
   if (serverEpoch !== lastAppliedEpoch) return serverActiveId;
 
   // Stale re-broadcast of an unchanged active id — preserve the local switch.
   return prev;
+}
+
+type ServerMetadata = Pick<
+  OpenTab,
+  "fileName" | "filePath" | "format" | "readOnly" | "source" | "editable"
+>;
+
+/**
+ * A kept tab with the server's metadata for it, or the same object when nothing
+ * drifted: preserving identity avoids needless rerenders.
+ */
+export function withServerMetadata<T extends ServerMetadata>(
+  tab: T,
+  entry: ServerMetadata | undefined,
+): T {
+  if (!entry) return tab;
+  const { fileName, filePath, format, readOnly } = entry;
+  // `source` must be refreshed too (#1017): a scratchpad Save-As-to-disk (#827)
+  // keeps the same documentId/room but flips source upload→file. Without this,
+  // the promoted tab keeps a stale `source: "upload"` and the rename affordance
+  // (gated on source === "file") stays disabled until a full reload.
+  // `editable` goes with `readOnly`, which "Make editable" clears (#1590).
+  const { source, editable } = entry;
+  if (
+    fileName === tab.fileName &&
+    filePath === tab.filePath &&
+    format === tab.format &&
+    readOnly === tab.readOnly &&
+    source === tab.source &&
+    editable === tab.editable
+  ) {
+    return tab;
+  }
+  return { ...tab, fileName, filePath, format, readOnly, source, editable };
 }

@@ -4,6 +4,7 @@ import { statSync } from "node:fs";
 import { promisify } from "node:util";
 
 import { TANDEM_ACP_HANDLE_HEADER } from "../../../shared/acp/contract.js";
+import { opencodeFinishInstallCommand } from "../../../shared/integrations/contract.js";
 import { resolveOpencodeLaunch } from "../../../shared/integrations/detect-opencode-cli.js";
 import { classifyOpencodeError, needsSignIn, opencodeRetry } from "./opencode-errors.js";
 import { opencodeArgs, opencodeEnv } from "./opencode-policy.js";
@@ -45,6 +46,13 @@ function environment(ctx: AcpSpawnContext): { env: NodeJS.ProcessEnv; secrets: s
 async function resolveLaunch(ctx: AcpSpawnContext): Promise<AcpLaunchResolution> {
   const found = resolveOpencodeLaunch({ opencodeCmdOverride: process.env.TANDEM_OPENCODE_CMD });
   if (found.command === null) {
+    if (found.unfinishedInstall) {
+      return {
+        ok: false,
+        code: "install-unfinished",
+        detail: `In a terminal, run: ${opencodeFinishInstallCommand(found.unfinishedInstall)}`,
+      };
+    }
     return found.knownUnstartable
       ? {
           ok: false,

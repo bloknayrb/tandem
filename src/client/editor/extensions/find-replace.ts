@@ -1,6 +1,8 @@
 import { Extension } from "@tiptap/core";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { replaceable } from "./frontmatter-guard";
+import { hasRoomFor, refusedForSize } from "./size-guard";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -281,27 +283,83 @@ export function replaceActive(
   const state = getFindState(view.state);
   if (!state || state.activeIndex < 0 || state.matches.length === 0) return false;
   const { from, to } = state.matches[state.activeIndex];
-  const tr = view.state.tr
-    .insertText(replaceText, from, to)
-    .setMeta(findReplaceKey, { type: "next" });
-  view.dispatch(tr);
-  return true;
+  const { tr } = view.state;
+  // A hit whose replacement would break the front matter is stepped over: it would be undone.
+  const replaces = replaceable(view.state.doc, [{ from, to }], replaceText).length > 0;
+  if (replaces) tr.insertText(replaceText, from, to);
+  const before = view.state.doc;
+  view.dispatch(tr.setMeta(findReplaceKey, { type: "next" }));
+  // A plugin can refuse the change (size-guard.ts, raw-join-guard.ts).
+  return !replaces || view.state.doc !== before;
+}
+
+const REPLACEMENT_OVERHEAD_BYTES = 64;
+
+/**
+ * What replacing `matches` adds to the shared document. The text between two
+ * matches in one block counts too: y-tiptap writes a changed block's text again
+ * from its first difference to its last.
+ */
+function replacementBytes(
+  state: EditorState,
+  matches: FindReplaceState["matches"],
+  text: string,
+): number {
+  const size = (s: string) => new TextEncoder().encode(s).byteLength;
+  let bytes = matches.length * (size(text) + REPLACEMENT_OVERHEAD_BYTES);
+  for (let i = 1; i < matches.length; i++) {
+    const { doc } = state;
+    const end = matches[i - 1].to;
+    if (matches[i].from <= doc.resolve(end).end()) {
+      bytes += size(doc.textBetween(end, matches[i].from));
+    }
+  }
+  return bytes;
+}
+
+interface ReplaceAllResult {
+  replaced: number;
+  partial: boolean;
+  /** A plugin refused the next batch; every retry would be refused too. */
+  refused?: true;
+  /** The document has no room for the rest. */
+  tooLarge?: true;
+}
+
+/** What to tell the user when Replace all stopped early; null when it did not. */
+export function whyPartial(result: ReplaceAllResult, total: number): string | null {
+  if (!result.partial) return null;
+  let rest = "re-run to continue";
+  if (result.tooLarge) rest = "the document has no room for the rest";
+  else if (result.refused)
+    rest = "the next one can't be changed there, so replace the others one by one";
+  return `Replaced ${result.replaced} of ${total}; ${rest}`;
 }
 
 export async function replaceAll(
   view: { state: EditorState; dispatch: (tr: Transaction) => void },
   replaceText: string,
   onProgress?: (replaced: number, total: number) => void,
-): Promise<{ replaced: number; partial: boolean }> {
+): Promise<ReplaceAllResult> {
   const CHUNK = 100;
+  const MAX_PASSES = 50;
   let replaced = 0;
   let partial = false;
 
-  for (let pass = 0; pass < 50; pass++) {
-    const state = getFindState(view.state);
-    if (!state?.query || state.matches.length === 0) break;
+  const found = getFindState(view.state)?.matches ?? [];
+  const matches = replaceable(view.state.doc, found, replaceText).slice(0, CHUNK * MAX_PASSES);
+  if (!hasRoomFor(view.state, replacementBytes(view.state, matches, replaceText))) {
+    return { replaced, partial: true, tooLarge: true };
+  }
 
-    const chunk = state.matches.slice(0, CHUNK);
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const state = getFindState(view.state);
+    if (!state?.query) break;
+    const { doc } = view.state;
+    const matches = replaceable(doc, state.matches, replaceText);
+    if (matches.length === 0) break;
+
+    const chunk = matches.slice(0, CHUNK);
 
     try {
       // Replace in reverse order so earlier positions aren't shifted by later ones
@@ -310,9 +368,15 @@ export async function replaceAll(
         const { from, to } = chunk[i];
         tr = tr.insertText(replaceText, from, to);
       }
+      const before = view.state.doc;
       view.dispatch(tr);
+      if (view.state.doc === before) {
+        // Refused by a plugin, as in `replaceActive`: every retry would be too.
+        const why = refusedForSize(view.state, tr) ? { tooLarge: true as const } : {};
+        return { replaced, partial: true, refused: true, ...why };
+      }
       replaced += chunk.length;
-      onProgress?.(replaced, replaced + (state.matches.length - chunk.length));
+      onProgress?.(replaced, replaced + (matches.length - chunk.length));
     } catch (err) {
       partial = true;
       console.warn("[find-replace] replaceAll chunk failed at pass", pass, err);

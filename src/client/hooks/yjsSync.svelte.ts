@@ -26,7 +26,7 @@ import type {
   PublishedOwnerFields,
 } from "../../shared/ownership-published";
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize";
-import type { Annotation, ClaudeAwareness } from "../../shared/types";
+import type { Annotation, ClaudeAwareness, TandemMode } from "../../shared/types";
 import type { ReplyBaseline } from "../notifications/thread-answer-detector";
 import {
   ownerFieldsFromList,
@@ -40,9 +40,10 @@ import { installIdFromStoragePath } from "../utils/install-id.js";
 import { installUntaggedWriteWarning } from "../utils/untagged-write-warning.js";
 import { createRebuildScheduler } from "./rebuild-scheduler.js";
 import { captureReplyBaseline } from "./reply-baseline";
-import { resolveActiveTabId } from "./tab-reconcile.js";
+import { resolveActiveTabId, withServerMetadata } from "./tab-reconcile.js";
 import type { SidecarRetryStrategy } from "./useTandemSettings";
 import { deduplicateDocList } from "./useYjsSync";
+import { createWindowCopies, type WindowCopyReport } from "./window-copy";
 
 export type ConnectionStatus = "connected" | "connecting" | "disconnected";
 
@@ -217,6 +218,10 @@ export function createYjsSync(opts?: {
    * live by call time.
    */
   getRetryStrategy?: () => SidecarRetryStrategy;
+  /** This window's Solo/Tandem mode, lazy like `getRetryStrategy` (#2837). */
+  getMode?: () => TandemMode;
+  /** The server restarted and was missing something this window held (#2837). */
+  onWindowCopy?: (report: WindowCopyReport) => void;
 }): YjsSyncState {
   // Merge the current reconnect-strategy backoff into a provider config.
   const withBackoff = (
@@ -279,7 +284,7 @@ export function createYjsSync(opts?: {
   // genuine (re)activation (epoch advanced) from a stale re-broadcast of an
   // unchanged active id (epoch same), so the latter never clobbers a local tab
   // switch. Shared across the bootstrap + all per-tab observers (one closure).
-  let lastAppliedActiveEpoch: number | null = null;
+  let lastApplied: { id: string | null; epoch: number | null } = { id: null, epoch: null };
   // Synchronous dedup guards — prevent duplicate provider creation when multiple
   // Yjs observers fire before reactive state catches up.
   const pendingIds = new Set<string>();
@@ -287,6 +292,11 @@ export function createYjsSync(opts?: {
   const observers = new Map<string, { cleanup: () => void }>();
   const tabMetaCleanups = new Map<string, () => void>();
   let destroyed = false;
+  const windowCopies = createWindowCopies({
+    getInstallId: () => installId,
+    getMode: () => opts?.getMode?.() ?? "solo",
+    report: (report) => opts?.onWindowCopy?.(report),
+  });
 
   // ---------- setupTabObservers (annotation/awareness/documentMeta) ----------
   const setupTabObservers = (tab: OpenTab): (() => void) => {
@@ -474,11 +484,12 @@ export function createYjsSync(opts?: {
     },
     rebuild: (gen) => {
       console.warn("[Tandem] Server restarted — resyncing documents");
+      windowCopies.capture(tabsState);
       teardownAllTabs();
       bootstrapCleanup?.();
       // Banner state set AFTER cleanup (bootstrapCleanup clears restartTimer).
       serverRestarted = true;
-      lastAppliedActiveEpoch = null;
+      lastApplied.epoch = null; // the id stays: see resolveActiveTabId
       restartTimer = setTimeout(() => {
         serverRestarted = false;
       }, 5000);
@@ -546,6 +557,7 @@ export function createYjsSync(opts?: {
         const next = captureReplyBaseline(ydoc, replyBaselines, state, Date.now());
         if (next) replyBaselines = next;
       });
+      windowCopies.track(doc.id, ydoc, provider);
       pendingProviders.set(doc.id, { ydoc, provider });
 
       const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
@@ -586,40 +598,11 @@ export function createYjsSync(opts?: {
       t.ydoc.destroy();
     }
 
-    // Kept tabs reuse their live ydoc/provider, but refresh the server-owned
-    // metadata fields (fileName / filePath / format / readOnly). This matters
-    // for in-place promotion: Save As keeps the same documentId/room but
-    // rewrites filePath + fileName, so a kept tab must pick up the new basename
-    // or the tab title stays stale ("Scratchpad.md").
+    // Kept tabs reuse their live ydoc/provider, but refresh the fields the server owns.
     const docById = new Map(docList.map((d) => [d.id, d]));
     const kept = currentTabs
       .filter((t) => serverIds.has(t.id))
-      .map((t) => {
-        const entry = docById.get(t.id);
-        if (!entry) return t;
-        if (
-          entry.fileName === t.fileName &&
-          entry.filePath === t.filePath &&
-          entry.format === t.format &&
-          entry.readOnly === t.readOnly &&
-          entry.source === t.source
-        ) {
-          return t; // no metadata drift — preserve identity to avoid needless rerenders
-        }
-        return {
-          ...t,
-          fileName: entry.fileName,
-          filePath: entry.filePath,
-          format: entry.format,
-          readOnly: entry.readOnly,
-          // `source` must be refreshed too (#1017): a scratchpad Save-As-to-disk
-          // (#827) keeps the same documentId/room but flips source upload→file.
-          // Without this, the promoted tab keeps a stale `source: "upload"` and
-          // the rename affordance (gated on source === "file") stays disabled
-          // until a full reload.
-          source: entry.source,
-        };
-      });
+      .map((t) => withServerMetadata(t, docById.get(t.id)));
     tabsState = [...kept, ...newTabs];
 
     // Resolve the active tab. A stale re-broadcast of an unchanged active id
@@ -632,13 +615,13 @@ export function createYjsSync(opts?: {
         serverIds,
         removedCount: toRemove.length,
         serverEpoch: activeEpoch,
-        lastAppliedEpoch: lastAppliedActiveEpoch,
+        lastAppliedEpoch: lastApplied.epoch,
+        lastServerActiveId: lastApplied.id,
       });
-      lastAppliedActiveEpoch = activeEpoch;
+      lastApplied = { id: newActiveId, epoch: activeEpoch };
     }
-    // Note: when newActiveId === null (last tab closed) we leave
-    // lastAppliedActiveEpoch stale. Harmless: epoch is monotonic, so the next
-    // genuine reactivation still satisfies activeEpoch !== lastAppliedActiveEpoch.
+    // Left stale when newActiveId === null (last tab closed). Harmless: the epoch
+    // is monotonic, so the next genuine reactivation still differs from it.
   };
 
   // Forward-declared so startBootstrap (below) can assign and destroy() can call.
@@ -683,6 +666,7 @@ export function createYjsSync(opts?: {
       ctrlInitialSyncComplete = true;
     };
     provider.on("synced", onCtrlSynced);
+    windowCopies.trackControl(ydoc, provider);
     provider.on("status", ({ status }: { status: string }) => {
       connected = status === "connected";
       const known: ConnectionStatus[] = ["connected", "connecting", "disconnected"];
@@ -910,6 +894,7 @@ export function createYjsSync(opts?: {
     destroyed = true;
     // Stop the $effect.root scope (tears down both effects)
     stopEffects();
+    windowCopies.destroy();
     // Tear down every per-tab observer + provider/ydoc (also resets tabsState)
     teardownAllTabs();
     // Tear down bootstrap

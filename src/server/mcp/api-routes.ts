@@ -15,6 +15,7 @@ import {
   API_CONVERT,
   API_DIAGNOSTICS,
   API_DOCUMENT_COMPARE,
+  API_DOCUMENT_MAKE_EDITABLE,
   API_DOCUMENT_RAW,
   API_DOCUMENT_RELOAD,
   API_EXTERNAL_CONFLICT_RESOLVE,
@@ -43,6 +44,7 @@ import {
   API_SHUTDOWN,
   API_STORE_RECLAIM_LOCK,
   API_UPLOAD,
+  API_WINDOW_COPY,
 } from "../../shared/api-paths.js";
 import { TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
 import { ERROR_CODE_BAD_ORIGIN } from "../../shared/integrations/contract.js";
@@ -67,6 +69,7 @@ import {
   makeDeactivateLicenseHandler,
   makeGetLicenseStatusHandler,
 } from "./routes/license.js";
+import { makeMakeEditableHandler } from "./routes/make-editable.js";
 import { handleMode } from "./routes/mode.js";
 import { handleModeRelease } from "./routes/mode-release.js";
 import { handleNotifyStream } from "./routes/notify-stream.js";
@@ -88,6 +91,7 @@ import { handleClearSessions, handleDeleteSession, handleListSessions } from "./
 import { makeShutdownHandler, type ShutdownRouteDeps } from "./routes/shutdown.js";
 import { handleStoreReclaimLock } from "./routes/store-reclaim.js";
 import { handleUpload } from "./routes/upload.js";
+import { handleWindowCopy, windowCopyBody } from "./routes/window-copy.js";
 
 export { isValidNodeBinary } from "../../shared/integrations/node-binary-name.js";
 export type { Handler } from "./routes/_shared.js";
@@ -534,6 +538,9 @@ export function registerApiRoutes(
   app.get(API_PMD_ASSET, mw, handleGetPmdAsset);
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, largeBody, handleReloadFromMarkdown);
+  // What a window still held when the server restarted (#2837). Same gates, in the handler.
+  app.options(API_WINDOW_COPY, mw);
+  app.post(API_WINDOW_COPY, mw, windowCopyBody, handleWindowCopy);
 
   // Pre-overwrite document backups (#1086). GET strips absolute filePath to
   // basename for non-loopback callers (#1121 F5); POST is gated on origin
@@ -558,6 +565,14 @@ export function registerApiRoutes(
   // the handler, like external-conflict above.
   app.options(API_READ_ONLY_FILE_RESOLVE, mw);
   app.post(API_READ_ONLY_FILE_RESOLVE, mw, largeBody, handleResolveReadOnlyFile);
+  // "Make editable" (#1590). Own window + loopback, inside the handler.
+  app.options(API_DOCUMENT_MAKE_EDITABLE, mw);
+  app.post(
+    API_DOCUMENT_MAKE_EDITABLE,
+    mw,
+    largeBody,
+    makeMakeEditableHandler(licenseDeps?.ownWindow),
+  );
 
   // Annotation reply: browser user posts a reply to an annotation thread.
   app.options(API_ANNOTATION_REPLY, mw);

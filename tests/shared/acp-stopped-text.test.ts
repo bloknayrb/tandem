@@ -11,7 +11,7 @@ describe("acpStoppedText", () => {
 
   it("has words of its own for each reason the user can act on", () => {
     const unknown = acpStoppedText(undefined);
-    for (const code of ["needs-desktop-app", "usage-limit"]) {
+    for (const code of ["needs-desktop-app", "usage-limit", "install-unfinished"]) {
       expect(acpStoppedText(code)).not.toBe(unknown);
     }
     expect(acpStoppedText("needs-desktop-app")).not.toMatch(/reinstall/i);

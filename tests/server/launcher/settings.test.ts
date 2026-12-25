@@ -45,7 +45,7 @@ describe("readLauncherSettings", () => {
   it("no file: the shipped defaults (auto, always, 30) — today's behaviour, silently", async () => {
     expect(await readLauncherSettings(base)).toEqual({
       source: "default",
-      settings: { startMode: "auto", lifetime: "always", idleMinutes: 30 },
+      settings: { startMode: "auto", lifetime: "always", idleMinutes: 30, skipSafetyCheck: false },
     });
     expect(errSpy).not.toHaveBeenCalled();
   });
@@ -55,7 +55,7 @@ describe("readLauncherSettings", () => {
     expect(await readLauncherSettings(base)).toEqual({
       source: "file",
       newer: false,
-      settings: { startMode: "off", lifetime: "idle", idleMinutes: 45 },
+      settings: { startMode: "off", lifetime: "idle", idleMinutes: 45, skipSafetyCheck: false },
     });
   });
 
@@ -106,7 +106,7 @@ describe("readLauncherSettings", () => {
     expect(await readLauncherSettings(base)).toEqual({
       source: "file",
       newer: true,
-      settings: { startMode: "off", lifetime: "always", idleMinutes: 45 },
+      settings: { startMode: "off", lifetime: "always", idleMinutes: 45, skipSafetyCheck: false },
     });
   });
 
@@ -115,7 +115,12 @@ describe("readLauncherSettings", () => {
     expect(await readLauncherSettings(base)).toEqual({
       source: "file",
       newer: true,
-      settings: { startMode: "on-click", lifetime: "idle", idleMinutes: 30 },
+      settings: {
+        startMode: "on-click",
+        lifetime: "idle",
+        idleMinutes: 30,
+        skipSafetyCheck: false,
+      },
     });
   });
 
@@ -131,12 +136,14 @@ describe("updateLauncherSettings", () => {
       startMode: "off",
       lifetime: "always",
       idleMinutes: 30,
+      skipSafetyCheck: false,
     });
     expect(JSON.parse(fs.readFileSync(launcherSettingsPath(base), "utf8"))).toEqual({
       version: 1,
       startMode: "off",
       lifetime: "always",
       idleMinutes: 30,
+      skipSafetyCheck: false,
     });
   });
 
@@ -146,6 +153,7 @@ describe("updateLauncherSettings", () => {
       startMode: "off",
       lifetime: "idle",
       idleMinutes: 20,
+      skipSafetyCheck: false,
     });
   });
 
@@ -159,6 +167,7 @@ describe("updateLauncherSettings", () => {
       startMode: "off",
       lifetime: "idle",
       idleMinutes: 5,
+      skipSafetyCheck: false,
     });
   });
 
@@ -168,9 +177,9 @@ describe("updateLauncherSettings", () => {
       await updateLauncherSettings(
         base,
         { idleMinutes: 5 },
-        { startMode: "off", lifetime: "idle", idleMinutes: 10 },
+        { startMode: "off", lifetime: "idle", idleMinutes: 10, skipSafetyCheck: false },
       ),
-    ).toEqual({ startMode: "off", lifetime: "idle", idleMinutes: 5 });
+    ).toEqual({ startMode: "off", lifetime: "idle", idleMinutes: 5, skipSafetyCheck: false });
   });
 
   it("with nothing better to merge onto, an unreadable file merges onto the on-click fallback", async () => {
@@ -202,14 +211,59 @@ describe("updateLauncherSettings", () => {
       await updateLauncherSettings(
         base,
         { idleMinutes: 5 },
-        { startMode: "off", lifetime: "idle", idleMinutes: 10 },
+        { startMode: "off", lifetime: "idle", idleMinutes: 10, skipSafetyCheck: false },
       ),
-    ).toEqual({ startMode: "off", lifetime: "idle", idleMinutes: 5 });
+    ).toEqual({ startMode: "off", lifetime: "idle", idleMinutes: 5, skipSafetyCheck: false });
   });
 
   it.skipIf(process.platform === "win32")("writes the file owner-only (0600)", async () => {
     await updateLauncherSettings(base, { startMode: "off" });
     expect(fs.statSync(launcherSettingsPath(base)).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("skipSafetyCheck (#2387)", () => {
+  const ON = {
+    startMode: "auto",
+    lifetime: "always",
+    idleMinutes: 30,
+    skipSafetyCheck: true,
+  } as const;
+
+  it.each([
+    [true, true],
+    ["true", false],
+    [1, false],
+    [undefined, false],
+  ])("a saved %j reads as %s", async (saved, expected) => {
+    write(JSON.stringify({ version: 1, ...ON, skipSafetyCheck: saved }));
+    expect((await readLauncherSettings(base)).settings.skipSafetyCheck).toBe(expected);
+  });
+
+  it.each([
+    ["unreadable", () => write("{ truncated")],
+    ["missing", () => {}],
+  ])("is not written back over a file that is %s", async (_what, spoil) => {
+    spoil();
+    expect((await updateLauncherSettings(base, { idleMinutes: 5 }, ON)).skipSafetyCheck).toBe(
+      false,
+    );
+  });
+
+  it("an unrelated save keeps it while the file still says so", async () => {
+    write(JSON.stringify({ version: 1, ...ON }));
+    expect((await updateLauncherSettings(base, { idleMinutes: 5 })).skipSafetyCheck).toBe(true);
+  });
+
+  it("the route takes a boolean and nothing else", () => {
+    expect(parseLauncherSettingsPatch({ skipSafetyCheck: true })).toEqual({
+      ok: true,
+      patch: { skipSafetyCheck: true },
+    });
+    expect(parseLauncherSettingsPatch({ skipSafetyCheck: "true" })).toEqual({
+      ok: false,
+      field: "skipSafetyCheck",
+    });
   });
 });
 
@@ -246,6 +300,7 @@ describe("parseLauncherSettings", () => {
       startMode: "off",
       lifetime: "idle",
       idleMinutes: 5,
+      skipSafetyCheck: false,
     });
     expect(parseLauncherSettings({ startMode: "off", lifetime: "idle" })).toBeNull();
     expect(parseLauncherSettings({ integrations: [] })).toBeNull();

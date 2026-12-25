@@ -41,8 +41,8 @@ const CASES: Case[] = [
     span: 3,
   },
   {
-    name: "table cell with a hard break",
-    markdown: "| a | b |\n|---|---|\n| one\\\ntwo | three |\n",
+    name: "table row",
+    markdown: "| a | b |\n|---|---|\n| zero | one |\n| two | three |\n",
     find: (flat) => flat.indexOf("\ntwo"),
     span: 3,
   },

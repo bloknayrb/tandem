@@ -1180,7 +1180,7 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
     const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
 
     // A Claude comment (should appear) and a user-private note (must NOT appear).
-    createAnnotation(map, ydoc, "comment", rangeOf(0, 5, ydoc), "A public comment");
+    createAnnotation(map, ydoc, "comment", rangeOf(0, 5, ydoc), "A **public** comment");
     createAnnotation(map, ydoc, "note", rangeOf(6, 11, ydoc), "A private reminder");
 
     const result = await client.callTool({
@@ -1196,7 +1196,8 @@ describe("MCP tool integration — tandem_exportAnnotations sidecar write (#314)
     const raw = await fs.readFile(sidecarPath, "utf-8");
     // The note content must be entirely absent from the on-disk sidecar.
     expect(raw).not.toContain("A private reminder");
-    expect(raw).toContain("A public comment");
+    // #2053: the JSON carries the stored source, neither converted nor stripped.
+    expect(raw).toContain("A **public** comment");
 
     const onDisk = JSON.parse(raw);
     expect(onDisk.count).toBe(1);

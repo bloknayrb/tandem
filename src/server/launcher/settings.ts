@@ -133,6 +133,7 @@ export async function readLauncherSettings(base: string): Promise<LauncherSettin
       idleMinutes: isLauncherIdleMinutes(r.idleMinutes)
         ? r.idleMinutes
         : DEFAULT_LAUNCHER_SETTINGS.idleMinutes,
+      skipSafetyCheck: r.skipSafetyCheck === true,
     },
   };
 }
@@ -178,8 +179,12 @@ export function updateLauncherSettings(
     if (current.source === "file" && current.newer) throw new SettingsNewerError();
     // Not only an unreadable file: one deleted mid-run reads as the defaults,
     // which would save `auto` over an Off this process is honouring.
+    // Except the safety-check grant: a file that no longer says it is on, or
+    // can't be read, must not have it written back by an unrelated save.
     const underneath =
-      current.source !== "file" && whenUnreadable ? whenUnreadable : current.settings;
+      current.source !== "file" && whenUnreadable
+        ? { ...whenUnreadable, skipSafetyCheck: false }
+        : current.settings;
     const next: LauncherSettings = { ...underneath, ...patch };
     await writeLauncherSettings(base, next);
     return next;

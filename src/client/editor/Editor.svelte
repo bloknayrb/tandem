@@ -27,6 +27,8 @@ import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
 import { FindReplaceExtension } from "./extensions/find-replace";
+import { FrontmatterGuardExtension } from "./extensions/frontmatter-guard";
+import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { MathInputExtension } from "./extensions/math-input";
 import { MathViewExtension } from "./extensions/math-view";
@@ -41,16 +43,20 @@ import {
 } from "./extensions/pmd-view";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
+import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
+import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
+import { canClearRange, highlightRange } from "./toolbar/highlight-range";
+import type { RemoveHighlights } from "./toolbar/highlight-toggle";
 import LinkEditor from "./toolbar/LinkEditor.svelte";
 // resolveRelativeLink + INTERNAL_LINK_EXTS hoisted to ./utils/relative-link.ts:
 // module-private here, it had zero test coverage, and its fail-closed traversal
 // guards are exactly the kind of thing that has to be tested.
 import { interceptAnchorGesture } from "./utils/anchor-intercept";
 import {
-  LINKABLE_EXTS_LABEL,
+  linkRefusalMessage,
   resolveRelativeLink,
   SECURITY_REJECT_REASONS,
 } from "./utils/relative-link";
@@ -86,6 +92,8 @@ interface Props {
    * duplicate the SSE subscription and the tray.
    */
   onNotify?: (n: TandemNotification) => void;
+  /** The tab's highlight remover, as both toolbars take it (null with no tab). */
+  removeHighlights?: RemoveHighlights | null;
   /** #2167: the document's published owner fields; Claude's focus marker shows only from its holder. */
   claudeFocusOwner?: PublishedOwnerFields;
 }
@@ -104,6 +112,7 @@ const {
   onFocusChat,
   onComposeAnnotation,
   onNotify,
+  removeHighlights = null,
   claudeFocusOwner,
 }: Props = $props();
 
@@ -169,6 +178,7 @@ $effect(() => {
       // HeadingCollapse stays after AnnotationExtension (#650).
       ...buildSchemaExtensions(),
       Collaboration.configure({ document: ydoc }),
+      SizeGuardExtension.configure({ ydoc, onNotify: (n) => untrack(() => onNotify?.(n)) }),
       CollaborationCursor.configure({
         provider,
         user: {
@@ -232,6 +242,10 @@ $effect(() => {
       // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
+      // An edit at a note's front matter leaves it front matter, or removes it whole.
+      FrontmatterGuardExtension.configure({ getFormat: () => format ?? undefined }),
+      // Hides its source while the properties panel above the editor shows it as a list.
+      FrontmatterViewExtension.configure({ getFormat: () => format ?? undefined }),
       // Draws a .pmd body's directives, ids and inline directives over their
       // source; decorations only, so nothing it does reaches the document.
       PmdViewExtension.configure({ getFormat: () => format ?? undefined }),
@@ -263,6 +277,16 @@ $effect(() => {
     composeAnnotation: (kind) => onComposeAnnotation?.(kind),
     // #1521: a live read of the module singleton at gesture/action time.
     isAiDisabled: () => licenseStore.ui.aiOff,
+    // Props are read when the item fires, never in this effect's body: a new
+    // `removeHighlights` function (any tab rename) must not rebuild the editor.
+    applyHighlight: (color) => {
+      if (!removeHighlights) return;
+      const { selection } = next.state;
+      highlightRange(next, ydoc, selection, color, removeHighlights);
+      // As the selection popup does (#768): the blue selection hides the color.
+      next.commands.setTextSelection(selection.to); // selection-ok: collapsed caret
+    },
+    canRemoveHighlight: () => canClearRange(next, ydoc, next.state.selection),
     editLink: () => {
       // Re-read from the current PM selection; the href captured by the
       // right-click host remains private and is never round-tripped through Rust.
@@ -475,9 +499,7 @@ async function openHref(href: string) {
     // durable record, not a line in a console nobody can open.
     const hostile = SECURITY_REJECT_REASONS.has(resolved.reason);
     notifyLinkProblem(
-      hostile
-        ? `Blocked a link pointing outside this document's folder: "${href}"`
-        : `Can't open "${href}" — Tandem follows links to ${LINKABLE_EXTS_LABEL} files relative to this document.`,
+      linkRefusalMessage(href, resolved.reason),
       hostile ? "error" : "warning",
       `link-rejected:${resolved.reason}:${href}`,
     );
@@ -597,6 +619,9 @@ function handleEditorClick(e: MouseEvent) {
 }
 </script>
 
+{#if editor && format === "md"}
+  <PropertiesPanel {editor} {readOnly} />
+{/if}
 <div
   bind:this={editorRoot}
   onclick={handleEditorClick}

@@ -213,6 +213,13 @@ const CENSUS: Acknowledged[] = [
     reason: "ctrl session file in SESSION_DIR",
   },
   {
+    file: "server/session/session-sweep.ts",
+    key: "markToldOfStrandedEdits",
+    count: 1,
+    rearm: "n/a",
+    reason: "empty marker beside a session file in SESSION_DIR (#2619), never a user document",
+  },
+  {
     file: "server/annotations/store.ts",
     key: "performWrite",
     count: 1,
@@ -462,15 +469,16 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     );
 
     expect(observed).toEqual(expected);
-    // 22 write CALL sites, and the arithmetic is worth keeping explicit because
+    // 23 write CALL sites, and the arithmetic is worth keeping explicit because
     // separate changes each landed on a number from a different base: 17, plus
     // the two `app-data-owner.ts` sites from #1787 (the ownership stamp and the
     // legacy-migration completion marker), plus `touchSession` from #1880, plus
     // `restampMovedSession` from #2400 (the moved session's stored path), plus
-    // `savePmdToDisk` (a .pmd's explicit save). A `git grep` returns 25 lines;
+    // `savePmdToDisk` (a .pmd's explicit save), plus
+    // `markToldOfStrandedEdits` (#2619). A `git grep` returns 26 lines;
     // the three extra are the definitions at `file-io/index.ts` (×2) and
     // `integrations/apply.ts`, which the walk skips by construction.
-    expect(sites).toHaveLength(22);
+    expect(sites).toHaveLength(23);
   });
 
   it("no write site keys to <module>", () => {
