@@ -92,11 +92,14 @@ fn read_token_file(path: &Path) -> FileState {
 }
 
 /// Like [`read_token_file`], but gives another process a moment to finish: the
-/// npm install creates the file and then fills it.
+/// npm install creates the file and then fills it, and on Windows a scanner or
+/// a rotation can hold it for an instant.
 fn read_token_file_settled(path: &Path) -> FileState {
     for _ in 0..5 {
         match read_token_file(path) {
-            FileState::Empty => std::thread::sleep(Duration::from_millis(50)),
+            FileState::Empty | FileState::Unreadable(_) => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
             other => return other,
         }
     }
