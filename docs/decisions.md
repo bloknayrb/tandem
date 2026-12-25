@@ -895,7 +895,7 @@ copied forward without counting the transactions first.
 
 **Two departures from the sketch below, both in Unit 8c.**
 
-*The result type is `EditResult`, not `LifecycleResult`.* This is a departure from the method sketch's **naming**, not from its policy — the ADR already says each method's failure variant enumerates only the failures that method can produce, which is exactly the reasoning applied here. Widening `LifecycleResult` to cover edit would give `accept`/`dismiss` three arms they can never reach (`empty-patch`, `invalid-note`, `invalid-suggestion-target`). What review found, and what the code comment now records, is that the *other* half of the original justification was wrong: the shared-looking arms differ only by a `LifecycleResult.id` field that no production consumer reads. A shared `LifecycleError` base is therefore the honest end state and is deferred rather than rejected, because 8c's contract is that behaviour does not change.
+*The result type is `EditResult`, not `LifecycleResult`.* This is a departure from the method sketch's **naming**, not from its policy — the ADR already says each method's failure variant enumerates only the failures that method can produce, which is exactly the reasoning applied here. Widening `LifecycleResult` to cover edit would give `accept`/`dismiss` three arms they can never reach (`empty-patch`, `invalid-note`, `invalid-suggestion-target`). What review found, and what the code comment now records, is that the *other* half of the original justification was wrong: the shared-looking arms differ only by a `LifecycleResult.id` field that no production consumer reads. Sharing them was deferred here, because 8c's contract is that behaviour does not change, and settled by the 2026-12-25 amendment below: shared arms, separate unions, no base type.
 
 *The signature is `editPending(id, patch, onLossy)`, not `editPending(id, patch)`.* The sanitization sink is a required parameter rather than a lifecycle-owned default. `transitionPending` supplies a no-op whose wiring is deferred to Unit 8d; edit arrived with a real relay already attached at its caller, and taking the sink as an argument is what stops 8d's decision from silently becoming edit's. Builds on ADR-027 (audience model), ADR-031 (origin tagging), and ADR-032 (tagged result variants). Designed in the `/improve-codebase-architecture` grilling pass, 2026-05-15.
 
@@ -1108,10 +1108,8 @@ routes to a raw `Y.Doc` remain open: `requireDocument` (`documents/registry.ts`)
 and `getOrCreateDocument` (`yjs/provider.ts`). Every write reached through either
 is correctly `withMcp`-tagged today — but by discipline, which is precisely the
 property `store.ydoc` had before this unit removed it. Removing one door is not
-sealing the room, and Unit 8j claims only the former. **Tracked as #1700**, which
-holds the call-site breakdown along with `mcp/document-store.ts`'s header; this
-amendment deliberately does not carry a third copy of those counts, one of which
-had already gone stale between two carriers.
+sealing the room, and Unit 8j claims only the former. #1700 tracked what to do
+about it; the amendment of 2026-12-25 below is the answer.
 
 **The sketch's method names are not the ones that shipped.** The Decision section
 above lists `createComment` / `createHighlight` / `createNote` as three methods,
@@ -1128,6 +1126,45 @@ already documented above; these are the remainder.
 Unit 8 umbrella — tombstone verification and shallow-wrapper cleanup — not to
 this ADR's method sketch. They are recorded here because the sketch is what
 created the expectation, not because the ADR was incomplete without them.
+
+### Amendment (2026-12-25, #1700, #1687): content handlers keep the raw doc, annotation maps are the seam, and shared refusals are declared once
+
+**Decision: `requireDocument` and `getOrCreateDocument` keep returning a raw
+`Y.Doc`.** The handlers that call them read and write the document's text, which
+no store models, and wrapping every text operation would add a second name for
+each `document-model.ts` helper without preventing anything.
+
+**What is held shut is the annotation maps.** Creating a record, changing its
+status or content, removing it and replying go through `AnnotationLifecycle` or
+`YDocStore`, because that is where the ADR-027 guards, the `rev` bump and the
+origin tag live. `tests/server/raw-doc-handle-guard.test.ts` lists every
+`src/server` file that names an annotation-map key, grouped by what it does
+there, and fails when another file starts naming one, however it got the doc. It also fails if a
+`requireDocument` caller names one.
+
+Files that load, arbitrate, repair or seed whole records write there too, and
+the list says which.
+
+**One exception for an edit or a reload: a write that moves a record and changes
+nothing a person wrote.** The reload remap (`documents/reload-remap.ts`), `tandem_edit`'s
+cross-block re-anchor (`mcp/edit-reanchor.ts`) and its retype and dismiss
+handling (`mcp/edit-deleted-annotations.ts`) write the anchor directly. Around it
+they may normalize a legacy record, as every read does; the remap may also add a
+text snapshot, and the last bumps `rev`. The first two cover notes on purpose: a guarded write would refuse a
+user's note, and the note would lose its place because Claude edited the
+paragraph before it.
+
+**Limits.** The check reads names, so a function handed the map as a parameter
+(`refreshRange`, `documents/annotation-wiring.ts`) or the key as one
+(`mcp/typing-presence.ts`) is invisible to it. So are a caller of an exported
+accessor (`reconciledRepliesMap`) and a second write in a file already listed.
+
+**Refusal arms (#1687).** A refusal that several lifecycle families answer is now
+one declaration in `annotations/lifecycle.ts`, and each family names it. The
+families stay separate unions, so a `switch` shows only the arms that can occur.
+`tests/server/lifecycle-shared-arms.test.ts` fails on a second declaration. The
+other half of #1687, one shared describer for the messages, was retired; the
+reason is at `EditResult`.
 
 ## ADR-036: Format Adapter as Capability Set
 

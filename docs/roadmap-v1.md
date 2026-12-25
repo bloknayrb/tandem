@@ -118,7 +118,7 @@ outcome is keep, replace or retire.
 | Date | Issue | Checkpoint |
 |---|---|---|
 | monthly — next 2026-10-29 (**overdue**) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no. An interim, Claude Code-only check on 2026-10-22 also said no |
-| 2026-11-30 (**passed, outcome owed**) | #1687 | Converge the lifecycle result families. No keep, replace or retire recorded |
+| 2026-11-30 (**done 2026-12-25: replaced, half retired**) | #1687 | Converge the lifecycle result families. Refusals shared by several families are now declared once; the shared describer was retired, with the reason at `EditResult` in `annotations/lifecycle.ts` |
 | 2026-12-01 (**done 2026-12-24: kept**) | #1712 | Verify the app.css citations in the design-spec docs. All 24 are right for the 2026-05-21 export they were written against, and the docs now name that export as their source |
 | 2026-12-15 | #2015 | Claude Code function hooks as a fifth push path |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |

@@ -19,20 +19,11 @@
  * constructed that defeat against this unit's plan.
  *
  * **What these pins do NOT claim.** They do not make the raw `Y.Doc`
- * unreachable from `src/server/mcp/`. `requireDocument` (`documents/registry.ts`,
- * re-exported by `document-service.ts`) returns `{ doc: Y.Doc }` to seven call
- * sites in `document.ts` and four in
- * `local-model/collaborator.ts` (on since 0.32), and always has. Those
- * writes are correctly `withMcp`-tagged today — a sweep finds no raw
- * `.transact(` in `src/` outside `shared/origins.ts`, which is where the six
- * helpers are implemented — but by discipline, exactly as this store's hatch
- * was. Tracked as #1700. An earlier draft of this unit proposed pinning the importer set of
- * `getOrCreateDocument` within `src/server/mcp/` and calling that closure; it
- * would have been **false on day one** (that symbol has ~11 importers there,
- * most of them unrelated `CTRL_ROOM` and document-lifecycle lookups) and
- * defeated three ways besides — an alias in `provider.ts`, `requireDocument`,
- * and `(store as any).map.doc`. The third is why the store's fields are
- * `#private`: that one is closed by the compiler, not by a test.
+ * unreachable from `src/server/mcp/`: content handlers bind it on purpose, through
+ * `requireDocument` and `getOrCreateDocument`. Which files may name the annotation
+ * maps is pinned by `raw-doc-handle-guard.test.ts` (#1700). The store's fields are
+ * `#private` because `(store as any).map.doc` would otherwise hand the raw doc
+ * back; that one is closed by the compiler, not by a test.
  */
 
 import { describe, expect, it } from "vitest";

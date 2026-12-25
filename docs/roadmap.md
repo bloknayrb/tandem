@@ -88,7 +88,6 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 | Date | Issue | Checkpoint |
 |---|---|---|
 | monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
-| 2026-11-30 (**overdue**) | #1687 | Converge the lifecycle result families |
 | 2026-12-15 (**overdue**) | #2015 | Claude Code mods as a push path (in 1.4 above) |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
