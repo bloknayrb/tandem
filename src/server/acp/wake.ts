@@ -159,6 +159,7 @@ export function createAcpWaker(deps: AcpWakeDeps): AcpWaker {
   const start = async (): Promise<AcpRun | null> => {
     starting = true;
     deps.onChange();
+    const began = Date.now();
     const result = await deps.ensureReady();
     starting = false;
     if (result.ok) {
@@ -166,6 +167,10 @@ export function createAcpWaker(deps: AcpWakeDeps): AcpWaker {
       deps.onChange();
       return result.run;
     }
+    // Earlier failures don't age while a start waits. An agent that never answers
+    // takes minutes each time, and would otherwise be started for ever.
+    const waited = Date.now() - began;
+    crashes = crashes.map((at) => at + waited);
     const { failure } = result;
     if (failure.code !== "stopped" && failure.code !== "gate-closed") {
       if (mayRetry(failure)) {

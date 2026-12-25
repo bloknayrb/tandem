@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **OpenCode's first start in Tandem gets the time it needs.** After setup connects OpenCode 1, its next start downloads helper files, which can take several minutes. Tandem gave it 30 seconds, then stopped it and started the download again. It now waits up to five minutes.
 - **Finishing setup no longer starts Claude when you've chosen Codex or OpenCode.** With an older Claude Code setup saved, Tandem could start its own Claude beside the assistant you picked.
 - **Setting up only Codex, OpenCode or Claude Desktop no longer ends with a warning about Claude Code.** The setup screen said it couldn't find the Claude Code setup it had just saved, though nobody had chosen it.
 - **Installing a new version by hand keeps "Start Tandem at login" on.** On Windows, the downloaded installer removes the old version first unless you choose otherwise, and that switched the setting off. Updating from inside Tandem always kept it.
