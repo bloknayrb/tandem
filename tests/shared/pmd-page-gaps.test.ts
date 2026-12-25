@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { classifyGaps, correctGap, gapStyle, snap64 } from "../../src/shared/pmd/page-gaps.js";
+
+describe("snap64", () => {
+  it("snaps to 1/64 px at zoom 1", () => {
+    expect(snap64(10.005, 1)).toBe(10);
+    expect(snap64(10.012, 1)).toBe(10 + 1 / 64);
+  });
+
+  it("snaps to 1/64 of a zoomed px", () => {
+    // At zoom 0.5 a LayoutUnit is 1/32 CSS px.
+    expect(snap64(10.02, 0.5)).toBe(10 + 1 / 32);
+  });
+});
+
+describe("gapStyle", () => {
+  it("sets a positive gap as the width", () => {
+    expect(gapStyle(20, 17, 1)).toEqual({ width: 3, marginStart: 0 });
+  });
+
+  it("sets a zero gap as a zero width", () => {
+    expect(gapStyle(20, 20, 1)).toEqual({ width: 0, marginStart: 0 });
+  });
+
+  it("puts a negative gap in the margin, never in the width", () => {
+    expect(gapStyle(20, 20.5, 1)).toEqual({ width: 0, marginStart: -0.5 });
+  });
+
+  it("takes the gap from the snapped target", () => {
+    expect(gapStyle(20.004, 17, 1).width).toBe(3);
+  });
+});
+
+describe("correctGap", () => {
+  it("moves the gap by how far the next word missed", () => {
+    expect(correctGap({ width: 3, marginStart: 0 }, 20, 20.25, 1)).toEqual({
+      width: 2.75,
+      marginStart: 0,
+    });
+  });
+
+  it("crosses into the margin when the gap turns negative", () => {
+    expect(correctGap({ width: 0.25, marginStart: 0 }, 20, 20.5, 1)).toEqual({
+      width: 0,
+      marginStart: -0.25,
+    });
+  });
+});
+
+describe("classifyGaps", () => {
+  it("names spaces, a split word and a no-break space", () => {
+    const out = classifyGaps(
+      "a  break-inside:\u00a0b c",
+      ["a", "break-", "inside:", "b", "c"],
+      false,
+    );
+    expect(out?.classes).toEqual([
+      { kind: "spaces", count: 2 },
+      { kind: "none" },
+      { kind: "nbsp" },
+      { kind: "spaces", count: 1 },
+    ]);
+    expect(out?.next).toBe(20);
+  });
+
+  it("names every spaced gap of a justified line justified, and keeps a split word", () => {
+    const out = classifyGaps("one two-three", ["one", "two-", "three"], true);
+    expect(out?.classes).toEqual([{ kind: "justified" }, { kind: "none" }]);
+  });
+
+  it("walks on from where the last line ended", () => {
+    const text = "the cat the dog";
+    const first = classifyGaps(text, ["the", "cat"], false);
+    expect(classifyGaps(text, ["the", "dog"], false, first?.next)?.classes).toEqual([
+      { kind: "spaces", count: 1 },
+    ]);
+  });
+
+  it("gives up rather than guess when a word is not where it should be", () => {
+    expect(classifyGaps("a b", ["a", "c"], false)).toBeNull();
+    expect(classifyGaps("a b", ["x"], false)).toBeNull();
+    expect(classifyGaps("a b", [], false)).toBeNull();
+  });
+});
