@@ -150,7 +150,7 @@
     "src/server/mcp/document-service.ts|Async function 'closeDocumentById'": 29,
     "src/server/mcp/document-service.ts|Async function 'renameDocument'": 29,
     "src/server/mcp/document-service.ts|Async function 'saveDocumentAsToDisk'": 16,
-    "src/server/mcp/document-service.ts|Async function 'saveDocumentToDisk'": 40,
+    "src/server/mcp/document-service.ts|Async function 'saveDocumentToDisk'": 39,
     "src/server/mcp/document.ts|Async arrow function": 27,
     "src/server/mcp/document.ts|Async arrow function#2": 20,
     "src/server/mcp/document.ts|Async arrow function#3": 22,
