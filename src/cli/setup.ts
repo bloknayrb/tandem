@@ -726,7 +726,8 @@ export function printPushStatus(shimRegisteredFor: string[]): void {
       "  started with (start `claude` from a terminal).\n" +
       "  Use one or the other — both active in one session deliver every event twice:\n\n" +
       CLAUDE_PLUGIN_INSTALL_COMMANDS.map((cmd) => `    ${cmd}\n`).join("") +
-      "\n" +
+      "  If you added the marketplace before (as bloknayrb/tandem, say), run only the\n" +
+      "  second: Claude Code can refuse the first.\n\n" +
       devInstructions,
   );
 }

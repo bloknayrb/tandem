@@ -116,6 +116,8 @@ describe("Settings → AI Assistant — persistent push routes (#1432)", () => {
     for (const cmd of CLAUDE_PLUGIN_INSTALL_COMMANDS) {
       expect(section.textContent).toContain(cmd);
     }
+    // The first command can be refused where the marketplace is already there.
+    expect(byTestId(section, "integration-wizard-plugin-existing")).toBeTruthy();
     // All three routes must be described, not just the plugin.
     expect(flat(section)).toContain("built-in Monitor watch");
     expect(flat(section)).toContain("channel shim");

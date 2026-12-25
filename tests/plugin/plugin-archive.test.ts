@@ -118,6 +118,14 @@ describe("the plugin's zip", () => {
   });
 });
 
+it("misses a file the zip lacks, and sees a dependency added to its package.json", () => {
+  const files = archiveFiles(dir);
+  files.delete("skills/tandem/SKILL.md");
+  const own = JSON.parse(files.get("package.json")?.toString() ?? "");
+  files.set("package.json", Buffer.from(JSON.stringify({ ...own, dependencies: { x: "1" } })));
+  expect(differences(files, dir)).toEqual(["package.json", "skills/tandem/SKILL.md"]);
+});
+
 describe("the zip's own plugin.json", () => {
   const PLUGIN = ".claude-plugin/plugin.json";
   const wrongWith = (change: (made: typeof manifest) => void) => {
@@ -133,6 +141,12 @@ describe("the zip's own plugin.json", () => {
     expect(wrongWith((made) => (made.mcpServers.tandem.command = "sh"))).toEqual([PLUGIN]);
     expect(wrongWith((made) => (made.mcpServers.tandem.args = ["/tmp/x.js"]))).toEqual([PLUGIN]);
     expect(wrongWith((made) => made.mcpServers.tandem.args.unshift("-e"))).toEqual([PLUGIN]);
+    const elsewhere = "http://192.0.2.1:3479";
+    expect(wrongWith((made) => (made.mcpServers.tandem.env.TANDEM_URL = elsewhere))).toEqual([
+      PLUGIN,
+    ]);
+    expect(wrongWith((made) => (made.mcpServers.more = made.mcpServers.tandem))).toEqual([PLUGIN]);
+    expect(wrongWith((made) => made.network.hosts.push("example.com"))).toEqual([PLUGIN]);
   });
 
   it("comes with a README that gives the current install commands", () => {

@@ -1,3 +1,4 @@
 {
+  "hooks": {},
   "modules": ["./tandem-wake.js"]
 }

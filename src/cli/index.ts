@@ -9,20 +9,9 @@
  * `--uninstall-scrub`.
  */
 
-import { nodeVersionError } from "./node-version.js";
-
-// Must run before any Tandem code — npm's `engines` field only warns at
-// install time, so an old-Node user otherwise reaches a cryptic runtime
-// failure deep in the server. update-notifier is imported dynamically below
-// so it can't evaluate ahead of this guard. (In the bundled CLI, tsup's
-// splitting:false inlines the subcommand modules and hoists their external
-// deps — zod, the MCP SDK, env-paths — above this guard; those all load
-// cleanly on Node 18/20, so the guard still fires before anything breaks.)
-const versionError = nodeVersionError(process.version);
-if (versionError) {
-  console.error(versionError);
-  process.exit(1);
-}
+// First, before any Tandem code. update-notifier is imported dynamically below, so
+// it can't evaluate ahead of this guard.
+import "./require-node.js";
 
 process.once("uncaughtException", (err: unknown) => {
   const msg = err instanceof Error ? (err.stack ?? err.message) : String(err);

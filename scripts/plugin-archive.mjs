@@ -37,6 +37,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { crc32 } from "node:zlib";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -77,6 +78,10 @@ Help: https://github.com/${REPO}/blob/master/docs/troubleshooting.md
 
 const json = (value) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 
+/** The scripts are ES modules. No dependencies, so Claude Code installs none. */
+const packageJson = (version) =>
+  json({ name: "tandem-plugin", version, type: "module", private: true });
+
 /** The committed manifest, changed to start the zip's own scripts. */
 export function archiveManifest(manifest) {
   const { icon: _icon, ...rest } = manifest;
@@ -109,11 +114,7 @@ export function archiveFiles(dir) {
     COPIED.flatMap((path) => walk(dir, path)).map((path) => [path, readFileSync(join(dir, path))]),
   );
   files.set(".claude-plugin/plugin.json", json(archiveManifest(manifest)));
-  // The scripts are ES modules. No dependencies, so Claude Code installs none.
-  files.set(
-    "package.json",
-    json({ name: "tandem-plugin", version, type: "module", private: true }),
-  );
+  files.set("package.json", packageJson(version));
   files.set("README.md", Buffer.from(README));
   return files;
 }
@@ -259,8 +260,10 @@ async function pin(version) {
 }
 
 /**
- * The files of a zip that are not what its npm package has. It does not build
- * the zip again: that would fail every older one once this script changes.
+ * The files of a zip that are not what its npm package has, or that it lacks. The
+ * README is the one file not compared: a reworded one would fail every older zip.
+ * A change to how `archiveManifest` or `packageJson` writes does fail them, until
+ * the next `pin`; that is the price of comparing all of what gets run.
  */
 export function differences(zipped, dir) {
   const same = (name) => {
@@ -268,20 +271,18 @@ export function differences(zipped, dir) {
     return existsSync(path) && readFileSync(path).equals(zipped.get(name));
   };
   const wrong = [...zipped.keys()].filter((name) => !WRITTEN.has(name) && !same(name));
+  const missing = COPIED.filter((path) => existsSync(join(dir, path)))
+    .flatMap((path) => walk(dir, path))
+    .filter((name) => !zipped.has(name));
+  // Claude Code installs what a package.json depends on, so it may name nothing more.
+  const own = zipped.get("package.json") ?? Buffer.alloc(0);
   const { icon: _icon, ...npm } = JSON.parse(
     readFileSync(join(dir, ".claude-plugin/plugin.json"), "utf8"),
   );
   const made = JSON.parse(zipped.get(".claude-plugin/plugin.json") ?? "{}");
-  // The two parts that `archiveManifest` changes; the rest is a copy.
-  const rest = ({ mcpServers: _servers, network: _network, ...others }) => JSON.stringify(others);
-  const own = Object.values(made.mcpServers ?? {}).every(
-    ({ command, args }) =>
-      command === "node" &&
-      args.length === 1 &&
-      zipped.has(args[0].replace("${CLAUDE_PLUGIN_ROOT}/", "")),
-  );
-  if (rest(made) !== rest(npm) || !own) wrong.push(".claude-plugin/plugin.json");
-  return wrong;
+  if (!isDeepStrictEqual(made, archiveManifest(npm))) wrong.push(".claude-plugin/plugin.json");
+  if (!own.equals(packageJson(npm.version))) wrong.push("package.json");
+  return [...wrong, ...missing];
 }
 
 async function verify() {

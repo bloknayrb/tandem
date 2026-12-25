@@ -162,6 +162,10 @@ async function copyPluginCommands(): Promise<void> {
       Copy
     </button>
   </div>
+  <p data-testid="integration-wizard-plugin-existing">
+    If you added Tandem's marketplace before, run only the second command: Claude Code can refuse
+    the first.
+  </p>
   <p class="pr-hint-text" role="status" data-testid="integration-wizard-plugin-copy-status">
     {pluginCopyResult}
   </p>

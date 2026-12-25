@@ -84,7 +84,8 @@ let kept: unknown;
 let sessionId: string;
 let woken: string[];
 let refuse: boolean;
-let noStream: boolean;
+let failing: boolean;
+let noStream: "" | "no stream" | "no http";
 let surfaces: string[];
 let hooks: Map<string, Hook>;
 
@@ -109,6 +110,7 @@ const fake = {
   session: { id: async () => sessionId, surfaces: async () => surfaces },
   prompt: {
     submit: async ({ text }: { text: string }) => {
+      if (failing) throw new Error("not now");
       if (refuse) return { drop: "the session was stopped and nobody has sent input since" };
       woken.push(text);
       return { text };
@@ -116,7 +118,8 @@ const fake = {
   },
   http: {
     stream: (url: string, init: Feed["init"], options: { signal: AbortSignal }) => {
-      if (noStream) throw new TypeError("$.http.stream is not a function");
+      if (noStream === "no stream") throw new TypeError("$.http.stream is not a function");
+      if (noStream) throw new TypeError("Cannot read properties of undefined (reading 'stream')");
       return new Feed(url, init, options.signal);
     },
   },
@@ -152,7 +155,8 @@ beforeEach(async () => {
   sessionId = "first";
   woken = [];
   refuse = false;
-  noStream = false;
+  failing = false;
+  noStream = "";
   surfaces = ["terminal"];
   await load();
 });
@@ -194,14 +198,17 @@ describe("the plugin's wake: when it listens", () => {
     expect(Feed.open()).toHaveLength(1);
   });
 
-  it("stays idle, for good, on a Claude Code without streams", async () => {
-    noStream = true;
-    await use();
-    await pass(10 * MINUTE);
-    noStream = false;
-    await use();
-    expect(Feed.all).toHaveLength(0);
-  });
+  it.each(["no stream", "no http"] as const)(
+    "stays idle, for good, on a Claude Code with %s",
+    async (missing) => {
+      noStream = missing;
+      await use();
+      await pass(10 * MINUTE);
+      noStream = "";
+      await use();
+      expect(Feed.all).toHaveLength(0);
+    },
+  );
 
   it("passes the tool's answer on unchanged", async () => {
     const answer = { result: { a: 1 } };
@@ -329,6 +336,17 @@ describe("the plugin's wake: how often", () => {
       if (i % 100 === 99) await write();
     }
     expect(woken).toHaveLength(60);
+  });
+
+  it("tries again a minute after Claude Code failed to take a wake, within the hour's limit", async () => {
+    await use();
+    failing = true;
+    live().send(EVENT);
+    await pass(30 * SECOND);
+    failing = false;
+    expect(woken).toHaveLength(0);
+    await pass(40 * SECOND);
+    expect(woken).toHaveLength(1);
   });
 
   it("tries again after Esc once the user has written and that turn is over", async () => {
