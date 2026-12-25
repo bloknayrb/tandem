@@ -27,6 +27,7 @@
       "infra/**/*.{ts,json}",
       "tests/**/*.{ts,tsx,mjs}",
       "opencode-plugin/**/*.js",
+      "hooks/**/*.{js,ts,json}",
       "scripts/**/*.{ts,tsx,mjs}",
       "packages/**/*.{ts,tsx,mjs}",
       "*.{ts,json,html}",

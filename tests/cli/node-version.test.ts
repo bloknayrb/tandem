@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { nodeVersionError } from "../../src/cli/node-version";
 
@@ -28,4 +29,16 @@ describe("nodeVersionError", () => {
       expect(err).toBeNull();
     }
   });
+});
+
+// A plugin's zip and a generated config entry start these with the user's own Node,
+// and no `engines` check runs before them.
+it.each([
+  ["src/cli/index.ts", "./require-node.js"],
+  ["src/stdio-bridge/index.ts", "../cli/require-node.js"],
+  ["src/channel/index.ts", "../cli/require-node.js"],
+])("%s checks the Node version before any other import", (entry, guard) => {
+  const source = readFileSync(entry, "utf8");
+  const [first] = source.match(/^import .*$/m) ?? [];
+  expect(first).toBe(`import "${guard}";`);
 });

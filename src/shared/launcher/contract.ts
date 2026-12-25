@@ -721,15 +721,15 @@ export const SUPERVISOR_GREETING_PROMPT =
 export const GREETING_REPLY_WINDOW_MS = 60_000;
 
 /**
- * What a wizard Apply that wrote a claude-code entry did about Tandem's Claude
- * (#2197), for the done screen. The initial value only; the screen then reads
+ * What a wizard Apply that wrote a claude-code entry, or finished the
+ * walkthrough, did about Tandem's Claude (#2197), for the done screen. The initial value only; the screen then reads
  * the launcher status like everything else.
  *   - `starting` — it was not running and the start mode is automatic, so it
  *     is starting now.
  *   - `running` — already running (or a start or restart was under way); left
  *     alone.
  *   - `held` — the start mode is not automatic, or it is stopped by choice.
- *   - `other-ai` — another AI session is attached ("Not if another AI is on").
+ *   - `other-ai` — another AI is chosen to run, or attached ("Not if another AI is on").
  *   - `refused` — the licence refuses the AI.
  *   - `not-configured` — the launcher found no usable claude-code entry.
  *   - `cli-unusable` — the entry is there, but no Claude Code program the

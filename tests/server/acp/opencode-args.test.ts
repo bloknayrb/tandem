@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { createOpenCodeAdapter } from "../../../src/server/acp/adapters/opencode.js";
 import { opencodeArgs, opencodeEnv } from "../../../src/server/acp/adapters/opencode-policy.js";
 
 describe("the command line for an OpenCode version", () => {
@@ -20,4 +21,8 @@ it("tells the user's wake plugin to stay out of the OpenCode that Tandem runs", 
   const ctx = { env: {}, serverName: "tandem", agentName: "tandem", mcpUrl: "http://127.0.0.1:1" };
   const env = opencodeEnv(ctx as unknown as Parameters<typeof opencodeEnv>[0], "pw");
   expect(env.TANDEM_MANAGED_AGENT).toBe("1");
+});
+
+it("gives a first start, which may download helper files, minutes to answer", () => {
+  expect(createOpenCodeAdapter().firstAnswerMs).toBeGreaterThanOrEqual(4 * 60_000);
 });

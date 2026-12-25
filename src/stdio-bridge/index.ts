@@ -28,6 +28,8 @@
  * this bundle cannot drift apart.
  */
 
+// First: the Claude Code plugin's zip starts this file with whatever Node is on PATH.
+import "../cli/require-node.js";
 // Importing this module installs its own `uncaughtException` /
 // `unhandledRejection` handlers and calls `redirectConsoleToStderr()` at module
 // scope. Do NOT add a second pair here the way `src/channel/index.ts` does —

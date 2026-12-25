@@ -9,20 +9,9 @@
  * `--uninstall-scrub`.
  */
 
-import { nodeVersionError } from "./node-version.js";
-
-// Must run before any Tandem code — npm's `engines` field only warns at
-// install time, so an old-Node user otherwise reaches a cryptic runtime
-// failure deep in the server. update-notifier is imported dynamically below
-// so it can't evaluate ahead of this guard. (In the bundled CLI, tsup's
-// splitting:false inlines the subcommand modules and hoists their external
-// deps — zod, the MCP SDK, env-paths — above this guard; those all load
-// cleanly on Node 18/20, so the guard still fires before anything breaks.)
-const versionError = nodeVersionError(process.version);
-if (versionError) {
-  console.error(versionError);
-  process.exit(1);
-}
+// First, before any Tandem code. update-notifier is imported dynamically below, so
+// it can't evaluate ahead of this guard.
+import "./require-node.js";
 
 process.once("uncaughtException", (err: unknown) => {
   const msg = err instanceof Error ? (err.stack ?? err.message) : String(err);
@@ -88,12 +77,10 @@ Usage:
                                     tandem server running on the host)
   tandem channel                    Run the Tandem channel shim (stdio MCP)
                                     (used by the plugin's tandem-channel entry)
-  tandem monitor                    Run the Tandem plugin monitor: stream wake
+  tandem monitor                    For Tandem plugins from before 1.3: stream wake
                                     lines to stdout for Claude Code to surface as
-                                    notifications (used by the plugin's
-                                    experimental.monitors entry, which starts it
-                                    when the tandem skill is first used in a
-                                    session; needs no flag)
+                                    notifications. Newer plugins wake Claude
+                                    without it.
   tandem --version
   tandem --help
 `);
@@ -185,7 +172,7 @@ try {
     const { runChannelCli } = await import("./channel.js");
     await runChannelCli();
   } else if (args[0] === "monitor") {
-    // The plugin's experimental.monitors[] entry runs `npx -y
+    // A plugin from before 1.3 has an experimental.monitors[] entry that runs `npx -y
     // tandem-editor@<v> monitor`. Import the RUNTIME (../monitor/run.js),
     // NOT ../monitor/index.js — index.js carries the standalone auto-run
     // whose isDirectRun guard resolves TRUE inside the bundled CLI, which

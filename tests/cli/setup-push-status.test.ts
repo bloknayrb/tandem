@@ -34,6 +34,7 @@ describe("printPushStatus — plugin install commands (#1390)", () => {
 
     it(`prints every install command on its own indented line — ${branch}`, () => {
       const out = capture(registeredFor);
+      expect(out).toContain("If you added the marketplace before");
       for (const cmd of CLAUDE_PLUGIN_INSTALL_COMMANDS) {
         // The indent is part of the contract: these sit in a block the user
         // reads as a copyable pair, not as prose.
@@ -53,9 +54,9 @@ describe("printPushStatus — plugin install commands (#1390)", () => {
   }
 
   it("names the version floor beside the commands", () => {
-    // Below 2.1.212 the install succeeds and the monitor never runs, with
+    // Below 2.1.333 the install succeeds and the plugin never wakes Claude, with
     // nothing to say so. The wizard carries the same floor; this is the CLI's
     // half of that claim.
-    expect(capture([])).toContain("2.1.212");
+    expect(capture([])).toContain("2.1.333");
   });
 });

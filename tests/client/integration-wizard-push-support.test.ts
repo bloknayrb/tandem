@@ -468,8 +468,8 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
     });
 
     it(`names the plugin's version floor when the ${branch}`, async () => {
-      // `docs/cli.md` records the failure mode this prevents: below 2.1.212 the
-      // install succeeds and the monitor never runs, with nothing to say so. A
+      // `docs/cli.md` records the failure mode this prevents: below 2.1.333 the
+      // install succeeds and the plugin never wakes Claude, with nothing to say so. A
       // wizard that recommends the plugin without the floor sends a desktop
       // user to a silent no-op. `tests/docs/monitor-arming-claims.test.ts` does
       // read this file (it is in that suite's CARRIERS), but only to ban
@@ -477,7 +477,7 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
       // PRESENT, so that assertion has to live here.
       const { container } = mountPushMode(registered);
       await tick();
-      expect(q(container, "integration-wizard-push-mode")?.textContent ?? "").toContain("2.1.212");
+      expect(q(container, "integration-wizard-push-mode")?.textContent ?? "").toContain("2.1.333");
     });
 
     it(`does not tell the user to ask Claude to watch when the ${branch}`, async () => {
@@ -515,9 +515,9 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
     await tick();
     const text = q(container, "integration-wizard-push-mode")?.textContent ?? "";
     expect(text).toMatch(/channel shim/i);
-    // Not merely mentioned — offered as the route that needs none of the
-    // Monitor preconditions, which is the only thing that makes it worth a flag on every session.
-    expect(text).toMatch(/depends on none of these/i);
+    // Not merely mentioned: offered as the route for a session where neither the watch nor the
+    // plugin works, which is the only thing that makes it worth a flag on every session.
+    expect(text).toMatch(/If neither route above fits, the channel shim is the fallback/i);
   });
 
   /** Click Copy and wait for the live region to settle on `expected`. */

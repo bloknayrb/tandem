@@ -16,7 +16,8 @@ aliases: [Architecture, System architecture, How Tandem is built]
 - [Data Flows](#data-flows)
 - [Chat Data Flow](#chat-data-flow)
 - [Channel Push (Real-Time Events)](#channel-push-real-time-events)
-- [Plugin Monitor](#plugin-monitor)
+- [Plugin Wake](#plugin-wake)
+- [Plugin Monitor](#plugin-monitor-plugins-from-before-13)
 - [Shared State: Y.Doc](#shared-state-ydoc)
 - [Coordinate Systems](#coordinate-systems)
 - [Toast Notification Pipeline](#toast-notification-pipeline)
@@ -29,7 +30,7 @@ aliases: [Architecture, System architecture, How Tandem is built]
 
 ## Integration Compatibility
 
-> Tandem's integration contract is **MCP**. The default integration is **Claude** (Claude Code + Claude Desktop) — it's what we recommend, what we test against, and it ships with the channel push, plugin monitor, and auto-launcher features. Any MCP-capable client can connect to the same MCP HTTP endpoint and use the same MCP tools, but the Claude-specific transports don't apply. Other clients are **best-effort, MCP-contract-compatible, not validated** today. See [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration).
+> Tandem's integration contract is **MCP**. The default integration is **Claude** (Claude Code + Claude Desktop) — it's what we recommend, what we test against, and it ships with the channel push, plugin wake, and auto-launcher features. Any MCP-capable client can connect to the same MCP HTTP endpoint and use the same MCP tools, but the Claude-specific transports don't apply. Other clients are **best-effort, MCP-contract-compatible, not validated** today. See [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration).
 
 Four terms — **MCP contract**, **default integration**, **Claude-specific extras**, and **best-effort, not validated** — are used throughout this document with the precise meanings defined in [ADR-038's term glossary](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration) (the single source of truth).
 
@@ -404,7 +405,7 @@ Three details are load-bearing:
 
 > A Codex the user opened is woken by a separate path of its own, `src/server/codex-wake/`, not by any of these four.
 >
-> **One of four push paths, and no longer the default one.** The others are the supervisor's stdin wake for auto-launched sessions (#1266, below), the plugin monitor, and the self-armed `ws` watch ([ADR-049](decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames)). Since Track E the channel shim is registered only on explicit request. Nothing in this section is a claim about what a default install runs — it describes the transport, not the population using it.
+> **One of four push paths, and no longer the default one.** The others are the supervisor's stdin wake for auto-launched sessions (#1266, below), the plugin wake, and the self-armed `ws` watch ([ADR-049](decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames)). Since Track E the channel shim is registered only on explicit request. Nothing in this section is a claim about what a default install runs — it describes the transport, not the population using it.
 
 > **OpenCode has its own.** `opencode-plugin/tandem-wake.js`, installed by `src/server/integrations/opencode-plugin-file.ts`, runs inside an OpenCode the user opened, listens on `/api/wake` once a session has used a Tandem tool, and starts a turn there with one fixed sentence (#2764, ADR-060).
 
@@ -581,11 +582,26 @@ The shim used to declare `claude/channel/permission`, which tells Claude Code to
 
 As of #1885 the capability is withdrawn, the shim registers no notification handler (the MCP SDK drops an unhandled notification), and the three routes and their two `NON_LOOPBACK_ALLOWED` entries are deleted. The withdrawal also removed rationale (1) for keeping the channel canonical, which [ADR-047](decisions.md#adr-047-claude-code-push-transport-activation) §3 had already voided. Re-declaring the capability is a security change; ADR-047's 2026-10-28 update states what it would need.
 
-## Plugin Monitor
+## Plugin Wake
 
-> **Activates on Claude Code 2.1.212+; the channel shim remains the canonical push transport by decision (2026-07-19) — canonical, not default: since Track E `tandem setup` registers no push transport unless asked.** The plugin monitor was found inactive on Claude Code 2.1.143 (the historical Spike B NO-GO — `docs/spikes/plugin-monitor-viability-spike.md`, whose probes also ran in `-p` print mode, where monitors never activate by design). It activates on 2.1.212+ interactive sessions with a persistent install (v0.18.0 acceptance run; the `--plugin-dir` half of the 2026-07-17 re-test was UNREPRODUCED as of 2026-08-06 and was **reproduced on 2026-08-09** (2.1.226, interactive; `docs/spikes/plugin-monitor-tty-activation.md`) — see the ADR-028 correction and `docs/spikes/plugin-delivery.md`), and it ships installable via `npx -y tandem-editor@<version> monitor` (the manifest previously ran `node ${CLAUDE_PLUGIN_ROOT}/dist/monitor/index.js`, but `dist/` is gitignored so a github-marketplace clone carried no monitor binary; npm ships `dist`, so npx delivers it). It is an independent push path needing no `--dangerously-...` flag. **Since #1354 it arms on `on-skill-invoke`, not at session start** — two entries, `on-skill-invoke:tandem:tandem` and `on-skill-invoke:tandem`, because the published skill name is qualified iff the dispatched copy came from the plugin and Tandem ships that skill twice (see `plugin-monitor-tty-activation.md` F6–F8). A session that never dispatches the skill therefore has no monitor, which is the deliberate trade for it no longer failing `exit 127` in sessions unrelated to Tandem. The channel shim remains the canonical transport by decision (2026-07-19 — Tandem is not going monitor-canonical and not deprecating the channel), but "canonical" is no longer the same as "default": since Track E `tandem setup` registers **no** push transport unless asked, so a plain setup gets neither the shim nor the monitor and relies on the self-armed watch or polling. Any two active in one session double-deliver. Deleting `experimental.monitors` was proposed and **declined** on 2026-08-08, and the review gate was **closed permanently on 2026-08-09** (#1349) when the delivery condition it was waiting on was measured the other way: on 2.1.226 a manifest monitor arms in an interactive session and every stdout line becomes a model turn (`docs/spikes/plugin-monitor-tty-activation.md`). See the dated updates in [ADR-028](decisions.md#adr-028-plugin-monitor-url-and-auth-resolution--userconfig-over-hardcoded-default). The design below describes the monitor's role.
+`hooks/tandem-wake.js` is a Claude Code hooks module ("mod"): Claude Code loads it from the installed plugin (`hooks/hooks.json`) and runs it in its own worker, with no Node, no DOM and no timers but `$.clock`. It replaced the plugin's monitor in 1.3 ([ADR-049](decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames), amendment of 2026-12-24).
 
-The plugin monitor (`src/monitor/index.ts`) is a shipped, installable alternative to the channel shim (in-tree since #1201; reachable by end users once a release republishes `tandem-editor` with the `monitor` subcommand) for receiving real-time events from Tandem. It is installed as a Claude Code plugin rather than spawned as a stdio subprocess.
+- **When it listens.** After a Tandem tool has succeeded in the session. It then holds one `GET /api/events?filter=wake` to `http://127.0.0.1:3479`, the address in the plugin's own server entry, with the session id of the process as `X-Claude-Session-Id`. That is the id the plugin's stdio bridge sends too, and it does not change at `/clear`, so ownership treats both as one session.
+- **What it does with an event.** Nothing in it is used. One second later, and not during a turn, it calls `$.prompt.submit` with one fixed sentence. A main-session `tandem_checkInbox` that succeeds clears what was waiting.
+- **Its limits.** 60 wakes an hour, five seconds apart; a wake no poll answers holds the next one for five minutes and is repeated once; it lets go at `/clear`, after an hour without Tandem, 12 hours after the user last wrote, and on a 403 (a licence refusal). They bound an accepted risk, and `tests/plugin/tandem-wake.test.ts` runs the shipped file against a fake `$` to hold them.
+- **Connection.** Claude Code ends a stream at ten minutes, so the next one opens at nine and a half and takes over at Tandem's `: connected` greeting. After a drop it reconnects with `Last-Event-ID`; a gap longer than the server's replay is treated as something new.
+- **Reloads.** Its state is kept in `$.state`, so `/reload-plugins` or a plugin update keeps the limits.
+- **What it does not run in.** A session nobody can see (`claude -p`), and a Claude Code without `$.http.stream` (before 2.1.333), where it stays idle.
+
+The plugin is installed as one zip on the GitHub Release, made by `scripts/plugin-archive.mjs` from the published npm package. Its servers start `dist/stdio-bridge/index.js` and `dist/channel/index.js` with `node`. The committed `.claude-plugin/plugin.json` keeps the `npx` form, for an install from a git tag, which has no `dist/`.
+
+---
+
+## Plugin Monitor (plugins from before 1.3)
+
+> **Retired from the plugin in 1.3; the command stays for plugins already installed.** It activates on Claude Code 2.1.212 and newer, only in interactive sessions, on the first dispatch of the Tandem skill (#1354). Its history is in [ADR-028](decisions.md#adr-028-plugin-monitor-url-and-auth-resolution--userconfig-over-hardcoded-default).
+
+The plugin monitor (`src/monitor/index.ts`) is an alternative to the channel shim (#1201) for receiving real-time events from Tandem. It is installed as a Claude Code plugin rather than spawned as a stdio subprocess.
 
 ### Role
 
@@ -669,7 +685,7 @@ The plugin monitor and channel shim both bound their outbound HTTP calls so a ha
 
 Two independent reasons the shim is not registered unless asked for:
 
-1. **Double delivery.** Running the plugin monitor alongside the channel shim subscribes `/api/events` twice, producing duplicate notifications for every event.
+1. **Double delivery.** Running the plugin's wake, or an older plugin's monitor, alongside the channel shim subscribes `/api/events` twice, producing duplicate notifications for every event.
 2. **An inert consumer is worse than none (Track E, 2026-08-07).** `runChannel` calls `startEventBridge` unconditionally, without asking whether the host negotiated `claude/channel` — and the SDK has no case for `notifications/claude/channel` in `assertNotificationCapability`, so delivery to a host that ignores the notification never throws and the stream never tears down. A shim registered by default therefore sat **attached and non-delivering** for every user who had run setup, holding the subscriber slot forever. Since `subscribers === 0` is the only *sound* negative Tandem has — a positive count never proves delivery, a zero does prove its absence — that permanently-attached consumer suppressed every signal keyed on the count, including the notice built to warn exactly the users it was silently failing.
 
 So: on a Claude Desktop target only the HTTP `tandem` MCP entry is written, and on Claude Code the shim is written **only** on explicit request — `tandem setup --apply --with-channel-shim`. `shouldRegisterChannelShim` is the single source of truth, and there is deliberately **no wizard checkbox**: the wizard's apply route calls it with no override, so the CLI flag is the only opt-in. (Three places claimed a checkbox until 2026-08-09.) The wizard does not *remove* an existing shim either — its `remove` list comes from the user's confirmed diff — so an entry you opted into survives a wizard apply.
@@ -831,7 +847,7 @@ Server detects error (e.g., annotation range resolution failure)
     → Duplicate messages within the window get a count badge instead of new toasts
 ```
 
-This is intentionally separate from `GET /api/events` (channel push) which delivers Y.Map changes to Claude Code via the channel shim. The two SSE endpoints serve different consumers (the browser here vs. the channel shim and the plugin monitor on `/api/events`) with different data models.
+This is intentionally separate from `GET /api/events` (channel push) which delivers Y.Map changes to Claude Code via the channel shim. The two SSE endpoints serve different consumers (the browser here vs. the channel shim and the plugin wake on `/api/events`) with different data models.
 
 ## Tab Overflow and Reorder
 
@@ -1232,7 +1248,7 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 
 ### Plugin Monitor (`src/monitor/`)
 
-The flagless alternative to the channel shim, run as `tandem monitor` by the plugin's `experimental.monitors[]` entry (#1201, live to users since v0.18.0).
+Run as `tandem monitor` by the `experimental.monitors[]` entry of plugins from before 1.3 (#1201). The current plugin wakes Claude with `hooks/tandem-wake.js` instead.
 
 - `index.ts` -- Standalone entry with an auto-run guard. **Not** what the CLI imports: the guard resolves true inside the bundled CLI, which would fire `main()` twice and double every event.
 - `run.ts` -- The runtime the CLI's `monitor` branch imports. Subscribes to `GET /api/events` and writes payload-free wake lines to stdout for Claude Code to surface as notifications (#1354).

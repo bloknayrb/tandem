@@ -1963,13 +1963,13 @@ describe("evaluateAbsentChannelEntry", () => {
     expect(evaluateAbsentChannelEntry("~/.claude.json")).toMatch(/Monitor/);
   });
 
-  it("points a Monitor-less reader at the shim, the one option that does not need it", () => {
-    // Both headline options here read the same remote gate, so a reader without
-    // the tool has neither — only the shim, which this line demotes to an aside.
-    // Without this, the pass line lists two remedies that can fail together and
-    // buries the one that cannot.
+  it("points a Monitor-less reader at the two options that do not need it", () => {
+    // The leading option needs a Monitor tool the reader may not have. Without
+    // the version floor on the second and the shim as the fallback, the pass
+    // line lists remedies that can both fail and names nothing that cannot.
     const msg = evaluateAbsentChannelEntry("~/.claude.json");
-    expect(msg).toMatch(/shim does not/);
+    expect(msg).toMatch(/plugin \(Claude Code 2\.1\.333 or later\)/);
+    expect(msg).toMatch(/shim is the fallback when neither fits/);
   });
 
   it("says absence is expected rather than broken, and carries the caller's label", () => {
@@ -2012,24 +2012,20 @@ describe("evaluatePushPath", () => {
 
   it("qualifies the leading remedy and always names the Monitor-free fallback", () => {
     // The watch leads because it needs no install, but it needs a `Monitor`
-    // tool. The shim is the only remedy that avoids every Monitor precondition;
-    // the plugin shares the account gate but not the Windows Git Bash one.
+    // tool. The other two avoid every Monitor precondition, and the plugin has
+    // a version floor of its own, so both must be named.
     //
     // Asserted as "the sentence naming Monitor also redirects", so a reword of
     // either clause survives while deleting either one fails.
     const out = evaluatePushPath({ subscribers: 0, eventCount: 0, lastEventAt: null });
     expect(out?.fix).toMatch(/Monitor/);
 
-    // Anchored on the sentence that fires when the tool is missing, not on the
-    // whole string: "shim" appears further down regardless, as one of the three
-    // remedies, so a whole-string match would pass even with the redirect gone.
-    const redirect = out?.fix?.split(/(?<=\.)\s+/).find((s) => /has none/i.test(s));
+    // Anchored on what follows the sentence that fires when the tool is missing,
+    // not on the whole string: an earlier mention would pass with this one gone.
+    const redirect = out?.fix?.split(/has none/i)[1];
     expect(redirect, "nothing tells the reader what to do when the tool is absent").toBeDefined();
-    expect(redirect).toMatch(/shim/i);
-    expect(out?.fix, "must warn that the plugin shares the account gate").toMatch(
-      /plugin monitor shares (?:that|the) per-account (?:feature )?gate/i,
-    );
-    // And it must not send them to the path behind the same gate.
+    expect(redirect).toMatch(/plugin[^.]*2\.1\.333/i);
+    expect(redirect).toMatch(/channel shim/i);
     expect(out?.fix).not.toMatch(/use one of the others/i);
   });
 
@@ -2048,20 +2044,21 @@ describe("evaluatePushPath", () => {
     expect(out?.fix).not.toMatch(/upgrading (?:will not|won't|may not) add it/i);
   });
 
-  it("distinguishes the shared account gate from the Monitor-only Git Bash requirement", () => {
+  it("says the plugin and the shim avoid both Monitor preconditions", () => {
     const out = evaluatePushPath({ subscribers: 0, eventCount: 0, lastEventAt: null });
 
     expect(out?.fix).toMatch(/on Windows it also needs Git Bash/i);
-    expect(out?.fix).toMatch(/plugin monitor shares (?:that|the) per-account (?:feature )?gate/i);
-    expect(out?.fix).toMatch(/plugin monitor does not require Git Bash on Windows/i);
-    expect(out?.fix).toMatch(/PowerShell/i);
+    expect(out?.fix).toMatch(/the other two routes need no Monitor tool/i);
+    expect(out?.fix).not.toMatch(/plugin monitor/i);
   });
 
   it("names the Bash permission rules, and that the plugin does not follow them (#2388)", () => {
     const fix = evaluatePushPath({ subscribers: 0, eventCount: 0, lastEventAt: null })?.fix;
     expect(fix).toMatch(/permission rule that denies every Bash command removes the tool/i);
     expect(fix).toMatch(/asks about every Bash command prompts you/i);
-    expect(fix).toMatch(/plugin monitor[^.]*Bash permission rules do not affect it/i);
+    expect(fix).toMatch(
+      /other two routes need no Monitor tool, and Bash permission rules do not affect them/i,
+    );
     // A denied Bash rule removes the tool but not the plugin, so "both need that
     // tool" sent such a reader past the route that works.
     expect(evaluateAbsentChannelEntry("~/.claude.json")).not.toMatch(/both need that tool/i);
@@ -2174,27 +2171,26 @@ describe("evaluateTandemPlugin", () => {
     ).toEqual([]);
   });
 
-  it("notes the npx dependency when the plugin is enabled, without warning", () => {
+  it("notes the Node dependency when the plugin is enabled, without warning", () => {
     const out = evaluateTandemPlugin({
       ...PLUGIN_UNKNOWN,
       enabledPlugins: { "tandem@tandem-editor": true },
       wizardTandemEntry: false,
     });
     expect(out).toHaveLength(1);
-    // `pass`, not `warn`. Registry presence is not evidence the monitor failed
+    // `pass`, not `warn`. Registry presence is not evidence the plugin failed
     // — with Node on PATH it starts fine — and `printPushStatus` actively
     // recommends installing this plugin. A permanent warning for following our
     // own advice is a report the user can never clean, so the mechanism lives
     // in `fix` while the status stays honest about what we observed.
     expect(out[0].status).toBe("pass");
-    expect(out[0].message).toContain("npx");
+    expect(out[0].message).toContain("Node.js");
     expect(out[0].fix).toContain("exit 127");
     // Names the actual mechanism, not just the symptom.
-    expect(out[0].fix).toContain("non-login shell");
-    // And the arming precondition (#1354) — a user who never asks for Tandem
-    // by name sees no monitor at all, which reads as a broken install unless
-    // the fix text says so. This sentence had no coverage of any kind.
-    expect(out[0].fix).toContain("Tandem skill");
+    expect(out[0].fix).toContain("a GUI launch never reads your shell profile");
+    // And what starts the wake: a user who never asks for Tandem by name is
+    // never woken, which reads as a broken install unless the text says so.
+    expect(out[0].fix).toContain("ask for Tandem by name");
   });
 
   it("adds the duplication warning only when a wizard entry also exists", () => {

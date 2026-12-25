@@ -38,14 +38,14 @@ sooner (push), and none of them is the authority on what it sees.
   picture from inside the editor.
 - [Glossary → Wake watch](../glossary.md#wake-watch): the route Tandem's skill tries first, where
   Claude Code offers a Monitor tool, for a Claude Code session you start yourself. None of the
-  routes is the setup default; where there is no Monitor tool, the
+  routes is the setup default; where there is no Monitor tool, the plugin or the
   [channel shim](../glossary.md#channel-shim) is the fallback.
-- [Glossary → Plugin monitor](../glossary.md#plugin-monitor): starts the first time Claude uses
-  Tandem's skill in a session.
+- [Glossary → Plugin wake](../glossary.md#plugin-wake): starts after Claude's first successful use of
+  a Tandem tool in a session.
 - [Glossary → Supervisor](../glossary.md#supervisor): how sessions Tandem launches itself are
   woken, with no setup.
 - [Architecture → Channel push](../architecture.md#channel-push-real-time-events),
-  [Plugin monitor](../architecture.md#plugin-monitor) and
+  [Plugin wake](../architecture.md#plugin-wake) and
   [Why the channel is opt-in](../architecture.md#why-tandem-channel-is-opt-in) hold the mechanism,
   for contributors.
 - [ADR-047](../decisions.md#adr-047-claude-code-push-transport-activation) and
@@ -96,7 +96,8 @@ sooner (push), and none of them is the authority on what it sees.
 - [Tandem's Claude didn't say hello](../troubleshooting.md#tandems-claude-didnt-say-hello)
 - [Tandem can't start Claude on Windows](../troubleshooting.md#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal)
   and [Tandem says set up Claude Code, but it is installed](../troubleshooting.md#tandem-says-set-up-claude-code-but-claude-code-is-already-installed)
-- [Plugin monitor reports exit 127](../troubleshooting.md#plugin-monitor-reports-script-failed-exit-127),
+- [The plugin doesn't wake Claude](../troubleshooting.md#the-plugin-doesnt-wake-claude),
+  [Plugin monitor reports exit 127](../troubleshooting.md#plugin-monitor-reports-script-failed-exit-127),
   [Plugin tools missing: Node.js not found](../troubleshooting.md#plugin-tools-missing-nodejs-not-found)
   and [the plugin install fails to clone](../troubleshooting.md#claude-plugin-install-fails-to-clone-ssh-vs-https)
 - [The channel shim fails to start](../troubleshooting.md#channel-shim-fails-to-start)
