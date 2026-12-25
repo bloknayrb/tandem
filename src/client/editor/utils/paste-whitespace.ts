@@ -109,16 +109,12 @@ function firstTagName(html: string): string | null {
 }
 
 /**
- * Collapse whitespace in pasted HTML the way `white-space: normal` would.
- *
- * Returns `html` untouched for a ProseMirror-internal paste. Those carry a
- * `data-pm-slice` marker and are parsed with `preserveWhitespace` already true,
- * because the markup was produced by a copy out of an editor rather than
- * authored — so its whitespace is content, not formatting, and collapsing it
- * would lose the soft wraps the user copied.
+ * Parse a clipboard payload and return the element holding it, or `null` for one
+ * that cannot be parsed. Its `innerHTML` is the payload again, without any
+ * scaffolding added here.
  */
-export function normalizePastedHtmlWhitespace(html: string): string {
-  if (typeof DOMParser === "undefined") return html;
+export function parsePastedHtml(html: string): Element | null {
+  if (typeof DOMParser === "undefined") return null;
 
   // A tag orphaned from its required parents has to be wrapped before parsing,
   // then unwrapped after — see WRAP_MAP.
@@ -132,32 +128,50 @@ export function normalizePastedHtmlWhitespace(html: string): string {
         .join("")
     : html;
 
-  let parsed: Document;
+  let root: Element | null;
   try {
-    parsed = new DOMParser().parseFromString(wrapped, "text/html");
+    root = new DOMParser().parseFromString(wrapped, "text/html").body;
   } catch {
     // A clipboard payload we cannot parse is one we must not rewrite.
-    return html;
+    return null;
   }
-  let root: Element | null = parsed.body;
-  if (!root) return html;
-  // Descend back through the wrappers we added, so the returned markup is the
+  // Descend back through the wrappers we added, so the returned element holds the
   // caller's fragment and not our scaffolding.
-  for (let i = 0; i < wrap.length; i += 1) {
-    root = root.firstElementChild;
-    if (!root) return html;
-  }
+  for (let i = 0; root && i < wrap.length; i += 1) root = root.firstElementChild;
+  return root;
+}
 
-  // The `data-pm-slice` test is a real attribute lookup, not a substring test
-  // over the payload. `html.includes("data-pm-slice")` matched any page that
-  // merely MENTIONS the string — a ProseMirror doc page, a diff of this file —
-  // and silently disabled normalization for the whole paste. This is the same
-  // check prosemirror-view makes.
-  if (root.matches?.("[data-pm-slice]") || root.querySelector("[data-pm-slice]")) return html;
+/**
+ * Was this copied out of an editor like ours? A real attribute lookup, not a
+ * substring test over the payload. `html.includes("data-pm-slice")` matched any
+ * page that merely MENTIONS the string — a ProseMirror doc page, a diff of this
+ * file — and silently disabled normalization for the whole paste. This is the
+ * same check prosemirror-view makes.
+ */
+export function isEditorHtml(root: Element): boolean {
+  return !!(root.matches?.("[data-pm-slice]") || root.querySelector("[data-pm-slice]"));
+}
 
-  const walker = parsed.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const texts: Text[] = [];
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n as Text);
+/** Every text node under `root`, in order. */
+export function textNodes(root: Element): Text[] {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const out: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n as Text);
+  return out;
+}
+
+/**
+ * Collapse whitespace in pasted HTML the way `white-space: normal` would.
+ *
+ * Returns `html` untouched for a ProseMirror-internal paste. Those carry a
+ * `data-pm-slice` marker and are parsed with `preserveWhitespace` already true,
+ * because the markup was produced by a copy out of an editor rather than
+ * authored — so its whitespace is content, not formatting, and collapsing it
+ * would lose the soft wraps the user copied.
+ */
+export function normalizePastedHtmlWhitespace(html: string): string {
+  const root = parsePastedHtml(html);
+  if (!root || isEditorHtml(root)) return html;
 
   // One pass, collapsing each text node and simultaneously recording the first
   // and last text node inside every enclosing block. The edges have to be
@@ -168,7 +182,7 @@ export function normalizePastedHtmlWhitespace(html: string): string {
   // hangs the main thread on it. Walking each node's ancestors instead is
   // linear in nodes times a depth that is small in real markup.
   const edges = new Map<Element, { first: Text; last: Text }>();
-  for (const text of texts) {
+  for (const text of textNodes(root)) {
     let verbatim = false;
     const blocks: Element[] = [];
     for (let el = text.parentElement; el; el = el.parentElement) {

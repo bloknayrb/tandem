@@ -269,7 +269,7 @@ describe("#1460 doorway 3: a text/plain-only paste", () => {
     // does not recognise, and a bare two-liner falls to `buildPlainTextSlice` in
     // BOTH formats — so it cannot discriminate, and an earlier version of this test
     // passed while measuring nothing.
-    expect(pasteText(editor, "**bold** alpha  \nbravo")).toEqual(["bold alpha", "bravo"]);
+    expect(pasteText(editor, "**bold** alpha  \nbravo")).toEqual(["**bold** alpha  ", "bravo"]);
     expect(countHardBreaks(editor)).toBe(0);
   });
 
@@ -279,14 +279,12 @@ describe("#1460 doorway 3: a text/plain-only paste", () => {
     expect(countHardBreaks(editor)).toBe(1);
   });
 
-  it("still parses markdown a plaintext document CAN hold", () => {
-    // Gated on the slice actually containing a break, not on the format alone, so
-    // a heading or a list still arrives as one. Without this the fix would have
-    // silently turned off rich markdown paste for every `.txt` document — a
-    // behaviour change well beyond the defect.
+  it("puts Markdown into a plaintext document as the text it is", () => {
+    // A plain-text file is saved line for line, so its text is never read as
+    // Markdown: `**` and list markers would be lost from the file.
     const editor = editorFor("txt", "<p></p>");
-    pasteText(editor, "## Title\n\nbody");
-    expect(editor.state.doc.firstChild?.type.name).toBe("heading");
+    expect(pasteText(editor, "## Title\n\nbody")).toEqual(["## Title", "", "body"]);
+    expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
   });
 });
 

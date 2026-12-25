@@ -29,7 +29,6 @@
     "src/client/editor/extensions/authorship.ts|Method 'onTransaction'": 27,
     "src/client/editor/extensions/awareness.ts|Method 'update'": 19,
     "src/client/editor/utils/markdown-paste.ts|Function 'normalizeImagesForPaste'": 20,
-    "src/client/editor/utils/paste-whitespace.ts|Function 'normalizePastedHtmlWhitespace'": 21,
     "src/client/hooks/useAiReadiness.svelte.ts|Async function 'fetchHealth'": 17,
     "src/client/hooks/useAiReadiness.svelte.ts|Async function 'pollLauncherStatus'": 17,
     "src/client/hooks/useAiReadiness.svelte.ts|Function 'createAiReadiness'": 66,

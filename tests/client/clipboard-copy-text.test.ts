@@ -62,7 +62,7 @@ describe("copying to the clipboard as plain text", () => {
     const editor = makeEditor(
       "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li></ul>",
     );
-    expect(copyAll(editor)).toBe("one\ntwo\nthree");
+    expect(copyAll(editor)).toBe("- one\n- two\n- three");
   });
 
   it("separates paragraphs with one newline", () => {
@@ -92,6 +92,6 @@ describe("copying to the clipboard as plain text", () => {
     );
     const copied = copyAll(editor);
     expect(copied).not.toContain("\n\n");
-    expect(copied).toBe("Intro.\none\ntwo\nOutro.");
+    expect(copied).toBe("Intro.\n- one\n- two\nOutro.");
   });
 });

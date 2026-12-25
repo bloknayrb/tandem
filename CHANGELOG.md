@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **"Send to Claude" names the AI you have connected (#2455).** If Codex or OpenCode is connected and Claude isn't, the button says so. An app Tandem doesn't know reads "Assistant". A Markdown review export now calls Claude's comments "Claude" instead of "Assistant".
 - **Leaving AI Assistant with an unsaved Claude working folder asks first**, instead of dropping what you typed.
 - **Tandem's AI connection runs on version 2 of the MCP toolkit.** Claude Code, Claude Desktop and other MCP clients connect as before, with no setup to redo. Two answers read differently if you write your own client: a call with bad arguments no longer starts its message with `MCP error -32602:`, and a call to a tool that doesn't exist is now a protocol error instead of a tool result. A web page from another site, or a browser extension, now gets an error when it calls Tandem's MCP connection or local API, where before it could not read the answers. ([#1505](https://github.com/bloknayrb/tandem/issues/1505))
+- **Text pasted into a plain-text file goes in exactly as copied.** `# Title` or `**bold**` used to be read as Markdown there, and its characters were lost from the file.
+- **Copying as plain text keeps list and table marks.** List items keep their `-`, number or `[x]`, table cells are separated by tabs, and a paragraph that was wrapped by hand in the file is copied as one line, as it is drawn.
 
 ### Removed
 
@@ -54,7 +56,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Lists inside a checklist item sit below it.** Bullets, a second paragraph or code under a checkbox were drawn in a column to its right. The saved file was always correct.
 - **Installing a new version while Tandem is open no longer loses your last words.** On Windows, the downloaded installer closed Tandem without letting it save, so what you typed in the last seconds was gone. It now asks, saves your documents, and then closes Tandem. Updating from inside Tandem always saved first.
+- **Pasting from other programs keeps the right formatting and spacing.** Lists from Word arrive as lists instead of paragraphs starting with a dot, and Google Docs, Gmail and Outlook no longer leave empty paragraphs or stray `\` lines in the file. Checklists stay checklists, tables get their header row and column alignment, code blocks lose the "Copy" button's text, and a formula from a web page arrives as its LaTeX once instead of as doubled symbols.
+- **Pasted Markdown keeps its line ends, checkboxes, blank lines between list items and column alignment.** `2*3*4` in ordinary text no longer turns into italics.
+- **Copying from one Markdown document to another in Tandem no longer loses anything.** Footnotes, HTML blocks and images within a line used to be escaped or dropped.
+- **Tables and lists copied out of Tandem look right in Word, Google Docs and mail.** Tables have their lines, list items are no longer double spaced and tasks show their checkbox.
+- **Text copied from VS Code is no longer always a code block.** Prose and Markdown paste as such, and a single name goes into the sentence you are writing.
 - **Typing right after you click Annotate no longer replaces the selected text.** On a busy computer the comment box could take a moment to be ready, and the first keys went into the document instead.
 - **Saving a `.pmd` no longer rewrites touching links, bold or italic you didn't edit.** Two links by name side by side, each in its own bold or italics, such as `_[a]_*[b]*`, were respelled as one run, and a heading underlined with `---` or `===` whose two lines were each a link to the same page, or each in italics, was joined onto one line. Now an unedited file is saved exactly as it was, and an edit leaves the rest of the file alone.
 - **Saving a `.pmd` no longer rewrites touching HTML tags you didn't edit (#2788).** Two HTML tags side by side, such as `</div><script>`, at the start of an indented line or after a checklist box were saved as visible text, along with changes to the spelling of the rest of the paragraph. An unedited paragraph now keeps its bytes. When you do edit such a paragraph, only the tag that can't stay is written as text, and an edit is no longer refused because of HTML that runs over an indented line.
