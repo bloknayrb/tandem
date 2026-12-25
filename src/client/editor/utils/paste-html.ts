@@ -10,6 +10,7 @@
 // on an inert document and only takes markup away or renames it, so whatever the
 // result says is still read by the schema's own rules and sanitizers.
 
+import { DOMParser, type ParseOptions, type Slice } from "@tiptap/pm/model";
 import { scanMath } from "../../../shared/math/scan";
 import { splitBlockAt } from "./paste-breaks";
 import { isEditorHtml, parsePastedHtml, textNodes } from "./paste-whitespace";
@@ -606,3 +607,20 @@ function rewrite(html: string, { math }: PastedHtmlOptions): string {
   trimBlockEdges(root);
   return root.innerHTML;
 }
+
+/**
+ * Reads the pasted HTML with its `style` attributes in force. The desktop app's
+ * content policy ignores them in parsed HTML, though not a style set by code, so
+ * bold, italic and struck text written as a style was lost there: ProseMirror's
+ * rules read `el.style`. Every rule on the way here reads the attribute's text.
+ */
+export const clipboardParser = {
+  parseSlice(dom: Element, options: ParseOptions): Slice {
+    for (const el of dom.querySelectorAll<HTMLElement>("[style]")) {
+      if (el.style?.length === 0) el.style.cssText = styleOf(el);
+    }
+    const schema = options.context?.parent.type.schema;
+    if (!schema) throw new Error("a paste has a place in the document");
+    return DOMParser.fromSchema(schema).parseSlice(dom, options);
+  },
+} as unknown as DOMParser;

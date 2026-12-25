@@ -59,16 +59,37 @@ function pasteEvent(el: Element, { into, at, html, text, other }: ClipboardPaylo
   );
 }
 
-test("what other programs put on the clipboard saves as clean Markdown", async ({ page }) => {
-  test.setTimeout(120_000);
-  const file = await open(page, "paste.md", "start\n", "start");
-  for (const payload of CLIPBOARD_PAYLOADS) {
-    await page.locator(".tandem-editor:visible").evaluate(pasteEvent, payload);
-    await expect.soft
-      .poll(savedFile(file), { message: payload.name, intervals: [50, 100, 200], timeout: 4000 })
-      .toBe(payload.md);
-  }
-});
+/**
+ * Tauri puts a nonce in the desktop app's `style-src`, and with one there browsers
+ * ignore its `'unsafe-inline'`: a `style` attribute in parsed HTML has no effect.
+ */
+async function useDesktopPolicy(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const meta = document.createElement("meta");
+    meta.httpEquiv = "Content-Security-Policy";
+    meta.content = "style-src-attr 'none'";
+    document.head.append(meta);
+    const probe = document.createElement("div");
+    probe.innerHTML = '<i style="color: red"></i>';
+    if (probe.querySelector("i")?.style.color) throw new Error("the policy is not in force");
+  });
+}
+
+for (const desktop of [false, true]) {
+  test(`what other programs put on the clipboard saves as clean Markdown${desktop ? " under the desktop app's policy" : ""}`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const file = await open(page, "paste.md", "start\n", "start");
+    if (desktop) await useDesktopPolicy(page);
+    for (const payload of CLIPBOARD_PAYLOADS) {
+      await page.locator(".tandem-editor:visible").evaluate(pasteEvent, payload);
+      await expect.soft
+        .poll(savedFile(file), { message: payload.name, intervals: [50, 100, 200], timeout: 4000 })
+        .toBe(payload.md);
+    }
+  });
+}
 
 test("HTML that only a browser's parser lets through still pastes, and soon", async ({ page }) => {
   const file = await open(page, "odd.md", "start\n", "start");

@@ -12,7 +12,7 @@ import { isRaw } from "./extensions/markdown-html";
 import { copiedText } from "./utils/copy-text";
 import { markdownToSlice } from "./utils/markdown-paste";
 import { splitPastedHardBreaks } from "./utils/paste-breaks";
-import { cleanPastedHtml } from "./utils/paste-html";
+import { cleanPastedHtml, clipboardParser } from "./utils/paste-html";
 import { normalizePastedHtmlWhitespace } from "./utils/paste-whitespace";
 import { buildPlainTextSlice, keepsLineEnds, pasteTarget } from "./utils/plain-paste";
 import { clipboardSerializer, keepCopy, noteCopyId, readTandemCopy } from "./utils/tandem-copy";
@@ -209,6 +209,7 @@ export function makeEditorProps(
       keepCopy(slice, view.state, getFormat());
       return slice;
     },
+    clipboardParser,
     clipboardSerializer,
     // Copy out with single newlines between blocks (#1365). ProseMirror's
     // default serializer is `textBetween(…, "\n\n")`, which puts a blank line
