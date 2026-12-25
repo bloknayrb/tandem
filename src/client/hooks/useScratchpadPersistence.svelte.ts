@@ -517,10 +517,9 @@ export function createScratchpadPersistence(
     // Prime the lock HERE, synchronously, rather than leaving it to whichever
     // of restoreInto/persistEntry/detach's flush happens to call
     // resolveInstallId first. attach() always runs while the live id still
-    // genuinely corresponds to this entry's own room — a rebuild's install-id
-    // flip and its teardownAllTabs() (which destroys this entry) happen
-    // together inside one synchronous `rebuild()` call, so they can never
-    // straddle a still-live entry the way a LATER first-lock could. Without
+    // genuinely corresponds to this entry's own room: a restarted server's id is
+    // learned while the old tabs are still up (`rebuild-scheduler.ts`), so a
+    // LATER first-lock could be on the wrong server. Without
     // this, an entry whose provider hasn't synced yet defers restoreInto (and
     // so its lock attempt) behind the one-shot `synced` listener; if a
     // rebuild's detach-triggered flush fires first, THAT becomes the entry's
@@ -534,11 +533,10 @@ export function createScratchpadPersistence(
     // Restore must wait until the provider has synced the room's authoritative
     // state — restoring before sync races the incoming server content and the
     // CRDT merge would DUPLICATE it (server content + our injected paragraphs).
-    // If already synced (rare here, since attach fires as the tab appears), run
-    // immediately; otherwise defer to a one-shot `synced` listener.
-    if (provider.synced) {
-      settle(entry);
-    } else {
+    // One already synced (made ready before a rebuild, `prepared-rooms.ts`) is
+    // settled by the caller once every tab is attached: `findRecoveryKey` must
+    // see the others, or it would take an open scratchpad's copy.
+    if (!provider.synced) {
       const onSynced = () => {
         entry.syncedHandler = null;
         provider.off("synced", onSynced);
@@ -753,15 +751,22 @@ export function createScratchpadPersistence(
     $effect(() => {
       const tabs = getTabs();
       const liveUuids = new Set<string>();
+      const ready: string[] = [];
       for (const tab of tabs) {
         if (!isScratchpadPath(tab.filePath)) continue;
         const uuid = scratchpadUuidFromPath(tab.filePath);
         if (!uuid) continue;
         liveUuids.add(uuid);
+        const known = entries.has(uuid);
         attach(uuid, tab.ydoc, tab.provider);
+        if (!known && tab.provider.synced) ready.push(uuid);
       }
       for (const uuid of [...entries.keys()]) {
         if (!liveUuids.has(uuid)) detach(uuid);
+      }
+      for (const uuid of ready) {
+        const entry = entries.get(uuid);
+        if (entry) settle(entry);
       }
     });
 

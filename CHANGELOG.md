@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A sentence typed while Tandem's server restarts stays in one piece.** The window used to swap in an empty page before your document had loaded again, so what you typed at that moment could lose a letter and end up in a paragraph of its own. The window now loads the document first and keeps your cursor where it was. Text typed while the server was down is still kept in Version history. Typing right after opening a document can no longer add a stray paragraph either.
 - **Lists inside a checklist item sit below it.** Bullets, a second paragraph or code under a checkbox were drawn in a column to its right. The saved file was always correct.
 - **Installing a new version while Tandem is open no longer loses your last words.** On Windows, the downloaded installer closed Tandem without letting it save, so what you typed in the last seconds was gone. It now asks, saves your documents, and then closes Tandem. Updating from inside Tandem always saved first.
 - **Pasting from other programs keeps the right formatting and spacing.** Lists from Word arrive as lists instead of paragraphs starting with a dot, and Google Docs, Gmail and Outlook no longer leave empty paragraphs or stray `\` lines in the file. Checklists stay checklists, tables get their header row and column alignment, code blocks lose the "Copy" button's text, and a formula from a web page arrives as its LaTeX once instead of as doubled symbols.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backoffOptionsFor } from "../../src/client/hooks/yjsSync.svelte";
+import { backoffOptionsFor } from "../../src/client/hooks/reconnect-backoff";
 
 describe("backoffOptionsFor — reconnect strategy → provider backoff", () => {
   it("exponential mirrors the provider defaults (1s base, ×2, 30s cap)", () => {
