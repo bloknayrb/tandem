@@ -22,11 +22,11 @@ import {
 } from "../../../src/server/acp/supervisor.js";
 import { ACP_WAKE_PROMPT } from "../../../src/server/acp/turns.js";
 import type { AcpNotice } from "../../../src/server/acp/wake.js";
+import { childEnv } from "../../../src/server/launcher/child-env.js";
 import {
   ReaperNeedsDesktopAppError,
   resolveLauncherReaperPath,
 } from "../../../src/server/launcher/reaper-path.js";
-import { childEnv } from "../../../src/server/launcher/supervisor.js";
 import {
   ACP_UNBOUND_GRACE_MS,
   confirmAcpBind,

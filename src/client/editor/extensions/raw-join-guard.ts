@@ -326,7 +326,7 @@ function collapsedAway(view: EditorView, pos: number): boolean {
 }
 
 /** Rebuilds every view whose DOM no longer matches the (unchanged) state. */
-function redraw(view: EditorView): void {
+export function redraw(view: EditorView): void {
   if (!view.isDestroyed) view.updateState(view.state);
 }
 

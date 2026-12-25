@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { uncoveredOverlaySettings } from "../../scripts/third-party-notices/config-overlays.mjs";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -175,6 +176,33 @@ describe("desktop bundle", () => {
     expect([...listed].sort()).toEqual([...new Set(matrix)].sort());
   });
 
+  it("accepts the AppImage's config overlay, and no overlay that ships something unnamed", () => {
+    // The generator runs inside the release build only, so a config it refuses
+    // would fail the Linux leg on the tag and nowhere sooner.
+    const overlay = JSON.parse(read("src-tauri/tauri.appimage-media.conf.json"));
+    expect(uncoveredOverlaySettings(overlay)).toEqual([]);
+
+    const files = { "/usr/lib/x.so": "x.so" };
+    expect(
+      uncoveredOverlaySettings({
+        build: { features: ["x"] },
+        bundle: { resources: { "../y": "y" }, linux: { appimage: { files }, deb: { files } } },
+      }),
+    ).toEqual([
+      "build.features.0",
+      "bundle.resources.../y",
+      "bundle.linux.appimage.files./usr/lib/x.so",
+      "bundle.linux.deb.files./usr/lib/x.so",
+    ]);
+
+    // A copyright file's name is no cover for another file.
+    const name = "/usr/share/doc/x/copyright";
+    const appimage = { files: { [name]: "/vendored/x.so" } };
+    expect(uncoveredOverlaySettings({ bundle: { linux: { appimage } } })).toEqual([
+      `bundle.linux.appimage.files.${name}`,
+    ]);
+  });
+
   it("no release leg passes cargo features, which the crate walk would not see", () => {
     // walkCrates resolves default features only; a `--features` in the matrix
     // `args` would link crates the notices never list.
@@ -185,8 +213,11 @@ describe("desktop bundle", () => {
       (j.strategy?.matrix?.include ?? []).map((e) => e.args ?? ""),
     );
     expect(args.length).toBeGreaterThan(0);
-    // --config / -c merges extra Tauri config the generator does not read.
-    for (const a of args) {
+    // --config / -c merges extra Tauri config the generator does not read. One is
+    // allowed: the AppImage's sound plugins (#2575), which the generator's Linux
+    // text names, and whose keys linux-package-smoke-wiring.test.ts pins.
+    const known = "--config src-tauri/tauri.appimage-media.conf.json";
+    for (const a of args.map((arg) => (arg === known ? "" : arg))) {
       expect(a).not.toMatch(/--features|--all-features|(^|\s)-F|--config|(^|\s)-c/);
     }
     // ...and tauri-action passes exactly those args, nothing added.

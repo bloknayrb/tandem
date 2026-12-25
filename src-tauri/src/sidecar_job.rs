@@ -24,7 +24,7 @@
 //! issue calls out.
 //!
 //! `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` is deliberately NOT set: we want the
-//! sidecar (and any grandchildren it spawns — e.g. `freePort` helpers) bound to
+//! sidecar (and any grandchildren it spawns — e.g. port-check helpers) bound to
 //! the job so the whole tree dies together.
 //!
 //! ## Non-Windows
@@ -38,7 +38,7 @@
 //!   long-lived anchor thread. See `sidecar_anchor.rs`.
 //! - **macOS is accepted, not fixed.** It has no parent-death signal, so a
 //!   force-quit shell leaves node-sidecar alive until the next launch's
-//!   `freePort` reclaims 3478/3479; relaunch recovery is the bound
+//!   the port check reclaims 3478/3479; relaunch recovery is the bound
 //!   (`docs/release-smoke-checklist.md` §2). The graceful
 //!   `RunEvent::Exit => shutdown_sidecar_on_exit` path stays its only stop.
 

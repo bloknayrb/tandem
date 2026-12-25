@@ -15,7 +15,7 @@ import {
   codexEntryLines,
   codexInlineEntry,
 } from "../../src/shared/integrations/codex-entry-lines.js";
-import { TANDEM_PREAPPROVED_TOOLS } from "../../src/shared/launcher/contract.js";
+import { TANDEM_PREAPPROVED_TOOLS } from "../../src/shared/launcher/claude-flags.js";
 
 const URL = "http://127.0.0.1:3479/mcp";
 const OLD = "http://localhost:4000/mcp";

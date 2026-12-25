@@ -19,7 +19,10 @@ const baseProps = {
   aiLauncherStarting: false,
   aiLauncherStandby: null,
   aiLauncherStandbyRecent: false,
+  aiLauncherActionsUnchecked: null as "no-check" | "no-verdict" | null,
   onStartClaude: () => {},
+  onRetryClaude: () => {},
+  onOpenClaudeSettings: () => {},
   aiSessionCount: null as number | null,
   aiNotice: null,
   onOpenLicenseSettings: () => {},
@@ -72,6 +75,24 @@ describe("StatusBar AI action indicator", () => {
     // itself lives in the hook and is pinned by useAiReadiness's "launcherFailure
     // is suppressed while refused".
     expect(queryByTestId("status-tandem-claude-down")).toBeNull();
+  });
+
+  it.each([
+    ["account-choice", "onOpenClaudeSettings"],
+    ["start-refused", "onRetryClaude"],
+  ] as const)("the %s chip calls %s and never Restart", async (aiChip, handler) => {
+    const handlers = {
+      onOpenClaudeSettings: vi.fn(),
+      onRetryClaude: vi.fn(),
+      onRestartClaude: vi.fn(),
+    };
+    const { getByTestId } = render(StatusBar, {
+      props: { ...baseProps, ...handlers, aiState: "stopped", aiChip },
+    });
+    await fireEvent.click(getByTestId("status-ai-indicator"));
+    for (const [name, fn] of Object.entries(handlers)) {
+      expect(fn, name).toHaveBeenCalledTimes(name === handler ? 1 : 0);
+    }
   });
 
   it("an unverifiable holder is never told 'unlicensed' or shown the purchase URL", () => {

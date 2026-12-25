@@ -443,6 +443,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // counts the idioms that write file CONTENT, and a link or unlink gives an
   // existing file another name or takes one away without writing a byte.
   "src/server/session/manager.ts": 5,
+  // `markToldOfStrandedEdits`: an empty marker beside a session file (#2619).
+  "src/server/session/session-sweep.ts": 1,
   "src/server/version-check.ts": 1,
 };
 

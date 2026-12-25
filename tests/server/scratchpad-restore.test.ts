@@ -61,7 +61,6 @@ import {
 import { getBuffer } from "../../src/server/notifications.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import {
-  cleanupSessions,
   clearAllSessions,
   listSessionFilePaths,
   listSessionsMetadata,
@@ -69,6 +68,7 @@ import {
   sessionKey,
   stopAutoSave,
 } from "../../src/server/session/manager.js";
+import { cleanupSessions } from "../../src/server/session/session-sweep.js";
 import { clearStartupNotices, getStartupNotices } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";

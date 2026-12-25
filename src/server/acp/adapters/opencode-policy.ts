@@ -1,7 +1,7 @@
 import {
   TANDEM_CLASSIFIER_GATED_TOOLS,
   TANDEM_PREAPPROVED_TOOLS,
-} from "../../../shared/launcher/contract.js";
+} from "../../../shared/launcher/claude-flags.js";
 import { agentEnv } from "./agent-env.js";
 import type { AcpSpawnContext } from "./types.js";
 

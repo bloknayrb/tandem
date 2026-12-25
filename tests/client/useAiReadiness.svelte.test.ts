@@ -28,8 +28,9 @@
 import { cleanup, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import type { AiChip, AiReadiness } from "../../src/client/hooks/useAiReadiness.svelte";
-import { AI_CTA, ctaHandler } from "../../src/client/hooks/useAiReadiness.svelte";
+import type { AiReadiness } from "../../src/client/hooks/useAiReadiness.svelte";
+import type { AiChip } from "../../src/client/status/ai-cta";
+import { AI_CTA, ctaHandler } from "../../src/client/status/ai-cta";
 import AiReadinessHarness from "../../src/client/svelte-harness/AiReadinessHarness.svelte";
 import { API_LAUNCHER_STATUS } from "../../src/shared/api-paths.js";
 
@@ -976,6 +977,8 @@ describe("AI_CTA", () => {
     "connect",
     "setup",
     "sign-in",
+    "account-choice",
+    "start-refused",
     "restart",
     "start",
     "ai-off",
@@ -1031,17 +1034,28 @@ describe("AI_CTA", () => {
  */
 describe("ctaHandler", () => {
   it("calls exactly the matching handler for each action", () => {
-    for (const action of ["connect", "restart", "start", "open-license-settings"] as const) {
+    for (const action of [
+      "connect",
+      "restart",
+      "retry",
+      "start",
+      "open-claude-settings",
+      "open-license-settings",
+    ] as const) {
       const h = {
         connect: vi.fn(),
         restart: vi.fn(),
+        retry: vi.fn(),
         start: vi.fn(),
+        openClaudeSettings: vi.fn(),
         openLicenseSettings: vi.fn(),
       };
       ctaHandler(action, h)();
       expect(h.connect).toHaveBeenCalledTimes(action === "connect" ? 1 : 0);
       expect(h.restart).toHaveBeenCalledTimes(action === "restart" ? 1 : 0);
+      expect(h.retry).toHaveBeenCalledTimes(action === "retry" ? 1 : 0);
       expect(h.start).toHaveBeenCalledTimes(action === "start" ? 1 : 0);
+      expect(h.openClaudeSettings).toHaveBeenCalledTimes(action === "open-claude-settings" ? 1 : 0);
       expect(h.openLicenseSettings).toHaveBeenCalledTimes(
         action === "open-license-settings" ? 1 : 0,
       );
@@ -1052,12 +1066,16 @@ describe("ctaHandler", () => {
     const h = {
       connect: () => {},
       restart: () => {},
+      retry: () => {},
       start: () => {},
+      openClaudeSettings: () => {},
       openLicenseSettings: () => {},
     };
     expectTypeOf(ctaHandler)
       .parameter(0)
-      .toEqualTypeOf<"connect" | "restart" | "start" | "open-license-settings">();
+      .toEqualTypeOf<
+        "connect" | "restart" | "retry" | "start" | "open-claude-settings" | "open-license-settings"
+      >();
     // @ts-expect-error — an unknown action is a compile error.
     ctaHandler("relaunch", h);
   });
@@ -1066,7 +1084,9 @@ describe("ctaHandler", () => {
     const h = {
       connect: vi.fn(),
       restart: vi.fn(),
+      retry: vi.fn(),
       start: vi.fn(),
+      openClaudeSettings: vi.fn(),
       openLicenseSettings: vi.fn(),
     };
     for (const chip of Object.keys(AI_CTA) as Exclude<AiChip, null>[]) {
@@ -2120,6 +2140,8 @@ describe("createAiReadiness — Tandem's Claude (launcher facts)", () => {
       const cases: Array<[Record<string, unknown>, string | null]> = [
         [{ available: true, running: false, lastError: "needs-login" }, "sign-in"],
         [{ available: true, running: false, lastError: "cli-unusable" }, "setup"],
+        [{ available: true, running: false, lastError: "account-changed" }, "account-choice"],
+        [{ available: true, running: false, lastError: "start-refused" }, "start-refused"],
         [{ available: true, running: false, lastError: "spawn-failed" }, "restart"],
         [{ available: false, reason: "not-configured" }, "connect"],
         [{ available: false, reason: "deferred-autostart" }, null],
@@ -2501,6 +2523,32 @@ describe("createAiReadiness — Tandem's Claude (launcher facts)", () => {
     });
   });
 
+  describe("what Claude Code itself stopped or limited (#2339, #2387)", () => {
+    it.each([
+      [
+        { available: true, running: false, restartPending: true, startRefusal: "config" },
+        "config",
+        null,
+      ],
+      [
+        { available: true, running: false, lastError: "start-refused", startRefusal: "update" },
+        "update",
+        null,
+      ],
+      [{ available: true, running: true, actionsUnchecked: "no-check" }, null, "no-check"],
+      [{ available: true, running: true }, null, null],
+    ])("%j", async (launcher, refusal, unchecked) => {
+      globalThis.fetch = routedFetch({
+        launcher: () => mkResponse(launcher),
+        health: mkResponse({ status: "ok", hasSession: false }),
+      });
+      const h = mount();
+      await settle();
+      expect(h.get().launcherStartRefusal).toBe(refusal);
+      expect(h.get().launcherActionsUnchecked).toBe(unchecked);
+    });
+  });
+
   describe("launcherFailure", () => {
     const tripped = (lastError: string) => () =>
       mkResponse({ available: true, running: false, lastError });
@@ -2508,6 +2556,8 @@ describe("createAiReadiness — Tandem's Claude (launcher facts)", () => {
     for (const [lastError, expected] of [
       ["needs-login", "sign-in"],
       ["cli-unusable", "setup"],
+      ["account-changed", "account-choice"],
+      ["start-refused", "start-refused"],
       ["circuit-open", "restart"],
       ["binary-not-found", "restart"],
       ["wake-delivery-failed", "restart"],

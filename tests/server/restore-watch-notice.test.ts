@@ -220,7 +220,7 @@ describe("a boot-time watch failure reaches tabs that connect later (#1662)", ()
     await writeDocWithSession("dark.docx", "docx");
     sessionControl.rejectDelete = true;
 
-    await expect(restoreOpenDocuments(null, { dropDarkDocx: true })).rejects.toThrow(
+    await expect(restoreOpenDocuments(null, { canTellUser: true })).rejects.toThrow(
       "injected deleteSession failure",
     );
     expect(isStartupRestoreInProgress()).toBe(false);

@@ -136,9 +136,9 @@ export default defineConfig({
       // scripts/e2e-server.mjs's per-run wipe (the cascading-failure mode its
       // header documents), and with the backend on a reserved pair there is no
       // legitimate server to adopt. NOTE the true residual: anything holding
-      // the reserved pair that fails the /health check is SIGKILLed by this
-      // server's own boot (`freePort`), and nothing probes the WS port at all
-      // — which is why these numbers must never collide with a documented
+      // the reserved pair that fails the /health check stops this
+      // server at start with a line naming it, and nothing probes the WS port at
+      // all — which is why these numbers must never collide with a documented
       // remedy (see scripts/test-ports.ts).
       reuseExistingServer: false,
       timeout: 120_000,

@@ -2,8 +2,9 @@ import type { Express, Request } from "express";
 
 import { type AcpAgentKind, TANDEM_ACP_HANDLE_HEADER } from "../../shared/acp/contract.js";
 import { isStoreReadOnly } from "../annotations/store.js";
+import { childEnv } from "../launcher/child-env.js";
 import { resolveLauncherReaperPath } from "../launcher/reaper-path.js";
-import { childEnv, type Supervisor } from "../launcher/supervisor.js";
+import { type Supervisor } from "../launcher/supervisor.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import type { McpSessionEntry } from "../mcp/transport-registry.js";

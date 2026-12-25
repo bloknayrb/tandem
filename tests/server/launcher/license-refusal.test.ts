@@ -382,6 +382,7 @@ describe("launcher routes answer a licence refusal with 403 (#1521)", () => {
       stop: async () => {},
       relaunch: async () => ({ spawned: true }),
       startFresh: async () => ({ spawned: true }),
+      carryOnAfterAccountSwitch: async () => ({ spawned: true }),
       refreshConfigured: async () => {},
       startAfterSetup: async () => "unknown" as const,
       resumeAfterLicence: async () => {},
@@ -389,6 +390,7 @@ describe("launcher routes answer a licence refusal with 403 (#1521)", () => {
       startByUser: async () => ({ spawned: true }),
       updateSettings: async (patch) => ({ ...DEFAULT_LAUNCHER_SETTINGS, ...patch }),
       appliedSettings: () => null,
+      safetyCheckForcedOn: () => false,
       status: () => ({ running: false }),
       ...overrides,
     };

@@ -15,8 +15,8 @@ import {
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
 import type { LauncherStandby, TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
-import type { AiRemedy } from "../hooks/useAiReadiness.svelte";
 import type { ReachabilityStatus } from "../hooks/useReachabilityCheck.svelte.js";
+import type { AiRemedy } from "../status/ai-cta";
 
 type AssistantKind = IntegrationConfig["kind"];
 

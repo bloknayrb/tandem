@@ -20,7 +20,8 @@ import { CellSelection } from "@tiptap/pm/tables";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
-import { loadMarkdown, saveMarkdown } from "../../src/server/file-io/markdown";
+import { loadMarkdown, mdParser, saveMarkdown } from "../../src/server/file-io/markdown";
+import { mdastToYDoc } from "../../src/server/file-io/mdast-ydoc";
 import { productionSchema, yDocToPmNode } from "./editor-roundtrip-harness";
 
 const ALIGNED_MD = "| L | C | R |\n| :- | :-: | -: |\n| 1 | 2 | 3 |\n";
@@ -57,9 +58,10 @@ function mount(opts: { content?: unknown; ydoc?: Y.Doc } = {}): Editor {
  * than the last link of it. `attrs.align` arrives as the JSON STRING the server
  * wrote — the only shape production ever produces.
  */
-function fromMarkdown(markdown: string): unknown {
+function fromMarkdown(markdown: string, evenTables = true): unknown {
   const ydoc = new Y.Doc();
-  loadMarkdown(ydoc, markdown);
+  if (evenTables) loadMarkdown(ydoc, markdown);
+  else mdastToYDoc(ydoc, mdParser.parse(markdown, { evenTables }));
   const node = yDocToPmNode(ydoc, productionSchema());
   ydoc.destroy();
   return node.toJSON();
@@ -354,9 +356,9 @@ describe("T8 — a ragged table must not decorate its rows", () => {
     // exactly is LEGAL — so an existence-only guard silently decorates the row,
     // and `text-align` on a <tr> inherits into every undecorated cell in it.
     //
-    // Reachable: `mdast-ydoc.ts` does not pad short rows, and `fixTables` runs
-    // from `tableEditing()`'s appendTransaction, which `EditorState.create`
-    // never calls.
+    // Reachable: the loader fills short rows up (#2362), but not past its limit
+    // nor in an unsaved session an older version wrote, and `fixTables` runs from
+    // `tableEditing()`'s appendTransaction, which `EditorState.create` never calls.
     //
     // Note the width guard does NOT cover this — width is 3 and align has 3
     // entries — so this is the only test that holds the cell guard's ROLE
@@ -370,7 +372,7 @@ describe("T8 — a ragged table must not decorate its rows", () => {
     // right columns here are load-bearing for what this can see. Keep them
     // non-null if you edit the fixture.
     const editor = mount({
-      content: fromMarkdown("| a | b | c |\n| :- | :-: | -: |\n| 1 |\n| 2 | 3 | 4 |\n"),
+      content: fromMarkdown("| a | b | c |\n| :- | :-: | -: |\n| 1 |\n| 2 | 3 | 4 |\n", false),
     });
 
     for (const row of Array.from(editor.view.dom.querySelectorAll("tr"))) {

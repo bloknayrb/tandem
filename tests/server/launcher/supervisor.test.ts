@@ -11,33 +11,37 @@ import {
 } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import {
+  childEnv,
+  DESKTOP_ONLY_ENV_KEYS,
+  launchedClaudeEnv,
+  SIDECAR_SIGNAL_ENV_KEYS,
+  TANDEM_SECRET_ENV_KEYS,
+} from "../../../src/server/launcher/child-env.js";
+import { describePermissionDenials } from "../../../src/server/launcher/cli-verdicts.js";
+import { resolveRouteCwd, resolveSafeCwd } from "../../../src/server/launcher/safe-cwd.js";
+import {
   attachChildStreamErrorHandlers,
   buildClaudeArgs,
-  childEnv,
   createLineFramer,
   createSupervisor,
-  DESKTOP_ONLY_ENV_KEYS,
-  describePermissionDenials,
   homeCwd,
   makeStdinGoneHandler,
   RESUME_CONFIRM_MS,
-  resolveRouteCwd,
-  resolveSafeCwd,
-  SIDECAR_SIGNAL_ENV_KEYS,
   saysNoConversation,
   sessionCwdMatches,
   shouldClearSession,
-  TANDEM_SECRET_ENV_KEYS,
 } from "../../../src/server/launcher/supervisor.js";
 import {
   CLAUDE_STREAM_JSON_FLAGS,
+  TANDEM_CLASSIFIER_GATED_TOOLS,
+  TANDEM_MCP_ALLOW_RULES,
+  TANDEM_PREAPPROVED_TOOLS,
+} from "../../../src/shared/launcher/claude-flags.js";
+import {
   REAPER_NOT_FOUND_MARKER,
   SUPERVISOR_GREETING_PROMPT,
   SUPERVISOR_INITIAL_PROMPT,
   SUPERVISOR_WAKE_PROMPT,
-  TANDEM_CLASSIFIER_GATED_TOOLS,
-  TANDEM_MCP_ALLOW_RULES,
-  TANDEM_PREAPPROVED_TOOLS,
 } from "../../../src/shared/launcher/contract.js";
 import { serializeUserTurn } from "../../../src/shared/launcher/stream-json-turn.js";
 import { NETWORK_PATHS } from "../../helpers/unc-fixtures.js";
@@ -578,6 +582,7 @@ describe("supervisor — early spawn-failure surfacing (Fix A)", () => {
 describe("shouldClearSession — resume-confirmation gate (issue #1169)", () => {
   /** A resumed, unconfirmed spawn the supervisor did not kill, first death. */
   const base = {
+    startRefused: false,
     resuming: true,
     resumeConfirmed: false,
     commandedKill: false,
@@ -1684,10 +1689,22 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
       Path: "C:\\Windows",
       SOME_USER_TOOL_CONFIG: "keep-me",
     });
-    expect(childEnv(base, sidecarArgv, "linux")).toEqual(base);
+    expect(childEnv(base, sidecarArgv, "linux")).toEqual({
+      ...base,
+    });
     // Positive anchor: the exact upper-case names go on every platform.
     expect(childEnv({ TANDEM_AUTH_TOKEN: "tok", PATH: "/bin" }, [], "linux")).toEqual({
       PATH: "/bin",
+    });
+  });
+
+  /** The managed agents start from `childEnv`, so the variable must not be in it (#2339). */
+  it("asks only the launched Claude to report a refused start", () => {
+    const base = { TANDEM_AUTH_TOKEN: "tok", PATH: "/bin" };
+    expect(childEnv(base, [])).toEqual({ PATH: "/bin" });
+    expect(launchedClaudeEnv(base, [])).toEqual({
+      PATH: "/bin",
+      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
     });
   });
 
@@ -1725,7 +1742,7 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
   });
 
   /**
-   * The call-site pin. `childEnv` existing and passing its own unit test says
+   * The call-site pin. `launchedClaudeEnv` passing its own unit test says
    * nothing about the spawn using it, and `env: process.env` is exactly what
    * a later edit would restore without noticing.
    */
@@ -1734,7 +1751,7 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
       fileURLToPath(new URL("../../../src/server/launcher/supervisor.ts", import.meta.url)),
       "utf8",
     );
-    expect(source).toContain("env: childEnv(),");
+    expect(source).toContain("env: launchedClaudeEnv(),");
     expect(source).not.toContain("env: process.env,");
   });
 });

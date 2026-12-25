@@ -22,7 +22,7 @@ import { generateNotificationId } from "../../shared/utils.js";
 import { isUnansweredAsk } from "../events/delivery-state.js";
 import { subscribe, unsubscribe } from "../events/queue.js";
 import type { TandemEvent } from "../events/types.js";
-import { childEnv } from "../launcher/supervisor.js";
+import { childEnv } from "../launcher/child-env.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import type { McpSessionEntry } from "../mcp/transport-registry.js";
 import { readModeState } from "../mode.js";

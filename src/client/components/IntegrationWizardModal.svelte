@@ -41,7 +41,6 @@ import {
 } from "../cowork/cowork-helpers.js";
 import { coworkToggleIntegration, type InvokeFn, loadInvoke } from "../cowork/cowork-invoke.js";
 import { picksSomethingNew } from "../hooks/integration-wizard-merge.js";
-import type { AiRemedy } from "../hooks/useAiReadiness.svelte.js";
 import {
   autostartWizardDefault,
   createAutostart,
@@ -60,6 +59,7 @@ import {
   type ReachabilityStatus,
   type ReachabilityTarget,
 } from "../hooks/useReachabilityCheck.svelte.js";
+import type { AiRemedy } from "../status/ai-cta.js";
 import { appliedText, resultErrorText } from "../utils/apply-result-text.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";

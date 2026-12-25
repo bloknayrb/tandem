@@ -213,6 +213,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `annotation-private-pill`, `annotation-author-dot-{*}` (the author dot in
   the shared card header; absent on imported records),
   `annotation-held-pill-{*}` (per-card "Held" pill while held in Solo mode),
+  `annotation-unsaved-pill-{*}` (per-card "Not saved yet" pill until the server has it),
   `claude-typing-indicator-{*}` (#651 — three-dot presence while Claude's tool
   targets this card)
 - Actions: `accept-btn-{*}`, `dismiss-btn-{*}`, `archive-btn-{*}`,
@@ -226,7 +227,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   for an unseen Claude answer on a user's comment, #2360), `comment-thread`, `reply-{*}`,
   `reply-import-byline-{*}` (Word reviewer byline on imported note replies, #1000),
   `reply-suggestion-{*}` and `accept-reply-btn-{*}` (a reply's suggested text
-  on a comment thread, and its Accept button while the parent is pending).
+  on a comment thread, and its Accept button while the parent is pending),
+  `reply-suggestion-view-{*}` (switches that text to its word-by-word changes, #2062).
   (`reply-thread-expand-{*}` + `reply-thread-overlay*` retired with the
   portaled overlay — A13 #798, Bryan decision 2026-06-01.)
 - Suggestion + import variants: `suggestion-diff-{*}`,
@@ -336,6 +338,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   write; every format since #1238), `external-conflict-reload-anyway-btn`
   (ADR-057 PR 3 — shown only after Reload was refused because the unsaved
   edits could not be kept)
+- `make-editable-btn` (#1590 — beside the "Review Only" pill; absent when there is no way to edit)
 - `read-only-file-banner`, `read-only-file-overwrite-btn` (absent on Windows),
   `read-only-file-dismiss-btn`, `read-only-file-live` (#2273 — ask before
   overwriting a file that is read-only on disk)

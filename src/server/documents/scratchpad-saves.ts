@@ -19,15 +19,36 @@ import { getOrCreateDocument } from "../yjs/provider.js";
 import { isDirty } from "./dirty.js";
 import { getOpenDocs, isStillOpenAs } from "./registry.js";
 
-const TICK_MS = 2_000;
+export const TICK_MS = 2_000;
 /** After a save, wait this many times as long as it took, so a large scratchpad isn't rewritten nonstop. */
 const REST_FACTOR = 20;
 /** After a failed save. The 60-second pass retries it too, and is what tells the user. */
 const RETRY_MS = 30_000;
 
-interface Tracked {
+export interface Tracked {
   changed: boolean;
   nextSaveAt: number;
+}
+
+/** Run `save` if something changed since the last one, resting after it and longer after a failure. */
+export async function saveIfChanged(
+  state: Tracked,
+  label: string,
+  save: () => Promise<void>,
+): Promise<void> {
+  const startedAt = Date.now();
+  if (!state.changed || startedAt < state.nextSaveAt) return;
+  // Cleared first: a change that lands during the save must count as new.
+  state.changed = false;
+  try {
+    await save();
+    const now = Date.now();
+    state.nextSaveAt = now + (now - startedAt) * REST_FACTOR;
+  } catch (err) {
+    state.changed = true;
+    state.nextSaveAt = Date.now() + RETRY_MS;
+    console.error("[Tandem] Failed to save %s:", label, err);
+  }
 }
 
 /**
@@ -56,23 +77,12 @@ export async function saveChangedScratchpads(): Promise<void> {
   for (const [id, { filePath, format }] of getOpenDocs()) {
     if (!isScratchpadPath(filePath)) continue;
     const doc = getOrCreateDocument(id);
-    const state = track(doc);
-    const startedAt = Date.now();
-    if (!state.changed || startedAt < state.nextSaveAt) continue;
-    // Cleared first: an edit that lands during the save must count as new.
-    state.changed = false;
-    try {
-      await saveSession(filePath, format, doc, {
+    await saveIfChanged(track(doc), `scratchpad ${id}`, () =>
+      saveSession(filePath, format, doc, {
         dirty: isDirty(id),
         stillOpen: () => isStillOpenAs(id, filePath),
-      });
-      const now = Date.now();
-      state.nextSaveAt = now + (now - startedAt) * REST_FACTOR;
-    } catch (err) {
-      state.changed = true;
-      state.nextSaveAt = Date.now() + RETRY_MS;
-      console.error("[Tandem] Failed to save scratchpad %s:", id, err);
-    }
+      }),
+    );
   }
 }
 
