@@ -158,6 +158,9 @@ describe("AI surface inventory (#1346 discovery)", () => {
       "src/server/events/sse.ts": /\baiRefusal\(\)/,
       "src/server/events/wake-socket.ts": /\baiRefusal\(\)/,
       "src/server/launcher/supervisor.ts": /\bdecideRefusal\(\)/,
+      // row 5: each wake of a Codex the user opened (an "internal" subscriber,
+      // so the scan above does not list it), right before its command
+      "src/server/codex-wake/index.ts": /\baiRefusal\(\)/,
       // row 6: the local-model loop, per run
       "src/server/local-model/collaborator.ts": /\bdecideRefusal\(\)/,
       // row 7: managed ACP agent (OpenCode, ADR-060). Its one gate, read at every spawn

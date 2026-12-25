@@ -30,6 +30,7 @@
 import { tick, untrack } from "svelte";
 import { BYO_MODELS_ENABLED, COWORK_ENABLED } from "../../shared/constants.js";
 import type { ApplyItemResult, ExistingMcpInstall } from "../../shared/integrations/contract.js";
+import { isSelectableInstall } from "../../shared/integrations/record-match.js";
 import {
   COWORK_PREFLIGHT_CHECKING,
   COWORK_PREFLIGHT_FAILED,
@@ -51,7 +52,6 @@ import { createSubnetPreflight } from "../hooks/useCoworkPreflight.svelte.js";
 import { createCoworkStatus } from "../hooks/useCoworkStatus.svelte.js";
 import {
   createIntegrationWizard,
-  isSelectable,
   type PickedIntegration,
 } from "../hooks/useIntegrationWizard.svelte.js";
 import {
@@ -60,15 +60,17 @@ import {
   type ReachabilityTarget,
 } from "../hooks/useReachabilityCheck.svelte.js";
 import type { AiRemedy } from "../status/ai-cta.js";
-import { resultErrorText } from "../utils/apply-result-text.js";
+import { appliedText, resultErrorText } from "../utils/apply-result-text.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";
 import { closeReasonOf, type WizardCloseReason } from "../utils/model-first-run.js";
 import IntegrationTargetCard from "./IntegrationTargetCard.svelte";
 import {
   computeDoneHeaderState,
+  otherAssistantsOnly,
   type PushSupportNote,
   pushSupportNote,
+  reachabilityText,
   type TandemClaudeLive,
   tandemClaudeDoneCopy,
   tandemClaudeIsStartingOrRunning,
@@ -250,6 +252,10 @@ let offerPhase = $state<"idle" | "installed" | "not-detected">("idle");
 // `applied` rows are verified; the join to `config.transport` mirrors
 // `resultLabel`'s picked-lookup. `getActive` is PURE; the targets closure is
 // snapshotted inside the hook (never read reactively in its effect).
+const kindOf = (id: string) => wizard.picked.find((p) => p.id === id)?.config.kind;
+/** Set when no Claude was picked, so the copy names what was. */
+const others = $derived(otherAssistantsOnly(wizard.picked.map((p) => p.config.kind)));
+const doneName = $derived(others ?? "Claude");
 const reachabilityTargets = $derived(
   wizard.applyResults
     .filter((r) => r.status === "applied")
@@ -281,7 +287,8 @@ const installedHereAndApplied = $derived(
   offerPhase === "installed" && wizard.picked.some((p) => p.config.kind === "claude-code"),
 );
 const userClaudeConnected = $derived(
-  reachability.claudeConnected &&
+  others === null &&
+    reachability.claudeConnected &&
     wizard.tandemClaude !== "starting" &&
     wizard.tandemClaude !== "running" &&
     tandemClaudeLive?.running !== true &&
@@ -356,9 +363,9 @@ const progressAnnouncement = $derived.by(() => {
     if (wizard.detecting) return "Looking for Claude on your computer…";
     return cliStatus.installing ? "Installing Claude Code…" : "";
   }
-  if (wizard.step === "applying") return "Connecting Claude…";
+  if (wizard.step === "applying") return `Connecting ${doneName}…`;
   if (wizard.step === "done" && reachability.phase === "verifying") {
-    return "Verifying Claude can reach Tandem…";
+    return `Verifying ${doneName} can reach Tandem…`;
   }
   return "";
 });
@@ -604,6 +611,9 @@ const connectLabel = $derived(
   wizard.picked.length === 1 ? `Connect ${wizard.picked[0].config.label}` : "Connect selected",
 );
 
+/** Codex's entry never holds a token. */
+const tokenPicks = $derived(wizard.picked.filter((p) => p.config.kind !== "codex"));
+
 // --- The v1.0 walkthrough (#2198) -------------------------------------------
 const walkthrough = $derived(walkthroughVersion !== null);
 const hasClaudeCodeInstall = $derived(wizard.existing.some((i) => i.target.kind === "claude-code"));
@@ -623,10 +633,11 @@ const keepLabel = $derived(
       ? "Keep this setup"
       : "Continue without connecting",
 );
+/** No card can be ticked: the user has to fix its own file first. */
+const nothingToConnect = $derived(!wizard.existing.some(isSelectableInstall));
 // Connect leads once the user ticks something new (#2199).
 const keepIsPrimary = $derived(
-  (wizard.hasSetupToKeep && !picksSomethingNew(wizard.picked, wizard.existing)) ||
-    !wizard.existing.some(isSelectable),
+  (wizard.hasSetupToKeep && !picksSomethingNew(wizard.picked, wizard.existing)) || nothingToConnect,
 );
 
 // --- The Claude Code offer for a Claude Desktop setup (#2199) ---------------
@@ -638,9 +649,11 @@ let offerBusy = $state(false);
 const hasClaudeDesktopInstall = $derived(
   wizard.existing.some((i) => i.target.kind === "claude-desktop"),
 );
+/** With nothing found at all, the empty state makes the offer. */
+const foundOtherThanClaudeCode = $derived(wizard.existing.length > 0 && !hasClaudeCodeInstall);
 /**
  * What the offer block shows, or null for no block:
- *   - `offer` — Claude Desktop, no Claude Code anywhere: the opt-in.
+ *   - `offer` — another assistant, no Claude Code anywhere: the opt-in.
  *   - `missing` — a Claude Code card, but no Claude Code program: Tandem's own
  *     Claude cannot start (the launcher's `cli-unusable`), so the same Install.
  *   - `installed` / `not-detected` — after an install from here.
@@ -651,15 +664,10 @@ const offerView = $derived.by((): "offer" | "missing" | "installed" | "not-detec
   if (view !== "main" || wizard.step !== "connect" || wizard.detecting) return null;
   if (offerPhase !== "idle") return offerPhase;
   const missing = cliStatus.presence === "NOT_INSTALLED" || offerBusy;
-  if (missing) return hasClaudeCodeInstall ? "missing" : hasClaudeDesktopInstall ? "offer" : null;
+  if (missing) return hasClaudeCodeInstall ? "missing" : foundOtherThanClaudeCode ? "offer" : null;
   // Only when asked for, from the chat panel's offer (#2199 review): unasked,
   // it would be an install prompt for something the user did not raise.
-  if (
-    focusClaudeCodeOffer &&
-    cliStatus.presence !== null &&
-    hasClaudeDesktopInstall &&
-    !hasClaudeCodeInstall
-  ) {
+  if (focusClaudeCodeOffer && cliStatus.presence !== null && foundOtherThanClaudeCode) {
     return "not-detected";
   }
   return null;
@@ -757,7 +765,7 @@ const tandemClaudeLine = $derived(tandemClaudeDoneCopy(wizard.tandemClaude, tand
  *  A fact of the kind and of what the apply did, so it needs no probe. */
 function pushSupportNoteFor(id: string): PushSupportNote | null {
   const result = wizard.applyResults?.find((r) => r.id === id);
-  return pushSupportNote(wizard.picked.find((p) => p.id === id)?.config.kind, result?.wakePlugin);
+  return pushSupportNote(kindOf(id), result?.wakePlugin);
 }
 </script>
 
@@ -844,18 +852,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
       data-testid="integration-wizard-reachability-{id}"
       data-reachability-status={status}
     >
-      {#if status === "verifying"}
-        Checking Tandem is reachable…
-      {:else if status === "reachable"}
-        {userClaudeConnected
-          ? "Claude connected just now"
-          : "Server's up — restart Claude and run /mcp to connect it"}
-      {:else if status === "unreachable"}
-        Config written, but the Tandem MCP server isn't responding — start Tandem, then restart
-        Claude.
-      {:else}
-        Tandem starts when Claude Desktop opens
-      {/if}
+      {reachabilityText(status, kindOf(id), userClaudeConnected)}
     </span>
   {/if}
 {/snippet}
@@ -1130,7 +1127,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   </div>
                 {/if}
                 <p class="iw-hint-text">
-                  If you use Claude Code, Claude Desktop, or OpenCode, open it once, then check
+                  If you use Claude Code, Claude Desktop, OpenCode, or Codex, open it once, then check
                   again. To connect a different MCP-compatible app manually, point it at:
                 </p>
                 <code class="iw-code">{MCP_BASE_URL}/mcp</code>
@@ -1148,7 +1145,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 {/each}
               </div>
               <OpencodeInstallHint problemsOnly active={open && wizard.step === "connect"} onRecheck={() => wizard.refreshDetected({ pickNewOfKind: "opencode" })} />
-              {#if wizard.picked.length > 0}
+              {#if tokenPicks.length > 0}
                 <details class="iw-advanced" data-testid="integration-wizard-advanced">
                   <summary>
                     {@render chevronIcon()}
@@ -1171,7 +1168,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                         </span>
                       </div>
                     {/if}
-                    {#each wizard.picked as picked (picked.id)}
+                    {#each tokenPicks as picked (picked.id)}
                       <div class="iw-secret-row">
                         <span class="iw-secret-label">{picked.config.label}</span>
                         {#if picked.hasStoredSecret}
@@ -1256,10 +1253,12 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   {:else}
                     <p class="iw-offer-title">Want answers right here in Tandem?</p>
                     <p class="iw-hint-text">
-                      Claude Desktop answers only when you ask it something in Claude Desktop.
+                      {#if hasClaudeDesktopInstall}
+                        Claude Desktop answers only when you ask it something in Claude Desktop.
+                      {/if}
                       To get answers here as you send them, Tandem can run its own Claude in the
                       background. That needs Claude Code, a separate app from Anthropic.
-                      Installing it doesn't change your Claude Desktop setup.
+                      Installing it doesn't change what is set up above.
                     </p>
                   {/if}
                   <div>
@@ -1310,8 +1309,8 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
           </section>
         {:else if wizard.step === "applying"}
           <section class="iw-step iw-center" data-testid="integration-wizard-step-applying">
-            {@render loadingDots("Connecting Claude…")}
-            <p class="iw-hint-text">Updating Claude's settings file. This takes a second.</p>
+            {@render loadingDots(`Connecting ${doneName}…`)}
+            <p class="iw-hint-text">Updating {doneName}'s settings file. This takes a second.</p>
           </section>
         {:else if wizard.step === "done"}
           <section class="iw-step" data-testid="integration-wizard-step-done">
@@ -1348,9 +1347,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
               {/if}
               <h3 class="iw-done-title">
                 {#if doneHeaderState === "connected"}
-                  Claude is connected to Tandem
+                  {doneName} is connected to Tandem
                 {:else if doneHeaderState === "waiting"}
-                  Config written — waiting for Claude to connect
+                  Config written — waiting for {doneName} to connect
                 {:else}
                   Partly connected
                 {/if}
@@ -1358,7 +1357,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
             </div>
             {#if reachability.phase === "verifying"}
               <div class="iw-verifying" data-testid="integration-wizard-step-verifying">
-                {@render loadingDots("Verifying Claude can reach Tandem…")}
+                {@render loadingDots(`Verifying ${doneName} can reach Tandem…`)}
               </div>
             {/if}
             {#if wizard.applyResults.length > 0}
@@ -1381,9 +1380,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                       <span class="iw-result-name">{resultLabel(result)}</span>
                       {#if result.status === "applied"}
                         <span class="iw-result-detail"
-                          >{result.switchedOff
-                            ? "Set up, but switched off in OpenCode's own settings"
-                            : "Connected"}</span
+                          >{appliedText(result, kindOf(result.id))}</span
                         >
                         {@render reachabilityLine(result.id)}
                         {@render pushSupportLine(result.id)}
@@ -1392,7 +1389,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                           Left unchanged (already set up, or couldn't be safely edited)
                         </span>
                       {:else}
-                        <span class="iw-result-detail">{resultErrorText(result)}</span>
+                        <span class="iw-result-detail">{resultErrorText(result, kindOf(result.id))}</span>
                       {/if}
                     </span>
                   </div>
@@ -1414,7 +1411,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 <path d="M12 8h.01" />
               </svg>
               <span>
-                {#if whatsNext === "connected"}
+                {#if others}
+                  Restart {others}, then ask it to open a document in Tandem.
+                {:else if whatsNext === "connected"}
                   Claude is connected and talking to Tandem. Ask it to open a document.
                 {:else if whatsNext === "unreachable"}
                   Tandem doesn't seem to be running. Start Tandem, then restart Claude and run
@@ -1479,7 +1478,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 </div>
               {/if}
             {/if}
-            {#if wizard.channelRegistered !== null && whatsNext !== "stdio-only"}
+            {#if wizard.channelRegistered !== null && whatsNext !== "stdio-only" && others === null}
               <div
                 class="iw-push-mode"
                 data-testid="integration-wizard-push-mode"
@@ -1675,7 +1674,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
         {:else if wizard.step === "connect"}
           {#if wizard.detecting}
             <button type="button" class="iw-btn iw-btn-secondary" onclick={close}>Cancel</button>
-          {:else if wizard.existing.length === 0}
+          {:else if nothingToConnect}
             <button type="button" class="iw-btn iw-btn-secondary" onclick={close}>Close</button>
             {@render keepButton(false)}
             <button

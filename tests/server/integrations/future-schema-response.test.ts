@@ -100,6 +100,7 @@ describe("integrations.json written by a newer Tandem (#1792)", () => {
         set: () => {},
         delete: () => false,
       }),
+      ownWindow: { classify: () => null },
       readExisting: async () => [],
       serverVersion: "0.0.0-test",
     });

@@ -116,7 +116,7 @@ jobs:
       - name: Create stubs for tauri_build resource checks
         shell: bash
         run: |
-          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/desktop
+          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/codex-acp dist/desktop
           # A bundle resource since the third-party notices work; generated for
           # real by tauri.conf.json's beforeBuildCommand.
           touch dist/desktop/THIRD_PARTY_NOTICES.txt
@@ -221,7 +221,7 @@ jobs:
       - name: Create stubs for tauri_build resource checks
         shell: bash
         run: |
-          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/desktop
+          mkdir -p src-tauri/binaries dist/channel dist/server dist/client dist/stdio-bridge dist/codex-acp dist/desktop
           # A bundle resource since the third-party notices work; generated for
           # real by tauri.conf.json's beforeBuildCommand.
           touch dist/desktop/THIRD_PARTY_NOTICES.txt

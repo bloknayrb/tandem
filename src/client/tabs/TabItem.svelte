@@ -479,7 +479,8 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     line-height: 1;
   }
   .tab-owner-badge[data-kind="Tandem's Claude"],
-  .tab-owner-badge[data-kind="OpenCode"] {
+  .tab-owner-badge[data-kind="OpenCode"],
+  .tab-owner-badge[data-kind="Tandem's Codex"] {
     color: var(--tandem-author-claude-fg-strong);
     background: var(--tandem-author-claude-bg);
     border-color: var(--tandem-author-claude-border);

@@ -1,4 +1,5 @@
 import type {
+  AcpAgentKind,
   AcpErrorCode,
   AcpStartMode,
   AcpStatusResponse,
@@ -14,11 +15,11 @@ import { acpEnabled } from "./acp-flag.js";
 import type { AcpSettingsStore } from "./acp-settings.js";
 import type { AcpAgentAdapter } from "./adapters/types.js";
 import { type AcpProcessDeps, type AcpRun, createAcpProcess } from "./agent-process.js";
+import { ranForeignTool } from "./call-book.js";
 import { type AcpGate, type AcpGateDeps, closedGate } from "./gates.js";
 import { getManagedAgent } from "./managed-agent.js";
-import { type AcpPermissionBroker, createAcpPermissionBroker } from "./permissions.js";
+import { type AcpPermissionBroker, CANCELLED, createAcpPermissionBroker } from "./permissions.js";
 import { AcpRequestPermissionParamsSchema } from "./protocol.js";
-import { type AcpToolCallName, createToolWatch } from "./tool-watch.js";
 import { AcpRpcError, JSONRPC_METHOD_NOT_FOUND } from "./transport.js";
 import {
   type AcpTurn,
@@ -44,7 +45,7 @@ export interface AcpSupervisorDeps
     AcpProcessDeps,
     "appDataDir" | "mcpAddress" | "reaperPath" | "baseEnv" | "bindTimeoutMs" | "stopTimings"
   > {
-  adapter: AcpAgentAdapter;
+  adapter: () => AcpAgentAdapter;
   settings: AcpSettingsStore;
   gates: AcpGateDeps;
   otherAiLive: () => boolean;
@@ -52,7 +53,8 @@ export interface AcpSupervisorDeps
   unanswered: () => boolean;
   reOwe: () => void;
   ownerOf: (documentId: string) => string | undefined;
-  notify: (notice: AcpNotice) => void;
+  /** `agent`: the one it is about, whichever is chosen by now. */
+  notify: (notice: AcpNotice, agent: AcpAgentKind) => void;
   /** The run bound; called once per run, after presence was announced. */
   onRunStart: () => void;
   /** Presence, the launcher facts or the status may have changed. */
@@ -113,26 +115,22 @@ function wakeForEvent(
 }
 
 export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
-  const { adapter, settings } = deps;
+  const { settings } = deps;
   const gate = (): AcpGate | null => closedGate(deps.gates);
   const startMode = (): AcpStartMode => settings.read().startMode;
 
   /** The latest run connected back, so it can be counted on (see `isPresent`). */
   let lastRunBound = false;
   let turn: AcpTurn | null = null;
-  let watched: { run: AcpRun; note: ReturnType<typeof createToolWatch> } | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const permissions = createAcpPermissionBroker({
-    tandemTool: adapter.tandemTool,
-    timeoutMs: deps.permissionTimeoutMs,
-  });
+  const permissions = createAcpPermissionBroker({ timeoutMs: deps.permissionTimeoutMs });
   permissions.subscribe(() => {
     turn?.setPaused(permissions.count() > 0);
   });
 
   const agent = createAcpProcess({
-    adapter,
+    adapter: deps.adapter,
     appDataDir: deps.appDataDir,
     mcpAddress: deps.mcpAddress,
     reaperPath: deps.reaperPath,
@@ -149,19 +147,15 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     },
     onUpdate: ({ update }, run) => {
       if (run !== agent.current()) return;
-      if (watched?.run !== run) {
-        const allowed = (call: AcpToolCallName): boolean =>
-          adapter.tandemTool(call, run.serverName) !== null || adapter.isHarmlessTool(call);
-        watched = { run, note: createToolWatch(allowed) };
-      }
-      if (watched.note(update) === "foreign") {
+      const news = run.calls.note(update);
+      if (news && ranForeignTool(news)) {
         waker.condemn({ code: "policy-not-applied" });
         endTurn("gate");
         void agent.stop();
         return;
       }
-      permissions.noteToolCall(update);
-      turn?.noteUpdate(update);
+      if (news) permissions.noteToolCall(news);
+      turn?.noteUpdate(update, news);
     },
     onUnbound: () => {
       // A licence that ran out shows itself this way. Otherwise the agent has
@@ -174,7 +168,11 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
       if (method !== "session/request_permission" || !parsed.success) {
         throw new AcpRpcError(JSONRPC_METHOD_NOT_FOUND, `Not supported: ${method}`);
       }
-      return permissions.request(parsed.data, turn?.live() ? run : null);
+      if (!run || !turn?.live()) return CANCELLED;
+      const known = run.calls.get(parsed.data.toolCall.toolCallId);
+      const { asksForEverything } = run.adapter;
+      const asked = run.adapter.readRequest(parsed.data, known, run.serverName);
+      return permissions.request(parsed.data, { asked, known, asksForEverything }, run);
     },
     onLost: (failure) => waker.noteLost(failure),
   });
@@ -183,9 +181,7 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     turn = startAcpTurn({
       transport: run.transport,
       sessionId: run.sessionId,
-      tandemTool: (call) => adapter.tandemTool(call, run.serverName),
-      classifyError: adapter.classifyTurnError,
-      modelRetry: adapter.modelRetry,
+      adapter: run.adapter,
       timings: deps.turnTimings,
       onStuck: () => void agent.stop(),
     });
@@ -194,7 +190,11 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     turn = null;
     permissions.cancelAll();
     dropAcpTickets();
-    if (result.outcome.kind === "failed" && isProviderRefusal(result.outcome.reason)) {
+    // What the provider refused needs a new start, and so does a session the
+    // agent has lost.
+    const reason = result.outcome.kind === "failed" ? result.outcome.reason : null;
+    const anew = reason !== null && (reason === "crashed" || isProviderRefusal(reason));
+    if (anew && agent.current() === run) {
       await agent.stop();
     }
     return result;
@@ -208,11 +208,19 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     return true;
   };
 
+  /** The agent last started or asked to start. */
+  let lastAgent = deps.adapter().kind;
+
   const waker = createAcpWaker({
     gate,
     startMode,
     current: agent.current,
-    ensureReady: agent.ensureReady,
+    ensureReady: async () => {
+      lastAgent = deps.adapter().kind;
+      const result = await agent.ensureReady();
+      if (result.ok) lastAgent = result.run.adapter.kind;
+      return result;
+    },
     runTurn,
     otherAiLive: deps.otherAiLive,
     workWaiting: deps.workWaiting,
@@ -220,7 +228,7 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     reOwe: deps.reOwe,
     notify: (notice) => {
       if (notice.kind === "stopped") lastRunBound = false;
-      deps.notify(notice);
+      deps.notify(notice, lastAgent);
     },
     retryMs: deps.retryMs,
     onChange: () => {
@@ -281,7 +289,7 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
     return {
       enabled: acpEnabled(),
       managedAgent: getManagedAgent(),
-      agentKind: adapter.kind,
+      agentKind: deps.adapter().kind,
       state: stateNow(refusal),
       startMode: startMode(),
       pendingPermissionCount: permissions.count(),

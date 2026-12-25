@@ -4,7 +4,7 @@ export type { SettingsTabContext } from "../settings/ids";
 
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
-import { ACP_ENABLED } from "../../shared/acp/contract";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "../../shared/acp/contract";
 import { scrollFade } from "../actions/scrollFade.svelte";
 import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { createAppInfo } from "../hooks/useAppInfo.svelte";
@@ -130,6 +130,7 @@ const facts = $derived({
   desktop: isTauriRuntime(),
   consoleTheme: settings.theme === "console",
   managedAgents: ACP_ENABLED,
+  codexAgent: ACP_ENABLED && CODEX_AGENT_ENABLED,
   readOnly: settings._readOnly === true,
   marginCardsOff: !settings.marginView,
   replySoundOff: settings.chatSound === "none",

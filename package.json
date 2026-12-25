@@ -48,7 +48,7 @@
     "dev:standalone": "node scripts/dev-standalone.mjs",
     "dev:client": "vite",
     "dev:server": "tsx watch src/server/index.ts",
-    "build": "npm run typecheck && node scripts/build-client.mjs && node scripts/check-font-assets.mjs && tsup && node scripts/third-party-notices/generate.mjs npm",
+    "build": "npm run typecheck && node scripts/build-client.mjs && node scripts/check-font-assets.mjs && tsup && node scripts/codex-acp/copy.mjs && node scripts/third-party-notices/generate.mjs npm",
     "build:server": "tsup",
     "check:fonts": "node scripts/check-font-assets.mjs",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc --noEmit && svelte-check --tsconfig ./tsconfig.client.json --fail-on-warnings",
@@ -135,6 +135,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@agentclientprotocol/codex-acp": "2.17.0",
     "@axe-core/playwright": "^4.11.3",
     "@biomejs/biome": "2.6.9",
     "@hocuspocus/provider": "3.4.4",
@@ -142,6 +143,7 @@
     "@modelcontextprotocol/core": "^2.6.0",
     "@modelcontextprotocol/express": "^2.0.3",
     "@modelcontextprotocol/node": "^2.1.3",
+    "@openai/codex": "file:scripts/codex-acp/no-codex",
     "@playwright/test": "^1.58.2",
     "@sentry/browser": "^11.8.0",
     "@sentry/node": "^11.6.0",
@@ -207,6 +209,7 @@
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-stringify": "^11.0.0",
+    "smol-toml": "^1.9.1",
     "svelte": "^5.46.4",
     "svelte-check": "^4.0.0",
     "tauri-plugin-sentry-api": "^0.9.0",
