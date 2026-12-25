@@ -140,8 +140,8 @@ Three things about it that are easy to get wrong:
   root fails with exit 3, which reads as "the app isn't running".
 - **One upstream version floor sits above ours**: the npm packages declare `engines.node >= 26`
   (ours is >= 22.12.0). That is an `npm install` warning only — nothing in this repo sets
-  `engine-strict`, and CI on Node 22 warns and passes. The Rust crate is not one: 0.1.6 declares
-  `rust-version = 1.91`, below tandem-desktop's 1.95 (set by `windows-version` 0.100 on the
+  `engine-strict`, and CI's `coverage` job, still on Node 22, warns and passes. The Rust crate
+  is not one: 0.1.6 declares `rust-version = 1.91`, below tandem-desktop's 1.95 (set by `windows-version` 0.100 on the
   Windows build), so the feature build needs no newer toolchain than the default one.
 
 ## Checks

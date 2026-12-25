@@ -5,7 +5,7 @@
  * on its release line?
  *
  * #1747: the pin sat at 22.17.0 (2025-06-24) for fourteen months while five
- * security releases shipped past it. Nothing noticed, because CI runs
+ * security releases shipped past it. Nothing noticed, because CI ran
  * `node-version: 22` — the latest — so the tests never exercised the runtime
  * that actually ships to desktop users.
  *

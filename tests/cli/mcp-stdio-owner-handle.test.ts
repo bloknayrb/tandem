@@ -6,7 +6,6 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { connect as netConnect } from "node:net";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -14,6 +13,7 @@ import {
   OWNER_HANDLE_HEADER,
   OWNER_HANDLE_URL_ENV,
 } from "../../src/shared/owner-handle.js";
+import { makeTunnel } from "../helpers/env-proxy-recorder";
 
 /**
  * The bridge presents the owner handle only to the server that named it
@@ -314,34 +314,10 @@ describe("the bridge's owner handle (R2)", () => {
   }, 30_000);
 });
 
-/** A CONNECT tunnel that records what it was asked to reach, then pipes. */
-async function makeTunnel() {
-  const connects: string[] = [];
-  const proxy = createServer();
-  proxy.on("connect", (req, client) => {
-    const target = String(req.url);
-    connects.push(target);
-    const cut = target.lastIndexOf(":");
-    const host = target.slice(0, cut).replace(/^\[|\]$/g, "");
-    const upstream = netConnect(Number(target.slice(cut + 1)), host, () => {
-      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      upstream.pipe(client);
-      client.pipe(upstream);
-    });
-    upstream.on("error", () => client.destroy());
-    client.on("error", () => upstream.destroy());
-  });
-  servers.push(proxy);
-  await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
-  const addr = proxy.address();
-  if (!addr || typeof addr === "string") throw new Error("address");
-  return { connects, url: `http://127.0.0.1:${addr.port}` };
-}
-
 describe("Node's environment proxy (#2422): the handle rides a direct request", () => {
-  it("is sent, and no CONNECT reaches the proxy, with NODE_USE_ENV_PROXY on", async () => {
+  it("is sent, and nothing reaches the proxy, with NODE_USE_ENV_PROXY on", async () => {
     const up = await makeUpstream();
-    const tunnel = await makeTunnel();
+    const tunnel = await makeTunnel({ servers });
     const url = `http://127.0.0.1:${up.port}`;
     const { init } = await initializeThrough(
       {
@@ -356,7 +332,7 @@ describe("Node's environment proxy (#2422): the handle rides a direct request", 
       },
       up,
     );
-    expect(tunnel.connects).toEqual([]);
+    expect(tunnel.proxied).toEqual([]);
     expect(init?.headers[HEADER]).toBe(HANDLE);
   }, 30_000);
 });

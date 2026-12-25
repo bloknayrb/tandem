@@ -19,10 +19,10 @@ import {
  *
  * Each of the stdio bridge, the channel shim and the monitor is the REAL
  * program, started in its own process with Node's environment proxy on and
- * `HTTP_PROXY` naming a recording `CONNECT` tunnel. The proxy variables must be
+ * `HTTP_PROXY` naming a recording proxy. The proxy variables must be
  * on the CHILD: Node fixes its dispatcher at start-up, so setting them in this
  * process proves nothing. A control child (a bare global `fetch`) first proves
- * the tunnel really does see a `CONNECT` under these variables, so a clean run
+ * the proxy really does see the request under these variables, so a clean run
  * means the program avoided the proxy rather than that the harness could not
  * show one. The recorder, the child environment and the control are shared
  * with the local-model client's and the instance probe's proof
@@ -219,16 +219,16 @@ suite("loopback requests never use an environment proxy (#2422)", () => {
     const up = await makeUpstream();
     const tunnel = await makeTunnel();
     await bareFetchThroughEnvProxy(reg, `${up.base}/health`, tunnel.url);
-    expect(tunnel.connects, "the harness must be able to show a proxied request").toContain(
+    expect(tunnel.proxied, "the harness must be able to show a proxied request").toContain(
       `127.0.0.1:${up.port}`,
     );
   }, 30_000);
 
   it.each(["bridge", "shim", "monitor"] as const)(
-    "%s: no CONNECT, the upstream gets the Authorization header, and the SSE stream streams",
+    "%s: not proxied, the upstream gets the Authorization header, and the SSE stream streams",
     async (kind) => {
       const { up, tunnel } = await run(kind, "env-var");
-      expect(tunnel.connects).toEqual([]);
+      expect(tunnel.proxied).toEqual([]);
       expect(up.seen.length).toBeGreaterThan(0);
       const carrying = up.seen.filter((s) =>
         s.url.startsWith(kind === "bridge" ? "/mcp" : "/api/events"),
@@ -241,7 +241,7 @@ suite("loopback requests never use an environment proxy (#2422)", () => {
 
   it("bridge: --use-env-proxy in NODE_OPTIONS makes no difference", async () => {
     const { up, tunnel } = await run("bridge", "node-options");
-    expect(tunnel.connects).toEqual([]);
+    expect(tunnel.proxied).toEqual([]);
     expect(up.seen.find((s) => s.url === "/mcp")?.authorization).toBe(`Bearer ${TOKEN}`);
   }, 60_000);
 
@@ -259,7 +259,7 @@ suite("loopback requests never use an environment proxy (#2422)", () => {
     }
     const tunnel = await makeTunnel();
     await bareFetchThroughEnvProxy(reg, `${up.base}/health`, tunnel.url);
-    expect(tunnel.connects, "Node's environment proxy must carry a [::1] request").toContain(
+    expect(tunnel.proxied, "Node's environment proxy must carry a [::1] request").toContain(
       `[::1]:${up.port}`,
     );
   }, 30_000);
@@ -273,7 +273,7 @@ suite("loopback requests never use an environment proxy (#2422)", () => {
       return;
     }
     const result = await run("bridge", "env-var", "::1");
-    expect(result.tunnel.connects).toEqual([]);
+    expect(result.tunnel.proxied).toEqual([]);
     expect(result.up.seen.find((s) => s.url === "/mcp")?.authorization).toBe(`Bearer ${TOKEN}`);
   }, 60_000);
 
@@ -298,7 +298,7 @@ suite("loopback requests never use an environment proxy (#2422)", () => {
       });
       const p = start(["src/cli/index.ts", "deactivate"], env);
       await new Promise<void>((r) => p.c.once("exit", () => r()));
-      expect(tunnel.connects).toEqual([]);
+      expect(tunnel.proxied).toEqual([]);
       expect(up.seen.some((s) => s.method === "POST" && s.url === "/api/license/deactivate")).toBe(
         true,
       );
