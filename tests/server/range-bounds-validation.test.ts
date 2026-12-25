@@ -14,7 +14,7 @@
  * it is the case that discriminates.
  */
 
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
@@ -99,15 +99,15 @@ describe("MCP tool boundary rejects out-of-range offsets", () => {
       name: "tandem_edit",
       arguments: { from: 1.5, to: 3, newText: "Z" },
     })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
-    // A protocol-level -32602, surfaced as an isError envelope rather than an
+    // The SDK's own refusal, surfaced as an isError envelope rather than an
     // INVALID_RANGE from the handler. Stated because the spec permits either.
     expect(res.isError).toBe(true);
-    // -32602 (JSON-RPC InvalidParams) and no INVALID_RANGE say the schema, not
+    // The SDK's prefix and no INVALID_RANGE say the schema, not
     // the handler, refused; naming `from` and an int complaint say it refused
     // for THIS reason, not some other argument. The rest of the wording is
     // Zod's (it changed with zod 4) and deliberately left unpinned.
     const text = res.content[0]?.text ?? "";
-    expect(text).toMatch(/-32602/);
+    expect(text).toMatch(/^Input validation error/);
     expect(text).not.toContain("INVALID_RANGE");
     expect(text).toMatch(/\bfrom\b/);
     expect(text).toMatch(/\bint/i);

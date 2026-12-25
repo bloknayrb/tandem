@@ -146,7 +146,6 @@
     "src/server/mcp/routes/info.ts|Async arrow function": 16,
     "src/server/mcp/routes/ownership.ts|Async function 'handleOwnershipControl'": 33,
     "src/server/mcp/routes/save.ts|Async function 'handleSave'": 35,
-    "src/server/mcp/server.ts|Async function 'startMcpServerHttp'": 17,
     "src/server/models/chat-answerer.ts|Async arrow function": 28,
     "src/server/models/chat-answerer.ts|Async function 'setChatAnswerer'": 17,
     "src/server/models/chat-answerer.ts|Function 'readState'": 23,

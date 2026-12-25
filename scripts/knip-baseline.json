@@ -84,7 +84,6 @@
     "unlisted|tests/client/side-panel-filter-bar.test.ts|@testing-library/dom",
     "unlisted|tests/client/suggestion-target-lost.test.ts|@testing-library/dom",
     "unlisted|tests/design-system-impl/activity-message-wrapping.test.ts|lightningcss",
-    "unlisted|tests/design-system-impl/css-pipeline-contract.test.ts|lightningcss",
-    "unlisted|tests/server/ownership-change-notices.test.ts|ajv"
+    "unlisted|tests/design-system-impl/css-pipeline-contract.test.ts|lightningcss"
   ]
 }

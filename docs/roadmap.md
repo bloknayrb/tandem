@@ -15,8 +15,8 @@ _Last reconciled against the tracker: 2026-12-24 (v1.2.1 is the latest release).
 
 ## 1.3: Codex, .pmd pages and foundations
 
-Nothing new joins this release. The aim is to publish before 2027-01-27, when the promised fixes for
-the MCP SDK that Tandem uses today can end (#2581). What is left of it:
+Nothing new joins this release. The aim is to publish before 2027-01-27.
+What is left of it:
 
 - **Codex.** Tandem wakes a Codex session you opened (#2800), setup connects it, and the desktop app
   can run it as Tandem's assistant. The last part needs a run on Windows with a real OpenAI sign-in,
@@ -24,7 +24,7 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
   steer it into. If either is missing when the rest is ready, 1.3 ships with that part off.
 - **A `.pmd` file's real pages** beside the text, following edits (#2798).
 - **Fix:** a `.pmd` save that rewrites HTML tags (#2788).
-- **MCP SDK v2** (#2796), with the same protocol on the wire. Needs a run with Claude Desktop and the desktop app.
+- **A run with Claude Desktop** on MCP SDK v2 (#2796). The desktop app has passed.
 - **Node 26 in the desktop app, macOS 13.5 or later** (#2742, #2794). Node 22 ends on 2027-04-30.
   Needs a run on a real Mac.
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
@@ -104,7 +104,6 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 | monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
 | 2026-11-30 (**overdue**) | #1687 | Converge the lifecycle result families |
 | 2026-12-15 (**overdue**) | #2015 | Claude Code mods as a push path (in 1.4 above) |
-| 2027-01-27 | #2581 | Earliest end of fixes for MCP SDK v1 (in 1.3 above) |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
 | 2027-02-01 | #2341 | Accepted: issuance Worker signature window widened |

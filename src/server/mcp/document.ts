@@ -1,4 +1,3 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Root } from "mdast";
 import path from "path";
 import * as Y from "yjs";
@@ -93,6 +92,7 @@ import {
   parseWithinCap,
   scratchpadRefusal,
 } from "./md-argument.js";
+import type { ToolHost } from "./tool-host.js";
 import { wakeUrlField } from "./wake-url.js";
 
 /**
@@ -457,7 +457,7 @@ const SWITCH_OWNERSHIP_NOTE =
   "Refused (NOT_DOC_OWNER) on a document another session holds: ask the user to click its tab.";
 const CLOSE_OWNERSHIP_NOTE = "Refused (NOT_DOC_OWNER) on a document another session holds.";
 
-export function registerDocumentTools(server: McpServer): void {
+export function registerDocumentTools(server: ToolHost): void {
   const openDocs = getOpenDocs();
 
   server.tool(

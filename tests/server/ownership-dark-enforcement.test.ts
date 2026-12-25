@@ -18,7 +18,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
@@ -46,6 +45,7 @@ import {
   takeFreshDocument,
 } from "../../src/server/mcp/owned-op.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { runWithMcpContext } from "../../src/server/sessions/context.js";
 import { isDocOpQueueBusy, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import {
@@ -66,7 +66,7 @@ import { withInternal } from "../../src/shared/origins.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
 
-const REGISTRARS: Array<(server: McpServer) => void> = [
+const REGISTRARS: Array<(server: ToolHost) => void> = [
   registerDocumentTools,
   registerAnnotationTools,
   registerNavigationTools,

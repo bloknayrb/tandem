@@ -27,7 +27,7 @@
  * `document-service.test.ts` — see the note on each there.
  */
 
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";

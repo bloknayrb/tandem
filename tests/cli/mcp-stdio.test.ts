@@ -1,7 +1,11 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  SdkErrorCode,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   carriedSessionNotFound,
@@ -1464,26 +1468,25 @@ describe("mcp-stdio token forwarding integration", () => {
 // ---------------------------------------------------------------------------
 
 describe("stale-session helper predicates", () => {
-  function httpError(code: number, message: string): Error {
-    const err = new Error(message) as Error & { code: number };
-    err.code = code;
-    return err;
+  function httpError(status: number, message: string): Error {
+    return Object.assign(new Error(message), { status });
   }
 
   describe("isStaleSessionError", () => {
-    it("is true only for an Error carrying a numeric 404 code", () => {
+    it("is true only for an Error carrying a numeric 404 status", () => {
       expect(isStaleSessionError(httpError(404, "Error POSTing to endpoint: {}"))).toBe(true);
     });
 
-    it("is false for the SDK's non-status codes and for near-misses", () => {
-      // StreamableHTTPError(-1, "Unexpected content type: …") is why this
-      // compares to 404 exactly rather than `>= 400`.
-      expect(isStaleSessionError(httpError(-1, "Unexpected content type: text/plain"))).toBe(false);
+    it("is true for the error the installed SDK really throws", () => {
+      const thrown = new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, "x", { status: 404 });
+      expect(isStaleSessionError(thrown)).toBe(true);
+    });
+
+    it("is false for errors with no status and for near-misses", () => {
       expect(isStaleSessionError(httpError(500, "Error POSTing to endpoint: boom"))).toBe(false);
-      const stringCode = new Error("404") as Error & { code: string };
-      stringCode.code = "404";
-      expect(isStaleSessionError(stringCode)).toBe(false);
-      expect(isStaleSessionError({ code: 404, message: "not an Error" })).toBe(false);
+      expect(isStaleSessionError(Object.assign(new Error("404"), { status: "404" }))).toBe(false);
+      expect(isStaleSessionError(Object.assign(new Error("404"), { code: 404 }))).toBe(false);
+      expect(isStaleSessionError({ status: 404, message: "not an Error" })).toBe(false);
       expect(isStaleSessionError("404")).toBe(false);
       expect(isStaleSessionError(undefined)).toBe(false);
     });
@@ -1641,15 +1644,15 @@ describe("stale-session helper predicates", () => {
  *
  * That predicate is the only trigger a purely-listening client has — no tool
  * traffic means no 404 to notice — and it works by substring-matching error
- * text the SDK constructs. `@modelcontextprotocol/sdk` is declared as
- * `^1.12.1`, so a routine `npm update` can move the minor and reword these
+ * text the SDK constructs. `@modelcontextprotocol/client` is declared
+ * with a `^` range, so a routine `npm update` can move the minor and reword these
  * with nothing in CI noticing: the predicate would quietly return false
  * forever and the wake channel would go dark again exactly as in #1588.
  *
  * The unit tests above assert the predicate against strings *we* wrote down,
  * which proves nothing about the SDK. These drive the real transport against a
  * real socket and assert the strings it actually emits. If one goes red after
- * a dependency bump, re-read `client/streamableHttp.js` and update
+ * a dependency bump, re-read the client package's `StreamableHTTPClientTransport` and update
  * `isSseStreamLostError` — do not relax the assertion.
  */
 describe("SDK SSE error strings (drift canary for isSseStreamLostError)", () => {

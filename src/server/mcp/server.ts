@@ -1,12 +1,11 @@
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { createMcpExpressApp } from "@modelcontextprotocol/express";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import type { Transport } from "@modelcontextprotocol/server";
+import { isInitializeRequest, McpServer } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { randomUUID } from "crypto";
 import type { Server } from "http";
 import { createRequire } from "module";
@@ -22,7 +21,6 @@ import {
   DEFAULT_WS_PORT,
   LAN_BIND_ENABLED,
   TANDEM_PURCHASE_URL,
-  TAURI_HOSTNAME,
 } from "../../shared/constants.js";
 import type { BoundTransport, BoundTransportKind } from "../../shared/launcher/contract.js";
 import { AI_REFUSAL_RECONNECT_HINT, LICENSE_REQUIRED_RPC_CODE } from "../../shared/license-copy.js";
@@ -82,7 +80,11 @@ import {
 } from "../sessions/ownership.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { registerAnnotationTools } from "./annotations.js";
-import { createApiBodyPreParser, sdkHostValidationFor } from "./api-body-preparse.js";
+import {
+  createApiBodyPreParser,
+  sdkAppOptionsFor,
+  sdkRequestGateFor,
+} from "./api-body-preparse.js";
 import {
   apiMiddleware,
   createApiMiddleware,
@@ -102,6 +104,7 @@ import { registerRestoreBackupTool } from "./restore-backup.js";
 import type { DiagnosticsHandlerDeps } from "./routes/diagnostics.js";
 import { makeHealthHandler } from "./routes/health.js";
 import { installSchemaDialectStrip } from "./schema-dialect.js";
+import { toolHost } from "./tool-host.js";
 import {
   countDistinctClients,
   createMcpSessionRegistry,
@@ -185,7 +188,7 @@ const LICENSE_PATH: string | undefined = findLicensePath(__dirname);
 // registry. `idleReaper` is held alongside so closeMcpSession can undo
 // everything startMcpServerHttp set up — an interval nobody can clear outlives
 // every server it was created for.
-let sessions: McpSessionRegistry<McpServer, StreamableHTTPServerTransport> | null = null;
+let sessions: McpSessionRegistry<McpServer, NodeStreamableHTTPServerTransport> | null = null;
 let idleReaper: ReturnType<typeof setInterval> | null = null;
 
 /**
@@ -264,12 +267,13 @@ export function createMcpServer(diagnostics: DiagnosticsToolDeps = {}): McpServe
     { instructions: SERVER_INSTRUCTIONS },
   );
 
-  registerDocumentTools(server);
-  registerAnnotationTools(server);
-  registerNavigationTools(server);
-  registerAwarenessTools(server);
-  registerRestoreBackupTool(server);
-  registerDiagnosticsTools(server, diagnostics);
+  const tools = toolHost(server);
+  registerDocumentTools(tools);
+  registerAnnotationTools(tools);
+  registerNavigationTools(tools);
+  registerAwarenessTools(tools);
+  registerRestoreBackupTool(tools);
+  registerDiagnosticsTools(tools, diagnostics);
 
   // AFTER registration: the SDK installs its tools/list handler lazily on the
   // first registerTool, and this wraps that handler (#1564). The return value
@@ -536,15 +540,15 @@ function bodyErrorHandler(
  * received.
  */
 async function openSession(
-  registry: McpSessionRegistry<McpServer, StreamableHTTPServerTransport>,
+  registry: McpSessionRegistry<McpServer, NodeStreamableHTTPServerTransport>,
   buildServer: () => McpServer,
   identity: TransportIdentity,
-  handshake: (transport: StreamableHTTPServerTransport) => Promise<void>,
+  handshake: (transport: NodeStreamableHTTPServerTransport) => Promise<void>,
 ): Promise<void> {
   const { claudeSessionId, clientId, clientName, ownerHandle, acpBind } = identity;
   const server = buildServer();
 
-  const transport = new StreamableHTTPServerTransport({
+  const transport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
     onsessioninitialized: async (sessionId) => {
       // The bind fact (#2358 PR 3a, R3.9) was judged BEFORE the record is resolved
@@ -627,7 +631,7 @@ async function openSession(
  * Neither line carries the handle or a raw session id.
  */
 function noteOwnerHandleBind(
-  registry: McpSessionRegistry<McpServer, StreamableHTTPServerTransport>,
+  registry: McpSessionRegistry<McpServer, NodeStreamableHTTPServerTransport>,
   sessionId: string,
   candidate: BindCandidate | null,
   bindKind: BoundTransportKind,
@@ -874,7 +878,7 @@ export async function startMcpServerHttp(
     mcpPort: port,
   };
   const buildServer = () => createMcpServer(diagnosticsDeps);
-  const registry = createMcpSessionRegistry<McpServer, StreamableHTTPServerTransport>({
+  const registry = createMcpSessionRegistry<McpServer, NodeStreamableHTTPServerTransport>({
     isOwnAgent: isOwnAgentConnection,
     // Ownership (#2358, design §3.4): re-judge the record; drop the bind (PR 3a, R3.4).
     onRemoved: (entry) => {
@@ -942,19 +946,13 @@ export async function startMcpServerHttp(
   // routes (MCP, /health) use the SDK's own parser.
   const largeBody = express.json({ limit: "70mb" });
 
-  // SDK app provides express.json() (100kb limit) + DNS rebinding protection.
-  // When binding non-loopback, pass allowedHosts so the SDK's hostHeaderValidation
-  // activates for /mcp (port-agnostic hostname matching). This closes the
-  // DNS-rebinding gap that would otherwise exist because authMiddleware's loopback
-  // bypass runs before the SDK's host-header check on the inner mcpApp.
-  // The SDK strips the port via URL.hostname, so we supply bare hostnames only.
-  const allowedHosts = resolvedLanIP
-    ? ["127.0.0.1", "localhost", "[::1]", resolvedLanIP, TAURI_HOSTNAME]
-    : undefined;
-  const mcpApp = createMcpExpressApp({ host, ...(allowedHosts ? { allowedHosts } : {}) });
-  // The same Host check as mcpApp's first layer, built from the same inputs, so
-  // the pre-parse router (#1981) refuses exactly what mcpApp would refuse.
-  const sdkHostGate = sdkHostValidationFor(host, allowedHosts);
+  // SDK app provides express.json() (100kb limit) + Host and Origin checks, over
+  // the lists `sdkAppOptionsFor` builds.
+  const sdkAppOptions = sdkAppOptionsFor(host, resolvedLanIP);
+  const mcpApp = createMcpExpressApp(sdkAppOptions);
+  // The same two checks for the pre-parse router (#1981), so it refuses exactly
+  // what mcpApp would refuse.
+  const sdkRequestGate = sdkRequestGateFor(sdkAppOptions);
 
   /**
    * Route a non-initialize request to its existing session.
@@ -979,7 +977,7 @@ export async function startMcpServerHttp(
     res: import("express").Response,
     body: unknown,
     errorId: unknown = null,
-    onEntry?: (entry: McpSessionEntry<McpServer, StreamableHTTPServerTransport>) => void,
+    onEntry?: (entry: McpSessionEntry<McpServer, NodeStreamableHTTPServerTransport>) => void,
   ) {
     const entry = registry.get(readMcpSessionHeader(req));
     if (!entry) {
@@ -1034,7 +1032,7 @@ export async function startMcpServerHttp(
     //
     // Answered as HTTP 200 + `application/json`: the only shape the SDK client
     // hands to `onmessage` unmodified, which makes `Client.connect` reject with
-    // an `McpError` carrying `data`. No session is created for a refused
+    // a `ProtocolError` carrying `data`. No session is created for a refused
     // `initialize`.
     const refusal = aiRefusal();
     if (refusal) {
@@ -1182,23 +1180,23 @@ export async function startMcpServerHttp(
   // this same function, so a request that fails auth AND a Host check is answered 401 by
   // auth, never 403 by the Host check.
   //
-  // There are TWO Host checks in front of /api/*, not one. `app.use(mcpApp)` below mounts
-  // the SDK sub-app at the ROOT with no path prefix, and createMcpExpressApp installs its
-  // hostHeaderValidation as a bare app.use INSIDE that sub-app — so every request that
-  // reaches that line, /api/* included, passes through the SDK's Host check, and it is
+  // There are TWO Host checks in front of /api/*, not one, and an Origin check beside the
+  // first. `app.use(mcpApp)` below mounts the SDK sub-app at the ROOT with no path prefix,
+  // and createMcpExpressApp installs its hostHeaderValidation, then its originValidation,
+  // as a bare app.use INSIDE that sub-app — so every request that reaches that line,
+  // /api/* included, passes through the SDK's checks, and they are
   // registered before registerApiRoutes attaches lanAwareApiMiddleware per route. The
   // real /api chain is therefore:
   //     authMiddleware -> enforceLoopbackMutation -> mcpApp's hostHeaderValidation +
-  //     express.json -> the route's lanAwareApiMiddleware -> handler
-  // (SDK 1.31 moved express.json after the Host check; before that it ran first.)
+  //     originValidation + express.json -> the route's lanAwareApiMiddleware -> handler
   // A route listed in ROUTE_OWNED_BODY_PARSERS (#1981) takes one more branch, through
   // the pre-parse router mounted directly above mcpApp:
-  //     authMiddleware -> enforceLoopbackMutation -> a copy of the SDK Host check ->
-  //     lanAwareApiMiddleware -> the route-sized parser -> mcpApp (Host check again;
-  //     its express.json skips the parsed body) -> the registration -> handler
-  // so on those routes the body is read only after BOTH Host checks.
-  // The SDK check fires first and answers with a JSON-RPC body ("Invalid Host: evil.com");
-  // lanAwareApiMiddleware narrows it further per route, rejecting hosts the SDK's list
+  //     authMiddleware -> enforceLoopbackMutation -> a copy of the SDK's two checks ->
+  //     lanAwareApiMiddleware -> the route-sized parser -> mcpApp (both again; its
+  //     express.json skips the parsed body) -> the registration -> handler
+  // so on those routes the body is read only after all three.
+  // The SDK's checks fire first and answer with a JSON-RPC body ("Invalid Host: …" or
+  // "Invalid Origin: …"); lanAwareApiMiddleware narrows it further per route, rejecting hosts the SDK's list
   // admits (e.g. "localhost:PORT") with {"error":"FORBIDDEN"}. Reading a
   // 403 on /api without checking the body will attribute it to the wrong middleware.
   //
@@ -1276,7 +1274,7 @@ export async function startMcpServerHttp(
   // sub-app: the SDK's root express.json (100kb) would otherwise read every /api
   // body first, and body-parser skips a stream that is already consumed. A
   // preflight leaves it untouched (its CORS answer comes from the registrations);
-  // for the rest its first layer is the SDK Host check (copy), then
+  // for the rest its first layer is the SDK's Host and Origin checks (copy), then
   // lanAwareApiMiddleware, then the parser — it never answers a success. See
   // api-body-preparse.ts.
   //
@@ -1298,7 +1296,7 @@ export async function startMcpServerHttp(
   });
   app.use(
     createApiBodyPreParser({
-      sdkHostGate,
+      sdkRequestGate,
       mw: lanAwareApiMiddleware,
       largeBody,
       ...ownWindowGates(modelsOwnWindow),

@@ -2,7 +2,6 @@
  * `tandem_restoreBackup`: list an open document's backups, or restore one.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import path from "path";
 import { z } from "zod";
 import { restoreDocumentFromBackup } from "../documents/reload-family.js";
@@ -18,6 +17,7 @@ import {
   noDocumentError,
   withErrorBoundary,
 } from "./response.js";
+import type { ToolHost } from "./tool-host.js";
 
 const RESTORE_PASS_THROUGH = [
   "RELOAD_IN_PROGRESS",
@@ -27,7 +27,7 @@ const RESTORE_PASS_THROUGH = [
   "CONFLICT",
 ] as const;
 
-export function registerRestoreBackupTool(server: McpServer): void {
+export function registerRestoreBackupTool(server: ToolHost): void {
   server.tool(
     "tandem_restoreBackup",
     "Restore a document from a backup. Tandem snapshots a document's on-disk bytes before its " +

@@ -24,7 +24,7 @@ export const LICENSE_REQUIRED = "LICENSE_REQUIRED";
 
 /**
  * JSON-RPC error code for a licence refusal on `/mcp`. Implementation-defined
- * server-error range (JSON-RPC 2.0 §5.1); unused by the MCP SDK 1.30/1.31.
+ * server-error range (JSON-RPC 2.0 §5.1); unused by the MCP SDK (checked at 2.6.0).
  */
 export const LICENSE_REQUIRED_RPC_CODE = -32003;
 

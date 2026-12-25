@@ -50,7 +50,6 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
   setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -67,6 +66,7 @@ import { recordSelfWrite, suppressNextChange } from "../../src/server/file-watch
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -89,7 +89,7 @@ const recordSelfWriteMock = vi.mocked(recordSelfWrite);
 const pushNotificationMock = vi.mocked(pushNotification);
 
 // ---------------------------------------------------------------------------
-// MCP tool handler capture — registerApplyTools against a fake McpServer
+// MCP tool handler capture — registerRestoreBackupTool against a fake ToolHost
 // ---------------------------------------------------------------------------
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
@@ -101,7 +101,7 @@ registerRestoreBackupTool({
     // Run as a dispatched caller (#2358: flag-on, a call with none is refused).
     toolHandlers.set(name, (args) => asTestCaller(() => handler(args)));
   },
-} as unknown as McpServer);
+} as unknown as ToolHost);
 const restoreTool = toolHandlers.get("tandem_restoreBackup")!;
 
 function parseResult(result: ToolResult): {

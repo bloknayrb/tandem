@@ -33,7 +33,6 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
   setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { flagExternalConflict } from "../../src/server/documents/conflict.js";
 import { markDirty } from "../../src/server/documents/dirty.js";
 import {
@@ -60,6 +59,7 @@ import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
@@ -77,7 +77,7 @@ registerRestoreBackupTool({
   tool: (name: string, _desc: string, _schema: unknown, handler: ToolHandler) => {
     toolHandlers.set(name, (args) => asTestCaller(() => handler(args)));
   },
-} as unknown as McpServer);
+} as unknown as ToolHost);
 const restoreTool = toolHandlers.get("tandem_restoreBackup")!;
 
 /** `tandem_open` / `tandem_close` through a real in-memory MCP server and client. */

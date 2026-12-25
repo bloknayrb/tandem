@@ -49,7 +49,7 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
   setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createAnnotationLifecycle } from "../../src/server/annotations/lifecycle.js";
 import { resetForTesting as resetAnnotationStoreForTesting } from "../../src/server/annotations/store.js";
 import {

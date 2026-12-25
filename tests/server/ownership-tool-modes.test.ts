@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerAwarenessTools } from "../../src/server/mcp/awareness.js";
@@ -6,6 +5,7 @@ import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
+import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { TOOL_MODES, type ToolMode } from "../../src/server/mcp/tool-modes.js";
 import { resetOwnershipForTests } from "../../src/server/sessions/ownership.js";
 import { setupMcpServer } from "../helpers/mcp-harness.js";
@@ -20,7 +20,7 @@ import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
  * no such tools are registered, so they have no row.
  */
 
-const REGISTRARS: Array<(server: McpServer) => void> = [
+const REGISTRARS: Array<(server: ToolHost) => void> = [
   registerDocumentTools,
   registerAnnotationTools,
   registerNavigationTools,
