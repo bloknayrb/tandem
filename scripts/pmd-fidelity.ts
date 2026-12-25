@@ -178,6 +178,8 @@ interface StepResult {
   worstOver: number;
   /** Fitted figures for `--measure`: worst |width error| and worst error per pt of advance. */
   worstWidth: number;
+  /** The word that set `worstWidth`, for the log: which face, and signed. */
+  worstWord: string;
   worstPerPt: number;
   failures: string[];
   /** Start and baseline misses: ADR-063's fixed bound, judged on every leg. */
@@ -202,6 +204,7 @@ function judge(
   let worstStart = 0;
   let worstOver = -Infinity;
   let worstWidth = 0;
+  let worstWord = "";
   let worstPerPt = 0;
   let words = 0;
   sample.runs.forEach((run, i) => {
@@ -231,6 +234,8 @@ function judge(
       // The fitted figures cover only the words a bound would judge: a face
       // HarfBuzz is not trusted for would loosen a and k for every other face.
       if (distrusted.has(run.face)) return;
+      if (err > worstWidth)
+        worstWord = `"${w.text}" face ${run.face} ${run.size} pt: ${(m.end - m.start).toFixed(3)} drawn, ${w.advance.toFixed(3)} shaped`;
       worstWidth = Math.max(worstWidth, err);
       // The least k that holds with a = FIT_A, ADR-063's a.
       // Divided by the advance itself, as the bound multiplies it: a word
@@ -243,7 +248,18 @@ function judge(
       if (!(over <= 0)) failures.push(`width ${err.toFixed(4)} pt "${w.text}", block ${run.block}`);
     });
   });
-  return { zoom, mode, words, worstStart, worstOver, worstWidth, worstPerPt, failures, misses };
+  return {
+    zoom,
+    mode,
+    words,
+    worstStart,
+    worstOver,
+    worstWidth,
+    worstWord,
+    worstPerPt,
+    failures,
+    misses,
+  };
 }
 
 async function main(): Promise<void> {
@@ -388,7 +404,7 @@ async function main(): Promise<void> {
               `z ${zoom.toFixed(2)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
             );
           console.log(
-            `  z ${zoom.toFixed(2)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
+            `  z ${zoom.toFixed(2)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt${r.worstWord ? ` (${r.worstWord})` : ""}` +
               (legBounds && !measure
                 ? Number.isFinite(r.worstOver)
                   ? `, over bound ${r.worstOver.toFixed(4)}`
