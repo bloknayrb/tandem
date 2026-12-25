@@ -88,8 +88,10 @@ describe("the Console color set", () => {
 
 describe("before the app starts", () => {
   const html = readFileSync(join(import.meta.dirname, "..", "..", "index.html"), "utf-8");
-  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-    .map((m) => m[1])
+  const script = [
+    ...new DOMParser().parseFromString(html, "text/html").querySelectorAll("script:not([src])"),
+  ]
+    .map((el) => el.textContent ?? "")
     .find((code) => code.includes(KEY));
 
   it("applies a saved Slate, even with damaged settings", () => {
