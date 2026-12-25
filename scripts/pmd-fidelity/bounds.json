@@ -1,6 +1,63 @@
 {
-  "$comment": "Bounds for scripts/pmd-fidelity.ts. startPt and agreementPt are ADR-063's. Each leg's a, k, passing steps and the browser they were measured on are recorded by hand from that leg's --measure run in CI, never by a script; a judged leg fails when its browser is not the one recorded. No leg is recorded yet: the figures in ADR-063 were measured on a local Chromium 158, not the build CI runs.",
+  "$comment": "Bounds for scripts/pmd-fidelity.ts. startPt and agreementPt are ADR-063's. Each leg's a, k, passing steps and the browser they were measured on are recorded by hand from that leg's --measure run in CI, never by a script; a judged leg fails when its browser is not the one recorded. k is recorded at about twice the least k that held, as headroom for runner noise. The chromium leg is not recorded: on the ubuntu runner, Chromium 159 draws glyph advances rounded to whole pixels, words up to 12.7 pt off the engine (ADR-063 rule 6).",
   "startPt": 0.1,
   "agreementPt": 0.005,
-  "legs": {}
+  "legs": {
+    "webkit": {
+      "a": 0.02,
+      "k": 0.0005,
+      "steps": [
+        0.5,
+        0.6,
+        0.67,
+        0.7,
+        0.75,
+        0.8,
+        0.9,
+        1,
+        1.1,
+        1.2,
+        1.25,
+        1.3,
+        1.4,
+        1.5,
+        1.6,
+        1.7,
+        1.75,
+        1.8,
+        1.9,
+        2
+      ],
+      "browser": "webkit 27.2",
+      "measured": "PR 2861, CI run of 4bf1c57 (2026-12-25), macos-15-intel: worst width 0.0001 pt, least k at a = 0.02 pt 0; starts within 0.073 pt; every step passed"
+    },
+    "msedge": {
+      "a": 0.02,
+      "k": 0.001,
+      "steps": [
+        0.5,
+        0.6,
+        0.67,
+        0.7,
+        0.75,
+        0.8,
+        0.9,
+        1,
+        1.1,
+        1.2,
+        1.25,
+        1.3,
+        1.4,
+        1.5,
+        1.6,
+        1.7,
+        1.75,
+        1.8,
+        1.9,
+        2
+      ],
+      "browser": "chromium 159.0.4402.55",
+      "measured": "PR 2861, CI run of 4bf1c57 (2026-12-25), windows-latest: worst width 0.0805 pt, least k at a = 0.02 pt 5.32e-4; starts within 0.023 pt; every step passed"
+    }
+  }
 }
