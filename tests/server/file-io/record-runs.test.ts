@@ -44,6 +44,11 @@ describe("readRuns", () => {
     expect(readRuns(`${HEAD}font 0 1000 000000\ntext 1 1 a\n`).pages[0].runs[0].size).toBe(1000);
   });
 
+  it("refuses a record with no version line, or a second one", () => {
+    expect(() => readRuns("face serif-regular\n")).toThrow(RecordRunsError);
+    expect(() => readRuns(`${HEAD}version 1\n`)).toThrow(RecordRunsError);
+  });
+
   it("refuses a record version it does not know", () => {
     expect(() => readRuns("version 2\n")).toThrow(RecordRunsError);
   });

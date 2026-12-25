@@ -20,8 +20,9 @@
  * face fails to load or lacks a glyph it is asked for, when a leg measures no
  * words, and when a zoom step the bounds file lists as passing fails.
  *
- * `--measure` prints what a leg measures and exits 0 (unless it measured no
- * words), for a leg whose bounds are not recorded yet; `--dump <file>` writes
+ * `--measure` skips only the per-leg width bounds, for a leg whose bounds are
+ * not recorded yet: starts and baselines, counts, faces, glyphs and HarfBuzz
+ * agreement still fail; `--dump <file>` writes
  * every word's width error for fitting them. Bounds are recorded by hand. HarfBuzz (`harfbuzzjs`) is installed by the CI job only;
  * `PMD_FIDELITY_HARFBUZZ` names its directory when it is not resolvable.
  *
@@ -120,6 +121,8 @@ interface StepResult {
   worstWidth: number;
   worstPerPt: number;
   failures: string[];
+  /** Start and baseline misses: ADR-061's fixed bound, judged on every leg. */
+  misses: string[];
 }
 
 /** With `--dump <file>`, every word's width error, for fitting a new leg's bounds. */
@@ -136,6 +139,7 @@ function judge(
 ): StepResult {
   const z = mode === "css" ? zoom : 1;
   const failures: string[] = [];
+  const misses: string[] = [];
   let worstStart = 0;
   let worstOver = -Infinity;
   let worstWidth = 0;
@@ -144,14 +148,14 @@ function judge(
   sample.runs.forEach((run, i) => {
     const base = Math.abs(out.baselines[i] - run.baseline);
     worstStart = Math.max(worstStart, base);
-    if (base > bounds.startPt) failures.push(`baseline ${base.toFixed(3)} pt, block ${run.block}`);
+    if (base > bounds.startPt) misses.push(`baseline ${base.toFixed(3)} pt, block ${run.block}`);
     run.words.forEach((w, k) => {
       words++;
       const m = out.words[i][k];
       const start = Math.abs(m.start - w.x);
       worstStart = Math.max(worstStart, start);
       if (start > bounds.startPt)
-        failures.push(`start ${start.toFixed(3)} pt "${w.text}", block ${run.block}`);
+        misses.push(`start ${start.toFixed(3)} pt "${w.text}", block ${run.block}`);
       const err = Math.abs(m.end - m.start - w.advance);
       dump?.push([
         zoom,
@@ -170,7 +174,7 @@ function judge(
       if (over > 0) failures.push(`width ${err.toFixed(4)} pt "${w.text}", block ${run.block}`);
     });
   });
-  return { zoom, mode, words, worstStart, worstOver, worstWidth, worstPerPt, failures };
+  return { zoom, mode, words, worstStart, worstOver, worstWidth, worstPerPt, failures, misses };
 }
 
 async function main(): Promise<void> {
@@ -225,13 +229,17 @@ async function main(): Promise<void> {
     // A face with words but no unjustified gap to test HarfBuzz on is unverified:
     // its widths are not judged, and the report counts it.
     const tested = new Set(s.gaps.map((g) => g.face));
-    for (const r of s.runs)
-      if (!tested.has(r.face) && !bad.has(r.face)) {
-        bad.add(r.face);
-        console.log(
-          `${s.name}: face ${r.face} has no gap to test HarfBuzz on; its widths are unverified`,
-        );
-      }
+    const unverified = [...new Set(s.runs.map((r) => r.face))]
+      .filter((f) => !tested.has(f))
+      .sort((a, b) => a - b);
+    for (const f of unverified) {
+      bad.add(f);
+      console.log(`${s.name}: face ${f} has no gap to test HarfBuzz on; its widths are unverified`);
+    }
+    // Counted against the golden file, like every other exemption.
+    const want = golden[s.name].unverifiedFaces;
+    if (unverified.join() !== want.join())
+      problems.push(`${s.name}: unverified faces [${unverified}], golden [${want}]`);
     distrusted.set(s.name, bad);
     console.log(
       `${s.name}: agreement worst ${worst.toFixed(4)} pt over ${s.gaps.length} gaps ${JSON.stringify(counts)}`,
@@ -276,11 +284,17 @@ async function main(): Promise<void> {
         fit.a = Math.max(fit.a, r.worstWidth);
         fit.perPt = Math.max(fit.perPt, r.worstPerPt);
         if (r.failures.length) stepOk = false;
+        for (const m of r.misses.slice(0, 3))
+          problems.push(
+            `z ${zoom.toFixed(1)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
+          );
         console.log(
           `  z ${zoom.toFixed(1)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt` +
             (legBounds ? `, over bound ${r.worstOver.toFixed(4)}` : "") +
             `, ${out.ms.toFixed(0)} ms` +
-            (r.failures.length ? `\n    ${r.failures.slice(0, 5).join("\n    ")}` : ""),
+            ([...r.misses, ...r.failures].length
+              ? `\n    ${[...r.misses, ...r.failures].slice(0, 5).join("\n    ")}`
+              : ""),
         );
       }
     }
@@ -290,7 +304,7 @@ async function main(): Promise<void> {
 
   if (measured === 0) {
     // Even in --measure: a leg that measured nothing has proved nothing.
-    console.error("FAIL: no words were measured");
+    console.error(`FAIL: no words were measured\n  ${[...new Set(problems)].join("\n  ")}`);
     process.exitCode = 1;
     return;
   }

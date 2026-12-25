@@ -43,7 +43,10 @@ const job = ci.jobs["pmd-fidelity"];
 const bounds = JSON.parse(read("scripts/pmd-fidelity/bounds.json")) as {
   startPt: number;
   agreementPt: number;
-  legs: Record<string, { a: number; k: number; steps: number[]; measured: string }>;
+  legs: Record<
+    string,
+    { a: number; k: number; steps: number[]; measured: string; browser: string }
+  >;
 };
 
 describe("pmd-fidelity wiring", () => {
@@ -100,6 +103,8 @@ describe("pmd-fidelity wiring", () => {
       expect(b.a).toBeGreaterThanOrEqual(0);
       expect(b.k).toBeGreaterThanOrEqual(0);
       expect(b.measured.length).toBeGreaterThan(20);
+      expect(b.browser).toMatch(/^(chromium|webkit) \d/);
+      expect(b.steps.length).toBeGreaterThan(0);
       for (const z of b.steps) expect(ZOOM_STEPS).toContain(z);
     }
   });
@@ -112,7 +117,12 @@ describe("pmd-fidelity wiring", () => {
   it("has a golden count for every sample", () => {
     const golden = JSON.parse(read("tests/fixtures/pmd/fidelity-golden.json"));
     expect(Object.keys(golden).sort()).toEqual([...SAMPLES].sort());
-    for (const g of Object.values(golden) as { runs: number; words: number }[]) {
+    for (const g of Object.values(golden) as {
+      runs: number;
+      words: number;
+      unverifiedFaces: number[];
+    }[]) {
+      expect(Array.isArray(g.unverifiedFaces)).toBe(true);
       expect(g.runs).toBeGreaterThan(0);
       expect(g.words).toBeGreaterThan(0);
     }
@@ -120,9 +130,16 @@ describe("pmd-fidelity wiring", () => {
 
   it("fails a leg that measured no words, even when it only measures", () => {
     const src = read("scripts/pmd-fidelity.ts");
-    const guard = src.indexOf('console.error("FAIL: no words were measured")');
+    const guard = src.indexOf("console.error(`FAIL: no words were measured");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(src.indexOf("if (!measure) {"));
+  });
+
+  it("fails starts and baselines on every leg, measuring or not", () => {
+    const src = read("scripts/pmd-fidelity.ts");
+    const push = src.indexOf("for (const m of r.misses");
+    expect(push).toBeGreaterThan(-1);
+    expect(push).toBeLessThan(src.indexOf("if (!measure) {"));
   });
 
   it("skips only the bound judgement when it measures", () => {

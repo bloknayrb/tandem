@@ -739,7 +739,7 @@ jobs:
   # tests/scripts/pmd-fidelity-wiring.test.ts pins the legs, the command, the
   # bounds file and which legs only measure. A leg runs with --measure until
   # its bounds are recorded by hand in scripts/pmd-fidelity/bounds.json; it
-  # still fails if it measured no words. HarfBuzz is installed here only, at a
+  # still fails on starts and baselines, counts, faces, glyphs and HarfBuzz. HarfBuzz is installed here only, at a
   # pinned version, never into the repository's dependencies, so the release
   # jobs never see it (#1949).
   pmd-fidelity:

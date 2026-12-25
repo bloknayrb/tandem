@@ -5,7 +5,8 @@
     "justifiedBlocks": [
       24
     ],
-    "unmatchedLines": 0
+    "unmatchedLines": 0,
+    "unverifiedFaces": []
   },
   "article": {
     "runs": 98,
@@ -13,24 +14,30 @@
     "justifiedBlocks": [
       30
     ],
-    "unmatchedLines": 0
+    "unmatchedLines": 0,
+    "unverifiedFaces": []
   },
   "form": {
     "runs": 21,
     "words": 70,
     "justifiedBlocks": [],
-    "unmatchedLines": 1
+    "unmatchedLines": 1,
+    "unverifiedFaces": []
   },
   "invoice": {
     "runs": 57,
     "words": 144,
     "justifiedBlocks": [],
-    "unmatchedLines": 0
+    "unmatchedLines": 0,
+    "unverifiedFaces": []
   },
   "report": {
     "runs": 52,
     "words": 134,
     "justifiedBlocks": [],
-    "unmatchedLines": 0
+    "unmatchedLines": 0,
+    "unverifiedFaces": [
+      3
+    ]
   }
 }

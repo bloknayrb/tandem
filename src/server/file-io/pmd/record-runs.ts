@@ -145,17 +145,18 @@ interface ReadState {
 /** Read `record`, or throw `RecordRunsError`. */
 export function readRuns(record: string): RecordRuns {
   const st: ReadState = { faces: [], pages: [], page: null, font: null, block: 0 };
-  for (const line of record.split("\n")) if (line !== "") readLine(st, line.split(" "));
+  const lines = record.split("\n").filter((l) => l !== "");
+  // Exactly one version line, and it comes first.
+  if (lines[0] !== `version ${VERSION}`) fail("a record that does not start with version 1");
+  for (const line of lines.slice(1)) readLine(st, line.split(" "));
   return { faces: st.faces, pages: st.pages };
 }
 
 function readLine(st: ReadState, parts: string[]): void {
   const kind = parts[0];
   if (!KINDS.has(kind)) fail(`an unknown record line kind ${JSON.stringify(kind.slice(0, 20))}`);
-  if (kind === "version") {
-    if (parts[1] !== VERSION || parts.length !== 2)
-      fail("a record version this reader does not know");
-  } else if (kind === "face") st.faces.push(parts[1] ?? fail("a face without an asset"));
+  if (kind === "version") fail("a second version line");
+  else if (kind === "face") st.faces.push(parts[1] ?? fail("a face without an asset"));
   else if (kind === "page") {
     st.page = {
       width: int(parts[1], "page width"),

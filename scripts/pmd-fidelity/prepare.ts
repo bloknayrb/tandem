@@ -32,6 +32,8 @@ export interface Golden {
    * outside a paragraph or heading. Counted by hand, so a change either way fails.
    */
   unmatchedLines: number;
+  /** Faces with words but no unjustified gap to test HarfBuzz on: widths not judged. */
+  unverifiedFaces: number[];
 }
 
 export interface Word {
@@ -160,7 +162,13 @@ export async function prepare(
     }
   });
   const { gaps, unmatchedLines } = agreement(runs, blockTexts(text), golden, shape);
-  const lineRuns = lines(runs).map((l) => [...new Set(l.map((w) => w.run))]);
+  const lineRuns = lines(runs).map((l) => {
+    const order = [...new Set(l.map((w) => w.run))];
+    // Each run is drawn whole, in order, so a line's runs must not interleave in x.
+    if (order.length !== l.map((w) => w.run).filter((r, i, a) => r !== a[i - 1]).length)
+      throw new Error(`${name}: runs interleave on a line of block ${runs[order[0]].block}`);
+    return order;
+  });
   return {
     name,
     record,
