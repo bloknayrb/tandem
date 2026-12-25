@@ -395,9 +395,9 @@ export { evictPartialDocState as __testEvictPartialDocState, notifyIssue as __te
  * disk yet, so it passes `false` to keep the doc dirty — its caller then writes
  * the new content to disk explicitly.
  *
- * `opts.readOnly` (default false): the authoritative readOnly for the rewritten
- * metadata. Previously hardcoded `isDocx` — a #576 leftover from when .docx
- * opened read-only; .docx is writable now, so the caller's value is the truth.
+ * `opts.readOnly` makes the document read-only. A reload never clears the flag:
+ * `existing.readOnly` is read at the swap, so "Make editable" pressed during
+ * this function's awaits is kept (#1590).
  *
  * `opts.conflictGuard` (default undefined — unconditional delete, #1238 review
  * finding): when provided, the `Y_MAP_EXTERNAL_CONFLICT` delete below only
@@ -530,7 +530,7 @@ export async function clearAndReload(
       // Rewrite metadata + dirty-tracking baseline
       const meta = doc.getMap(Y_MAP_DOCUMENT_META);
       meta.delete(Y_MAP_READ_ONLY);
-      meta.set(Y_MAP_READ_ONLY, opts?.readOnly ?? false);
+      meta.set(Y_MAP_READ_ONLY, existing.readOnly || opts?.readOnly === true);
       meta.set("format", format);
       meta.set("documentId", id);
       meta.set("fileName", path.basename(resolved));

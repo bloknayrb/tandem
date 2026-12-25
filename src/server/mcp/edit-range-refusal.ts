@@ -26,3 +26,29 @@ export function editRangeRefusal(v: Extract<RangeValidation, { ok: false }>): Mc
   }
   return mcpError("INVALID_RANGE", v.message, { reason: v.reason });
 }
+
+/**
+ * `tandem_edit` over two blocks where either end is nested. The top-level
+ * algorithm is keyed on `fragment.delete` indices and cannot express "delete the
+ * middle items of this list", so refuse rather than corrupt, and name both retry
+ * ranges so the caller's next call is mechanical.
+ *
+ * NB: the caller tests `isTopLevel` on BOTH ends plus `sameTextblock`, never
+ * top-level-index equality. Two different list items share a top-level index, so
+ * an index test reads a cross-item range as same-block and edits with offsets
+ * measured against two different elements.
+ */
+export function nestedRangeRefusal(
+  from: number,
+  to: number,
+  startEnd: number,
+  endStart: number,
+): McpToolResult {
+  return mcpError(
+    "INVALID_RANGE",
+    `Range [${from}, ${to}] spans two blocks and at least one is nested (inside a list, ` +
+      `blockquote or table). tandem_edit replaces text within a single block. Edit them ` +
+      `separately — the first ends at ${startEnd}, the second starts at ${endStart} — or ` +
+      `use tandem_appendContent for new block structure.`,
+  );
+}

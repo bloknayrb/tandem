@@ -10,7 +10,7 @@
  * the wrong words.
  *
  * The old text comes from the dropped session. A file that was closed at the
- * upgrade has none, so there it is read from the file as the older version did,
+ * upgrade has none, so there it is read from the file as the older versions did,
  * and used only if it is the very text the envelope was written against. The
  * records are then moved by the same line diff every content-replacing reload
  * uses (`reload-remap.ts`).
@@ -28,19 +28,65 @@ import { DOLLAR_REFERENCE, scanMath } from "../../shared/math/scan.js";
 import { withInternal } from "../../shared/origins.js";
 import type { SessionData } from "../../shared/types.js";
 import { contentHash, docHash } from "../annotations/doc-hash.js";
+import type { OlderHash } from "../annotations/rename-recovery.js";
 import { getAnnotationsDir } from "../annotations/store.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
 import { loadMarkdownTree } from "../file-io/markdown.js";
 import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { extractText } from "../mcp/document-model.js";
 import { decodeSessionToScratchDoc } from "../session/manager.js";
-import { captureRemapInput, remapEnvelopeWins } from "./reload-remap.js";
+import { captureRemapInput, type Hunk, remapEnvelopeWins } from "./reload-remap.js";
 
 /** What `wireAnnotationStore` needs to place comments that were stored against older text. */
 export interface StaleAnchors {
   afterMerge: (ids: ReadonlySet<string>) => boolean;
   /** The older text's content hash, for a file that was also renamed. */
-  olderHash?: () => Promise<string | undefined>;
+  olderHash?: OlderHash;
+}
+
+/** A line that may be a table's `|---|---|`, in a list or quote too. One plain class, so linear. */
+const TABLE_DELIMITER = /^[ \t>|:*+\d.)-]*$/;
+const mayHoldTable = (text: string): boolean =>
+  text.includes("|") &&
+  text.split("\n").some((line) => line.includes("-") && TABLE_DELIMITER.test(line));
+
+/**
+ * The changed regions when `newText` is `oldText` with blank lines added, else
+ * `null`. That is all a filled-up table row does, and it can do it thousands of
+ * times, past what `lineHunks` spends on a diff before it settles for one region
+ * over the whole file, which detaches the comments in it.
+ */
+export function addedBlankLines(oldText: string, newText: string): Hunk[] | null {
+  const olds = oldText.split("\n");
+  const hunks: Hunk[] = [];
+  let i = 0;
+  let from = 0;
+  let to = 0;
+  for (const line of newText.split("\n")) {
+    if (i < olds.length && olds[i] === line) {
+      i++;
+      from += line.length + 1;
+    } else if (line !== "") {
+      return null;
+    } else {
+      const last = hunks.at(-1);
+      if (last?.newTo === to) last.newTo++;
+      else hunks.push({ oldFrom: from, oldTo: from, newFrom: to, newTo: to + 1 });
+    }
+    to += line.length + 1;
+  }
+  if (i < olds.length) return null;
+  // After the last line there is no line end to add before: the added ones follow it.
+  const last = hunks.at(-1);
+  if (last && last.oldFrom > oldText.length) {
+    hunks[hunks.length - 1] = {
+      oldFrom: oldText.length,
+      oldTo: oldText.length,
+      newFrom: last.newFrom - 1,
+      newTo: last.newTo - 1,
+    };
+  }
+  return hunks;
 }
 
 /** An older text, as `reload-remap.ts` takes it. */
@@ -76,8 +122,14 @@ export async function moveStaleAnchors(
   const move = (ids: ReadonlySet<string>, readOld: () => OldText | undefined): boolean => {
     try {
       const old = readOld();
+      if (!old) return false;
+      const newText = extractText(doc);
       // `hunks: null` makes the remap diff the old text against the live document.
-      return old !== undefined && remapEnvelopeWins(doc, { ...old, newText: "", hunks: null }, ids);
+      return remapEnvelopeWins(
+        doc,
+        { ...old, newText, hunks: addedBlankLines(old.oldText, newText) },
+        ids,
+      );
     } catch (err) {
       console.error(
         "[Tandem] Could not read the outdated text; comments keep their stored positions:",
@@ -92,18 +144,22 @@ export async function moveStaleAnchors(
   }
   if (format !== "md") return undefined;
 
-  // Read at most once: now if this file's stored comments were placed in other
-  // text, or when a renamed file's are looked for.
-  let reading: Promise<OldText | undefined> | undefined;
+  // Asked now if this file's stored comments were placed in other text, or later
+  // if a renamed file's are looked for.
   let old: OldText | undefined;
-  const olderHash = async (): Promise<string | undefined> => {
-    old = await (reading ??= readBeforeMath(filePath));
-    return old && contentHash(old.oldText);
+  const olderHash: OlderHash = async (wanted) => {
+    for await (const reading of olderReadings(filePath, extractText(doc))) {
+      const hash = contentHash(reading.oldText);
+      if (!(await wanted(hash))) continue;
+      old = reading;
+      return hash;
+    }
+    return undefined;
   };
   const stored = await storedContentHash(filePath);
   if (stored) {
     if (stored === contentHash(extractText(doc))) return undefined;
-    if ((await olderHash()) !== stored) return undefined;
+    if (!(await olderHash((hash) => hash === stored))) return undefined;
   }
   return { afterMerge: (ids) => move(ids, () => old), olderHash };
 }
@@ -129,23 +185,39 @@ async function storedContentHash(filePath: string): Promise<string | undefined> 
 // Safe FS sink (CodeQL js/path-injection): `filePath` is the path `openValidated`
 // screened (`resolveAndValidatePath`: UNC, extension, size) and has just read to
 // open this document, so the read below reaches nothing the open did not.
-/** The file as versions before revision 6 read it, or `undefined` when it holds no math. */
-async function readBeforeMath(filePath: string): Promise<OldText | undefined> {
+/**
+ * The file as the versions before revisions 6 (math) and 7 (short table rows)
+ * read it, newest first, or nothing where it holds neither. Before 7 a table was
+ * stored even or not, depending on whether an editor had shown it, so math is
+ * tried with both, unless the first reading shows (it gives `current`, the text
+ * of today) that no row is short.
+ */
+async function* olderReadings(filePath: string, current: string): AsyncGenerator<OldText> {
   try {
     const source = await readFile(filePath, "utf-8");
     const text = stripBom(toLf(source));
     // An escaped dollar can read differently too, so those count.
-    const mayDiffer = /\$\$|\\\$/.test(text) || DOLLAR_REFERENCE.test(text);
-    if (!mayDiffer && scanMath(text).length === 0) return undefined;
-    const tree = await parseMarkdownTree(text, { math: false });
-    const scratch = new Y.Doc();
-    withInternal(scratch, () => loadMarkdownTree(scratch, source, tree));
-    return capture(scratch, filePath);
+    const math = /\$\$|\\\$/.test(text) || DOLLAR_REFERENCE.test(text) || scanMath(text).length > 0;
+    const table = mayHoldTable(text);
+    const readings = [
+      ...(table ? [{ math: true, evenTables: false }] : []),
+      ...(math ? [{ math: false, evenTables: true }] : []),
+      ...(math && table ? [{ math: false, evenTables: false }] : []),
+    ];
+    let allEven = false;
+    for (const reading of readings) {
+      if (allEven && !reading.evenTables) continue;
+      const tree = await parseMarkdownTree(text, reading);
+      const scratch = new Y.Doc();
+      withInternal(scratch, () => loadMarkdownTree(scratch, source, tree));
+      const old = capture(scratch, filePath);
+      if (reading.math) allEven = old.oldText === current;
+      yield old;
+    }
   } catch (err) {
     console.error(
       "[Tandem] Could not check stored comments against the older reading of the file:",
       reason(err),
     );
-    return undefined;
   }
 }

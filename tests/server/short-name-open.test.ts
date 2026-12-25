@@ -90,7 +90,6 @@ import {
 } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform";
 import {
-  cleanupSessions,
   deleteSession,
   legacySessionKey,
   listSessionFilePaths,
@@ -100,6 +99,7 @@ import {
   sessionKey,
   stopAutoSave,
 } from "../../src/server/session/manager";
+import { cleanupSessions } from "../../src/server/session/session-sweep";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   Y_MAP_ANNOTATION_REPLIES,

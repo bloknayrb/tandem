@@ -4,7 +4,7 @@ import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EmptyState from "../../src/client/components/EmptyState.svelte";
-import { AI_CTA, type AiChip } from "../../src/client/hooks/useAiReadiness.svelte";
+import { AI_CTA, type AiChip } from "../../src/client/status/ai-cta";
 import type { AiNotice } from "../../src/client/utils/license-ui.js";
 import { DISCONNECT_DEBOUNCE_MS, TANDEM_SITE_URL } from "../../src/shared/constants.js";
 
@@ -21,6 +21,9 @@ function makeProps(overrides: Record<string, unknown> = {}) {
     onRestartClaude: vi.fn(),
     onStartFreshClaude: vi.fn(),
     onStartClaude: vi.fn(),
+    onCarryOnClaude: vi.fn(),
+    onRetryClaude: vi.fn(),
+    startRefusal: null,
     onOpenLicenseSettings: vi.fn(),
     ...overrides,
   };
@@ -242,6 +245,34 @@ describe("EmptyState", () => {
       expect(props.onConnectAi).not.toHaveBeenCalled();
       expect(byTestId(container, "empty-state-restart-claude")).toBeNull();
       expect(byTestId(container, "empty-state-start-fresh")).toBeNull();
+    });
+
+    // #2727: both answers, each only its own, and what carrying on does is said first.
+    it("the account question offers its two answers and says where the conversation goes", async () => {
+      const props = makeProps({ connected: true, aiChip: "account-choice" });
+      const { container } = render(EmptyState, { props });
+      expect(container.textContent).toContain("sends the earlier conversation to the account");
+      byTestId(container, "empty-state-carry-on")?.click();
+      await tick();
+      expect(props.onCarryOnClaude).toHaveBeenCalledOnce();
+      expect(props.onStartFreshClaude).not.toHaveBeenCalled();
+      byTestId(container, "empty-state-account-start-fresh")?.click();
+      await tick();
+      expect(props.onStartFreshClaude).toHaveBeenCalledOnce();
+      expect(props.onCarryOnClaude).toHaveBeenCalledOnce();
+      expect(props.onRestartClaude).not.toHaveBeenCalled();
+    });
+
+    // #2339: the conversation is not what is wrong, so dropping it is not offered.
+    it("a refused start says what to do and offers only Try again", async () => {
+      const props = makeProps({ connected: true, aiChip: "start-refused", startRefusal: "update" });
+      const { container } = render(EmptyState, { props });
+      expect(container.textContent).toContain("too old");
+      expect(container.querySelectorAll("[data-ai-chip]")).toHaveLength(1);
+      byTestId(container, "empty-state-retry-claude")?.click();
+      await tick();
+      expect(props.onRetryClaude).toHaveBeenCalledOnce();
+      expect(props.onRestartClaude).not.toHaveBeenCalled();
     });
 
     describe("aiChip 'restart' — primary Restart + secondary Start Fresh", () => {

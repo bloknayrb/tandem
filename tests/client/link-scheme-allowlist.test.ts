@@ -380,7 +380,11 @@ describe("what the narrowing must NOT have moved", () => {
     const editor = mountEditor("<p>x</p>");
     const fn = linkOptions(editor).shouldAutoLink as (url: string) => boolean;
     expect(fn("example.com/path")).toBe(false);
-    expect(fn("notes.md")).toBe(true);
+    expect(fn("example.com")).toBe(true);
+    // A bare Markdown file name is not a site (#2362).
+    expect(fn("notes.md")).toBe(false);
+    expect(fn("https://notes.md")).toBe(true);
+    expect(fn("me@notes.md")).toBe(true);
   });
 
   it("still accepts example.com/path on the PASTE RULE — the positive control", () => {

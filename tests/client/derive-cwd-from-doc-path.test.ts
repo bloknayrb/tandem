@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { deriveCwdFromDocPath } from "../../src/client/actions/builtin.svelte.js";
+import { deriveCwdFromDocPath } from "../../src/client/actions/launcher-requests.js";
 
 const WINDOWS_DOC = ["C:", "Users", "u", "projects", "alpha", "README.md"].join("\\");
 const WINDOWS_DIR = ["C:", "Users", "u", "projects", "alpha"].join("\\");

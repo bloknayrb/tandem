@@ -113,3 +113,36 @@ test("opening the #1852 review README leaves it clean on disk", async ({ page })
   await expect(page.locator(`[data-testid='unsaved-indicator-${docId}'] .dot`)).toHaveCount(0);
   expect(fs.readFileSync(file, "utf8")).toBe(original);
 });
+
+/**
+ * #2362: what did change a file on opening. A title or a line that ends in a file
+ * name or a site was made a link, and a table with short rows was repaired, on
+ * the wrong side where two of them follow each other. The unit-level twin, over
+ * every construct, is `tests/client/open-does-not-edit.test.ts`; this one has the
+ * whole editor and a real server.
+ */
+const CHANGED_ON_OPENING: Array<[string, string]> = [
+  ["file-name-title", "# README.md\n\nHello.\n"],
+  ["site-title", "# About example.com\n\nHello.\n"],
+  ["short-rows", "| a | b |\n|---|---|\n| 3 |\n| 4 |\n\nEnd.\n"],
+];
+
+for (const [name, markdown] of CHANGED_ON_OPENING) {
+  test(`opening ${name}.md leaves it clean on disk`, async ({ page }) => {
+    const file = path.join(tmpDir, `${name}.md`);
+    fs.writeFileSync(file, markdown, "utf8");
+    const open = (await mcp.callTool("tandem_open", { filePath: file })) as {
+      data: { documentId: string };
+    };
+    const docId = open.data.documentId;
+
+    await page.goto("/");
+    await expect(page.locator(`[data-testid='tab-${docId}']`)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".tandem-editor")).toContainText(/Hello|End/);
+    await page.waitForTimeout(3000);
+
+    await expect(page.locator(`[data-testid='unsaved-indicator-${docId}'] .dot`)).toHaveCount(0);
+    await expect(page.locator(".tandem-editor a")).toHaveCount(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(markdown);
+  });
+}

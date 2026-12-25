@@ -371,6 +371,8 @@ const MUST_STAY_LIVE = [
   "https://example.com",
   "HTTPS://example.com",
   "https://example.com/a b.md",
+  "docs/my file.md", // #1421
+  "docs/my%20file.md",
   "mailto:a@b.c",
   "ftp://example.com/x",
   // `isSafeExternalHref` accepts this (it starts with `https://`), so `openHref`
@@ -470,7 +472,11 @@ describe("autolink pin (shouldAutoLink)", () => {
     expect(typeof shouldAutoLink).toBe("function");
     const fn = shouldAutoLink as (url: string) => boolean;
     expect(fn("example.com/path")).toBe(false);
-    expect(fn("notes.md")).toBe(true);
+    expect(fn("example.com")).toBe(true);
+    // A bare Markdown file name is not a site (#2362).
+    expect(fn("notes.md")).toBe(false);
+    expect(fn("https://notes.md")).toBe(true);
+    expect(fn("me@notes.md")).toBe(true);
   });
 
   it("leaves `protocols` unconfigured, which is what makes the pin's `[]` correct", () => {

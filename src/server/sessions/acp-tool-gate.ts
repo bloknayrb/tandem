@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import {
   TANDEM_CLASSIFIER_GATED_TOOLS,
   TANDEM_PREAPPROVED_TOOLS,
-} from "../../shared/launcher/contract.js";
+} from "../../shared/launcher/claude-flags.js";
 import { isCurrentAcpSpawn } from "./acp-handle-bind.js";
 
 /**

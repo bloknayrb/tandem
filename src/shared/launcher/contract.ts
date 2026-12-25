@@ -42,6 +42,11 @@ export type LauncherStatus =
        * a Restart button that would race it (#2180). Absent from an older
        * server, which reads as today's behaviour. */
       restartPending?: true;
+      /** Loopback-only (#2339). Claude Code refused the last start and said
+       * why, sorted into what the user can do about it. Beside a pending
+       * restart or `lastError: "start-refused"`, never alone. Claude Code's
+       * own reason goes to the log only. Absent from an older server. */
+      startRefusal?: StartRefusal;
       /** Loopback-only. Tandem's Claude is not running BY CHOICE (#2195): the
        * start mode is off, it is waiting for the user's Start, or it was
        * stopped while idle. Never sent beside a `lastError` (a stop that
@@ -121,6 +126,11 @@ export type LauncherStatus =
        * Never a sign-in failure (`needs-login` is a 401). Cleared by a
        * successful turn and by the next spawn. Absent from an older server. */
       accessDenied?: true;
+      /** Loopback-only (#2387, #2678): some actions did not run because Claude
+       * Code could not safety-check them. `no-check` holds until the next
+       * spawn; `no-verdict` clears at the next turn without one. Claude can
+       * still read, comment and chat. Absent from an older server. */
+      actionsUnchecked?: ActionsUnchecked;
       /** Loopback-only, and only while multi-session ownership is on (#2358
        * PR 3b-2e1, ownership design §3.3's Ruling C): the MCP connections
        * bound to this run of Tandem's Claude, one row each, by kind alone.
@@ -305,7 +315,20 @@ export type LauncherErrorCode =
   | "status-check-failed"
   | "wake-delivery-failed"
   | "needs-login"
-  | "unlicensed";
+  | "unlicensed"
+  /** Claude Code kept refusing to start and said why (#2339); `startRefusal`
+   * carries the group. The saved conversation is kept. */
+  | "start-refused"
+  /** The saved conversation belongs to another sign-in than the one Claude
+   * Code uses now, so it sent nothing (#2727). Stopped until the user carries
+   * on or starts fresh; nothing else starts it. */
+  | "account-changed";
+
+/** What the user can do about a start Claude Code refused (#2339). */
+export type StartRefusal = "update" | "sign-in" | "config" | "organization" | "held" | "other";
+
+/** Why Claude Code's safety check judged nothing (#2387, #2678). */
+export type ActionsUnchecked = "no-check" | "no-verdict";
 
 // --- Start / lifetime setting (#2195) -------------------------------------
 
@@ -330,6 +353,12 @@ export interface LauncherSettings {
   startMode: LauncherStartMode;
   lifetime: LauncherLifetime;
   idleMinutes: number;
+  /**
+   * Let Tandem's Claude use `TANDEM_CHECK_SKIPPED_TOOLS` without Claude Code's
+   * safety check (#2387, #2678; Bryan, 2026-12-24). Off by default, and off
+   * whenever the saved value is missing, unreadable or not exactly `true`.
+   */
+  skipSafetyCheck: boolean;
 }
 
 export const LAUNCHER_START_MODES: readonly LauncherStartMode[] = ["auto", "on-click", "off"];
@@ -347,6 +376,7 @@ export const DEFAULT_LAUNCHER_SETTINGS: Readonly<LauncherSettings> = Object.free
   startMode: "auto",
   lifetime: "always",
   idleMinutes: 30,
+  skipSafetyCheck: false,
 });
 
 /** A partial update — the only shape the POST accepts. Whole-object writes let
@@ -386,6 +416,7 @@ export function parseLauncherSettingsPatch(
     if (key === "startMode" && isLauncherStartMode(v)) patch.startMode = v;
     else if (key === "lifetime" && isLauncherLifetime(v)) patch.lifetime = v;
     else if (key === "idleMinutes" && isLauncherIdleMinutes(v)) patch.idleMinutes = v;
+    else if (key === "skipSafetyCheck" && typeof v === "boolean") patch.skipSafetyCheck = v;
     else return { ok: false, field: key };
   }
   return { ok: true, patch };
@@ -399,7 +430,13 @@ export function parseLauncherSettings(raw: unknown): LauncherSettings | null {
   if (!isLauncherStartMode(r.startMode)) return null;
   if (!isLauncherLifetime(r.lifetime)) return null;
   if (!isLauncherIdleMinutes(r.idleMinutes)) return null;
-  return { startMode: r.startMode, lifetime: r.lifetime, idleMinutes: r.idleMinutes };
+  return {
+    startMode: r.startMode,
+    lifetime: r.lifetime,
+    idleMinutes: r.idleMinutes,
+    // Absent from an older server, which has no such grant to be on.
+    skipSafetyCheck: r.skipSafetyCheck === true,
+  };
 }
 
 /** `GET /api/launcher/settings` answer. `readOnly` is set when the file was
@@ -442,6 +479,13 @@ export interface LauncherRelaunchBody {
    * how the empty state's only safe recovery path came to be unreachable.
    */
   cwd?: string;
+  /**
+   * Carry on with the saved conversation under the sign-in Claude Code uses
+   * now (#2727). Exactly `true`, only from Tandem's own window, only while
+   * `lastError` is `account-changed`, and never beside a `cwd`. It holds for
+   * the one start it is sent with.
+   */
+  allowAccountSwitch?: true;
   /** Single-use nonce from `GET /api/launcher/nonce`. */
   nonce: string;
 }
@@ -510,6 +554,10 @@ export const LAUNCHER_ERROR_INVALID_NONCE = "INVALID_NONCE";
 export const LAUNCHER_ERROR_PATH_REJECTED = "PATH_REJECTED";
 export const LAUNCHER_ERROR_IN_PROGRESS = "LAUNCHER_IN_PROGRESS";
 export const LAUNCHER_ERROR_NOT_AVAILABLE = "LAUNCHER_NOT_AVAILABLE";
+/** `allowAccountSwitch` was sent while no account question was open (#2727),
+ * or its conversation can no longer be resumed. 409, nothing changed. */
+export const LAUNCHER_ERROR_NO_ACCOUNT_QUESTION = "LAUNCHER_NO_ACCOUNT_QUESTION";
+export const LAUNCHER_ERROR_CONVERSATION_UNAVAILABLE = "LAUNCHER_CONVERSATION_UNAVAILABLE";
 export const LAUNCHER_ERROR_NO_INTEGRATION = "NO_CLAUDE_INTEGRATION";
 /** A relaunch / start-fresh / Start found no Claude Code program it can start
  * (#2199) and spawned nothing, leaving a running Claude alone. */
@@ -543,178 +591,6 @@ export const REAPER_NOT_FOUND_MARKER = "tandem-reaper binary not found";
  * all fit comfortably under 1024. Catches malformed/oversized inputs early
  * before they reach `realpathSync`. */
 export const LAUNCHER_CWD_MAX_LENGTH = 1024;
-
-// --- Claude CLI stream-json wire contract ---------------------------------
-
-/** Pre-approved in a launched session (#2286): server-state reads, annotation
- * work and chat. None of them opens, writes, renames or exports a file, none
- * changes document content (content edits reach disk through autosave), and
- * none destroys a record the user cannot get back. `tandem_diagnostics` does
- * spawn one process — `runDoctor`'s static `npm ls -g` probe — but it takes no
- * input, so the model cannot steer it. */
-export const TANDEM_PREAPPROVED_TOOLS = [
-  "tandem_checkInbox",
-  "tandem_reply",
-  "tandem_status",
-  "tandem_listDocuments",
-  "tandem_switchDocument",
-  "tandem_scratchpad",
-  "tandem_getTextContent",
-  "tandem_getOutline",
-  "tandem_getContext",
-  "tandem_getAnnotations",
-  "tandem_getActivity",
-  "tandem_search",
-  "tandem_resolveRange",
-  "tandem_diagnostics",
-  "tandem_comment",
-  "tandem_annotationReply",
-  "tandem_editAnnotation",
-  "tandem_resolveAnnotation",
-] as const;
-
-/** Left to auto mode's classifier in a launched session (#2286): each can open
- * a caller-named path (#1666), change document content that autosave writes
- * back, write, rename, export, restore or close a file-backed document, or —
- * `tandem_removeAnnotation` — permanently delete a user's shared comment and
- * its whole reply thread, which has no undo. */
-export const TANDEM_CLASSIFIER_GATED_TOOLS = [
-  "tandem_open",
-  "tandem_edit",
-  "tandem_appendContent",
-  "tandem_editList",
-  "tandem_save",
-  "tandem_rename",
-  "tandem_close",
-  "tandem_convertToMarkdown",
-  "tandem_applyChanges",
-  "tandem_exportAnnotations",
-  "tandem_restoreBackup",
-  "tandem_removeAnnotation",
-] as const;
-
-/**
- * The allow rules that pre-approve SOME of Tandem's MCP tools in a launched
- * session (#2286, ADR-047 §4 amendment 2026-10-28).
- *
- * Only `TANDEM_PREAPPROVED_TOOLS` are listed. A matched allow rule is decided
- * before auto mode's classifier, and the launched session reads third-party
- * text (opened documents, imported comments, chat) with nobody watching, so a
- * tool that can reach a file the user owns stays with the classifier — see
- * `TANDEM_CLASSIFIER_GATED_TOOLS`. Bryan chose this narrow grant over the full
- * `*` grant on 2026-10-28. `tests/server/launcher/allow-rules-coverage.test.ts`
- * fails on a registered tool that is in neither list, so whoever adds a tool
- * decides which side it sits on.
- *
- * Since Claude Code 2.1.299 an MCP allow rule matches a server's WHOLE
- * normalized name only, never a prefix, so each tool gets one rule per
- * spelling a user can have registered:
- *
- *   - `mcp__tandem__<tool>` — the entry `tandem setup` writes (server name
- *     `tandem`, whether it is the direct-HTTP entry or the stdio bridge).
- *   - `mcp__plugin_tandem_tandem__<tool>` — the plugin's server: `plugin.json`
- *     names it `tandem`, and Claude Code normalizes `plugin:tandem:tandem`.
- *
- * The opt-in channel shim's server (`tandem-channel`) is deliberately absent.
- * A user-scope `tandem-channel` entry does load in a supervised session
- * (smoke S1 on Windows, #2358, 2026-11-26), but the session never takes a turn
- * from it (see `CLAUDE_STREAM_JSON_FLAGS`), and with ownership on its one tool,
- * `tandem_reply`, is refused for the launcher's own child (`channelReplyGate`):
- * pre-approving it would grant nothing.
- *
- * An unmatched rule is a silent no-op, not an error, so a wrong spelling here
- * fails toward "auto mode alone decides" rather than toward a crash.
- *
- * An unlisted Tandem tool is screened by the classifier as any other tool is;
- * where auto mode is disabled it is refused (there is no approval surface).
- */
-export const TANDEM_MCP_ALLOW_RULES: readonly string[] = [
-  "mcp__tandem__",
-  "mcp__plugin_tandem_tandem__",
-].flatMap((prefix) => TANDEM_PREAPPROVED_TOOLS.map((tool) => `${prefix}${tool}`));
-
-/**
- * Flag prefix the supervisor passes to `claude`, ahead of the
- * session-selection flag (`--session-id` / `--resume`).
- *
- * `-p` + the two `stream-json` formats put the CLI in headless streaming mode:
- * it emits one JSON object per line on stdout and reads user turns as one JSON
- * object per line on stdin. `--verbose` is what makes the CLI emit the full
- * envelope stream rather than just a final answer — the supervisor needs the
- * `{"type":"result",...}` line to know a turn has finished, which is what gates
- * its wake-turn coalescing (see `SUPERVISOR_WAKE_PROMPT`).
- *
- * `--verbose` is NOT a readiness signal: the CLI emits no turn envelope until it has received a
- * turn, so there is no handshake (see `SUPERVISOR_INITIAL_PROMPT`). Claude Code 2.1.333+ may also
- * print `keep_alive` lines (timing unmeasured), not readiness or receipt: `stream-envelope.ts`.
- *
- * **`--permission-mode auto` and `--allowedTools` (#2286, ADR-047 §4
- * amendment 2026-10-28).** A supervised session has no approval surface, so
- * before this it could call Tandem's tools only when Claude Code happened to
- * start a `-p` session in auto mode. Claude Code 2.1.302 changed that default
- * to `default` (manual) for third-party providers, telemetry-off and fresh
- * installs, and every `tandem_*` call from a launched session was then refused.
- * The two flags make the posture explicit and are BOTH needed:
- *
- *   - `--permission-mode auto` restores what most launched sessions already got
- *     before 2.1.302: Claude Code's classifier, not a person, decides risky
- *     actions. It is a CLI flag, so it outranks a user's own
- *     `permissions.defaultMode` for this session (managed policy still wins).
- *     Where auto mode is unavailable (managed `disableAutoMode`, a model or plan
- *     without it) the CLI degrades to `default` rather than refusing to start —
- *     measured on 2.1.312 — and then:
- *   - `--allowedTools` keeps Tandem's read, annotate and chat tools
- *     (`TANDEM_PREAPPROVED_TOOLS`) working regardless of mode. Those calls skip
- *     the auto-mode classifier too, which is why the grant is narrow: the
- *     `TANDEM_CLASSIFIER_GATED_TOOLS` (`tandem_open`, `tandem_save`, …) are NOT
- *     listed, stay with the classifier, and are refused where auto mode is
- *     unavailable. See ADR-047 §4's amendment and `docs/security.md`.
- *
- * The allow list is ONE comma-joined token, so the CLI's variadic
- * `<tools...>` parser cannot swallow a following argument. No shell is involved
- * on any OS (POSIX execs `claude` through the reaper; Windows resolves only a
- * `.exe`), so no rule is ever shell-expanded. Both pairs sit in this shared prefix so
- * the `--session-id` AND `--resume` arms carry them — whether a resumed `-p`
- * session keeps its creation-time mode is unestablished, and passing it on
- * both arms avoids depending on it. `--permission-prompts none` was considered
- * and not adopted: it names the posture but grants nothing.
- *
- * Lives here (not in `supervisor.ts`) because the spawn path and the stub-CLI
- * test harness must agree on it byte-for-byte; a drift between them would make
- * the harness green while the shipped launcher spoke a different protocol.
- *
- * **No `--dangerously-load-development-channels server:tandem-channel` here, and
- * do not re-add it.** It was carried on this vector until 2026-08-07 and never
- * did anything, for two independent reasons:
- *
- *   1. Claude Code parses the dev-channels flag only on the interactive path —
- *      the parse sits inside an `if (!isNonInteractiveSession)` branch (read
- *      statically from 2.1.223). `-p` above *is* that non-interactive mode, so
- *      the flag is dropped before it can register anything.
- *   2. Independently of the parse, #1266 measured the end-to-end behaviour
- *      against a real binary (`docs/spikes/channel-push-stream-json.md`): under
- *      these exact flags the shim loads and receives the frame, but the session
- *      never takes a turn. That is why `supervisor.ts` subscribes to the event
- *      queue in-process and writes wake turns onto the child's stdin instead.
- *
- * Deleting it removes nothing a supervised session was using. It stays correct
- * for a *hand-launched* interactive session, where it is the only mechanism
- * that works — see `docs/troubleshooting.md`. A regression pin in
- * `tests/server/launcher/supervisor.test.ts` guards this, because every other
- * assertion here slices by `.length` and so is green with or without it.
- */
-export const CLAUDE_STREAM_JSON_FLAGS: readonly string[] = [
-  "-p",
-  "--input-format",
-  "stream-json",
-  "--output-format",
-  "stream-json",
-  "--verbose",
-  "--permission-mode",
-  "auto",
-  "--allowedTools",
-  TANDEM_MCP_ALLOW_RULES.join(","),
-];
 
 /**
  * Told to BOTH supervisor turns, not just the bootstrap one.
