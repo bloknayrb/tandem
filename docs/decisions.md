@@ -2382,6 +2382,11 @@ Three placement details diverge from this ADR's own sketch above and from #1118'
 >   `@modelcontextprotocol/sdk` umbrella (then at `1.30.0`; the lockfile has since moved to `1.32.2`, still the v1 line) onto the scoped packages, plus
 >   building the `isLegacyRequest`-fronted composition Decisions 1/3/4 need for the *stateful*
 >   legacy serving `createMcpHandler`'s built-in fallback does not provide. Tracked in **#1505**.
+>   **Update (2026-12-22, #1505): the first half is done.** Tandem is on the scoped v2 packages,
+>   serving exactly the legacy era it served before; `/mcp` still answers no `2026-07-28` request.
+>   The composition stays open and stays unbuilt until a client needs it: Claude Code over HTTP
+>   would move to the sessionless era the day `/mcp` offered it, and ownership (ADR-054) and
+>   presence identify a direct-HTTP client only by `Mcp-Session-Id`.
 > - **The watch item** — whether Claude Code itself goes modern-only, which is the only live failure
 >   mode in this whole area and must not sit behind the blocked work. Tracked in **#1506**, on a
 >   monthly cadence deliberately *not* gated on the SDK.

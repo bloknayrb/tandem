@@ -29,7 +29,7 @@ import {
 } from "node:http";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
-import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
+import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { resetForTesting as resetAnnotationStoreForTesting } from "../../src/server/annotations/store.js";
@@ -41,7 +41,8 @@ import {
   licenseBodyParser,
   ROUTE_OWNED_BODY_PARSERS,
   reloadBodyParser,
-  sdkHostValidationFor,
+  sdkAppOptionsFor,
+  sdkRequestGateFor,
   smallBodyParser,
 } from "../../src/server/mcp/api-body-preparse.js";
 import { rejectOversizeLicenseBody, scratchpadJsonBody } from "../../src/server/mcp/api-routes.js";
@@ -299,6 +300,32 @@ describe("#1981 — /api bodies are parsed at their route's limit, after the gat
       expect(JSON.parse(res.body)).toMatchObject({ error: "FORBIDDEN" });
     });
 
+    it("a foreign Origin on /api/upload → the SDK Origin check's 403", async () => {
+      const res = await raw(port, apiPaths.API_UPLOAD, {
+        host: HOST,
+        headers: { Origin: "https://evil.com" },
+        declaredButStalled: STALL,
+      });
+      expect(res.status).toBe(403);
+      expect(JSON.parse(res.body)).toMatchObject({
+        error: { message: "Invalid Origin: evil.com" },
+      });
+    });
+
+    // The Windows desktop window's origin. SDK v2's default list is localhost
+    // names only, and its check is in front of all of /api (#1505).
+    for (const origin of [`http://${TAURI_HOSTNAME}`, "tauri://localhost"]) {
+      it(`Origin ${origin} gets past the SDK check, and is granted CORS`, async () => {
+        const res = await raw(port, apiPaths.API_CLOSE, {
+          host: HOST,
+          headers: { Origin: origin },
+          body: "{}",
+        });
+        expect(res.status).toBe(400);
+        expect(res.headers["access-control-allow-origin"]).toBe(origin);
+      });
+    }
+
     for (const path of ["/api/models/secrets/%zz", "/api/integrations/secrets/%zz"]) {
       it(`${path} with Host: evil.com → the SDK 403, never a param-decode 400`, async () => {
         const res = await raw(port, path, { host: "evil.com", body: "{}" });
@@ -366,18 +393,26 @@ describe.skipIf(process.platform !== "linux")(
   },
 );
 
-// ── E: the copied Host check answers exactly as the SDK's ────────────────────
+// ── E: the copied Host and Origin checks answer exactly as the SDK's ─────────
 
-describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host check", () => {
-  type Config = { host: string; allowedHosts?: string[] };
+describe("#1981 E — sdkRequestGateFor matches createMcpExpressApp's Host and Origin checks", () => {
+  type Config = Parameters<typeof sdkRequestGateFor>[0];
+
+  // The parity rows give the SDK and the copy the same list, so they can't see
+  // a list that lost a local name. IPv6 must keep its brackets to match a Host.
+  it("a non-loopback bind still accepts every local Host name", () => {
+    expect(sdkAppOptionsFor("0.0.0.0", "192.168.1.50").allowedHosts?.slice().sort()).toEqual(
+      ["127.0.0.1", "192.168.1.50", "[::1]", "localhost", TAURI_HOSTNAME].sort(),
+    );
+  });
+
   const CONFIGS: Config[] = [
+    // The shipped shape: the options server.ts really uses.
+    sdkAppOptionsFor("127.0.0.1"),
     { host: "127.0.0.1" },
     { host: "localhost" },
     { host: "::1" },
-    {
-      host: "0.0.0.0",
-      allowedHosts: ["127.0.0.1", "localhost", "[::1]", "192.168.1.50", TAURI_HOSTNAME],
-    },
+    sdkAppOptionsFor("0.0.0.0", "192.168.1.50"),
     { host: "0.0.0.0" },
     { host: "::" },
     // Unreachable in production while LAN_BIND_ENABLED is false; parity only.
@@ -391,6 +426,17 @@ describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host ch
     TAURI_HOSTNAME,
     "192.168.1.50:1",
     "not a host[",
+  ];
+  const ORIGINS = [
+    undefined,
+    "null",
+    "http://127.0.0.1:5173",
+    `http://${TAURI_HOSTNAME}`,
+    `https://${TAURI_HOSTNAME}`,
+    "tauri://localhost",
+    `http://${TAURI_HOSTNAME}.evil.com`,
+    "https://evil.com",
+    "not an origin",
   ];
 
   async function listen(app: ReturnType<typeof express>): Promise<{ port: number; srv: Server }> {
@@ -422,7 +468,7 @@ describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host ch
   }
 
   for (const cfg of CONFIGS) {
-    it(`host=${cfg.host}${cfg.allowedHosts ? " + allowedHosts" : ""}`, async () => {
+    it(`host=${cfg.host}${cfg.allowedHosts ? " + allowedHosts" : ""}${cfg.allowedOrigins ? " + allowedOrigins" : ""}`, async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
         const sdk = createMcpExpressApp(cfg) as unknown as ReturnType<typeof express>;
@@ -430,18 +476,26 @@ describe("#1981 E — sdkHostValidationFor matches createMcpExpressApp's Host ch
           res.status(200).json({ ok: true }),
         );
         const copy = express();
-        copy.use(sdkHostValidationFor(cfg.host, cfg.allowedHosts));
+        copy.use(sdkRequestGateFor(cfg));
         copy.post("/x", (_req: unknown, res: { status(n: number): { json(b: unknown): void } }) =>
           res.status(200).json({ ok: true }),
         );
         const a = await listen(sdk);
         const b = await listen(copy);
         try {
-          for (const host of HOSTS) {
-            const ra = await raw(a.port, "/x", { host, body: "{}" });
-            const rb = await raw(b.port, "/x", { host, body: "{}" });
-            expect({ host, status: rb.status, body: rb.body }).toEqual({
+          const cases = [
+            ...HOSTS.map((host) => ({ host, origin: undefined as string | undefined })),
+            ...ORIGINS.map((origin) => ({ host: "127.0.0.1:1", origin })),
+            // Both refused: the answer says which check ran first.
+            { host: "evil.com", origin: "https://evil.com" },
+          ];
+          for (const { host, origin } of cases) {
+            const opts: RawOpts = { host, body: "{}", headers: origin ? { Origin: origin } : {} };
+            const ra = await raw(a.port, "/x", opts);
+            const rb = await raw(b.port, "/x", opts);
+            expect({ host, origin, status: rb.status, body: rb.body }).toEqual({
               host,
+              origin,
               status: ra.status,
               body: ra.body,
             });
@@ -533,13 +587,13 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
   it("source: no response writes, no app registrations, the Host gate first", () => {
     expect(code).not.toMatch(/\bres\.(json|send|status|end)\b/);
     expect(code).not.toMatch(/\bapp\./);
-    const gate = code.indexOf("router.use(sdkHostGate)");
+    const gate = code.indexOf("router.use(sdkRequestGate)");
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(code.indexOf("router.post("));
   });
 
   it("runtime: stack[0] lets a preflight out, stack[1] is the path-less gate; each route is POST-only, mw first, a parser last", () => {
-    const sdkHostGate = vi.fn();
+    const sdkRequestGate = vi.fn();
     const mw = vi.fn();
     const largeBody = vi.fn();
     const modelsOwnWindowGate = vi.fn();
@@ -547,7 +601,7 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
     const licenceRemoveGate = vi.fn();
     const acpOwnWindowGate = vi.fn();
     const router = createApiBodyPreParser({
-      sdkHostGate,
+      sdkRequestGate,
       mw,
       largeBody,
       modelsOwnWindowGate,
@@ -566,7 +620,7 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
     };
     expect(router.stack[0].handle).toBe(exitRouterOnPreflight);
     expect(router.stack[0].route).toBeUndefined();
-    expect(router.stack[1].handle).toBe(sdkHostGate);
+    expect(router.stack[1].handle).toBe(sdkRequestGate);
     expect(router.stack[1].route).toBeUndefined();
 
     const parsers = new Set<unknown>([

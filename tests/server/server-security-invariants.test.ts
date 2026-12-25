@@ -146,7 +146,7 @@ describe("Invariant 7 — /health includes hasSession for loopback callers", () 
 // resolvedLanIP does NOT switch the check on and off — it only swaps which allowlist
 // is used. With allowedHosts undefined, createMcpExpressApp falls through to
 // localhostHostValidation() whenever the bind host is 127.0.0.1 / localhost / ::1
-// (node_modules/@modelcontextprotocol/sdk/dist/cjs/server/express.js), which is
+// (@modelcontextprotocol/express), which is
 // Tandem's default bind — so the SDK Host check is active in the default
 // configuration too. Probed: no resolvedLanIP, POST /mcp with Host: evil.com still
 // returns 403 {"error":{"code":-32000,"message":"Invalid Host: evil.com"}}.

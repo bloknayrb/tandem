@@ -19,9 +19,8 @@
 
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { isInitializeRequest, McpServer } from "@modelcontextprotocol/server";
 import express, { type Request, type Response } from "express";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getCurrentSessionId, runWithMcpContext } from "../../src/server/sessions/context.js";
@@ -32,7 +31,7 @@ const MCP_ACCEPT = "application/json, text/event-stream";
 let httpServer: Server;
 let baseUrl: string;
 /** Session id → its live transport, mirroring the production registry. */
-const transports = new Map<string, StreamableHTTPServerTransport>();
+const transports = new Map<string, NodeStreamableHTTPServerTransport>();
 
 /**
  * A server whose single tool reports the session id it observed — after an
@@ -40,7 +39,7 @@ const transports = new Map<string, StreamableHTTPServerTransport>();
  */
 function buildProbeServer(): McpServer {
   const server = new McpServer({ name: "probe", version: "1.0.0" });
-  server.tool("whoami", async () => {
+  server.registerTool("whoami", {}, async () => {
     await new Promise((r) => setTimeout(r, 25));
     return { content: [{ type: "text" as const, text: getCurrentSessionId() ?? "<none>" }] };
   });
@@ -63,7 +62,7 @@ beforeEach(async () => {
 
     if (isInitializeRequest(body)) {
       const server = buildProbeServer();
-      const transport = new StreamableHTTPServerTransport({
+      const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (sessionId) => {
           transports.set(sessionId, transport);
