@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Typing right after you click Annotate no longer replaces the selected text.** On a busy computer the comment box could take a moment to be ready, and the first keys went into the document instead.
 - **Unsaved edits are no longer lost when their document can't be reopened (#2619).** If a file grew past 16 MB, was moved or was deleted while Tandem still held edits you hadn't saved, those edits were deleted, at once or after 30 days, and nothing said so. Tandem now keeps them in a copy, tells you once where it is, and brings them back by itself if the file can be opened again within 30 days.
 - **A document that grows too large no longer stops saving without a word (#2618).** Tandem warns you as an open document nears the most it can keep in sync. A paste, a Replace all or an AI edit that would go past it is refused, with a message that says how to make room. Tandem also tells you when a save leaves a file too large to open again.
 - **A paragraph after a nested list is no longer swallowed by the list when you save.** With no blank lines in the list, it was written straight under the last nested item, so the next time the file was opened it was part of that item. Tandem now puts a blank line before it, and also where a quote or a table would have swallowed what follows.
