@@ -1,12 +1,8 @@
 import type { Server } from "node:http";
 import { Hocuspocus } from "@hocuspocus/server";
 import * as Y from "yjs";
-import {
-  CTRL_ROOM,
-  MAX_FILE_SIZE,
-  TAURI_HOSTNAME,
-  TAURI_LINUX_ORIGIN,
-} from "../../shared/constants.js";
+import { CTRL_ROOM, TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
+import * as syncLimits from "../../shared/sync-limits.js";
 import { sanitizeForLog } from "../log-sanitize.js";
 import type { HocuspocusLifecycle } from "./lifecycle.js";
 
@@ -198,11 +194,12 @@ export function describeRejectedToken(token: string | undefined): string {
  * rest, by measuring the state itself.
  *
  * **Still a bound on the frame, not a guarantee about documents.** The state
- * check runs when a document is admitted (every open path) and when its content
- * is replaced (every reload path). A document that grows after that, by a large
- * paste (one y-prosemirror transaction, so one inbound frame), repeated MCP
- * appends or long editing, is not re-checked, and a whole-state re-send of it
- * can still exceed this cap.
+ * is checked when a document is admitted (every open path), when its content
+ * is replaced (every reload path), and before a large edit: a paste
+ * (`client/editor/extensions/size-guard.ts`) or an MCP write
+ * (`mcp/content-room.ts`) that would pass the limit is refused (#2618). Typing,
+ * undo, comments and replies never are, so a document can still outgrow this
+ * cap by them; the editor warns at `WARN_DOCUMENT_STATE_BYTES` and at the limit.
  *
  * Raising the cap above ws's default was considered and declined: at that point
  * it bounds nothing the default did not already bound, and the DoS this exists
@@ -212,7 +209,7 @@ export function describeRejectedToken(token: string | undefined): string {
  * This closes the PER-FRAME bound only. N connections each just under the cap
  * remain unbounded — a connection ceiling was considered and declined.
  */
-export const MAX_SYNC_PAYLOAD_BYTES = MAX_FILE_SIZE * 4; // 64 MiB
+export const MAX_SYNC_PAYLOAD_BYTES = syncLimits.MAX_SYNC_PAYLOAD_BYTES; // 64 MiB
 
 /**
  * Largest whole-document state admitted at open or by a reload (#1982): the
@@ -224,7 +221,7 @@ export const MAX_SYNC_PAYLOAD_BYTES = MAX_FILE_SIZE * 4; // 64 MiB
  * scale every limit by mocking `MAX_FILE_SIZE`. Enforced in
  * `documents/sync-state-cap.ts`.
  */
-export const MAX_DOCUMENT_STATE_BYTES = MAX_SYNC_PAYLOAD_BYTES - MAX_SYNC_PAYLOAD_BYTES / 16;
+export const MAX_DOCUMENT_STATE_BYTES = syncLimits.MAX_DOCUMENT_STATE_BYTES; // 60 MiB
 
 /**
  * Turn a cap rejection into one named log line (#1822 item 2, review round 1).

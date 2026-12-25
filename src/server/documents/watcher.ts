@@ -46,7 +46,11 @@ import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
 import { notifyReloadIssues, reloadTargetLost, writeImportLossReport } from "./populate.js";
-import { revokeOverwriteApproval } from "./read-only-file.js";
+import {
+  forgetRefusedVersion,
+  isRefusedVersion,
+  revokeOverwriteApproval,
+} from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import { applyRemap, captureRemapInput } from "./reload-remap.js";
 import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
@@ -243,6 +247,8 @@ export function swapContent(
       console.error("[FileWatcher] reloadFromDisk: annotation remap failed for %s:", id, err);
     }
   });
+
+  forgetRefusedVersion(id);
 
   // 3. Reattach event queue observers (idempotent)
   attachObservers(id, doc);
@@ -468,17 +474,28 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
           (isDirty(id) && (openDoc === undefined || mayHoldUnsavedWork(openDoc)))
         );
       };
-      const flag = () =>
+      const flag = () => {
+        forgetRefusedVersion(id);
         flagExternalConflict(id, live(), filePath, {
           kind: "external-edit",
           diskChanged: true,
           detectedAt: Date.now(),
         });
+      };
+      // True when this delivery needs nothing more. Clearing Read-only, as the
+      // read-only banner asks, is reported as a change although the file is the
+      // one the refused save would have replaced: no conflict then.
+      const guardEdits = async (): Promise<boolean> => {
+        const registered = getOpenDocs().has(id);
+        const pending = readPendingConflict(live()) !== undefined;
+        if (!pending && (await isRefusedVersion(id, filePath))) return true;
+        if (registered && goneFrom(id, filePath, generation)) return true; // Closed meanwhile.
+        if (!holdsEdits()) return false; // Saved meanwhile.
+        flag();
+        return true;
+      };
       try {
-        if (holdsEdits()) {
-          flag();
-          return;
-        }
+        if (holdsEdits() && (await guardEdits())) return;
         // Another reload holds the guard: run this delivery when it releases
         // (#2610 review), rather than drop a write the holder never read.
         // Skipped when the holder's own save has replaced the change since.

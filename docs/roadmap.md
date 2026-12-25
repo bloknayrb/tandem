@@ -32,15 +32,9 @@ What is left of it:
 
 ## 1.4: lost work
 
-**1.4 waits for these:**
-
-- **Unsaved edits in a document too large to reopen** are deleted after 30 days (#2619).
-- **A document can outgrow the sync limit while open**, and then stops syncing (#2618).
-
 **In if ready, otherwise the next release:**
 
-- **Tandem's own Claude against current Claude Code:** #2727, #2678, #2387, #2339 and the rest of #2145,
-  tested together and decided once. #2479 (it inherits every API key in the environment) belongs with them.
+- **Tandem's own Claude inherits every API key in the environment** (#2479).
 - **One access token per computer** (#2570).
 - **`.pmd` saves:** a bold or italic that can't be written blocks the whole save (#2799), and a save
   drops the file's recorded page layout (no issue yet).
@@ -71,17 +65,14 @@ None of these has an issue yet; file one when its work starts.
 Not scheduled, in no order.
 
 - **Opening `.tex` files.** 1.3 covers formulas inside Markdown.
-- **Which AI wrote a comment** (#2115, #2455). Every MCP client is stored as author `"claude"`.
-- **Making a read-only document editable** (#1590).
-- **Linux AppImage sound** (#2575), and notifications: focus is lost when one closes, and a screen reader
-  may not announce a new one (#2489).
+- **Which AI wrote a comment** (#2455). Every MCP client is stored as author `"claude"`.
 - **Exporting an annotated document as PDF**, for formats other than `.pmd`.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.
 - **Dependency majors:** hocuspocus 4 (#2099) and TypeScript 7 (#1857).
 - **Serving the new MCP protocol** alongside the old one (#1505), and what depends on it: event
-  subscriptions (#2781) and a skill served over MCP (#2582, #2628).
+  subscriptions (#2781) and a skill served over MCP (#2582).
 - **Tandem's [Cowork setup](glossary.md#cowork-setup)** (#2134, [ADR-055](decisions.md#adr-055-cowork-setup-ships-dark)),
-  with macOS and Linux (#316, #317) and #1373 behind it. Built, and switched off.
+  with macOS and Linux behind it. Built, and switched off.
 - **The non-loopback bind** (#2141, ADR-056), with the #1906 decision behind it. Built, and switched off.
 - **Remote access for cloud-only Claude surfaces (Claude Duet, mobile without Desktop) through a sign-in relay.** Tracked in #2739. Not supported; [integrations.md](integrations.md) still lists claude.ai web chat as not supported, deliberately left as is for now (Bryan, 2026-12-11). One observation, not a support claim: on 2026-12-11 a claude.ai cloud session with Claude Desktop running on the same computer reached Tandem through Desktop's local MCP entry. Claude Duet runs on its own cloud computer and could not reach Tandem, even when opened inside Claude Desktop (Bryan's test, 2026-12-11). The shape on the table: Tandem opens an outbound connection to a Cloudflare Worker on `tandem.ink`, which serves as a remote MCP connector with its own OAuth sign-in (the per-user sign-in claude.ai offers; a connector with no sign-in is open to anyone holding its URL, so the relay must never run without one) and delivers calls to a dedicated listener or gateway on the user's computer. Sign-in need not mean user accounts: the open option is a one-time pairing code that Tandem shows. Using the licence key itself is weaker, since it is a signed document rather than a secret and carries the buyer's email ([licensing-explained.md](licensing-explained.md)). Never deliver into, tunnel to or forward to the existing `127.0.0.1` listener: a loopback caller needs no token and gets write access (the ADR-056 warning). The remote listener treats every caller as remote and offers a narrowed tool set, because `tandem_open` has no root containment (#1666) and callers can name write destinations (#1654). Shipping it is a new AI surface that joins `aiRefusal()` (Critical Rule 9 in CLAUDE.md), reopens #1952 under its stated condition and needs its own entries in [security.md](security.md#open-findings). Not scheduled.
 - **Merge and conflicts:** three-way merge and a side-by-side view. Today it is keep or reload.
@@ -89,18 +80,13 @@ Not scheduled, in no order.
 - **RANGE_MOVED auto-retry.** The caller retries with relocated coordinates today.
 - **Document groups:** named groups, cross-reference tools, split panes.
 - **Review mode:** a threshold banner and document dimming.
-- **Platform follow-ups:** #552 (KDE titlebar), #630 (failures when opening a file from the OS), and the
-  Linux tray on GNOME without a StatusNotifier host, where closing the window can leave no way back but
+- **Linux tray** on GNOME without a StatusNotifier host, where closing the window can leave no way back but
   the app grid (noted in #2359).
 - **A standalone mode** with a direct Anthropic API connection and no MCP client.
 - **Open issues carried over from the v1.0 list:**
-  - Claude: #2286 (tools in `default` permission mode; fixed, a desktop run owed), #2484 (an acknowledged
-    chat message left unanswered), #2041 (Windows gives Claude no time to finish on a forced shutdown),
-    #2186 (a beta tester's messages not reaching Claude Desktop), #1354 and #1704 (setup paths that
-    can't work), #2515 (troubleshooting copy).
-  - Desktop: #2160 (start-at-login can register for every Windows user).
-  - Large documents: #2610. Large Markdown is refused instead of freezing Tandem; the parser is still slow.
-  - Licensing and tests: #2244 (Paddle sandbox checks), #1911 (cold-cache test timeouts).
+  - Claude: #2484 (an acknowledged chat message left unanswered), #2041 (Windows gives Claude no time to
+    finish on a forced shutdown), #1335 (a plugin that carries its own files) and #1704 (setup paths that
+    can't work).
 - **Also open:** more AI clients validated, server auto-stop on idle, an authorship gutter, author avatars,
   compact density, a mobile layout, a PWA, spreadsheets, drawing, and a code editing mode.
 

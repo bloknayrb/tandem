@@ -3,6 +3,10 @@
  * "Tandem's Claude" in Settings → AI Assistant (#2195): how Tandem's own
  * background Claude starts, and how long it runs. The host puts it in its section.
  *
+ * It is also where the user answers for a Claude that Claude Code itself
+ * stopped or limited: another account (#2727), a refused start (#2339), or a
+ * safety check that never runs (#2387, #2678).
+ *
  * Four rules this component exists to keep:
  *   - **Partial saves.** Each control sends only its own field. A whole-object
  *     save from a stale view (a second window, this tab opened before the chat
@@ -18,9 +22,12 @@
  *   - **The server's message is never rendered.** Fixed strings per `code`,
  *     the same invariant as the working-directory section beside this one.
  */
-import { onDestroy } from "svelte";
+
+import { onDestroy, tick } from "svelte";
 import { API_LAUNCHER_SETTINGS } from "../../../shared/api-paths";
+import { appliedUnsavedMessage } from "../../../shared/launcher/applied-unsaved";
 import {
+  type ActionsUnchecked,
   BOUND_TRANSPORT_KINDS,
   type BoundTransportKind,
   isLauncherIdleMinutes,
@@ -35,13 +42,27 @@ import {
   type LauncherSettingsPatch,
   type LauncherStartMode,
   parseLauncherSettings,
+  type StartRefusal,
 } from "../../../shared/launcher/contract";
+import { ERROR_CODE_OWN_WINDOW_ONLY } from "../../../shared/models/contract";
 import {
-  fetchLauncherStatus,
-  OFF_NOT_SAVED_MESSAGE,
+  carryOnAfterAccountSwitch,
+  retryTandemClaude,
   saveLauncherSettings,
+  startFreshClaudeCode,
 } from "../../actions/builtin.svelte.js";
+import { fetchLauncherStatus } from "../../actions/launcher-requests.js";
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
+import { settingsSection } from "../../settings/destinations";
+import { settingsNav } from "../../settings/nav";
+import {
+  ACCOUNT_CHANGED_TEXT,
+  actionsUncheckedText,
+  CARRY_ON_LABEL,
+  START_FRESH_LABEL,
+  startRefusedText,
+} from "../../status/launcher-stop-copy";
+import { otherAgent } from "../../status/tandem-agent.svelte";
 import { API_BASE } from "../../utils/fileUpload";
 import "../warning-box.css";
 import SettingsLink from "./SettingsLink.svelte";
@@ -91,6 +112,9 @@ const BOUND_TRANSPORT_LABELS: Record<BoundTransportKind, string> = {
 };
 
 let settings = $state<LauncherSettings | null>(null);
+/** What the server last said, to go back to when a save and its re-read both
+ * fail: a control must not show a choice nobody has. */
+let confirmed: LauncherSettings | null = null;
 let readOnly = $state(false);
 /** The file could not be read: the controls show what Tandem is doing
  * (waiting for Start), and the first save rewrites the file. */
@@ -113,6 +137,19 @@ let boundTransports = $state<BoundTransportKind[]>([]);
  * 2026-11-27, "401 only signs out (Recommended)"): an access error, not a
  * sign-in one. An older server never sends it, so nothing new renders. */
 let accessDenied = $state(false);
+/** What Claude Code itself stopped or limited. Each answers a question only
+ * while Claude is the agent Tandem runs. */
+let accountChanged = $state(false);
+let startRefusal = $state<StartRefusal | null>(null);
+/** Refused for good, as against refused and being tried again by itself. */
+let refusedForGood = $state(false);
+let actionsUnchecked = $state<ActionsUnchecked | null>(null);
+/** One of the buttons above the settings is at work. */
+let acting = $state(false);
+const nav = settingsNav();
+/** Offer the skip switch once it has a reason to exist, and keep it for as long
+ * as this page is open: turning it off must not take it from under the pointer. */
+let skipOffered = $state(false);
 /** The idle-minutes field's own text, so an invalid entry can be shown and
  * corrected without being saved. */
 let idleText = $state("");
@@ -130,10 +167,12 @@ let saving = false;
 /** Patches waiting behind the save in flight, merged — latest value wins. */
 let queued: LauncherSettingsPatch | null = null;
 
-function errorForCode(code: string | undefined): string {
+function errorForCode(code: string | undefined, sent: LauncherSettingsPatch): string {
   switch (code) {
     case LAUNCHER_ERROR_OFF_NOT_SAVED:
-      return OFF_NOT_SAVED_MESSAGE;
+      return appliedUnsavedMessage(sent) ?? "Couldn't save this setting.";
+    case ERROR_CODE_OWN_WINDOW_ONLY:
+      return "This can only be turned on in Tandem's own window.";
     case LAUNCHER_ERROR_SETTINGS_NEWER:
       return "These settings were saved by a newer version of Tandem. Update Tandem to change them.";
     case LAUNCHER_ERROR_IN_PROGRESS:
@@ -153,6 +192,8 @@ function show(next: LauncherSettings): void {
     idleText = String(next.idleMinutes);
   }
   settings = next;
+  confirmed = next;
+  if (next.skipSafetyCheck) skipOffered = true;
 }
 
 /** Read the stored settings. Also the rollback after a failed save. */
@@ -190,19 +231,34 @@ async function loadSettings(): Promise<void> {
  * nothing until it is reopened. */
 const STATUS_REREAD_MS = 5_000;
 let rereadTimer: ReturnType<typeof setTimeout> | null = null;
+/** Until when to keep reading after an action: a Claude that starts and is then
+ * stopped by the same question shows nothing in between. */
+let rereadUntil = 0;
+const AFTER_ACTION_MS = 30_000;
 
 function scheduleReread(): void {
   if (!mounted || rereadTimer !== null) return;
-  if (!bindFailed && !accessDenied && boundTransports.length === 0) return;
+  const diagnosed =
+    bindFailed ||
+    accessDenied ||
+    accountChanged ||
+    startRefusal !== null ||
+    actionsUnchecked !== null ||
+    boundTransports.length > 0;
+  if (!diagnosed && Date.now() >= rereadUntil) return;
   rereadTimer = setTimeout(() => {
     rereadTimer = null;
     void checkLauncherPresent();
   }, STATUS_REREAD_MS);
 }
 
+/** Only the newest read counts: one sent before a click can answer after it. */
+let statusRead = 0;
+
 async function checkLauncherPresent(): Promise<void> {
+  const read = ++statusRead;
   const status = await fetchLauncherStatus();
-  if (!mounted) return;
+  if (!mounted || read !== statusRead) return;
   if (!status.ok) {
     scheduleReread();
     return;
@@ -213,6 +269,11 @@ async function checkLauncherPresent(): Promise<void> {
     // malformed field reads as absent.
     bindFailed = value.bindFailed === true;
     accessDenied = value.running && value.accessDenied === true;
+    actionsUnchecked = (value.running && value.actionsUnchecked) || null;
+    if (actionsUnchecked !== null) skipOffered = true;
+    accountChanged = !value.running && value.lastError === "account-changed";
+    refusedForGood = !value.running && value.lastError === "start-refused";
+    startRefusal = value.running ? null : (value.startRefusal ?? (refusedForGood ? "other" : null));
     const rows: unknown = value.running ? value.boundTransports : undefined;
     boundTransports = Array.isArray(rows)
       ? rows
@@ -226,11 +287,37 @@ async function checkLauncherPresent(): Promise<void> {
   }
   bindFailed = false;
   accessDenied = false;
+  actionsUnchecked = null;
+  accountChanged = false;
+  refusedForGood = false;
+  startRefusal = null;
   boundTransports = [];
   launcherAbsent = value.reason === "stdio-mode" || value.reason === "disabled-by-env";
 }
 
 void Promise.all([loadSettings(), checkLauncherPresent()]);
+
+/**
+ * Run a button above the settings, then read what came of it. The button goes
+ * away with its box, so focus that was on it moves to the section's heading.
+ */
+function act(run: (onDone: () => void) => void): void {
+  if (acting) return;
+  acting = true;
+  run(() => void afterAction());
+}
+
+async function afterAction(): Promise<void> {
+  rereadUntil = Date.now() + AFTER_ACTION_MS;
+  await checkLauncherPresent();
+  if (!mounted) return;
+  acting = false;
+  await tick();
+  const boxGone = !accountChanged && !refusedForGood;
+  if (boxGone && (document.activeElement === null || document.activeElement === document.body)) {
+    nav?.goTo(settingsSection("tandem-claude"));
+  }
+}
 
 async function save(patch: LauncherSettingsPatch): Promise<void> {
   if (saving) {
@@ -240,26 +327,28 @@ async function save(patch: LauncherSettingsPatch): Promise<void> {
   saving = true;
   onBusyChange?.(true);
   saveError = null;
-  let startModeChanged = false;
+  let launcherChanged = false;
   let next: LauncherSettingsPatch | null = patch;
   while (next !== null) {
     const result = await saveLauncherSettings(next);
     if (!mounted) return;
     if (!result.ok) {
-      saveError = errorForCode(result.code);
+      saveError = errorForCode(result.code, next);
       queued = null;
       saving = false;
       onBusyChange?.(false);
-      // Claude did stop, so the status bar and chat panel must re-read.
-      if (result.code === LAUNCHER_ERROR_OFF_NOT_SAVED) {
+      // Claude did stop, or an earlier save in this run changed it, so the
+      // status bar and chat panel must re-read.
+      if (launcherChanged || result.code === LAUNCHER_ERROR_OFF_NOT_SAVED) {
         window.dispatchEvent(new CustomEvent("tandem:launcher-changed"));
       }
       // Roll the controls back to what is stored, read fresh rather than
       // trusting the pre-click copy.
       await loadSettings();
+      if (mounted && loadError !== null && confirmed !== null) show(confirmed);
       return;
     }
-    if (next.startMode !== undefined) startModeChanged = true;
+    if (next.startMode !== undefined || next.skipSafetyCheck !== undefined) launcherChanged = true;
     next = queued;
     queued = null;
     // Shown only once nothing is queued behind it: rendering an intermediate
@@ -270,9 +359,12 @@ async function save(patch: LauncherSettingsPatch): Promise<void> {
   saving = false;
   onBusyChange?.(false);
   unreadable = false;
-  // Only the start mode changes what the status bar and chat panel show
-  // (choosing Off stops Claude), so only it asks them to re-read.
-  if (startModeChanged) window.dispatchEvent(new CustomEvent("tandem:launcher-changed"));
+  // Only these change what the status bar and chat panel show (Off stops
+  // Claude, the safety-check switch restarts it), so only they ask for a re-read.
+  if (launcherChanged) {
+    window.dispatchEvent(new CustomEvent("tandem:launcher-changed"));
+    void checkLauncherPresent();
+  }
 }
 
 /** Show a change at once, then save that field alone. */
@@ -282,6 +374,7 @@ function apply(patch: LauncherSettingsPatch): void {
   if (
     next.startMode === settings.startMode &&
     next.lifetime === settings.lifetime &&
+    next.skipSafetyCheck === settings.skipSafetyCheck &&
     next.idleMinutes === settings.idleMinutes
   ) {
     return;
@@ -301,6 +394,8 @@ function commitIdleMinutes(): void {
 }
 
 const controlsDisabled = $derived(settings === null || readOnly);
+/** Turning the check back on is never refused, not even over a newer file. */
+const skipDisabled = $derived(controlsDisabled && settings?.skipSafetyCheck !== true);
 </script>
 
 <div class="tc-section" data-testid="settings-modal-tandem-claude">
@@ -344,6 +439,85 @@ const controlsDisabled = $derived(settings === null || readOnly);
     </div>
   {/if}
 
+  {#if !startModeOnly && otherAgent() === null}
+    {#if accountChanged}
+      <div class="tandem-warning-box tc-warning" data-testid="settings-modal-tandem-claude-account">
+        <div role="status">{ACCOUNT_CHANGED_TEXT}</div>
+        <div class="tc-actions">
+          <button
+            type="button"
+            class="settings-action"
+            aria-disabled={acting}
+            onclick={() => act(carryOnAfterAccountSwitch)}
+            data-testid="settings-modal-tandem-claude-carry-on">{CARRY_ON_LABEL}</button
+          >
+          <button
+            type="button"
+            class="settings-action"
+            aria-disabled={acting}
+            onclick={() => act(startFreshClaudeCode)}
+            data-testid="settings-modal-tandem-claude-start-fresh">{START_FRESH_LABEL}</button
+          >
+        </div>
+      </div>
+    {:else if startRefusal !== null}
+      <div class="tandem-warning-box tc-warning" data-testid="settings-modal-tandem-claude-refused">
+        <div role="status">
+          {startRefusedText(startRefusal)}
+          {refusedForGood
+            ? "Claude's conversation is kept."
+            : "Tandem is trying again by itself, and Claude's conversation is kept."}
+        </div>
+        {#if refusedForGood}
+          <div class="tc-actions">
+            <button
+              type="button"
+              class="settings-action"
+              aria-disabled={acting}
+              onclick={() => act(retryTandemClaude)}
+              data-testid="settings-modal-tandem-claude-retry">Try again</button
+            >
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if actionsUnchecked !== null}
+      <div
+        role="status"
+        class="tandem-warning-box tc-warning"
+        data-testid="settings-modal-tandem-claude-unchecked"
+        data-cause={actionsUnchecked}
+      >
+        {actionsUncheckedText(actionsUnchecked, settings?.skipSafetyCheck === true)}
+        {#if settings?.skipSafetyCheck !== true}
+          You can also let it edit and save without the check, below.
+        {/if}
+      </div>
+    {/if}
+  {/if}
+  {#if !startModeOnly && skipOffered}
+    <fieldset class="tc-fieldset" disabled={skipDisabled}>
+      <legend class="settings-hint tc-legend">What may it do without a safety check?</legend>
+      <label class="tc-option">
+        <input
+          type="checkbox"
+          checked={settings?.skipSafetyCheck === true}
+          onchange={(e) => apply({ skipSafetyCheck: e.currentTarget.checked })}
+          data-testid="settings-modal-tandem-claude-skip-check"
+        />
+        <span>
+          Let it edit and save without the check
+          <span class="tc-option-hint">
+            Off unless you turn it on. While it's on, Tandem's Claude changes and saves the documents
+            open in Tandem without asking, even when the check works. Hidden instructions in a
+            document could make it do that too. Opening another file still needs the check, so open
+            it yourself. If Tandem's Claude is running, changing this restarts it and keeps its
+            conversation.
+          </span>
+        </span>
+      </label>
+    </fieldset>
+  {/if}
   {#if !startModeOnly && bindFailed}
     <!-- Ownership design §8.7: the reason, and no Start (a restart reproduces
          it). The remedies are the install's: the setup wizard and doctor. -->
@@ -520,6 +694,12 @@ const controlsDisabled = $derived(settings === null || readOnly);
   /* Box and colours come from `.tandem-warning-box`. */
   .tc-warning {
     font-size: 11px;
+  }
+  .tc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--tandem-space-2);
+    margin-top: var(--tandem-space-2);
   }
   .tc-bound-list {
     margin: 0;

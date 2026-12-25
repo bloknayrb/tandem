@@ -12,7 +12,9 @@ import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import TableRow from "@tiptap/extension-table-row";
 import Underline from "@tiptap/extension-underline";
+import type { Plugin, Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { CodeBlockFenceMeta } from "./extensions/code-block-meta";
 import { FootnoteRefMark } from "./extensions/footnote-ref";
 import { ListItemCheckbox } from "./extensions/list-item-checkbox";
@@ -36,6 +38,36 @@ import {
 const V2_AUTOLINK_GUARD =
   /^(?:(?:http|https|ftp|ftps|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z0-9+.-]+(?:[^a-z+.-:]|$))/i;
 
+// `notes.md` is a file here far more often than a site in Moldova: typing or
+// pasting that name must not link it to http://notes.md. With a scheme it links.
+const BARE_MD_NAME = /^[^\s/:@]+\.md$/i;
+
+/** The key ProseMirror derives from Tiptap's `new PluginKey("autolink")`: `autolink$`, `autolink$1`… */
+const AUTOLINK_KEY = "autolink$";
+
+/**
+ * Tiptap's autolink reads every document change as typing, and a document
+ * arriving from the server is one: opening `# README.md` turned its title into a
+ * link, marked the file unsaved, and the autosave wrote the link into it (#2362).
+ * So it sees no change the Yjs sync brings in, nor what another plugin appended
+ * to one. An undo comes in the same way, and brings its own links back.
+ */
+function onlyOwnEdits(plugins: Plugin[]): Plugin[] {
+  const autolink = plugins.find((p) =>
+    (p as unknown as { key: string }).key.startsWith(AUTOLINK_KEY),
+  );
+  const append = autolink?.spec.appendTransaction;
+  if (!autolink || !append) throw new Error("Tiptap's autolink plugin was not found");
+  autolink.spec.appendTransaction = (trs, oldState, newState) =>
+    trs.some(cameFromSync) ? null : append.call(autolink, trs, oldState, newState);
+  return plugins;
+}
+
+function cameFromSync(tr: Transaction): boolean {
+  const root = (tr.getMeta("appendedTransaction") as Transaction | undefined) ?? tr;
+  return [tr, root].some((t) => t.getMeta(ySyncPluginKey)?.isChangeOrigin === true);
+}
+
 // Link mark that surfaces the destination URL on hover via a native `title`
 // tooltip (issue #996). The base `@tiptap/extension-link` renderHTML emits the
 // `href` (plus our configured rel/target) but no title, so links give no hover
@@ -57,7 +89,13 @@ const V2_AUTOLINK_GUARD =
 // It also strips the configured `target="_blank"` from non-external hrefs — see
 // the comment at that branch for why the attribute is a double-open on internal
 // links but a safety net on external ones.
+//
+// `addProseMirrorPlugins` keeps autolink to what the user types or pastes here
+// (`onlyOwnEdits`).
 const LinkWithHoverTitle = Link.extend({
+  addProseMirrorPlugins() {
+    return onlyOwnEdits(this.parent?.() ?? []);
+  },
   renderHTML(props) {
     const out = this.parent?.(props) ?? [
       "a",
@@ -421,12 +459,13 @@ export function buildSchemaExtensions(): AnyExtension[] {
       // the substitution now answers differently on bare domains. The gate is
       // therefore pinned VERBATIM to v2's pattern
       // (`@tiptap/extension-link@2.27.2`, `isAllowedUri` core): measured
-      // example.com/path → false, notes.md → true, docs/spec.md → false,
-      // https/mailto///ftp → true. Do NOT "simplify" this back to the vendored
+      // example.com/path → false, docs/spec.md → false, https/mailto///ftp →
+      // true. (It says true to notes.md, which `BARE_MD_NAME` refuses.) Do NOT "simplify" this back to the vendored
       // guard — that re-opens #1377 silently. If a custom protocol is ever
       // configured above it must be threaded through here too, exactly as
       // before.
-      shouldAutoLink: (url) => V2_AUTOLINK_GUARD.test(url.replace(/\s/g, "")),
+      shouldAutoLink: (url) =>
+        V2_AUTOLINK_GUARD.test(url.replace(/\s/g, "")) && !BARE_MD_NAME.test(url),
     }),
     // Block-level image node (issue #153). Renders `![alt](url)` markdown
     // (round-tripped through mdast-ydoc) and embedded .docx images (mammoth

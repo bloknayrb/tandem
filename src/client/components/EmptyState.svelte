@@ -1,6 +1,13 @@
 <script lang="ts">
 import { DISCONNECT_DEBOUNCE_MS } from "../../shared/constants";
-import type { AiChip } from "../hooks/useAiReadiness.svelte";
+import type { StartRefusal } from "../../shared/launcher/contract";
+import type { AiChip } from "../status/ai-cta";
+import {
+  ACCOUNT_CHANGED_TEXT,
+  CARRY_ON_LABEL,
+  START_FRESH_LABEL,
+  startRefusedText,
+} from "../status/launcher-stop-copy";
 import { type AiNotice, aiOffCopy } from "../utils/license-ui";
 
 interface Props {
@@ -14,6 +21,8 @@ interface Props {
    *   `"connect"` → never configured.
    *   `"setup"`   → configured but stopped with the CLI apparently missing.
    *   `"sign-in"` → configured but stopped because the CLI is not signed in.
+   *   `"account-choice"` → Claude Code uses another account (#2727).
+   *   `"start-refused"` → Claude Code said why it would not start (#2339).
    *   `"restart"` → configured but stopped for any other reason.
    *   `"ai-off"`  → the licence refuses the AI (#1521); opens Settings →
    *               License. Its branch keys on `aiNotice`, which carries the copy.
@@ -43,6 +52,12 @@ interface Props {
    * expecting a safe retry must never destroy their session; see #1268).
    */
   onStartFreshClaude?: () => void;
+  /** The two actions of the chips Claude Code itself stopped. Required, like
+   * `onStartClaude`. */
+  onCarryOnClaude: () => void;
+  onRetryClaude: () => void;
+  /** `aiReadiness.launcherStartRefusal`, for the `start-refused` copy. */
+  startRefusal: StartRefusal | null;
   /** The Start control (#2195), for the `start` chip. Required, so a mount
    * that forgets it is a type error rather than a dead button. */
   onStartClaude: () => void;
@@ -65,6 +80,9 @@ let {
   onConnectAi,
   onRestartClaude,
   onStartFreshClaude,
+  onCarryOnClaude,
+  onRetryClaude,
+  startRefusal,
   onStartClaude,
   aiNotice,
   onOpenLicenseSettings,
@@ -206,6 +224,39 @@ $effect(() => {
           Check again
         </button>
       </div>
+    {:else if connected && aiChip === "account-choice"}
+      <p class="empty-sub empty-sub-secondary empty-sub-wide">{ACCOUNT_CHANGED_TEXT}</p>
+      <div class="empty-actions">
+        <button
+          class="empty-cta"
+          data-testid="empty-state-carry-on"
+          data-ai-chip="account-choice"
+          onclick={onCarryOnClaude}
+        >
+          {CARRY_ON_LABEL}
+        </button>
+        <button
+          class="empty-link"
+          data-testid="empty-state-account-start-fresh"
+          data-ai-chip="account-choice"
+          onclick={onStartFreshClaude}
+        >
+          {START_FRESH_LABEL}
+        </button>
+      </div>
+    {:else if connected && aiChip === "start-refused"}
+      <!-- No Start Fresh here: the conversation is not what is wrong. -->
+      <p class="empty-sub empty-sub-secondary empty-sub-wide">{startRefusedText(startRefusal)}</p>
+      <div class="empty-actions">
+        <button
+          class="empty-cta"
+          data-testid="empty-state-retry-claude"
+          data-ai-chip="start-refused"
+          onclick={onRetryClaude}
+        >
+          Try again
+        </button>
+      </div>
     {:else if connected && aiChip === "restart"}
       <p class="empty-sub empty-sub-secondary">Claude Code has stopped.</p>
       <div class="empty-actions">
@@ -306,6 +357,13 @@ $effect(() => {
   .empty-sub-secondary {
     margin: 14px 0 0;
     color: var(--tandem-fg-faint);
+  }
+
+  /* Three sentences that have to be read before choosing. */
+  .empty-sub-wide {
+    max-width: 44ch;
+    margin-bottom: 14px;
+    color: var(--tandem-fg-muted);
   }
 
   .empty-actions {

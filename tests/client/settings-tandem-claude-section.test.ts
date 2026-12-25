@@ -12,13 +12,16 @@
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type ActionExecutor, mountActionExecutor } from "../../src/client/actions/executor";
 import SettingsTandemClaudeSection from "../../src/client/components/settings-tabs/SettingsTandemClaudeSection.svelte";
 import { API_BASE } from "../../src/client/utils/fileUpload";
 import {
   API_LAUNCHER_NONCE,
+  API_LAUNCHER_RELAUNCH,
   API_LAUNCHER_SETTINGS,
   API_LAUNCHER_STATUS,
 } from "../../src/shared/api-paths";
+import { makeActionDeps } from "./actions/deps-bag";
 
 const SETTINGS_URL = `${API_BASE}${API_LAUNCHER_SETTINGS}`;
 
@@ -500,5 +503,157 @@ describe("SettingsTandemClaudeSection — the failed bind and the bound transpor
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("SettingsTandemClaudeSection — what Claude Code itself stopped or limited", () => {
+  const RUNNING = {
+    available: true,
+    running: true,
+    reaperPid: 1,
+    cwd: "/home/test",
+    sessionId: "<set>",
+    resuming: false,
+  };
+  const STOPPED = { available: true, running: false };
+  const ID = "settings-modal-tandem-claude";
+  const has = (container: HTMLElement, id: string) =>
+    container.querySelector(`[data-testid='${ID}-${id}']`) !== null;
+
+  let executor: ActionExecutor;
+  let relaunches: unknown[];
+  let status: unknown;
+
+  beforeEach(() => {
+    executor = mountActionExecutor(makeActionDeps({}));
+    relaunches = [];
+    status = RUNNING;
+    const inner = fetchSpy.getMockImplementation() as (
+      url: RequestInfo | URL,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchSpy.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === `${API_BASE}${API_LAUNCHER_STATUS}`) return json(200, status);
+      if (String(url) === `${API_BASE}${API_LAUNCHER_RELAUNCH}`) {
+        relaunches.push(JSON.parse(init?.body as string));
+        status = RUNNING;
+        return json(200, { ok: true });
+      }
+      return inner(url, init);
+    });
+  });
+  afterEach(() => executor.dispose());
+
+  it("asks the account question, says where the conversation goes, and carries on", async () => {
+    status = { ...STOPPED, lastError: "account-changed" };
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    expect(q(container, `${ID}-account`).textContent).toContain(
+      "sends the earlier conversation to the account",
+    );
+    expect(has(container, "start-fresh")).toBe(true);
+    await fireEvent.click(q(container, `${ID}-carry-on`));
+    await flush();
+    expect(relaunches).toEqual([{ allowAccountSwitch: true, nonce: "n" }]);
+    expect(has(container, "account")).toBe(false);
+  });
+
+  it("a refused start offers Try again only once Tandem has stopped trying", async () => {
+    status = { ...STOPPED, restartPending: true, startRefusal: "config" };
+    const trying = render(SettingsTandemClaudeSection);
+    await flush();
+    expect(q(trying.container, `${ID}-refused`).textContent).toContain("trying again by itself");
+    expect(has(trying.container, "retry")).toBe(false);
+    cleanup();
+
+    status = { ...STOPPED, lastError: "start-refused", startRefusal: "config" };
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    await fireEvent.click(q(container, `${ID}-retry`));
+    await flush();
+    expect(relaunches).toEqual([{ nonce: "n" }]);
+  });
+
+  it("does not show the skip switch until there is a reason for it", async () => {
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    expect(has(container, "skip-check")).toBe(false);
+    expect(has(container, "unchecked")).toBe(false);
+  });
+
+  it("an unchecked Claude explains itself, and the switch says what it allows and saves itself alone", async () => {
+    status = { ...RUNNING, actionsUnchecked: "no-check" };
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    expect(q(container, `${ID}-unchecked`).textContent).toContain("can't open, edit or save");
+    const skip = q<HTMLInputElement>(container, `${ID}-skip-check`);
+    expect(skip.checked).toBe(false);
+    const label = (skip.closest("label")?.textContent ?? "").replace(/\s+/g, " ");
+    expect(label).toContain("without asking");
+    expect(label).toContain("Hidden instructions in a document could make it do that too");
+    await fireEvent.click(skip);
+    await flush();
+    expect(posts).toEqual([{ skipSafetyCheck: true }]);
+    expect(q(container, `${ID}-unchecked`).textContent).toContain("can still edit and save");
+  });
+
+  it("the switch stays while the page is open after it is turned off", async () => {
+    stored = { ...stored, skipSafetyCheck: true } as typeof stored;
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    const skip = q<HTMLInputElement>(container, `${ID}-skip-check`);
+    expect(skip.checked).toBe(true);
+    await fireEvent.click(skip);
+    await flush();
+    expect(posts).toEqual([{ skipSafetyCheck: false }]);
+    expect(q<HTMLInputElement>(container, `${ID}-skip-check`).checked).toBe(false);
+  });
+
+  it("the check can be turned back on over settings a newer Tandem saved, and stays shown so", async () => {
+    let body = {
+      settings: { ...stored, skipSafetyCheck: true },
+      readOnly: true,
+    };
+    getBody = () => body;
+    postResponder = () => {
+      body = { ...body, settings: { ...body.settings, skipSafetyCheck: false } };
+      return json(409, { code: "LAUNCHER_OFF_NOT_SAVED" });
+    };
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    const skip = () => q<HTMLInputElement>(container, `${ID}-skip-check`);
+    expect(skip().closest("fieldset")?.disabled).toBe(false);
+    expect(q(container, `${ID}-start-auto`).closest("fieldset")?.disabled).toBe(true);
+    await fireEvent.click(skip());
+    await flush();
+    expect(posts).toEqual([{ skipSafetyCheck: false }]);
+    expect(skip().checked).toBe(false);
+    // On again is a change this file refuses.
+    expect(skip().closest("fieldset")?.disabled).toBe(true);
+  });
+
+  it("goes back to the last known choice when neither the save nor the re-read gets through", async () => {
+    stored = { ...stored, skipSafetyCheck: true } as typeof stored;
+    postResponder = () => {
+      getBody = () => null;
+      return json(500, {});
+    };
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    await fireEvent.click(q(container, `${ID}-skip-check`));
+    await flush();
+    expect(q<HTMLInputElement>(container, `${ID}-skip-check`).checked).toBe(true);
+  });
+
+  it("a check that came back but was not saved does not claim Claude is off", async () => {
+    stored = { ...stored, skipSafetyCheck: true } as typeof stored;
+    postResponder = () => json(409, { code: "LAUNCHER_OFF_NOT_SAVED" });
+    const { container } = render(SettingsTandemClaudeSection);
+    await flush();
+    await fireEvent.click(q(container, `${ID}-skip-check`));
+    await flush();
+    const err = q(container, `${ID}-save-error`).textContent ?? "";
+    expect(err).toContain("checked again now");
+    expect(err).not.toContain("off now");
   });
 });

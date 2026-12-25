@@ -107,6 +107,31 @@ test("clicking a bare nested relative .md link opens the target as a new tab (#1
   }
 });
 
+test("links to a file name with a space open it, encoded or not (#1421)", async ({ page }) => {
+  const dir = createFixtureDir("link-source.md");
+  try {
+    fs.writeFileSync(path.join(dir, "first draft.md"), "# First Draft\n\nReached by %20.\n");
+    fs.writeFileSync(path.join(dir, "second draft.md"), "# Second Draft\n\nReached by a space.\n");
+    const source = path.join(dir, "link-spaces.md");
+    fs.writeFileSync(
+      source,
+      "# Spaces\n\n[encoded](first%20draft.md) and [plain](<second draft.md>)\n",
+    );
+    await mcp.callTool("tandem_open", { filePath: source });
+    await page.goto("/");
+    const editor = page.locator(".tandem-editor");
+    const tab = (name: string) => page.locator("[data-testid^='tab-name-']", { hasText: name });
+
+    await editor.locator("a", { hasText: "encoded" }).click({ timeout: 10_000 });
+    await expect(tab("first draft.md")).toBeVisible({ timeout: 10_000 });
+    await tab("link-spaces.md").click();
+    await editor.locator("a", { hasText: "plain" }).click({ timeout: 10_000 });
+    await expect(tab("second draft.md")).toBeVisible({ timeout: 10_000 });
+  } finally {
+    cleanupFixtureDir(dir);
+  }
+});
+
 test("an editor link shows a pointer cursor and a title tooltip with its destination (#996)", async ({
   page,
 }) => {

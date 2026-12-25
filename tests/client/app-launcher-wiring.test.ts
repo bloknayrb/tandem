@@ -45,6 +45,21 @@ describe("App launcher wiring (#2195)", () => {
     const fn = APP.slice(APP.indexOf("function aiCtaHandler("));
     expect(fn.slice(0, fn.indexOf("\n}\n"))).toMatch(/start: startClaude,/);
   });
+
+  // #2727, #2339: `onCarryOnClaude` sends a conversation to another account, so
+  // it must reach that action and no other, and only from its own button.
+  it("wires what Claude Code itself stopped to its own actions", () => {
+    const body = (name: string) => {
+      const fn = APP.slice(APP.indexOf(`function ${name}(`));
+      return fn.slice(0, fn.indexOf("\n}\n"));
+    };
+    expect(body("aiCtaHandler")).toMatch(/retry: retryClaude,/);
+    expect(body("aiCtaHandler")).not.toMatch(/carryOn/);
+    expect(body("carryOnClaude")).toMatch(/carryOnAfterAccountSwitch\(\);/);
+    expect(body("retryClaude")).toMatch(/retryTandemClaude\(\);/);
+    expect(APP).toMatch(/onCarryOnClaude=\{carryOnClaude\}/);
+    expect(APP).toMatch(/aiLauncherActionsUnchecked=\{aiReadiness\.launcherActionsUnchecked\}/);
+  });
 });
 
 describe("App resume-row wiring (#2196)", () => {

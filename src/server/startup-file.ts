@@ -1,4 +1,22 @@
+import { crossBasename } from "../shared/cross-basename.js";
+import { generateNotificationId } from "../shared/utils.js";
 import { openFromDisk } from "./documents/open.js";
+import { addStartupNotice } from "./startup-notices.js";
+
+/** The part of the notice that says why, where the user can act on it. */
+function reasonFor(err: unknown): string {
+  switch ((err as NodeJS.ErrnoException | null)?.code) {
+    case "FILE_TOO_LARGE":
+      return " It is too large for Tandem to open.";
+    case "ENOENT":
+      return " It was moved or deleted.";
+    case "EACCES":
+    case "EPERM":
+      return " Tandem does not have permission to read it.";
+    default:
+      return "";
+  }
+}
 
 /**
  * Open a file referenced by the `TANDEM_OPEN_FILE` env var, if set.
@@ -12,11 +30,14 @@ import { openFromDisk } from "./documents/open.js";
  * src/server/CLAUDE.md, "Startup document opens must precede server bind").
  *
  * Returns `true` when a doc was successfully opened, `false` otherwise (env
- * var unset OR open failed). Callers use the return value to decide whether
- * to skip the `welcome.md` fallback.
+ * var unset OR open failed). The `welcome.md` fallback goes by whether any
+ * document is open, not by this.
  *
- * Failures (bad path, unsupported extension, size limit, etc.) are logged but
- * not thrown — a broken `TANDEM_OPEN_FILE` should not abort startup.
+ * Failures (bad path, unsupported extension, size limit, etc.) are logged and
+ * shown, never thrown — a broken `TANDEM_OPEN_FILE` should not abort startup,
+ * and the user double-clicked that file, so landing on another document without
+ * a word is the bug (#630). No client is connected yet, hence a startup notice;
+ * it names the file, never its path or the raw error.
  */
 export async function maybeOpenStartupFile(envPath: string | undefined): Promise<boolean> {
   if (!envPath || envPath.trim() === "") return false;
@@ -29,6 +50,14 @@ export async function maybeOpenStartupFile(envPath: string | undefined): Promise
         err instanceof Error ? err.message : String(err)
       }`,
     );
+    addStartupNotice({
+      id: generateNotificationId(),
+      type: "general-error",
+      severity: "error",
+      message: `Tandem couldn't open "${crossBasename(envPath)}" when it started.${reasonFor(err)}`,
+      dedupKey: "startup-file-not-opened",
+      timestamp: Date.now(),
+    });
     return false;
   }
 

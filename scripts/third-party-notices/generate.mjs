@@ -57,6 +57,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_NODE_VERSION } from "../node-sidecar-version.mjs";
+import { uncoveredOverlaySettings } from "./config-overlays.mjs";
 import {
   byCodeUnit,
   chimeLicenceProblems,
@@ -587,19 +588,29 @@ function collectNpm() {
 }
 
 /**
- * Tauri merges tauri.<platform>.conf.json (and TAURI_CONFIG / --config) over
- * tauri.conf.json. This script reads only tauri.conf.json, so an overlay
- * could add resources or features it never sees. Refuse rather than guess.
+ * This script reads only tauri.conf.json, so refuse any overlay that could add
+ * resources or features it never sees (see config-overlays.mjs). A file named
+ * tauri.<platform>.conf.json is merged by its name, others through --config.
  */
 function refuseTauriConfigOverlays() {
-  const overlays = readdirSync(join(REPO, "src-tauri")).filter(
-    (f) => /^tauri\..+\.conf\.json5?$/.test(f) || /^Tauri(\..+)?\.toml$/.test(f),
-  );
-  if (overlays.length > 0 || process.env.TAURI_CONFIG) {
-    fail(
-      `Tauri config overlays present (${[...overlays, process.env.TAURI_CONFIG ? "TAURI_CONFIG" : ""].filter(Boolean).join(", ")}); ` +
-        "the notices read only tauri.conf.json. Teach desktopBundles and walkCrates to merge them first.",
-    );
+  const overlays = readdirSync(join(REPO, "src-tauri"))
+    .filter((f) => /^tauri\..+\.conf\.json5?$/.test(f) || /^Tauri(\..+)?\.toml$/.test(f))
+    .map((f) => [f, () => readFileSync(join(REPO, "src-tauri", f), "utf8")]);
+  const merged = process.env.TAURI_CONFIG;
+  if (merged) overlays.push(["TAURI_CONFIG", () => merged]);
+  for (const [name, read] of overlays) {
+    let uncovered;
+    try {
+      uncovered = uncoveredOverlaySettings(JSON.parse(read()));
+    } catch {
+      uncovered = ["(not readable as JSON)"];
+    }
+    if (uncovered.length > 0) {
+      fail(
+        `Tauri config overlay ${name} sets ${uncovered.join(", ")}; the notices read only ` +
+          "tauri.conf.json. Teach desktopBundles and walkCrates to merge it first.",
+      );
+    }
   }
 }
 
@@ -1086,7 +1097,8 @@ function runDesktop() {
           : []),
         ...(triple.includes("linux")
           ? [
-              "The Linux AppImage also bundles system libraries (GTK, WebKitGTK and their",
+              "The Linux AppImage also bundles system libraries (GTK, WebKitGTK, GStreamer with",
+              "the plugins that play sound, PulseAudio's client library, and their",
               "dependencies) taken from the build machine's distribution, under the licences of",
               "that distribution's packages.",
             ]
