@@ -166,6 +166,11 @@ function saveFirstViolations(source: string): string[] {
   const pre = block(src, "!macro NSIS_HOOK_PREINSTALL", "!macroend");
   const preCall = pre.search(/^\s*Call TandemSaveAndClose$/m);
   rule("runs in PREINSTALL, before its kill", preCall >= 0 && preCall < pre.indexOf("KillProcess"));
+  // By then the old version may be gone, so stopping would leave no Tandem.
+  rule(
+    "offers no Cancel in PREINSTALL",
+    /^\s*StrCpy \$TandemAsk 0\s+Call TandemSaveAndClose$/m.test(pre) && !/\bAbort\b/.test(pre),
+  );
   const un = block(src, "!macro NSIS_HOOK_PREUNINSTALL", "!macroend");
   const unCall = un.search(/^\s*Call un\.TandemSaveAndClose$/m);
   rule(
@@ -249,6 +254,12 @@ describe("the installer saves before it closes Tandem", () => {
       "runs in PREINSTALL, before its kill",
       /(!macro NSIS_HOOK_PREINSTALL[\s\S]*?)Call TandemSaveAndClose/,
       "$1",
+    ],
+    [
+      "a Cancel after the old version is gone",
+      "offers no Cancel in PREINSTALL",
+      "StrCpy $TandemAsk 0\n    Call",
+      "!insertmacro TandemSetAsk\n    Call",
     ],
     [
       "no PREUNINSTALL call",

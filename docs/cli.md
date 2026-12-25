@@ -194,7 +194,7 @@ Prints usage and exits.
 |---|---|
 | `npm run build` | Production build: typecheck, Vite client build, font-asset check, then tsup's five bundles — `dist/server`, `dist/cli`, `dist/channel`, `dist/monitor`, `dist/stdio-bridge` — then writes `dist/THIRD_PARTY_NOTICES.txt`. The client step is `scripts/build-client.mjs`, not a bare `vite build`. |
 | `npm run build:server` | tsup only — bundles server, CLI, channel shim, monitor and the stdio bridge into `dist/`. A missing `dist/stdio-bridge/` is not a build error: the generated `tandem` MCP entry silently falls back to bare `npx` behind a `log::warn!`. |
-| `npm run build:reaper` | Builds the `tandem-reaper` sidecar. Both declared `externalBin`s must exist or `cargo tauri dev/build` fails its existence check. |
+| `npm run build:reaper` | Builds the `tandem-reaper` sidecar. Both declared `externalBin`s must exist or `tauri dev` / `tauri build` fails its existence check. |
 | `npm run build:tauri` | Downloads the Node sidecar, builds `tandem-reaper`, then runs the Tauri production build with the repo's own `@tauri-apps/cli` — produces installers. |
 | `npm run check:fonts` | Validates that all referenced font assets are present. Requires a prior `npm run build`: it inspects the built `dist/client/index.html` and errors if that file is absent. |
 

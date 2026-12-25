@@ -37,7 +37,11 @@
 ;      uninstaller by default, which force-closes Tandem before `Section
 ;      Install`, so NSIS_HOOK_PREINSTALL alone would come too late.
 ;   2. NSIS_HOOK_PREINSTALL: silent and passive installs show no pages, and
-;      Tandem may have been opened again since the Welcome page.
+;      Tandem may have been opened again since the Welcome page. A passive
+;      upgrade never runs the old uninstaller first: Tauri reads the choice from
+;      a page that was not drawn, which counts as "do not uninstall".
+;      (Passive over an .msi install does uninstall first, without saving. Only
+;      someone typing /P gets there: the in-app updater has saved by then.)
 ;   3. NSIS_HOOK_PREUNINSTALL: a plain uninstall, and later versions' upgrades.
 ;
 ; Rules this depends on:
@@ -49,7 +53,7 @@
 ;   - The pid comes from whatever answers on the port, so it is only ever waited
 ;     on. Never terminate by it.
 ;   - Every step is bounded. A server that hangs or is gone delays the install
-;     by about 20 seconds at most and never stops it.
+;     by under 30 seconds and never stops it.
 ;   - curl by absolute path in the system folder, never by bare name, which
 ;     would search the user-writable install directory.
 ;
@@ -129,7 +133,9 @@ Function ${un}TandemSaveAndClose
             ${If} $0 P<> 0
                 StrCpy $TandemServer $0
                 ; Tandem's own server is always node-sidecar.exe. A different
-                ; program (an npm Tandem) is not ours to stop.
+                ; program (an npm Tandem) is not ours to stop. If its name can't be
+                ; read, ask anyway: a Tandem that is asked saves before it stops,
+                ; while a wrong "not ours" would lose the last words.
                 System::Call 'kernel32::QueryFullProcessImageNameW(p r0, i 0, w .r1, *i ${NSIS_MAX_STRLEN}) i .r2'
                 ${If} $2 <> 0
                     StrLen $2 "\${TANDEM_SERVER_EXE}"
@@ -182,21 +188,6 @@ Function ${un}TandemSaveAndClose
 FunctionEnd
 !macroend
 
-!macro NSIS_HOOK_PREFINISHPAGE
-    !insertmacro TandemSaveAndCloseFunction ""
-    !insertmacro TandemSaveAndCloseFunction "un."
-!macroend
-
-; MUI2 gives this to the next page defined, which is Tauri's Welcome page.
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE TandemWelcomeLeave
-Function TandemWelcomeLeave
-    StrCpy $TandemAsk 1
-    Call TandemSaveAndClose
-    ${If} $TandemAsk == "cancel"
-        Abort ; stay on the Welcome page
-    ${EndIf}
-FunctionEnd
-
 ; Silent, passive and update runs show no question.
 !macro TandemSetAsk
     StrCpy $TandemAsk 1
@@ -207,16 +198,32 @@ FunctionEnd
     ${EndIf}
 !macroend
 
+!macro NSIS_HOOK_PREFINISHPAGE
+    !insertmacro TandemSaveAndCloseFunction ""
+    !insertmacro TandemSaveAndCloseFunction "un."
+
+    Function TandemWelcomeLeave
+        !insertmacro TandemSetAsk
+        Call TandemSaveAndClose
+        ${If} $TandemAsk == "cancel"
+            Abort ; stay on the Welcome page
+        ${EndIf}
+    FunctionEnd
+!macroend
+
+; MUI2 gives this to the next page defined, which is Tauri's Welcome page.
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE TandemWelcomeLeave
+
 ; The kill below stays for what the function leaves alone: a node-sidecar.exe
 ; without the app (an MCP bridge started by another program) still locks the
 ; file about to be replaced. Tauri's CheckIfAppIsRunning, which runs right after
 ; this hook, only knows about the main binary.
+;
+; No question here: the old version may be uninstalled already, so a Cancel would
+; leave the user with no Tandem at all. It still saves before it closes.
 !macro NSIS_HOOK_PREINSTALL
-    !insertmacro TandemSetAsk
+    StrCpy $TandemAsk 0
     Call TandemSaveAndClose
-    ${If} $TandemAsk == "cancel"
-        Abort "Tandem is still open."
-    ${EndIf}
     nsis_tauri_utils::KillProcessCurrentUser "${TANDEM_SERVER_EXE}"
     Pop $R0
     Sleep 2000
