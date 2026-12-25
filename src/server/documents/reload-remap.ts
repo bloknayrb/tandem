@@ -94,8 +94,8 @@
  * Accept then rewrites the wrong span with nothing to object, because the probe
  * IS the record's own text.
  *
- * `surrogates: "ignore"` below is one of Critical Rule 4's stored/derived-offset
- * callers: every offset here is derived from a stored range or a diff, nothing is
+ * `surrogates: "ignore"` below is Critical Rule 4's one stored/derived-offset
+ * caller: every offset here is derived from a stored range or a diff, nothing is
  * written to a file, and a mid-pair endpoint (a range whose emoji was edited in
  * the editor) is legitimate.
  */

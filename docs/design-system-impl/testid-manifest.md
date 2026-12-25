@@ -613,6 +613,7 @@ site.
 
 ### Apply & collapsible primitives
 - `apply-changes-btn`, `convert-to-markdown-btn`, `fidelity-report-*` and `review-only-*` removed with Word support (ADR-061). A deliberate Rule 7 contract change.
+- `cowork-*`, `integration-wizard-cowork-*` and `settings-modal-cowork-suspense-fallback` removed with the Cowork setup (ADR-062). A deliberate Rule 7 contract change.
 - Collapsible passthrough: `testid ? \`{*}-toggle\` : undefined` (CollapsibleSection wrapper — actual selectors live at call sites)
 
 ### Empty states (3.11 D5)

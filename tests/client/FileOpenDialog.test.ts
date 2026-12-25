@@ -104,6 +104,25 @@ describe("FileOpenDialog unified (#378)", () => {
     );
   });
 
+  it("blames the file, not the server, when the browser can't read it", async () => {
+    const { container, findByText } = render(FileOpenDialog, { props: { onClose: vi.fn() } });
+    const file = new File(["x"], "x.md");
+    file.text = () => Promise.reject(new DOMException("gone", "NotReadableError"));
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file] });
+    await fireEvent.change(input);
+    expect(await findByText("The browser couldn't read the file.")).toBeTruthy();
+  });
+
+  it("says the server can't be reached when the upload request fails", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const { container, findByText } = render(FileOpenDialog, { props: { onClose: vi.fn() } });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [new File(["x"], "x.md")] });
+    await fireEvent.change(input);
+    expect(await findByText("Cannot reach server. Is it running?")).toBeTruthy();
+  });
+
   it("Tauri runtime: Browse calls plugin-dialog and opens path editable", async () => {
     vi.mocked(tauriRuntime.isTauriRuntime).mockReturnValue(true);
     const { open } = await import("@tauri-apps/plugin-dialog");

@@ -22,6 +22,7 @@ import {
   type SessionMetadata,
 } from "../utils/sessions.js";
 import { parseTypedPath } from "../utils/typed-path.js";
+import { uploadErrorText } from "../utils/upload-error";
 
 interface Props {
   onClose: () => void;
@@ -281,13 +282,7 @@ async function uploadFile(file: File) {
     onClose();
   } catch (err) {
     console.error("FileOpenDialog: upload failed", err);
-    if (err instanceof SyntaxError) {
-      error = "Server returned an unexpected response";
-    } else if (err instanceof TypeError) {
-      error = "Unexpected response format";
-    } else {
-      error = "Cannot reach server. Is it running?";
-    }
+    error = uploadErrorText(err);
   } finally {
     loading = false;
   }
