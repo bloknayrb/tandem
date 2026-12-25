@@ -98,6 +98,11 @@ describe("classifyGaps", () => {
     ]);
   });
 
+  it("leaves a line with an empty word unmatched rather than scanning forever", () => {
+    expect(classifyGaps("a b", [withoutSoftHyphens("\u00ad"), "b"], false)).toBeNull();
+    expect(classifyGaps("a b", ["a", ""], false)).toBeNull();
+  });
+
   it("never anchors a line's first word inside an earlier word", () => {
     const text = "within the margin; in the end";
     const out = classifyGaps(text, ["in", "the"], false);

@@ -12,7 +12,7 @@ At 11 pt every advance the browser shapes is a little short, because it rounds t
 :::
 
 ::: small
-At 9.9 pt the rounding is larger still. Words in **bold**, in *italic* and in `mono` sit on the same lines, and a word half in bold, un**bold**ed, is split into two runs with nothing between them.
+At 9.9 pt the rounding is larger still. Words in **bold**, in *italic* and in `mono type` sit on the same lines, and a word half in bold, un**bold**ed, is split into two runs with nothing between them.
 :::
 
 ## Headings with ids {#headings}

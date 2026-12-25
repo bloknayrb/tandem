@@ -247,15 +247,16 @@ function agreement(
       const sep = separatorAdvance(cls, run, shape);
       if (sep === null) return;
       const engineGap = runs[right.run].words[right.word].x - run.words[left.word].x;
-      let residual = engineGap - run.words[left.word].advance - sep;
+      // At a run boundary the space may be in either run's style (after a
+      // code span it is the body's, before a bold word the left run's), and
+      // the record does not say which. Where the two styles' spaces differ the
+      // gap tests neither face: picking the residual that fits better would
+      // let a face's real disagreement hide behind the other's space.
       if (left.run !== right.run) {
-        // At a run boundary the space may be in either run's style (after a
-        // code span it is the body's, before a bold word the left run's):
-        // the record does not say, so the smaller residual of the two counts.
-        const other = separatorAdvance(cls, runs[right.run], shape) ?? sep;
-        const alt = engineGap - run.words[left.word].advance - other;
-        if (Math.abs(alt) < Math.abs(residual)) residual = alt;
+        const other = separatorAdvance(cls, runs[right.run], shape);
+        if (other === null || Math.abs(other - sep) > 1e-9) return;
       }
+      const residual = engineGap - run.words[left.word].advance - sep;
       gaps.push({
         run: left.run,
         word: left.run === right.run ? left.word : -1,

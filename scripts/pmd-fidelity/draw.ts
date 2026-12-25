@@ -212,7 +212,12 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       (w, x, k) => (k === 0 ? w : Math.max(w, Math.abs(x - snap64(l.xs[k] * PX, input.snapZoom)))),
       0,
     );
-  const best = lines.map(() => ({ worst: Infinity, styles: [] as GapStyleOf[] }));
+  // Starts from the first write, so a line whose every read is NaN keeps it
+  // (and is then judged a miss) rather than being given no styles at all.
+  const best = lines.map((_, i) => ({
+    worst: Infinity,
+    styles: styles[i].map((g) => ({ ...g })) as GapStyleOf[],
+  }));
   const score = (starts: number[][]) =>
     lines.forEach((l, i) => {
       const w = worstOf(l, starts[i]);

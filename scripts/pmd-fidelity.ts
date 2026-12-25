@@ -122,6 +122,9 @@ function shaperFor(hb: Hb) {
   };
 }
 
+/** The `a` that `--measure` fits `k` for: ADR-063 rule 6's. */
+const FIT_A = 0.02;
+
 function launch(leg: Leg): Promise<Browser> {
   const executablePath = process.env.PMD_FIDELITY_BROWSER || undefined;
   // Never measure a browser other than the one asked for.
@@ -191,9 +194,13 @@ function judge(
         w.advance,
         m.end - m.start - w.advance,
       ]);
+      // The fitted figures cover only the words a bound would judge: a face
+      // HarfBuzz is not trusted for would loosen a and k for every other face.
+      if (distrusted.has(run.face)) return;
       worstWidth = Math.max(worstWidth, err);
-      worstPerPt = Math.max(worstPerPt, (err - 0.75 / (64 * z)) / Math.max(w.advance, 1));
-      if (!leg || distrusted.has(run.face)) return;
+      // The least k that holds with a = FIT_A, ADR-063's a.
+      worstPerPt = Math.max(worstPerPt, (err - FIT_A - 0.75 / (64 * z)) / Math.max(w.advance, 1));
+      if (!leg) return;
       const over = err - (leg.a + 0.75 / (64 * z) + leg.k * w.advance);
       worstOver = Math.max(worstOver, over);
       if (!(over <= 0)) failures.push(`width ${err.toFixed(4)} pt "${w.text}", block ${run.block}`);
@@ -327,8 +334,11 @@ async function main(): Promise<void> {
           distrusted.get(s.name) ?? new Set(),
         );
         measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
-        fit.a = Math.max(fit.a, r.worstWidth);
-        fit.perPt = Math.max(fit.perPt, r.worstPerPt);
+        // A step taken out by a start miss is not offered, so it sets no bound.
+        if (!r.misses.length) {
+          fit.a = Math.max(fit.a, r.worstWidth);
+          fit.perPt = Math.max(fit.perPt, r.worstPerPt);
+        }
         if (r.failures.length || r.misses.length) stepOk = false;
         for (const m of r.misses.slice(0, 3))
           startMisses.push(
@@ -361,7 +371,7 @@ async function main(): Promise<void> {
   // cannot hide behind every step being taken out.
   if (!passing.includes(1)) problems.push("zoom 1 did not pass");
   console.log(
-    `measured: worst width ${fit.a.toFixed(4)} pt, worst per pt of advance beyond one LayoutUnit ${fit.perPt.toExponential(2)}`,
+    `measured (judged faces, passing steps): worst width ${fit.a.toFixed(4)} pt, least k at a = ${FIT_A} pt ${fit.perPt.toExponential(2)}`,
   );
   if (dumpTo) writeFileSync(dumpTo, JSON.stringify(dump));
   // --measure skips only the bound judgement: a face that fails to load, a

@@ -101,7 +101,9 @@ export function classifyGaps(
 ): { classes: GapClass[]; next: number } | null {
   // Only separators a class names are walked over; anything else between two
   // words (a thin space, a mix of space kinds) makes the line unmatched.
-  if (words.length === 0) return null;
+  // An empty word (one made only of soft hyphens) matches everywhere, and the
+  // candidate scan below would never move past the end on it.
+  if (words.length === 0 || words.some((w) => w === "")) return null;
   // The first word starts a word: where the walk left off (a line broken
   // inside a word), after a separator or a hyphen, or at the block's start.
   // Never inside an earlier word ("in" inside "within"). A candidate whose walk
