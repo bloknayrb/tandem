@@ -188,6 +188,86 @@ Function ${un}TandemSaveAndClose
 FunctionEnd
 !macroend
 
+; ---------------------------------------------------------------------------
+; Keep "Start Tandem at login" across an upgrade by hand
+;
+; On the page after Welcome, "uninstall before installing" is the default. Tauri
+; then runs the OLD uninstaller, and passes it /UPDATE only when this installer
+; itself runs with /UPDATE. So the old one cleans up as for a real uninstall and
+; removes the start-at-login entry. Shipped uninstallers can't be changed: this
+; installer remembers that the entry was on, and puts it back once installed.
+;
+; It looks when the window opens, because a passive run (/P) skips the Welcome
+; page, and again on leaving that page. Silent runs never run the old uninstaller.
+; The entry's text and its off switch are autostart.rs's: WIN_RUN_SUBKEY,
+; AUTOSTART_FLAG, win_startup_approved_allows.
+; ---------------------------------------------------------------------------
+
+!define TANDEM_RUN_KEY "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+!define TANDEM_APPROVED_KEY "SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+!define TANDEM_RUN_NAME "Tandem"
+!define TANDEM_LOGIN_FLAG "--tandem-autostart"
+
+Var TandemLogin    ; 1 = Tandem was set to start at login
+
+!define MUI_CUSTOMFUNCTION_GUIINIT TandemRememberLogin
+Function TandemRememberLogin
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    StrCpy $TandemLogin 0
+
+    ClearErrors
+    ReadRegStr $0 HKCU "${TANDEM_RUN_KEY}" "${TANDEM_RUN_NAME}"
+    ${IfNot} ${Errors}
+        ; Task Manager's off switch: binary, which ReadRegStr can't read. Off when
+        ; any of its last 8 bytes is set. Anything unreadable counts as off, so that
+        ; a doubt never switches the entry on. 0x80000001 = HKCU, 8 = binary only.
+        System::Alloc 64
+        Pop $1
+        System::Call 'advapi32::RegGetValueW(p 0x80000001, w "${TANDEM_APPROVED_KEY}", w "${TANDEM_RUN_NAME}", i 8, p 0, p r1, *i 64 r2) i .r0'
+        ${If} $0 = 2 ; no such value
+            StrCpy $TandemLogin 1
+        ${ElseIf} $0 = 0
+            ${If} $2 < 8
+                ${If} $2 > 0 ; too short to switch it off
+                    StrCpy $TandemLogin 1
+                ${EndIf}
+            ${Else}
+                IntOp $3 $1 + $2
+                IntOp $3 $3 - 8
+                System::Call '*$3(i .r0, i .r2)'
+                ${If} $0 = 0
+                ${AndIf} $2 = 0
+                    StrCpy $TandemLogin 1
+                ${EndIf}
+            ${EndIf}
+        ${EndIf}
+        System::Free $1
+    ${EndIf}
+    ClearErrors
+
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+FunctionEnd
+
+!macro NSIS_HOOK_POSTINSTALL
+    ${If} $TandemLogin = 1
+        Push $0
+        ClearErrors
+        ReadRegStr $0 HKCU "${TANDEM_RUN_KEY}" "${TANDEM_RUN_NAME}"
+        ${If} ${Errors}
+            WriteRegStr HKCU "${TANDEM_RUN_KEY}" "${TANDEM_RUN_NAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" ${TANDEM_LOGIN_FLAG}'
+            DetailPrint "Kept Start Tandem at login on."
+        ${EndIf}
+        ClearErrors
+        Pop $0
+    ${EndIf}
+!macroend
+
 ; Silent, passive and update runs show no question.
 !macro TandemSetAsk
     StrCpy $TandemAsk 1
@@ -207,6 +287,11 @@ FunctionEnd
         Call TandemSaveAndClose
         ${If} $TandemAsk == "cancel"
             Abort ; stay on the Welcome page
+        ${EndIf}
+        ; Tandem is closed now, so its answer is final. Not after the old version is
+        ; gone (Back, then Next again): that would forget what was remembered.
+        ${If} ${FileExists} "$INSTDIR\${TANDEM_SHELL_EXE}"
+            Call TandemRememberLogin
         ${EndIf}
     FunctionEnd
 !macroend
@@ -232,12 +317,13 @@ FunctionEnd
 ; The `$UpdateMode <> 1` guard is NOT optional (#1236).
 ;
 ; Tauri's NSIS template runs the OLD uninstaller when installing over an
-; existing version (`PageLeaveReinstall` executes the stored UninstallString
-; with `/UPDATE` appended), and it inserts this hook UNCONDITIONALLY at the top
-; of `Section Uninstall` — before any $UpdateMode check of its own. Without the
-; guard, every routine upgrade would run the full scrub, and the user's
-; start-at-login preference would silently vanish every time the app updated
-; itself.
+; existing version (`PageLeaveReinstall` executes the stored UninstallString),
+; with `/UPDATE` appended when the installer itself was started with it, and it
+; inserts this hook UNCONDITIONALLY at the top of `Section Uninstall` — before
+; any $UpdateMode check of its own. Without the guard, such an update would run
+; the full scrub and wipe the user's start-at-login preference. (An upgrade by
+; hand passes no /UPDATE and does scrub; NSIS_HOOK_POSTINSTALL above puts
+; start-at-login back.)
 ;
 ; `$UpdateMode` IS populated here: the template's `un.onInit` parses `/UPDATE`
 ; from the command line and `FunctionEnd`s immediately before `Section
