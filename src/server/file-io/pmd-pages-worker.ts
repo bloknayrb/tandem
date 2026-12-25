@@ -20,7 +20,13 @@
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
 import { countComments } from "./pmd/comments.js";
-import { bodyText, getSection, parseContainer } from "./pmd/container.js";
+import {
+  bodyText,
+  getSection,
+  parseContainer,
+  serializeContainer,
+  withSection,
+} from "./pmd/container.js";
 import { PmdFileError, savePmd } from "./pmd/file.js";
 import {
   PmdEngineError,
@@ -38,6 +44,7 @@ import {
   pageHits,
   pageRanges,
 } from "./pmd/layout-hits.js";
+import { checkPdf } from "./pmd/pdf-check.js";
 import { recordLayout } from "./pmd/record-layout.js";
 import { PmdSaveError } from "./pmd/save-error.js";
 
@@ -63,7 +70,17 @@ export type PagesRequest =
   | { id: number; kind: "page"; key: string; index: number }
   | { id: number; kind: "drop"; key: string }
   /** Record a saved file's layout (`pmd-record.ts`), in a worker of its own. */
-  | { id: number; kind: "record"; module: WasmModule; text: string; maxBytes: number };
+  | { id: number; kind: "record"; module: WasmModule; text: string; maxBytes: number }
+  /** The text a save would write now, as a PDF, checked (`pmd-pdf.ts`), in a worker of its own. */
+  | {
+      id: number;
+      kind: "pdf";
+      module: WasmModule;
+      diskText: string;
+      editedJson: string;
+      maxComments: number;
+      maxBytes: number;
+    };
 
 export interface LaidOut {
   info: PmdLayoutInfo;
@@ -94,7 +111,9 @@ export type PagesFailure =
   /** The edits cannot be merged into the file now (a save would refuse too). */
   | "cannot-merge"
   /** `record`: the file has a problem that a recorded layout may not have. */
-  | "invalid";
+  | "invalid"
+  /** `pdf`: the PDF links to targets a PDF from Tandem may not carry (`links`). */
+  | "links";
 
 export type PagesReply =
   | {
@@ -105,8 +124,9 @@ export type PagesReply =
       svg?: string;
       hits?: PageHits;
       text?: string;
+      pdf?: Uint8Array;
     }
-  | { id: number; ok: false; failure: PagesFailure };
+  | { id: number; ok: false; failure: PagesFailure; links?: string[] };
 
 interface Kept {
   layout: PmdLayout;
@@ -124,39 +144,49 @@ function keep(key: string, layout: Kept): void {
 }
 
 export function handle(message: PagesRequest): PagesReply {
-  const { id } = message;
   try {
-    switch (message.kind) {
-      case "init":
-        engine = message.module;
-        return { id, ok: true };
-      case "layout": {
-        if (!engine) return { id, ok: false, failure: "gone" };
-        return layOutText(id, engine, message.key, message.text, true);
-      }
-      case "live":
-        return engine ? liveReply(id, engine, message) : { id, ok: false, failure: "gone" };
-      case "page":
-        return pageReply(id, message.key, message.index);
-      case "drop":
-        kept.delete(message.key);
-        return { id, ok: true };
-      case "record":
-        return recordReply(id, message);
-    }
+    return dispatch(message);
   } catch (err) {
-    if (err instanceof PmdEngineError) {
-      // A trap leaves the instance in an unknown state: never draw from it again.
-      if (err.kind === "trap" && "key" in message) kept.delete(message.key);
-      return { id, ok: false, failure: err.kind };
-    }
-    // Anything else (a bad pointer from the module, a parse bug on a
-    // stranger's file) costs this request, not the worker and every other
-    // file's kept layout. The instance is in an unknown state, as after a trap.
-    if ("key" in message) kept.delete(message.key);
-    console.error("[pmd-pages] request failed:", err instanceof Error ? err.name : "unknown");
-    return { id, ok: false, failure: "bad-output" };
+    return failed(message, err);
   }
+}
+
+function dispatch(message: PagesRequest): PagesReply {
+  const { id } = message;
+  switch (message.kind) {
+    case "init":
+      engine = message.module;
+      return { id, ok: true };
+    case "layout":
+      if (!engine) return { id, ok: false, failure: "gone" };
+      return layOutText(id, engine, message.key, message.text, true);
+    case "live":
+      return engine ? liveReply(id, engine, message) : { id, ok: false, failure: "gone" };
+    case "page":
+      return pageReply(id, message.key, message.index);
+    case "drop":
+      kept.delete(message.key);
+      return { id, ok: true };
+    case "record":
+      return recordReply(id, message);
+    case "pdf":
+      return pdfReply(id, message);
+  }
+}
+
+function failed(message: PagesRequest, err: unknown): PagesReply {
+  const { id } = message;
+  if (err instanceof PmdEngineError) {
+    // A trap leaves the instance in an unknown state: never draw from it again.
+    if (err.kind === "trap" && "key" in message) kept.delete(message.key);
+    return { id, ok: false, failure: err.kind };
+  }
+  // Anything else (a bad pointer from the module, a parse bug on a
+  // stranger's file) costs this request, not the worker and every other
+  // file's kept layout. The instance is in an unknown state, as after a trap.
+  if ("key" in message) kept.delete(message.key);
+  console.error("[pmd-pages] request failed:", err instanceof Error ? err.name : "unknown");
+  return { id, ok: false, failure: "bad-output" };
 }
 
 function liveReply(
@@ -176,6 +206,31 @@ function recordReply(id: number, message: Extract<PagesRequest, { kind: "record"
   if (text === null) return { id, ok: false, failure: "invalid" };
   if (Buffer.byteLength(text) > message.maxBytes) return { id, ok: false, failure: "too-large" };
   return { id, ok: true, text };
+}
+
+/**
+ * The PDF of the text a save would write now: laid out with no recorded layout, the file's comments left
+ * out (they are not part of what is exported), and checked before it leaves.
+ */
+function pdfReply(id: number, message: Extract<PagesRequest, { kind: "pdf" }>): PagesReply {
+  // The comments are left out of the PDF, so they are dropped before the merge:
+  // the comment cap guards the remap a save does, which this text never needs.
+  const disk = parseContainer(message.diskText);
+  if (!disk.ok) return { id, ok: false, failure: "not-pmd" };
+  const diskText = serializeContainer(withSection(disk.container, "comments", null));
+  const merged = merge({ ...message, diskText });
+  if (typeof merged !== "object") return { id, ok: false, failure: merged };
+  const prepared = prepareForLayout(merged.text);
+  if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
+  const parsed = parseContainer(prepared.text);
+  if (!parsed.ok) return { id, ok: false, failure: "not-pmd" };
+  const text = serializeContainer(withSection(parsed.container, "comments", null));
+  const pdf = new PmdLayout(message.module, text).pdf();
+  const checked = checkPdf(pdf);
+  if (checked.ok) return { id, ok: true, pdf };
+  if (checked.reason === "links") return { id, ok: false, failure: "links", links: checked.links };
+  console.error(`[PMD] the PDF was refused: ${checkPdf.lastWhy}`);
+  return { id, ok: false, failure: "bad-output" };
 }
 
 function pageReply(id: number, key: string, index: number): PagesReply {
@@ -243,7 +298,10 @@ function pageOf(entry: Kept, index: number): PageHits {
 
 /** The text a save would write now, or why there is none. */
 function merge(
-  message: Extract<PagesRequest, { kind: "live" }>,
+  message: Pick<
+    Extract<PagesRequest, { kind: "live" }>,
+    "diskText" | "editedJson" | "maxComments" | "maxBytes"
+  >,
 ): { text: string; reshaped: boolean } | PagesFailure {
   // The same cap the save job checks first (`md-parse-worker.ts`, `pmdSave`):
   // the remap's cost grows with comments × body.

@@ -54,6 +54,8 @@ const LOSS: Record<Failure, Loss> = {
   "not-pmd": NOT_THIS_FILE,
   "cannot-merge": NOT_THIS_FILE,
   "bad-output": NOT_THIS_FILE,
+  // Only a PDF export answers `links`; a recorded layout never does.
+  links: NOT_THIS_FILE,
   busy: NOT_NOW,
   crashed: NOT_NOW,
   unavailable: NOT_NOW,
