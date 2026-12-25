@@ -1,9 +1,5 @@
-import {
-  DOCX_ENABLED,
-  DOCX_EXTENSION,
-  RECENT_FILES_CAP,
-  RECENT_FILES_KEY,
-} from "../../shared/constants.js";
+import { RECENT_FILES_CAP, RECENT_FILES_KEY } from "../../shared/constants.js";
+import { hasOpenableExtension } from "./server-paths.js";
 
 export interface RecentFileEntry {
   path: string;
@@ -16,15 +12,12 @@ export interface RecentFileEntry {
 }
 
 /**
- * The rows worth offering: a `.docx` can't open while `.docx` ships dark (ADR-053),
- * so its row could only fail. Applied where the list is SHOWN, never on load, because
- * every writer saves what `loadRecentFiles` returns — filtering there would delete
- * the rows for good instead of hiding them until `.docx` comes back.
+ * The rows worth offering: a row an older version stored for a format Tandem no
+ * longer opens (`.docx`, ADR-061) could only fail. Applied where the list is shown; the
+ * stored row ages out of the capped list on its own.
  */
 export function openableRecentFiles(entries: RecentFileEntry[]): RecentFileEntry[] {
-  return DOCX_ENABLED
-    ? entries
-    : entries.filter((e) => !e.path.toLowerCase().endsWith(DOCX_EXTENSION));
+  return entries.filter((e) => hasOpenableExtension(e.path));
 }
 
 /**

@@ -8,7 +8,7 @@ import { activationKeydown } from "../utils/keyboard-activate";
 import AnnotationCardActions from "./AnnotationCardActions.svelte";
 import AnnotationEditForm from "./AnnotationEditForm.svelte";
 import { getCardLabel, getCardTint, getDisplayAuthor } from "./annotation-card-helpers";
-import { isAcceptBlocked, needsRemoveConfirm } from "./annotation-context-menu";
+import { dismissLabel, isAcceptBlocked, needsRemoveConfirm } from "./annotation-context-menu";
 import CommentCard from "./CommentCard.svelte";
 import type { Density } from "./cardDensity";
 import { cardEnter, cardExit } from "./cardMotion";
@@ -420,6 +420,7 @@ function onCardMouseDown(event: MouseEvent) {
     {undoable}
     {onAccept}
     {onDismiss}
+    dismissText={dismissLabel(annotation)}
     {onUndo}
     {onRemove}
     {onResolve}

@@ -1,4 +1,4 @@
-import { loadInvoke } from "../cowork/cowork-invoke";
+import { loadInvoke } from "../tauri/invoke";
 import { hasRealPath, type TabContextMenuActionId, type TabRef } from "./tab-context-menu";
 
 export type TabFileActionId = Extract<

@@ -51,7 +51,6 @@ import {
   unsubscribe,
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
-import { prepareExportComments } from "../../src/server/file-io/docx-comment-export.js";
 import {
   dispatch as localDispatch,
   replyToAnnotationDescription,
@@ -1390,9 +1389,9 @@ describe("rows already on disk (#2360 §3)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The reply event and the .docx export.
+// The reply event.
 
-describe("the reply event and the .docx export (#2360)", () => {
+describe("the reply event (#2360)", () => {
   it("a reply row's answers and inProgress never reach the annotation:reply payload", () => {
     resetEventQueue();
     const events: TandemEvent[] = [];
@@ -1424,19 +1423,6 @@ describe("the reply event and the .docx export (#2360)", () => {
     } finally {
       unsubscribe(sink);
     }
-  });
-
-  it("an inProgress reply is not exported", () => {
-    setCtrlMode("tandem");
-    const ydoc = new Y.Doc();
-    populateYDoc(ydoc, "Hello world, this is a test document.");
-    seed(ydoc, "c1", { author: "claude", range: { from: 0, to: 5 }, textSnapshot: "Hello" });
-    const lifecycle = createAnnotationLifecycle(ydoc);
-    lifecycle.reply("c1", "on it", { kind: "none" }, "own", { kind: "in-progress" }, noRelay);
-    lifecycle.reply("c1", "the answer", { kind: "none" }, "own", { kind: "untracked" }, noRelay);
-    const exported = JSON.stringify(prepareExportComments(ydoc));
-    expect(exported).toContain("the answer");
-    expect(exported).not.toContain("on it");
   });
 });
 

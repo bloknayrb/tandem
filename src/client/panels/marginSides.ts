@@ -14,7 +14,7 @@
  *
  * Side assignment (fixed, never swapped — ADR-027 / C3 lock):
  *  - LEFT  = private notes (`type === "note"`).
- *  - RIGHT = outbound comments + imported Word comments
+ *  - RIGHT = outbound comments + imported comments
  *    (`author === "import" || type === "comment"`).
  *  - `highlight` is inline (not margin-rendered) → neither side.
  */

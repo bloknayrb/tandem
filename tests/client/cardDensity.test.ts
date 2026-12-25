@@ -16,10 +16,8 @@ interface Case {
 // by the vertical-pressure work get their own describe block below, so this
 // table keeps documenting the pre-existing rules unchanged.
 //
-// `author` is intentionally NOT an input. Note the original justification —
-// "imports are .docx-only and .docx never enters the narrow/stub continuum" —
-// is now only half true: docx resolves to the FULL band, which DOES receive the
-// pressure pass, so an imported comment can render `compact`. That is deliberate
+// `author` is intentionally NOT an input. An imported comment
+// at the full band can render `compact`. That is deliberate
 // (`compact` keeps the action row, so Promote/Dismiss stays reachable), not an
 // oversight; see the crowded block below.
 const cases: Case[] = [
@@ -154,8 +152,7 @@ describe("cardDensity — vertical pressure (crowded)", () => {
     // card is full-width and has the room, so minimizing never costs an extra
     // click to act.
     //
-    // This is also the docx path: `resolveBaseMode` clamps docx to full|off, so
-    // an imported Word comment cluster lands here. No carve-out is needed
+    // An imported comment cluster can land here too. No carve-out is needed
     // precisely BECAUSE compact keeps Promote/Dismiss reachable.
     expect(cardDensity({ mode: "full", isActive: false, isEditing: false, crowded: true })).toBe(
       "compact",

@@ -28,9 +28,8 @@ other seven.
    monitor stays pinned to the previous, dormant version.)
    **Count the entries, do not trust this number** — it was already stale once,
    when the second monitor was added.
-3. `src-tauri/Cargo.toml` — `[package].version` (the Cowork installer pins its
-   npx spec via `env!("CARGO_PKG_VERSION")`; stale = ships a build pinning the
-   WRONG published npm version)
+3. `src-tauri/Cargo.toml` — `[package].version` (the desktop
+   app names its own version from `env!("CARGO_PKG_VERSION")` in the update dialogs)
 4. `src-tauri/tauri.conf.json` — `version` (drives desktop artifact names
    `Tandem_<version>_x64.dmg`, …). It used to also *target* the GitHub release
    through the tauri-action `__VERSION__` substitution, which is how a stale

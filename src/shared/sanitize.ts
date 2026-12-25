@@ -62,7 +62,7 @@ export function isPrivateReplyMarker(value: unknown): boolean {
  * answered it. Set, a malformed marker leaves the item owed (Claude answers
  * it again, which is benign). The UI readers accept the opposite cost on
  * purpose: such a row keeps the "working" dots for up to their 10-minute cap,
- * raises no notification and stays out of a `.docx` export. The reply schema
+ * and raises no notification. The reply schema
  * normalises through it too (`annotations/schema.ts`).
  */
 export function isInProgressMarker(value: unknown): boolean {
@@ -359,7 +359,7 @@ export function sanitizeAnnotation(
  * An annotation's identity is its Y.Map key, never its stored `id`.
  *
  * Every minting path stores a record under its own id, but a browser CRDT
- * update, a session blob or the `.docx` drift path can leave a record under
+ * update or a session blob can leave a record under
  * key K whose stored `id` is X. A reader that took `value.id` as identity then
  * misdirected every write keyed by it onto the record really stored at X.
  *

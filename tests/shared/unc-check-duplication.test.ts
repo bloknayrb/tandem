@@ -11,7 +11,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  *
  * **An entry here is a claim, not a mute button.** #1417 happened because four
  * copies of this rule drifted apart and each one's gap was different — the
- * `supervisor.ts` copy missed bare `//`, the `docx-export.ts` copies missed both
+ * `supervisor.ts` copy missed bare `//`, the `.docx` export copies missed both
  * forward-slash forms. Adding a file to this list without a reason that
  * survives being read out loud re-creates exactly that.
  */
@@ -49,18 +49,10 @@ const ALLOWED = new Map<string, string>([
     "Not a UNC check at all: `//host/img.png` is a protocol-relative image src, rejected as an " +
       "EXTERNAL fetch rather than a document-relative path — the image-src sibling of the " +
       "`url-safety.ts` entry above. It is a separate file rather than a duplicate of that check " +
-      "because file-import (`mdast-ydoc.ts`, `docx-html.ts`) needs the identical guard " +
+      "because file-import (`mdast-ydoc.ts`) needs the identical guard " +
       "server-side; `sanitizeImageSrcForPaste` now re-exports this module's `sanitizeImageSrc` " +
       "instead of carrying its own copy (#1420).",
   ],
-  [
-    "src/server/file-io/docx-export.ts",
-    "Redundant pre-filter inside a URL validator that already refuses every non-http(s)/mailto " +
-      "scheme four lines later, so the `\\\\` test cannot be the only thing standing between a " +
-      "hostile input and a syscall — it performs none. Left alone deliberately: converting it " +
-      "would imply it was load-bearing.",
-  ],
-  ["src/server/file-io/spike-docx-export.ts", "Spike twin of the above, and not shipped."],
   [
     "src-tauri/src/cowork_workspace_scan.rs",
     "Rust cannot import the TypeScript definition, so the §3 guard's twin is a genuine " +

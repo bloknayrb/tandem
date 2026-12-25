@@ -1,8 +1,8 @@
-import { loadInvoke } from "../cowork/cowork-invoke";
 import type { Platform } from "../editor/context-menu/detect";
 import type { ContextMenuRequest } from "../editor/context-menu/types";
 import type { AnnotationContextMenuRequest } from "../panels/annotation-context-menu";
 import type { TabContextMenuRequest } from "../tabs/tab-context-menu";
+import { loadInvoke } from "../tauri/invoke";
 import {
   type MenuEntry,
   openThemedMenu,

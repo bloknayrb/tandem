@@ -1,7 +1,7 @@
 /**
  * Wire-code rows that need a mocked seam to reach (#1851, #1823).
  *
- * `document-service.js` and `file-io/index.js` are mocked with an
+ * `document-service.js` and `documents/open.js` are mocked with an
  * `importOriginal` spread so only the named functions are replaced; the tool
  * modules import them as plain named ESM imports, so the override is what the
  * handler calls. The real-tool rows live in `mcp-wire-codes.test.ts`.
@@ -14,13 +14,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
-import { createMinimalDocx, seedAcceptedSuggestion } from "../helpers/wire-code-fixtures.js";
 
 const mocks = vi.hoisted(() => ({
   renameDocument: vi.fn(),
   saveDocumentToDisk: vi.fn(),
-  /** When set, `atomicWriteBuffer` rejects with this errno for exactly this path. */
-  failWrite: null as { path: string; code: string; syscall?: string } | null,
   /** When set, `openFromDisk` rejects with this errno. */
   failOpen: null as { code: string; syscall?: string } | null,
 }));
@@ -31,7 +28,7 @@ vi.mock(import("../../src/server/platform"), async (importOriginal) => {
   const pathMod = await import("path");
   const cryptoMod = await import("crypto");
   // The literal `tandem` in the name is load-bearing for platform.test.ts, and
-  // the dir keeps applyChanges' pre-overwrite snapshot out of real app data.
+  // the dir keeps a pre-overwrite snapshot out of real app data.
   const appDataDir = pathMod.join(
     osMod.tmpdir(),
     `tandem-test-wire-mocked-${cryptoMod.randomUUID()}`,
@@ -58,33 +55,12 @@ vi.mock(import("../../src/server/mcp/document-service.js"), async (importOrigina
   renameDocument: mocks.renameDocument,
   saveDocumentToDisk: mocks.saveDocumentToDisk,
 }));
-vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../src/server/file-io/index.js")>();
-  return {
-    ...original,
-    atomicWriteBuffer: async (...args: Parameters<typeof original.atomicWriteBuffer>) => {
-      const fail = mocks.failWrite;
-      if (fail && path.resolve(String(args[0])) === path.resolve(fail.path)) {
-        throw Object.assign(new Error(`${fail.code}: refused`), {
-          code: fail.code,
-          syscall: fail.syscall,
-        });
-      }
-      return original.atomicWriteBuffer(...args);
-    },
-  };
-});
-
 const { addDoc, removeDoc, setActiveDocId } = await import(
   "../../src/server/documents/registry-testing.js"
 );
 const { populateYDoc, registerDocumentTools } = await import("../../src/server/mcp/document.js");
 const { getOpenDocs } = await import("../../src/server/mcp/document-service.js");
-const { registerApplyTools } = await import("../../src/server/mcp/docx-apply.js");
 const { getOrCreateDocument } = await import("../../src/server/yjs/provider.js");
-const { timeoutMs } = await import("../helpers/timing.js");
-
-const REAL_APPLY_TIMEOUT_MS = timeoutMs(60_000, 300_000);
 
 let client: Client;
 let close: (() => Promise<void>) | undefined;
@@ -92,12 +68,11 @@ let tmpDir: string;
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  mocks.failWrite = null;
   mocks.failOpen = null;
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   setActiveDocId(null);
   tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "tandem-wire-mocked-"));
-  ({ client, close } = await setupMcpServer([registerDocumentTools, registerApplyTools], {
+  ({ client, close } = await setupMcpServer([registerDocumentTools], {
     dispatch: ownershipTestDispatch,
   }));
 });
@@ -158,9 +133,6 @@ describe("tandem_save errno → one code per condition (#1823 §C)", () => {
     // Windows: the `rename` over a file another program holds open.
     ["EPERM", "rename", "FILE_LOCKED"],
     ["EPERM", undefined, "FILE_LOCKED"],
-    // Not its own wire code yet (#2004): the doc line says FORMAT_ERROR with
-    // details.errorCode "VERIFY_BLOCKED", and this row pins that.
-    ["VERIFY_BLOCKED", undefined, "FORMAT_ERROR"],
     ["ENOSPC", "write", "FORMAT_ERROR"],
   ])(
     "save failing with %s on %s answers %s, keeping details.errorCode",
@@ -187,37 +159,6 @@ describe("tandem_save errno → one code per condition (#1823 §C)", () => {
       expect(parsed.code).toBe(expected);
       expect(parsed.details).toEqual({ errorCode: errno });
     },
-  );
-});
-
-describe("tandem_applyChanges lock-or-permission on the write-back (#1823 §C)", () => {
-  it.each([
-    ["EACCES", undefined, "PERMISSION_DENIED"],
-    // Windows: the folder is readable but not writable, so the temp sibling's
-    // `open` fails. A refusal, not a lock.
-    ["EPERM", "open", "PERMISSION_DENIED"],
-    // Windows: Word holds the target, so the `rename` over it fails.
-    ["EPERM", "rename", "FILE_LOCKED"],
-  ])(
-    "a write-back failing with %s on %s answers %s",
-    async (errno, syscall, expected) => {
-      const id = `apply-${errno}-${syscall}`;
-      const docPath = path.join(tmpDir, `${id}.docx`);
-      await fsp.writeFile(docPath, await createMinimalDocx("Hello world"));
-      seedAcceptedSuggestion(getOrCreateDocument(id));
-      addDoc(id, { id, filePath: docPath, format: "docx", readOnly: false, source: "file" });
-      setActiveDocId(id);
-      // The backup directory (the document's own) exists, so the write-back is
-      // the first thing that can fail.
-      mocks.failWrite = { path: docPath, code: errno, syscall };
-
-      const parsed = parseResult(
-        await client.callTool({ name: "tandem_applyChanges", arguments: {} }),
-      );
-      expect(parsed.error).toBe(true);
-      expect(parsed.code).toBe(expected);
-    },
-    REAL_APPLY_TIMEOUT_MS,
   );
 });
 

@@ -79,10 +79,10 @@ const selectionBuffer = new Map<string, BufferedSelection>();
  * `trackedEvents` is what makes that hold — tracking is conditional on having a
  * subscriber, so eviction must be conditional on the same fact (see `pushEvent`).
  *
- * Keyed by the BARE id, process-wide. That matters because imported Word
- * annotation ids are deterministic across files: `importAnnotationId`
- * (file-io/docx-comments.ts) hashes only commentId + range + body text, by design,
- * so re-importing dedupes. The same Word comment living in two documents therefore
+ * Keyed by the BARE id, process-wide. That matters because imported
+ * annotation ids are deterministic across files: they hash only
+ * commentId + range + body text, by design,
+ * so re-importing dedupes. The same imported comment living in two documents therefore
  * yields the same id in both, and promoting it in each ("Send to Claude") emits two
  * `annotation:created` events sharing that id. Consequence: `wasEmittedViaChannel`
  * can be true in document A because of a push that happened in document B — which

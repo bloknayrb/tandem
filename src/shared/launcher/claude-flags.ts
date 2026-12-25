@@ -43,8 +43,6 @@ export const TANDEM_CLASSIFIER_GATED_TOOLS = [
   "tandem_save",
   "tandem_rename",
   "tandem_close",
-  "tandem_convertToMarkdown",
-  "tandem_applyChanges",
   "tandem_exportAnnotations",
   "tandem_restoreBackup",
   "tandem_removeAnnotation",

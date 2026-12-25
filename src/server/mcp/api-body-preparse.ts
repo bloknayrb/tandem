@@ -47,7 +47,7 @@
  * handler-level `assertOriginAllowlisted` / `assertLoopbackForMutation` still
  * run after the parse, exactly as before.
  *
- * **Two exceptions: the four local-model POSTs** (kind
+ * **Two exceptions: the four local-model POSTs and the Codex wake setting's** (kind
  * `models-own-window`, #2404) **and the licence activate and deactivate**
  * (kinds `license` and `license-remove`, #2707). For those the origin decision
  * is made in THIS router, between `mw` and the parser, so a request that is not
@@ -79,7 +79,6 @@ import {
 } from "../../shared/acp/contract.js";
 import {
   API_ANNOTATION_REPLY,
-  API_APPLY_CHANGES,
   API_BACKUPS_ACKNOWLEDGE,
   API_BACKUPS_RESTORE,
   API_CLOSE,
@@ -91,6 +90,7 @@ import {
   API_LICENSE_DEACTIVATE,
   API_MODE_RELEASE,
   API_OPEN,
+  API_PMD_COMMENTS,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
   API_RENAME,
@@ -102,6 +102,7 @@ import {
   API_UPLOAD,
   API_WINDOW_COPY,
 } from "../../shared/api-paths.js";
+import { API_CODEX_WAKE } from "../../shared/codex/contract.js";
 import { TAURI_HOSTNAME } from "../../shared/constants.js";
 import { API_INTEGRATIONS, API_INTEGRATIONS_APPLY } from "../../shared/integrations/contract.js";
 import {
@@ -193,13 +194,13 @@ export type RouteBodyKind =
  * no other method, and the test pins that every matched registration is a POST.
  *
  * - `upload` (70 MB, the `largeBody` passed in): `/api/upload` only. The
- *   browser sends whole files as JSON, base64 for binary formats, and
+ *   browser sends whole files as JSON, and
  *   `MAX_FILE_SIZE` is 16 MB; `openFromUpload` still enforces that. Kept at
  *   70 MB when the file limit fell from 50 MB (#1982): text arrives as a JSON
  *   string, and escaping expands it, so a smaller parser would refuse ordinary
  *   text uploads with `PAYLOAD_TOO_LARGE` instead of `FILE_TOO_LARGE`. 70 MB
- *   covers a 16 MB file at up to ~4.3x: base64 (1.33x) and the 2x of newlines
- *   and quotes, but not the 6x of a file made mostly of control characters
+ *   covers a 16 MB file at up to ~4.3x: the 2x of newlines and quotes,
+ *   but not the 6x of a file made mostly of control characters
  *   (`\u00XX`, up to 96 MB). Such a file over ~11.6 MB gets the 413
  *   `PAYLOAD_TOO_LARGE`; the limit is not raised for it.
  * - `reload` (8 MB): the source-view commit. The handler caps markdown at
@@ -222,7 +223,7 @@ export type RouteBodyKind =
  *   limit does not depend on an SDK default and this table stays complete.
  *
  * - `models-own-window` (100 kB, after the own-window test): the four
- *   local-model POSTs (#2404, #2778). Their `Origin` must be one of Tandem's
+ *   local-model POSTs (#2404, #2778) and the "wake Codex" setting. Their `Origin` must be one of Tandem's
  *   own page origins, and that is decided HERE, before the parser, so
  *   a refused request's body is never read. The handlers decide again.
  * - `acp-own-window` (100 kB, after `acpOwnWindowGate`): the mutating ACP
@@ -246,11 +247,11 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_SAVE]: "small",
   [API_RENAME]: "small",
   [API_CONVERT]: "small",
-  [API_APPLY_CHANGES]: "small",
   [API_BACKUPS_RESTORE]: "small",
   [API_BACKUPS_ACKNOWLEDGE]: "small",
   [API_EXTERNAL_CONFLICT_RESOLVE]: "small",
   [API_READ_ONLY_FILE_RESOLVE]: "small",
+  [API_PMD_COMMENTS]: "small",
   [API_DOCUMENT_MAKE_EDITABLE]: "small",
   [API_ANNOTATION_REPLY]: "small",
   [API_REMOVE_ANNOTATION]: "small",
@@ -263,6 +264,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_MODELS]: "models-own-window",
   [API_MODELS_LOCAL_SETTINGS]: "models-own-window",
   [API_MODELS_CHAT_ANSWERER]: "models-own-window",
+  [API_CODEX_WAKE]: "models-own-window",
   [API_MODELS_SECRET]: "models-own-window",
   [API_ACP_START]: "acp-own-window",
   [API_ACP_STOP]: "acp-own-window",

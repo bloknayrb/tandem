@@ -10,7 +10,7 @@
   font-size: var(--tandem-editor-font-size, 17px);
   line-height: 1.65;
   /* Default min-height so empty/short docs feel substantial. Overridden by
-   * `.tandem-paged .tandem-editor` (1056px) for .docx paged layout. Lives in
+   * `.tandem-paged .tandem-editor` (1056px) for .pmd paged layout. Lives in
    * CSS (not inline on the ProseMirror element) so the paged selector can win
    * via specificity.
    * Non-paged docs fill the editor vertically — only .tandem-paged constrains to page dimensions. Per Bryan, 2026-05-15. */
@@ -219,7 +219,7 @@
   font-family: var(--tandem-font-mono);
   visibility: visible;
 }
-/* Inline/embedded images (issue #153): markdown `![alt](url)` + .docx images.
+/* Inline/embedded images (issue #153): markdown `![alt](url)`, data-URI images.
    Constrain to the content width so large embedded images don't overflow. */
 .tandem-editor img {
   max-width: 100%;
@@ -708,7 +708,7 @@ body.tandem-reduce-motion .tandem-annotation-ping::before {
 
 /* -------------------------------------------------------------------------
  * Paged layout — applied when the editor root carries `.tandem-paged`
- * (set conditionally for .docx files via `isPaged` $derived in Editor.svelte).
+ * (set conditionally for .pmd files via `isPaged` $derived in Editor.svelte).
  *
  * Layout model: the editor root becomes a gray canvas with vertical/horizontal
  * padding; the inner `.tandem-editor` (Tiptap's content DOM) renders as a

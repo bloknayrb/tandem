@@ -265,7 +265,7 @@ Until then, there is no file to go back to, so Tandem guards it in three ways:
 - **Portable Markdown** (`.pmd`) — Read-write, saved only when you press Save or ask Claude to. See [Portable Markdown](#portable-markdown) below.
 - **HTML** (`.html`, `.htm`) — Read-only. It opens for reading and annotating, and the file is never written back: HTML is the one supported format with no save path at all, so it opens read-only rather than accepting edits it would silently drop on tab close.
 
-**Word (`.docx`) isn't supported in this version.** Word support wasn't reliable enough for serious work, so it has been [taken out of the app for now](glossary.md#docx-support), and a `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
+**Word (`.docx`) isn't supported**, and [there are no plans to add it](glossary.md#docx-support). A `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
 
 ### Portable Markdown
 
@@ -278,8 +278,8 @@ file. Tandem opens the document's text for editing; everything else stays in the
   its other sections. If another program changes the file while it is open, Tandem asks which
   version to keep, as for any document.
 - **What Save tells you.** After a save, Tandem lists anything it changed besides your text. A
-  file with a fixed page layout loses that layout once its text changes, because the layout no
-  longer fits. A signature is kept but no longer matches the edited text. The file's comments
+  file with a recorded page layout gets it made again to fit the new text; if Tandem can't, the
+  file is saved without it and the notice says why. A signature is kept but no longer matches the edited text. The file's comments
   follow the text they are on; a comment whose passage you deleted is kept on the whole document,
   and a highlight whose passage you deleted is removed.
 - **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document
@@ -290,6 +290,14 @@ file. Tandem opens the document's text for editing; everything else stays in the
   Version history, where you can bring them back after reopening the file. If Tandem was still
   asking whether to keep them or reload the file, or the file is read-only, they come back by
   themselves when you open the file again. The message after closing says which.
+- **Comments in the file.** A `.pmd` can hold comments from the people who worked on it. Each one shows
+  in the margin as a private note with its writer's name, on the passage it is about (or marked "On the
+  whole document"). Claude sees one only after you select it and send it. Tandem never rewrites these
+  comments: **Hide** only takes one out of your margin. An answer you write under one stays in Tandem
+  until you save with your comments put in (Tandem asks once per file): then it goes into the file
+  under that comment, where everyone who opens the file, Claude included, can read it, and the
+  comment it answers may be given an id (`{#…}`) so the answer can name it. When the file changes,
+  the notes follow it.
 - **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
   new tab; the `.pmd` is not changed. Use it when a file can't be saved into: Tandem refuses to
   save into a `.pmd` it can't write back exactly (one with Windows line endings, a byte-order mark,
@@ -725,7 +733,7 @@ Many sections end with a link to a related one on another page. The bottom of th
 
 ### AI Assistant settings
 
-- **Connect an app** — Sets up Claude Code, Claude Desktop or OpenCode with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
+- **Connect an app** — Sets up Claude Code, Claude Desktop, OpenCode or Codex with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
 - **Assistant Tandem runs** — Which assistant Tandem runs in the background: Claude Code (the default) or OpenCode. See [Using OpenCode instead](#using-opencode-instead). When OpenCode is chosen, **OpenCode startup** below it sets when it starts and stops.
 - **Tandem's Claude** — the Claude Code session Tandem runs in the background to answer your chat and comments (see [Tandem's Claude in chat](#tandems-claude-in-chat)):
   - *When should it start?* **Start automatically** (the default — when Tandem starts), **Wait until I click Start** (from the status bar or the chat panel), or **Off** (Tandem doesn't run its own Claude; choosing Off stops it now).

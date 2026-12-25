@@ -4,9 +4,10 @@
 // bundles (stdio-bridge, channel, monitor) and `src/shared` never import this
 // module; `tests/server/acp-module-seam.test.ts` pins that.
 
-import { ACP_ENABLED } from "../../shared/acp/contract.js";
+import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "../../shared/acp/contract.js";
 
 declare const __ACP_ENABLED__: boolean;
+declare const __CODEX_AGENT_ENABLED__: boolean;
 
 if (process.env.TANDEM_TAURI_SIDECAR === "1" && typeof __ACP_ENABLED__ === "undefined") {
   console.error(
@@ -25,4 +26,13 @@ export function acpEnabled(): boolean {
   if (typeof __ACP_ENABLED__ !== "undefined") return __ACP_ENABLED__;
   if (process.env.TANDEM_ACP === undefined) return ACP_ENABLED;
   return process.env.TANDEM_ACP === "1";
+}
+
+/** Whether Codex is one of those agents. The same rules, with
+ *  `TANDEM_CODEX_AGENT` for tsx and vitest. */
+export function codexAgentEnabled(): boolean {
+  if (!acpEnabled()) return false;
+  if (typeof __CODEX_AGENT_ENABLED__ !== "undefined") return __CODEX_AGENT_ENABLED__;
+  if (process.env.TANDEM_CODEX_AGENT === undefined) return CODEX_AGENT_ENABLED;
+  return process.env.TANDEM_CODEX_AGENT === "1";
 }

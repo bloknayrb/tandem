@@ -33,7 +33,8 @@ async function open(page: Page, text: string): Promise<void> {
   fs.writeFileSync(filePath, text, "utf-8");
   await mcp.callTool("tandem_open", { filePath });
   await page.goto("/");
-  await page.waitForSelector(".tandem-editor p", { timeout: 15_000 });
+  // Attached, not visible: the first paragraph can be the front matter, hidden behind the list.
+  await page.waitForSelector(".tandem-editor p", { state: "attached", timeout: 15_000 });
 }
 
 /** The file, once saved. */
@@ -285,6 +286,8 @@ test("what the list can't show, and what is found in it, is shown as text", asyn
   await expect(page.getByTestId("properties-why-text")).toBeVisible();
   await expect(block(page)).toContainText("a: b: c");
 
+  // Another file: rewriting the open one races its reload from disk, and it stays text on reload.
+  filePath = path.join(tmpDir, "other.md");
   await open(page, `${FM}\n\nBody.\n`);
   await expect(page.getByTestId("property-row")).toHaveCount(2);
   await page.locator(".tandem-editor p", { hasText: "Body." }).click();

@@ -18,9 +18,16 @@ import {
   IntegrationsFileV1Schema,
   IntegrationsFileV2Schema,
   IntegrationsFileV3Schema,
+  IntegrationsFileV4Schema,
 } from "./schema.js";
 
 export type MigrationFn = (input: unknown) => unknown;
+
+/** A version that only added a kind: every older record is valid unchanged. The
+ * schemas are strict, so nothing unknown is carried over. */
+const restamp =
+  (schema: { parse: (input: unknown) => object }, schemaVersion: number): MigrationFn =>
+  (input) => ({ ...schema.parse(input), schemaVersion });
 
 /**
  * v1 → v2: re-stamp `schemaVersion` to 2. v1 added no new required fields
@@ -29,16 +36,7 @@ export type MigrationFn = (input: unknown) => unknown;
  * — we refuse to migrate garbage, even though the v2 schema would accept
  * a superset of v1's shape.
  */
-const migrateV1ToV2: MigrationFn = (input) => {
-  const parsed = IntegrationsFileV1Schema.parse(input);
-  return {
-    schemaVersion: 2,
-    integrations: parsed.integrations,
-    ...(parsed.defaultIntegrationId !== undefined
-      ? { defaultIntegrationId: parsed.defaultIntegrationId }
-      : {}),
-  };
-};
+const migrateV1ToV2 = restamp(IntegrationsFileV1Schema, 2);
 
 /**
  * v2 → v3: add `apply` field to each integration. Defaults to `"create"`
@@ -68,23 +66,22 @@ const migrateV2ToV3: MigrationFn = (input) => {
  * v3 → v4: additive `opencode` integration kind (ADR-060). All valid v3
  * records are valid v4 records unchanged; migrate-on-read re-stamps version 4.
  */
-const migrateV3ToV4: MigrationFn = (input) => {
-  const parsed = IntegrationsFileV3Schema.parse(input);
-  return {
-    schemaVersion: 4,
-    integrations: parsed.integrations,
-    ...(parsed.defaultIntegrationId !== undefined
-      ? { defaultIntegrationId: parsed.defaultIntegrationId }
-      : {}),
-  };
-};
+const migrateV3ToV4 = restamp(IntegrationsFileV3Schema, 4);
+
+/** v4 → v5: additive `codex` integration kind; v4 records are valid unchanged. */
+const migrateV4ToV5 = restamp(IntegrationsFileV4Schema, 5);
 
 /**
  * Ordered migration chain. `migrations[i]` migrates v(i+1) → v(i+2).
  * Module-local — exposed only via `migrateUp` so external code cannot
  * inject a migration at runtime.
  */
-const migrations: ReadonlyArray<MigrationFn> = [migrateV1ToV2, migrateV2ToV3, migrateV3ToV4];
+const migrations: ReadonlyArray<MigrationFn> = [
+  migrateV1ToV2,
+  migrateV2ToV3,
+  migrateV3ToV4,
+  migrateV4ToV5,
+];
 
 /**
  * Run the migration chain forward from `fromVersion` to `toVersion`. The

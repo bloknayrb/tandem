@@ -46,7 +46,7 @@
  * **The reload family is the sibling, not part of this module.** Three
  * entries live in `documents/reload-family.ts`: `reloadDocumentFromMarkdown`
  * (`routes/document-reload.ts`), `restoreDocumentFromBackup`
- * (`routes/backups.ts`, `mcp/docx-apply.ts`) and `resolveExternalConflict`
+ * (`routes/backups.ts`, `mcp/restore-backup.ts`) and `resolveExternalConflict`
  * (`routes/external-conflict.ts`). Each replaces the content of an
  * ALREADY-open document; none of them opens one, which is why they are not
  * here. Unit 7c moved them out of `mcp/file-opener.ts` and deleted that
@@ -72,11 +72,13 @@ import type * as Y from "yjs";
 import {
   AUTO_SAVE_FORMATS,
   CHARS_PER_PAGE,
+  DOCX_EXTENSION,
   DOCX_UNSUPPORTED_MESSAGE,
   LARGE_FILE_PAGE_THRESHOLD,
   MAX_FILE_SIZE,
   mayHoldUnsavedWork,
   SAVEABLE_FORMATS,
+  SUPPORTED_EXTENSIONS,
   VERY_LARGE_FILE_PAGE_THRESHOLD,
   Y_MAP_ANNOTATION_REPLIES,
   Y_MAP_ANNOTATIONS,
@@ -85,9 +87,8 @@ import {
   Y_MAP_DIRECT_EDITS,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
-  Y_MAP_FIDELITY_REPORT,
-  Y_MAP_FOOTNOTE_BODIES,
   Y_MAP_LINE_ENDING,
+  Y_MAP_PMD_COMMENTS,
   Y_MAP_READ_ONLY,
   Y_MAP_READ_ONLY_FILE,
   Y_MAP_SAVED_AT_VERSION,
@@ -99,7 +100,6 @@ import type { Annotation, ExternalConflictState, FlatOffset } from "../../shared
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
 import { trustScratchpadThreadFields } from "../annotations/thread-answers-trust.js";
-import { isDarkDocx, supportedExtensions } from "../file-io/docx-flag.js";
 import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { detectFormat, docIdFromPath, extractText } from "../mcp/document-model.js";
@@ -723,10 +723,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
  * Open a file from uploaded content (no disk path).
  * Used when the browser drag-and-drops or selects a file.
  */
-export async function openFromUpload(
-  rawFileName: string,
-  content: string | Buffer,
-): Promise<FreshOpen> {
+export async function openFromUpload(rawFileName: string, content: string): Promise<FreshOpen> {
   // `fileName` arrives straight off `req.body` (routes/upload.ts), typed as a
   // string and nothing more, and it used to be interpolated verbatim into the
   // synthetic registry path below. `../` segments landed in a registry
@@ -750,9 +747,7 @@ export async function openFromUpload(
   const ext = path.extname(fileName).toLowerCase();
   assertSupportedExtension(ext);
 
-  const contentSize =
-    content instanceof Buffer ? content.length : Buffer.byteLength(content as string);
-  if (contentSize > MAX_FILE_SIZE) throw fileTooLargeError();
+  if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError();
 
   const format = detectFormat(fileName);
   const readOnly = true;
@@ -928,7 +923,7 @@ function resolveOpenTarget(filePath: string): { resolved: string; legacyPath?: s
       // An alias's extension is the long one cut to three characters. If the
       // long name is not one this build opens, or reads as another format,
       // keep the spelling that opens today.
-      supportedExtensions().has(path.extname(expanded.path).toLowerCase()) &&
+      SUPPORTED_EXTENSIONS.has(path.extname(expanded.path).toLowerCase()) &&
       detectFormat(expanded.path) === detectFormat(resolved)
     ) {
       legacyPath = resolved;
@@ -986,7 +981,7 @@ async function resolveAndValidatePath(filePath: string, restoring = false): Prom
 
   const format = detectFormat(resolved);
   // A format with no path back to disk opens read-only (#1798). `.html` is the
-  // only one today: it is in neither AUTO_SAVE_FORMATS nor BINARY_SAVE_FORMATS,
+  // only one today: it is in neither AUTO_SAVE_FORMATS nor EXPLICIT_SAVE_FORMATS,
   // so `saveDocumentToDisk` refuses it — a POLICY exclusion, not a missing
   // adapter (`getAdapter("html")` returns plaintextAdapter, whose `save` is the
   // same one .txt uses). Opening it editable meant edits that looked accepted
@@ -996,12 +991,7 @@ async function resolveAndValidatePath(filePath: string, restoring = false): Prom
   // and nothing should. NOT the annotation store's own module-level `readOnly`
   // (`annotations/store.ts`), which is lock-acquisition state.
   //
-  // `.docx` stays EDITABLE (#576) — it is in BINARY_SAVE_FORMATS. Its edits are
-  // held in the Y.Doc and written back to the original on EXPLICIT save
-  // (`saveDocumentToDisk`'s binary branch); the protective layer is "never
-  // overwrite without an explicit save", not read-only. (Auto-save still skips
-  // .docx via BINARY_SAVE_FORMATS being disjoint from AUTO_SAVE_FORMATS.)
-  // Keyed on the save sets, not `format === "html"`: a future BASE_EXTENSIONS
+  // Keyed on the save sets, not `format === "html"`: a future SUPPORTED_EXTENSIONS
   // entry with no save set would otherwise reintroduce #1798 silently.
   const readOnly = !SAVEABLE_FORMATS.has(format) || isInstalledFile(resolved); // #1590
   const id = docIdFromPath(resolved);
@@ -1132,9 +1122,7 @@ async function abandonFallbackToDisk(
  * marks with byte-identical text (multi-segment `XmlText` comes out in
  * order; attach-before-populate holds).
  *
- * NOT a content round-trip: re-rendering is undefined for `.docx`/`.html`
- * (`prepareContent` throws `INVALID_SOURCE` without a Buffer, and nothing
- * here serializes back to `.docx`) and a `remark-stringify` re-render for
+ * NOT a content round-trip: re-rendering is undefined for `.html`, and a `remark-stringify` re-render for
  * text is the #1448 class on the one path that must not lose the user's
  * only copy.
  *
@@ -1156,16 +1144,12 @@ async function abandonFallbackToDisk(
  * (#1863). An unverified clone leaves the envelope's record on the ordinary
  * path, where #1764 reports a contradicted snapshot as degraded.
  *
- * `documentMeta` is MIRRORED, not copied-when-present, for exactly the four
- * keys written only by an adapter import (`Y_MAP_FOOTNOTE_BODIES`,
- * `Y_MAP_FIDELITY_REPORT`, `Y_MAP_LINE_ENDING`, `Y_MAP_BOM` — same inertness,
+ * `documentMeta` is MIRRORED, not copied-when-present, for exactly the two
+ * keys written only by an adapter import (`Y_MAP_LINE_ENDING`, `Y_MAP_BOM` —
  * no observer on the server): set when the scratch has the key, `delete` when
  * it does not. The partial `applyUpdate` integrates all seven winner keys and the
  * evict never touches `documentMeta`, so a "copy when present" clone would
- * leave the WINNER's value live over the FALLBACK's fragment (for
- * `footnoteBodies` that is the export mismatch the mirror exists to
- * prevent). The `delete` transition is client-observable and correct (the
- * fidelity banner hides), so it is a pin, not a hazard.
+ * leave the WINNER's value live over the FALLBACK's fragment.
  *
  * Authorship is RE-MINTED, not stripped: `resolveAuthorshipRange` returns
  * null on a present-but-dead `relRange` before the flat fallback is ever
@@ -1193,7 +1177,7 @@ async function abandonFallbackToDisk(
  * `initSavedBaseline` and then the explicit-save guard write; `dirtyState`
  * by `registerDirtyObserver`'s unconditional `publishDirty` (the heal
  * point — the only thing standing between this fix and a permanent false
- * unsaved-edits dot); `lineEnding`/`bom`/`fidelityReport`/`footnoteBodies` by
+ * unsaved-edits dot); `lineEnding`/`bom` by
  * the adapter import on the disk path or by this mirror on the fallback path.
  * The partial state IS emitted before the throw (measured), so the clear is
  * what converges an attached client — not an optimisation to remove later.
@@ -1223,12 +1207,7 @@ export function cloneFallbackIntoDoc(
     }
     const scratchMeta = scratch.getMap(Y_MAP_DOCUMENT_META);
     const liveMeta = doc.getMap(Y_MAP_DOCUMENT_META);
-    for (const key of [
-      Y_MAP_FOOTNOTE_BODIES,
-      Y_MAP_FIDELITY_REPORT,
-      Y_MAP_LINE_ENDING,
-      Y_MAP_BOM,
-    ] as const) {
+    for (const key of [Y_MAP_LINE_ENDING, Y_MAP_BOM] as const) {
       if (scratchMeta.has(key)) liveMeta.set(key, scratchMeta.get(key));
       else liveMeta.delete(key);
     }
@@ -1292,8 +1271,7 @@ export function cloneFallbackIntoDoc(
  *
  * `textSnapshotTruncated` and `textSnapshotBreaks` travel with `textSnapshot`,
  * because both describe that snapshot: the envelope's flag or break offsets
- * would misdescribe the clone's (undo-of-accept reads the breaks, #1486; the
- * `.docx` path strips the three together for the same reason).
+ * would misdescribe the clone's (undo-of-accept reads the breaks, #1486).
  *
  * ONE `withMcp` transaction, with the repair inside it under `skipTransact`:
  * the durable observer is attached by now and `withMcp` is not
@@ -1497,7 +1475,7 @@ async function maybeRestoreSession(
         //
         // (b) The session holds unpersisted edits that autosave will never
         //     resolve on its own — either the disk also changed, or the format
-        //     is not autosaveable (.docx, .html). For an autosaveable format
+        //     is not autosaveable (.pmd, .html). For an autosaveable format
         //     over an unchanged disk there is nothing to choose: the next tick
         //     persists them. UNLESS the source was deleted or the mtime guard
         //     is already blocking, in which case autosave never runs and the
@@ -1565,9 +1543,8 @@ async function maybeRestoreSession(
       // deleted all text, session-only annotations and replies still in the
       // maps) drops them along with the disk fallback. The bound is what
       // makes it cheap — only entries that never reached the durable
-      // envelope, anchored to content being replaced by disk bytes; `.docx`
-      // comments re-import from the file and durable annotations re-hydrate
-      // via `wireAnnotationStore`. Stays inside `if (!changed || dirtySession)`
+      // envelope, anchored to content being replaced by disk bytes; durable
+      // annotations re-hydrate via `wireAnnotationStore`. Stays inside `if (!changed || dirtySession)`
       // (`restoreYDoc` ran). Best-effort: a throw would reject the open (#1800).
       evictBestEffort(doc, id);
     }
@@ -1579,7 +1556,7 @@ async function maybeRestoreSession(
 /**
  * Finalize a normal (non-force) document open: register in open-docs map,
  * set active, write metadata, init saved baseline, wire annotation store,
- * broadcast, start auto-save, and (for non-docx) set up the file watcher.
+ * broadcast, start auto-save, and set up the file watcher.
  *
  * NOTE: openFromUpload follows a similar sequence but intentionally omits
  * wireFileWatcher and calls initSavedBaseline without a path argument (upload
@@ -1657,10 +1634,9 @@ function writeDocMeta(
     // state — clear it here; openFromDisk re-flags freshly when the current
     // open actually warrants it (#1069).
     meta.delete(Y_MAP_EXTERNAL_CONFLICT);
-    // Same for the read-only-file prompt (#2273): its episode lives in server
-    // memory and does not survive a restart, so a restored mirror would be a
-    // banner no answer could resolve. The next refused save raises a fresh one.
+    // Same for the read-only-file prompt (#2273), whose episode is in memory.
     meta.delete(Y_MAP_READ_ONLY_FILE);
+    meta.delete(Y_MAP_PMD_COMMENTS);
   });
 }
 
@@ -1742,15 +1718,14 @@ export function kindOfOpenResult(result: OpenFileResult): OpenResultKind {
 }
 
 /**
- * The one allowlist check both open paths share. A `.docx` refused only because
- * `.docx` ships dark (ADR-053) gets its own message, so the user learns it is a
- * build decision rather than a wrong file; the code stays `UNSUPPORTED_FORMAT`.
+ * The one allowlist check both open paths share. A `.docx` gets its own message,
+ * so the user learns what to do instead; the code stays `UNSUPPORTED_FORMAT`.
  */
 function assertSupportedExtension(ext: string): void {
-  const supported = supportedExtensions();
-  if (supported.has(ext)) return;
-  const message = isDarkDocx(ext)
-    ? DOCX_UNSUPPORTED_MESSAGE
-    : `Unsupported file format: ${ext}. Supported: ${[...supported].join(", ")}`;
+  if (SUPPORTED_EXTENSIONS.has(ext)) return;
+  const message =
+    ext === DOCX_EXTENSION
+      ? DOCX_UNSUPPORTED_MESSAGE
+      : `Unsupported file format: ${ext}. Supported: ${[...SUPPORTED_EXTENSIONS].join(", ")}`;
   throw Object.assign(new Error(message), { code: "UNSUPPORTED_FORMAT" });
 }

@@ -43,6 +43,8 @@ const agentLabel = createAgentLabel();
 const displayType = $derived(getDisplayType(annotation));
 // "resolved" for a user's own closed comment (#2360), else the raw status.
 const statusWord = $derived(displayStatus(annotation));
+/** Closed with nobody turned down, so not in the red of a rejection. */
+const neutralStatus = $derived(["resolved", "text deleted", "hidden"].includes(statusWord));
 // The DISPLAY author, not the stored one. A promoted import reads "user" here
 // and would say "You" over a colleague's unedited words (#1714).
 const authorLabel = $derived(
@@ -155,10 +157,8 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
       <span
         class="ach-status"
         class:is-accepted={annotation.status === "accepted"}
-        class:is-resolved={statusWord === "resolved" || statusWord === "text deleted"}
-        class:is-rejected={annotation.status !== "accepted" &&
-          statusWord !== "resolved" &&
-          statusWord !== "text deleted"}
+        class:is-resolved={neutralStatus}
+        class:is-rejected={annotation.status !== "accepted" && !neutralStatus}
       >
         {statusWord}
       </span>
@@ -200,7 +200,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
   </span>
 </div>
 
-<!-- Reviewer attribution byline. Imports carry the original Word commenter's
+<!-- Reviewer attribution byline. Imports carry the original commenter's
      name; surfacing it lets the user decide which reviewer's comments to
      promote without opening the source file.
 

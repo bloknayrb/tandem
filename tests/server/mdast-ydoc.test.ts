@@ -517,7 +517,7 @@ describe("yDocToMdast — reverse conversion", () => {
   it("a sibling hardBreak round-trips back to an mdast break and survives save→reload (#1206)", () => {
     // normalizeHardBreaks runs at import, so a break is a sibling element by the
     // time it reaches export. deltaToPhrasingContent must convert that sibling back
-    // to {type:"break"} — the symmetric reverse of the docx <w:br/> export.
+    // to {type:"break"}.
     loadTree(
       makeMdast([
         {

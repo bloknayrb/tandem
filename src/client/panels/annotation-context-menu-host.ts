@@ -19,7 +19,7 @@
 
 import type { Annotation } from "../../shared/types";
 import { showContextMenu } from "../context-menu/show-menu";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import {
   type AnnotationContextMenuActionId,
   buildAnnotationMenuContext,

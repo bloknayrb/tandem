@@ -52,7 +52,6 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createAnnotationLifecycle } from "../../src/server/annotations/lifecycle.js";
 import { resetForTesting as resetAnnotationStoreForTesting } from "../../src/server/annotations/store.js";
-import { addDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import {
   getDeliveryState,
   keyedDeliveryRoundsForTests,
@@ -117,8 +116,6 @@ import {
 import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import type { ExternalConflictState } from "../../src/shared/types.js";
 import { allocPort } from "../helpers/alloc-port.js";
-import { timeoutMs } from "../helpers/timing.js";
-import { createMinimalDocx, seedAcceptedSuggestion } from "../helpers/wire-code-fixtures.js";
 import { rangeOf } from "../helpers/ydoc-factory.js";
 
 const DAY = 86_400_000;
@@ -1002,33 +999,5 @@ describe("armed and keyless (#1521)", () => {
       expect(res).toEqual({ status: 200, json: { data: { removed: true, annotationId: annId } } });
       expect(annotations.has(annId)).toBe(false);
     });
-
-    it(
-      "POST /api/apply-changes succeeds armed and writes the accepted change",
-      async () => {
-        await expectAiRefusedNow();
-        // The wire-codes fixture (#1823): a minimal .docx on disk and an
-        // ACCEPTED suggestion over "Hello", registered directly — `.docx` opens
-        // are dark in a release, and vitest's TANDEM_DOCX=1 keeps this path live.
-        const file = tmpFile("apply.docx", await createMinimalDocx("Hello world"));
-        const docId = "license-armed-apply";
-        seedAcceptedSuggestion(getOrCreateDocument(docId));
-        addDoc(docId, {
-          id: docId,
-          filePath: file,
-          format: "docx",
-          readOnly: false,
-          source: "file",
-        });
-        setActiveDocId(docId);
-        const before = fs.readFileSync(file);
-
-        const res = await postApi("/api/apply-changes", { documentId: docId });
-        expect(res.status).toBe(200);
-        expect(res.json.data).toMatchObject({ applied: 1, rejected: 0 });
-        expect(fs.readFileSync(file).equals(before)).toBe(false);
-      },
-      timeoutMs(60_000, 300_000),
-    );
   });
 });

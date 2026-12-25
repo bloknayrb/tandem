@@ -37,10 +37,9 @@
  * bubble. Production's 28px track can't, so here `stub` wins over `isActive` /
  * `isEditing`: a stub stays a pip. Reading/acting on a stubbed annotation happens
  * in the Annotations panel, which a click on the pip opens at its card (#928).
- * Imports (which would lose their byline in a pip)
- * are unaffected: imports are .docx-only and .docx uses the legacy full|off
- * margin path — it never enters the narrow/stub continuum — so `author` is not
- * an input here (plan [F4] import carve-out dropped as unreachable).
+ * An imported note's pip shows no reviewer byline, like any other pip shows no
+ * text; the panel does. `author` is not an input here; an importer that lands
+ * should decide whether that is enough.
  */
 import type { MarginMode } from "../layout/editor-stage.svelte";
 

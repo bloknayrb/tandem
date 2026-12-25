@@ -108,7 +108,7 @@ export interface ProbeSchedule {
  * Three attempts, 1s each, 250ms apart.
  *
  * One 1s window is not enough evidence to authorise a SIGKILL: a healthy Tandem
- * whose event loop is briefly blocked (a `.docx` convert, a large
+ * whose event loop is briefly blocked (a large
  * `extractText`) answers slowly, would probe as absent, and would then be
  * killed — the exact outcome this probe exists to prevent, reached through it.
  */

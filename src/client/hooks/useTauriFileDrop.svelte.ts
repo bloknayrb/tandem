@@ -20,14 +20,10 @@
  * idempotent init, HMR-safe disposal, `_resetForTests()` for unit-test
  * isolation.
  */
-import {
-  CLIENT_EXTENSIONS,
-  DOCX_EXTENSION,
-  DOCX_UNSUPPORTED_MESSAGE,
-} from "../../shared/constants.js";
+import { DOCX_UNSUPPORTED_MESSAGE, SUPPORTED_EXTENSIONS } from "../../shared/constants.js";
 import type { TandemNotification } from "../../shared/types.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
-import { openServerPath } from "../utils/server-paths.js";
+import { isTauriRuntime } from "../tauri/runtime";
+import { isWordFile, openServerPath } from "../utils/server-paths.js";
 
 let fileDragOver = $state(false);
 let _initialized = false;
@@ -50,14 +46,14 @@ function extensionOf(path: string): string | null {
 
 function extensionAllowed(path: string): boolean {
   const ext = extensionOf(path);
-  return ext !== null && CLIENT_EXTENSIONS.has(ext);
+  return ext !== null && SUPPORTED_EXTENSIONS.has(ext);
 }
 
 // Derived once at module load so the unsupported-drop toast lists exactly
-// what CLIENT_EXTENSIONS contains — no hand-maintained duplicate that
+// what SUPPORTED_EXTENSIONS contains — no hand-maintained duplicate that
 // can drift (the original literal omitted .htm; caught in 8e73059).
 const SUPPORTED_EXTENSION_LIST = (() => {
-  const exts = Array.from(CLIENT_EXTENSIONS).sort();
+  const exts = Array.from(SUPPORTED_EXTENSIONS).sort();
   if (exts.length <= 1) return exts[0] ?? "";
   if (exts.length === 2) return `${exts[0]} or ${exts[1]}`;
   return `${exts.slice(0, -1).join(", ")}, or ${exts.at(-1)}`;
@@ -110,10 +106,10 @@ export function initTauriFileDrop(push: (n: TandemNotification) => void): void {
                   return; // only open the first valid file (folder drag, multi-select)
                 }
               }
-              // A `.docx` refused only because `.docx` ships dark (ADR-053)
-              // says so, rather than listing formats at the user.
+              // A `.docx` gets its own message (ADR-061), which
+              // says what to do, rather than listing formats at the user.
               toast(
-                payload.paths.some((p) => extensionOf(p) === DOCX_EXTENSION)
+                payload.paths.some((p) => isWordFile(p))
                   ? DOCX_UNSUPPORTED_MESSAGE
                   : `Tandem can only open ${SUPPORTED_EXTENSION_LIST} files`,
                 "warning",

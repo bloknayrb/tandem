@@ -10,11 +10,9 @@
  * whole condition is that the dependency did *not* change.
  *
  * It bites exactly where the click drives an **async, failable** write: the
- * failure path is the one that leaves the model untouched. Measured instance:
- * decline the UAC prompt on Cowork disable and the toggle reads off, the line
- * directly beneath it reads "Integration enabled: yes", and the next click —
- * seeing an unchecked box — opens the *Enable* confirm. The disable becomes
- * unreachable without a remount.
+ * failure path is the one that leaves the model untouched. The next click then
+ * reads the wrong value, so the action the user wants can become unreachable
+ * without a remount.
  *
  * **Why not `bind:checked`.** 21 of the 22 checkboxes in `src/client/` are
  * one-way; two-way binding is the outlier here, and switching a control to it
@@ -26,8 +24,7 @@
  * merely look wrong for a frame — it latches. The DOM holds one value, the
  * cache holds the other, and the next re-computation back to the cached value
  * is skipped, leaving a control the user cannot move. Where the expression is
- * more than a bare field, hoist it into one `$derived` and pass that (see
- * `enableBoxChecked` in `CoworkSettings.svelte`).
+ * more than a bare field, hoist it into one `$derived` and pass that.
  *
  * Call it at the end of every async handler that can leave the model unchanged
  * — and only when the model is known to be CURRENT. Re-asserting from a value

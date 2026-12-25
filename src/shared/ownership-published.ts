@@ -16,10 +16,13 @@
  * Dependency-free: `src/shared` is imported by the client and by every bundle.
  */
 
+import type { ManagedAgentKind } from "./acp/contract.js";
+
 /** What the badge may call a record (ownership design §10.3): a closed list. */
 export const PUBLISHED_DISPLAY_KINDS = [
   "Tandem's Claude",
   "OpenCode",
+  "Tandem's Codex",
   "terminal",
   "Claude Desktop",
   "other app",
@@ -27,7 +30,13 @@ export const PUBLISHED_DISPLAY_KINDS = [
 export type PublishedDisplayKind = (typeof PUBLISHED_DISPLAY_KINDS)[number];
 
 /** What the agent Tandem runs may be called: one record, whichever runs. */
-export type TandemAgentName = Extract<PublishedDisplayKind, "Tandem's Claude" | "OpenCode">;
+export const TANDEM_AGENT_LABELS = {
+  claude: "Tandem's Claude",
+  opencode: "OpenCode",
+  // The user may have a Codex of their own open, which can hold documents too.
+  codex: "Tandem's Codex",
+} as const satisfies Record<ManagedAgentKind, PublishedDisplayKind>;
+export type TandemAgentName = (typeof TANDEM_AGENT_LABELS)[ManagedAgentKind];
 
 /** How the holder came to hold the document (ownership design §4.1). */
 export type PublishedOwnershipKind = "default" | "claimed" | "opened" | "assigned";

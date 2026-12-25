@@ -8,7 +8,7 @@
  *   - `reloadDocumentFromMarkdown` — from a user-supplied markdown string
  *     (raw-source view/edit), via `routes/document-reload.ts`.
  *   - `restoreDocumentFromBackup` — from a pre-overwrite snapshot, via
- *     `routes/backups.ts` and `mcp/docx-apply.ts`.
+ *     `routes/backups.ts` and `mcp/restore-backup.ts`.
  *   - `resolveExternalConflict` — keep-or-reload after an external write, via
  *     `routes/external-conflict.ts`.
  *   - `restoreWelcomeDocument` — the original welcome text, via
@@ -52,7 +52,6 @@ import { withInternal } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import {
   docBackupSnapshotPath,
-  docxSidecarBackupPath,
   snapshotBeforeFirstWrite,
   snapshotKind,
 } from "../file-io/doc-backup.js";
@@ -68,7 +67,6 @@ import { persistEnvelopeNow, wireAnnotationStore } from "./annotation-wiring.js"
 import { ensureAutoSave } from "./autosave.js";
 import { readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
-import { readDocxSidecarBytes } from "./docx-sidecar-read.js";
 import {
   captureAtSwap,
   type KeepActor,
@@ -248,14 +246,9 @@ function restoreNoteFor(format: string): string {
 }
 
 /**
- * Restore an open document from one of its two on-disk backup namespaces,
- * selected by exact-basename match on `backupName`: a pre-overwrite snapshot
- * under `{APP_DATA}/doc-backups/` (#1086 — written by
- * `snapshotBeforeFirstWrite`, see `file-io/doc-backup.ts`), or, for a .docx,
- * the `{name}.backup.docx` sidecar `tandem_applyChanges` writes beside the
- * document. The namespaces cannot collide (`SNAPSHOT_TAIL_RE` vs the fixed
- * sidecar suffix), and the sidecar is derived from the document's own path
- * rather than taken from the caller.
+ * Restore an open document from a pre-overwrite snapshot under
+ * `{APP_DATA}/doc-backups/`, selected by exact-basename match on `backupName`
+ * (#1086 — written by `snapshotBeforeFirstWrite`, see `file-io/doc-backup.ts`).
  *
  * Routes through the file-watcher reload lifecycle (`reloadFromDisk`) rather
  * than writing bytes under an open document: annotations survive and re-anchor
@@ -272,8 +265,6 @@ function restoreNoteFor(format: string): string {
  *  - READ_ONLY           — read-only docs must not be overwritten
  *  - RELOAD_IN_PROGRESS  — a concurrent reload holds the per-doc guard
  *  - FILE_NOT_FOUND      — `backupName` is not an existing snapshot for this doc
- *  - BACKUP_SYMLINK      — the resolved .docx sidecar is a symbolic link
- *  - BACKUP_NOT_A_FILE   — it is a FIFO, directory or other non-regular file
  */
 export async function restoreDocumentFromBackup(
   id: string,
@@ -298,17 +289,7 @@ export async function restoreDocumentFromBackup(
   const existing = assertReplaceable(id);
 
   const appDataDir = resolveAppDataDir();
-  // .docx snapshots are raw ZIP bytes — a utf-8 round-trip would corrupt them,
-  // so read/write them as a Buffer (mirrors the binary branch in reloadFromDisk).
-  const isDocx = existing.format === "docx";
-  // Two namespaces, one exact-basename decision. The sidecar path is derived
-  // from the document's own filePath, so `backupName` selects between the
-  // namespaces and never contributes a path component to either.
-  const sidecarPath = isDocx ? docxSidecarBackupPath(existing.filePath) : null;
-  const useSidecar = sidecarPath !== null && backupName === path.basename(sidecarPath);
-  const snapshotPath = useSidecar
-    ? sidecarPath
-    : docBackupSnapshotPath(existing.filePath, appDataDir, backupName);
+  const snapshotPath = docBackupSnapshotPath(existing.filePath, appDataDir, backupName);
   if (!snapshotPath) {
     throw Object.assign(new Error(`"${backupName}" is not a valid backup snapshot name.`), {
       code: "FILE_NOT_FOUND",
@@ -316,14 +297,12 @@ export async function restoreDocumentFromBackup(
   }
   let content: string | Buffer;
   try {
-    // #1982: each refuses a backup over MAX_FILE_SIZE before reading it.
-    content = useSidecar
-      ? await readDocxSidecarBytes(snapshotPath, existing.filePath)
-      : await readSnapshotWithinSizeLimit(
-          snapshotPath,
-          existing.filePath,
-          readsBytes(existing.format),
-        );
+    // #1982: refuses a backup over MAX_FILE_SIZE before reading it.
+    content = await readSnapshotWithinSizeLimit(
+      snapshotPath,
+      existing.filePath,
+      readsBytes(existing.format),
+    );
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       throw Object.assign(
@@ -343,9 +322,9 @@ export async function restoreDocumentFromBackup(
     // The snapshot being restored is protected from both kinds' prunes: it is
     // the version this restore writes back, and pruning it would leave that
     // version on disk alone, for the next overwrite to destroy.
-    ...(useSidecar ? {} : { protect: backupName }),
+    protect: backupName,
     // Kept edits a banner may be pointing at are in the file now, whoever restored them.
-    ...(snapshotKind(backupName) === "unsaved" && !useSidecar ? { acknowledge: backupName } : {}),
+    ...(snapshotKind(backupName) === "unsaved" ? { acknowledge: backupName } : {}),
   });
 
   const pmdRestoreNote = restoreNoteFor(existing.format);
@@ -606,7 +585,7 @@ export async function resolveExternalConflict(
       if (sameEpisode()) {
         const meta = liveMeta();
         meta.delete(Y_MAP_EXTERNAL_CONFLICT);
-        // Fallback when the file is transiently unreadable (e.g. a Word read-lock): clearing the
+        // Fallback when the file is transiently unreadable (e.g. another program's lock): clearing the
         // flag without re-baselining would hide the banner while the external-modification guard
         // kept blocking every subsequent save until the document was closed and reopened.
         if (canSave) {

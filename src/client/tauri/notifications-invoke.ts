@@ -11,7 +11,7 @@
  * by feature-detecting `Notification`.
  */
 
-import { type InvokeFn, loadInvoke } from "../cowork/cowork-invoke";
+import { type InvokeFn, loadInvoke } from "./invoke";
 
 export type { InvokeFn };
 export { loadInvoke };

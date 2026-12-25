@@ -66,14 +66,17 @@ The Status column repeats the first status line a record states; a dash means th
 | ADR-049 | The Self-Armed Wake — `ws` Transport, No Arbitration, Payload-Free Frames | Accepted | [Read](#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames) |
 | ADR-050 | `/api` Is Loopback-Only for Non-GET, Enforced at the Mount | Accepted | [Read](#adr-050-api-is-loopback-only-for-non-get-enforced-at-the-mount) |
 | ADR-051 | An Advisory CI Job's Guarantees Are Enforced by a Wiring Test Inside `check` | Accepted | [Read](#adr-051-an-advisory-ci-jobs-guarantees-are-enforced-by-a-wiring-test-inside-check) |
-| ADR-052 | SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor | Shelved | [Read](#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) |
-| ADR-053 | .docx Ships Dark | Accepted | [Read](#adr-053-docx-ships-dark) |
+| ADR-052 | SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor | Closed by ADR-061 | [Read](#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) |
+| ADR-053 | .docx Ships Dark | Superseded by ADR-061 | [Read](#adr-053-docx-ships-dark) |
 | ADR-054 | Multi-Session Document Ownership — Identity, and Shipping Dark | Accepted (ships dark) | [Read](#adr-054-multi-session-document-ownership--identity-and-shipping-dark) |
-| ADR-055 | Cowork Setup Ships Dark | Accepted | [Read](#adr-055-cowork-setup-ships-dark) |
+| ADR-055 | Cowork Setup Ships Dark | Superseded by ADR-062 | [Read](#adr-055-cowork-setup-ships-dark) |
 | ADR-056 | The Non-Loopback Bind Ships Dark | Accepted | [Read](#adr-056-the-non-loopback-bind-ships-dark) |
 | ADR-057 | Undo, Not Ask: Keep Unsaved Edits a Claude Action Discards | Accepted | [Read](#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards) |
 | ADR-058 | Checks Over Prose; Review Tiered by Risk | Accepted | [Read](#adr-058-checks-over-prose-review-tiered-by-risk) |
 | ADR-059 | End-of-Life Node Lines: Warn, Rotate Yearly, Red Only as a Backstop | Accepted | [Read](#adr-059-end-of-life-node-lines-warn-rotate-yearly-red-only-as-a-backstop) |
+| ADR-060 | OpenCode Agent Integration via ACP (Agent Client Protocol) | Accepted | [Read](#adr-060-opencode-agent-integration-via-acp-agent-client-protocol) |
+| ADR-061 | Word Support Is Dropped | Accepted | [Read](#adr-061-word-support-is-dropped) |
+| ADR-062 | Tandem's Cowork Setup Is Removed | Accepted | [Read](#adr-062-tandems-cowork-setup-is-removed) |
 
 ## ADR-001: Tiptap over ProseMirror Direct
 **Decision:** Use Tiptap instead of raw ProseMirror.
@@ -94,7 +97,7 @@ The Status column repeats the first status line a record states; a dash means th
 **Original rationale:** mammoth.js import is lossy (no complex tables, tracked changes, footnotes). Review-only prevents accidental data loss.
 **Supersession (#576):** mammoth import is still lossy, so the data-loss concern is real — but it's addressed by *explicit-save gating* rather than by blocking edits. `.docx` opens writable; edits are held in the Y.Doc and serialized back to `.docx` (body content only — comments/tracked-changes are v1.1) **only on an explicit user/agent save** via the `docx` package (`saveBinary` adapter capability + `atomicWriteBuffer`). Auto-save never writes `.docx` (`BINARY_SAVE_FORMATS` is disjoint from `AUTO_SAVE_FORMATS`). Lossy-import warnings surface at open; export-downgrade warnings surface on save. The export is trust-boundary-gated (scrubbed hyperlinks, inline-only image embeds, no OLE objects, plain-text fallback for unknown nodes). See `src/server/file-io/docx-export.ts`.
 **Engine replacement proposed by ADR-052 (shelved 2026-09-24; `.docx` ships dark under ADR-053):** SuperDoc's engine takes over reading and writing `.docx`, and save becomes a splice into the original file. The explicit-save gate described here stays.
-**See ADR-053:** `.docx` ships dark as of 2026-09-24, so none of this is reachable in a release.
+**See ADR-061:** `.docx` support was removed on 2026-12-22. ADR-053 had already taken it out of releases.
 
 ## ADR-005: Node-Anchored Ranges for Overlays
 **Decision:** Overlays use node-relative anchors (nodeId + offset) instead of character offsets.
@@ -250,7 +253,7 @@ The Status column repeats the first status line a record states; a dash means th
 **Status:** Accepted
 **See ADR-038:** documents the Cowork plugin bridge for the Claude default integration. Cowork is a Claude Desktop feature; the stdio-via-npx bridge described here is one of the six Claude-specific extras.
 
-> **Read with [ADR-055](#adr-055-cowork-setup-ships-dark) (2026-10-02).** Tandem's Cowork setup ships dark and Cowork is out of v1.0. The bridge decision below stands, and the same stdio bridge is still how Claude Desktop reaches Tandem; what went dark is the setup that writes this plugin entry into Cowork workspaces.
+> **Read with [ADR-062](#adr-062-tandems-cowork-setup-is-removed) (2026-12-24).** The setup that wrote this plugin entry into Cowork workspaces has been removed. The bridge decision below stands: the same stdio bridge is still how Claude Desktop reaches Tandem.
 
 **Context:** Claude Desktop's Cowork tab runs in an isolated VM and does NOT forward `localhost` HTTP MCP servers (either plugin-registered or globally registered in `claude_desktop_config.json`) into the VM. The Cowork support article confirms: *"Local MCP servers configured via claude_desktop_config.json... aren't available in Cowork."* Tandem originally registered a single plugin MCP entry: `{"type": "http", "url": "http://localhost:3479/mcp"}`. Cowork users saw zero `tandem_*` tools. We needed an empirical test and a distribution path that actually works.
 **Decision:** Ship a `tandem mcp-stdio` CLI subcommand (thin stdio↔HTTP proxy that speaks the MCP stdio transport, preflights `/health`, and relays JSON-RPC to `http://localhost:3479/mcp`). Plugin MCP entries use `{"command": "npx", "args": ["-y", "tandem-editor", "mcp-stdio"]}`. Same pattern for the channel shim. Global `claude_desktop_config.json` entries remain HTTP for host Desktop sessions.
@@ -1308,7 +1311,7 @@ This ADR records the policy that resolves the gap: Tandem is an MCP-first produc
 >
 > **Integration setup** runs through the integration setup wizard (#477 PR 3). The earlier transitional behavior — Tandem auto-writing its MCP entry to Claude's config files on Tauri startup — was **removed in #477 PR 3c-ii-c**. Every integration (Claude included) is now configured via the wizard, never silently; `tandem setup --apply` is the scriptable non-interactive equivalent.
 
-**Amended 2026-10-02 ([ADR-055](#adr-055-cowork-setup-ships-dark)).** The first paragraph listed "cowork" among what the Claude integration ships with. Cowork setup now ships dark, so the word is gone from the paragraph and from every live surface that quotes it. `roadmap-history.md` is frozen and keeps the old wording. The extras table below still counts six, because the Cowork plugin bridge is still in the tree; it is marked dark there.
+**Amended 2026-10-02 ([ADR-055](#adr-055-cowork-setup-ships-dark)).** The first paragraph listed "cowork" among what the Claude integration ships with. Cowork setup now ships dark, so the word is gone from the paragraph and from every live surface that quotes it. `roadmap-history.md` is frozen and keeps the old wording. The extras table below still counts six, because the stdio plugin bridge is still in the tree. *(2026-12-24: the Cowork setup itself is removed, [ADR-062](#adr-062-tandems-cowork-setup-is-removed).)*
 
 The canonical paragraph deliberately states **no tool count**. The exact figures live in one
 place — [mcp-tools.md](mcp-tools.md) — with `CLAUDE.md` as the contributor-facing mirror. A
@@ -1322,7 +1325,7 @@ Four terms have precise meanings; every doc surface uses them consistently:
 |---|---|
 | **MCP contract** | The active MCP tools at `http://127.0.0.1:3479` and the SSE event stream at `/api/events`. Available to every MCP client. |
 | **Default integration** | Claude. Recommended in all install flows. Documented, tested, and the target of the first-run wizard's one-click setup. |
-| **Claude-specific extras** | Six features built on top of the MCP contract that only work with Claude today: (1) channel push (channel shim + plugin monitor), (2) `--dangerously-load-development-channels` documentation for hand-launched sessions — the *launcher* wiring was deleted 2026-08-07 as inert under `-p` ([ADR-047](#adr-047-claude-code-push-transport-activation)), (3) auto-launcher (#477 PR 4), (4) Cowork plugin bridge (`tandem mcp-stdio`) — the workspace setup that uses it ships dark since [ADR-055](#adr-055-cowork-setup-ships-dark), (5) Claude Code skill (`skills/tandem/SKILL.md`), (6) plugin marketplace artifacts (`.claude-plugin/`). |
+| **Claude-specific extras** | Six features built on top of the MCP contract that only work with Claude today: (1) channel push (channel shim + plugin monitor), (2) `--dangerously-load-development-channels` documentation for hand-launched sessions — the *launcher* wiring was deleted 2026-08-07 as inert under `-p` ([ADR-047](#adr-047-claude-code-push-transport-activation)), (3) auto-launcher (#477 PR 4), (4) Cowork plugin bridge (`tandem mcp-stdio`) — the workspace setup that used it is removed ([ADR-062](#adr-062-tandems-cowork-setup-is-removed)), (5) Claude Code skill (`skills/tandem/SKILL.md`), (6) plugin marketplace artifacts (`.claude-plugin/`). |
 | **Best-effort, not validated** | What we say about other MCP clients today. We don't intentionally break them; we don't test them. The MCP HTTP endpoint is the same surface they all use. |
 
 **Claude-side dev tooling** (`CLAUDE.md`, `.claude/hooks/`, `.claude/agents/`, `.claude/skills/`) is contributor-facing automation for working ON Tandem — not user-facing integration. It is listed separately from "Claude-specific extras" to avoid conflation.
@@ -2303,7 +2306,7 @@ Three placement details diverge from this ADR's own sketch above and from #1118'
 
 ## ADR-044: Cowork Detection — Dual Scan Roots, Shape Guard, Write-Time Revalidation, Background Heal
 
-> **Read with [ADR-055](#adr-055-cowork-setup-ships-dark) (2026-10-02).** Cowork setup ships dark. The detection, guard and revalidation decisions below still describe the code, and the uninstall scrub still relies on them. The background heal of decision 6 does not run while dark.
+> **Read with [ADR-062](#adr-062-tandems-cowork-setup-is-removed) (2026-12-24).** The Cowork setup is removed. Decisions 1 to 3 and the revalidation of decision 5 still describe how the uninstall scrub finds and guards a workspace; the access-list check of decision 4 and the background heal of decision 6 are gone.
 
 **Context:** Cowork workspace detection scanned only the MSIX layout (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\local-agent-mode-sessions`). The direct-download Claude Desktop installer — the common case — keeps sessions at `%APPDATA%\Claude\local-agent-mode-sessions`, so most real installs showed "Not detected on this computer" in the integration wizard. Closing that gap surfaced four interlocking decisions (plan: `docs/plans/cowork-detection-airtight.md`; adversarially reviewed by security/design/windows-platform agents before implementation).
 
@@ -3030,6 +3033,8 @@ acceptance-harness step's unconditional shape), #1529 (`windows-acl-proof`),
 
 ## ADR-052: SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor
 
+**Closed by ADR-061 (2026-12-22):** `.docx` support is dropped, so this will not be revisited.
+
 **Status:** **Shelved (2026-09-24).** The spike reported NO-GO on S1 and S3–S10 (S2 not run;
 [verdicts](spikes/superdoc-engine-spike.md)), and `.docx` support itself now ships dark
 (ADR-053). Nothing below is being implemented; it is kept as the record of what was decided and
@@ -3490,7 +3495,7 @@ whose "splice, don't rebuild" finding is Decision 3; #1142 (umbrella); #1754.
 
 ## ADR-053: .docx Ships Dark
 
-**Status:** Accepted (2026-09-24)
+**Status:** Superseded by ADR-061 (2026-12-22), which removed the code. Accepted 2026-09-24.
 
 **Context.** Bryan decided on 2026-09-24 that `.docx` support leaves the live build "for the time being": it "is currently not really in a state that is suitable for serious work". The SuperDoc engine evaluation that was meant to replace the mammoth-based pipeline (ADR-052) was shelved the same day after its spike came back NO-GO. That leaves no engine worth shipping, so a release should not offer `.docx` at all.
 
@@ -4260,11 +4265,22 @@ Two follow-ups from #2572's review:
 - **Not done here, and not prescribed:** the dark code paths stay (they are what `TANDEM_OWNERSHIP=""` runs, and what tests that stub it pin); removing them is not part of the flip. The plugin's pinned ref (`.claude-plugin/marketplace.json`, `plugin.json`) is the release tag the release skill bumps, so the new skill reaches plugin terminals at the release that carries this PR, not before.
 - **Flag off** (`TANDEM_OWNERSHIP=""` in a tsx or vitest run), behaviour, logs and `tools/list` are unchanged from before the flip, except `SERVER_INSTRUCTIONS`' new sentence, which is not flag-chosen.
 
+**Amended 2026-12-22 — Tandem wakes a Codex the user opened.** An `http` record can be Codex (OpenAI's CLI), which hears none of the push paths: it has no Monitor, no channel and no stdin Tandem holds. It does have `codex queue --thread <id> --message <text>`, which starts a turn in an open session, and it names its thread in the `_meta` of every `tools/call` ([spike](spikes/2026-12-22-codex-wake-probe.md)). So `src/server/codex-wake/` runs that command when work is waiting.
+
+- **Each wake is a turn the user pays for**, so it asks the ownership scope what that session's own next poll would hand it (`inboxOwnership.begin`, read only: nothing is claimed) and wakes for nothing else. An item stays waiting after a poll handed it out, until a later poll says it arrived, so what a session has been handed is remembered and never wakes it again. If that answer was lost on the way, it is not woken for it. Work nobody owns wakes one session, the most recently active.
+- **Exit 0 means the message was stored, not that a turn ran.** A wake is outstanding until that session calls `tandem_checkInbox`. It is repeated once, after ten minutes; after that only new work repeats it, each time after twice as long, so a session left at an approval prompt does not pile up turns. A command that runs out of time counts as stored. Three failures in a row stop it until the session calls a tool. No more than 60 wakes an hour.
+- **What forbids a wake is read again right before the command**: the licence, Solo (chat only, as for every push), a local model answering chat, and the setting. The message is constant text and carries nothing the user wrote.
+- **On by default, with a switch** (Settings → AI Assistant → Codex), whose text says a wake uses the user's OpenAI plan; the first wake on a computer says so in a notice. The default was picked while this was built and can be changed before it ships. A setting that cannot be read is off.
+- **It is not counted as somebody hearing pushes.** It subscribes to events as `"internal"`, because that count decides whether the user's Claude sessions are told that nothing reaches them, and this reaches none of those.
+- **Never a Codex Tandem started.** One that presents a Tandem handle, valid or not, is left out; waking that is its supervisor's job.
+- **Kept on the connection.** Which Codex thread a direct-HTTP client is in lives on its `Mcp-Session-Id` entry, beside the owner record this ADR already keys there and for the same reason: that client has no other identity. It is a second exception to "no new per-client state on it", and moves with the owner record when that does.
+- **Accepted limits.** Codex keeps a thread loaded for about a minute after its terminal closes or moves on (`/new`), so a wake in that minute runs a turn nobody is watching. Work the old thread owned reaches the new one only after that and the two-minute grace. After Tandem restarts, a Codex can be woken once it has called a tool, and only for what was written since. A Codex inside WSL, or with its own `CODEX_HOME`, is not reached from Windows or from an app that does not see that variable.
+
 **Cross-references:** #2358, design v5 (`docs/spikes/multi-session-ownership/README.md`), the plan (`docs/plans/2358-ownership.md`), ADR-011, ADR-040 and ADR-053 (the flag pattern), ADR-045, ADR-049, ADR-051, ADR-056, #1906, #1952, #2360.
 
 ## ADR-055: Cowork Setup Ships Dark
 
-**Status:** Accepted (2026-10-02)
+**Status:** Superseded by ADR-062 (2026-12-24), which removed the code. Accepted 2026-10-02.
 
 **Context.** Bryan decided on 2026-10-02 to cut Cowork out of v1.0: "im not sure we can make cowork actually function for most of the scenarios in the stories". Asked how deep the cut should go, he chose to ship it dark over a docs-only descope or deleting the code.
 
@@ -4305,7 +4321,7 @@ So v1.0 would have shipped a Windows toggle, a wizard row and an onboarding step
 - User-facing docs no longer describe a Cowork setup. Internal docs (`architecture.md`, `gotchas.md`) keep describing the code under a ships-dark banner.
 - ADR-038's canonical paragraph listed "cowork" among what the Claude integration ships with. It no longer does; see the amendment there.
 
-**Re-enable checklist** (tracked in #2134).
+**Re-enable checklist** (was tracked in #2134; no longer applies, because ADR-062 deleted what it would re-enable).
 1. Settle whether the installer route works at all: run Test A in `docs/plans/archived/cowork-transport-test-matrix.md` and answer decision E. A pass on Test A may delete the firewall and per-workspace installer surface rather than re-enable it.
 2. Make a lit build ask again before acting on a `cowork-meta.json` that predates it. `enabled: true` written before the dark release is not consent to a heal pass now.
 3. Decide the `firewall.rs` failure enum on its merits (#1373).
@@ -4514,6 +4530,65 @@ What the flip was waiting for:
 - **Only the desktop app runs it.** The npm package ships no `tandem-reaper`, so there the start fails with `needs-desktop-app` (2026-12-24; before, it said to reinstall).
 - **Install channels.** `npm install -g opencode-ai` puts only script shims on PATH, which cannot be spawned without a shell. `resolveOpencodeLaunch` now starts the `opencode.exe` inside that npm package (`opencode-ai` 1.15.1 and later; earlier ones hold a script there, and Settings says OpenCode could not be started). The installers that put an `.exe` on PATH need nothing. (2026-12-24: OpenCode 2 is on npm as `@opencode/cli`, and is now looked for there too. Both packages ship a text file as `bin/opencode.exe` that their install script replaces; npm 12 skips install scripts, so Tandem recognizes that file and gives the command that finishes the install, as `install-unfinished`.)
 - **Permission round trip, licence and Solo.** Run against real OpenCode 1.19.6 and 2.6.6 on Linux with a stand-in model server, and in `tests/server/acp/`. **Not run:** a turn with a signed-in account at a real model provider.
+
+**Amendment (2026-12-23): Codex is a second agent.** Bryan asked for Codex "to the same standard". It ships behind its own `CODEX_AGENT_ENABLED`, on since 2026-12-24 (`src/shared/acp/contract.ts`), which also needs `ACP_ENABLED`; while it is off the choice is not offered, the route refuses it and a saved `codex` reads as Claude. The shape is OpenCode's: one fixed wake line, answers only through Tandem's tools, no commands or files, a card and a ticket for each gated tool. What differs is in `adapters/codex.ts` and `adapters/codex-policy.ts`:
+
+- **`codex-acp` ships with Tandem.** Codex does not speak ACP; this one JavaScript file (Apache-2.0) does it for the Codex the user installed and signed in to. It is copied into `dist/codex-acp/` unbundled, pinned by the lockfile. The 200 MB Codex it depends on is replaced by an empty package (`scripts/codex-acp/no-codex`).
+- **The limits are asked back, at every start.** A company's managed config wins over the settings Tandem passes, so Tandem asks Codex itself which features and MCP servers are in effect, and whether web search is off (`config/read` through `codex app-server`; measured: a managed `web_search = "live"` beats Tandem's and gives the model a search tool). It refuses to start Codex when something is on that it does not know. All of it is asked again before the first prompt.
+- **No execution environment.** `apply_patch` cannot be switched off and reads its target before it asks, so a refused request would come too late. `CODEX_EXEC_SERVER_URL=none` leaves it nothing to read. A user's `environments.toml` beats that variable, so Codex is not started while one exists.
+- **Tested versions only**, 0.179 and 0.180 now: a new minor version may add a tool that asks nobody. Codex releases often. Adding one means naming the features it lists but will not take, reading what stays on, and running the real-Codex kit; 0.180 took minutes.
+- **Codex asks about every tool.** Tandem answers for the ones it lets Claude Code use without a card, and only when the request belongs to an open call that named Tandem's own server.
+- **Its start settings are its own** (`acp-settings-codex.json`), so "Off" for one agent is not "Off" for the other.
+
+Run on Linux against real Codex 0.179.0 and 0.180.0 with a stand-in model and a config that allows everything: chat, comments, thread replies, cards, a refused command and patch, Cancel, Stop, restart and Solo passed. The same passed on Windows 11 with 0.180.0 on 2026-12-24 (server run from source), and so did chat, a comment, a card, Stop and restart with a signed-in account, at 9 to 11 seconds an answer. There the real model declined to try a command, a patch or a file read, so the refusals themselves rest on the stand-in model. Not tested: macOS, the installed desktop app. What a document can steer it into was accepted 2026-12-24 (#2839).
+
+## ADR-061: Word Support Is Dropped
+
+**Status:** Accepted (2026-12-22). Supersedes ADR-053 and closes ADR-052.
+
+**Context.** `.docx` support had shipped dark since 2026-09-24 (ADR-053), which kept its code, its tests and its dependencies in the tree for a possible return. The engine that was meant to replace the old pipeline had been shelved the same day (ADR-052), and none was adopted since. Meanwhile Word has its own assistants. Bryan, 2026-12-22: "im actually thinking we should abandon word doc support altogether; word itself has copilot and claude already".
+
+**Decision.** Tandem does not open, save, annotate or export Word documents, and no work towards it is planned. The code is deleted rather than kept dark.
+
+- **Removed.** The import, export, comment and verification modules under `src/server/file-io/`, the `tandem_applyChanges` and `tandem_convertToMarkdown` tools, `POST /api/apply-changes`, the `allowImageLoss` flag on `POST /api/save`, the fidelity banner, the Apply-changes button, the Word font setting, the `DOCX_ENABLED` constants in TypeScript and Rust, the `__DOCX_ENABLED__` define, `TANDEM_DOCX`, and the six npm packages only this code used. PR #2801 removed them, so its parent on `master` is the last tree that holds them. The `data-testid` selectors on the removed controls went too, a deliberate change to the Critical Rule 7 contract.
+- **The refusal stays, and is now permanent.** Opening, dropping or uploading a `.docx` still answers with `DOCX_UNSUPPORTED_MESSAGE`, which says how to save a copy from Word as Plain Text or as Web Page.
+- **The upgrade clean-up stays.** An HTTP-mode start with a writable store deletes any `.docx` session it finds and names the ones that would have reopened. Someone can still upgrade straight from a version that opened Word files, and without this their tabs would vanish with no word.
+- **The imported-comment model stays.** `author: "import"`, `importSource`, the batch-promote bar and the ADR-027 guards that keep imported comments private are not Word code. Records an earlier version imported are still on users' disks, and a Portable Markdown file's own comments arrive the same way. `tests/server/import-author-seam.test.ts` pins which modules may write that author.
+- **`POST /api/convert` stays, for `.pmd` only.** Save As on a Portable Markdown file uses it to write a `.md` copy. It takes no caller-named output path.
+- **`tandem_restoreBackup` stays.** It covers every format Tandem writes. It moved to `src/server/mcp/restore-backup.ts`, and its snapshots of earlier `.docx` files age out with the ordinary 30-day clean-up.
+
+**Consequences.**
+- [#2027](security.md#open-findings) (`allowImageLoss` carried no proof of user intent) is closed by removal. Its tripwire stands: another destructive flag behind the same origin gate needs its own decision.
+- #1654 (caller-named write destinations) narrows to Save As's `targetPath` and `tandem_exportAnnotations`' `outputPath`, because the Word tools' `outputPath` and `backupPath` arguments are gone.
+- A return would be a new project that starts from a new ADR, not a flag flip. The re-enable checklist in ADR-053 no longer applies.
+- `tests/build/no-word-support.test.ts` fails if one of the removed packages, the flag or a Word file association comes back, and `tests/server/word-unsupported.test.ts` pins the refusal.
+
+**Alternatives considered.** Keep shipping it dark: every change to shared code carried the cost of a feature nobody could reach. Review-only Word support (Claude's comments spliced into the original file) was the best remaining design, and it still competes with assistants built into Word.
+
+**Cross-references:** ADR-004, ADR-052, ADR-053, #576, #1142, #2110.
+
+## ADR-062: Tandem's Cowork Setup Is Removed
+
+**Status:** Accepted (2026-12-24). Supersedes ADR-055.
+
+**Context.** Tandem's Cowork setup wrote a plugin entry into every Cowork workspace on Windows and added a firewall rule for the Cowork VM. It had shipped dark since 2026-10-02 (ADR-055), waiting for someone to show that the route it built works. In September 2026 Anthropic said it [is merging Cowork with chat](https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude), and tasks started there now [run in the cloud](https://claude.com/docs/cowork/surfaces) rather than in a VM on the user's computer. Per-workspace files and a local firewall rule would serve nothing there. The rollout is staged, so some accounts may still show Cowork apart. Asked on 2026-12-24 whether to remove the setup for good, Bryan picked "Remove it".
+
+**Decision.** The setup is deleted rather than kept dark. What cleans up after it stays.
+
+- **Removed.** The Settings block, the wizard's row and its sub-view, the tutorial step and the admin-declined window; the six `cowork_*` commands, the background heal task, the subnet probe, and the code that wrote workspace entries, `cowork-meta.json` and firewall rules; both `COWORK_ENABLED` literals. The last tree that holds them is the parent on `master` of the merge that added this ADR. The `data-testid` selectors on the removed controls went too, a deliberate change to the Critical Rule 7 contract.
+- **The cleanup stays.** v0.28.0 and earlier could leave Tandem entries (the first holding the auth token) in each workspace's three registry files, a `cowork-meta.json`, and a firewall rule. The desktop uninstaller's scrub removes all of it as far as an unelevated process can, and `tandem --uninstall-scrub` removes the workspace entries and, when elevated, the rules. The scan's guards against planted links (#2144), the shared lock (#1600) and the check right before each write (#433) stay with them.
+- **An update removes nothing by itself.** Past enablers keep what was written until they uninstall, as under ADR-055. [data-locations.md](data-locations.md#if-you-enabled-cowork-in-an-earlier-version) gives the steps.
+- **Claude Desktop is unaffected.** The wizard and `tandem setup --apply` still write Tandem's entry into `claude_desktop_config.json`, over the stdio bridge of ADR-023.
+- **No claim in either direction.** Docs say Tandem has no Cowork setup and that Cowork is not a supported surface, never that it cannot reach Tandem.
+
+**Consequences.**
+- `tests/build/no-cowork-setup.test.ts` fails if a Cowork command, a Cowork name in the client, a second caller of the registry writer, or a `netsh` call that does anything but delete comes back. It matches by name, so it is a tripwire rather than a proof. It also holds the scrub's steps in place.
+- ADR-055's re-enable checklist no longer applies, and #2134 closes with this. The issues it carried (#316, #317, #1373, #1455, #1727) were already closed and stay closed. A return would be a new project that starts from a new ADR, not a flag flip.
+- The re-enable half of [the wake finding](security.md#open-findings)'s reopen condition now reads "any Cowork setup returns".
+
+**Alternatives considered.** Keep shipping it dark: about 14,000 lines of code and tests carried through every change to Settings, the wizard and the desktop app, for a surface its vendor is folding away. Delete the cleanup too: an install that once had the setup on would keep a token in Claude Desktop's files with nothing left to remove it.
+
+**Cross-references:** ADR-023, ADR-044, ADR-055, #433, #1600, #2134, #2144.
 
 ## Related
 

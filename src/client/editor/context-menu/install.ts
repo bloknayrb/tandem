@@ -15,7 +15,7 @@ import type { Selection } from "@tiptap/pm/state";
 import type { HighlightColor } from "../../../shared/types";
 import { showContextMenu } from "../../context-menu/show-menu";
 import { closeThemedMenuIn } from "../../context-menu/themed-menu.svelte";
-import { isTauriRuntime } from "../../cowork/cowork-helpers";
+import { isTauriRuntime } from "../../tauri/runtime";
 import { readWithPermission } from "./clipboard";
 import { detectContext, normalizePlatform, type Platform } from "./detect";
 import { dispatchContextAction } from "./dispatch";

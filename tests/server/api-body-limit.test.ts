@@ -51,6 +51,7 @@ import { startMcpServerHttp } from "../../src/server/mcp/server.js";
 import * as modelsRoutes from "../../src/server/models/api-routes.js";
 import * as acpContract from "../../src/shared/acp/contract.js";
 import * as apiPaths from "../../src/shared/api-paths.js";
+import * as codexContract from "../../src/shared/codex/contract.js";
 import { TAURI_HOSTNAME } from "../../src/shared/constants.js";
 import * as integrationsContract from "../../src/shared/integrations/contract.js";
 import { ERROR_CODE_BAD_ORIGIN } from "../../src/shared/integrations/contract.js";
@@ -520,6 +521,7 @@ describe("#1981 F — ROUTE_OWNED_BODY_PARSERS lists every route-level body pars
   for (const mod of [
     apiPaths,
     acpContract,
+    codexContract,
     integrationsContract,
     modelsContract,
     integrationsRoutes,

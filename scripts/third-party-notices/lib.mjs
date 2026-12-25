@@ -19,7 +19,7 @@ import { join } from "node:path";
  */
 export const LICENCE_FILE_RE =
   /^(?!.*\.(?:[cm]?[jt]sx?|json|map|d\.ts|rs|py|html?|css)$)(un)?(licen[cs]e|copying|notice|copyright)([.\-_].*)?$/i;
-// (The lookahead keeps code out: jszip ships lib/license_header.js.)
+// (The lookahead keeps code out: a package may ship a lib/license_header.js.)
 
 /** Code-unit comparison: `localeCompare` varies with the machine's ICU data. */
 export function byCodeUnit(a, b) {

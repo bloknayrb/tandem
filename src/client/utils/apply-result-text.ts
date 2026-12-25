@@ -1,8 +1,40 @@
-import type { ApplyItemResult } from "../../shared/integrations/contract.js";
+import {
+  type ApplyItemResult,
+  type IntegrationConfig,
+  isTargetKind,
+  TARGET_NAMES,
+} from "../../shared/integrations/contract.js";
+
+/** Codex's own sentences, where the shared ones speak of JSON or OpenCode. */
+const CODEX_TEXT: Partial<Record<NonNullable<ApplyItemResult["code"]>, string>> = {
+  TARGET_NOT_DETECTED:
+    "Codex's settings folder couldn't be found. Start Codex once, then try again.",
+  CONFIG_MALFORMED:
+    "Codex's config.toml has a mistake in it, so Tandem left it untouched. Fix the file, then try again.",
+  CONFIG_MANUAL_EDIT:
+    "Tandem can't safely change its entry in Codex's config.toml. Run “tandem setup --apply --target=codex” in a terminal to see what to change.",
+  CONFIG_MANUAL_REMOVE:
+    "Tandem is still connected to Codex. Open config.toml in Codex's settings folder and delete the “tandem” entry under “mcp_servers”.",
+  OWN_WINDOW_ONLY: "Codex can only be connected or disconnected in Tandem's own window.",
+};
+
+/** What the Done screen says under an assistant that was set up. */
+export function appliedText(result: ApplyItemResult, kind?: IntegrationConfig["kind"]): string {
+  if (result.switchedOff) {
+    const name = isTargetKind(kind) ? TARGET_NAMES[kind] : "the assistant";
+    return `Set up, but switched off in ${name}'s own settings`;
+  }
+  if (result.repliesHeld) {
+    return "Connected, but your Codex settings keep it from replying to you without asking first";
+  }
+  return "Connected";
+}
 
 /** Plain-language sentence for a failed apply result. Falls back to the
  *  server message, which is validated leak-safe (contract.ts). */
-export function resultErrorText(result: ApplyItemResult): string {
+export function resultErrorText(result: ApplyItemResult, kind?: IntegrationConfig["kind"]): string {
+  const codexText = kind === "codex" && result.code ? CODEX_TEXT[result.code] : undefined;
+  if (codexText) return codexText;
   switch (result.code) {
     case "WRITE_FAILED":
       return "Couldn't write the settings file — check it isn't open in another program, then try again.";

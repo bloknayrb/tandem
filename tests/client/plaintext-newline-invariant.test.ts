@@ -76,7 +76,7 @@ function blockTexts(editor: Editor): string[] {
 }
 
 describe("isPlaintextFormat", () => {
-  it("treats every format except md and docx as plaintext", () => {
+  it("treats every format except md and pmd as plaintext", () => {
     // Phrased as a denylist on purpose: the plaintext set is `getAdapter`'s `??`
     // fallback and therefore open-ended, so an allowlist would silently exclude
     // the next extension someone adds.
@@ -84,7 +84,7 @@ describe("isPlaintextFormat", () => {
     expect(isPlaintextFormat("html")).toBe(true);
     expect(isPlaintextFormat("log")).toBe(true);
     expect(isPlaintextFormat("md")).toBe(false);
-    expect(isPlaintextFormat("docx")).toBe(false);
+    expect(isPlaintextFormat("pmd")).toBe(false);
   });
 
   it("reads a missing format as NOT plaintext", () => {

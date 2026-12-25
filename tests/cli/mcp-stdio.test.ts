@@ -2466,7 +2466,7 @@ describe("mcp-stdio re-initializes on a stale upstream session", () => {
     const io = collect(child);
     await handshake(child, io, fake);
 
-    // A wedged server event loop (a large .docx import) accepts the POST and
+    // A wedged server event loop (a large document import) accepts the POST and
     // never answers. Without a deadline `reconnecting` latches forever: every
     // later request queues and times out, and the bridge never recovers even
     // once the server returns. That is strictly worse than the original bug.

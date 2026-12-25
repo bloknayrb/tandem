@@ -547,6 +547,11 @@ function collectIds(blocks: PmdBlock[]): string[] {
   });
 }
 
+/** A `table` directive's own table, of its inner blocks: the first one. */
+export function ownTable(inner: readonly PmdBlock[]): LeafBlock | undefined {
+  return inner.find((c): c is LeafBlock => c.kind === "leaf" && c.cells !== undefined);
+}
+
 /**
  * A `:::` directive. A `table` directive is carried whole as one raw block; any
  * other directive's marker lines are raw blocks and its content is read as
@@ -559,16 +564,13 @@ function directiveOf(ctx: Ctx, d: PCont, frame: Line[]): PmdBlock[] {
   const close = d.closeLine ?? null;
   if (d.name === "table") {
     const lines = frameSlice(frame, d.startAbs, d.endAbs);
-    const tableBlock = children.find((c) => c.kind === "leaf" && c.cells !== undefined) as
-      | LeafBlock
-      | undefined;
     return [
       {
         kind: "leaf",
         node: rawNode(lines),
         lines,
         gap: 0,
-        cells: tableBlock?.cells,
+        cells: ownTable(children)?.cells,
         ids: [...directiveIds(open), ...collectIds(children)],
         inner: children,
       },

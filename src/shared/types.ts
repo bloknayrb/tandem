@@ -62,7 +62,7 @@ export const AgentIdentitySchema = z.object({
 });
 export const AnnotationActionSchema = z.enum(["accept", "dismiss"]);
 export const ExportFormatSchema = z.enum(["markdown", "json"]);
-export const DocumentFormatSchema = z.enum(["md", "txt", "html", "docx", "pmd"]);
+export const DocumentFormatSchema = z.enum(["md", "txt", "html", "pmd"]);
 /**
  * Every code an MCP tool puts on the wire through `mcpError` (#1851). `mcpError` takes
  * {@link ToolErrorCode}, so a new code is a compile error here first rather than an undocumented
@@ -81,12 +81,10 @@ export const ToolErrorCodeSchema = z.enum([
   "BAD_REQUEST",
   "CONFLICT",
   "DOCUMENT_BUSY",
-  "EMPTY_CONVERSION",
   "EMPTY_DOCUMENT",
   "EXTENSION_MISMATCH",
   "EXTERNAL_CONFLICT",
   "FILE_LOCKED",
-  "FILE_MODIFIED",
   "FILE_NOT_FOUND",
   "FILE_TOO_LARGE",
   "FORMAT_ERROR",
@@ -101,8 +99,6 @@ export const ToolErrorCodeSchema = z.enum([
   "NOT_OWNED",
   "NOT_RENAMABLE",
   "NO_DOCUMENT",
-  "NO_SUGGESTIONS",
-  "OPEN_FAILED",
   "PARSE_BUSY",
   "PATH_REJECTED",
   "PERMISSION_DENIED",
@@ -113,7 +109,6 @@ export const ToolErrorCodeSchema = z.enum([
   "RENAME_FAILED",
   "RENAME_IN_PROGRESS",
   "SEARCH_BUSY",
-  "SOURCE_MISSING",
 ]);
 export type ToolErrorCode = z.infer<typeof ToolErrorCodeSchema>;
 
@@ -214,8 +209,8 @@ export interface AnnotationReply {
    */
   answers?: string[];
   /**
-   * #2360 (ownership on only): an "I'm on it" Claude reply. It settles nothing, sets no
-   * answerer and is not written into a `.docx`. Server-only, like `answers`.
+   * #2360 (ownership on only): an "I'm on it" Claude reply. It settles nothing and sets no
+   * answerer. Server-only, like `answers`.
    */
   inProgress?: boolean;
 }
@@ -334,10 +329,8 @@ interface AnnotationBase {
   /** When that promotion happened (epoch ms); `timestamp` stays the note's own. Never sent to Claude (#2461). */
   promotedAt?: number;
   /**
-   * For import-author annotations: original Word author and source file.
-   * `commentId` is the original Word `w:id` from `comments.xml` (#1068) —
-   * reused on .docx export so a promoted Word comment keeps its identity
-   * across save → re-open (deterministic `importAnnotationId` dedup).
+   * For import-author annotations: the comment's original author and source
+   * file. `commentId` is its id in that file (#1068).
    */
   importSource?: { author: string; file: string; commentId?: string };
   /**
@@ -378,7 +371,7 @@ export type Annotation =
 /**
  * Returns true for annotations that should be reviewed (accepted/dismissed).
  * User-authored notes are personal and never review targets.
- * Import-authored (.docx Word comments) ARE review targets — the primary docx use case.
+ * Import-authored comments (a file's own) ARE review targets.
  */
 export function isReviewTarget(a: Annotation): boolean {
   return a.author !== "user";
@@ -393,7 +386,7 @@ export function isPendingReviewTarget(a: Annotation): boolean {
  * Narrow an untrusted value to the two-member authorship author union.
  *
  * Distinct from `Annotation.author`, which has a third member (`"import"`,
- * for .docx Word comments). Attribution has no import case: an imported
+ * for a file's own comments). Attribution has no import case: an imported
  * comment is a note ABOUT text, never a claim to have written it.
  *
  * Exists because the union's membership was being re-spelled at four sites —
@@ -530,7 +523,7 @@ export interface SessionData {
    * session-save time (#1069). Drives the restore-vs-reload prompt: a dirty
    * session is the ONLY copy of those edits, so restore keeps it even when the
    * source file changed, and the user is prompted to keep or reload. Since
-   * #1238 this applies to every format, not just `.docx`. Absent/false on
+   * #1238 this applies to every format. Absent/false on
    * sessions written before this field existed — treated as clean.
    */
   dirty?: boolean;
@@ -618,8 +611,6 @@ export interface ReadOnlyFileState {
   /** False on Windows, where Tandem never clears the read-only attribute. */
   canOverwrite: boolean;
 }
-
-export type { FidelityReport, FootnoteBody } from "./docx-types.js";
 
 /** Text selection snapshot captured when opening chat, attached to the next outgoing ChatMessage as its anchor. */
 export interface CapturedAnchor extends DocumentRange {

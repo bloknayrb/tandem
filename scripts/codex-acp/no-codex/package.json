@@ -1,0 +1,6 @@
+{
+  "name": "@openai/codex",
+  "version": "0.179.0",
+  "private": true,
+  "description": "Stands in for the 200 MB Codex that codex-acp depends on. Tandem runs the Codex the user installed (CODEX_PATH), so only its name is needed. See ../copy.mjs."
+}

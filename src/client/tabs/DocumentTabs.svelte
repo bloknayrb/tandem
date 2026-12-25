@@ -5,7 +5,6 @@ import type { OwnershipSummary, PublishedOwnerFields } from "../../shared/owners
 import { createScratchpad } from "../actions/builtin.svelte.js";
 import { SR_ONLY_STYLE } from "../components/live-region.js";
 import { showContextMenu } from "../context-menu/show-menu";
-import { isTauriRuntime } from "../cowork/cowork-helpers.js";
 import type { ClosedTabRecord } from "../hooks/useClosedTabStack.svelte.js";
 import {
   badgeView,
@@ -18,6 +17,7 @@ import {
 } from "../ownership/owner-view.js";
 import { postDocumentOwnership } from "../ownership/ownership-api.js";
 import { easeOut, motionOff, tabEnter, tabExit } from "../panels/cardMotion.js";
+import { isTauriRuntime } from "../tauri/runtime.js";
 import { isRenamable, type OpenTab } from "../types.js";
 import { isInActiveDragRegion } from "../utils/dismiss-outside.js";
 import {

@@ -109,7 +109,7 @@ export function mcpError(
 
 /**
  * The wire code for a lock-or-permission errno, or null for any other (#1823).
- * `tandem_open`, `tandem_save` and `tandem_applyChanges` all answer through it.
+ * `tandem_open` and `tandem_save` both answer through it.
  *
  * POSIX reports a permission refusal as `EACCES`. Windows does not: libuv maps
  * `ERROR_ACCESS_DENIED` to `EPERM` and `ERROR_SHARING_VIOLATION` to `EBUSY`, so

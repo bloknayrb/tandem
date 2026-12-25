@@ -1,7 +1,7 @@
 /**
  * Typed wrappers around the start-at-login Tauri commands (#1236).
  *
- * Mirrors `src/client/cowork/cowork-invoke.ts`: each wrapper takes an
+ * Mirrors `src/client/tauri/invoke.ts`: each wrapper takes an
  * `InvokeFn` so vitest can stub the call without resolving
  * `@tauri-apps/api/core`.
  *
@@ -11,7 +11,7 @@
  * readback-after-write and error redaction.
  */
 
-import { type InvokeFn, loadInvoke } from "../cowork/cowork-invoke";
+import { type InvokeFn, loadInvoke } from "./invoke";
 
 export type { InvokeFn };
 export { loadInvoke };

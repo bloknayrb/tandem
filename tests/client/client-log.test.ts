@@ -37,8 +37,8 @@ describe("ring buffer", () => {
 
   it("coalesces a repeat that is NOT the newest entry", () => {
     // The alternating case (A,B,A,B…) is the one a newest-only comparison
-    // misses, and it is the expected shape: the Cowork pre-flight is
-    // retry-driven and its catch covers several distinct causes. Without
+    // misses, and it is the expected shape for a call that is
+    // retried and can fail for several causes. Without
     // whole-buffer coalescing this fills 20 slots with 2 facts.
     quiet();
     for (let i = 0; i < 3; i++) {
@@ -61,8 +61,8 @@ describe("ring buffer", () => {
     // lines. The key is a fingerprint of the full scrubbed cause.
     quiet();
     const prefix = "z".repeat(200);
-    logClientWarning("cowork", "probe failed", new Error(`${prefix} FIRST`));
-    logClientWarning("cowork", "probe failed", new Error(`${prefix} SECOND`));
+    logClientWarning("probe", "probe failed", new Error(`${prefix} FIRST`));
+    logClientWarning("probe", "probe failed", new Error(`${prefix} SECOND`));
     const log = readClientLog();
     expect(log).toHaveLength(2);
     expect(log.map((e) => e.count)).toEqual([1, 1]);
@@ -133,8 +133,8 @@ describe("console fidelity", () => {
     const err = new Error("denied");
     logClientWarning("wizard", "clipboard write failed", err);
     expect(warn).toHaveBeenCalledWith("[wizard] clipboard write failed:", err);
-    logClientError("cowork", "subnet pre-flight threw", err);
-    expect(error).toHaveBeenCalledWith("[cowork] subnet pre-flight threw:", err);
+    logClientError("probe", "subnet pre-flight threw", err);
+    expect(error).toHaveBeenCalledWith("[probe] subnet pre-flight threw:", err);
   });
 
   it("omits the colon when there is no cause", () => {
@@ -156,12 +156,12 @@ describe("describeCause — privacy contract", () => {
 
   it("captures a string cause — the Tauri invoke shape — scrubbed and capped", () => {
     // `invoke` rejects with the Rust error's Display string, not an Error, so
-    // this branch is the ONLY thing that carries a Cowork pre-flight failure.
+    // this branch is the ONLY thing that carries a Tauri command failure.
     quiet();
     // The path goes at the FRONT: with it past the 160-char cut this assertion
     // passes with the scrubbing deleted entirely, and reads as if it covers it.
     const rejection = `subnet probe failed at /home/bryan/tandem: ${"x".repeat(1000)}`;
-    logClientError("cowork", "subnet pre-flight threw", rejection);
+    logClientError("probe", "subnet pre-flight threw", rejection);
     const { detail } = readClientLog()[0];
     expect(detail).toContain("/home/[user]/tandem");
     expect(detail).not.toContain("bryan");

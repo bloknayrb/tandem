@@ -1071,7 +1071,7 @@ export const AuthorshipExtension = Extension.create<AuthorshipOptions, Authorshi
             // and the wipe reads as a flicker rather than a loss. **That is not
             // true of all of them, today.** `stampClaudeRange` returns early on
             // an empty insertion (`mcp/document.ts`), so a DELETE-ONLY
-            // `tandem_edit` is a content write with no stamp; `applyChanges` and
+            // `tandem_edit` is a content write with no stamp; and
             // the watcher/restore reload paths call no stamper at all. Those go
             // dark permanently without this branch — so this is a live gap being
             // closed, not a future-proofing measure.

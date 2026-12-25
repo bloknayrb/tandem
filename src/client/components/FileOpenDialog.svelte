@@ -1,12 +1,11 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { API_UPLOAD } from "../../shared/api-paths.js";
-import { CLIENT_EXTENSIONS } from "../../shared/constants.js";
+import { DOCX_UNSUPPORTED_MESSAGE, SUPPORTED_EXTENSIONS } from "../../shared/constants.js";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
-import { isTauriRuntime } from "../cowork/cowork-helpers";
+import { isTauriRuntime } from "../tauri/runtime";
 import { pickNativeFilePath } from "../utils/browse-file.js";
-import { API_BASE, readFileForUpload } from "../utils/fileUpload.js";
 import { trapTab } from "../utils/focus-trap.js";
+import { postUpload } from "../utils/post-upload.js";
 import {
   addRecentFile,
   clearRecentFiles,
@@ -15,7 +14,7 @@ import {
   recentFilePaths,
   saveRecentFiles,
 } from "../utils/recentFiles.js";
-import { openServerPath } from "../utils/server-paths.js";
+import { isWordFile, openServerPath } from "../utils/server-paths.js";
 import {
   clearAllSessions,
   deleteSessionByPath,
@@ -23,6 +22,7 @@ import {
   type SessionMetadata,
 } from "../utils/sessions.js";
 import { parseTypedPath } from "../utils/typed-path.js";
+import { uploadErrorText } from "../utils/upload-error";
 
 interface Props {
   onClose: () => void;
@@ -199,7 +199,7 @@ function formatRelativeTime(ms: number): string {
   return `${days}d ago`;
 }
 
-const extensionList = Array.from(CLIENT_EXTENSIONS).sort();
+const extensionList = Array.from(SUPPORTED_EXTENSIONS).sort();
 const acceptAttr = extensionList.join(",");
 
 function pushRecent(path: string) {
@@ -274,14 +274,14 @@ async function uploadFile(file: File) {
   if (loading) return;
   error = null;
   pathErrored = false;
+  // Before the read: as JSON text a large Word file passes the body limit first.
+  if (isWordFile(file.name)) {
+    error = DOCX_UNSUPPORTED_MESSAGE;
+    return;
+  }
   loading = true;
   try {
-    const content = await readFileForUpload(file);
-    const res = await fetch(`${API_BASE}${API_UPLOAD}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileName: file.name, content }),
-    });
+    const res = await postUpload(file);
     const data = await res.json();
     if (!res.ok) {
       error = data.message ?? "Failed to open file";
@@ -290,13 +290,7 @@ async function uploadFile(file: File) {
     onClose();
   } catch (err) {
     console.error("FileOpenDialog: upload failed", err);
-    if (err instanceof SyntaxError) {
-      error = "Server returned an unexpected response";
-    } else if (err instanceof TypeError) {
-      error = "Unexpected response format";
-    } else {
-      error = "Cannot reach server. Is it running?";
-    }
+    error = uploadErrorText(err);
   } finally {
     loading = false;
   }

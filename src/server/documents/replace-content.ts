@@ -9,14 +9,18 @@
 import fsSync from "fs";
 import fs from "fs/promises";
 import path from "path";
-import { Y_MAP_DOCUMENT_META, Y_MAP_SAVED_AT_VERSION } from "../../shared/constants.js";
+import {
+  SAVEABLE_FORMATS,
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_SAVED_AT_VERSION,
+} from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
 import {
   acknowledgeKeptEdits,
   markSnapshotNewest,
   snapshotBeforeFirstWrite,
 } from "../file-io/doc-backup.js";
-import { atomicWrite, atomicWriteBuffer } from "../file-io/index.js";
+import { atomicWrite } from "../file-io/index.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { resolveAppDataDir } from "../platform.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
@@ -34,11 +38,6 @@ import { getOpenDocs, type OpenDoc } from "./registry.js";
 import { assertReloadFits, assertRestoreFits } from "./sync-state-cap.js";
 import { isReloadInProgress, reloadFromDisk } from "./watcher.js";
 
-/** Formats restorable from pre-overwrite doc-backups. .docx joined .md/.txt once
- *  the binary save path also snapshots before overwriting; the snapshot module
- *  is format-agnostic (raw bytes), so a .docx snapshot restores byte-identical. */
-const RESTORE_FORMATS = new Set(["md", "txt", "docx", "pmd"]);
-
 /**
  * The checks every caller-initiated replace runs before reading anything: open, file-backed,
  * restorable format, writable, and no reload in flight.
@@ -53,10 +52,10 @@ export function assertReplaceable(id: string): OpenDoc {
       code: "INVALID_PATH",
     });
   }
-  if (!RESTORE_FORMATS.has(existing.format)) {
+  if (!SAVEABLE_FORMATS.has(existing.format)) {
     throw Object.assign(
       new Error(
-        `Backup snapshots exist only for .md/.txt/.docx/.pmd documents (this is ${existing.format}).`,
+        `Backup snapshots exist only for .md/.txt/.pmd documents (this is ${existing.format}).`,
       ),
       { code: "UNSUPPORTED_FORMAT" },
     );
@@ -114,9 +113,10 @@ export async function replaceContentAndReload(
 ): Promise<{ diskKept: boolean; unsavedEditsKept?: KeptBackup }> {
   // A `.pmd` restore replaces the body only and never writes the file.
   if (existing.format === "pmd") return replacePmdBody(id, existing, content, opts);
+  // Only a `.pmd` is read as bytes; every other format's backup is text.
+  const text = content as string;
   const { actor, protect } = opts;
   const appDataDir = resolveAppDataDir();
-  const isDocx = existing.format === "docx";
   const keepEdits = opts.keepUnsavedEdits;
   // ADR-057: keep the unsaved edits this restore would discard FIRST, so every refusal
   // (`BACKUP_FAILED`: the serializer, a failed write, the size cap) comes before anything is
@@ -125,15 +125,14 @@ export async function replaceContentAndReload(
   const restoreDoc = getOrCreateDocument(id);
   // #1310 / #1982: refuse a backup that cannot be loaded BEFORE anything is
   // kept or written (#2621 review), so a refusal leaves no backup behind.
-  const checked = await assertRestoreFits(restoreDoc, existing, content);
+  const checked = await assertRestoreFits(restoreDoc, existing, text);
   const editsBefore = keepEdits ? unsavedEditsOf(id, restoreDoc, existing) : null;
-  const incoming = typeof content === "string" ? content : undefined;
-  const keptBefore = await keepIfAny(existing.filePath, editsBefore, incoming, opts);
+  const keptBefore = await keepIfAny(existing.filePath, editsBefore, text, opts);
 
   // The file as it is now: the write below must replace exactly this (`assertDiskUnchanged`).
   // Stat before the read, so a write landing between the two is caught as a change.
   const statBefore = await fs.stat(existing.filePath).catch(() => undefined);
-  const sameOnDisk = await holdsSameText(existing.filePath, content, opts);
+  const sameOnDisk = await holdsSameText(existing.filePath, text, opts);
   const diskKept = sameOnDisk
     ? false
     : await snapshotDiskBytes(id, existing, appDataDir, opts, keptBefore);
@@ -183,20 +182,14 @@ export async function replaceContentAndReload(
     try {
       try {
         suppressNextChange(existing.filePath);
-        if (isDocx) {
-          // atomicWriteBuffer preserves the ZIP byte-for-byte; reloadFromDisk below
-          // re-parses it and re-injects Word comments idempotently via adapter.apply.
-          await atomicWriteBuffer(existing.filePath, content as Buffer);
-        } else {
-          await atomicWrite(existing.filePath, content as string);
-        }
+        await atomicWrite(existing.filePath, text);
         fileWritten = true;
         // Content backstop for the watcher: the restore write's own `change`-event echo can leak
         // past the single suppressNextChange (NTFS fires ~2 events). The direct reloadFromDisk
         // below does the intended re-anchor; this stops the leaked echo from triggering a SECOND,
         // spurious reload + "file changed" toast. It MUST stay ahead of `rearmWatch`: the re-arm
         // clears the suppression counter, so this fingerprint is the only layer left.
-        recordSelfWrite(existing.filePath, content);
+        recordSelfWrite(existing.filePath, text);
       } finally {
         rearmWatch(existing.filePath);
       }
@@ -219,13 +212,13 @@ export async function replaceContentAndReload(
     // A Y.Doc swapped in by a connecting tab is the same "not reloaded" (#2610 review).
     await reloadOrThrow(id, existing, {
       atSwap: swap?.capture,
-      checked: { source: content, prepared: checked, written: true },
+      checked: { source: text, prepared: checked, written: true },
     });
   } catch (err) {
     throw await failureAfterWrite(err, id, existing.filePath, fileWritten, swap, {
       editsBefore,
       keptBefore,
-      incoming,
+      incoming: text,
       opts,
     });
   }
@@ -239,7 +232,7 @@ export async function replaceContentAndReload(
 
   if (!keepEdits) return { diskKept };
   const unsavedEditsKept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
-    incoming,
+    incoming: text,
     protect,
     actor,
   });
@@ -252,10 +245,10 @@ export async function replaceContentAndReload(
  */
 async function holdsSameText(
   filePath: string,
-  content: string | Buffer,
+  content: string,
   opts: ReplaceOptions,
 ): Promise<boolean> {
-  if (opts.sameTextOnDiskOk !== true || typeof content !== "string") return false;
+  if (opts.sameTextOnDiskOk !== true) return false;
   const onDisk = await fs.readFile(filePath).catch(() => undefined);
   return onDisk !== undefined && onDisk.equals(Buffer.from(content, "utf8"));
 }

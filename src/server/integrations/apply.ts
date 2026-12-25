@@ -72,7 +72,9 @@ import {
 import {
   ERROR_CODE_CONFIG_MALFORMED,
   ERROR_CODE_CONFIG_TOO_LARGE,
+  isOtherClient,
   MAX_CLIENT_CONFIG_BYTES,
+  type TargetKind,
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
 import {
@@ -120,11 +122,7 @@ import {
   probeNodeBinary,
   resolveNodeBinary,
 } from "./node-binary.js";
-import {
-  detectOpencodeTargets,
-  removeOpencodeConfigEntryForScrub,
-  rotateOpencodeToken,
-} from "./opencode-config.js";
+import { detectOtherClients, removeOtherClientEntry, rotateOtherClient } from "./other-clients.js";
 import {
   assertPathSafe,
   ConfigRefusalError,
@@ -265,6 +263,8 @@ export function resolveStdioBridgeDist(
 const STDIO_BRIDGE_DIST = resolveStdioBridgeDist();
 
 const MCP_URL = `http://127.0.0.1:${DEFAULT_MCP_PORT}`;
+/** Where an MCP client on this computer reaches this server. */
+export const TANDEM_MCP_ENDPOINT = `${MCP_URL}/mcp`;
 
 /**
  * `homeOverride`, else the development/test stand-in home (only when the build
@@ -782,7 +782,7 @@ export function buildMcpEntries(
   return entries;
 }
 
-export type TargetKind = "claude-code" | "claude-desktop" | "opencode";
+export type { TargetKind };
 
 export interface DetectedTarget {
   label: string;
@@ -804,7 +804,7 @@ export const MSIX_PACKAGE_PATTERN = /^Claude_[A-Za-z0-9]+$/;
  *
  * Deliberately wider than {@link MSIX_PACKAGE_PATTERN}. A removal pass must
  * be as wide as everywhere a Tandem entry could have ended up: the desktop's
- * Cowork installer writes under `AnthropicPBC.Claude*`, and a Claude Desktop
+ * Cowork setup, removed since, wrote under `AnthropicPBC.Claude*`, and a Claude Desktop
  * re-published under that name could carry its config, Tandem's entry
  * included, with it. Setup never writes there (#2144, decided by Bryan
  * 2026-10-06: widen removal only).
@@ -1072,9 +1072,8 @@ function detectWith(
     targets.push({ label: "Claude Desktop", configPath: desktopConfig, kind: "claude-desktop" });
   }
 
-  // OpenCode — cross-platform (ADR-060 D3). Screened and detected via lstatSync
-  // before the win32 MSIX block (whose early returns would otherwise skip it).
-  targets.push(...detectOpencodeTargets(opts, onLeafRefused));
+  // Before the win32 MSIX block, whose early returns would otherwise skip them.
+  targets.push(...detectOtherClients(opts, onLeafRefused));
 
   // Claude Desktop (MSIX) — Windows only.
   // MSIX-packaged installs (Microsoft Store) redirect %APPDATA% to a per-package
@@ -1721,7 +1720,7 @@ export async function applyConfig(configPath: string, opsIn: ApplyOps): Promise<
 
 export type RemoveEntriesResult =
   | ConfigReadRefusal
-  /** `left` names OpenCode files that still hold (or may hold) the entry and
+  /** `left` names OpenCode or Codex files that still hold (or may hold) the entry and
    *  that Tandem won't edit, so no caller can report a clean removal. */
   | { status: "removed"; removed: RemovableEntry[]; left?: string[] }
   | { status: "left-in-place"; left: string[] }
@@ -1872,15 +1871,6 @@ export async function removeConfigEntries(
 
   await atomicWrite(JSON.stringify(opened.root, null, 2) + "\n", configPath);
   return { status: "removed", removed };
-}
-
-/** Dispatch MCP entry removal by target kind so uninstall-scrub cleans `opencode.json` too. */
-export async function removeTargetConfigEntries(
-  target: DetectedTarget,
-  keys: RemovableEntry[],
-): Promise<RemoveEntriesResult> {
-  if (target.kind === "opencode") return removeOpencodeConfigEntryForScrub(target.configPath);
-  return removeConfigEntries(target.configPath, keys);
 }
 
 /**
@@ -2895,8 +2885,7 @@ export async function refreshAllMcpEntryBinaries(
     );
   };
 
-  // OpenCode's file holds no Claude entry to refresh.
-  targetLoop: for (const target of targets.filter((t) => t.kind !== "opencode")) {
+  targetLoop: for (const target of targets.filter((t) => !isOtherClient(t))) {
     /** The last read's "left untouched" lines, printed once when this config settles. */
     let skipLines: string[] = [];
     try {
@@ -3554,6 +3543,12 @@ export function shouldRegisterChannelShim(
   return override ?? false;
 }
 
+/** Take Tandem's entries out of any client's config, for uninstall. */
+export const removeTargetConfigEntries = (target: DetectedTarget, names: RemovableEntry[]) =>
+  isOtherClient(target)
+    ? removeOtherClientEntry(target)
+    : removeConfigEntries(target.configPath, names);
+
 /** Re-exported for `tandem setup` orchestration in `src/cli/setup.ts`. */
 export { CHANNEL_DIST, MCP_URL, PACKAGE_ROOT, resolveCliVersion, STDIO_BRIDGE_DIST };
 
@@ -3737,6 +3732,8 @@ export async function applyConfigWithToken(
   staleTokenTargets: { label: string; kind: TargetKind }[];
   /** Installs found with no Tandem entry to update: a rotation adds none. */
   unconnected: string[];
+  /** Installs whose entry never holds a token, so a rotation changes nothing. */
+  tokenless: string[];
 }> {
   // `homeOverride` exists for tests only, and it earns its keep: the
   // preserve-vs-re-derive distinction below is a property of the WIRING, not of
@@ -3748,11 +3745,13 @@ export async function applyConfigWithToken(
   const errors: string[] = [];
   const staleTokenTargets: { label: string; kind: TargetKind }[] = [];
   const unconnected: string[] = [];
+  const tokenless: string[] = [];
   for (const t of targets) {
     try {
-      if (t.kind === "opencode") {
-        if (await rotateOpencodeToken(t.configPath, `${MCP_URL}/mcp`, token)) updated++;
-        else unconnected.push(t.label);
+      if (isOtherClient(t)) {
+        const outcome = await rotateOtherClient(t, TANDEM_MCP_ENDPOINT, token);
+        if (outcome === "updated") updated++;
+        else (outcome === "unconnected" ? unconnected : tokenless).push(t.label);
         continue;
       }
       const preserveShim = await resolveChannelShimIntent(
@@ -3794,5 +3793,5 @@ export async function applyConfigWithToken(
       errors.push(`${t.label}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return { updated, errors, staleTokenTargets, unconnected };
+  return { updated, errors, staleTokenTargets, unconnected, tokenless };
 }
