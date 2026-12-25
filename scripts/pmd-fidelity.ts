@@ -74,8 +74,11 @@ async function loadHarfBuzz(): Promise<Hb> {
   const spec = dir ? pathToFileURL(path.join(dir, "dist", "index.mjs")).href : "harfbuzzjs";
   try {
     return (await import(spec)) as Hb;
-  } catch {
-    throw new Error("harfbuzzjs is not installed: the fidelity job installs it (see ci.yml)");
+  } catch (cause) {
+    throw new Error(
+      `harfbuzzjs did not load from ${spec} (the fidelity job installs it, see ci.yml): ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
   }
 }
 
@@ -181,11 +184,19 @@ function judge(
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const at = args.indexOf("--leg");
-  const leg = (at === -1 ? "chromium" : args[at + 1]) as Leg;
+  // A flag that takes a value fails without one, rather than running for
+  // minutes and ending "ok" with nothing written.
+  const valueOf = (flag: string): string | undefined => {
+    const at = args.indexOf(flag);
+    if (at === -1) return undefined;
+    const v = args[at + 1];
+    if (v === undefined || v.startsWith("--")) throw new Error(`${flag} needs a value`);
+    return v;
+  };
+  const leg = (valueOf("--leg") ?? "chromium") as Leg;
   if (!LEGS.includes(leg)) throw new Error(`unknown leg ${leg}`);
   const measure = args.includes("--measure");
-  const dumpTo = args.includes("--dump") ? args[args.indexOf("--dump") + 1] : undefined;
+  const dumpTo = valueOf("--dump");
   if (dumpTo) dump = [];
   const bounds = JSON.parse(readFileSync("scripts/pmd-fidelity/bounds.json", "utf8")) as Bounds;
   const golden = JSON.parse(
@@ -212,7 +223,7 @@ async function main(): Promise<void> {
       );
     if (s.unmatchedLines !== g.unmatchedLines)
       problems.push(
-        `${name}: ${s.unmatchedLines} lines not found in their block's text, golden ${g.unmatchedLines}`,
+        `${name}: ${s.unmatchedLines} lines left out of the agreement test, golden ${g.unmatchedLines}`,
       );
     samples.push(s);
   }
@@ -274,6 +285,9 @@ async function main(): Promise<void> {
           faces: s.faces,
           runs: s.runs,
           lines: s.lineRuns,
+          // Under a device pixel ratio the grid is taken to stay 1/64 CSS px
+          // (ADR rule 1 leaves it to these runs): every DPR step measured the
+          // same figures on the first CI run, which a device-pixel grid would not.
           snapZoom: mode === "css" ? zoom : 1,
           cssZoom: mode === "css" ? zoom : 1,
           corrections: CORRECTIONS,

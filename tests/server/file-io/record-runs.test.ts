@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { SAMPLES } from "../../../scripts/pmd-fidelity/constants.js";
 import {
   PmdLayout,
   prepareForLayout,
@@ -78,6 +79,13 @@ describe("readRuns", () => {
     ["an empty word", "font 0 11000 000000\ntext 1 1 \n"],
     ["a font with no colour", "font 0 11000\ntext 1 1 a\n"],
     ["a face with no asset", "face\n"],
+    ["a face with an empty asset", "face \n"],
+    ["a face with two assets", "face a b\n"],
+    ["a negative block line", "block -1\n"],
+    ["a marker with no line", "marker\n"],
+    ["a marker with a bad line", "marker x\n"],
+    ["a page with no label", "page 1 1\n"],
+    ["a block with three fields", "block 1 2 3\n"],
   ])("refuses %s", (_, tail) => {
     expect(() => readRuns(HEAD + tail)).toThrow(RecordRunsError);
   });
@@ -85,7 +93,7 @@ describe("readRuns", () => {
   it("knows every line kind the pinned engine writes for the samples", async () => {
     const module = await wasm.compile(readFileSync("vendor/pmd-web/pmd.wasm"));
     const seen = new Set<string>();
-    for (const name of ["article", "form", "invoice", "report"]) {
+    for (const name of SAMPLES) {
       const src = readFileSync(`tests/fixtures/pmd/${name}.pmd`, "utf8").replace(/\r\n/g, "\n");
       const prepared = prepareForLayout(src);
       if (!prepared.ok) throw new Error(`${name} did not prepare`);

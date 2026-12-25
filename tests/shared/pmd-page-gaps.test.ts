@@ -91,6 +91,14 @@ describe("classifyGaps", () => {
     ]);
   });
 
+  it("never anchors a line's first word inside an earlier word", () => {
+    const text = "within the margin; in the end";
+    const out = classifyGaps(text, ["in", "the"], false);
+    expect(out?.next).toBe(25);
+    // A line that begins after a hyphen still matches there.
+    expect(classifyGaps("page-break here", ["break", "here"], false)?.next).toBe(15);
+  });
+
   it("reads a word broken at a soft hyphen as two words with nothing between", () => {
     const text = withoutSoftHyphens("such as extra\u00adordinary words");
     expect(classifyGaps(text, ["as", "extra", "ordinary"], false, 5)?.classes).toEqual([

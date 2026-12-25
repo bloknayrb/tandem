@@ -73,7 +73,7 @@ export interface Sample {
   pages: { width: number; height: number }[];
   runs: Run[];
   gaps: Gap[];
-  /** Lines left out of the agreement test because their words were not found in the block's text. */
+  /** Lines left out of the agreement test: their words were not found in the block's text, or the line is outside a paragraph or heading. */
   unmatchedLines: number;
   /** Each laid-out line's runs, by index into `runs`, in x order: drawn as one line box. */
   lineRuns: number[][];
@@ -225,7 +225,13 @@ function agreement(
   all.forEach((line, i) => {
     const block = runs[line[0].run].block;
     const text = texts.get(block);
-    if (text === undefined || block <= 0) return;
+    // A line outside a paragraph or heading (a running head, a list marker, a
+    // table cell) has no passage text to find its words in: counted with the
+    // unmatched lines, never dropped, so a change in how many leave fails.
+    if (text === undefined || block <= 0) {
+      unmatchedLines++;
+      return;
+    }
     const justified = golden.justifiedBlocks.includes(block) && last.get(block) !== i;
     const words = line.map((w) => withoutSoftHyphens(runs[w.run].words[w.word].text));
     const found = classifyGaps(text, words, justified, walked.get(block) ?? 0);

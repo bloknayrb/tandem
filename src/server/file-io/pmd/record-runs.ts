@@ -142,6 +142,18 @@ interface ReadState {
   block: number;
 }
 
+/**
+ * Fields after the kind, as the pinned engine writes them (least, most): any
+ * other count is refused. A page's third field is its label; a block's
+ * second is not read here.
+ */
+const FIELDS: Partial<Record<string, [number, number]>> = {
+  face: [1, 1],
+  page: [3, 3],
+  block: [1, 2],
+  marker: [1, 1],
+};
+
 /** Read `record`, or throw `RecordRunsError`. */
 export function readRuns(record: string): RecordRuns {
   const st: ReadState = { faces: [], pages: [], page: null, font: null, block: 0 };
@@ -156,18 +168,12 @@ function readLine(st: ReadState, parts: string[]): void {
   const kind = parts[0];
   if (!KINDS.has(kind)) fail(`an unknown record line kind ${JSON.stringify(kind.slice(0, 20))}`);
   if (kind === "version") fail("a second version line");
-  else if (kind === "face") st.faces.push(parts[1] ?? fail("a face without an asset"));
-  else if (kind === "page") {
-    st.page = {
-      width: int(parts[1], "page width"),
-      height: int(parts[2], "page height"),
-      runs: [],
-    };
-    st.pages.push(st.page);
-    st.block = 0;
-    st.font = null;
-  } else if (kind === "block") st.block = int(parts[1], "block line");
-  else if (kind === "marker") st.block = -1;
+  const range = FIELDS[kind];
+  if (range && (parts.length - 1 < range[0] || parts.length - 1 > range[1]))
+    fail(`a ${kind} line with ${parts.length - 1} fields`);
+  if (kind === "face") st.faces.push(parts[1] || fail("a face without an asset"));
+  else if (kind === "page") readPage(st, parts);
+  else if (kind === "block" || kind === "marker") readBlock(st, kind, parts);
   else if (kind === "font") st.font = readFont(parts, st.faces.length);
   else if (kind === "text") {
     if (!st.page || !st.font) fail("a text line before its page or font");
@@ -178,4 +184,18 @@ function readLine(st: ReadState, parts: string[]): void {
       words: readWords(parts),
     });
   }
+}
+
+function readPage(st: ReadState, parts: string[]): void {
+  st.page = { width: int(parts[1], "page width"), height: int(parts[2], "page height"), runs: [] };
+  st.pages.push(st.page);
+  st.block = 0;
+  st.font = null;
+}
+
+/** A `block` line sets the block; a `marker` (a list item's marker) sets the sentinel -1. */
+function readBlock(st: ReadState, kind: "block" | "marker", parts: string[]): void {
+  // Either line's number is never negative; a marker's is not read here.
+  if (int(parts[1], `${kind} line`) < 0) fail(`a negative ${kind} line`);
+  st.block = kind === "block" ? Number(parts[1]) : -1;
 }

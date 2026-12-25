@@ -84,8 +84,14 @@ export function classifyGaps(
 ): { classes: GapClass[]; next: number } | null {
   // Only separators a class names are walked over; anything else between two
   // words (a thin space, a mix of space kinds) makes the line unmatched.
-  let at = text.indexOf(words[0] ?? "", from);
-  if (at < 0 || words.length === 0) return null;
+  if (words.length === 0) return null;
+  // The first word starts a word: where the walk left off (a line broken
+  // inside a word), after a separator or a hyphen, or at the block's start.
+  // Never inside an earlier word ("in" inside "within").
+  let at = text.indexOf(words[0], from);
+  while (at > from && !SEPARATOR.test(text[at - 1]) && !/[-\u00ad\u2010]/.test(text[at - 1]))
+    at = text.indexOf(words[0], at + 1);
+  if (at < 0) return null;
   const classes: GapClass[] = [];
   for (let k = 0; k + 1 < words.length; k++) {
     let p = at + words[k].length;
