@@ -1,7 +1,6 @@
 import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { effectiveLocalRun } from "../../shared/local-run";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
-import { LOCAL_RUN_UNJUDGED_MAX_MS } from "../panels/chat-pickup";
 
 /**
  * How far a Claude-side chat row is, for the reply notification and the unread
@@ -22,7 +21,6 @@ type Unfinished = Exclude<ReplyPhase, "done">;
 export function unfinishedReplies(
   messages: readonly ChatMessage[],
   runGeneration: string | null,
-  now: number,
 ): ReadonlyMap<string, Unfinished> {
   const phases = new Map<string, Unfinished>();
   if (!BYO_MODELS_ENABLED) return phases;
@@ -37,7 +35,7 @@ export function unfinishedReplies(
     if (!isLocalModelReply(message)) continue;
     const question = asked.get(message.replyTo ?? "");
     if (question === undefined) continue;
-    const phase = runPhase(question, runGeneration, now, newestAsked);
+    const phase = runPhase(question, runGeneration, newestAsked);
     if (phase !== "done") phases.set(message.id, phase);
   }
   return phases;
@@ -49,17 +47,12 @@ const isLocalModelReply = (message: ChatMessage): boolean =>
 function runPhase(
   question: ChatMessage,
   runGeneration: string | null,
-  now: number,
   newestAsked: number,
 ): ReplyPhase {
   const run = effectiveLocalRun(question.localRun, runGeneration);
-  if (run?.status === "running") {
-    // Without the server's run id a `running` left by a dead server cannot be
-    // told from a live one; past the pickup row's own bound it is not live.
-    const unjudgedTooLong =
-      runGeneration === null && now - question.timestamp > LOCAL_RUN_UNJUDGED_MAX_MS;
-    return unjudgedTooLong ? "silent" : "running";
-  }
+  // Without the server's run id a `running` left by a dead server looks live. It
+  // stays unannounced and uncounted either way, and turns `silent` once the id is read.
+  if (run?.status === "running") return "running";
   if (run?.reason === "interrupted") return "silent";
   return run?.reason === "aborted" && newestAsked > question.timestamp ? "silent" : "done";
 }

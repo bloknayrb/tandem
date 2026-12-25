@@ -507,6 +507,25 @@ describe("FileOpenDialog unified (#378)", () => {
       );
     });
 
+    it("(i3) Clear all names closed files' records beside the sessions it clears", async () => {
+      fetchMock.mockImplementation(async () => ({
+        ok: true,
+        json: async () => ({
+          data: {
+            sessions: [{ filePath: "/tmp/a.md", lastAccessed: 100, annotationCount: 0 }],
+            closedFiles: 2,
+          },
+        }),
+      }));
+      const { getByTestId } = await renderExpanded();
+      await fireEvent.click(getByTestId("sessions-clear-all"));
+      await tick();
+      const all = "all 1 saved session and the AI's colors and edits kept for 2 closed files";
+      const confirm = getByTestId("sessions-clear-all-confirm");
+      expect(confirm.parentElement?.textContent).toContain(`Clear ${all}?`);
+      expect(confirm.getAttribute("aria-label")).toBe(`Confirm clearing ${all}`);
+    });
+
     it("(j2) Clear all is likewise gated — a second press issues no second clear", async () => {
       const settle = gateMutations({ ok: true });
       const { getByTestId, queryByTestId } = await renderExpanded();

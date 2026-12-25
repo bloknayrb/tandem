@@ -107,18 +107,25 @@ $effect(() => {
   if (submenu.focus) focusMenuEntryPoint(subEl);
 });
 
+/** `ctx:table:insertRowAbove` as a kebab-case test id part. */
+const testIdPart = (id: string) =>
+  id
+    .replace(/^ctx:/, "")
+    .replace(/:/g, "-")
+    .replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
 function leafRow(entry: Leaf) {
   if (entry.type === "edit") {
     return {
       ...EDIT_LABELS[entry.command],
-      key: `edit-${entry.command}`,
+      key: `edit-${testIdPart(entry.command)}`,
       enabled: menu?.edit?.enabled(entry.command) ?? false,
     };
   }
   return {
     label: entry.label,
     keys: entry.accelerator?.replace("CmdOrCtrl", "Ctrl"),
-    key: `item-${entry.id}`,
+    key: `item-${testIdPart(entry.id)}`,
     enabled: entry.enabled,
   };
 }

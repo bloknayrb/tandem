@@ -1544,9 +1544,9 @@ async function maybeRestoreSession(
       // maps) drops them along with the disk fallback. The bound is what
       // makes it cheap — only entries that never reached the durable
       // envelope, anchored to content being replaced by disk bytes; durable
-      // annotations re-hydrate via `wireAnnotationStore`. Stays inside `if (!changed || dirtySession)`
-      // (`restoreYDoc` ran). Best-effort: a throw would reject the open (#1800).
+      // annotations re-hydrate via `wireAnnotationStore`. A throw would reject the open (#1800).
       evictBestEffort(doc, id);
+      return { restored: false };
     }
     return { restored: false, changedSession: loaded.session };
   }

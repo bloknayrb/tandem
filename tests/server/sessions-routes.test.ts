@@ -41,6 +41,12 @@ vi.mock(import("../../src/server/auth/middleware.js"), async (importOriginal) =>
   };
 });
 
+const countClosed = vi.fn(async () => 0);
+vi.mock(import("../../src/server/documents/closed-attribution.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  countClosed: () => countClosed(),
+}));
+
 import {
   handleClearSessions,
   handleDeleteSession,
@@ -119,6 +125,19 @@ describe("session management routes (#103)", () => {
         closedFiles: 0,
         sessions: [{ filePath: "/tmp/a.md", lastAccessed: 100, annotationCount: 2 }],
       },
+    });
+  });
+
+  it("still lists the sessions when the closed files cannot be counted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    countClosed.mockRejectedValueOnce(Object.assign(new Error("no access"), { code: "EACCES" }));
+    listSessionsMetadata.mockResolvedValue([
+      { filePath: "/tmp/a.md", lastAccessed: 100, annotationCount: 2 },
+    ]);
+    const res = await request(buildApp(), "GET", API_SESSIONS);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      data: { closedFiles: 0, sessions: [{ filePath: "/tmp/a.md" }] },
     });
   });
 

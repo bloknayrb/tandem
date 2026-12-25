@@ -737,3 +737,15 @@ describe("random edits", () => {
     },
   );
 });
+
+it("reports a document that turns read-only, so the bar can disable putting back", async () => {
+  const { editor } = open("one two three");
+  const editable: boolean[] = [];
+  const review = createDirectEditsReview(editor, {
+    onChange: () => editable.push(editor.isEditable),
+  });
+  cleanups.push(() => review?.destroy());
+  editable.length = 0;
+  editor.setEditable(false);
+  await vi.waitFor(() => expect(editable.at(-1)).toBe(false));
+});

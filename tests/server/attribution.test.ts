@@ -50,7 +50,7 @@ import {
 import { SESSION_DIR } from "../../src/server/platform.js";
 import { saveSession } from "../../src/server/session/manager.js";
 import { cleanupSessions } from "../../src/server/session/session-sweep.js";
-import { getDocument } from "../../src/server/yjs/provider.js";
+import { getDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { SESSION_MAX_AGE, Y_MAP_AUTHORSHIP } from "../../src/shared/constants.js";
 import { locate } from "../../src/shared/direct-edits/locate.js";
 import { directEditsOf, plainText } from "../../src/shared/direct-edits/record.js";
@@ -419,6 +419,16 @@ describe("closing a tab and opening the file again", () => {
     await fs.utimes(file, new Date(), new Date(Date.now() + 60_000));
     const { doc: again } = await open();
     expect(aiText(again)).toEqual(["2 and more"]);
+  });
+
+  it("still reads the closed file's record when a session came out empty", async () => {
+    await editAndClose("one two three", "two", "2 and more");
+    const { id } = await open();
+    await closeDocumentById(id);
+    removeDocument(id); // No server here to drop the closed document itself.
+    await saveSession(file, "md", new Y.Doc(), { dirty: false });
+    expect(await exists(recordPath())).toBe(true);
+    expect(aiText((await open()).doc)).toEqual(["2 and more"]);
   });
 
   it("carries both through an edit in source view and a reload from disk", async () => {

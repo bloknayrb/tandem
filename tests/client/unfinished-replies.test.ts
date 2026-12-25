@@ -16,7 +16,6 @@ vi.mock(import("../../src/shared/constants"), async (importOriginal) => {
 });
 
 const { unfinishedReplies } = await import("../../src/client/notifications/unfinished-replies");
-const { LOCAL_RUN_UNJUDGED_MAX_MS } = await import("../../src/client/panels/chat-pickup");
 
 const T = 1_000_000;
 const user = (id: string, localRun?: LocalRunState, timestamp = T): ChatMessage => ({
@@ -38,8 +37,8 @@ const reply = (extra: Partial<ChatMessage> = {}): ChatMessage => ({
   ...extra,
 });
 const running: LocalRunState = { status: "running", generation: "g" };
-const phase = (messages: ChatMessage[], generation: string | null = "g", now = T + 10) =>
-  unfinishedReplies(messages, generation, now).get("a") ?? "done";
+const phase = (messages: ChatMessage[], generation: string | null = "g") =>
+  unfinishedReplies(messages, generation).get("a") ?? "done";
 
 beforeEach(() => {
   flag.on = true;
@@ -68,10 +67,10 @@ describe("unfinishedReplies", () => {
     expect(phase([user("q0", undefined, T - 5), user("q", aborted), reply()])).toBe("done");
   });
 
-  it("without the server's run id, running is believed only for as long as a run can last", () => {
+  it("without the server's run id, running is believed until the id is read", () => {
     const rows = [user("q", running), reply()];
-    expect(phase(rows, null, T + LOCAL_RUN_UNJUDGED_MAX_MS)).toBe("running");
-    expect(phase(rows, null, T + LOCAL_RUN_UNJUDGED_MAX_MS + 1)).toBe("silent");
+    expect(phase(rows, null)).toBe("running");
+    expect(phase(rows, "a later server")).toBe("silent");
   });
 
   it("only the local model's own rows: never the assistant's, a notice's, or an untagged one", () => {

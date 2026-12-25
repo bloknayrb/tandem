@@ -14,6 +14,13 @@ import {
 import { clearAllSessions, deleteSession, listSessionsMetadata } from "../../session/manager.js";
 import { sendApiError } from "./_shared.js";
 
+/** The count is extra: failing to read it must not hide the sessions. */
+const closedCount = (): Promise<number> =>
+  countClosed().catch((err: unknown) => {
+    console.error("[Tandem] Could not count what is kept of closed files:", err);
+    return 0;
+  });
+
 /**
  * GET /api/sessions — list persisted document sessions with metadata
  * (file path, last-accessed, live annotation count). Read-only.
@@ -34,7 +41,7 @@ export async function handleListSessions(req: Request, res: Response): Promise<v
       ? sessions
       : sessions.map((s) => ({ ...s, filePath: path.basename(s.filePath) }));
     // Files with no session, whose AI colours or waiting edits "Clear all" would drop.
-    res.json({ data: { sessions: data, closedFiles: loopback ? await countClosed() : 0 } });
+    res.json({ data: { sessions: data, closedFiles: loopback ? await closedCount() : 0 } });
   } catch (err: unknown) {
     sendApiError(res, err);
   }

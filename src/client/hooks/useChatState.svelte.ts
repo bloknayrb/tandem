@@ -70,7 +70,7 @@ export function createChatState(options: {
   // #2499: the local model's row counts as a reply once its run has ended.
   // Until then it is neither unread nor seen, so a user who saw its first words
   // and left the chat is still told when the answer is there.
-  const unfinished = $derived(unfinishedReplies(messages, chatAnswerer.runGeneration, Date.now()));
+  const unfinished = $derived(unfinishedReplies(messages, chatAnswerer.runGeneration));
   const finishedReplies = $derived(
     messages.filter((message) => message.author === "claude" && !unfinished.has(message.id)),
   );

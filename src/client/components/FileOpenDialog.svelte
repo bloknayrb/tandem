@@ -51,10 +51,10 @@ let sessions = $state<SessionMetadata[]>([]);
 /** Closed files with no session that something is still kept for (#1517). */
 let closedFiles = $state(0);
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const kept = $derived(`the AI's colors and edits kept for ${count(closedFiles, "closed file")}`);
+const cleared = $derived(`all ${count(sessions.length, "saved session")}`);
 const clearable = $derived(
-  sessions.length > 0
-    ? `all ${count(sessions.length, "saved session")}`
-    : `the AI's colors and edits kept for ${count(closedFiles, "closed file")}`,
+  sessions.length === 0 ? kept : closedFiles === 0 ? cleared : `${cleared} and ${kept}`,
 );
 let sessionsExpanded = $state(false);
 let sessionsLoading = $state(false);

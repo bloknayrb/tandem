@@ -81,6 +81,16 @@ describe("ThemedContextMenu", () => {
     expect(document.activeElement).toBe(getByTestId("context-menu"));
   });
 
+  it("gives every row a kebab-case test id", async () => {
+    const { container } = await open();
+    const ids = [...container.querySelectorAll("[role='menuitem'][data-testid]")].map((el) =>
+      el.getAttribute("data-testid"),
+    );
+    expect(ids).toContain("context-menu-edit-select-all");
+    expect(ids).toContain("context-menu-item-selection-private-note");
+    for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
+  });
+
   it("returns focus first, then runs the pick", async () => {
     const run = vi.fn(() => expect(document.activeElement).toBe(surface));
     const { row, queryByRole } = await open({ run });
