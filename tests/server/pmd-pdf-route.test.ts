@@ -153,6 +153,16 @@ describe("GET /api/pmd/pdf", () => {
     expect(res._json).toMatchObject({ error: "FILE_GONE" });
   });
 
+  it("answers 503 while the document's room is not loaded, whatever the vector", async () => {
+    const doc = open("d1", "report.pmd");
+    const vector = sv(doc);
+    ydocs.delete("d1");
+    const res = mockRes();
+    await handler(req({ documentId: "d1", sv: vector }), res);
+    expect(res._status).toBe(503);
+    expect(res._json).toMatchObject({ error: "UNAVAILABLE", reason: "not-loaded" });
+  });
+
   it("exports a file with more comments than a save can remap, since they are left out", async () => {
     const many = ':: comment {at=3 by="Sam Lee" date=2026-10-06}\n\n'.repeat(2001);
     const doc = open("d1", "report.pmd", (t) =>

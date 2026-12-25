@@ -212,7 +212,8 @@ const nameTree =
 
 const structKid: Check = (v, w) => {
   if (typeof v === "number") return int(v, w); // A marked-content id.
-  if (isRef(v)) return ref("structElem")(v, w);
+  // A child is linked to once, so the tag tree cannot loop back on itself.
+  if (isRef(v)) return onceRef("structElem")(v, w);
   const d = w.direct(v);
   if (isName(d.d.get("Type"), "OBJR"))
     keys(v, w, { Type: name, Obj: ref("annot"), Pg: ref("page") }, ["Obj"]);
@@ -570,7 +571,9 @@ function WIDGET_KEYS(w: Walker): Keys {
 
 class Walker {
   readonly roles = new Map<number, Role>();
+  /** The first refused links, as shown to the user, and how many were refused in all. */
   readonly badLinks: string[] = [];
+  badLinkCount = 0;
   #pending: [number, Role][] = [];
   readonly #linked = new Set<number>();
 
@@ -625,8 +628,7 @@ class Walker {
     const s = v as { b: Uint8Array; hex: boolean };
     const text = latin1.decode(s.b);
     if (!s.hex && s.b.every((c) => c >= 0x21 && c <= 0x7e) && allowedLink(text)) return;
-    if (this.badLinks.length < 3) this.badLinks.push(printable(text));
-    else this.badLinks.push("");
+    if (++this.badLinkCount <= 3) this.badLinks.push(printable(text) || "(empty link)");
   }
 
   run(): void {
@@ -669,8 +671,7 @@ export function checkPdf(bytes: Uint8Array): PdfCheck {
   try {
     const walker = new Walker(readPdf(bytes));
     walker.run();
-    if (walker.badLinks.length)
-      return { ok: false, reason: "links", links: walker.badLinks.filter(Boolean) };
+    if (walker.badLinkCount) return { ok: false, reason: "links", links: walker.badLinks };
     return { ok: true };
   } catch (err) {
     if (err instanceof PdfReadError || err instanceof Refuse) {

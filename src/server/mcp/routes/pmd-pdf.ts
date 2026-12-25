@@ -29,8 +29,13 @@ export function makePmdPdfHandler(policy: OwnWindowPolicy | undefined) {
     res.setHeader("Cache-Control", "no-store");
     const sv = typeof req.query.sv === "string" ? req.query.sv : "";
     const doc = getDocument(entry.id);
-    const covered = !doc ? null : sv.length > MAX_SV_CHARS ? true : covers(doc, sv);
-    if (!doc || covered === null) {
+    if (!doc) {
+      // The room is not loaded yet (just after a restart) or is being swapped.
+      res.status(503).json({ error: "UNAVAILABLE", reason: "not-loaded" });
+      return;
+    }
+    const covered = sv.length > MAX_SV_CHARS ? true : covers(doc, sv);
+    if (covered === null) {
       res.status(400).json({ error: "BAD_REQUEST", message: "A state vector is required." });
       return;
     }
@@ -86,7 +91,8 @@ function refuse(res: Response, out: Refusal): void {
   } else if (reason === "cannot-merge") {
     res.status(409).json({ error: "CANNOT_MERGE", reason });
   } else {
-    const own = ["trap", "time", "bad-output", "not-pmd", "refused"].includes(reason);
+    // A time-out may be a loaded machine, so it is retryable, never "can't lay this out".
+    const own = ["trap", "bad-output", "not-pmd", "refused"].includes(reason);
     res.status(own ? 422 : 503).json({ error: own ? "CANNOT_EXPORT" : "UNAVAILABLE", reason });
   }
 }

@@ -167,6 +167,24 @@ describe("checkPdf on hand-built files", () => {
     expect(checkPdf(fine)).toEqual({ ok: true });
   });
 
+  it("refuses a structure tree that loops back on itself", () => {
+    const tree = (k: string) =>
+      minimal("/StructTreeRoot 5 0 R", LINK(""), [
+        "<< /Type /StructTreeRoot /K 6 0 R >>",
+        `<< /S /P /P 5 0 R ${k} >>`,
+      ]);
+    expect(checkPdf(tree(""))).toEqual({ ok: true });
+    expect(checkPdf(tree("/K 6 0 R"))).toEqual({ ok: false, reason: "unreadable" });
+  });
+
+  it("names an empty link", () => {
+    expect(checkPdf(minimal("", LINK("/A << /S /URI /URI () >>")))).toEqual({
+      ok: false,
+      reason: "links",
+      links: ["(empty link)"],
+    });
+  });
+
   it("takes only the attribute keys the engine writes", () => {
     const attrs = (a: string) =>
       minimal("/StructTreeRoot 5 0 R", LINK(""), [
