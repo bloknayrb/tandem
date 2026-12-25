@@ -52,7 +52,10 @@ export function resolveActiveTabId(params: {
   return prev;
 }
 
-type ServerMetadata = Pick<OpenTab, "fileName" | "filePath" | "format" | "readOnly" | "source">;
+type ServerMetadata = Pick<
+  OpenTab,
+  "fileName" | "filePath" | "format" | "readOnly" | "source" | "editable"
+>;
 
 /**
  * A kept tab with the server's metadata for it, or the same object when nothing
@@ -68,15 +71,17 @@ export function withServerMetadata<T extends ServerMetadata>(
   // keeps the same documentId/room but flips source upload→file. Without this,
   // the promoted tab keeps a stale `source: "upload"` and the rename affordance
   // (gated on source === "file") stays disabled until a full reload.
-  const { source } = entry;
+  // `editable` goes with `readOnly`, which "Make editable" clears (#1590).
+  const { source, editable } = entry;
   if (
     fileName === tab.fileName &&
     filePath === tab.filePath &&
     format === tab.format &&
     readOnly === tab.readOnly &&
-    source === tab.source
+    source === tab.source &&
+    editable === tab.editable
   ) {
     return tab;
   }
-  return { ...tab, fileName, filePath, format, readOnly, source };
+  return { ...tab, fileName, filePath, format, readOnly, source, editable };
 }

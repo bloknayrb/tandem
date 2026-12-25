@@ -41,6 +41,14 @@ export function readPendingConflict(doc: Y.Doc): ExternalConflictState | undefin
 }
 
 /**
+ * Is the file on disk newer than Tandem's last save or load of it? The second of
+ * tolerance is for an atomic rename, which can land just after the recorded time.
+ */
+export function changedOnDiskSince(mtimeMs: number, savedAt: unknown): boolean {
+  return typeof savedAt === "number" && savedAt > 0 && mtimeMs > savedAt + 1000;
+}
+
+/**
  * Record an external-conflict on a document (#1069; every format since #1238):
  * write the state into Y_MAP_DOCUMENT_META (CRDT-broadcast, so clients render
  * the keep-vs-reload banner and late-joining clients still see it) and push a

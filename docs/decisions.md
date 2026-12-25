@@ -2591,6 +2591,13 @@ Worth stating because it is currently incidental rather than designed. `buildCla
 >
 > The allow rule is measured working **alone**, with auto mode not in play. Still owed, and the reason #2286 keeps `needs-human-evidence`: what a real fresh install does on a desktop machine with the flags, and whether a resumed session honours `--permission-mode` (passed on both arms so nothing depends on it).
 
+> **Amendment (2026-12-24, #2387, #2678, #2727, #2339) — what happens when Claude Code itself says no.** Measurements, and what could not be seen: [spikes/launcher-cli-refusals.md](spikes/launcher-cli-refusals.md).
+>
+> - **No safety check, by default no editing.** Where Claude Code has no check to run (telemetry or feature flags off, or a gateway that drops it), the 12 `TANDEM_CLASSIFIER_GATED_TOOLS` are refused. Settings and the status bar now say so, and such a turn no longer counts as failed. Tandem does not set `CLAUDE_CODE_AUTO_MODE_SERVER=0`, because Claude Code stops reading it on 2027-02-16.
+> - **A setting to skip the check** (Bryan, 2026-12-24, picked from options): `skipSafetyCheck` in `launcher-settings.json`, off by default. While on, the spawn also pre-approves `TANDEM_CHECK_SKIPPED_TOOLS`: edit, append, edit a list, and save. `tandem_open` stays with the check (the coordinator's pick, 2026-12-24), so the setting reaches only documents that are already open. Only Tandem's own window can turn it on. Changing it restarts a running Claude, and turning it off stops the old one before the new one starts. If the change can't be saved, the check stays on. The accepted risk is #2387 in [security.md](security.md#open-findings).
+> - **An account switch is asked about, every time** (Bryan, 2026-12-24, "Ask each time"). When Claude Code stops a resume because the account or API key changed, Tandem's Claude stays stopped (`account-changed`) until the user carries on, which passes `--allow-account-switch` for that one start, or starts a fresh conversation. No message, crash restart or boot answers for them.
+> - **A refused start keeps the conversation.** `CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1` makes Claude Code name its reason. Only `resume_target_not_found` clears the saved conversation; any other reason keeps it, and when the restarts run out the stop reads `start-refused`. An exit with no reason at all is as before: kept once, cleared by a second in a row.
+
 ### 5. Open direction (not decided here)
 
 Two facts argue for revisiting the `plugin:` spelling, which was previously dismissed:

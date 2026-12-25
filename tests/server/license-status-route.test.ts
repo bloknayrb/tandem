@@ -552,6 +552,7 @@ describe("POST /api/license/activate is wired to the launcher (#1521)", () => {
       stop: async () => {},
       relaunch: async () => ({ spawned: true as const }),
       startFresh: async () => ({ spawned: true as const }),
+      carryOnAfterAccountSwitch: async () => ({ spawned: true as const }),
       refreshConfigured: async () => {},
       startAfterSetup: async () => "unknown" as const,
       resumeAfterLicence: resume,
@@ -561,8 +562,10 @@ describe("POST /api/license/activate is wired to the launcher (#1521)", () => {
         startMode: "auto" as const,
         lifetime: "always" as const,
         idleMinutes: 30,
+        skipSafetyCheck: false,
       }),
       appliedSettings: () => null,
+      safetyCheckForcedOn: () => false,
       status: () => ({ running: false as const }),
     };
     const port = await allocPort();

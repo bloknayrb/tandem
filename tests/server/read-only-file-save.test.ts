@@ -194,6 +194,18 @@ describe.skipIf(!POSIX)("a read-only file is never overwritten without asking (#
     expect(await fs.readFile(filePath, "utf-8")).toBe("# Locked\n\nOriginal body.\n");
   });
 
+  it("the user's own save raises the prompt without a second notice", async () => {
+    const filePath = path.join(tmpDir, "typed.md");
+    await fs.writeFile(filePath, "Typed.\n");
+    const { documentId } = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(documentId);
+    await makeReadOnly(filePath);
+    makeDirty(doc);
+    await saveDocumentToDisk(documentId, "manual");
+    expect(promptOf(doc)).toMatchObject({ declined: false });
+    expect(getBuffer().filter((n) => n.type === "read-only-file")).toHaveLength(0);
+  });
+
   it("a clean document on a read-only file is a silent no-op", async () => {
     const filePath = path.join(tmpDir, "clean.md");
     await fs.writeFile(filePath, "Just reading.\n");

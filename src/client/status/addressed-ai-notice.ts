@@ -1,4 +1,5 @@
-import type { AiChip, PushDelivery } from "../hooks/useAiReadiness.svelte";
+import type { PushDelivery } from "../hooks/useAiReadiness.svelte";
+import type { AiChip } from "./ai-cta";
 
 /**
  * Which notice (if any) a `tandem:addressed-ai` event should raise.
@@ -112,6 +113,20 @@ export const localCommentWaitsText = (recipient: string): string =>
  */
 export const localCommentKeptText = (recipient: string): string =>
   `Saved while chat was set to your local model, so this comment was kept for ${recipient}.`;
+
+/** What a `no-agent` warning says happens to the message, per chip. */
+function noAgentText(chip: Exclude<AiChip, null | "ai-off">, noun: string): string {
+  switch (chip) {
+    case "start":
+      return `${noun} saved. Tandem's Claude isn't running, so nothing will answer until you start it.`;
+    case "account-choice":
+      return `${noun} saved. Tandem's Claude was waiting for you to choose how it carries on, so nothing will answer until you do.`;
+    case "start-refused":
+      return `${noun} saved. Claude Code wouldn't start, so nothing will answer until it does.`;
+    default:
+      return `${noun} saved while no AI was connected. It'll be seen when one connects.`;
+  }
+}
 
 export function addressedAiNotice(input: {
   /** Must be re-read after any await — see the caller. */
@@ -295,10 +310,7 @@ export function noticeAction(
         // The `start` chip (#2195) is Tandem's Claude stopped by choice:
         // "when one connects" would be wrong — nothing is going to connect
         // until the user starts it.
-        message:
-          notice.chip === "start"
-            ? `${noun} saved. Tandem's Claude isn't running, so nothing will answer until you start it.`
-            : `${noun} saved while no AI was connected. It'll be seen when one connects.`,
+        message: noAgentText(notice.chip, noun),
         cta: notice.chip,
       };
     case "no-push":

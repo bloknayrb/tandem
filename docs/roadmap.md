@@ -34,8 +34,7 @@ the MCP SDK that Tandem uses today can end (#2581). What is left of it:
 
 **In if ready, otherwise the next release:**
 
-- **Tandem's own Claude against current Claude Code:** #2727, #2678, #2387, #2339 and the rest of #2145,
-  tested together and decided once. #2479 (it inherits every API key in the environment) belongs with them.
+- **Tandem's own Claude inherits every API key in the environment** (#2479).
 - **One access token per computer** (#2570).
 - **`.pmd` saves:** a bold or italic that can't be written blocks the whole save (#2799), and a save
   drops the file's recorded page layout (no issue yet).
@@ -64,7 +63,6 @@ Not scheduled, in no order.
 
 - **Opening `.tex` files.** 1.3 covers formulas inside Markdown.
 - **Which AI wrote a comment** (#2455). Every MCP client is stored as author `"claude"`.
-- **Making a read-only document editable** (#1590).
 - **Linux AppImage sound** (#2575).
 - **Exporting an annotated document as PDF**, for formats other than `.pmd`.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.

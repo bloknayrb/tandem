@@ -347,7 +347,7 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
   const push = (notification: TandemNotification, action?: ToastAction) =>
     ingest(notification, true, action);
 
-  // ---- SSE: ambient, info stays quiet ----
+  // ---- SSE: ambient, info stays quiet, except the answer to the user's own click (#1590) ----
   const url = `${MCP_BASE_URL}${API_NOTIFY_STREAM}`;
   const es = new EventSource(url);
 
@@ -369,7 +369,7 @@ export function createNotifications(opts: CreateOpts = {}): NotificationsState {
     }
     if (seenStreamIds.has(notification.id)) return;
     seenStreamIds.add(notification.id);
-    ingest(notification, false);
+    ingest(notification, notification.type === "made-editable");
     try {
       opts.onStreamNotice?.(notification);
     } catch (err) {

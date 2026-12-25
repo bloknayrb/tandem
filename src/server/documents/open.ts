@@ -122,6 +122,7 @@ import { ensureAutoSave } from "./autosave.js";
 import { restoreAttribution } from "./closed-attribution.js";
 import { flagExternalConflict } from "./conflict.js";
 import { markDirty, registerDirtyObserver } from "./dirty.js";
+import { isInstalledFile } from "./editable-tier.js";
 import {
   captureAtSwap,
   type KeptBackup,
@@ -456,13 +457,13 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
 
   // Already open — force-reload or switch to existing
   if (existing) {
-    // A short-spelled open of an already-open file (#2400): the open document is the document, and
-    // records still stored under the short spelling's key are left where they are. A replayed
-    // restore entry for that spelling carries the STORED flag of a session that is not this
-    // document, so it must not turn the open document read-only.
+    // A short-spelled open of an already-open file (#2400): records stored under the short
+    // spelling's key are left where they are, and a replayed restore entry for that spelling
+    // carries another session's flag, so it must not turn the open document read-only.
     const explicitReadOnly =
       options?.readOnly === true && !(legacyPath !== undefined && options.fromRestore === true);
-    if (!explicitReadOnly) readOnly = derivedReadOnly;
+    const staysReadOnly = () => existing.readOnly || explicitReadOnly; // Never cleared here (#1590).
+    readOnly = staysReadOnly();
     const forceReload = options?.force === true;
     if (forceReload) {
       // Force-reload stays inline. The fs.readFile sink sits here, where
@@ -517,7 +518,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           format,
           existing,
           reloadBuffer,
-          { readOnly, prepared: checked, conflictGuard, ...(swap ? { atSwap: swap.capture } : {}) },
+          { readOnly: explicitReadOnly, prepared: checked, conflictGuard, atSwap: swap?.capture },
         );
         if (keepHolder) {
           const keptAtSwap = swap
@@ -531,6 +532,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
             keptNotified = true;
           }
         }
+        readOnly = staysReadOnly(); // Asked again: the user may have just cleared it.
         await openDocumentWhenReady(
           { id: existingId, filePath: resolved, format, readOnly, source: "file" },
           async () => {
@@ -999,11 +1001,9 @@ async function resolveAndValidatePath(filePath: string, restoring = false): Prom
   // (`saveDocumentToDisk`'s binary branch); the protective layer is "never
   // overwrite without an explicit save", not read-only. (Auto-save still skips
   // .docx via BINARY_SAVE_FORMATS being disjoint from AUTO_SAVE_FORMATS.)
-  //
-  // Keyed on the save sets rather than `format === "html"` because the set
-  // membership is the reason: a future extension added to BASE_EXTENSIONS
-  // without a save-set entry would otherwise reintroduce #1798 silently.
-  const readOnly = !SAVEABLE_FORMATS.has(format);
+  // Keyed on the save sets, not `format === "html"`: a future BASE_EXTENSIONS
+  // entry with no save set would otherwise reintroduce #1798 silently.
+  const readOnly = !SAVEABLE_FORMATS.has(format) || isInstalledFile(resolved); // #1590
   const id = docIdFromPath(resolved);
 
   return { resolved, format, readOnly, id, ...(legacyPath !== undefined ? { legacyPath } : {}) };

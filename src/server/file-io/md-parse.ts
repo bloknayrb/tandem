@@ -103,6 +103,8 @@ export interface ParseLimits {
   maxReplyChars: number;
   /** Not a limit: `false` reads formulas as prose (`mdParser`). */
   math: boolean;
+  /** Not a limit: `false` leaves short table rows short (`mdParser`). */
+  evenTables: boolean;
 }
 
 const DEFAULT_LIMITS: ParseLimits = {
@@ -112,6 +114,7 @@ const DEFAULT_LIMITS: ParseLimits = {
   maxDepth: MAX_TREE_DEPTH,
   maxReplyChars: MAX_REPLY_CHARS,
   math: true,
+  evenTables: true,
 };
 
 const SHAPE =
@@ -164,9 +167,11 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
     }
   }
   return enqueue(text.length, merged, (limits, budgetCut) =>
-    runInWorker({ kind: "md", text, math: limits.math, ...wire(limits) }, limits, budgetCut).then(
-      (json) => JSON.parse(json) as Root,
-    ),
+    runInWorker(
+      { kind: "md", text, math: limits.math, evenTables: limits.evenTables, ...wire(limits) },
+      limits,
+      budgetCut,
+    ).then((json) => JSON.parse(json) as Root),
   );
 }
 

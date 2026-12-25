@@ -11,7 +11,7 @@ issue asked to be established, so the choice can be made from tracked files.
 
 ## Where the child's environment is built
 
-One function, `childEnv()` in `src/server/launcher/supervisor.ts`. Both uses go through it:
+One function, `childEnv()` in `src/server/launcher/child-env.ts`. Both uses go through it:
 the `spawn` of the reaper that execs `claude`, and `collectTandemPluginKeys` (which reads the
 same environment to find the user's settings). It copies `process.env` and deletes:
 
@@ -23,6 +23,10 @@ same environment to find the user's settings). It copies `process.env` and delet
 | sidecar only (argv) | `NODE_ENV` | #1822 item 6 |
 
 Everything else is inherited, and every command the session runs inherits it in turn.
+
+The launcher (`launchedClaudeEnv`) also sets one variable, since #2339: `CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1`, which makes Claude
+Code say why it refused to start ([launcher-cli-refusals.md](launcher-cli-refusals.md)). A nested
+`claude -p` that the session runs inherits it, and it changes only what a refused start prints.
 
 ## What the desktop sidecar adds
 

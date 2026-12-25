@@ -90,11 +90,19 @@ import { onDestroy, untrack } from "svelte";
 import { API_HEALTH, API_LAUNCHER_STATUS } from "../../shared/api-paths.js";
 import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import {
+  type ActionsUnchecked,
   isTransientlyUnavailable,
   type LauncherErrorCode,
   type LauncherStandby,
   type LauncherStatus,
+  type StartRefusal,
 } from "../../shared/launcher/contract.js";
+import {
+  type AiChip,
+  type AiRemedy,
+  chipForStoppedLauncher,
+  type LauncherFailure,
+} from "../status/ai-cta.js";
 import { deliveryStall } from "../status/delivery-stall.js";
 import { unlessOtherAgent } from "../status/tandem-agent.svelte.js";
 import { API_BASE } from "../utils/fileUpload.js";
@@ -201,187 +209,18 @@ function makeStrikeCounter(limit: number) {
 
 export type AiReadinessState = "booting" | "unconfigured" | "stopped" | "ready";
 
-/**
- * What the titlebar/empty-state CTA should offer, or `null` to show nothing.
- * This is the SINGLE source of truth for which CTA a `stopped` state gets —
- * views must switch on this value alone, never re-derive their own decision
- * from `lastError` (that duplication is exactly how the titlebar and empty
- * state CTAs drifted out of sync; see #1268).
- *   - `connect` — never configured (`state === "unconfigured"`). Opens the
- *     integration wizard.
- *   - `setup`   — configured but stopped because the Claude CLI is missing or
- *     unstartable (`lastError === "cli-unusable"`). Opens the integration
- *     wizard, same as `connect`, but with install-specific copy.
- *
- *     #1268 keyed this off `circuit-open` instead, on a correct observation
- *     with an incorrect conclusion. The observation: a missing CLI really does
- *     surface as `circuit-open`, not `binary-not-found`. The supervisor spawns
- *     the bundled reaper (which always exists); the reaper's own exec of the
- *     missing `claude` fails internally and exits 127 — an ordinary process
- *     exit, not a Node `ENOENT` on the reaper spawn — so it routes through
- *     `scheduleRestart` and eventually trips the breaker, never through the
- *     `child.on("error")` handler that sets `binary-not-found`. The error was
- *     treating that *sufficient* cause as the *only* one: the breaker also
- *     trips on a stale `--resume` session, an auth failure, OOM, or a bad
- *     plugin, and the wizard cannot clear a tripped breaker — only relaunch
- *     and start-fresh do. So a crash-looping user with a perfectly good
- *     install was told, by every surface at once, to install software they
- *     already had. The supervisor now probes at trip time and reports which
- *     it is; `binary-not-found` remains the *reaper*-missing case (a broken
- *     Tandem install) and still falls into `restart`, since retrying the
- *     reaper spawn is the only available action.
- *   - `sign-in` — configured but stopped because the CLI answered "Not logged
- *     in" (`lastError === "needs-login"`, #1780). Its action is a restart,
- *     which is the re-check: the supervisor sends the resumed session a turn,
- *     and a CLI the user has since signed in answers it.
- *   - `restart` — configured but stopped for any other reason, including
- *     `circuit-open` with a healthy CLI, `wake-delivery-failed`, and the rare
- *     `binary-not-found`. Plain restart.
- *   - `start`   — configured and stopped BY CHOICE (`standby`, #2195): the
- *     start mode is off, it is waiting for Start, or it stopped while idle.
- *     Nothing failed, so it is never a restart nag; its action is the Start
- *     control (`POST /api/launcher/start` with `userInitiated`).
- *   - `ai-off`  — the AI is refused by the licence (#1521): `aiNotice` is set,
- *     whichever kind. Opens Settings → License. It ranks FIRST, above Solo:
- *     Solo is a privacy choice, the licence refusal is a capability fact, and
- *     every other CTA (connect, restart, start) would be refused by the server
- *     anyway. Its copy is kind-neutral — see `AI_CTA["ai-off"]`.
- */
-export type AiChip = "connect" | "setup" | "sign-in" | "restart" | "start" | "ai-off" | null;
-
-/** A chip that is present — what `AI_CTA` is keyed on, and what a remedy is. */
-export type AiRemedy = Exclude<AiChip, null>;
-
-/**
- * Everything a surface needs to render an `AiChip`'s call to action: its copy
- * and, crucially, WHICH action it performs.
- *
- * A `Record` keyed on the union rather than a ternary at each call site, and
- * the `action` discriminant is the whole point. `AiChip` grew from two members
- * to three, and every widening silently left binary `chip === "connect" ? a : b`
- * ternaries behind — they keep compiling, and the new member just falls down
- * the wrong branch. That is not hypothetical: it shipped. The "no AI connected"
- * toast in `App.svelte` offered `setup` users "Restart Claude Code" wired to
- * `restartClaude()`, re-triggering the doomed spawn loop that tripped the
- * circuit breaker in the first place — the exact opposite of the intended
- * "install the CLI".
- *
- * With this map a fourth member is a type error at every consumer instead.
- */
-/** Every handler an `AI_CTA` entry can name. Dispatched by `ctaHandler` alone. */
-export type AiCtaAction = "connect" | "restart" | "start" | "open-license-settings";
-
-export const AI_CTA: Record<
-  Exclude<AiChip, null>,
-  {
-    /** Short button/CTA text. */
-    label: string;
-    /** `title` attribute — the hover explanation. */
-    title: string;
-    ariaLabel: string;
-    /** Which handler this CTA must invoke. `setup` resolves to `connect`: the
-     * install flow IS the integration wizard, only with different copy. */
-    action: AiCtaAction;
-  }
-> = {
-  connect: {
-    label: "Connect AI",
-    title: "AI isn't set up — connect Claude Code",
-    ariaLabel: "AI isn't set up. Connect Claude Code.",
-    action: "connect",
-  },
-  setup: {
-    label: "Set up Claude Code",
-    // The `title` names the escape hatch because the status pill is a compact,
-    // single-action surface and deliberately grows no secondary button. The
-    // empty state, which has room, renders a real "Restart Claude anyway" — so
-    // a user whose CLI the probe missed is not stranded on either surface.
-    title:
-      "Claude Code needs to be installed — already have it? Run “Relaunch Claude in this folder” from the command palette",
-    ariaLabel: "Claude Code needs to be installed. Set up Claude Code.",
-    action: "connect",
-  },
-  "sign-in": {
-    label: "Check Claude sign-in",
-    title:
-      "Claude Code isn't signed in. Run “claude” in a terminal and sign in, then click to check again.",
-    ariaLabel: "Claude Code is not signed in. Check again after signing in.",
-    action: "restart",
-  },
-  restart: {
-    label: "Restart Claude Code",
-    title: "Claude Code stopped — restart it",
-    ariaLabel: "Claude Code has stopped. Restart Claude Code.",
-    action: "restart",
-  },
-  start: {
-    label: "Start Tandem's Claude",
-    title: "Tandem's Claude isn't running. Click to start it.",
-    ariaLabel: "Start Tandem's Claude.",
-    action: "start",
-  },
-  // Kind-neutral (other comments point here): it also serves the unverifiable
-  // licence holder, who most likely already paid (ADR-040 decision 8), so it
-  // never says "unlicensed", "activate" or "trial ended" and carries no URL.
-  // Kind-specific copy comes from `aiOffCopy(readiness.aiNotice)`.
-  "ai-off": {
-    label: "AI off — see license",
-    title: "Tandem's AI features are off. Open Settings → License.",
-    ariaLabel: "AI features are off. Open license settings.",
-    action: "open-license-settings",
-  },
-};
-
-/**
- * The ONE dispatcher from a CTA's `action` to its handler. A `switch` with a
- * `never` default, so a new action is a compile error here rather than a binary
- * ternary at a call site routing it to the wrong handler (#1521).
- */
-export function ctaHandler(
-  action: AiCtaAction,
-  h: {
-    connect: () => void;
-    restart: () => void;
-    start: () => void;
-    openLicenseSettings: () => void;
-  },
-): () => void {
-  switch (action) {
-    case "connect":
-      return h.connect;
-    case "restart":
-      return h.restart;
-    case "start":
-      return h.start;
-    case "open-license-settings":
-      return h.openLicenseSettings;
-    default: {
-      const _exhaustive: never = action;
-      return _exhaustive;
-    }
-  }
-}
-
-/** A stopped launcher's CTA — also a tripped Tandem Claude surfaced beside a
- *  session that is still attached (`launcherFailure`). Never `start`: a
- *  standby is a choice, not a failure (#2195). */
-export type LauncherFailure = Exclude<AiChip, null | "connect" | "start" | "ai-off">;
-
-/**
- * The `lastError` → CTA decision for a stopped launcher. ONE function, used by
- * both `chip` and `launcherFailure`, so the two cannot drift apart (#1268).
- * See `AiChip` for why `cli-unusable` and not `circuit-open` means "install".
- */
-function chipForStoppedLauncher(lastError: LauncherErrorCode | undefined): LauncherFailure {
-  if (lastError === "cli-unusable") return "setup";
-  if (lastError === "needs-login") return "sign-in";
-  return "restart";
-}
-
 type RunningLauncherStatus = Extract<LauncherStatus, { running: true }>;
 
 function isRunning(s: LauncherStatus): s is RunningLauncherStatus {
   return s.available && s.running;
+}
+
+function startRefusalIn(s: LauncherStatus | null): StartRefusal | null {
+  return s !== null && s.available && !s.running ? (s.startRefusal ?? null) : null;
+}
+
+function uncheckedIn(s: RunningLauncherStatus | null): ActionsUnchecked | null {
+  return s?.actionsUnchecked ?? null;
 }
 
 /**
@@ -420,33 +259,8 @@ const TRIPPED_FAILURE: Record<LauncherErrorCode, boolean> = {
   "stop-failed": true,
   "status-check-failed": false,
   unlicensed: false,
-};
-
-/**
- * Copy for the "Tandem's Claude isn't running" button, which renders BESIDE
- * another attached session — so, unlike `AI_CTA`, every line names Tandem's
- * own Claude, so the click can't be read as acting on the user's. The action
- * comes from `AI_CTA[failure].action`, never from a second lookup here.
- *
- * `restart` says "isn't running" rather than "stopped" because
- * `binary-not-found` maps to it and that Claude may never have started.
- */
-export const TANDEM_CLAUDE_DOWN: Record<LauncherFailure, { label: string; title: string }> = {
-  restart: {
-    label: "Tandem's Claude isn't running",
-    title:
-      "Tandem's background Claude isn't running. Restart it — any Claude you started yourself is unaffected.",
-  },
-  "sign-in": {
-    label: "Tandem's Claude: sign in",
-    title:
-      "Tandem's background Claude isn't signed in. Run “claude” in a terminal to sign in, then click to check again — any Claude you started yourself is unaffected.",
-  },
-  setup: {
-    label: "Tandem's Claude can't start",
-    title:
-      "Tandem can't start its background Claude: the Claude CLI is missing or won't run. Click to set it up — already have it? Run “Relaunch Claude in this folder” from the command palette",
-  },
+  "start-refused": true,
+  "account-changed": true,
 };
 
 /**
@@ -615,6 +429,12 @@ export interface AiReadiness {
    * the client's licence re-read (`staleLicenceStop`).
    */
   readonly launcherRemedy: AiRemedy | null;
+  /** Why Claude Code refused the last start (#2339), or null. Raw status, like
+   *  `launcherStandby`; set during the automatic retries too. */
+  readonly launcherStartRefusal: StartRefusal | null;
+  /** Some of the running Claude's actions could not be safety-checked (#2387,
+   *  #2678), or null. Gated like `launcherRunning`. */
+  readonly launcherActionsUnchecked: ActionsUnchecked | null;
   /** Tandem's Claude was asked for its one-time greeting and none reached the
    *  chat (`LauncherStatus.greetingLate`, #2197). Raw status, either arm (a
    *  dead server clears `status` through the launcher's own floor). Not gated
@@ -1215,6 +1035,7 @@ export function createAiReadiness(deps: {
   const launcherStandbyRecent = $derived(
     status !== null && standbySince !== null && Date.now() - standbySince < STANDBY_LEFTOVER_MS,
   );
+  const launcherStartRefusal = $derived(startRefusalIn(status));
   const greetingLate = $derived(
     status !== null && status.available && status.greetingLate === true,
   );
@@ -1279,6 +1100,7 @@ export function createAiReadiness(deps: {
   // for the CTA after a failed read, and a stale `attached: true` is a false
   // green.
   const launcherAttached = $derived(runningStatus?.attached === true);
+  const launcherActionsUnchecked = $derived(uncheckedIn(runningStatus));
   const launcherRestarting = $derived(restartPending && launcherFresh && !serverUnreachable);
   const launcherHeldForLocalModel = $derived(
     BYO_MODELS_ENABLED &&
@@ -1385,6 +1207,12 @@ export function createAiReadiness(deps: {
     },
     get launcherRemedy() {
       return launcherRemedy;
+    },
+    get launcherStartRefusal() {
+      return launcherStartRefusal;
+    },
+    get launcherActionsUnchecked() {
+      return launcherActionsUnchecked;
     },
     get greetingLate() {
       return greetingLate;

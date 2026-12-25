@@ -603,11 +603,7 @@ export function createYjsSync(opts?: {
       t.ydoc.destroy();
     }
 
-    // Kept tabs reuse their live ydoc/provider, but refresh the server-owned
-    // metadata fields (fileName / filePath / format / readOnly). This matters
-    // for in-place promotion: Save As keeps the same documentId/room but
-    // rewrites filePath + fileName, so a kept tab must pick up the new basename
-    // or the tab title stays stale ("Scratchpad.md").
+    // Kept tabs reuse their live ydoc/provider, but refresh the fields the server owns.
     const docById = new Map(docList.map((d) => [d.id, d]));
     const kept = currentTabs
       .filter((t) => serverIds.has(t.id))

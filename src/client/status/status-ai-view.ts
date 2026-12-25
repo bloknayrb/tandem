@@ -1,13 +1,12 @@
 import type { LauncherStandby } from "../../shared/launcher/contract";
 import type {
-  AiChip,
   AiLiveIndicator,
   AiReadinessState,
-  LauncherFailure,
   PushDelivery,
 } from "../hooks/useAiReadiness.svelte";
 import type { CwdDrift } from "../hooks/useCwdDrift.svelte";
 import { type AiNotice, aiOffCopy } from "../utils/license-ui";
+import type { AiChip, LauncherFailure } from "./ai-cta";
 
 /**
  * Consolidated AI-status indicator for the status pill (replaces the old
