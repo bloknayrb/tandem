@@ -294,9 +294,18 @@ describe("live pages (unsaved edits)", () => {
     await pagesHandler(req({ documentId: "l3", live: "1", sv: "%%%" }), res);
     expect(res._status).toBe(400);
     // A vector grown past the cap: the file's own pages, not a refusal.
-    expect(await pages({ documentId: "l3", live: "1", sv: "A".repeat(9000) })).toMatchObject({
-      live: false,
-    });
+    // Of the saved blocks, which the editor's may not be: no clicks, no page map.
+    const long = await pages({ documentId: "l3", live: "1", sv: "A".repeat(9000) });
+    expect(long).toMatchObject({ live: false, hits: false, unmerged: true });
+    expect(long.starts).toBeUndefined();
+  });
+
+  it("turns click targets off on the file's own pages under an external conflict", async () => {
+    const filePath = open("l3b", "report.pmd");
+    const doc = loadDoc("l3b", filePath);
+    expect(await pages({ documentId: "l3b" })).toMatchObject({ live: false, hits: true });
+    doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, { at: 1 });
+    expect(await pages({ documentId: "l3b" })).toMatchObject({ live: false, hits: false });
   });
 
   it("turns click targets off under an external conflict", async () => {

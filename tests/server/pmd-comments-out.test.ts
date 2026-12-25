@@ -91,6 +91,16 @@ describe("where a comment is written", () => {
     expect(problems(out.text)).toEqual(problems(pmd(body)));
   });
 
+  it("keeps a point at the very start of a block on that block", () => {
+    const doc = load(pmd("# A\n\nOne two."));
+    const text = extractText(doc);
+    const at = text.indexOf("One");
+    const place = placeFinder(doc).placeOf(at, at);
+    expect(place).toBeDefined();
+    const out = write(pmd("# A\n\nOne two."), { put: [one({ place })] }, doc);
+    expect(section(out.text)).toMatch(/ at=3 by=/);
+  });
+
   it("names the block alone when the passage is not the first with those characters", () => {
     const doc = load(pmd("go go"));
     const out = write(pmd("go go"), { put: [on(doc, "go", {}, 1)] }, doc);

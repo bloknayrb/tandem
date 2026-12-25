@@ -121,7 +121,8 @@ export function placeFinder(doc: Y.Doc, text = extractText(doc)) {
     }
     while (k < all.length && text.slice(Math.max(all[k].from, from), all[k].to).trim() === "") k++;
     const b = all[k];
-    if (!b || b.from >= to) return undefined;
+    // A point at the very start of a block is in that block.
+    if (!b || b.from > to || (b.from === to && from !== to)) return undefined;
     const path: number[] = [];
     let parent: Y.XmlFragment = doc.getXmlFragment("default");
     for (const at of b.path) {

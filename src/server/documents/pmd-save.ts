@@ -107,8 +107,12 @@ export interface PmdSaveInput {
   comments?: CommentsOut;
 }
 
-/** Read a file that must be a regular file within the size limit, through one handle. */
-async function readDisk(filePath: string): Promise<Buffer> {
+/**
+ * Read a file that must be a regular file within the size limit, through one
+ * handle. "changing" for one another program is still writing: a change on
+ * disk, not a file Tandem can't save into.
+ */
+async function readDisk(filePath: string): Promise<Buffer | "changing"> {
   const bytes = await readRegularFile(filePath);
   if (bytes) return bytes;
   throw new PmdSaveRefusal(
@@ -247,6 +251,18 @@ type Merged = PmdSavePayload & { textOnly?: true };
 export const commentsWritten = (input: PmdSaveInput, payload: Merged): CommentsOut["put"] =>
   payload.textOnly ? [] : (input.comments?.put ?? []);
 
+const MODIFIED = { kind: "skipped", skipCode: "FILE_MODIFIED" } as const;
+
+/** The bytes a save merges into, or why there are none to merge into now. */
+async function readFirst(filePath: string): Promise<Buffer | PmdSaveOutcome> {
+  const bytes = await readDisk(filePath).catch(nullIfMissing);
+  if (bytes === null) return SOURCE_GONE;
+  return bytes === "changing" ? MODIFIED : bytes;
+}
+
+const sameBytes = (again: Buffer | "changing", was: Buffer) =>
+  again !== "changing" && again.equals(was);
+
 /** A read's rejection: null for a file that is gone, otherwise rethrown. */
 function nullIfMissing(err: unknown): null {
   if (isMissing(err)) return null;
@@ -277,8 +293,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   const generation = contentGeneration(doc);
 
   // 2. The disk bytes, unless the file went away since the caller's stat.
-  const diskBytes = await readDisk(docState.filePath).catch(nullIfMissing);
-  if (diskBytes === null) return SOURCE_GONE;
+  const diskBytes = await readFirst(docState.filePath);
+  if (!Buffer.isBuffer(diskBytes)) return diskBytes;
   let diskText: string;
   try {
     diskText = decodePmd(diskBytes);
@@ -311,8 +327,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   const { text } = laidOut;
 
   // 3. The file is still what was merged into, read again by path.
-  const modified = { kind: "skipped" as const, skipCode: "FILE_MODIFIED" as const };
-  let again: Buffer;
+  const modified = MODIFIED;
+  let again: Buffer | "changing";
   let st: fs.Stats;
   try {
     st = await fsp.stat(docState.filePath);
@@ -323,7 +339,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
     if (err instanceof PmdSaveRefusal) return modified;
     throw err;
   }
-  if (!again.equals(diskBytes)) return modified;
+  if (!sameBytes(again, diskBytes)) return modified;
 
   await snapshotBeforeFirstWrite(docState.filePath, {
     appDataDir: resolveAppDataDir(),

@@ -150,7 +150,12 @@ export function handle(message: PagesRequest): PagesReply {
       if (err.kind === "trap" && "key" in message) kept.delete(message.key);
       return { id, ok: false, failure: err.kind };
     }
-    throw err;
+    // Anything else (a bad pointer from the module, a parse bug on a
+    // stranger's file) costs this request, not the worker and every other
+    // file's kept layout. The instance is in an unknown state, as after a trap.
+    if ("key" in message) kept.delete(message.key);
+    console.error("[pmd-pages] request failed:", err instanceof Error ? err.name : "unknown");
+    return { id, ok: false, failure: "bad-output" };
   }
 }
 

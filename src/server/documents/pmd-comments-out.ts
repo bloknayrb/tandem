@@ -195,8 +195,13 @@ function dateOf(timestamp: number): string | undefined {
 /** The map keys of what was made here, by the id each has in the file. */
 export function ownCommentKeys(doc: Y.Doc): Map<string, string> {
   const keys: string[] = [];
-  doc.getMap<Annotation>(Y_MAP_ANNOTATIONS).forEach((a, key) => {
-    if (a && a.importSource?.commentId === undefined) keys.push(key);
+  doc.getMap<Annotation>(Y_MAP_ANNOTATIONS).forEach((value, key) => {
+    if (!value) return;
+    const a = atMapKey(
+      key,
+      sanitizeAnnotation(value, () => {}),
+    );
+    if (a.importSource?.commentId === undefined) keys.push(key);
   });
   doc.getMap<AnnotationReply>(Y_MAP_ANNOTATION_REPLIES).forEach((r, key) => {
     if (r && r.author !== "import") keys.push(key);

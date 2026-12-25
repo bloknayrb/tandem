@@ -123,7 +123,8 @@ async function syncOnce(id: string, filePath: string): Promise<void> {
   for (let tries = 1; ; tries++) {
     const bytes = await readRegularFile(filePath);
     const doc = getDocument(id);
-    if (!bytes || !doc) return;
+    // One being written is looked at again by the watcher's next change.
+    if (!Buffer.isBuffer(bytes) || !doc) return;
     const text = decodePmd(bytes);
     const has = /^%PMD:comments/m.test(text);
     // No body either: caught half written. Its notes stay for the next look.
@@ -223,6 +224,16 @@ export function importComments(
 ): { left: number } {
   const notes = doc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
   const replies = doc.getMap<AnnotationReply>(Y_MAP_ANNOTATION_REPLIES);
+  /** A record as every reader sees it: sanitized, keyed by its map key. */
+  const noteAt = (key: string): Annotation | undefined => {
+    const value = notes.get(key);
+    return value
+      ? atMapKey(
+          key,
+          sanitizeAnnotation(value, () => {}),
+        )
+      : undefined;
+  };
   const file = path.basename(filePath);
   const anchors = anchorMaker(doc);
   const hash = docHash(filePath);
@@ -263,7 +274,7 @@ export function importComments(
   };
 
   const mirrorNote = (key: string, rec: Omit<Note, "id" | "author" | "type" | "audience">) => {
-    const there = notes.get(key);
+    const there = noteAt(key);
     if (there && !isNote(there)) return;
     // Stamped here, so no caller can write anything but a private note.
     notes.set(key, { ...rec, id: key, type: "note", audience: "private", author: "import" });
@@ -332,7 +343,7 @@ export function importComments(
     const old = replies.get(key);
     // It stays in the thread it is in, also when that one was sent to Claude
     // and the comment's new text has a note of its own.
-    const parent = old && notes.get(old.annotationId);
+    const parent = old && noteAt(old.annotationId);
     if (parent && (old.annotationId === root || parent.importSource?.commentId === c.root)) return;
     mirrorReply(key, {
       annotationId: root,
@@ -357,7 +368,7 @@ export function importComments(
     replies.forEach((r, key) => {
       if (r?.author !== "import" || wanted.has(key)) return;
       // Under a comment that left the file but stays here, its answers stay too.
-      const parent = notes.get(r.annotationId)?.importSource?.commentId;
+      const parent = noteAt(r.annotationId)?.importSource?.commentId;
       if (parent === undefined || inFile.has(parent)) replies.delete(key);
     });
     return left;

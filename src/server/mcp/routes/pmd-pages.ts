@@ -352,14 +352,22 @@ function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, u
   });
 }
 
+function underConflict(id: string): boolean {
+  return Boolean(getDocument(id)?.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT));
+}
+
 export function makePmdPagesHandler(policy: OwnWindowPolicy | undefined) {
   return async (req: Request, res: Response): Promise<void> => {
     const entry = front(req, res, policy);
     if (!entry) return;
     try {
-      let unmerged = false;
       const sv = typeof req.query.sv === "string" ? req.query.sv : "";
-      if (req.query.live === "1" && sv.length <= MAX_SV_CHARS) {
+      const live = req.query.live === "1";
+      // The file's own layout, answered for the editor's text (a vector too
+      // long to merge with) or under a conflict, is of other blocks than the
+      // editor's: no clicks and no page map from it, as `mergeLive` decides.
+      let unmerged = (live && sv.length > MAX_SV_CHARS) || underConflict(entry.id);
+      if (live && sv.length <= MAX_SV_CHARS) {
         const doc = getDocument(entry.id);
         const covered = doc ? covers(doc, sv) : null;
         if (!doc || covered === null) {

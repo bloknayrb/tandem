@@ -37,8 +37,9 @@ describe("readRegularFile", () => {
     expect((await readRegularFile(file))?.toString()).toBe("whole");
   });
 
-  it("answers no half of a file that keeps shrinking", async () => {
+  it("answers no half of a file that keeps shrinking: it is changing, not unfit", async () => {
     shrinking(9);
-    expect(await readRegularFile(file)).toBeNull();
+    // A save takes it as a change on disk (FILE_MODIFIED), never as a file it can't save into.
+    expect(await readRegularFile(file)).toBe("changing");
   });
 });

@@ -118,16 +118,19 @@ try {
     throw new Error(`pmd-rs ${pin.commit} implements spec ${spec.trim()}, not ${pin.specCommit}`);
   }
   const cargoHome = process.env.CARGO_HOME ?? path.join(homedir(), ".cargo");
+  // Encoded (joined by 0x1f), not RUSTFLAGS: cargo splits that on spaces, so
+  // a temp or cargo-home path with a space in it (C:\Users\Jane Doe\...)
+  // would break the remap and with it the reproducible hash.
   const rustflags = [
     `--remap-path-prefix=${cargoHome}=/cargo`,
     `--remap-path-prefix=${dir}=/pmd-rs`,
     "-C",
     `link-arg=--max-memory=${pin.maxMemoryBytes}`,
-  ].join(" ");
+  ].join("\x1f");
   run(
     "cargo",
     ["build", "-p", "pmd-web", "--target", "wasm32-unknown-unknown", "--release", "--locked"],
-    { cwd: dir, env: { ...process.env, RUSTFLAGS: rustflags } },
+    { cwd: dir, env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: rustflags } },
   );
   const built = path.join(dir, "target/wasm32-unknown-unknown/release/pmd_web.wasm");
   const sha256 = createHash("sha256").update(readFileSync(built)).digest("hex");
