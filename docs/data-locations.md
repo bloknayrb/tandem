@@ -40,8 +40,10 @@ anything. The copy excludes five things: `owner.json` itself (so an interrupted 
 retries instead of leaving a foreign stamp), `npm-migration-complete` (so a
 half-finished copy can never read as finished), `annotations/store.lock` (a copied live
 lock would make the new directory read-only for annotations forever), in-flight
-`.tandem-tmp-*` atomic-write temporaries, and `auth-token` (whose only reader derives
-the npm path directly — see the note under its row).
+`.tandem-tmp-*` atomic-write temporaries, and `auth-token` with the desktop app's own
+`auth-token.stand-in` and `auth-token.in-keychain` and any `.auth-token-tmp-*` leftover
+(their only readers derive the npm path directly — see the note under its row). If those
+are all the npm directory holds, the copy is not recorded as done.
 
 Two consequences worth knowing. The annotation-store lock is **per-flavor** now, so
 running both flavors against the same document on different ports lets each write its

@@ -76,6 +76,15 @@ async function readStamp(appDataDir: string): Promise<OwnerStamp | null> {
   }
 }
 
+/** The names `src-tauri/src/token_store.rs` writes beside the npm token file. */
+const TOKEN_FILES = new Set([
+  TOKEN_FILE_NAME,
+  `${TOKEN_FILE_NAME}.stand-in`,
+  `${TOKEN_FILE_NAME}.in-keychain`,
+]);
+/** Shared by `src/cli/rotate-token.ts` and `token_store.rs`. */
+const TOKEN_TEMP_PREFIX = `.${TOKEN_FILE_NAME}-tmp-`;
+
 /**
  * The five things the one-time migration must NOT copy.
  *
@@ -97,7 +106,9 @@ async function readStamp(appDataDir: string): Promise<OwnerStamp | null> {
  *    deliberately. A copy in the desktop directory has no reader, is never
  *    rotated by `/api/rotate-token`, and never gets `readTokenFromFile`'s 0600
  *    repair — it is only a second copy of a secret. The desktop shell's own
- *    `auth-token.stand-in` and `auth-token.in-keychain` beside it too (#2570).
+ *    `auth-token.stand-in` and `auth-token.in-keychain` beside it too (#2570),
+ *    and a temporary left by a killed token write. Whole names, not a prefix: a
+ *    backup of a document called `auth-token.notes.md` must still come across.
  * 5. `npm-migration-complete` — the completion record, for the same reason as
  *    the stamp. `fs.cp` gives no ordering guarantee, so a marker copied early
  *    and then an interrupted copy would leave a directory that reads as fully
@@ -110,7 +121,7 @@ function shouldMigrate(source: string): boolean {
   if (base === MIGRATION_MARKER_FILE) return false;
   if (base === "store.lock") return false;
   if (base.startsWith(ATOMIC_TEMP_PREFIX)) return false;
-  if (base === TOKEN_FILE_NAME || base.startsWith(`${TOKEN_FILE_NAME}.`)) return false;
+  if (TOKEN_FILES.has(base) || base.startsWith(TOKEN_TEMP_PREFIX)) return false;
   return true;
 }
 
@@ -232,7 +243,9 @@ async function migrateLegacyTree(appDataDir: string): Promise<void> {
     // The desktop shell creates this folder for its own token files. With nothing
     // else in it no npm install has run here, and one that comes later must still
     // be imported, so the migration is not recorded as done.
-    if (!(await fs.promises.readdir(legacy)).some(shouldMigrate)) return;
+    // An unreadable folder falls through, so the copy below reports it.
+    const names = await fs.promises.readdir(legacy).catch(() => null);
+    if (names && !names.some(shouldMigrate)) return;
   } catch {
     return;
   }

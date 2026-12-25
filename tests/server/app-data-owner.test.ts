@@ -223,23 +223,31 @@ describe("claimAppDataDir — migration completion marker", () => {
     expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(true);
   });
 
-  // The headline regression: the product's own printed remedy must not
-  // resurrect deleted state.
   it("still imports an npm install that comes after the desktop shell's own token files (#2570)", async () => {
     const source = tempDir("legacy-shell-only");
     const target = tempDir("desktop-shell-only");
     withLegacyRoot(source);
     fs.writeFileSync(path.join(source, `${TOKEN_FILE_NAME}.in-keychain`), "");
+    fs.writeFileSync(path.join(source, `.${TOKEN_FILE_NAME}-tmp-0a1b2c3d`), "s3cret");
     await claimAppDataDir(target, "1.0.0", "desktop");
     expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(false);
+    expect(fs.readdirSync(target)).toEqual([OWNER_STAMP_FILE]);
 
     fs.mkdirSync(path.join(source, "sessions"));
     fs.writeFileSync(path.join(source, "sessions", "a.json"), "{}");
+    // A document's backup may start with the same words, and is not a token.
+    fs.mkdirSync(path.join(source, "doc-backups"));
+    fs.writeFileSync(path.join(source, "doc-backups", `${TOKEN_FILE_NAME}.notes-1.md`), "# n");
     await claimAppDataDir(target, "1.0.0", "desktop");
     expect(fs.existsSync(path.join(target, "sessions", "a.json"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "doc-backups", `${TOKEN_FILE_NAME}.notes-1.md`))).toBe(
+      true,
+    );
     expect(fs.existsSync(path.join(target, MIGRATION_MARKER_FILE))).toBe(true);
   });
 
+  // The headline regression: the product's own printed remedy must not
+  // resurrect deleted state.
   it("does not re-import the legacy tree after the stamp is deleted", async () => {
     const { target } = await migrateOnce();
     fs.rmSync(path.join(target, "sessions", "a.json"));

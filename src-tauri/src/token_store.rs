@@ -118,7 +118,10 @@ fn save_to_file(path: &Path, token: &str) -> Result<String, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("mkdir failed: {e}"))?;
     // `tempfile` creates it 0600 on POSIX; on Windows, directory ACL
     // inheritance applies, as it does to the npm install's file.
-    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| format!("create failed: {e}"))?;
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".auth-token-tmp-")
+        .tempfile_in(dir)
+        .map_err(|e| format!("create failed: {e}"))?;
     tmp.write_all(token.as_bytes())
         .and_then(|()| tmp.as_file().sync_all())
         .map_err(|e| format!("write failed: {e}"))?;
