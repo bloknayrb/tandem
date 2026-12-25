@@ -51,7 +51,9 @@ const PDF: Kind = Kind {
     suffix: "",
 };
 
-/// Error codes; `src/client/utils/save-comments-export.ts` holds their copy.
+/// Error codes. Their user-facing copy is in `src/client/utils/save-comments-export.ts`
+/// and, for the PDF export (`not-a-pdf` included), `src/client/utils/pmd-pdf.ts`'s
+/// `SAVE_FAILURE`: change both.
 const BUSY: &str = "busy";
 const OPEN_DOCUMENT: &str = "open-document";
 const EXISTS: &str = "exists";
@@ -171,19 +173,23 @@ fn zone_of(source: &str) -> Option<u8> {
     let bytes = fs::read(PathBuf::from(stream)).ok()?;
     // Latin-1, so a stream that is not UTF-8 is still read rather than unmarked.
     let text: String = bytes.iter().map(|&b| char::from(b)).collect();
-    let zone = parse_zone(&text)?;
-    (zone == 3 || zone == 4).then_some(3)
+    is_internet(&text).then_some(3)
 }
 
-/// The `ZoneId` of a `Zone.Identifier` stream, read as Windows reads it: the
-/// key in any case, spaces around `=`. Given twice, the less trusted zone wins,
-/// so an odd stream errs toward the mark.
-fn parse_zone(text: &str) -> Option<u8> {
+/// Whether a `Zone.Identifier` stream names the internet or an untrusted site
+/// (`ZoneId` 3 or 4), read as Windows reads it: the key in any case, spaces
+/// around `=`, and only the value's leading digits (`3x` is 3). Any such line
+/// counts, whatever else the stream says, so an odd stream errs toward the mark.
+fn is_internet(text: &str) -> bool {
     text.lines()
         .filter_map(|line| line.split_once('='))
         .filter(|(key, _)| key.trim().eq_ignore_ascii_case("ZoneId"))
-        .filter_map(|(_, value)| value.trim().parse::<u8>().ok())
-        .max()
+        .filter_map(|(_, value)| {
+            let v = value.trim_start();
+            let end = v.find(|c: char| !c.is_ascii_digit()).unwrap_or(v.len());
+            v[..end].parse::<u32>().ok()
+        })
+        .any(|zone| zone == 3 || zone == 4)
 }
 
 /// `<stem>-comments.md`, with characters some platform refuses replaced.
@@ -349,7 +355,7 @@ fn replace_file(
 }
 
 /// Write `ZoneId=<zone>` as `path`'s `Zone.Identifier` (Windows only). A volume
-/// that has no streams (FAT, exFAT) refuses the name, and the file is saved
+/// that has no streams (FAT, exFAT, some shares) refuses it, and the file is saved
 /// without a mark; any other failure fails the write.
 #[cfg(windows)]
 fn mark_zone(path: &Path, zone: Option<u8>) -> std::io::Result<()> {
@@ -357,8 +363,10 @@ fn mark_zone(path: &Path, zone: Option<u8>) -> std::io::Result<()> {
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
     match fs::write(PathBuf::from(stream), format!("[ZoneTransfer]\r\nZoneId={zone}\r\n")) {
-        // ERROR_INVALID_NAME: the volume has no named streams.
-        Err(e) if e.raw_os_error() == Some(123) => Ok(()),
+        // The volume has no named streams: ERROR_INVALID_NAME (FAT, exFAT),
+        // ERROR_NOT_SUPPORTED or ERROR_INVALID_PARAMETER (some network and VM
+        // shares). The PDF is kept, unmarked, as on a drive that cannot hold one.
+        Err(e) if matches!(e.raw_os_error(), Some(123 | 50 | 87)) => Ok(()),
         other => other,
     }
 }
@@ -548,13 +556,17 @@ mod tests {
 
     #[test]
     fn zone_ids_are_read_as_windows_reads_them() {
-        assert_eq!(parse_zone("[ZoneTransfer]\r\nZoneId=3\r\n"), Some(3));
-        assert_eq!(parse_zone("[ZoneTransfer]\nZoneId=4\nHostUrl=x"), Some(4));
-        assert_eq!(parse_zone("zoneid = 3"), Some(3));
-        assert_eq!(parse_zone("ZoneId=3x"), None);
-        assert_eq!(parse_zone("ZoneId="), None);
-        assert_eq!(parse_zone("ZoneId=0\nZoneId=3"), Some(3));
-        assert_eq!(parse_zone("nothing"), None);
+        assert!(is_internet("[ZoneTransfer]\r\nZoneId=3\r\n"));
+        assert!(is_internet("[ZoneTransfer]\nZoneId=4\nHostUrl=x"));
+        assert!(is_internet("zoneid = 3"));
+        assert!(is_internet("ZoneId=3x"));
+        assert!(is_internet("ZoneId=3 ;c"));
+        assert!(is_internet("ZoneId=0\nZoneId=3"));
+        assert!(is_internet("ZoneId=3\nZoneId=7"));
+        assert!(!is_internet("ZoneId=2"));
+        assert!(!is_internet("ZoneId=33"));
+        assert!(!is_internet("ZoneId="));
+        assert!(!is_internet("nothing"));
         // A network path is never opened.
         assert_eq!(zone_of(r"\\host\share\a.pmd"), None);
     }

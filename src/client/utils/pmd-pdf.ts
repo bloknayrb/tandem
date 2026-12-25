@@ -102,8 +102,18 @@ export function failureMessage(
   if (error === "BUSY") return "Another PDF is being made. Try again when it's done.";
   if (status === 413) return "This file is too large to export as a PDF.";
   if (error === "CANNOT_EXPORT") return "Tandem couldn't lay this file out as a PDF.";
+  if (error === "FILE_GONE")
+    return "Tandem can't find this file where it was opened from. If it was moved or renamed, open it again from its new place.";
   if (status === 404) return "Only a file saved on this computer can be exported as a PDF.";
   return "The PDF couldn't be made just now. Try again.";
+}
+
+/** The folder holding `filePath`, keeping a root's separator (`C:\\`, `/`); null if it names none. */
+export function folderOf(filePath: string): string | null {
+  const m = /^(.*)([\\/])[^\\/]*$/.exec(filePath);
+  if (!m) return null;
+  const [, head, sep] = m;
+  return head === "" || /^[A-Za-z]:$/.test(head) ? head + sep : head;
 }
 
 async function savePdf(pdf: Blob, req: PmdPdfRequest): Promise<PmdPdfOutcome> {
@@ -116,9 +126,7 @@ async function savePdf(pdf: Blob, req: PmdPdfRequest): Promise<PmdPdfOutcome> {
     const fileName = await invoke<string | null>("save_pdf_export", {
       stem: req.stem,
       // The document's own folder, as a PDF usually sits beside its source.
-      startDir: req.filePath
-        ? req.filePath.replace(/[\\/][^\\/]*$/, "")
-        : readDefaultSaveDirectory(),
+      startDir: (req.filePath && folderOf(req.filePath)) || readDefaultSaveDirectory(),
       contentsB64: await base64(pdf),
       openPaths: req.openPaths,
       sourcePath: req.filePath,
@@ -126,7 +134,8 @@ async function savePdf(pdf: Blob, req: PmdPdfRequest): Promise<PmdPdfOutcome> {
     return fileName === null ? { kind: "cancelled" } : { kind: "saved", fileName };
   } catch (err) {
     logClientWarning("pmd-pdf", "save-failed", err);
-    const message = typeof err === "string" ? SAVE_FAILURE[err] : undefined;
+    const message =
+      typeof err === "string" && Object.hasOwn(SAVE_FAILURE, err) ? SAVE_FAILURE[err] : undefined;
     return { kind: "failed", message: message ?? "The PDF couldn't be saved." };
   }
 }

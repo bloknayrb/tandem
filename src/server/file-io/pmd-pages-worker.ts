@@ -213,7 +213,12 @@ function recordReply(id: number, message: Extract<PagesRequest, { kind: "record"
  * out (they are not part of what is exported), and checked before it leaves.
  */
 function pdfReply(id: number, message: Extract<PagesRequest, { kind: "pdf" }>): PagesReply {
-  const merged = merge(message);
+  // The comments are left out of the PDF, so they are dropped before the merge:
+  // the comment cap guards the remap a save does, which this text never needs.
+  const disk = parseContainer(message.diskText);
+  if (!disk.ok) return { id, ok: false, failure: "not-pmd" };
+  const diskText = serializeContainer(withSection(disk.container, "comments", null));
+  const merged = merge({ ...message, diskText });
   if (typeof merged !== "object") return { id, ok: false, failure: merged };
   const prepared = prepareForLayout(merged.text);
   if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };

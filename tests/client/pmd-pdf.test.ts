@@ -20,6 +20,7 @@ import {
   exportPmdPdf,
   failureMessage,
   fetchPdf,
+  folderOf,
 } from "../../src/client/utils/pmd-pdf.js";
 
 const pdfResponse = () =>
@@ -69,6 +70,17 @@ describe("fetchPdf", () => {
     expect(failureMessage(409, { error: "CANNOT_MERGE" })).toMatch(/unsaved edits/);
     expect(failureMessage(413, null)).toMatch(/too large/);
     expect(failureMessage(503, null)).toMatch(/Try again/);
+    expect(failureMessage(404, { error: "FILE_GONE" })).toMatch(/can't find this file/);
+  });
+});
+
+describe("folderOf", () => {
+  it("keeps a root's separator, so the Save dialog opens there", () => {
+    expect(folderOf("C:\\docs\\r.pmd")).toBe("C:\\docs");
+    expect(folderOf("C:\\r.pmd")).toBe("C:\\");
+    expect(folderOf("/r.pmd")).toBe("/");
+    expect(folderOf("/home/a/r.pmd")).toBe("/home/a");
+    expect(folderOf("r.pmd")).toBeNull();
   });
 });
 

@@ -136,7 +136,34 @@ describe("GET /api/pmd/pdf", () => {
     expect([a._status, b._status].sort()).toEqual([200, 429]);
   });
 
-  it("refuses a cross-site request, an upload, and a missing or long state vector", async () => {
+  it("exports a document whose state vector is too long to compare, from the server's text", async () => {
+    open("d1", "report.pmd");
+    const res = mockRes();
+    await handler(req({ documentId: "d1", sv: "A".repeat(8001) }), res);
+    expect(res._status).toBe(200);
+    expect(res._body?.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("answers 404 when the file is gone, not an error page", async () => {
+    const doc = open("d1", "report.pmd");
+    rmSync(join(dir, "d1.pmd"));
+    const res = mockRes();
+    await handler(req({ documentId: "d1", sv: sv(doc) }), res);
+    expect(res._status).toBe(404);
+    expect(res._json).toMatchObject({ error: "FILE_GONE" });
+  });
+
+  it("exports a file with more comments than a save can remap, since they are left out", async () => {
+    const many = ':: comment {at=3 by="Sam Lee" date=2026-10-06}\n\n'.repeat(2001);
+    const doc = open("d1", "report.pmd", (t) =>
+      t.replace(/%PMD:comments\n[\s\S]*?%PMD:end/, `%PMD:comments\n${many}%PMD:end`),
+    );
+    const res = mockRes();
+    await handler(req({ documentId: "d1", sv: sv(doc) }), res);
+    expect(res._status).toBe(200);
+  });
+
+  it("refuses a cross-site request, an upload, and a missing state vector", async () => {
     const doc = open("d1", "article.pmd");
     const cross = mockRes();
     await handler(
@@ -144,14 +171,9 @@ describe("GET /api/pmd/pdf", () => {
       cross,
     );
     expect(cross._status).toBe(403);
-    for (const bad of [{ documentId: "d1" }, { documentId: "d1", sv: "A".repeat(8001) }] as Record<
-      string,
-      string
-    >[]) {
-      const res = mockRes();
-      await handler(req(bad), res);
-      expect(res._status).toBe(400);
-    }
+    const missing = mockRes();
+    await handler(req({ documentId: "d1" }), missing);
+    expect(missing._status).toBe(400);
     openDocs.set("u", {
       id: "u",
       filePath: "upload://x",

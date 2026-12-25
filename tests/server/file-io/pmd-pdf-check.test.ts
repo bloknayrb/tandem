@@ -140,6 +140,12 @@ describe("checkPdf on hand-built files", () => {
     ["a file attachment", "", "<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 1 1] >>"],
     ["a #-escaped key", "", LINK("/#4F#70enAction 1")],
     ["an XFA form", "/AcroForm << /Fields [] /XFA (x) >>", LINK("")],
+    [
+      "a key named like an object's own member",
+      "",
+      LINK("/constructor << /S /JavaScript /JS (x) >>"),
+    ],
+    ["a /toString key", "", LINK("/toString 1")],
   ])("refuses %s", (_what, catalog, annot) => {
     expect(checkPdf(minimal(catalog, annot))).toEqual({ ok: false, reason: "unreadable" });
   });
@@ -170,6 +176,10 @@ describe("checkPdf on hand-built files", () => {
     expect(checkPdf(attrs("<< /O /List /ListNumbering /Disc >>"))).toEqual({ ok: true });
     expect(checkPdf(attrs("<< /O /Layout /BBox [0 0 1 1] >>"))).toEqual({ ok: true });
     expect(checkPdf(attrs("<< /O /Layout /JS (x) >>"))).toEqual({
+      ok: false,
+      reason: "unreadable",
+    });
+    expect(checkPdf(attrs("<< /O /constructor /BBox [0 0 1 1] >>"))).toEqual({
       ok: false,
       reason: "unreadable",
     });

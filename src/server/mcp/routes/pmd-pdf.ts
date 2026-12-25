@@ -13,7 +13,9 @@ import { readPmdBytes } from "./pmd-view.js";
  * and checked in a worker of its own (`file-io/pmd-pdf.ts`). The file's
  * comments are left out. `sv` is the editor's state vector; until the server
  * holds every change it names, the answer is `{ behind: true }` and the editor
- * asks again.
+ * asks again. A vector past `MAX_SV_CHARS` (a document reloaded many times) is
+ * not compared: the PDF is then the server's text, which is what a save writes,
+ * and can miss only an edit still on its way.
  *
  * For the editor alone, like the pages routes: loopback-only, answered only to
  * Tandem's own window, the file read from the path the registry holds. Not an
@@ -27,7 +29,7 @@ export function makePmdPdfHandler(policy: OwnWindowPolicy | undefined) {
     res.setHeader("Cache-Control", "no-store");
     const sv = typeof req.query.sv === "string" ? req.query.sv : "";
     const doc = getDocument(entry.id);
-    const covered = doc && sv.length <= MAX_SV_CHARS ? covers(doc, sv) : null;
+    const covered = !doc ? null : sv.length > MAX_SV_CHARS ? true : covers(doc, sv);
     if (!doc || covered === null) {
       res.status(400).json({ error: "BAD_REQUEST", message: "A state vector is required." });
       return;
@@ -36,14 +38,20 @@ export function makePmdPdfHandler(policy: OwnWindowPolicy | undefined) {
       res.json({ behind: true });
       return;
     }
-    const read = await readPmdBytes(entry.filePath);
-    if (read === "too-large") {
-      res.status(413).json({ error: "FILE_TOO_LARGE", message: "The file is too large." });
+    let out: Awaited<ReturnType<typeof exportPmdPdf>>;
+    try {
+      const read = await readPmdBytes(entry.filePath);
+      if (read === "too-large") {
+        res.status(413).json({ error: "FILE_TOO_LARGE", message: "The file is too large." });
+        return;
+      }
+      // The tree is read after the file, with no await between it and the export's start.
+      const editedJson = JSON.stringify(yDocToMdast(doc));
+      out = await exportPmdPdf(decodePmd(read.bytes), editedJson);
+    } catch (err) {
+      unreadable(res, err);
       return;
     }
-    // The tree is read after the file, with no await between it and the export's start.
-    const editedJson = JSON.stringify(yDocToMdast(doc));
-    const out = await exportPmdPdf(decodePmd(read.bytes), editedJson);
     if (out.ok) {
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", "attachment");
@@ -53,6 +61,16 @@ export function makePmdPdfHandler(policy: OwnWindowPolicy | undefined) {
     }
     refuse(res, out);
   };
+}
+
+const GONE = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ELOOP", "ENAMETOOLONG", "ENOTREG"]);
+
+/** The file gone (404) or unreadable just now, such as locked by another program (503). */
+function unreadable(res: Response, err: unknown): void {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (code && GONE.has(code))
+    res.status(404).json({ error: "FILE_GONE", message: "The file is not where it was opened." });
+  else res.status(503).json({ error: "UNAVAILABLE", reason: "unreadable" });
 }
 
 type Refusal = Extract<Awaited<ReturnType<typeof exportPmdPdf>>, { ok: false }>;

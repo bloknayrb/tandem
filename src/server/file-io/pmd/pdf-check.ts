@@ -141,7 +141,8 @@ type Keys = Record<string, Check>;
 function keys(v: PdfValue, w: Walker, allowed: Keys, required: string[] = []): PdfDict {
   const d = w.direct(v);
   for (const [k, x] of d.d) {
-    const check = allowed[k];
+    // Own keys only: a name such as /constructor must not reach Object.prototype.
+    const check = Object.hasOwn(allowed, k) ? allowed[k] : undefined;
     if (!check) refuse(`an unexpected key /${k}`);
     check(x, w);
   }
@@ -230,7 +231,8 @@ const ATTRIBUTE_KEYS: Record<string, Keys> = {
 const attributes: Check = (v, w) => {
   const one: Check = (x) => {
     const owner = w.direct(x).d.get("O");
-    const allowed = isName(owner) ? ATTRIBUTE_KEYS[(owner as { v: string }).v] : undefined;
+    const name = isName(owner) ? (owner as { v: string }).v : "";
+    const allowed = Object.hasOwn(ATTRIBUTE_KEYS, name) ? ATTRIBUTE_KEYS[name] : undefined;
     if (!allowed) refuse("attributes of an unexpected owner");
     keys(x, w, allowed);
   };
