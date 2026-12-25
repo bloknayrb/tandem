@@ -207,6 +207,13 @@ function dropButtons(root: Element): void {
   }
 }
 
+/** Does the box around a code block open with `n`, and does that only name the language? */
+function isLabel(n: Node | null, language: string): n is Element {
+  if (!isElement(n) || !/^(?:DIV|SPAN|HEADER|FIGCAPTION)$/.test(n.tagName)) return false;
+  if (beside(n, true) || n.querySelector(`a,ul,ol,${SHOWS}`)) return false;
+  return n.textContent?.trim().toLowerCase() === language.toLowerCase();
+}
+
 /** A code block is its code: no language label, "Copy" button or line boxes. */
 function plainCodeBlocks(root: Element): void {
   for (const pre of root.querySelectorAll("pre")) {
@@ -219,14 +226,8 @@ function plainCodeBlocks(root: Element): void {
     const code = root.ownerDocument.createElement("code");
     if (language) {
       code.className = `language-${language}`;
-      const label = pre.previousElementSibling;
-      if (
-        label &&
-        !/^(?:H[1-6]|P)$/.test(label.tagName) &&
-        label.textContent?.trim().toLowerCase() === language.toLowerCase()
-      ) {
-        label.remove();
-      }
+      const label = beside(pre, true);
+      if (isLabel(label, language) && label.parentElement !== root) label.remove();
     }
     code.textContent = codeText(from).replace(/\n$/, "");
     pre.replaceChildren(code);
@@ -235,8 +236,13 @@ function plainCodeBlocks(root: Element): void {
 
 // --- lists ----------------------------------------------------------------
 
-const levelOf = (list: Element): number =>
-  Number(list.querySelector(":scope > li")?.getAttribute("aria-level") ?? 1);
+/** Google Docs goes nine levels deep. */
+const MAX_LEVEL = 9;
+
+function levelOf(list: Element): number {
+  const level = Number(list.querySelector(":scope > li")?.getAttribute("aria-level"));
+  return level >= 1 ? Math.min(Math.floor(level), MAX_LEVEL) : 1;
+}
 
 /** What stands before or after `list`, past the breaks that draw blank lines between lists. */
 function besideList(list: Element, before: boolean): Node | null {
@@ -247,18 +253,29 @@ function besideList(list: Element, before: boolean): Node | null {
 
 /** Takes away the breaks that stand straight after `list`. */
 function dropBreaksAfter(list: Element): void {
-  for (let br = beside(list, false); isBreak(br); br = beside(list, false)) br.remove();
+  let next = list.nextSibling;
+  while (isBreak(next) || (isText(next) && BLANK.test(next.data))) {
+    next.remove();
+    next = list.nextSibling;
+  }
 }
 
 const isList = (n: Node | null | undefined): n is HTMLUListElement | HTMLOListElement =>
   isElement(n) && (n.tagName === "UL" || n.tagName === "OL");
 
-/** Puts the items of `next` at the end of `list`, when both are the same kind and level. */
+/** Would the numbers of `next` be the same as items at the end of `list`? */
+function countsOn(list: Element, next: Element): boolean {
+  if (next.tagName !== "OL") return true;
+  const items = Array.from(list.children).filter((el) => el.tagName === "LI").length;
+  const startOf = (el: Element): number => Number(el.getAttribute("start") ?? 1);
+  return startOf(next) === startOf(list) + items;
+}
+
+/** Puts the items of `next` at the end of `list`, when they go on where it stopped. */
 function goesOn(list: Element | null, next: Element): boolean {
-  if (!isList(list) || list.tagName !== next.tagName || levelOf(list) !== levelOf(next)) {
-    return false;
-  }
-  list.append(...next.childNodes);
+  const same = isList(list) && list.tagName === next.tagName && levelOf(list) === levelOf(next);
+  if (!same || !countsOn(list, next)) return false;
+  while (next.firstChild) list.append(next.firstChild);
   next.remove();
   return true;
 }
@@ -478,30 +495,45 @@ function plainBreaks(root: Element): void {
   }
 }
 
-/** The text, break or image that touches `n`, however deep in its marks. */
-function leafBeside(n: Node, before: boolean): Node | null {
-  const next = beside(n, before);
-  return isInline(next) && next.childNodes.length > 0 ? edgeLeaf(next, before) : next;
+/** Is this blank text, a break or an empty mark, at the edge of a block? */
+const drawsNothing = (n: Node): n is Text | Element =>
+  isText(n) || isBreak(n) || (isInline(n) && !n.matches(SHOWS));
+
+/** Takes the breaks, spaces and empty marks away that stand straight before or after `at`. */
+function clearBeside(at: Element, before: boolean): void {
+  for (;;) {
+    const next = before ? at.previousSibling : at.nextSibling;
+    const inMarks = isInline(next) && next.childNodes.length > 0;
+    const leaf = inMarks ? edgeLeaf(next, before) : next;
+    if (isText(leaf) && !BLANK.test(leaf.data)) {
+      if (!leaf.parentElement?.closest("pre")) (before ? trimTail : trimLead)(leaf);
+      return;
+    }
+    // Marks left with nothing in them are the next thing to go.
+    if (inMarks && !leaf) continue;
+    if (!leaf || !drawsNothing(leaf)) return;
+    leaf.remove();
+  }
 }
 
 /**
- * Drops the breaks and spaces on either side of an image, and moves one that opens a paragraph
- * out in front of it. An image is a block here, so they draw nothing (in the file
- * each break was a line with only a backslash), and the paragraph would leave an empty
- * one before the image.
+ * Drops the breaks and spaces on either side of an image, and moves one that opens a
+ * paragraph out in front of it. An image is a block here, so they draw nothing (in the
+ * file each break was a line with only a backslash), and the paragraph would leave an
+ * empty one before the image.
  */
 function trimBesideImages(root: Element): void {
   for (const img of root.querySelectorAll("img")) {
+    // The other files a `<picture>` offers are for browsers to choose from.
+    if (img.parentElement?.tagName === "PICTURE") img.parentElement.replaceWith(img);
     // The boxes that hold this image and nothing else stand where it does.
     let at: Element = img;
-    while (isInline(at.parentElement) && at.parentElement !== root) {
-      if (beside(at, true) || beside(at, false)) break;
-      at = at.parentElement;
-    }
-    for (const before of [true, false]) {
-      let leaf = leafBeside(at, before);
-      for (; isBreak(leaf); leaf = leafBeside(at, before)) leaf.remove();
-      if (isText(leaf)) (before ? trimTail : trimLead)(leaf);
+    for (;;) {
+      clearBeside(at, true);
+      clearBeside(at, false);
+      const box: Element | null = at.parentElement;
+      if (!isInline(box) || box === root || box.childNodes.length > 1) break;
+      at = box;
     }
     const p = at.closest("p");
     if (p && root.contains(p) && !p.closest("li,td,th") && edgeLeaf(p, false) === img) p.before(at);

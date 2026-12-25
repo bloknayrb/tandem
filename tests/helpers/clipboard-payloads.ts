@@ -120,6 +120,28 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
     md: "One\n\nTwo\n",
   },
   {
+    name: "picture element and empty marks beside a picture",
+    html: `<p>one<br><span></span><picture><source srcset="x"><img src="https://x.test/a.png" alt="A"></picture><b> </b><br>two</p>`,
+    md: "one\n\n![A](https://x.test/a.png)\n\ntwo\n",
+  },
+  {
+    name: "the language in the words before a code block",
+    html: `<ul><li>Run it in <code>bash</code>:<pre><code class="language-bash">ls</code></pre></li></ul><div>See <a href="https://sql.test">SQL</a><pre class="lang-sql">select 1</pre></div><div><ul><li>js</li></ul><pre class="language-js">a</pre></div>`,
+    md: "- Run it in `bash`:\n  ```bash\n  ls\n  ```\n\nSee [SQL](https://sql.test)\n\n```sql\nselect 1\n```\n\n- js\n\n```js\na\n```\n",
+  },
+  {
+    name: "gdocs numbers after bullets below an item",
+    html: gd(
+      `<ol>${gli(gs("Step 1"))}</ol><ul>${gli(gs("note"), 2)}</ul><ol start="2">${gli(gs("Step 2"))}</ol><ul>${gli(gs("note"), 2)}</ul><ol start="10">${gli(gs("Step 10"))}</ol>`,
+    ),
+    md: "1. Step 1\n   - note\n2. Step 2\n   - note\n\n10) Step 10\n",
+  },
+  {
+    name: "lists with a level that isn't a number",
+    html: `<ul><li aria-level="1">A</li></ul><ul><li aria-level="abc">B</li></ul>`,
+    md: "- A\n\n* B\n",
+  },
+  {
     name: "mdn code block",
     html: `<div class="code-example"><div class="example-header"><span class="language-name">js</span><mdn-copy-button><mdn-button><button><span><slot>Copy</slot></span></button></mdn-button></mdn-copy-button></div><pre class="brush: js notranslate"><code>const a = 1;\n</code></pre></div>`,
     md: "```js\nconst a = 1;\n```\n",
@@ -311,11 +333,16 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
   {
     name: "text indented code",
     text: "def f():\n    return 1\n\n    # c\n",
-    md: "def f():\\\nreturn 1\n\n\\# c\n",
+    md: "def f():\\\n&#x20;   return 1\n\n&#x20;   \\# c\n",
+  },
+  {
+    name: "text of a list and paragraphs from a word processor",
+    text: "  First one.\r\n\r\nThe tools.\r\n    • Spade\r\n        ◦ Beans\r\nThe order.\r\n    1. Dig",
+    md: "First one.\n\nThe tools.\\\n• Spade\\\n◦ Beans\\\nThe order.\\\n1\\. Dig\n",
   },
   {
     name: "text with spaces at its ends mid-sentence",
-    text: " two \n  three  \n\n  four ",
+    text: " two \nthree  \n\n  four ",
     into: "<p>abcd</p>",
     at: 3,
     md: "ab two\\\nthree\n\nfour cd\n",
@@ -395,6 +422,6 @@ export const CLIPBOARD_PAYLOADS: ClipboardPayload[] = [
   {
     name: "terminal",
     text: "$ npm test\n  PASS  a.test.ts\n  FAIL  b.test.ts\n\nTests: 1 failed",
-    md: "$ npm test\\\nPASS  a.test.ts\\\nFAIL  b.test.ts\n\nTests: 1 failed\n",
+    md: "$ npm test\\\n&#x20; PASS  a.test.ts\\\n&#x20; FAIL  b.test.ts\n\nTests: 1 failed\n",
   },
 ];

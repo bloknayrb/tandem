@@ -123,7 +123,7 @@ Clicking a link to a web page opens it in your default browser. A relative link 
 
 ### Copy and Paste
 
-**Into a Markdown document.** Text copied from Word, Google Docs, Outlook, Gmail, Excel or a web page keeps its headings, bold and italic, links, lists, checklists, tables and code blocks. Colors, fonts and the blank paragraphs used as spacing are left out, because a Markdown file has no place for them. Text that is written in Markdown becomes formatting. In other text that has blank lines, a blank line starts a paragraph and a single line end is kept as a line break. Text with no blank line in it, such as a list of names, gets a paragraph for each line. Spaces at the start of a line are left out. Text that was wrapped at a fixed width, as in an old e-mail, becomes one paragraph.
+**Into a Markdown document.** Text copied from Word, Google Docs, Outlook, Gmail, Excel or a web page keeps its headings, bold and italic, links, lists, checklists, tables and code blocks. Colors, fonts and the blank paragraphs used as spacing are left out, because a Markdown file has no place for them. Text that is written in Markdown becomes formatting. In other text that has blank lines, a blank line starts a paragraph and a single line end is kept as a line break. Text with no blank line in it, such as a list of names, gets a paragraph for each line. Spaces before a bullet or at the start of a paragraph are left out; the indents of code and outlines are kept. Text that was wrapped at a fixed width, as in an old e-mail, becomes one paragraph.
 
 **Into a plain-text document.** The text goes in line for line, exactly as copied.
 

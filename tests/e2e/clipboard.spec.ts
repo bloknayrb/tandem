@@ -107,6 +107,9 @@ test("HTML that only a browser's parser lets through still pastes, and soon", as
     `<p>${"<span>".repeat(400)}${"a<br><br>".repeat(2000)}</p>`,
     `<p>${"<img src=x.png> ".repeat(4000)}t</p>`,
     `<p>a${"<br> ".repeat(16_000)}</p>`,
+    `<p>a${"<br> ".repeat(16_000)}<img src=x.png>${"<br> ".repeat(16_000)}b</p>`,
+    `<ul><li aria-level=1>a</li></ul>${"<br> ".repeat(16_000)}<ul><li aria-level=2>b</li></ul>`,
+    Array.from({ length: 4000 }, (_, i) => `<ul><li aria-level=${i + 1}>x</li></ul>`).join(""),
     Array.from({ length: 4000 }, (_, i) => `<p style='mso-list:l0 level${i} lfo1'>x</p>`).join(""),
   ];
   for (const [i, html] of floods.entries()) {

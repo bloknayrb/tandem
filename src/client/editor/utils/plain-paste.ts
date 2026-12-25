@@ -92,17 +92,31 @@ function lineGroups(text: string): string[][] {
   return groups;
 }
 
+/** A bullet or a number at the start of a line, as Word and LibreOffice write a list as text. */
+const LIST_MARK = /^\s*(?:[-*+•·▪◦‣–—\uf0a7\uf0b7]|\p{L}\.|\p{L}?\d+[.)]|\p{L}\))\s/u;
+
 /**
- * Takes the spaces off both ends of each line. Markdown has no place for them, so an
- * indent was saved as `&#x20;` codes. Those at the two ends of the text stay where
- * they part it from the words around it.
+ * Do the indents say something, as in code or an outline? Then a line goes further in
+ * than the one above it, and not because it is a list item.
  */
-function dropLineEdges(groups: string[][], atStart = false): void {
+function indentsMatter(groups: readonly string[][]): boolean {
+  const indent = (line: string): number => line.length - line.trimStart().length;
+  return groups.some((lines) =>
+    lines.some((line, i) => i > 0 && !LIST_MARK.test(line) && indent(line) > indent(lines[i - 1])),
+  );
+}
+
+/**
+ * Takes the spaces off both ends of each line. Markdown has no place for an indent and
+ * saves it as `&#x20;` codes, so only one that says something stays. Those at the two
+ * ends of the text stay where they part it from the words around it.
+ */
+function dropLineEdges(groups: string[][], atStart = false, keepIndents = false): void {
   for (const [g, lines] of groups.entries()) {
     for (const [i, line] of lines.entries()) {
       const first = g === 0 && i === 0;
       const last = g === groups.length - 1 && i === lines.length - 1;
-      const cut = first && !atStart ? line : line.replace(/^[ \t]+/, "");
+      const cut = keepIndents || (first && !atStart) ? line : line.replace(/^[ \t]+/, "");
       lines[i] = last ? cut : cut.trimEnd();
     }
   }
@@ -131,7 +145,7 @@ export function buildPlainTextSlice(
   if (found.length === 0) return paragraphs([text.replace(/[\r\n]+/g, "")]);
   // Judged with the indents still there: an indented line was not wrapped by hand.
   const groups = found.map((lines) => ({ lines, wrapped: isHandWrapped(lines) }));
-  dropLineEdges(found, atStart);
+  dropLineEdges(found, atStart, indentsMatter(found));
   if (inside) {
     return paragraphs(groups.flatMap((g) => (g.wrapped ? [g.lines.join(" ")] : g.lines)));
   }
