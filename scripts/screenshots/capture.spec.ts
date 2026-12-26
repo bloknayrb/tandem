@@ -127,7 +127,11 @@ type Envelope = {
  */
 test.beforeAll(async () => {
   fs.mkdirSync(screenshotsDir, { recursive: true });
-  mcp = new McpTestClient(undefined, { claudeSessionId: "5c4e3d2b-0000-4000-8000-00000000c0de" });
+  mcp = new McpTestClient(undefined, {
+    claudeSessionId: "5c4e3d2b-0000-4000-8000-00000000c0de",
+    // Bylines come from the client's own name: any other one reads "Assistant".
+    clientName: "claude-code",
+  });
   await mcp.connect();
 });
 
@@ -412,7 +416,7 @@ async function openExtraDocuments(): Promise<string[]> {
     {
       name: "product-roadmap.md",
       content:
-        "# Product Roadmap\n\n## Q1 Milestones\n\n- Launch collaborative editing\n- Ship annotation system\n- MCP integration\n\n## Q2 Goals\n\n- Word document support\n- Channel push notifications\n",
+        "# Product Roadmap\n\n## Q1 Milestones\n\n- Launch collaborative editing\n- Ship annotation system\n- MCP integration\n\n## Q2 Goals\n\n- Portable Markdown export\n- Channel push notifications\n",
     },
     {
       name: "meeting-notes-march.md",
@@ -749,10 +753,28 @@ test("03-side-panel", async ({ page }) => {
 
   const diff = suggestionCard.locator("[data-testid^='suggestion-diff-']");
   await expect(diff).toBeVisible({ timeout: 10_000 });
-  // Red strikethrough on the removed words, green on the proposed ones. Both
-  // are inline styles on the diff's own spans, hence the attribute match.
-  await expect(diff.locator("span[style*='line-through']").first()).toBeVisible();
-  await expect(diff.locator("span[style*='success-fg-strong']").first()).toBeVisible();
+  // Red strikethrough on the removed words, green on the proposed ones
+  // (`WordDiff.svelte` renders them as `<del>` and `<ins>`).
+  await expect(diff.locator("del").first()).toHaveCSS("text-decoration-line", "line-through");
+  await expect(diff.locator("ins").first()).toBeVisible();
+  for (const [tag, token] of [
+    ["del", "--tandem-error-fg-strong"],
+    ["ins", "--tandem-success-fg-strong"],
+  ] as const) {
+    const usesToken = await diff.evaluate(
+      (el, [t, name]) => {
+        const probe = document.createElement("span");
+        probe.style.color = `var(${name})`;
+        el.append(probe);
+        const expected = getComputedStyle(probe).color;
+        probe.remove();
+        const part = el.querySelector(t);
+        return part !== null && getComputedStyle(part).color === expected;
+      },
+      [tag, token] as const,
+    );
+    expect(usesToken, `<${tag}> is not drawn in ${token}`).toBe(true);
+  }
   // The proposed wording landed rather than only the deletion rendering.
   await expect(diff).toContainText("ambitious");
   await expect(suggestionCard.locator("[data-testid^='accept-btn-']")).toBeVisible();
@@ -1110,7 +1132,7 @@ test("12-outline-rail", async ({ page }) => {
   await expect(rail).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("outline-panel")).toBeVisible();
   await expect(page.getByTestId("outline-search-input")).toBeVisible();
-  // welcome.md carries six headings across two levels; a flat document would
+  // welcome.md carries seven headings across two levels; a flat document would
   // produce a technically-correct screenshot of an empty tree.
   await expect(page.locator("[data-testid^='outline-heading-']")).not.toHaveCount(0);
   // Pin the suppression, or a future change to the completion key silently
@@ -1236,6 +1258,10 @@ test("13-setup-wizard", async ({ page }) => {
   // Gate 3 (#1453 review): font barrier -- swap-loaded faces must be settled
   // before the pixel capture, not just after a fixed sleep.
   await page.evaluate(() => document.fonts.ready);
+  // The last click leaves the pointer over a card; its hover fill reads as a
+  // selection in a still image.
+  await page.mouse.move(4, 4);
+  await waitForAnimations(wizard);
   await page.screenshot({
     path: path.join(screenshotsDir, "13-setup-wizard.png"),
     fullPage: false,
