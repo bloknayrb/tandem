@@ -1,9 +1,9 @@
 /**
- * The font rebuild's Tandem-written half (ADR-063 rule 5): every table but
- * the three layout tables is read from the file's face and written again by
- * Tandem. GSUB, GPOS and GDEF are added by the layout half (HarfBuzz's
- * re-serialization, then Tandem's walker), which is a separate step; until it
- * lands, `rebuildBase` returns them absent and nothing loads the result.
+ * The font rebuild (ADR-063 rule 5). Every table but the three layout tables
+ * is read from the file's face and written again by Tandem (`rebuildBase`);
+ * GSUB, GPOS and GDEF come from HarfBuzz's re-serialization, checked and
+ * cleaned by Tandem's walker (`layout.ts`). `rebuildFile` does a whole file's
+ * faces at once, all or none.
  *
  * A refusal is a value, never a throw: the caller leaves the file's pages as
  * a picture.
@@ -12,6 +12,7 @@
 import { charRange, readCmap, writeCmap } from "./cmap.js";
 import { type Box, type Outline, outlinesOf, readGlyphs, readLoca, writeGlyphs } from "./glyf.js";
 import { readKern, writeKern } from "./kern.js";
+import { rebuildLayout } from "./layout.js";
 import { FontRefusal, readDirectory, writeFace } from "./sfnt.js";
 import {
   readHead,
@@ -29,6 +30,8 @@ import {
 
 /** Decoded size cap for one face. */
 export const FACE_MAX_BYTES = 2 * 1024 * 1024;
+/** Decoded size cap for all the faces of one file. */
+export const FILE_FONTS_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Tables a face must have to be rebuilt. */
 const REQUIRED = ["head", "hhea", "maxp", "OS/2", "post", "cmap", "hmtx", "loca", "glyf"];
@@ -46,9 +49,53 @@ export type Rebuilt =
 
 /** The Tandem-written tables of a face, or why it is refused. */
 export function rebuildBase(face: Uint8Array, family: string): Rebuilt {
+  return refusalAsValue(face, () => build(readDirectory(face), family));
+}
+
+/** A whole rebuilt face (its layout tables included), or why it is refused. */
+export function rebuildFace(
+  face: Uint8Array,
+  family: string,
+): { ok: true; face: Uint8Array } | { ok: false; reason: string } {
+  const result = refusalAsValue(face, () => {
+    const source = readDirectory(face);
+    const base = build(source, family);
+    const layout = rebuildLayout(face, source, base.numGlyphs);
+    // HarfBuzz's layout tables join the base ones; `kern` is Tandem's own.
+    for (const [tag, bytes] of layout) base.tables.set(tag, bytes);
+    return base;
+  });
+  return result.ok ? { ok: true, face: writeFace(result.tables) } : result;
+}
+
+export type RebuiltFile =
+  | { ok: true; faces: Uint8Array[] }
+  | { ok: false; face: number; reason: string };
+
+/**
+ * Every face of one file rebuilt, in order, or the first refusal: one bad face
+ * refuses the file, so its pages stay a picture rather than mixing rebuilt and
+ * missing faces. `families[i]` names face `i`.
+ */
+export function rebuildFile(faces: Uint8Array[], families: string[]): RebuiltFile {
+  const total = faces.reduce((n, f) => n + f.length, 0);
+  if (total > FILE_FONTS_MAX_BYTES) return { ok: false, face: -1, reason: "file-fonts-too-large" };
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < faces.length; i++) {
+    const r = rebuildFace(faces[i], families[i]);
+    if (!r.ok) return { ok: false, face: i, reason: r.reason };
+    out.push(r.face);
+  }
+  return { ok: true, faces: out };
+}
+
+function refusalAsValue(
+  face: Uint8Array,
+  run: () => { tables: Map<string, Uint8Array>; numGlyphs: number },
+): Rebuilt {
   if (face.length > FACE_MAX_BYTES) return { ok: false, reason: "face-too-large" };
   try {
-    return { ok: true, ...build(readDirectory(face), family) };
+    return { ok: true, ...run() };
   } catch (e) {
     if (e instanceof FontRefusal) return { ok: false, reason: e.code };
     throw e;

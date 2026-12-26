@@ -1,0 +1,92 @@
+/**
+ * GSUB's lookup types for the layout walker (see `layout-common.ts`): every
+ * type the engine supports, 1 to 8, with 7 (Extension) handled by the common
+ * lookup walk. Each output glyph id is checked against the face's glyph count.
+ */
+
+import { coverage, coveredGlyphs, type LayoutSpec, type LayoutTable } from "./layout-common.js";
+import { chainContext, context } from "./layout-context.js";
+import { refuse } from "./sfnt.js";
+
+function format1(t: LayoutTable, at: number, what: string): void {
+  if (t.u16(at) !== 1) refuse("layout-format", what);
+}
+
+function single(t: LayoutTable, at: number): void {
+  const format = t.u16(at);
+  const covered = t.req16(at, at + 2);
+  const count = coverage(t, covered);
+  if (format === 1) {
+    const delta = t.i16(at + 4);
+    for (const g of coveredGlyphs(t, covered)) {
+      if (((g + delta) & 0xffff) >= t.numGlyphs) refuse("layout-glyph", "single delta");
+    }
+  } else if (format === 2) {
+    if (t.u16(at + 4) !== count) refuse("layout-count", "single 2");
+    t.glyphs(at + 6, count);
+  } else {
+    refuse("layout-format", "single");
+  }
+}
+
+/** Multiple (2), Alternate (3): per covered glyph, a non-null list of glyph ids. */
+function sequences(t: LayoutTable, at: number, type: number): void {
+  format1(t, at, type === 2 ? "multiple" : "alternate");
+  const count = coverage(t, t.req16(at, at + 2));
+  if (t.u16(at + 4) !== count) refuse("layout-count", "sequences");
+  t.need(at + 6, 2 * count);
+  t.tick(count);
+  for (let i = 0; i < count; i++) {
+    const seq = t.req16(at, at + 6 + 2 * i);
+    t.glyphs(seq + 2, t.u16(seq));
+  }
+}
+
+function ligature(t: LayoutTable, at: number): void {
+  format1(t, at, "ligature");
+  const count = coverage(t, t.req16(at, at + 2));
+  if (t.u16(at + 4) !== count) refuse("layout-count", "ligature");
+  t.need(at + 6, 2 * count);
+  t.tick(count);
+  for (let i = 0; i < count; i++) {
+    const set = t.req16(at, at + 6 + 2 * i);
+    const ligatures = t.u16(set);
+    t.need(set + 2, 2 * ligatures);
+    t.tick(ligatures);
+    for (let j = 0; j < ligatures; j++) {
+      const lig = t.req16(set, set + 2 + 2 * j);
+      t.glyph(lig);
+      const components = t.u16(lig + 2);
+      if (components === 0) refuse("layout-ligature-empty");
+      t.glyphs(lig + 4, components - 1);
+    }
+  }
+}
+
+function reverseChain(t: LayoutTable, at: number): void {
+  format1(t, at, "reverse chain");
+  const count = coverage(t, t.req16(at, at + 2));
+  let p = at + 4;
+  for (let side = 0; side < 2; side++) {
+    const n = t.u16(p);
+    t.need(p + 2, 2 * n);
+    t.tick(n);
+    for (let i = 0; i < n; i++) coverage(t, t.req16(at, p + 2 + 2 * i));
+    p += 2 + 2 * n;
+  }
+  if (t.u16(p) !== count) refuse("layout-count", "reverse chain");
+  t.glyphs(p + 2, count);
+}
+
+export const GSUB: LayoutSpec = {
+  extension: 7,
+  walkers: new Map([
+    [1, single],
+    [2, sequences],
+    [3, sequences],
+    [4, ligature],
+    [5, context],
+    [6, chainContext],
+    [8, reverseChain],
+  ]),
+};
