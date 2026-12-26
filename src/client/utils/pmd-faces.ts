@@ -85,15 +85,14 @@ const held = new Map<string, Held>();
 const docs = new Map<string, DocSet>();
 let reserved = 0;
 let generations = 0;
-/** Bumped by every release, so a fetch begun before a close never loads after it. */
-const epochs = new Map<string, number>();
-let allEpoch = 0;
-/** Each document's latest sync: an older one's answer, arriving late, is dropped. */
+/**
+ * Each document's latest sync: an older one's answer, arriving late, is
+ * dropped, and so is one whose document closed meanwhile (release forgets it).
+ */
 const syncs = new Map<string, number>();
 let syncCount = 0;
 /** A set still loading, so a sync naming the same set waits for it rather than fetching again. */
 const loading = new Map<string, { faceSet: string; done: Promise<boolean> }>();
-const epochOf = (documentId: string) => `${allEpoch}:${epochs.get(documentId) ?? 0}`;
 
 async function digestOf(bytes: Uint8Array): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
@@ -112,14 +111,13 @@ function drop(documentId: string): void {
 
 /** Forget a closed document's faces; a face no other document holds is removed. */
 export function releasePmdFaces(documentId: string): void {
-  epochs.set(documentId, (epochs.get(documentId) ?? 0) + 1);
   syncs.delete(documentId);
   drop(documentId);
 }
 
 /** Forget every document's faces (all tabs torn down). */
 export function releaseAllPmdFaces(): void {
-  allEpoch++;
+  syncs.clear();
   for (const id of [...docs.keys()]) drop(id);
 }
 
@@ -268,11 +266,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * fetch when the document already holds the set the server names.
  */
 export async function syncPmdFaces(documentId: string, key: string): Promise<FacesResult> {
-  const epoch = epochOf(documentId);
   const seq = ++syncCount;
   syncs.set(documentId, seq);
   // Closed, torn down, or overtaken by a newer layout's sync while the answer was on its way.
-  const late = () => epochOf(documentId) !== epoch || syncs.get(documentId) !== seq;
+  const late = () => syncs.get(documentId) !== seq;
   const have = docs.get(documentId)?.faceSet ?? "";
   let answer = await fetchFonts(documentId, key, have);
   if (late()) return "stale";
@@ -283,6 +280,8 @@ export async function syncPmdFaces(documentId: string, key: string): Promise<Fac
     answer = await fetchFonts(documentId, key, "");
     if (late()) return "stale";
   }
+  // A refused set: the pages go back to a picture, so the document holds no older set either.
+  if (answer.kind === "refused") drop(documentId);
   if (answer.kind !== "faces") return answer.kind === "same" ? "unavailable" : answer.kind;
   const ok = await acquirePmdFaces(documentId, answer.faceSet, answer.families, answer.faces);
   return ok ? "loaded" : "refused";

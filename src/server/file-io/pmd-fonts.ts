@@ -91,9 +91,9 @@ async function rebuildOnce(faceSet: string, assets: FontAsset[]): Promise<FontsA
     failedOnce.delete(faceSet);
     return out;
   } catch (err) {
-    const reason = err instanceof PmdPagesError && err.failure === "time" ? "time" : "crashed";
     if (err instanceof PmdPagesError && err.failure === "unavailable")
-      return { ok: false, reason, retry: true };
+      return { ok: false, reason: "unavailable", retry: true };
+    const reason = err instanceof PmdPagesError && err.failure === "time" ? "time" : "crashed";
     return failedMaybe(faceSet, reason);
   }
 }

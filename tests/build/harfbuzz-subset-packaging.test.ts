@@ -56,7 +56,9 @@ describe("harfbuzz-subset packaging", () => {
       readFileSync(f, "utf8")
         .split("\n")
         .some((l) => target.test(l) && !/^\s*import\s+type\b/.test(l));
-    const all = sources(path.join(ROOT, "src")).map((f) => path.relative(ROOT, f));
+    const all = sources(path.join(ROOT, "src")).map((f) =>
+      path.relative(ROOT, f).replace(/\\/g, "/"),
+    );
     expect(all.filter((f) => runtime(path.join(ROOT, f), IMPORTS_REBUILD))).toEqual([
       "src/server/file-io/pmd/font-assets.ts",
     ]);

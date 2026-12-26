@@ -68,7 +68,19 @@ describe("fontSource", () => {
       "font/ttf",
       a,
     ]);
-    expect(fontSource(pmd(many))).toEqual({ ok: false, reason: "file-faces" });
+    // Ids that share one face count once against the cap.
+    const same = fontSource(pmd(many));
+    expect(same.ok && !same.same && same.assets.length).toBe(FILE_FACES_MAX + 1);
+    const k = face("kern-only.ttf");
+    const distinct = Array.from(
+      { length: FILE_FACES_MAX + 1 },
+      (_, i): [string, string, string] => {
+        const b = new Uint8Array(k);
+        b[b.length - 1] ^= i; // a different face, as far as the count goes
+        return [`f${i}`, "font/ttf", b64(b)];
+      },
+    );
+    expect(fontSource(pmd(distinct))).toEqual({ ok: false, reason: "file-faces" });
   });
 });
 

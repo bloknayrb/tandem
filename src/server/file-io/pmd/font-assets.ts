@@ -69,6 +69,7 @@ export function fontSource(text: string, have = ""): FontSource {
   if (!parsed.ok) return { ok: false, reason: "not-pmd" };
   const assets: FontAsset[] = [];
   const seen = new Set<string>();
+  const distinct = new Set<string>();
   const hash = createHash("sha256");
   let bytes = 0;
   for (const section of parsed.container.sections) {
@@ -80,9 +81,13 @@ export function fontSource(text: string, have = ""): FontSource {
     const asset = readFontAsset(section);
     if (asset === null) continue;
     if (asset === "bad") return { ok: false, reason: "font-asset" };
-    if (assets.length === FILE_FACES_MAX) return { ok: false, reason: "file-faces" };
-    bytes += decodedLength(asset.base64);
-    if (bytes > FILE_FONTS_MAX_BYTES) return { ok: false, reason: "file-fonts-too-large" };
+    // The caps count distinct faces: ids that share one face are rebuilt once.
+    if (!distinct.has(asset.base64)) {
+      if (distinct.size === FILE_FACES_MAX) return { ok: false, reason: "file-faces" };
+      distinct.add(asset.base64);
+      bytes += decodedLength(asset.base64);
+      if (bytes > FILE_FONTS_MAX_BYTES) return { ok: false, reason: "file-fonts-too-large" };
+    }
     assets.push(asset);
     hash.update(`${asset.id}\n${asset.base64}\n`);
   }

@@ -254,6 +254,17 @@ describe("syncPmdFaces", () => {
     expect(asked).toHaveLength(2);
     expect(holdsFaceSet("a", body.faceSet)).toBe(true);
   });
+
+  it("drops a document's older set when the server refuses its new one", async () => {
+    await acquirePmdFaces("a", "s", { x: fam(1) }, [{ family: fam(1), bytes: bytes(1) }]);
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(JSON.stringify({ refused: { reason: "cff" } })),
+    );
+    expect(await syncPmdFaces("a", "k")).toBe("refused");
+    expect(familyFor("a", "x")).toBeNull();
+    expect(added.size).toBe(0);
+  });
 });
 
 describe("windowEngine", () => {
