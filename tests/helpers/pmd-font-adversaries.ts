@@ -15,7 +15,10 @@ interface Ref {
 }
 
 /** A minimal face around `glyphs` (raw glyph bytes, empty for an empty glyph). */
-function face(glyphs: Uint8Array[], extra: { cmap?: Uint8Array; kern?: Uint8Array } = {}) {
+function face(
+  glyphs: Uint8Array[],
+  extra: { cmap?: Uint8Array; kern?: Uint8Array; lsbs?: number[] } = {},
+) {
   const n = glyphs.length;
   const glyf = new Writer();
   const offsets: number[] = [];
@@ -43,8 +46,8 @@ function face(glyphs: Uint8Array[], extra: { cmap?: Uint8Array; kern?: Uint8Arra
   post.u32(0x30000);
   for (let i = 0; i < 7; i++) post.u32(0);
   const hmtx = new Writer();
-  hmtx.u16(500).i16(0);
-  for (let i = 1; i < n; i++) hmtx.i16(0);
+  hmtx.u16(500).i16(extra.lsbs?.[0] ?? 0);
+  for (let i = 1; i < n; i++) hmtx.i16(extra.lsbs?.[i] ?? 0);
   const tables = new Map<string, Uint8Array>([
     ["head", head.done()],
     ["hhea", hhea.done()],
@@ -284,4 +287,23 @@ export function offsetComponent(): Uint8Array {
 /** A face whose only composite places two empty glyphs, so it is written empty. */
 export function emptyComposite(): Uint8Array {
   return face([new Uint8Array(0), point(), composite([{ glyph: 0 }, { glyph: 0 }])]);
+}
+
+/** A composite whose one component is itself a composite that places no points. */
+export function nestedEmptyComposite(): Uint8Array {
+  return face([
+    new Uint8Array(0),
+    point(),
+    composite([{ glyph: 0 }, { glyph: 0 }]),
+    composite([{ glyph: 2 }, { glyph: 1 }]),
+  ]);
+}
+
+/**
+ * A face whose glyph 1 (one point at x = 0, header xMin 0) has an hmtx lsb of
+ * 30, so a rasterizer draws it 30 units right of its coordinates, and whose
+ * glyph 2 (one point at x = 1000, header xMin 0) has an lsb of 0.
+ */
+export function shiftedGlyphs(): Uint8Array {
+  return face([new Uint8Array(0), point(0, 0), point(1000, 0)], { lsbs: [0, 30, 0] });
 }

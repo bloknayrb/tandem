@@ -11,11 +11,11 @@
  * subtables (it ignores the override and minimum bits). Dropped: Apple's
  * version 1 table, vertical, cross-stream and format 2 or 3 subtables.
  *
- * `kern` is optional, so a fault in it drops the table and never refuses the
- * face: a pair naming a glyph past the face's count is skipped, as the
- * shaper's lookup never matches it, a subtable too short for its pairs is
- * skipped, as the shaper fails to parse it, and any other fault drops every
- * pair. A face that also has GPOS keeps its `kern` too, because the shaper
+ * `kern` is optional, so a fault in it never refuses the face: a pair naming
+ * a glyph past the face's count is skipped, as the shaper's lookup never
+ * matches it; a subtable too short for its pairs, or whose pairs are out of
+ * order, is skipped; a length running past the table ends the walk, keeping
+ * the subtables before it. A face that also has GPOS keeps its `kern` too, because the shaper
  * applies `kern` whenever GPOS has no `kern` feature.
  */
 
@@ -47,33 +47,46 @@ function readPairs(r: Reader, numGlyphs: number): KernPairs {
   for (let t = 0; t < count && at < r.length; t++) {
     // As read-fonts walks them: each subtable's stored length, except that
     // the last runs to the end of the table (fonts use that to pass the u16
-    // limit), and a zero length ends the walk.
+    // limit). A zero length, or one past the table's end, ends the walk; a
+    // subtable that then fails to parse is skipped.
     const length = t === count - 1 ? r.length - at : r.u16(at + 2);
-    if (length === 0) break;
-    if (length < 6) return new Map();
-    const coverage = r.u16(at + 4);
-    const usable = coverage >> 8 === 0 && (coverage & (HORIZONTAL | CROSS_STREAM)) === HORIZONTAL;
-    // A subtable too short for its pairs fails to parse there and is skipped.
-    if (usable && 14 + 6 * r.u16(at + 6) <= length) {
-      total += readFormat0(r, at + 6, numGlyphs, pairs);
-      if (total > MAX_PAIRS) return new Map();
+    if (length === 0 || at + length > r.length) break;
+    if (length >= 14 && usable(r, at, length)) {
+      const n = r.u16(at + 6);
+      if (total + n > MAX_PAIRS) break;
+      if (readFormat0(r, at + 6, numGlyphs, pairs)) total += n;
     }
     at += length;
   }
   return pairs;
 }
 
-function readFormat0(r: Reader, at: number, numGlyphs: number, pairs: KernPairs): number {
+/** A horizontal, in-stream format 0 subtable with room for its pairs. */
+function usable(r: Reader, at: number, length: number): boolean {
+  const coverage = r.u16(at + 4);
+  if (coverage >> 8 !== 0 || (coverage & (HORIZONTAL | CROSS_STREAM)) !== HORIZONTAL) return false;
+  return 14 + 6 * r.u16(at + 6) <= length;
+}
+
+/**
+ * Adds one subtable's pairs, or none when its pairs are not in strictly
+ * increasing order: the shaper binary-searches them, so in such a subtable
+ * which pairs it finds depends on the search, and Tandem keeps none rather
+ * than guess. Returns whether the subtable was kept.
+ */
+function readFormat0(r: Reader, at: number, numGlyphs: number, pairs: KernPairs): boolean {
   const n = r.u16(at);
-  r.slice(at + 8, 6 * n); // every pair in bounds before any is read
-  // The shaper's binary search finds one of a pair's copies; keep the first.
-  const seen = new Set<number>();
+  let previous = -1;
+  for (let i = 0; i < n; i++) {
+    const key = r.u16(at + 8 + 6 * i) * 0x10000 + r.u16(at + 10 + 6 * i);
+    if (key <= previous) return false;
+    previous = key;
+  }
   for (let i = 0; i < n; i++) {
     const p = at + 8 + 6 * i;
     const left = r.u16(p);
     const right = r.u16(p + 2);
-    if (left >= numGlyphs || right >= numGlyphs || seen.has(left * 0x10000 + right)) continue;
-    seen.add(left * 0x10000 + right);
+    if (left >= numGlyphs || right >= numGlyphs) continue;
     let row = pairs.get(left);
     if (!row) {
       row = new Map();
@@ -82,7 +95,7 @@ function readFormat0(r: Reader, at: number, numGlyphs: number, pairs: KernPairs)
     const sum = (row.get(right) ?? 0) + r.i16(p + 4);
     row.set(right, Math.max(-0x8000, Math.min(0x7fff, sum)));
   }
-  return n;
+  return true;
 }
 
 /** Pairs per written subtable, so each one's u16 length cannot wrap. */

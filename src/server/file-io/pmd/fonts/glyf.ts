@@ -12,6 +12,8 @@ import { Reader, refuse, Writer } from "./sfnt.js";
 
 export interface SimpleGlyph {
   kind: "simple";
+  /** The source header's xMin, which with the glyph's hmtx lsb places the outline. */
+  xMin: number;
   /** Index of each contour's last point, strictly increasing. */
   ends: number[];
   xs: Int16Array;
@@ -39,6 +41,8 @@ export interface Component {
 
 export interface CompositeGlyph {
   kind: "composite";
+  /** The source header's xMin, as for a simple glyph. */
+  xMin: number;
   components: Component[];
 }
 
@@ -158,6 +162,7 @@ function readSimple(r: Reader, contours: number, budget: { points: number }): Gl
   const on = flags.map((f) => f & ON_CURVE);
   return {
     kind: "simple",
+    xMin: r.i16(2),
     ends,
     xs: xs.values,
     ys: ys.values,
@@ -221,7 +226,7 @@ function readComposite(r: Reader, numGlyphs: number): Glyph {
     });
     if (!(flags & MORE)) break;
   }
-  return { kind: "composite", components };
+  return { kind: "composite", xMin: r.i16(2), components };
 }
 
 function readMatrix(
@@ -323,7 +328,9 @@ export function outlinesOf(glyphs: Glyph[]): Outline[] {
         t.depth = Math.max(t.depth, inner.depth);
         t.visits += 1 + inner.visits;
       }
-      t.depth += 1;
+      // A composite that places no points is written as an empty glyph, so
+      // it adds no depth to a composite that uses it.
+      t.depth = t.points === 0 ? 0 : t.depth + 1;
     }
     if (t.points > MAX_GLYPH_TOTAL || t.contours > MAX_GLYPH_TOTAL)
       refuse("glyph-totals", String(g));

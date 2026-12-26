@@ -61,6 +61,8 @@ export function readCmap(b: Uint8Array, numGlyphs: number): CharMap {
   const records: Record[] = [];
   for (let i = 0; i < count; i++) {
     const at = r.u32(8 + 8 * i);
+    // A record pointing outside the table is skipped, as the shaper skips it.
+    if (at + 2 > r.length) continue;
     records.push({ platform: r.u16(4 + 8 * i), encoding: r.u16(6 + 8 * i), at, format: r.u16(at) });
   }
   for (const [platform, encoding] of PREFERENCE) {
@@ -143,21 +145,22 @@ export function writeCmap(cm: CharMap): Uint8Array {
   const bmp = [...cm.map].filter(([cp]) => cp <= 0xffff);
   const full = cm.symbol ? [] : [...cm.map];
   const needs12 = full.some(([cp]) => cp > 0xffff);
-  const f4 = format4(bmp);
-  const f12 = needs12 ? format12(full) : null;
+  // Format 4 is written as runs (idDelta only), so mappings with too many
+  // runs do not fit its u16 length; a Unicode face then gets format 12 alone,
+  // which the shaper reads first anyway.
+  const f4 = cm.symbol || !tooManyRuns(bmp) ? format4(bmp) : null;
+  const f12 = needs12 || !f4 ? format12(full) : null;
+  const subtables: [encoding: number, bytes: Uint8Array][] = [];
+  if (f4) subtables.push([cm.symbol ? 0 : 1, f4]);
+  if (f12) subtables.push([10, f12]);
   const w = new Writer();
-  const tables = f12 ? 2 : 1;
-  w.u16(0).u16(tables);
-  const first = 4 + 8 * tables;
-  w.u16(3)
-    .u16(cm.symbol ? 0 : 1)
-    .u32(first);
-  if (f12)
-    w.u16(3)
-      .u16(10)
-      .u32(first + f4.length);
-  w.bytes(f4);
-  if (f12) w.bytes(f12);
+  w.u16(0).u16(subtables.length);
+  let at = 4 + 8 * subtables.length;
+  for (const [encoding, bytes] of subtables) {
+    w.u16(3).u16(encoding).u32(at);
+    at += bytes.length;
+  }
+  for (const [, bytes] of subtables) w.bytes(bytes);
   return w.done();
 }
 
@@ -165,7 +168,7 @@ export function writeCmap(cm: CharMap): Uint8Array {
  * Format 4 with one segment per run of consecutive code points whose glyphs
  * are also consecutive (idDelta only), plus the closing 0xFFFF segment.
  */
-function format4(pairs: [number, number][]): Uint8Array {
+function runsOf(pairs: [number, number][]): { start: number; end: number; delta: number }[] {
   const segs: { start: number; end: number; delta: number }[] = [];
   for (const [cp, g] of pairs) {
     if (cp === 0xffff) continue;
@@ -175,6 +178,15 @@ function format4(pairs: [number, number][]): Uint8Array {
     else segs.push({ start: cp, end: cp, delta });
   }
   segs.push({ start: 0xffff, end: 0xffff, delta: 1 });
+  return segs;
+}
+
+function tooManyRuns(pairs: [number, number][]): boolean {
+  return 16 + 8 * runsOf(pairs).length > 0xffff;
+}
+
+function format4(pairs: [number, number][]): Uint8Array {
+  const segs = runsOf(pairs);
   const n = segs.length;
   if (16 + 8 * n > 0xffff) refuse("cmap4-too-large");
   let entrySelector = 0;

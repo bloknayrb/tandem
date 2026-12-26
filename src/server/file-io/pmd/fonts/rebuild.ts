@@ -70,10 +70,22 @@ function build(src: Map<string, Uint8Array>, family: string) {
   const offsets = readLoca(get("loca"), get("glyf").length, numGlyphs, head.longLoca);
   const glyphs = readGlyphs(get("glyf"), offsets, numGlyphs);
   const outlines = outlinesOf(glyphs);
-  // A glyph's left side bearing is where its box starts, not what the file said.
+  // A rasterizer places an outline by its lsb minus its header's xMin, so the
+  // lsb moves with the recomputed box and the glyph lands where it did.
+  let lsbAtXMin = true;
   metrics.forEach((m, g) => {
-    m.lsb = outlines[g].box?.xMin ?? 0;
+    const glyph = glyphs[g];
+    const box = outlines[g].box;
+    if (!box || glyph.kind === "empty") {
+      m.lsb = 0;
+      return;
+    }
+    m.lsb = m.lsb + box.xMin - glyph.xMin;
+    if (m.lsb < -0x8000 || m.lsb > 0x7fff) throw new FontRefusal("glyph-lsb", String(g));
+    if (m.lsb !== box.xMin) lsbAtXMin = false;
   });
+  // `head` bit 1 says every lsb equals its glyph's xMin; keep it only if so.
+  if (!lsbAtXMin) head.flags &= ~0x0002;
   const cmap = readCmap(get("cmap"), numGlyphs);
   const { glyf, loca, long } = writeGlyphs(glyphs, outlines);
   const { first, last } = charRange(cmap);
