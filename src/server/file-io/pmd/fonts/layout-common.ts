@@ -164,6 +164,7 @@ export function coveredGlyphs(t: LayoutTable, at: number): number[] {
   const out: number[] = [];
   if (t.u16(at) === 1) {
     for (let i = 0; i < t.u16(at + 2); i++) out.push(t.u16(at + 4 + 2 * i));
+    t.tick(out.length);
     return out;
   }
   for (let i = 0; i < t.u16(at + 2); i++) {

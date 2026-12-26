@@ -290,3 +290,19 @@ describe("a file's faces, all or none", () => {
     });
   });
 });
+
+describe("rebuildFile's arguments", () => {
+  it("refuses, never throws, when families and faces do not pair up", () => {
+    const f = font("kern-only.ttf");
+    expect(rebuildFile([f, f], ["pmd-f-0"])).toEqual({
+      ok: false,
+      face: -1,
+      reason: "file-families",
+    });
+    expect(rebuildFile([f, f], ["pmd-f-0", "pmd-f-0"])).toEqual({
+      ok: false,
+      face: -1,
+      reason: "file-families",
+    });
+  });
+});

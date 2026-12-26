@@ -18,6 +18,7 @@ import { walkAll } from "../../src/server/file-io/pmd/fonts/layout.js";
 import { LayoutTable, walkGsubGpos } from "../../src/server/file-io/pmd/fonts/layout-common.js";
 import { walkGdef } from "../../src/server/file-io/pmd/fonts/layout-gdef.js";
 import { GPOS } from "../../src/server/file-io/pmd/fonts/layout-gpos.js";
+import { GSUB } from "../../src/server/file-io/pmd/fonts/layout-gsub.js";
 import { rebuildFace } from "../../src/server/file-io/pmd/fonts/rebuild.js";
 import { FontRefusal, readDirectory, Writer } from "../../src/server/file-io/pmd/fonts/sfnt.js";
 
@@ -380,5 +381,34 @@ describe("the vendored HarfBuzz module", () => {
     const out = readDirectory(r.face);
     for (const tag of ["GDEF", "GSUB", "GPOS"]) expect(out.has(tag)).toBe(true);
     expect(word(out.get("GDEF") as Uint8Array, 6)).toBe(0); // no attach list
+  });
+});
+
+describe("the work budget", () => {
+  it("counts a format 1 Coverage each time a lookup reaches it", () => {
+    // 5,000 LookupList entries share one SingleSubst over 1,000 glyphs: a small
+    // table whose walk would read five million glyph ids.
+    const n = 5000;
+    const glyphs = Array.from({ length: 1000 }, (_, i) => i);
+    const body = [1, 0, 1, 8, 1, 6, 1, ...cov(...glyphs)];
+    const scriptList = [1, 0x4446, 0x4c54, 8, 4, 0, 0x1234, 0xffff, 1, 0];
+    const featureList = [1, 0x6b65, 0x726e, 8, 0x0004, 1, 0];
+    const scripts = 10;
+    const features = scripts + 2 * scriptList.length;
+    const list = features + 2 * featureList.length;
+    const table = words(
+      1,
+      0,
+      scripts,
+      features,
+      list,
+      ...scriptList,
+      ...featureList,
+      n,
+      ...Array.from({ length: n }, () => 2 + 2 * n),
+      ...body,
+    );
+    const t = new LayoutTable(table, "GSUB", 2000);
+    expect(refusal(() => walkGsubGpos(t, GSUB, 0))).toBe("layout-work");
   });
 });

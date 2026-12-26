@@ -99,9 +99,7 @@ let instance: Exports | null = null;
 /** The vendored module, checked against its pin and compiled once. */
 function load(): { module: HbModule; pin: Pin } {
   if (compiled) return compiled;
-  const dir = vendorDir();
-  const pin = JSON.parse(readFileSync(fileURLToPath(new URL("pin.json", dir)), "utf8")) as Pin;
-  const bytes = readFileSync(fileURLToPath(new URL("harfbuzz-subset.wasm", dir)));
+  const { pin, bytes } = readVendored();
   if (createHash("sha256").update(bytes).digest("hex") !== pin.sha256) {
     refuse("layout-unavailable", "hash");
   }
@@ -109,6 +107,19 @@ function load(): { module: HbModule; pin: Pin } {
   if (wasm.Module.imports(module).length !== 0) refuse("layout-unavailable", "imports");
   compiled = { module, pin };
   return compiled;
+}
+
+/** The module and its pin from disk; a missing or unreadable file is Tandem's fault, not the face's. */
+function readVendored(): { pin: Pin; bytes: Buffer } {
+  const dir = vendorDir();
+  try {
+    return {
+      pin: JSON.parse(readFileSync(fileURLToPath(new URL("pin.json", dir)), "utf8")) as Pin,
+      bytes: readFileSync(fileURLToPath(new URL("harfbuzz-subset.wasm", dir))),
+    };
+  } catch {
+    return refuse("layout-unavailable", "unreadable");
+  }
 }
 
 /** A live instance whose memory is already at its pinned maximum. */
@@ -198,8 +209,9 @@ function release(
 
 /**
  * Drops the live instance, so the next call gets a fresh one: called before
- * each file's faces, so a face that corrupted HarfBuzz's heap without
- * trapping cannot affect another document's faces.
+ * and after each file's faces, so a face that corrupted HarfBuzz's heap
+ * without trapping cannot affect another document's faces, and no file's
+ * fonts stay in its heap once rebuilt.
  */
 export function freshInstance(): void {
   instance = null;

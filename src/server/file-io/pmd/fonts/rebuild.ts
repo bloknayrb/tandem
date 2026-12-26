@@ -79,16 +79,23 @@ export type RebuiltFile =
  * missing faces. `families[i]` names face `i`.
  */
 export function rebuildFile(faces: Uint8Array[], families: string[]): RebuiltFile {
+  if (families.length !== faces.length || new Set(families).size !== families.length)
+    return { ok: false, face: -1, reason: "file-families" };
   const total = faces.reduce((n, f) => n + f.length, 0);
   if (total > FILE_FONTS_MAX_BYTES) return { ok: false, face: -1, reason: "file-fonts-too-large" };
   const out: Uint8Array[] = [];
   freshInstance();
-  for (let i = 0; i < faces.length; i++) {
-    const r = rebuildFace(faces[i], families[i]);
-    if (!r.ok) return { ok: false, face: i, reason: r.reason };
-    out.push(r.face);
+  try {
+    for (let i = 0; i < faces.length; i++) {
+      const r = rebuildFace(faces[i], families[i]);
+      if (!r.ok) return { ok: false, face: i, reason: r.reason };
+      out.push(r.face);
+    }
+    return { ok: true, faces: out };
+  } finally {
+    // Not left holding the last file's fonts in HarfBuzz's fixed heap.
+    freshInstance();
   }
-  return { ok: true, faces: out };
 }
 
 function refusalAsValue(
