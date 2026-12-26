@@ -250,21 +250,27 @@ function readMatrix(
 
 /**
  * Refuses a cycle or a nesting deeper than `MAX_DEPTH` among composite glyphs.
- * The depth is refused on the way down, before recursing past it, so a long
- * chain of composites costs `MAX_DEPTH` frames, never the chain's length.
+ * Each composite's height (1 + its tallest component's) is computed once, so
+ * a chain is measured whichever way its ids run; the stack is also refused on
+ * the way down, so a long chain costs `MAX_DEPTH` frames, never its length.
  */
 function checkComposites(glyphs: Glyph[]): void {
-  const done = new Set<number>();
+  const height = new Map<number, number>();
   const visiting = new Set<number>();
-  const visit = (g: number): void => {
+  const visit = (g: number): number => {
     const glyph = glyphs[g];
-    if (glyph.kind !== "composite" || done.has(g)) return;
+    if (glyph.kind !== "composite") return 0;
+    const known = height.get(g);
+    if (known !== undefined) return known;
     if (visiting.has(g)) refuse("component-cycle", String(g));
     if (visiting.size >= MAX_DEPTH) refuse("component-depth", String(g));
     visiting.add(g);
-    for (const c of glyph.components) visit(c.glyph);
+    let h = 0;
+    for (const c of glyph.components) h = Math.max(h, visit(c.glyph));
     visiting.delete(g);
-    done.add(g);
+    if (h + 1 > MAX_DEPTH) refuse("component-depth", String(g));
+    height.set(g, h + 1);
+    return h + 1;
   };
   for (let g = 0; g < glyphs.length; g++) visit(g);
 }
@@ -289,13 +295,15 @@ interface Totals {
   points: number;
   contours: number;
   depth: number;
+  /** Components visited to place the glyph's points, at every level. */
+  visits: number;
 }
 
 /**
  * Every glyph's outline totals and box. The totals are summed bottom-up with
  * each glyph's computed once, so they cost one pass over the components; the
- * boxes walk each glyph's placed points, and that work is bounded by
- * `MAX_PLACED_POINTS` before any box is computed. Called after
+ * boxes walk each glyph's placed points and components, and both counts are
+ * bounded by `MAX_PLACED_POINTS` before any box is computed. Called after
  * `readGlyphs`, whose `checkComposites` bounds the recursion.
  */
 export function outlinesOf(glyphs: Glyph[]): Outline[] {
@@ -304,15 +312,16 @@ export function outlinesOf(glyphs: Glyph[]): Outline[] {
     const known = memo.get(g);
     if (known) return known;
     const glyph = glyphs[g];
-    let t: Totals = { points: 0, contours: 0, depth: 0 };
+    let t: Totals = { points: 0, contours: 0, depth: 0, visits: 0 };
     if (glyph.kind === "simple")
-      t = { points: glyph.xs.length, contours: glyph.ends.length, depth: 0 };
+      t = { points: glyph.xs.length, contours: glyph.ends.length, depth: 0, visits: 0 };
     if (glyph.kind === "composite") {
       for (const c of glyph.components) {
         const inner = totals(c.glyph);
         t.points += inner.points;
         t.contours += inner.contours;
         t.depth = Math.max(t.depth, inner.depth);
+        t.visits += 1 + inner.visits;
       }
       t.depth += 1;
     }
@@ -322,12 +331,18 @@ export function outlinesOf(glyphs: Glyph[]): Outline[] {
     return t;
   };
   let placed = 0;
-  for (let g = 0; g < glyphs.length; g++) placed += totals(g).points;
+  let visits = 0;
+  for (let g = 0; g < glyphs.length; g++) {
+    placed += totals(g).points;
+    visits += totals(g).visits;
+  }
   if (placed > MAX_PLACED_POINTS) refuse("placed-points");
+  // Components that place no point still cost a visit each.
+  if (visits > MAX_PLACED_POINTS) refuse("placed-components");
   return glyphs.map((glyph, g) => {
     const t = totals(g);
     const acc = { xMin: Infinity, yMin: Infinity, xMax: -Infinity, yMax: -Infinity };
-    place(glyphs, g, IDENTITY, acc);
+    if (t.points > 0) place(glyphs, g, IDENTITY, acc);
     return {
       points: t.points,
       contours: t.contours,

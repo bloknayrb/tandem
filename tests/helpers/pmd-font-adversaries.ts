@@ -145,6 +145,37 @@ function fanOut(depth: number, width: number, referrers = 0): Uint8Array {
   return face(glyphs);
 }
 
+/** Glyph i references glyph i - 1, so each id's components come before it. */
+function ascendingChain(length: number): Uint8Array {
+  const glyphs = [point(), point()];
+  for (let i = 0; i < length; i++) glyphs.push(composite([{ glyph: glyphs.length - 1 }]));
+  return face(glyphs);
+}
+
+/** Nested levels of `width` components, each placing only empty glyphs. */
+function emptyFanOut(depth: number, width = 255): Uint8Array {
+  const glyphs = [new Uint8Array(0), point()];
+  let below = 0;
+  for (let d = 0; d < depth; d++) {
+    glyphs.push(composite(Array.from({ length: width }, () => ({ glyph: below }))));
+    below = glyphs.length - 1;
+  }
+  return face(glyphs);
+}
+
+/**
+ * Under every point cap: C1 places one point among 254 empty glyphs, C2 is
+ * 255 x C1, C3 is 255 x C2, and 45 glyphs reference C3 (2.99M placed points).
+ */
+function weightedFanOut(): Uint8Array {
+  const glyphs = [new Uint8Array(0), point()];
+  glyphs.push(composite([{ glyph: 1 }, ...Array.from({ length: 254 }, () => ({ glyph: 0 }))]));
+  glyphs.push(composite(Array.from({ length: 255 }, () => ({ glyph: 2 }))));
+  glyphs.push(composite(Array.from({ length: 255 }, () => ({ glyph: 3 }))));
+  for (let i = 0; i < 45; i++) glyphs.push(composite([{ glyph: 4 }]));
+  return face(glyphs);
+}
+
 function chain(length: number): Uint8Array {
   const glyphs = [point(), point()];
   for (let i = 0; i < length; i++) {
@@ -178,6 +209,26 @@ export const ADVERSARIES: Adversary[] = [
     reason: "placed-points",
   },
   { name: "a chain of 60,000 composites", face: () => chain(60_000), reason: "component-depth" },
+  {
+    name: "an ascending chain of 60,000 composites",
+    face: () => ascendingChain(60_000),
+    reason: "component-depth",
+  },
+  {
+    name: "an ascending chain of 9 composites",
+    face: () => ascendingChain(9),
+    reason: "component-depth",
+  },
+  {
+    name: "composite fan-out over empty glyphs, 8 levels of 255",
+    face: () => emptyFanOut(8),
+    reason: "placed-components",
+  },
+  {
+    name: "a weighted fan-out under the point caps",
+    face: weightedFanOut,
+    reason: "placed-components",
+  },
   {
     name: "1,000 glyphs of 65,535 repeated points",
     face: () => face(Array.from({ length: 1000 }, () => repeatFlood(65_535))),
