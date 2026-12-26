@@ -68,6 +68,15 @@ describe("server boot ordering invariants (#334)", () => {
     );
     expect(main).not.toMatch(/await\s+(sweepDocBackups|prepareDocBackupRoot)/);
   });
+
+  it("logs a timed-out closing save in the words the smoke checklist greps for (#2871)", async () => {
+    const words = "Shutdown disk flush timed out";
+    for (const file of ["src/server/index.ts", "docs/release-smoke-checklist.md"]) {
+      expect(await fs.readFile(path.join(__dirname, "../..", file), "utf-8"), file).toContain(
+        words,
+      );
+    }
+  });
 });
 
 /**
