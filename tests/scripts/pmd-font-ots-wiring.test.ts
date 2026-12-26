@@ -3,7 +3,9 @@
  * The two steps that do it live in `check-static`, which `check` judges (a
  * required check), so this pins them there (the ADR-051 pattern): present,
  * in order after `setup-python`, unconditional, never allowed to fail, and
- * installing OTS only by hash. Steps are found by their `run`, not their name.
+ * installing OTS only by hash. The check that the vendored HarfBuzz subsetter
+ * is its pinned tarball's file is held the same way. Steps are found by their
+ * `run`, not their name.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -28,6 +30,7 @@ const job = workflow.jobs["check-static"];
 const INSTALL =
   'python -m pip install --no-deps --only-binary=":all:" --require-hashes -r scripts/pmd-fonts/ots-requirements.txt';
 const RUN = "npx tsx scripts/pmd-font-ots.ts python";
+const PIN = "node scripts/pmd-fonts/check-harfbuzz-pin.mjs";
 
 describe("the OTS font check in check-static", () => {
   const index = (run: string) => job.steps.findIndex((s) => s.run?.trim() === run);
@@ -37,12 +40,13 @@ describe("the OTS font check in check-static", () => {
     expect(python).toBeGreaterThanOrEqual(0);
     expect(index(INSTALL)).toBeGreaterThan(python);
     expect(index(RUN)).toBeGreaterThan(index(INSTALL));
+    expect(index(PIN)).toBeGreaterThanOrEqual(0);
   });
 
   it("neither step nor the job can pass without running", () => {
     expect(job.if).toBeUndefined();
     expect(job["continue-on-error"]).toBeUndefined();
-    for (const run of [INSTALL, RUN]) {
+    for (const run of [INSTALL, RUN, PIN]) {
       const step = job.steps[index(run)];
       expect(step.if).toBeUndefined();
       expect(step["continue-on-error"]).toBeUndefined();

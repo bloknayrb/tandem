@@ -1,13 +1,13 @@
 /**
- * The font rebuild's Tandem-written half (ADR-063 rule 5,
- * src/server/file-io/pmd/fonts/). Fixtures are in tests/fixtures/pmd-fonts/
- * (made by scripts/pmd-fonts/make-fixtures.py); each one has something for a
- * drop path to drop, unless the face is one the rebuild refuses.
+ * The font rebuild (ADR-063 rule 5, src/server/file-io/pmd/fonts/): Tandem's
+ * own tables, and HarfBuzz's layout tables after Tandem's walker. Fixtures
+ * are in tests/fixtures/pmd-fonts/ (made by scripts/pmd-fonts/make-fixtures.py);
+ * each one has something for a drop path to drop, unless the face is one the
+ * rebuild refuses.
  *
- * Until the layout half lands, the record tests copy the source's GSUB, GPOS
- * and GDEF into the rebuilt face unchanged, so they pin that every table
- * Tandem writes is layout-neutral. The kern-only face has no layout tables,
- * so its test also pins that `kern` written again by Tandem shapes the same.
+ * The record tests pin that a whole rebuilt face lays out exactly as the
+ * file's own. The kern-only face has no layout tables, so its test also pins
+ * that `kern` written again by Tandem shapes the same.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -16,7 +16,10 @@ import { parseContainer, serializeContainer } from "../../src/server/file-io/pmd
 import {
   assemble,
   FACE_MAX_BYTES,
+  FILE_FONTS_MAX_BYTES,
   rebuildBase,
+  rebuildFace,
+  rebuildFile,
 } from "../../src/server/file-io/pmd/fonts/rebuild.js";
 import { checksum, Reader, readDirectory } from "../../src/server/file-io/pmd/fonts/sfnt.js";
 import { PmdLayout, prepareForLayout } from "../../src/server/file-io/pmd/layout-engine.js";
@@ -50,21 +53,9 @@ const ALLOWED = new Set([
 ]);
 
 function rebuilt(face: Uint8Array, family = "pmd-test-0"): Uint8Array {
-  const r = rebuildBase(face, family);
+  const r = rebuildFace(face, family);
   if (!r.ok) throw new Error(`refused: ${r.reason}`);
-  return assemble(r.tables);
-}
-
-/** Test only: the source's layout tables, until the layout half writes them. */
-function withSourceLayout(face: Uint8Array, family: string): Uint8Array {
-  const r = rebuildBase(face, family);
-  if (!r.ok) throw new Error(`refused: ${r.reason}`);
-  const src = readDirectory(face);
-  for (const tag of ["GSUB", "GPOS", "GDEF"]) {
-    const t = src.get(tag);
-    if (t) r.tables.set(tag, t);
-  }
-  return assemble(r.tables);
+  return r.face;
 }
 
 function withFaces(text: string, replace: (id: string, face: Uint8Array) => Uint8Array): string {
@@ -116,7 +107,7 @@ describe("records are unchanged with rebuilt faces", () => {
     it(name, () => {
       const text = sample(name);
       let n = 0;
-      const after = withFaces(text, (_, face) => withSourceLayout(face, `pmd-s-${n++}`));
+      const after = withFaces(text, (_, face) => rebuilt(face, `pmd-s-${n++}`));
       expect(n).toBeGreaterThan(0);
       expect(record(after)).toBe(record(text));
     });
@@ -125,7 +116,7 @@ describe("records are unchanged with rebuilt faces", () => {
   it("a hinted face with kern, GPOS and post 2", () => {
     const face = font("hinted.ttf");
     const text = oneFaceFile(face);
-    expect(record(oneFaceFile(withSourceLayout(face, "pmd-h-0")))).toBe(record(text));
+    expect(record(oneFaceFile(rebuilt(face, "pmd-h-0")))).toBe(record(text));
   });
 
   it("a face whose kerning is only in `kern`, written again by Tandem", () => {
@@ -271,5 +262,47 @@ describe("refusals", () => {
     const face = font("hinted.ttf").slice();
     new DataView(face.buffer).setUint32(12 + 12, face.length);
     expect(rebuildBase(face, "pmd-x")).toEqual({ ok: false, reason: "out-of-bounds" });
+  });
+});
+
+describe("a file's faces, all or none", () => {
+  it("rebuilds every face, each under its own family", () => {
+    const r = rebuildFile([font("hinted.ttf"), font("kern-only.ttf")], ["pmd-f-0", "pmd-f-1"]);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.faces).toEqual([
+      rebuilt(font("hinted.ttf"), "pmd-f-0"),
+      rebuilt(font("kern-only.ttf"), "pmd-f-1"),
+    ]);
+  });
+
+  it("refuses the file when one face is refused, naming it", () => {
+    expect(rebuildFile([font("hinted.ttf"), font("variable.ttf")], ["pmd-f-0", "pmd-f-1"])).toEqual(
+      { ok: false, face: 1, reason: "variable" },
+    );
+  });
+
+  it("refuses a file whose faces together pass the cap, before reading any", () => {
+    const quarter = new Uint8Array(FILE_FONTS_MAX_BYTES / 4 + 1);
+    expect(rebuildFile([quarter, quarter, quarter, quarter], ["a", "b", "c", "d"])).toEqual({
+      ok: false,
+      face: -1,
+      reason: "file-fonts-too-large",
+    });
+  });
+});
+
+describe("rebuildFile's arguments", () => {
+  it("refuses, never throws, when families and faces do not pair up", () => {
+    const f = font("kern-only.ttf");
+    expect(rebuildFile([f, f], ["pmd-f-0"])).toEqual({
+      ok: false,
+      face: -1,
+      reason: "file-families",
+    });
+    expect(rebuildFile([f, f], ["pmd-f-0", "pmd-f-0"])).toEqual({
+      ok: false,
+      face: -1,
+      reason: "file-families",
+    });
   });
 });

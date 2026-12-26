@@ -1,0 +1,9 @@
+{
+  "package": "harfbuzzjs",
+  "version": "1.6.4",
+  "file": "dist/harfbuzz-subset.wasm",
+  "tarball": "https://registry.npmjs.org/harfbuzzjs/-/harfbuzzjs-1.6.4.tgz",
+  "integrity": "sha512-T/PyfhVt1gGR2Tkf5KJUj1DQFkVBXHw552lS1iLEEDhV1Lukb3eq1pk2ov85kgbT2YUiZtJBTak9w+M7YgzUEQ==",
+  "sha256": "62415fe6bad92ef16f3e5d2dbed6c66a4adec7f5a59c6d27084811c92cce1ba5",
+  "memoryPages": 1040
+}

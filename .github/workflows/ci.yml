@@ -1022,6 +1022,13 @@ jobs:
         run: npx tsx scripts/pmd-font-ots.ts python
         timeout-minutes: 3
 
+      # The vendored HarfBuzz subsetter the rebuild runs is the file its pin
+      # names in the npm tarball (pin.json: integrity and sha256). Pinned by
+      # the same wiring test.
+      - name: HarfBuzz subset module matches its pinned tarball
+        run: node scripts/pmd-fonts/check-harfbuzz-pin.mjs
+        timeout-minutes: 2
+
       - name: Verify harness components stripped from client bundle
         run: node scripts/ci/verify-harness-stripped.mjs
 
