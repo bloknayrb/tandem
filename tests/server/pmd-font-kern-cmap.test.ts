@@ -34,11 +34,39 @@ const asObject = (pairs: Map<number, Map<number, number>>) =>
   Object.fromEntries([...pairs].map(([l, row]) => [l, Object.fromEntries(row)]));
 
 describe("legacy kern", () => {
-  it("reads past a subtable whose stored length wrapped", () => {
+  it("walks subtables as the shaper does: the last one runs to the table's end", () => {
     const big: Pair[] = Array.from({ length: 11_000 }, (_, i) => [1, i + 2, -1]);
-    const pairs = readKern(kern([{ pairs: big }, { pairs: [[3, 4, 7]] }]), 20_000);
-    expect(pairs.get(1)?.size).toBe(11_000);
-    expect(pairs.get(3)?.get(4)).toBe(7);
+    // Its stored length wrapped, but as the last subtable it is read whole.
+    const last = readKern(kern([{ pairs: [[3, 4, 7]] }, { pairs: big }]), 20_000);
+    expect(last.get(1)?.size).toBe(11_000);
+    expect(last.get(3)?.get(4)).toBe(7);
+    // Not the last: the stored length is too short for its pairs, so the
+    // shaper skips it, and so does Tandem.
+    const first = readKern(kern([{ pairs: big }, { pairs: [] }]), 20_000);
+    expect(first.has(1)).toBe(false);
+  });
+
+  it("follows a padded subtable's stored length to the next one", () => {
+    const w = new Writer();
+    w.u16(0).u16(2);
+    w.u16(0).u16(24).u16(1).u16(1).u16(0).u16(0).u16(0).u16(1).u16(2).i16(5).u32(0);
+    w.u16(0).u16(20).u16(1).u16(1).u16(0).u16(0).u16(0).u16(3).u16(4).i16(6);
+    expect(asObject(readKern(w.done(), 10))).toEqual({ 1: { 2: 5 }, 3: { 4: 6 } });
+  });
+
+  it("keeps the first copy of a pair repeated in one subtable", () => {
+    const pairs = readKern(
+      kern([
+        {
+          pairs: [
+            [1, 2, -10],
+            [1, 2, -10],
+          ],
+        },
+      ]),
+      10,
+    );
+    expect(pairs.get(1)?.get(2)).toBe(-10);
   });
 
   it("sums subtables, as the shaper does, override bit or not", () => {
@@ -120,6 +148,12 @@ describe("cmap subtable choice", () => {
     w.bytes(format4(0x41, 1)).bytes(format4(0xf041, 2));
     return w.done();
   }
+
+  it("refuses a symbol subtable it cannot read rather than read the Unicode one", () => {
+    const b = both();
+    new DataView(b.buffer).setUint16(52, 6);
+    expect(() => readCmap(b, 3)).toThrow(/cmap-format/);
+  });
 
   it("takes the symbol subtable whenever the face has one, as the shaper does", () => {
     const cm = readCmap(both(), 3);

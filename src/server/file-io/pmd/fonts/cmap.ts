@@ -4,11 +4,13 @@
  * face carries no other subtable kind: no format 14 variation sequences, no
  * Macintosh or legacy formats (ADR-063 rule 5).
  *
- * Which subtable is read, in the shaper's order (read-fonts' `Charmap`, which
- * harfrust uses, and HarfBuzz, harfbuzz#1918): Windows symbol (3,0) whenever
- * there is one, then Windows full-repertoire (3,10) or Unicode full
- * (0,4 / 0,6) at format 12, then Windows BMP (3,1) or Unicode BMP (0,0-0,3)
- * at format 4 or 12. A symbol face is written
+ * Which subtable is read: the one the shaper reads (read-fonts'
+ * `best_subtable`, which harfrust uses, after HarfBuzz, harfbuzz#1918):
+ * Windows symbol (3,0) whenever there is one, then Windows full-repertoire
+ * (3,10), Unicode full (0,6 / 0,4), Windows BMP (3,1) and Unicode BMP
+ * (0,3 to 0,0), each in the first record of a format the shaper takes. A face
+ * whose chosen subtable is not format 4 or 12 is refused rather than read
+ * from another subtable that maps differently. A symbol face is written
  * back as a symbol (3,0) subtable, so browsers and the engine keep mapping it
  * the same way.
  */
@@ -37,17 +39,20 @@ interface Record {
   format: number;
 }
 
-const PREFERENCE: [platform: number, encoding: number, formats: number[]][] = [
-  [3, 0, [4]],
-  [3, 10, [12]],
-  [0, 6, [12]],
-  [0, 4, [12]],
-  [3, 1, [4, 12]],
-  [0, 3, [4, 12]],
-  [0, 2, [4]],
-  [0, 1, [4]],
-  [0, 0, [4]],
+/** The shaper's order of (platform, encoding) pairs. */
+const PREFERENCE: [platform: number, encoding: number][] = [
+  [3, 0],
+  [3, 10],
+  [0, 6],
+  [0, 4],
+  [3, 1],
+  [0, 3],
+  [0, 2],
+  [0, 1],
+  [0, 0],
 ];
+/** Formats read-fonts takes a subtable of; Tandem reads 4 and 12 and refuses the rest. */
+const SHAPER_FORMATS = new Set([0, 4, 6, 10, 12, 13]);
 
 export function readCmap(b: Uint8Array, numGlyphs: number): CharMap {
   const r = new Reader(b, "cmap");
@@ -58,12 +63,14 @@ export function readCmap(b: Uint8Array, numGlyphs: number): CharMap {
     const at = r.u32(8 + 8 * i);
     records.push({ platform: r.u16(4 + 8 * i), encoding: r.u16(6 + 8 * i), at, format: r.u16(at) });
   }
-  for (const [platform, encoding, formats] of PREFERENCE) {
+  for (const [platform, encoding] of PREFERENCE) {
     const rec = records.find(
-      (x) => x.platform === platform && x.encoding === encoding && formats.includes(x.format),
+      (x) => x.platform === platform && x.encoding === encoding && SHAPER_FORMATS.has(x.format),
     );
-    if (rec)
-      return { symbol: platform === 3 && encoding === 0, map: readSubtable(r, rec, numGlyphs) };
+    if (!rec) continue;
+    // The subtable the shaper would use; any other would map differently.
+    if (rec.format !== 4 && rec.format !== 12) refuse("cmap-format", `format ${rec.format}`);
+    return { symbol: platform === 3 && encoding === 0, map: readSubtable(r, rec, numGlyphs) };
   }
   return refuse("cmap-none");
 }

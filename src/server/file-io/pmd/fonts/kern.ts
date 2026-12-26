@@ -13,7 +13,10 @@
  *
  * `kern` is optional, so a fault in it drops the table and never refuses the
  * face: a pair naming a glyph past the face's count is skipped, as the
- * shaper's lookup never matches it, and any other fault drops every pair.
+ * shaper's lookup never matches it, a subtable too short for its pairs is
+ * skipped, as the shaper fails to parse it, and any other fault drops every
+ * pair. A face that also has GPOS keeps its `kern` too, because the shaper
+ * applies `kern` whenever GPOS has no `kern` feature.
  */
 
 import { FontRefusal, Reader, Writer } from "./sfnt.js";
@@ -42,14 +45,16 @@ function readPairs(r: Reader, numGlyphs: number): KernPairs {
   let at = 4;
   let total = 0;
   for (let t = 0; t < count && at < r.length; t++) {
-    const coverage = r.u16(at + 4);
-    const format = coverage >> 8;
-    // A format 0 subtable's real length follows from its pair count; the
-    // stored u16 length wraps once a subtable holds more than about 10,900
-    // pairs, which fonts in the wild do.
-    const length = format === 0 ? 14 + 6 * r.u16(at + 6) : r.u16(at + 2);
+    // As read-fonts walks them: each subtable's stored length, except that
+    // the last runs to the end of the table (fonts use that to pass the u16
+    // limit), and a zero length ends the walk.
+    const length = t === count - 1 ? r.length - at : r.u16(at + 2);
+    if (length === 0) break;
     if (length < 6) return new Map();
-    if (format === 0 && (coverage & (HORIZONTAL | CROSS_STREAM)) === HORIZONTAL) {
+    const coverage = r.u16(at + 4);
+    const usable = coverage >> 8 === 0 && (coverage & (HORIZONTAL | CROSS_STREAM)) === HORIZONTAL;
+    // A subtable too short for its pairs fails to parse there and is skipped.
+    if (usable && 14 + 6 * r.u16(at + 6) <= length) {
       total += readFormat0(r, at + 6, numGlyphs, pairs);
       if (total > MAX_PAIRS) return new Map();
     }
@@ -61,11 +66,14 @@ function readPairs(r: Reader, numGlyphs: number): KernPairs {
 function readFormat0(r: Reader, at: number, numGlyphs: number, pairs: KernPairs): number {
   const n = r.u16(at);
   r.slice(at + 8, 6 * n); // every pair in bounds before any is read
+  // The shaper's binary search finds one of a pair's copies; keep the first.
+  const seen = new Set<number>();
   for (let i = 0; i < n; i++) {
     const p = at + 8 + 6 * i;
     const left = r.u16(p);
     const right = r.u16(p + 2);
-    if (left >= numGlyphs || right >= numGlyphs) continue;
+    if (left >= numGlyphs || right >= numGlyphs || seen.has(left * 0x10000 + right)) continue;
+    seen.add(left * 0x10000 + right);
     let row = pairs.get(left);
     if (!row) {
       row = new Map();
