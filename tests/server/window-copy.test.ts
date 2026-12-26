@@ -7,7 +7,7 @@
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 vi.mock(import("../../src/server/platform"), async (importOriginal) => {
@@ -57,18 +57,24 @@ import { setCtrlMode } from "../helpers/ctrl-mode.js";
 
 const COPY_ID = "11111111-2222-4333-8444-555555555555";
 let tmpDir: string;
+/**
+ * Removed only when the whole file is done. Several tests open the same words,
+ * and a file that is gone looks renamed to the next one with those words: rename
+ * recovery then hands it the first test's stored comments, if they were written
+ * by then.
+ */
+const tmpDirs: string[] = [];
 
 beforeEach(async () => {
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   setActiveDocId(null);
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-wcopy-"));
+  tmpDirs.push(tmpDir);
   await fs.rm(docBackupsRoot(resolveAppDataDir()), { recursive: true, force: true });
   setCtrlMode("tandem");
 });
-afterEach(async () => {
-  await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-});
 afterAll(async () => {
+  for (const dir of tmpDirs) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   await teardownFileAppDataDir();
 });
 
