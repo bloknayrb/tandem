@@ -14,6 +14,7 @@ import {
   MAX_HELD_BYTES,
   releaseAllPmdFaces,
   releasePmdFaces,
+  syncPmdFaces,
   windowEngine,
 } from "../../src/client/utils/pmd-faces.js";
 
@@ -129,6 +130,61 @@ describe("acquirePmdFaces", () => {
     await acquirePmdFaces("a", "s", { x: fam(1) }, [{ family: fam(1), bytes: bytes(1) }]);
     const [face] = [...added];
     expect(face.source).toBeInstanceOf(Uint8Array);
+  });
+
+  it("reads no inherited key as an asset's family", async () => {
+    await acquirePmdFaces("a", "s", { x: fam(1) }, [{ family: fam(1), bytes: bytes(1) }]);
+    expect(familyFor("a", "constructor")).toBeNull();
+    expect(familyFor("a", "x")).toBe(fam(1));
+  });
+
+  it("holds no set while it is still loading", async () => {
+    let open = () => {};
+    gate = new Promise((r) => {
+      open = r;
+    });
+    const loading = acquirePmdFaces("a", "s", { x: fam(1) }, [{ family: fam(1), bytes: bytes(1) }]);
+    expect(holdsFaceSet("a", "s")).toBe(false);
+    open();
+    expect(await loading).toBe(true);
+    expect(holdsFaceSet("a", "s")).toBe(true);
+  });
+
+  it("refuses a held family arriving at another size", async () => {
+    await acquirePmdFaces("a", "s", { x: fam(1) }, [{ family: fam(1), bytes: bytes(1, 16) }]);
+    expect(
+      await acquirePmdFaces("b", "s", { x: fam(1) }, [{ family: fam(1), bytes: bytes(1, 32) }]),
+    ).toBe(false);
+  });
+});
+
+describe("syncPmdFaces", () => {
+  it("loads nothing for a document closed while its answer was on the way", async () => {
+    let answer = (_: Response) => {};
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((r) => {
+          answer = r;
+        }),
+    );
+    const body = {
+      faceSet: "f".repeat(64),
+      families: { x: fam(1) },
+      faces: [{ family: fam(1), data: btoa("abcd") }],
+    };
+    const syncing = syncPmdFaces("a", "k");
+    await Promise.resolve();
+    releasePmdFaces("a");
+    answer(new Response(JSON.stringify(body), { status: 200 }));
+    expect(await syncing).toBe("stale");
+    expect(added.size).toBe(0);
+    // Open again: this time it loads.
+    const again = syncPmdFaces("a", "k");
+    await Promise.resolve();
+    answer(new Response(JSON.stringify(body), { status: 200 }));
+    expect(await again).toBe("loaded");
+    expect(familyFor("a", "x")).toBe(fam(1));
   });
 });
 

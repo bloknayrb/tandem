@@ -6,8 +6,9 @@
  *
  * Answers are cached by the face set's hash (`pmd/font-assets.ts`): the last
  * two rebuilt sets, and up to `NEGATIVE_MAX` sets that failed. A refusal is the
- * file's and deterministic, so it is remembered at once; a timeout or a crash
- * is remembered only the second time, since it may have been the machine's.
+ * file's and deterministic, so it is remembered at once; a timeout (the job's
+ * own, or a rebuild budget's `face-time` / `file-time`) or a crash is
+ * remembered only the second time, since it may have been the machine's.
  * A busy answer is never remembered.
  */
 import type { FontAsset, FontsOutcome } from "./pmd/font-assets.js";
@@ -25,6 +26,17 @@ const rebuilt = new Map<string, FontsOutcome & { ok: true }>();
 const refused = new Map<string, { reason: string; id?: string }>();
 const failedOnce = new Map<string, true>();
 let running = false;
+
+/** Refusals a loaded machine can cause as well as the file. */
+const MAYBE_MACHINE = new Set(["face-time", "file-time"]);
+
+/** A failure that may have been the machine's: refused only the second time. */
+function failedMaybe(faceSet: string, reason: string, id?: string): void {
+  if (failedOnce.has(faceSet)) {
+    failedOnce.delete(faceSet);
+    remember(refused, faceSet, { reason, ...(id ? { id } : {}) }, NEGATIVE_MAX);
+  } else remember(failedOnce, faceSet, true, NEGATIVE_MAX);
+}
 
 function remember<V>(map: Map<string, V>, key: string, value: V, max: number): void {
   map.delete(key);
@@ -45,6 +57,10 @@ export async function rebuiltFonts(faceSet: string, assets: FontAsset[]): Promis
   running = true;
   try {
     const out = await run(assets);
+    if (!out.ok && MAYBE_MACHINE.has(out.reason)) {
+      failedMaybe(faceSet, out.reason, out.id);
+      return out;
+    }
     if (out.ok) remember(rebuilt, faceSet, out, POSITIVE_MAX);
     else
       remember(
@@ -58,8 +74,7 @@ export async function rebuiltFonts(faceSet: string, assets: FontAsset[]): Promis
   } catch (err) {
     const reason = err instanceof PmdPagesError && err.failure === "time" ? "time" : "crashed";
     if (err instanceof PmdPagesError && err.failure === "unavailable") return { ok: false, reason };
-    if (failedOnce.has(faceSet)) remember(refused, faceSet, { reason }, NEGATIVE_MAX);
-    else remember(failedOnce, faceSet, true, NEGATIVE_MAX);
+    failedMaybe(faceSet, reason);
     return { ok: false, reason };
   } finally {
     running = false;

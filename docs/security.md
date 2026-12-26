@@ -338,19 +338,25 @@ window loads fonts that anyone who sent the file chose. **Dark until an engine's
 (`PMD_EDIT_ON_PAGES`, `src/shared/pmd/edit-on-pages.ts`, rule 7): until then `GET /api/pmd/fonts`
 answers 404 and the window never asks. What bounds it once on:
 
-- **The window never sees the file's font bytes.** The server rebuilds each face in the pages
-  worker (`file-io/pmd/fonts/`, rule 5): it writes every table but the layout ones itself, from
-  values it read and checked, and keeps GSUB, GPOS and GDEF only as HarfBuzz's subsetter wrote
-  them and Tandem's walker then checked; hinting is dropped, CFF and variable faces are refused.
+- **The window never sees the file's font bytes.** The server rebuilds each face
+  (`file-io/pmd/fonts/`, rule 5): it writes every table but the layout ones itself, from values
+  it read and checked (OS/2 is the source's fixed-length block, numbers only, with its listed
+  fields cleaned), and keeps GSUB, GPOS and GDEF only as HarfBuzz's subsetter wrote them and
+  Tandem's walker then checked; hinting is dropped, CFF and variable faces are refused.
   A file's faces are refused all together, and its pages then stay a picture.
-- **Budgets per file**: at most 32 faces, 8 MB of assets and 8 MB rebuilt, 2 MB a rebuilt face,
-  2 s a face and 8 s a file, in a one-shot worker with a 256 MB heap, one at a time (a second
-  request answers 503 with `Retry-After`).
+- **Budgets per file**: at most 32 faces, 8 MB of assets and 8 MB rebuilt, 2 MB a rebuilt face.
+  2 s a face and 8 s a file are checked between the rebuild's stages and between faces, so a
+  single HarfBuzz call or walker pass is ended only by the job's own timer, 15 s from the
+  worker's start. The job runs in a one-shot worker with a 256 MB heap, one at a time (a second
+  request answers 503 with `Retry-After`); each face gets fresh HarfBuzz instances of a fixed
+  65 MiB of wasm memory, outside that heap cap, freed with the worker. A timeout is remembered
+  as a refusal only the second time it happens for the same set.
 - **Loaded one way only**: `new FontFace(family, bytes)` in `src/client/utils/pmd-faces.ts`,
   under a generated family (`pmd-` and 59 hex digits of the source face's sha256), never
   `@font-face`, `data:` or `blob:`, so the page's CSP never needs a font source added; at most
   64 MB across open documents, a face shared by documents counted once, and removed when the
-  last document holding it closes. `tests/client/pmd-faces.test.ts` scans `src/client` for
+  last document holding it closes (an answer that arrives after its document closed loads
+  nothing). `tests/client/pmd-faces.test.ts` scans `src/client` for
   any other way.
 - **Tandem's own window only**, loopback-only, JSON with `no-store` and
   `Cross-Origin-Resource-Policy: same-origin`, never a `font/*` response; not an AI surface

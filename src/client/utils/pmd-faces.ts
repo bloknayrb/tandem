@@ -74,13 +74,20 @@ interface Held {
 interface DocSet {
   generation: number;
   faceSet: string;
+  /** Asset id → family; a null-prototype object, so no asset id reads an inherited key. */
   families: Record<string, string>;
+  /** False while the set loads: until then the document holds none of it. */
+  loaded: boolean;
 }
 
 const held = new Map<string, Held>();
 const docs = new Map<string, DocSet>();
 let reserved = 0;
 let generations = 0;
+/** Bumped by every release, so a fetch begun before a close never loads after it. */
+const epochs = new Map<string, number>();
+let allEpoch = 0;
+const epochOf = (documentId: string) => `${allEpoch}:${epochs.get(documentId) ?? 0}`;
 
 async function digestOf(bytes: Uint8Array): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
@@ -99,24 +106,27 @@ function drop(documentId: string): void {
 
 /** Forget a closed document's faces; a face no other document holds is removed. */
 export function releasePmdFaces(documentId: string): void {
+  epochs.set(documentId, (epochs.get(documentId) ?? 0) + 1);
   drop(documentId);
 }
 
 /** Forget every document's faces (all tabs torn down). */
 export function releaseAllPmdFaces(): void {
+  allEpoch++;
   for (const id of [...docs.keys()]) drop(id);
 }
 
 /** Whether `documentId` holds the set `faceSet`, every face of it still loaded. */
 export function holdsFaceSet(documentId: string, faceSet: string): boolean {
   const d = docs.get(documentId);
-  if (!d || d.faceSet !== faceSet) return false;
+  if (!d?.loaded || d.faceSet !== faceSet) return false;
   return Object.values(d.families).every((f) => held.get(f)?.holders.has(documentId));
 }
 
 /** The family a document's asset id draws with, once its set is loaded. */
 export function familyFor(documentId: string, assetId: string): string | null {
-  return docs.get(documentId)?.families[assetId] ?? null;
+  const families = docs.get(documentId)?.families;
+  return families && Object.hasOwn(families, assetId) ? families[assetId] : null;
 }
 
 /** Whether `faces` and `families` name a well-formed set: generated names, each face once. */
@@ -154,7 +164,8 @@ async function loadFace(f: FaceBytes, current: () => boolean): Promise<"ok" | "g
   const digest = await digestOf(f.bytes);
   if (!current()) return "gone";
   const h = held.get(f.family);
-  if (!h) return "bad";
+  // Same family, other bytes: refused, and the cap stays counted at the held size.
+  if (!h || h.size !== f.bytes.length) return "bad";
   if (h.digest === "") h.digest = digest;
   else if (h.digest !== digest) return "bad";
   if (h.face) return "ok";
@@ -181,7 +192,7 @@ export async function acquirePmdFaces(
 ): Promise<boolean> {
   drop(documentId);
   const generation = ++generations;
-  docs.set(documentId, { generation, faceSet, families: {} });
+  docs.set(documentId, { generation, faceSet, families: Object.create(null), loaded: false });
   const current = () => docs.get(documentId)?.generation === generation;
   // Reserve the new bytes before any wait, so two loads cannot both pass the cap.
   if (!wellFormed(families, faces) || !reserve(documentId, faces)) return fail(documentId, current);
@@ -195,7 +206,12 @@ export async function acquirePmdFaces(
     return fail(documentId, current);
   }
   if (!current()) return false;
-  docs.set(documentId, { generation, faceSet, families: { ...families } });
+  docs.set(documentId, {
+    generation,
+    faceSet,
+    families: Object.assign(Object.create(null), families),
+    loaded: true,
+  });
   return true;
 }
 
@@ -225,6 +241,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * fetch when the document already holds the set the server names.
  */
 export async function syncPmdFaces(documentId: string, key: string): Promise<FacesResult> {
+  const epoch = epochOf(documentId);
   const have = docs.get(documentId)?.faceSet ?? "";
   let answer = await fetchFonts(documentId, key, have);
   if (answer.kind === "same") {
@@ -232,6 +249,8 @@ export async function syncPmdFaces(documentId: string, key: string): Promise<Fac
     answer = await fetchFonts(documentId, key, "");
   }
   if (answer.kind !== "faces") return answer.kind === "same" ? "unavailable" : answer.kind;
+  // Closed (or every tab torn down) while the answer was on its way.
+  if (epochOf(documentId) !== epoch) return "stale";
   const ok = await acquirePmdFaces(documentId, answer.faceSet, answer.families, answer.faces);
   return ok ? "loaded" : "refused";
 }
