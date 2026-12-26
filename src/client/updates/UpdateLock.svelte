@@ -38,6 +38,8 @@ function reopen(): void {
 
 <style>
   .update-lock {
+    /* index.html's reset takes the browser's own centering away. */
+    margin: auto;
     max-width: min(420px, 92vw);
     padding: var(--tandem-space-6);
     color: var(--tandem-fg);
