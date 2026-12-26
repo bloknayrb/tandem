@@ -603,7 +603,7 @@ An OpenCode you open yourself is separate from this one: the setup wizard connec
 
 #### Using Codex instead
 
-The desktop app can also run [OpenAI Codex](https://developers.openai.com/codex) in Claude's place. Install Codex and sign in to it, then pick **Codex** under **Settings → AI Assistant → Assistant Tandem runs**. It uses your OpenAI plan. It works as OpenCode does above: only on documents open in Tandem, with no commands and no other files, a card before it changes text or files, and the same start modes and idle stop. Tandem runs Codex 0.179 and 0.180, the versions it was tested with, and doesn't start any other.
+The desktop app can also run [OpenAI Codex](https://developers.openai.com/codex) in Claude's place. Install Codex and sign in to it, then pick **Codex** under **Settings → AI Assistant → Assistant Tandem runs**. It uses your Codex sign-in, so its work counts against that account's plan. It works as OpenCode does above: only on documents open in Tandem, with no commands and no other files, a card before it changes text or files, and the same start modes and idle stop. Tandem runs Codex 0.179 and 0.180, the versions it was tested with, and doesn't start any other.
 
 A Codex you open yourself is separate from this one. Connect it with the setup wizard, and Tandem can wake it when you comment, reply or chat; the switch is under **Settings → AI Assistant → Codex**. If it stays quiet, see [Codex doesn't react to my comments](troubleshooting.md#codex-doesnt-react-to-my-comments).
 
@@ -760,8 +760,8 @@ Many sections end with a link to a related one on another page. The bottom of th
   ![Settings → AI Assistant scrolled to the Tandem's Claude section, set to Wait until I click Start and Keep it running in the background](screenshots/25-settings-tandems-claude.png)
 - **Claude working folder** — The folder Tandem's Claude starts in, from its next start. Empty means your home folder. Type a path and click **Save**, use **Choose folder…** in the desktop app, or **Reset to default**. If you go to another page with a path you haven't saved, Tandem asks whether to keep editing or discard it. Closing Settings discards it.
 - **How long before AI notices selected text** — How long you must hold a selection still, from 0.5 to 3 seconds (1 second by default).
-- **Codex** — **Wake Codex when I comment, reply or chat**: whether Tandem wakes a Codex session you opened yourself. On by default; each wake starts a Codex turn, which uses your OpenAI plan.
 - **Real-time updates** — How a Claude Code session you started yourself hears about your comments as they happen, including the Tandem plugin's install commands with a Copy button. See [Real-Time Push](#real-time-push-recommended).
+- **Codex** — **Wake Codex when I comment, reply or chat**: whether Tandem wakes a Codex session you opened yourself. On by default; each wake starts a Codex turn, which uses your OpenAI plan.
 
 The Tandem's Claude, Claude working folder and Real-time updates sections appear once Claude Code has been set up through the wizard; until then the page shows **Set up an AI app** with a **Connect AI…** button, and a link to one of those sections says what it needs.
 

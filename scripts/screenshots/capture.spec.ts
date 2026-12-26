@@ -769,6 +769,8 @@ test("03-side-panel", async ({ page }) => {
         const expected = getComputedStyle(probe).color;
         probe.remove();
         const part = el.querySelector(t);
+        // An unknown token leaves both in the inherited colour, equal and wrong.
+        if (expected === getComputedStyle(el).color) return false;
         return part !== null && getComputedStyle(part).color === expected;
       },
       [tag, token] as const,
