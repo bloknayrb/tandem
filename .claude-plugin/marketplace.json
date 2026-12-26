@@ -10,9 +10,9 @@
     {
       "name": "tandem",
       "source": {
-        "source": "github",
-        "repo": "bloknayrb/tandem",
-        "ref": "v1.2.1"
+        "source": "archive",
+        "url": "https://github.com/bloknayrb/tandem/releases/download/v1.3.0/tandem-plugin-1.3.0.zip",
+        "sha256": "54355aac96e8cd487074c447d11110a97c6374e66e15539b0f1704ee779b9c85"
       },
       "description": "Edit and iterate on documents with any MCP-capable AI. Claude is the default and best-supported client today."
     }
