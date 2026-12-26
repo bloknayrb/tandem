@@ -32,7 +32,7 @@ import {
   type FontAsset,
   type FontSource,
   type FontsOutcome,
-  fontSource,
+  fontSourceOf,
   rebuildFonts,
 } from "./pmd/font-assets.js";
 import {
@@ -59,7 +59,8 @@ import { PmdSaveError } from "./pmd/save-error.js";
 export const MAX_KEPT = 2;
 
 export type PagesRequest =
-  | { id: number; kind: "init"; module: WasmModule }
+  /** `fonts`: whether to read each layout's font assets (ADR-063 rule 7: off while dark). */
+  | { id: number; kind: "init"; module: WasmModule; fonts?: boolean }
   | { id: number; kind: "layout"; key: string; text: string }
   | {
       id: number;
@@ -143,15 +144,14 @@ export type PagesReply =
 
 interface Kept {
   layout: PmdLayout;
-  /** The laid-out text, read again only for its font assets. */
-  text: string;
-  /** Its font assets, read once on first ask (the parse costs less than the layout did). */
+  /** Its font assets, read with the layout's own parse; absent while fonts are not offered. */
   fonts?: FontSource;
   hits: HitRow[][] | null;
   paths: BodyPaths;
 }
 
 let engine: WasmModule | null = null;
+let fontsWanted = false;
 const kept = new Map<string, Kept>();
 
 function keep(key: string, layout: Kept): void {
@@ -173,6 +173,7 @@ function dispatch(message: PagesRequest): PagesReply {
   switch (message.kind) {
     case "init":
       engine = message.module;
+      fontsWanted = message.fonts === true;
       return { id, ok: true };
     case "layout":
       if (!engine) return { id, ok: false, failure: "gone" };
@@ -254,22 +255,27 @@ function pdfReply(id: number, message: Extract<PagesRequest, { kind: "pdf" }>): 
   return { id, ok: false, failure: "bad-output" };
 }
 
-/**
- * Plain JavaScript over the kept text, no wasm: an error here is the file's
- * fonts refused, and never costs the kept layout (`failed` would drop it).
- */
+/** A kept layout's font assets, read when it was laid out: no parse here, so nothing to time out. */
 function sourceReply(id: number, key: string, have: string): PagesReply {
   const entry = kept.get(key);
   if (!entry) return { id, ok: false, failure: "gone" };
   keep(key, entry); // in use: kept ahead of a layout no one has asked for since
+  const read = entry.fonts ?? { ok: false, reason: "font-asset" };
+  const same = read.ok && read.faceSet === have;
+  return { id, ok: true, source: same ? { ok: true, faceSet: read.faceSet, same: true } : read };
+}
+
+/**
+ * Plain JavaScript over the container the layout already parsed, no wasm: an
+ * error here is the file's fonts refused, and never costs the layout.
+ */
+function readFonts(parsed: ReturnType<typeof parseContainer>): FontSource {
+  if (!parsed.ok) return { ok: false, reason: "not-pmd" };
   try {
-    entry.fonts ??= fontSource(entry.text);
-    const read = entry.fonts;
-    const same = read.ok && read.faceSet === have;
-    return { id, ok: true, source: same ? { ok: true, faceSet: read.faceSet, same: true } : read };
+    return fontSourceOf(parsed.container);
   } catch (err) {
     console.error("[pmd-pages] fonts source failed:", err instanceof Error ? err.name : "unknown");
-    return { id, ok: true, source: { ok: false, reason: "font-asset" } };
+    return { ok: false, reason: "font-asset" };
   }
 }
 
@@ -305,7 +311,7 @@ function layOutText(
       if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;
     }
   }
-  keep(key, { layout, text: prepared.text, hits, paths });
+  keep(key, { layout, hits, paths, ...(fontsWanted ? { fonts: readFonts(parsed) } : {}) });
   const { hadLayout, replacedImages } = prepared;
   const laidOut = {
     info: layout.info,

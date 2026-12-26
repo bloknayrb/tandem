@@ -92,7 +92,7 @@ let generations = 0;
 const syncs = new Map<string, number>();
 let syncCount = 0;
 /** A set still loading, so a sync naming the same set waits for it rather than fetching again. */
-const loading = new Map<string, { faceSet: string; done: Promise<boolean> }>();
+const loading = new Map<string, { faceSet: string; done: Promise<AcquireResult> }>();
 /** The set this window last turned down for a document (cap, bad family): not fetched again. */
 const turnedDown = new Map<string, string>();
 
@@ -194,12 +194,24 @@ async function loadFace(f: FaceBytes, current: () => boolean): Promise<"ok" | "g
  * nothing held for it) on a bad family, a family whose bytes differ from the
  * held ones, the cap, a face that fails to load, or a close meanwhile.
  */
-export function acquirePmdFaces(
+export async function acquirePmdFaces(
   documentId: string,
   faceSet: string,
   families: Record<string, string>,
   faces: FaceBytes[],
 ): Promise<boolean> {
+  return (await startAcquire(documentId, faceSet, families, faces)) === "loaded";
+}
+
+/** "gone": overtaken by a newer acquire, or the document closed, meanwhile. */
+type AcquireResult = "loaded" | "refused" | "gone";
+
+function startAcquire(
+  documentId: string,
+  faceSet: string,
+  families: Record<string, string>,
+  faces: FaceBytes[],
+): Promise<AcquireResult> {
   const done = acquireNow(documentId, faceSet, families, faces);
   const entry = { faceSet, done };
   loading.set(documentId, entry);
@@ -209,13 +221,24 @@ export function acquirePmdFaces(
   return done;
 }
 
+/** Stop counting `documentId` as holding any family outside `keep`; a face no one holds is removed. */
+function releaseExcept(documentId: string, keep: Set<string>): void {
+  for (const [family, h] of held) {
+    if (keep.has(family) || !h.holders.delete(documentId) || h.holders.size > 0) continue;
+    held.delete(family);
+    reserved -= h.size;
+    if (h.face) document.fonts.delete(h.face);
+  }
+}
+
 async function acquireNow(
   documentId: string,
   faceSet: string,
   families: Record<string, string>,
   faces: FaceBytes[],
-): Promise<boolean> {
-  drop(documentId);
+): Promise<AcquireResult> {
+  // Faces the new set shares with the old stay loaded; only the old set's others go.
+  releaseExcept(documentId, new Set(faces.map((f) => f.family)));
   const generation = ++generations;
   docs.set(documentId, { generation, faceSet, families: Object.create(null), loaded: false });
   const current = () => docs.get(documentId)?.generation === generation;
@@ -224,25 +247,26 @@ async function acquireNow(
   try {
     for (const f of faces) {
       const r = await loadFace(f, current);
-      if (r === "gone") return false;
+      if (r === "gone") return "gone";
       if (r === "bad") return fail(documentId, current);
     }
   } catch {
     return fail(documentId, current);
   }
-  if (!current()) return false;
+  if (!current()) return "gone";
   docs.set(documentId, {
     generation,
     faceSet,
     families: Object.assign(Object.create(null), families),
     loaded: true,
   });
-  return true;
+  return "loaded";
 }
 
-function fail(documentId: string, current: () => boolean): false {
-  if (current()) drop(documentId);
-  return false;
+function fail(documentId: string, current: () => boolean): "refused" | "gone" {
+  if (!current()) return "gone";
+  drop(documentId);
+  return "refused";
 }
 
 function fromBase64(s: string): Uint8Array | null {
@@ -308,17 +332,19 @@ export async function syncPmdFaces(
   // A refused set: the pages go back to a picture, so the document holds no older set either.
   if (answer.kind === "refused") drop(documentId);
   if (answer.kind !== "faces") return answer.kind === "same" ? "unavailable" : answer.kind;
-  const ok = await acquirePmdFaces(documentId, answer.faceSet, answer.families, answer.faces);
-  if (!ok && !late()) turnedDown.set(documentId, answer.faceSet);
-  return ok ? "loaded" : "refused";
+  const r = await startAcquire(documentId, answer.faceSet, answer.families, answer.faces);
+  if (r === "refused" && !late()) turnedDown.set(documentId, answer.faceSet);
+  return outcome(r);
 }
+
+const outcome = (r: AcquireResult): FacesResult => (r === "gone" ? "stale" : r);
 
 /** The outcome for a set the server says the window has, or null to fetch it. */
 async function knownSet(documentId: string, faceSet: string): Promise<FacesResult | null> {
   if (holdsFaceSet(documentId, faceSet)) return "loaded";
   if (turnedDown.get(documentId) === faceSet) return "refused";
   const pending = loading.get(documentId);
-  if (pending?.faceSet === faceSet) return (await pending.done) ? "loaded" : "refused";
+  if (pending?.faceSet === faceSet) return outcome(await pending.done);
   return null;
 }
 

@@ -28,6 +28,7 @@ import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
 import type { FontSource } from "./pmd/font-assets.js";
 import { pagesKey, type WasmModule, wasm } from "./pmd/layout-engine.js";
+import { workerReadsFonts } from "./pmd-fonts-offered.js";
 import type {
   LaidOut,
   PageHits,
@@ -155,7 +156,9 @@ function start(): Promise<Worker> {
     w.on("messageerror", crashed);
     w.on("exit", crashed);
     w.unref();
-    return send(w, { kind: "init", module }, LAYOUT_TIME_LIMIT_MS).then(() => w);
+    return send(w, { kind: "init", module, fonts: workerReadsFonts() }, LAYOUT_TIME_LIMIT_MS).then(
+      () => w,
+    );
   });
   ready.catch(() => {
     ready = null;

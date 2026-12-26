@@ -1,14 +1,9 @@
 import type { Request, Response } from "express";
-import {
-  editOnPagesAnywhere,
-  PMD_EDIT_ON_PAGES,
-  type PmdPagesEngine,
-} from "../../../shared/pmd/edit-on-pages.js";
 import type { FontSource } from "../../file-io/pmd/font-assets.js";
 import { rebuiltFonts } from "../../file-io/pmd-fonts.js";
+import { fontsOffered } from "../../file-io/pmd-fonts-offered.js";
 import { fontsSource, PmdPagesError } from "../../file-io/pmd-pages.js";
 import type { OwnWindowPolicy } from "../../models/own-window.js";
-import { isTauriSidecar } from "../../platform.js";
 import { failed, front, heldLayout, layOutOnce, stale } from "./pmd-pages.js";
 
 /**
@@ -26,23 +21,6 @@ import { failed, front, heldLayout, layOutOnce, stale } from "./pmd-pages.js";
  * never an AI surface (rule 10: no MCP tool or channel route reads it). JSON,
  * never a `font/*` response, so no page can load the route as a font.
  */
-
-/** The desktop app's engine, which the server knows; elsewhere the window's browser decides. */
-function sidecarEngine(platform: NodeJS.Platform = process.platform): PmdPagesEngine | null {
-  if (platform === "win32") return "msedge";
-  if (platform === "darwin") return "webkit";
-  return null; // WebKitGTK is never offered editing on pages.
-}
-
-export function fontsOffered(
-  flags: Record<PmdPagesEngine, boolean> = PMD_EDIT_ON_PAGES,
-  sidecar = isTauriSidecar(),
-  platform: NodeJS.Platform = process.platform,
-): boolean {
-  if (!sidecar) return editOnPagesAnywhere(flags);
-  const engine = sidecarEngine(platform);
-  return engine !== null && flags[engine];
-}
 
 const KEY = /^[0-9a-f]{64}:[0-9a-f]{16}$/;
 const FACE_SET = /^[0-9a-f]{64}$/;

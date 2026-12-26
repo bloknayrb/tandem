@@ -18,7 +18,12 @@
 import { createHash } from "node:crypto";
 import { PMD_ASSET_ID } from "../../../shared/pmd/view-data.js";
 import { strictBase64 } from "./assets.js";
-import { type PmdSection, parseContainer, serializeContainer } from "./container.js";
+import {
+  type PmdContainer,
+  type PmdSection,
+  parseContainer,
+  serializeContainer,
+} from "./container.js";
 import { FILE_FACES_MAX, FILE_FONTS_MAX_BYTES, rebuildFile } from "./fonts/rebuild.js";
 
 const FONT_TYPES = new Set(["font/ttf", "font/otf"]);
@@ -67,12 +72,17 @@ function readFontAsset(section: PmdSection): FontAsset | null | "bad" {
 export function fontSource(text: string, have = ""): FontSource {
   const parsed = parseContainer(text);
   if (!parsed.ok) return { ok: false, reason: "not-pmd" };
+  return fontSourceOf(parsed.container, have);
+}
+
+/** `fontSource` of a container already parsed (the pages worker's, at layout time). */
+export function fontSourceOf(container: PmdContainer, have = ""): FontSource {
   const assets: FontAsset[] = [];
   const seen = new Set<string>();
   const distinct = new Set<string>();
   const hash = createHash("sha256");
   let bytes = 0;
-  for (const section of parsed.container.sections) {
+  for (const section of container.sections) {
     if (section.name !== "asset") continue;
     // The first asset of an id is the asset, whatever its type (a repeat makes the file invalid).
     const id = section.marker.split(" ")[1] ?? "";

@@ -24,12 +24,20 @@ vi.mock(
   () => ({ getDocument: (id: string) => ydocs.get(id) }) as never,
 );
 
+// The pages worker reads font assets only where faces are offered; the real
+// `fontsOffered` is pinned by its own describe below.
+vi.mock(import("../../src/server/file-io/pmd-fonts-offered.js"), async (orig) => {
+  const real = await orig();
+  return { ...real, workerReadsFonts: () => true } as never;
+});
+
 import * as Y from "yjs";
 import { mdastToYDoc } from "../../src/server/file-io/mdast-ydoc.js";
 import { loadPmd } from "../../src/server/file-io/pmd/file.js";
 import { clearPmdFontsCache } from "../../src/server/file-io/pmd-fonts.js";
+import { fontsOffered } from "../../src/server/file-io/pmd-fonts-offered.js";
 import { shutdownPmdPages } from "../../src/server/file-io/pmd-pages.js";
-import { fontsOffered, makePmdFontsHandler } from "../../src/server/mcp/routes/pmd-fonts.js";
+import { makePmdFontsHandler } from "../../src/server/mcp/routes/pmd-fonts.js";
 import { clearPmdPagesState, makePmdPagesHandler } from "../../src/server/mcp/routes/pmd-pages.js";
 import type { OwnWindowPolicy } from "../../src/server/models/own-window.js";
 

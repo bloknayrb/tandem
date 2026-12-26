@@ -315,6 +315,42 @@ describe("syncPmdFaces", () => {
     expect(await syncing).toBe("stale");
     expect(added.size).toBe(0);
   });
+
+  it("keeps a face the new set shares with the old one loaded, untouched", async () => {
+    const a = { family: fam(1), bytes: bytes(1) };
+    await acquirePmdFaces("a", "s1", { x: fam(1), y: fam(2) }, [
+      a,
+      { family: fam(2), bytes: bytes(2) },
+    ]);
+    const before = [...added].find((f) => f.family === fam(1));
+    await acquirePmdFaces("a", "s2", { x: fam(1), z: fam(3) }, [
+      a,
+      { family: fam(3), bytes: bytes(3) },
+    ]);
+    expect(families()).toEqual([fam(1), fam(3)]);
+    expect([...added].find((f) => f.family === fam(1))).toBe(before);
+  });
+
+  it("tells a sync overtaken mid-load apart from a refusal", async () => {
+    let open = () => {};
+    gate = new Promise((r) => {
+      open = r;
+    });
+    const set = (n: number) => ({
+      faceSet: String(n).repeat(64),
+      families: { x: fam(n) },
+      faces: [{ family: fam(n), data: btoa(`f${n}`) }],
+    });
+    let n = 0;
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(set(++n))));
+    const first = syncPmdFaces("a", "k1");
+    await new Promise((r) => setTimeout(r, 0));
+    const second = syncPmdFaces("a", "k2");
+    await new Promise((r) => setTimeout(r, 0));
+    open();
+    expect(await first).toBe("stale");
+    expect(await second).toBe("loaded");
+  });
 });
 
 describe("windowEngine", () => {

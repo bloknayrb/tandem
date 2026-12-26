@@ -25,13 +25,13 @@ describe("pmd pages worker", () => {
     quiet.mockRestore();
   });
 
-  it("reads a kept layout's font assets, and keeps the layout when that read fails", async () => {
+  it("reads a layout's font assets when it is laid out, only while faces are offered", async () => {
     const root = path.resolve(import.meta.dirname, "../../..");
     const module = await WebAssembly.compile(
       readFileSync(path.join(root, "vendor/pmd-web/pmd.wasm")),
     );
     const ask = (m: object) => handle(m as Parameters<typeof handle>[0]);
-    ask({ id: 1, kind: "init", module });
+    ask({ id: 1, kind: "init", module, fonts: true });
     const text = readFileSync(path.join(root, "tests/fixtures/pmd/report.pmd"), "utf8");
     const laid = ask({ id: 2, kind: "layout", key: "r", text });
     expect(laid).toMatchObject({ id: 2, ok: true });
@@ -49,5 +49,13 @@ describe("pmd pages worker", () => {
     expect(same).toMatchObject({ ok: true, source: { same: true } });
     // The layout is still kept: a page still draws.
     expect(ask({ id: 6, kind: "page", key: "r", index: 0 })).toMatchObject({ ok: true });
+    // While faces are not offered, a layout keeps no font assets (and no text).
+    ask({ id: 7, kind: "init", module, fonts: false });
+    ask({ id: 8, kind: "layout", key: "d", text });
+    expect(ask({ id: 9, kind: "fonts-source", key: "d", have: "" })).toEqual({
+      id: 9,
+      ok: true,
+      source: { ok: false, reason: "font-asset" },
+    });
   });
 });
