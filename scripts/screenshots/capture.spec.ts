@@ -757,6 +757,24 @@ test("03-side-panel", async ({ page }) => {
   // (`WordDiff.svelte` renders them as `<del>` and `<ins>`).
   await expect(diff.locator("del").first()).toHaveCSS("text-decoration-line", "line-through");
   await expect(diff.locator("ins").first()).toBeVisible();
+  for (const [tag, token] of [
+    ["del", "--tandem-error-fg-strong"],
+    ["ins", "--tandem-success-fg-strong"],
+  ] as const) {
+    const usesToken = await diff.evaluate(
+      (el, [t, name]) => {
+        const probe = document.createElement("span");
+        probe.style.color = `var(${name})`;
+        el.append(probe);
+        const expected = getComputedStyle(probe).color;
+        probe.remove();
+        const part = el.querySelector(t);
+        return part !== null && getComputedStyle(part).color === expected;
+      },
+      [tag, token] as const,
+    );
+    expect(usesToken, `<${tag}> is not drawn in ${token}`).toBe(true);
+  }
   // The proposed wording landed rather than only the deletion rendering.
   await expect(diff).toContainText("ambitious");
   await expect(suggestionCard.locator("[data-testid^='accept-btn-']")).toBeVisible();
@@ -1114,7 +1132,7 @@ test("12-outline-rail", async ({ page }) => {
   await expect(rail).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("outline-panel")).toBeVisible();
   await expect(page.getByTestId("outline-search-input")).toBeVisible();
-  // welcome.md carries six headings across two levels; a flat document would
+  // welcome.md carries seven headings across two levels; a flat document would
   // produce a technically-correct screenshot of an empty tree.
   await expect(page.locator("[data-testid^='outline-heading-']")).not.toHaveCount(0);
   // Pin the suppression, or a future change to the completion key silently
