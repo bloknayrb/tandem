@@ -242,7 +242,7 @@ export class PmdPagesSession {
     this.refusal = null;
     const changed = this.pages?.key !== answer.pages.key;
     this.pages = answer.pages;
-    if (changed) syncFacesFor(this.documentId, answer.pages.key);
+    if (changed) syncFacesFor(this.documentId, answer.pages.key, () => !this.disposed);
     this.stale = this.changes !== since;
     if (changed) {
       this.forgetDrawn(answer.pages.pages);

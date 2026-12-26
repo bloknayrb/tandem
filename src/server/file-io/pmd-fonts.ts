@@ -31,24 +31,47 @@ export type FontsAnswer =
   | { ok: false; reason: string; id?: string; retry: true };
 
 const rebuilt = new Map<string, FontsOutcome & { ok: true }>();
-const refused = new Map<string, { reason: string; id?: string }>();
-const failedOnce = new Map<string, true>();
+/** `until`: a failure that may have been the machine's is refused for a while only. */
+const refused = new Map<string, { reason: string; id?: string; until?: number }>();
+/** When a set first failed in a way that may have been the machine's. */
+const failedOnce = new Map<string, number>();
+/** A second such failure counts only this long after the first: a retry under the same load is not one. */
+export const FAILED_AGAIN_MS = 60_000;
+/** How long a remembered machine-like failure refuses the set. */
+export const MACHINE_REFUSAL_MS = 10 * 60_000;
 /** The one job running, by face set: a second ask for the same set waits for it. */
 let running: { faceSet: string; job: Promise<FontsAnswer> } | null = null;
 
 /** Refusals a loaded machine can cause as well as the file. */
 const MAYBE_MACHINE = new Set(["face-time", "file-time"]);
 
-/** A failure that may have been the machine's: refused only the second time. */
+/**
+ * A failure that may have been the machine's: refused only when it fails
+ * again at least `FAILED_AGAIN_MS` after the first time, and then only for
+ * `MACHINE_REFUSAL_MS`.
+ */
 function failedMaybe(faceSet: string, reason: string, id?: string): FontsAnswer {
   const named = { reason, ...(id ? { id } : {}) };
-  if (failedOnce.has(faceSet)) {
+  const first = failedOnce.get(faceSet);
+  const now = Date.now();
+  if (first !== undefined && now - first >= FAILED_AGAIN_MS) {
     failedOnce.delete(faceSet);
-    remember(refused, faceSet, named, NEGATIVE_MAX);
+    remember(refused, faceSet, { ...named, until: now + MACHINE_REFUSAL_MS }, NEGATIVE_MAX);
     return { ok: false, ...named };
   }
-  remember(failedOnce, faceSet, true, NEGATIVE_MAX);
+  if (first === undefined) remember(failedOnce, faceSet, now, NEGATIVE_MAX);
   return { ok: false, ...named, retry: true };
+}
+
+/** A remembered refusal of `faceSet`, forgetting one whose time is up. */
+function refusalOf(faceSet: string): { reason: string; id?: string } | null {
+  const no = refused.get(faceSet);
+  if (!no) return null;
+  if (no.until !== undefined && Date.now() >= no.until) {
+    refused.delete(faceSet);
+    return null;
+  }
+  return { reason: no.reason, ...(no.id ? { id: no.id } : {}) };
 }
 
 function remember<V>(map: Map<string, V>, key: string, value: V, max: number): void {
@@ -64,7 +87,7 @@ export async function rebuiltFonts(faceSet: string, assets: FontAsset[]): Promis
     remember(rebuilt, faceSet, hit, POSITIVE_MAX);
     return hit;
   }
-  const no = refused.get(faceSet);
+  const no = refusalOf(faceSet);
   if (no) return { ok: false, ...no };
   if (running) return running.faceSet === faceSet ? running.job : { ok: false, reason: "busy" };
   const job = rebuildOnce(faceSet, assets);

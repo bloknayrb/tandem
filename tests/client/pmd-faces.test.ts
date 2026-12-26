@@ -265,6 +265,56 @@ describe("syncPmdFaces", () => {
     expect(familyFor("a", "x")).toBeNull();
     expect(added.size).toBe(0);
   });
+
+  it("does not fetch again a set the window turned down, until a close frees room", async () => {
+    const big = {
+      faceSet: "b".repeat(64),
+      families: { x: fam(7) },
+      faces: [{ family: fam(7), data: btoa("x".repeat(64)) }],
+    };
+    // Fill the cap with another document, so this set is turned down.
+    await acquirePmdFaces("other", "s", { x: fam(1) }, [
+      { family: fam(1), bytes: bytes(1, MAX_HELD_BYTES) },
+    ]);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return new Response(
+        JSON.stringify(url.includes("have=") ? { faceSet: big.faceSet, same: true } : big),
+      );
+    });
+    expect(await syncPmdFaces("a", "k1")).toBe("refused");
+    expect(await syncPmdFaces("a", "k2")).toBe("refused");
+    expect(asked).toHaveLength(2); // the second asked with have= and was told same
+    releasePmdFaces("other");
+    expect(await syncPmdFaces("a", "k3")).toBe("loaded");
+  });
+
+  it("stops at once for a session that no longer shows the document", async () => {
+    let answer = (_: Response) => {};
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((r) => {
+          answer = r;
+        }),
+    );
+    let shown = true;
+    const syncing = syncPmdFaces("a", "k", () => shown);
+    await Promise.resolve();
+    shown = false;
+    answer(
+      new Response(
+        JSON.stringify({
+          faceSet: "f".repeat(64),
+          families: { x: fam(1) },
+          faces: [{ family: fam(1), data: btoa("abcd") }],
+        }),
+      ),
+    );
+    expect(await syncing).toBe("stale");
+    expect(added.size).toBe(0);
+  });
 });
 
 describe("windowEngine", () => {

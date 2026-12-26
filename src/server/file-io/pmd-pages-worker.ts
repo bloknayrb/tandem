@@ -261,6 +261,7 @@ function pdfReply(id: number, message: Extract<PagesRequest, { kind: "pdf" }>): 
 function sourceReply(id: number, key: string, have: string): PagesReply {
   const entry = kept.get(key);
   if (!entry) return { id, ok: false, failure: "gone" };
+  keep(key, entry); // in use: kept ahead of a layout no one has asked for since
   try {
     entry.fonts ??= fontSource(entry.text);
     const read = entry.fonts;

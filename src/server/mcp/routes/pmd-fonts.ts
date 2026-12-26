@@ -47,9 +47,10 @@ export function fontsOffered(
 const KEY = /^[0-9a-f]{64}:[0-9a-f]{16}$/;
 const FACE_SET = /^[0-9a-f]{64}$/;
 
-function unavailable(res: Response, retry: boolean): void {
-  if (retry) res.setHeader("Retry-After", "2");
-  res.status(503).json({ error: "UNAVAILABLE", reason: retry ? "busy" : "unavailable" });
+/** 503, always with `Retry-After`: busy, or the worker ended twice, and either can pass. */
+function unavailable(res: Response, busy: boolean): void {
+  res.setHeader("Retry-After", "2");
+  res.status(503).json({ error: "UNAVAILABLE", reason: busy ? "busy" : "unavailable" });
 }
 
 /** The file's font assets for a held layout, laying it out again once if the worker lost it. */

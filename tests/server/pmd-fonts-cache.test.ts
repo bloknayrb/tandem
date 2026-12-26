@@ -28,7 +28,12 @@ vi.mock(import("../../src/server/file-io/pmd-pages.js"), async (orig) => {
   } as never;
 });
 
-import { clearPmdFontsCache, rebuiltFonts } from "../../src/server/file-io/pmd-fonts.js";
+import {
+  clearPmdFontsCache,
+  FAILED_AGAIN_MS,
+  MACHINE_REFUSAL_MS,
+  rebuiltFonts,
+} from "../../src/server/file-io/pmd-fonts.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -38,18 +43,28 @@ beforeEach(() => {
 });
 
 describe("rebuiltFonts", () => {
-  it("answers a first time-budget refusal as one to retry, the second as final", async () => {
+  it("refuses a set for a time-budget failure only when it fails again a minute on, and then for a while", async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     reply = { ok: false, reason: "face-time" };
-    const first = rebuiltFonts("s", []);
-    await tick();
-    release();
-    expect(await first).toEqual({ ok: false, reason: "face-time", retry: true });
-    const second = rebuiltFonts("s", []);
-    await tick();
-    release();
-    expect(await second).toEqual({ ok: false, reason: "face-time" });
+    const ask = async () => {
+      const p = rebuiltFonts("s", []);
+      await tick();
+      release();
+      return p;
+    };
+    expect(await ask()).toEqual({ ok: false, reason: "face-time", retry: true });
+    // The window's retry 2 s later, under the same load: still one to retry.
+    now += 2000;
+    expect(await ask()).toEqual({ ok: false, reason: "face-time", retry: true });
+    now += FAILED_AGAIN_MS;
+    expect(await ask()).toEqual({ ok: false, reason: "face-time" });
     expect(await rebuiltFonts("s", [])).toEqual({ ok: false, reason: "face-time" });
-    expect(spawned).toBe(2);
+    expect(spawned).toBe(3);
+    // Remembered for a while only.
+    now += MACHINE_REFUSAL_MS;
+    expect(await ask()).toEqual({ ok: false, reason: "face-time", retry: true });
+    clock.mockRestore();
   });
 
   it("remembers a refusal the file causes at once", async () => {

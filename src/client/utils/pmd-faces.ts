@@ -93,6 +93,8 @@ const syncs = new Map<string, number>();
 let syncCount = 0;
 /** A set still loading, so a sync naming the same set waits for it rather than fetching again. */
 const loading = new Map<string, { faceSet: string; done: Promise<boolean> }>();
+/** The set this window last turned down for a document (cap, bad family): not fetched again. */
+const turnedDown = new Map<string, string>();
 
 async function digestOf(bytes: Uint8Array): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
@@ -112,12 +114,15 @@ function drop(documentId: string): void {
 /** Forget a closed document's faces; a face no other document holds is removed. */
 export function releasePmdFaces(documentId: string): void {
   syncs.delete(documentId);
+  // A close may free room under the cap: every document may try its set again.
+  turnedDown.clear();
   drop(documentId);
 }
 
 /** Forget every document's faces (all tabs torn down). */
 export function releaseAllPmdFaces(): void {
   syncs.clear();
+  turnedDown.clear();
   for (const id of [...docs.keys()]) drop(id);
 }
 
@@ -252,9 +257,25 @@ function fromBase64(s: string): Uint8Array | null {
   return out;
 }
 
-/** After a new layout: bring its faces in, only where this window's engine is on (rule 7). */
-export function syncFacesFor(documentId: string, key: string): void {
-  if (facesOffered()) void syncPmdFaces(documentId, key);
+/** Waits before asking again after an unavailable answer: the server may be busy with other sets. */
+const AGAIN_MS = [10_000, 30_000, 60_000];
+
+/**
+ * After a new layout: bring its faces in, only where this window's engine is
+ * on (rule 7), and only while `alive` (the pages session still shows the
+ * document). An unavailable answer is asked again a few times, later.
+ */
+export function syncFacesFor(documentId: string, key: string, alive: () => boolean): void {
+  if (!facesOffered()) return;
+  const attempt = async (n: number): Promise<void> => {
+    const result = await syncPmdFaces(documentId, key, alive);
+    if (result !== "unavailable" || n >= AGAIN_MS.length) return;
+    const seq = syncs.get(documentId);
+    await sleep(AGAIN_MS[n]);
+    // Asked again only while no newer layout's sync, close or teardown came meanwhile.
+    if (alive() && syncs.get(documentId) === seq) await attempt(n + 1);
+  };
+  void attempt(0).catch(() => {});
 }
 
 export type FacesResult = "loaded" | "refused" | "stale" | "unavailable";
@@ -263,28 +284,42 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Bring `documentId`'s faces for the layout `key` into the window: nothing to
- * fetch when the document already holds the set the server names.
+ * fetch when the document already holds (or this window already turned down)
+ * the set the server names.
  */
-export async function syncPmdFaces(documentId: string, key: string): Promise<FacesResult> {
+export async function syncPmdFaces(
+  documentId: string,
+  key: string,
+  alive: () => boolean = () => true,
+): Promise<FacesResult> {
   const seq = ++syncCount;
   syncs.set(documentId, seq);
-  // Closed, torn down, or overtaken by a newer layout's sync while the answer was on its way.
-  const late = () => syncs.get(documentId) !== seq;
-  const have = docs.get(documentId)?.faceSet ?? "";
-  let answer = await fetchFonts(documentId, key, have);
+  // Closed, torn down, overtaken by a newer layout's sync, or no longer shown.
+  const late = () => syncs.get(documentId) !== seq || !alive();
+  const have = docs.get(documentId)?.faceSet ?? turnedDown.get(documentId) ?? "";
+  let answer = await fetchFonts(documentId, key, have, late);
   if (late()) return "stale";
   if (answer.kind === "same") {
-    if (holdsFaceSet(documentId, answer.faceSet)) return "loaded";
-    const pending = loading.get(documentId);
-    if (pending?.faceSet === answer.faceSet) return (await pending.done) ? "loaded" : "refused";
-    answer = await fetchFonts(documentId, key, "");
+    const known = await knownSet(documentId, answer.faceSet);
+    if (known) return known;
+    answer = await fetchFonts(documentId, key, "", late);
     if (late()) return "stale";
   }
   // A refused set: the pages go back to a picture, so the document holds no older set either.
   if (answer.kind === "refused") drop(documentId);
   if (answer.kind !== "faces") return answer.kind === "same" ? "unavailable" : answer.kind;
   const ok = await acquirePmdFaces(documentId, answer.faceSet, answer.families, answer.faces);
+  if (!ok && !late()) turnedDown.set(documentId, answer.faceSet);
   return ok ? "loaded" : "refused";
+}
+
+/** The outcome for a set the server says the window has, or null to fetch it. */
+async function knownSet(documentId: string, faceSet: string): Promise<FacesResult | null> {
+  if (holdsFaceSet(documentId, faceSet)) return "loaded";
+  if (turnedDown.get(documentId) === faceSet) return "refused";
+  const pending = loading.get(documentId);
+  if (pending?.faceSet === faceSet) return (await pending.done) ? "loaded" : "refused";
+  return null;
 }
 
 type FontsAnswer =
@@ -292,7 +327,12 @@ type FontsAnswer =
   | { kind: "faces"; faceSet: string; families: Record<string, string>; faces: FaceBytes[] }
   | { kind: "refused" | "stale" | "unavailable" };
 
-async function fetchFonts(documentId: string, key: string, have: string): Promise<FontsAnswer> {
+async function fetchFonts(
+  documentId: string,
+  key: string,
+  have: string,
+  late: () => boolean,
+): Promise<FontsAnswer> {
   const q = `documentId=${encodeURIComponent(documentId)}&key=${encodeURIComponent(key)}${have ? `&have=${have}` : ""}`;
   for (let tries = 0; ; tries++) {
     let res: Response;
@@ -304,6 +344,8 @@ async function fetchFonts(documentId: string, key: string, have: string): Promis
     if (res.status === 409) return { kind: "stale" };
     if (res.status === 503 && res.headers.get("Retry-After") && tries + 1 < BUSY_TRIES) {
       await sleep(BUSY_WAIT_MS);
+      // A closed or overtaken sync stops asking, so it holds no rebuild slot.
+      if (late()) return { kind: "unavailable" };
       continue;
     }
     if (!res.ok) return { kind: "unavailable" };
