@@ -12,10 +12,8 @@
  * `scripts/pmd-font-ots.ts` writes the same batch (same seeds) for OTS in CI.
  */
 import { describe, expect, it } from "vitest";
-import { LayoutTable, walkGsubGpos } from "../../src/server/file-io/pmd/fonts/layout-common.js";
-import { walkGdef } from "../../src/server/file-io/pmd/fonts/layout-gdef.js";
-import { GPOS } from "../../src/server/file-io/pmd/fonts/layout-gpos.js";
-import { GSUB } from "../../src/server/file-io/pmd/fonts/layout-gsub.js";
+import { walkAll } from "../../src/server/file-io/pmd/fonts/layout.js";
+import { LayoutTable } from "../../src/server/file-io/pmd/fonts/layout-common.js";
 import { rebuildFace } from "../../src/server/file-io/pmd/fonts/rebuild.js";
 import { FontRefusal, readDirectory } from "../../src/server/file-io/pmd/fonts/sfnt.js";
 import { distinctFaces, FUZZ_ROUNDS, mutate } from "../helpers/pmd-font-fuzz.js";
@@ -82,10 +80,24 @@ describe("font rebuild fuzz", () => {
  * or the table cut short. Only a refusal may escape, quickly.
  */
 describe("layout walker fuzz", () => {
+  /** An accepted table must also be one the walker leaves unchanged a second time. */
   const walk = (tag: string, bytes: Uint8Array, numGlyphs: number) => {
     const t = new LayoutTable(bytes, tag, numGlyphs);
-    if (tag === "GDEF") walkGdef(t);
-    else walkGsubGpos(t, tag === "GSUB" ? GSUB : GPOS, 0xffff);
+    const out = walkAll(
+      tag === "GDEF" ? t : null,
+      tag === "GSUB" ? t : null,
+      tag === "GPOS" ? t : null,
+      numGlyphs,
+    );
+    const again = new LayoutTable((out.get(tag) as Uint8Array).slice(), tag, numGlyphs);
+    expect(
+      walkAll(
+        tag === "GDEF" ? again : null,
+        tag === "GSUB" ? again : null,
+        tag === "GPOS" ? again : null,
+        numGlyphs,
+      ).get(tag),
+    ).toEqual(out.get(tag));
   };
   for (const { name, face } of distinctFaces()) {
     const r = rebuildFace(face, "pmd-fuzz-0");
@@ -111,7 +123,11 @@ describe("layout walker fuzz", () => {
   }
 });
 
-/** A copy of one table broken one of three ways, chosen by `seed`. */
+/**
+ * A copy of one table broken one of four ways, chosen by `seed`; the fourth
+ * aims 16-bit fields at other places in the table, as an offset would, so
+ * objects come to share bytes.
+ */
 function mutateTable(table: Uint8Array, seed: number): Uint8Array {
   let x = seed * 2654435761;
   const int = (n: number) => {
@@ -120,8 +136,15 @@ function mutateTable(table: Uint8Array, seed: number): Uint8Array {
   };
   const out = table.slice();
   const v = new DataView(out.buffer);
-  if (seed % 3 === 0) return out.slice(0, int(out.length));
-  if (seed % 3 === 1) {
+  if (seed % 4 === 3) {
+    for (let i = 0, n = 1 + int(4); i < n; i++) {
+      const at = 2 * int(out.length >> 1);
+      if (at + 2 <= out.length) v.setUint16(at, 2 * int(out.length >> 1));
+    }
+    return out;
+  }
+  if (seed % 4 === 0) return out.slice(0, int(out.length));
+  if (seed % 4 === 1) {
     for (let i = 0, n = 1 + int(8); i < n; i++) out[int(out.length)] ^= 1 << int(8);
     return out;
   }

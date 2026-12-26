@@ -8,9 +8,9 @@
  * The module is `vendor/harfbuzz-subset/` (harfbuzzjs 1.6.4, hashed in
  * `pin.json`). It imports nothing and its memory cannot grow past
  * `pin.memoryPages` (checked here at load), so a parser bug stays inside a
- * 65 MiB sandbox with nothing to call. One instance serves a process and is
- * replaced after any failed call: a trap or an allocation failure is a
- * refused face, never a crash. A call that hangs is not interrupted here; the
+ * 65 MiB sandbox with nothing to call. One instance serves one file's faces
+ * (`freshInstance`) and is also replaced after any failed call: a trap or an
+ * allocation failure is a refused face, never a crash. A call that hangs is not interrupted here; the
  * pages worker's per-request timer ends the worker.
  */
 
@@ -196,7 +196,11 @@ function release(
   x.free(ptr);
 }
 
-/** For tests: drop the live instance, as a failed call does. */
-export function resetInstanceForTest(): void {
+/**
+ * Drops the live instance, so the next call gets a fresh one: called before
+ * each file's faces, so a face that corrupted HarfBuzz's heap without
+ * trapping cannot affect another document's faces.
+ */
+export function freshInstance(): void {
   instance = null;
 }

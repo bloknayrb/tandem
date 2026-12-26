@@ -40,12 +40,43 @@ export function rebuildLayout(
     const bytes = subset.get(tag);
     return bytes ? new LayoutTable(bytes.slice(), tag, numGlyphs) : null;
   };
-  const gdef = table("GDEF");
-  const markSets = gdef ? walkGdef(gdef) : 0;
-  const gsub = table("GSUB");
-  if (gsub) walkGsubGpos(gsub, GSUB, markSets);
-  const gpos = table("GPOS");
-  if (gpos) walkGsubGpos(gpos, GPOS, markSets);
-  for (const t of [gdef, gsub, gpos]) if (t) out.set(t.tag, t.bytes);
+  for (const [tag, bytes] of walkAll(table("GDEF"), table("GSUB"), table("GPOS"), numGlyphs)) {
+    out.set(tag, bytes);
+  }
+  return out;
+}
+
+/**
+ * Walks the three tables, then walks the cleaned bytes again and refuses
+ * unless that second pass changes nothing. The walker writes while it checks,
+ * so a rewrite (an anchor's format, say) could land in bytes that another
+ * object, already checked, shares; the second pass checks every object as it
+ * now is.
+ */
+export function walkAll(
+  gdef: LayoutTable | null,
+  gsub: LayoutTable | null,
+  gpos: LayoutTable | null,
+  numGlyphs: number,
+): Map<string, Uint8Array> {
+  const once = (tables: (LayoutTable | null)[]) => {
+    const [d, s, p] = tables;
+    const markSets = d ? walkGdef(d) : 0;
+    if (s) walkGsubGpos(s, GSUB, markSets);
+    if (p) walkGsubGpos(p, GPOS, markSets);
+  };
+  const first = [gdef, gsub, gpos];
+  once(first);
+  const again = first.map((t) => (t ? new LayoutTable(t.bytes.slice(), t.tag, numGlyphs) : null));
+  once(again);
+  const out = new Map<string, Uint8Array>();
+  first.forEach((t, i) => {
+    if (!t) return;
+    const second = (again[i] as LayoutTable).bytes;
+    if (second.length !== t.bytes.length || second.some((b, j) => b !== t.bytes[j])) {
+      refuse("layout-cleaning-unstable", t.tag);
+    }
+    out.set(t.tag, t.bytes);
+  });
   return out;
 }

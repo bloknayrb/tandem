@@ -11,6 +11,7 @@
 
 import { charRange, readCmap, writeCmap } from "./cmap.js";
 import { type Box, type Outline, outlinesOf, readGlyphs, readLoca, writeGlyphs } from "./glyf.js";
+import { freshInstance } from "./hb-subset.js";
 import { readKern, writeKern } from "./kern.js";
 import { rebuildLayout } from "./layout.js";
 import { FontRefusal, readDirectory, writeFace } from "./sfnt.js";
@@ -81,6 +82,7 @@ export function rebuildFile(faces: Uint8Array[], families: string[]): RebuiltFil
   const total = faces.reduce((n, f) => n + f.length, 0);
   if (total > FILE_FONTS_MAX_BYTES) return { ok: false, face: -1, reason: "file-fonts-too-large" };
   const out: Uint8Array[] = [];
+  freshInstance();
   for (let i = 0; i < faces.length; i++) {
     const r = rebuildFace(faces[i], families[i]);
     if (!r.ok) return { ok: false, face: i, reason: r.reason };

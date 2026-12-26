@@ -10,10 +10,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  resetInstanceForTest,
+  freshInstance,
   SUBSET_FLAGS,
   subsetLayout,
 } from "../../src/server/file-io/pmd/fonts/hb-subset.js";
+import { walkAll } from "../../src/server/file-io/pmd/fonts/layout.js";
 import { LayoutTable, walkGsubGpos } from "../../src/server/file-io/pmd/fonts/layout-common.js";
 import { walkGdef } from "../../src/server/file-io/pmd/fonts/layout-gdef.js";
 import { GPOS } from "../../src/server/file-io/pmd/fonts/layout-gpos.js";
@@ -207,6 +208,103 @@ describe("what the walker refuses", () => {
   });
 });
 
+/**
+ * A GPOS whose PairPos 2 ClassDef1 (format 2, classes below 2) is also the
+ * base anchor of a MarkBase: the anchor's rewrite as format 1 turns the
+ * ClassDef into format 1 with classes up to 9 (found in review).
+ */
+function aliasedClassDefAnchor(): Uint8Array {
+  const b: number[] = [];
+  const u16 = (v: number) => b.push((v >> 8) & 255, v & 255);
+  const at = () => b.length;
+  const patch = (p: number, v: number) => {
+    b[p] = (v >> 8) & 255;
+    b[p + 1] = v & 255;
+  };
+  u16(1);
+  u16(0);
+  const sl = at();
+  u16(0);
+  const fl = at();
+  u16(0);
+  const ll = at();
+  u16(0);
+  patch(sl, at());
+  u16(0);
+  patch(fl, at());
+  u16(0);
+  const LL = at();
+  patch(ll, LL);
+  u16(2);
+  const l0 = at();
+  u16(0);
+  const l1 = at();
+  u16(0);
+  const L0 = at();
+  patch(l0, L0 - LL);
+  for (const v of [2, 0, 1]) u16(v);
+  const s0 = at();
+  u16(0);
+  const L1 = at();
+  patch(l1, L1 - LL);
+  for (const v of [4, 0, 1]) u16(v);
+  const s1 = at();
+  u16(0);
+  const PP = at();
+  patch(s0, PP - L0);
+  u16(2);
+  const ppcov = at();
+  for (const v of [0, 0, 0]) u16(v);
+  const cd1 = at();
+  u16(0);
+  const cd2 = at();
+  for (const v of [0, 2, 1]) u16(v);
+  const MB = at();
+  patch(s1, MB - L1);
+  u16(1);
+  const mcov = at();
+  u16(0);
+  const bcov = at();
+  for (const v of [0, 1]) u16(v);
+  const ma = at();
+  u16(0);
+  const ba = at();
+  u16(0);
+  const COV = at();
+  for (const v of [1, 1, 5]) u16(v);
+  patch(ppcov, COV - PP);
+  patch(mcov, COV - MB);
+  patch(bcov, COV - MB);
+  const CD2 = at();
+  for (const v of [2, 0]) u16(v);
+  patch(cd2, CD2 - PP);
+  const MA = at();
+  patch(ma, MA - MB);
+  for (const v of [1, 0]) u16(v);
+  const mao = at();
+  u16(0);
+  const A1 = at();
+  patch(mao, A1 - MA);
+  for (const v of [1, 0, 0]) u16(v);
+  const BA = at();
+  patch(ba, BA - MB);
+  u16(1);
+  const bao = at();
+  u16(0);
+  const X = at();
+  patch(cd1, X - PP);
+  patch(bao, X - BA);
+  for (const v of [2, 1, 5, 7, 1, 9, 9, 9]) u16(v);
+  return new Uint8Array(b);
+}
+
+describe("cleaning that breaks a checked object", () => {
+  it("is refused by the second pass", () => {
+    const t = new LayoutTable(aliasedClassDefAnchor(), "GPOS", 20);
+    expect(refusal(() => walkAll(null, null, t, 20))).toBe("layout-class");
+  });
+});
+
 describe("GDEF", () => {
   /** GDEF 1.0 with an attach list offset and one ligature caret of `caretFormat`. */
   const gdef = (caretFormat: number, version = 0x00010000) =>
@@ -269,7 +367,7 @@ describe("the vendored HarfBuzz module", () => {
     );
     const garbage = new Uint8Array(4096).fill(0xff);
     expect(refusal(() => subsetLayout(garbage, ["GSUB"]))).not.toBe("accepted");
-    resetInstanceForTest();
+    freshInstance();
     expect(readDirectory(subsetLayout(face, readDirectory(face).keys())).has("GPOS")).toBe(true);
   });
 
