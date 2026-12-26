@@ -92,10 +92,24 @@ const NATIVE_CODE = join(REPO, "scripts", "third-party-notices", "native-code.js
  * `scripts/build-pmd-wasm.mjs` from the same build, does, and `pmdEngine()`
  * holds that file to the module's hash.
  */
-const ENGINE_FILES = new Set(["server/pmd-web/pmd.wasm", "server/pmd-web/pin.json"]);
+const ENGINE_FILES = new Set([
+  "server/pmd-web/pmd.wasm",
+  "server/pmd-web/pin.json",
+  "server/file-io/harfbuzz-subset/harfbuzz-subset.wasm",
+  "server/file-io/harfbuzz-subset/pin.json",
+  "server/file-io/harfbuzz-subset/LICENSE",
+]);
+/**
+ * The font rebuild's HarfBuzz (ADR-063 rule 5), copied by tsup beside the
+ * pages worker. Its vendored LICENSE carries every notice the module needs
+ * (harfbuzzjs, HarfBuzz, its Unicode data, Emscripten, musl).
+ */
+const HB_DIR = join(REPO, "vendor", "harfbuzz-subset");
+const HB_LABEL = "font rebuild (server/file-io/harfbuzz-subset/harfbuzz-subset.wasm)";
 const ENGINE_NOTICES = join(REPO, "vendor", "pmd-web", "notices.json");
 const ENGINE_LABEL = "page-layout engine (server/pmd-web/pmd.wasm)";
-const ENGINE_TITLE = "Rust crates compiled into the page-layout engine (server/pmd-web/pmd.wasm)";
+const ENGINE_TITLE =
+  "Code compiled into the page-layout engine (server/pmd-web/pmd.wasm) and the font rebuild (server/file-io/harfbuzz-subset/)";
 
 /** dist/ subdirectories that are not shipped bundles. perf-client is excluded from `files`. */
 const NOT_BUNDLES = new Set([".third-party", "desktop", "perf-client"]);
@@ -1007,7 +1021,39 @@ function pmdEngine() {
     notes: std.note ? [std.note] : [],
     includedIn: [ENGINE_LABEL],
   });
+  crates.push(harfbuzzSubset());
   return crates;
+}
+
+/** The font rebuild's HarfBuzz module, refused unless dist ships the pinned copy. */
+function harfbuzzSubset() {
+  const dir = join(DIST, "server", "file-io", "harfbuzz-subset");
+  const pin = JSON.parse(readFileSync(join(HB_DIR, "pin.json"), "utf8"));
+  for (const f of ["harfbuzz-subset.wasm", "pin.json", "LICENSE"]) {
+    if (!existsSync(join(dir, f)))
+      fail(
+        `dist/server/file-io/harfbuzz-subset/${f} is missing — tsup did not copy the font rebuild`,
+      );
+  }
+  if (sha256(readFileSync(join(dir, "harfbuzz-subset.wasm"))) !== pin.sha256)
+    fail("dist/server/file-io/harfbuzz-subset/harfbuzz-subset.wasm does not match its pin");
+  return {
+    name: "harfbuzz-subset (harfbuzzjs)",
+    version: pin.version,
+    license: "MIT AND MIT-Modern-Variant AND Unicode-3.0 AND (MIT OR NCSA)",
+    repository: "https://github.com/harfbuzz/harfbuzzjs",
+    texts: [
+      {
+        file: "vendor/harfbuzz-subset/LICENSE",
+        text: readFileSync(join(HB_DIR, "LICENSE"), "utf8"),
+        vendored: true,
+      },
+    ],
+    notes: [
+      "HarfBuzz's subsetter compiled to WebAssembly, copied unmodified from the npm package.",
+    ],
+    includedIn: [HB_LABEL],
+  };
 }
 
 // ── Output ──────────────────────────────────────────────────────────────────

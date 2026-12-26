@@ -36,6 +36,7 @@ import {
 import type { AppInfoData, DocListEntry, OpenTab } from "../types";
 import { MCP_BASE_URL, WS_URL } from "../utils/backend-ports.js";
 import { installIdFromStoragePath } from "../utils/install-id.js";
+import { releaseAllPmdFaces, releasePmdFaces } from "../utils/pmd-faces.js";
 import { formatRenameErrorMessage } from "../utils/rename-error.js";
 import { sleep } from "../utils/sleep.js";
 import { installUntaggedWriteWarning } from "../utils/untagged-write-warning.js";
@@ -385,6 +386,7 @@ export function createYjsSync(opts?: {
    *  scratchpad from spawning during a >400ms resync window — and the
    *  post-rebuild doc broadcast re-resolves the active tab anyway. */
   const teardownAllTabs = () => {
+    releaseAllPmdFaces();
     for (const obs of observers.values()) obs.cleanup();
     observers.clear();
     for (const cleanup of tabMetaCleanups.values()) cleanup();
@@ -589,6 +591,7 @@ export function createYjsSync(opts?: {
 
     const toRemove = currentTabs.filter((t) => !serverIds.has(t.id));
     for (const t of toRemove) {
+      releasePmdFaces(t.id);
       const obs = observers.get(t.id);
       if (obs) {
         obs.cleanup();

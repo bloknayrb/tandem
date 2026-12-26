@@ -40,6 +40,10 @@
     "crate:webpki-roots": {
       "license": "CDLA-Permissive-2.0",
       "status": "accepted 2026-10-11: permissive; its licence text ships in the notices"
+    },
+    "engine:harfbuzz-subset (harfbuzzjs)": {
+      "license": "MIT AND MIT-Modern-Variant AND Unicode-3.0 AND (MIT OR NCSA)",
+      "status": "brought to Bryan 2026-12-26 in the PR that first ships the font rebuild (ADR-063 rule 5), not yet answered: HarfBuzz's own licence is the \"Old MIT\" licence (SPDX MIT-Modern-Variant), permissive but not on the allowlist; the module is unmodified and its LICENSE ships every notice"
     }
   }
 }

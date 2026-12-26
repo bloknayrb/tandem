@@ -1,0 +1,288 @@
+/**
+ * A `.pmd`'s faces in Tandem's window (ADR-063 rule 5), rebuilt by the server
+ * (`/api/pmd/fonts`) and loaded here only, with `new FontFace(family, bytes)`
+ * under the generated family names, never `@font-face`, `data:` or `blob:`
+ * (`tests/client/pmd-faces.test.ts` scans the client for those).
+ *
+ * Dark behind `PMD_EDIT_ON_PAGES` (rule 7): only a window whose engine is on
+ * asks for faces at all, and nothing draws with them until the editing
+ * surface lands.
+ *
+ * - A face several documents use is loaded once, and counted once against
+ *   `MAX_HELD_BYTES` across every open document.
+ * - Each document holds one set: acquiring again replaces it.
+ * - `releasePmdFaces` runs where every close of a tab converges
+ *   (`hooks/yjsSync.svelte.ts`); a face no document holds is removed.
+ * - A family that arrives again with different bytes is refused: names are
+ *   the source face's sha256, so that means a broken or hostile answer.
+ */
+
+import { API_PMD_FONTS } from "../../shared/api-paths.js";
+import {
+  PMD_EDIT_ON_PAGES,
+  PMD_FACE_FAMILY,
+  type PmdPagesEngine,
+} from "../../shared/pmd/edit-on-pages.js";
+import { API_BASE } from "./fileUpload.js";
+
+/** Rule 5: at most this many bytes of rebuilt faces across open documents. */
+export const MAX_HELD_BYTES = 64 * 1024 * 1024;
+const BUSY_TRIES = 5;
+const BUSY_WAIT_MS = 2000;
+
+interface NavigatorLike {
+  userAgent: string;
+  userAgentData?: { brands?: { brand: string }[] };
+}
+
+/** The window's engine, named only when positively known; anything else is null. */
+export function windowEngine(nav: NavigatorLike = navigator): PmdPagesEngine | null {
+  const brands = nav.userAgentData?.brands?.map((b) => b.brand) ?? [];
+  // Edge (and WebView2) also lists "Chromium": test it first.
+  if (brands.includes("Microsoft Edge") || brands.includes("Microsoft Edge WebView2"))
+    return "msedge";
+  if (brands.includes("Google Chrome") || brands.includes("Chromium")) return "chromium";
+  const ua = nav.userAgent;
+  if (/Edg\//.test(ua)) return "msedge";
+  if (/Chrome\/|Chromium\//.test(ua)) return "chromium";
+  // Only Apple's WebKit (Safari, WKWebView): WebKitGTK says "X11" or "Linux".
+  if (/AppleWebKit\//.test(ua) && /Macintosh|Mac OS X/.test(ua) && !/Linux|X11/.test(ua))
+    return "webkit";
+  return null;
+}
+
+/** Whether this window may load a file's faces at all. */
+export function facesOffered(
+  flags: Record<PmdPagesEngine, boolean> = PMD_EDIT_ON_PAGES,
+  engine: PmdPagesEngine | null = typeof navigator === "undefined" ? null : windowEngine(),
+): boolean {
+  return engine !== null && flags[engine];
+}
+
+export interface FaceBytes {
+  family: string;
+  bytes: Uint8Array;
+}
+
+interface Held {
+  face: FontFace | null;
+  digest: string;
+  size: number;
+  holders: Set<string>;
+}
+
+interface DocSet {
+  generation: number;
+  faceSet: string;
+  families: Record<string, string>;
+}
+
+const held = new Map<string, Held>();
+const docs = new Map<string, DocSet>();
+let reserved = 0;
+let generations = 0;
+
+async function digestOf(bytes: Uint8Array): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function drop(documentId: string): void {
+  for (const [family, h] of held) {
+    if (!h.holders.delete(documentId) || h.holders.size > 0) continue;
+    held.delete(family);
+    reserved -= h.size;
+    if (h.face) document.fonts.delete(h.face);
+  }
+  docs.delete(documentId);
+}
+
+/** Forget a closed document's faces; a face no other document holds is removed. */
+export function releasePmdFaces(documentId: string): void {
+  drop(documentId);
+}
+
+/** Forget every document's faces (all tabs torn down). */
+export function releaseAllPmdFaces(): void {
+  for (const id of [...docs.keys()]) drop(id);
+}
+
+/** Whether `documentId` holds the set `faceSet`, every face of it still loaded. */
+export function holdsFaceSet(documentId: string, faceSet: string): boolean {
+  const d = docs.get(documentId);
+  if (!d || d.faceSet !== faceSet) return false;
+  return Object.values(d.families).every((f) => held.get(f)?.holders.has(documentId));
+}
+
+/** The family a document's asset id draws with, once its set is loaded. */
+export function familyFor(documentId: string, assetId: string): string | null {
+  return docs.get(documentId)?.families[assetId] ?? null;
+}
+
+/** Whether `faces` and `families` name a well-formed set: generated names, each face once. */
+function wellFormed(families: Record<string, string>, faces: FaceBytes[]): boolean {
+  const names = new Set(faces.map((f) => f.family));
+  return (
+    faces.every((f) => PMD_FACE_FAMILY.test(f.family)) &&
+    names.size === faces.length &&
+    Object.values(families).every((f) => names.has(f))
+  );
+}
+
+/** Count `documentId` as holding `faces`, reserving the bytes of new ones; false past the cap. */
+function reserve(documentId: string, faces: FaceBytes[]): boolean {
+  const fresh = faces.filter((f) => !held.has(f.family));
+  const size = fresh.reduce((n, f) => n + f.bytes.length, 0);
+  if (reserved + size > MAX_HELD_BYTES) return false;
+  for (const f of faces) {
+    const h = held.get(f.family);
+    if (h) h.holders.add(documentId);
+    else
+      held.set(f.family, {
+        face: null,
+        digest: "",
+        size: f.bytes.length,
+        holders: new Set([documentId]),
+      });
+  }
+  reserved += size;
+  return true;
+}
+
+/** Load one reserved face: "gone" when the load was overtaken, "bad" on other bytes. */
+async function loadFace(f: FaceBytes, current: () => boolean): Promise<"ok" | "gone" | "bad"> {
+  const digest = await digestOf(f.bytes);
+  if (!current()) return "gone";
+  const h = held.get(f.family);
+  if (!h) return "bad";
+  if (h.digest === "") h.digest = digest;
+  else if (h.digest !== digest) return "bad";
+  if (h.face) return "ok";
+  const face = new FontFace(f.family, f.bytes as BufferSource);
+  await face.load();
+  if (!current() || held.get(f.family) !== h) return "gone";
+  if (!h.face) {
+    h.face = face;
+    document.fonts.add(face);
+  }
+  return "ok";
+}
+
+/**
+ * Load `faces` as `documentId`'s set, replacing any set it held. False (and
+ * nothing held for it) on a bad family, a family whose bytes differ from the
+ * held ones, the cap, a face that fails to load, or a close meanwhile.
+ */
+export async function acquirePmdFaces(
+  documentId: string,
+  faceSet: string,
+  families: Record<string, string>,
+  faces: FaceBytes[],
+): Promise<boolean> {
+  drop(documentId);
+  const generation = ++generations;
+  docs.set(documentId, { generation, faceSet, families: {} });
+  const current = () => docs.get(documentId)?.generation === generation;
+  // Reserve the new bytes before any wait, so two loads cannot both pass the cap.
+  if (!wellFormed(families, faces) || !reserve(documentId, faces)) return fail(documentId, current);
+  try {
+    for (const f of faces) {
+      const r = await loadFace(f, current);
+      if (r === "gone") return false;
+      if (r === "bad") return fail(documentId, current);
+    }
+  } catch {
+    return fail(documentId, current);
+  }
+  if (!current()) return false;
+  docs.set(documentId, { generation, faceSet, families: { ...families } });
+  return true;
+}
+
+function fail(documentId: string, current: () => boolean): false {
+  if (current()) drop(documentId);
+  return false;
+}
+
+function fromBase64(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** After a new layout: bring its faces in, only where this window's engine is on (rule 7). */
+export function syncFacesFor(documentId: string, key: string): void {
+  if (facesOffered()) void syncPmdFaces(documentId, key);
+}
+
+export type FacesResult = "loaded" | "refused" | "stale" | "unavailable";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Bring `documentId`'s faces for the layout `key` into the window: nothing to
+ * fetch when the document already holds the set the server names.
+ */
+export async function syncPmdFaces(documentId: string, key: string): Promise<FacesResult> {
+  const have = docs.get(documentId)?.faceSet ?? "";
+  let answer = await fetchFonts(documentId, key, have);
+  if (answer.kind === "same") {
+    if (holdsFaceSet(documentId, answer.faceSet)) return "loaded";
+    answer = await fetchFonts(documentId, key, "");
+  }
+  if (answer.kind !== "faces") return answer.kind === "same" ? "unavailable" : answer.kind;
+  const ok = await acquirePmdFaces(documentId, answer.faceSet, answer.families, answer.faces);
+  return ok ? "loaded" : "refused";
+}
+
+type FontsAnswer =
+  | { kind: "same"; faceSet: string }
+  | { kind: "faces"; faceSet: string; families: Record<string, string>; faces: FaceBytes[] }
+  | { kind: "refused" | "stale" | "unavailable" };
+
+async function fetchFonts(documentId: string, key: string, have: string): Promise<FontsAnswer> {
+  const q = `documentId=${encodeURIComponent(documentId)}&key=${encodeURIComponent(key)}${have ? `&have=${have}` : ""}`;
+  for (let tries = 0; ; tries++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}${API_PMD_FONTS}?${q}`);
+    } catch {
+      return { kind: "unavailable" };
+    }
+    if (res.status === 409) return { kind: "stale" };
+    if (res.status === 503 && res.headers.get("Retry-After") && tries + 1 < BUSY_TRIES) {
+      await sleep(BUSY_WAIT_MS);
+      continue;
+    }
+    if (!res.ok) return { kind: "unavailable" };
+    return readFonts(await res.json().catch(() => null));
+  }
+}
+
+function readFonts(data: unknown): FontsAnswer {
+  const d = data as {
+    faceSet?: unknown;
+    same?: unknown;
+    refused?: unknown;
+    families?: unknown;
+    faces?: unknown;
+  } | null;
+  if (!d || typeof d !== "object") return { kind: "unavailable" };
+  if (d.refused) return { kind: "refused" };
+  if (typeof d.faceSet !== "string") return { kind: "unavailable" };
+  if (d.same === true) return { kind: "same", faceSet: d.faceSet };
+  if (!d.families || typeof d.families !== "object" || !Array.isArray(d.faces))
+    return { kind: "unavailable" };
+  const families: Record<string, string> = {};
+  for (const [id, f] of Object.entries(d.families as Record<string, unknown>)) {
+    if (typeof f !== "string") return { kind: "unavailable" };
+    families[id] = f;
+  }
+  const faces: FaceBytes[] = [];
+  for (const f of d.faces as { family?: unknown; data?: unknown }[]) {
+    if (typeof f?.family !== "string" || typeof f.data !== "string") return { kind: "unavailable" };
+    faces.push({ family: f.family, bytes: fromBase64(f.data) });
+  }
+  return { kind: "faces", faceSet: d.faceSet, families, faces };
+}

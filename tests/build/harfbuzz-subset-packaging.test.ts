@@ -6,7 +6,8 @@
  * built app refuses each face with a layout table (`layout-unavailable`) and
  * ships HarfBuzz without its licence.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -46,5 +47,33 @@ describe("harfbuzz-subset packaging", () => {
     expect(IMPORTS_REBUILD.test('import { x } from "../fonts/hb-subset";')).toBe(true);
     expect(IMPORTS_REBUILD.test('await import("./pmd/fonts/rebuild.js")')).toBe(true);
     expect(IMPORTS_REBUILD.test('import { rebuildFile } from "./fonts/rebuild.ts";')).toBe(true);
+  });
+
+  it("is reached only through the pages worker, whose bundle it is copied beside", () => {
+    // A runtime import of the rebuild from any other bundle would resolve
+    // `./harfbuzz-subset/` beside that bundle, where tsup copies nothing.
+    const runtime = (f: string, target: RegExp) =>
+      readFileSync(f, "utf8")
+        .split("\n")
+        .some((l) => target.test(l) && !/^\s*import\s+type\b/.test(l));
+    const all = sources(path.join(ROOT, "src")).map((f) => path.relative(ROOT, f));
+    expect(all.filter((f) => runtime(path.join(ROOT, f), IMPORTS_REBUILD))).toEqual([
+      "src/server/file-io/pmd/font-assets.ts",
+    ]);
+    const assets = /from\s+["'][^"']*pmd\/font-assets(\.[jt]s)?["']/;
+    expect(all.filter((f) => runtime(path.join(ROOT, f), assets))).toEqual([
+      "src/server/file-io/pmd-pages-worker.ts",
+    ]);
+  });
+
+  it("lands in the built app beside the pages worker, matching its pin", () => {
+    const built = path.join(ROOT, "dist/server/file-io");
+    if (!existsSync(path.join(built, "pmd-pages-worker.js"))) return;
+    const dir = path.join(built, "harfbuzz-subset");
+    for (const f of ["harfbuzz-subset.wasm", "pin.json", "LICENSE"])
+      expect(existsSync(path.join(dir, f)), f).toBe(true);
+    const pin = JSON.parse(readFileSync(path.join(dir, "pin.json"), "utf8")) as { sha256: string };
+    const wasm = readFileSync(path.join(dir, "harfbuzz-subset.wasm"));
+    expect(createHash("sha256").update(wasm).digest("hex")).toBe(pin.sha256);
   });
 });

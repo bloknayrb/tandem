@@ -3,6 +3,8 @@
  * that escaped `handle` would end the worker, and with it the kept layout of
  * every open `.pmd`.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { handle } from "../../../src/server/file-io/pmd-pages-worker.js";
 
@@ -21,5 +23,31 @@ describe("pmd pages worker", () => {
     // The error's name only: a message could quote the file.
     expect(quiet).toHaveBeenCalledWith("[pmd-pages] request failed:", expect.any(String));
     quiet.mockRestore();
+  });
+
+  it("reads a kept layout's font assets, and keeps the layout when that read fails", async () => {
+    const root = path.resolve(import.meta.dirname, "../../..");
+    const module = await WebAssembly.compile(
+      readFileSync(path.join(root, "vendor/pmd-web/pmd.wasm")),
+    );
+    const ask = (m: object) => handle(m as Parameters<typeof handle>[0]);
+    ask({ id: 1, kind: "init", module });
+    const text = readFileSync(path.join(root, "tests/fixtures/pmd/report.pmd"), "utf8");
+    const laid = ask({ id: 2, kind: "layout", key: "r", text });
+    expect(laid).toMatchObject({ id: 2, ok: true });
+    expect(ask({ id: 3, kind: "fonts-source", key: "nope", have: "" })).toEqual({
+      id: 3,
+      ok: false,
+      failure: "gone",
+    });
+    const read = ask({ id: 4, kind: "fonts-source", key: "r", have: "" }) as {
+      source: { ok: boolean; faceSet: string; assets: unknown[] };
+    };
+    expect(read.source.ok).toBe(true);
+    expect(read.source.assets.length).toBeGreaterThan(0);
+    const same = ask({ id: 5, kind: "fonts-source", key: "r", have: read.source.faceSet });
+    expect(same).toMatchObject({ ok: true, source: { same: true } });
+    // The layout is still kept: a page still draws.
+    expect(ask({ id: 6, kind: "page", key: "r", index: 0 })).toMatchObject({ ok: true });
   });
 });

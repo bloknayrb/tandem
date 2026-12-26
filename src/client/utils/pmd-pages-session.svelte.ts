@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import * as Y from "yjs";
+import { syncFacesFor } from "./pmd-faces.js";
 import {
   fetchPmdPage,
   fetchPmdPages,
@@ -241,6 +242,7 @@ export class PmdPagesSession {
     this.refusal = null;
     const changed = this.pages?.key !== answer.pages.key;
     this.pages = answer.pages;
+    if (changed) syncFacesFor(this.documentId, answer.pages.key);
     this.stale = this.changes !== since;
     if (changed) {
       this.forgetDrawn(answer.pages.pages);
