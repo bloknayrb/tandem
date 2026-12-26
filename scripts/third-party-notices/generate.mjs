@@ -1109,6 +1109,11 @@ function runCheckCrates() {
  * the project owner, not for this script. The full list is also written to
  * dist/.third-party/report-<mode>.json.
  */
+/** An entry counts only once its status records the owner's acceptance: `accepted <date>: …`. */
+function isAccepted(entry) {
+  return typeof entry?.status === "string" && /^accepted \d{4}-\d{2}-\d{2}\b/.test(entry.status);
+}
+
 function checkFlagged(mode, sections, onlyElsewhere = new Set()) {
   const flagged = [];
   for (const [section, components] of sections) {
@@ -1143,6 +1148,9 @@ function checkFlagged(mode, sections, onlyElsewhere = new Set()) {
     used.add(key);
     if (reviewed[key]?.license !== f.license) {
       unrecorded.push(`[${f.class}] ${key}@${f.version} — ${f.license}`);
+    } else if (!isAccepted(reviewed[key])) {
+      // Recorded but not yet decided: an entry is the owner's answer, not a note that one is owed.
+      unrecorded.push(`[awaiting the owner] ${key}@${f.version} — ${f.license}`);
     }
   }
   if (unrecorded.length > 0) {
