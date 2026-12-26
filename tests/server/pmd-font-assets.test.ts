@@ -5,7 +5,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { familyOf, fontSource, rebuildFonts } from "../../src/server/file-io/pmd/font-assets.js";
+import { parseContainer } from "../../src/server/file-io/pmd/container.js";
+import {
+  familyOf,
+  fontAssetSignature,
+  fontSource,
+  rebuildFonts,
+} from "../../src/server/file-io/pmd/font-assets.js";
 import {
   FACE_TIME_LIMIT_MS,
   FILE_FACES_MAX,
@@ -81,6 +87,52 @@ describe("fontSource", () => {
       },
     );
     expect(fontSource(pmd(distinct))).toEqual({ ok: false, reason: "file-faces" });
+  });
+});
+
+describe("fontAssetSignature", () => {
+  const sig = (text: string) => {
+    const parsed = parseContainer(text);
+    if (!parsed.ok) throw new Error("not a container");
+    return fontAssetSignature(parsed.container);
+  };
+  const font = b64(face("kern-only.ttf"));
+  const png = (n: number) => Buffer.alloc(300, n).toString("base64");
+
+  it("copies an image's markers but never its bytes", () => {
+    const s = sig(
+      pmd([
+        ["img", "image/png", png(1)],
+        ["f", "font/ttf", font],
+      ]),
+    );
+    expect(s).toContain("%PMD:asset img image/png base64");
+    expect(s).not.toContain(png(1).slice(0, 76));
+    // A changed image leaves it; a changed font, or an asset taking a font's id first, does not.
+    expect(
+      sig(
+        pmd([
+          ["img", "image/png", png(2)],
+          ["f", "font/ttf", font],
+        ]),
+      ),
+    ).toBe(s);
+    expect(
+      sig(
+        pmd([
+          ["img", "image/png", png(1)],
+          ["f", "font/ttf", b64(face("hinted.ttf"))],
+        ]),
+      ),
+    ).not.toBe(s);
+    expect(
+      sig(
+        pmd([
+          ["f", "image/png", png(1)],
+          ["f", "font/ttf", font],
+        ]),
+      ),
+    ).not.toBe(s);
   });
 });
 

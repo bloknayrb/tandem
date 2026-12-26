@@ -33,6 +33,7 @@ import {
   type FontAsset,
   type FontSource,
   type FontsOutcome,
+  fontAssetSignature,
   fontSourceOf,
   rebuildFonts,
 } from "./pmd/font-assets.js";
@@ -272,11 +273,8 @@ function sourceReply(id: number, key: string, have: string): PagesReply {
  */
 function readFonts(parsed: ReturnType<typeof parseContainer>): FontSource {
   if (!parsed.ok) return { ok: false, reason: "not-pmd" };
-  // A live layout's assets rarely change between edits: a text match skips the scan and hash.
-  const sig = parsed.container.sections
-    .filter((s) => s.name === "asset")
-    .map((s) => `${s.marker}\n${s.lines.join("\n")}`)
-    .join("\n");
+  // A live layout's fonts rarely change between edits: a text match skips the scan and hash.
+  const sig = fontAssetSignature(parsed.container);
   const hit = fontsRead.get(sig);
   if (hit) {
     fontsRead.delete(sig);

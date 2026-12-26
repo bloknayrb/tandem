@@ -25,10 +25,10 @@ import { failed, front, heldLayout, layOutOnce, stale } from "./pmd-pages.js";
 const KEY = /^[0-9a-f]{64}:[0-9a-f]{16}$/;
 const FACE_SET = /^[0-9a-f]{64}$/;
 
-/** 503, always with `Retry-After`: busy, or the worker ended twice, and either can pass. */
-function unavailable(res: Response, busy: boolean): void {
+/** 503, always with `Retry-After`, naming why (busy, or a failure that may pass): the window asks again. */
+function unavailable(res: Response, reason: string): void {
   res.setHeader("Retry-After", "2");
-  res.status(503).json({ error: "UNAVAILABLE", reason: busy ? "busy" : "unavailable" });
+  res.status(503).json({ error: "UNAVAILABLE", reason });
 }
 
 /** The file's font assets for a held layout, laying it out again once if the worker lost it. */
@@ -61,7 +61,8 @@ async function answerFaces(res: Response, source: FontSource): Promise<void> {
       ? { ok: true as const, families: {}, faces: [] }
       : await rebuiltFonts(source.faceSet, source.assets);
   // Busy, or a failure that may have been the machine's: the window asks again.
-  if (!fonts.ok && (fonts.reason === "busy" || "retry" in fonts)) return unavailable(res, true);
+  if (!fonts.ok && (fonts.reason === "busy" || "retry" in fonts))
+    return unavailable(res, fonts.reason);
   if (!fonts.ok) {
     res.json({ faceSet: source.faceSet, refused: { reason: fonts.reason } });
     return;
@@ -92,7 +93,10 @@ export function makePmdFontsHandler(
     const key = typeof req.query.key === "string" ? req.query.key : "";
     const have = typeof req.query.have === "string" ? req.query.have : "";
     if (!KEY.test(key) || (have !== "" && !FACE_SET.test(have))) {
-      res.status(400).json({ error: "BAD_REQUEST", message: "key is required." });
+      res.status(400).json({
+        error: "BAD_REQUEST",
+        message: "key is required, and have, if given, must be a face set hash.",
+      });
       return;
     }
     try {
@@ -102,7 +106,7 @@ export function makePmdFontsHandler(
     } catch (err) {
       if (err instanceof PmdPagesError && err.failure === "gone") return stale(res);
       if (err instanceof PmdPagesError && err.failure === "unavailable")
-        return unavailable(res, false);
+        return unavailable(res, "unavailable");
       failed(res, err);
     }
   };

@@ -352,8 +352,9 @@ answers 404 and the window never asks. What bounds it once on:
   65 MiB of wasm memory, outside that heap cap, freed with the worker. A timeout is remembered
   as a refusal only when the same set fails again between one and five minutes after the first
   time, and then for ten minutes; until then it answers 503 with `Retry-After`, so the window asks
-  again. An error the rebuild code throws is the file's, refused at once. A file with no fonts
-  starts no job.
+  again (HarfBuzz failing to start counts as such a failure). An error the rebuild code throws is
+  refused at once, but only for ten minutes, since an allocation failure throws too. A file with
+  no fonts starts no job.
 - **Loaded one way only**: `new FontFace(family, bytes)` in `src/client/utils/pmd-faces.ts`,
   under a generated family (`pmd-` and 59 hex digits of the source face's sha256), never
   `@font-face`, `data:` or `blob:`, so the page's CSP never needs a font source added; at most

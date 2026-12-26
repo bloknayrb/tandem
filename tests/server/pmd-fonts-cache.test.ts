@@ -88,7 +88,9 @@ describe("rebuiltFonts", () => {
     clock.mockRestore();
   });
 
-  it("takes an error the rebuild code throws as the file's, remembered at once", async () => {
+  it("refuses a set the rebuild code threw on at once, but only for a while", async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     whole = { ok: false, failure: "bad-output" };
     const first = rebuiltFonts("s", []);
     await tick();
@@ -96,6 +98,21 @@ describe("rebuiltFonts", () => {
     expect(await first).toEqual({ ok: false, reason: "rebuild-error" });
     expect(await rebuiltFonts("s", [])).toEqual({ ok: false, reason: "rebuild-error" });
     expect(spawned).toBe(1);
+    now += MACHINE_REFUSAL_MS;
+    const again = rebuiltFonts("s", []);
+    await tick();
+    release();
+    expect(await again).toEqual({ ok: false, reason: "rebuild-error" });
+    expect(spawned).toBe(2);
+    clock.mockRestore();
+  });
+
+  it("takes HarfBuzz failing to start as the machine's, to retry", async () => {
+    reply = { ok: false, reason: "layout-unavailable", id: "a" };
+    const first = rebuiltFonts("s", []);
+    await tick();
+    release();
+    expect(await first).toEqual({ ok: false, reason: "layout-unavailable", id: "a", retry: true });
   });
 
   it("remembers a refusal the file causes at once", async () => {

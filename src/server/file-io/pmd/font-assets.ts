@@ -66,6 +66,21 @@ function readFontAsset(section: PmdSection): FontAsset | null | "bad" {
 }
 
 /**
+ * Text that changes whenever `fontSourceOf`'s answer can: every asset's marker
+ * (ids and types decide which asset of an id counts) and the lines of font
+ * assets only, so an image's bytes are never copied for it.
+ */
+export function fontAssetSignature(container: PmdContainer): string {
+  const parts: string[] = [];
+  for (const section of container.sections) {
+    if (section.name !== "asset") continue;
+    parts.push(section.marker);
+    if (FONT_TYPES.has(section.marker.split(" ")[2] ?? "")) parts.push(...section.lines);
+  }
+  return parts.join("\n");
+}
+
+/**
  * The file's font assets, in file order, and the hash naming them; only the
  * hash when it equals `have` (the window already holds this set).
  */

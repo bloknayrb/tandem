@@ -9,7 +9,8 @@
  * file's and deterministic, so it is remembered at once; a timeout (the job's
  * own, or a rebuild budget's `face-time` / `file-time`) or a crash is
  * remembered only the second time within `FAILED_FORGET_MS`, since it may have
- * been the machine's; an error the rebuild code throws is the file's.
+ * been the machine's (HarfBuzz failing to start counts); an error the rebuild
+ * code throws is refused at once but only for ten minutes.
  * A busy answer is never remembered, and a second ask for the set being
  * rebuilt waits for that job instead of being told busy.
  */
@@ -46,7 +47,13 @@ export const MACHINE_REFUSAL_MS = 10 * 60_000;
 let running: { faceSet: string; job: Promise<FontsAnswer> } | null = null;
 
 /** Refusals a loaded machine can cause as well as the file. */
-const MAYBE_MACHINE = new Set(["face-time", "file-time"]);
+const MAYBE_MACHINE = new Set(["face-time", "file-time", "layout-unavailable"]);
+/**
+ * An error the rebuild code threw on the file's bytes: most likely the file's,
+ * but an allocation failure under memory pressure throws too, so it is refused
+ * at once (no retry storm) and only for `MACHINE_REFUSAL_MS`.
+ */
+const REFUSED_FOR_A_WHILE = new Set(["rebuild-error"]);
 
 /**
  * A failure that may have been the machine's: refused only when it fails
@@ -68,6 +75,11 @@ function failedMaybe(faceSet: string, reason: string, id?: string): FontsAnswer 
   }
   if (first === undefined) remember(failedOnce, faceSet, now, NEGATIVE_MAX);
   return { ok: false, ...named, retry: true };
+}
+
+function refusalRecord(out: { reason: string; id?: string }) {
+  const until = REFUSED_FOR_A_WHILE.has(out.reason) ? Date.now() + MACHINE_REFUSAL_MS : undefined;
+  return { reason: out.reason, ...(out.id ? { id: out.id } : {}), ...(until ? { until } : {}) };
 }
 
 /** A remembered refusal of `faceSet`, forgetting one whose time is up. */
@@ -111,13 +123,7 @@ async function rebuildOnce(faceSet: string, assets: FontAsset[]): Promise<FontsA
     const out = await run(assets);
     if (!out.ok && MAYBE_MACHINE.has(out.reason)) return failedMaybe(faceSet, out.reason, out.id);
     if (out.ok) remember(rebuilt, faceSet, out, POSITIVE_MAX);
-    else
-      remember(
-        refused,
-        faceSet,
-        { reason: out.reason, ...(out.id ? { id: out.id } : {}) },
-        NEGATIVE_MAX,
-      );
+    else remember(refused, faceSet, refusalRecord(out), NEGATIVE_MAX);
     failedOnce.delete(faceSet);
     return out;
   } catch (err) {
