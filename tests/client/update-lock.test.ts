@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 /** #2868: while an update installs, nothing is typed that the server would never get. */
 
+import { globSync, readFileSync } from "node:fs";
 import { render } from "@testing-library/svelte";
 import { Editor } from "@tiptap/core";
 import { flushSync } from "svelte";
@@ -179,5 +180,17 @@ describe("update lock", () => {
     expect(queryByTestId("update-lock")).toBeNull();
     expect(document.activeElement).toBe(text);
     text.remove();
+  });
+
+  // A native menu can still be open when the window locks, and its choice
+  // arrives as this event, which no key or pointer listener sees.
+  it("stops what is chosen from a right-click menu, whoever listens", () => {
+    const listeners = globSync("src/client/**/*.{ts,svelte}")
+      .map((file) => readFileSync(file, "utf8"))
+      .flatMap((source) => source.split(/listen<[^(]*\(\s*"context-menu-action"/).slice(1));
+    expect(listeners.length).toBeGreaterThanOrEqual(3);
+    for (const body of listeners) {
+      expect(body.split("unlisten")[0].slice(0, 500)).toContain("isEditingFrozen()");
+    }
   });
 });

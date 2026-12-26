@@ -49,10 +49,11 @@ mod port_holder;
 use port_holder::{port_holders_for_dialog, reported_holders, server_error_message, PortHolder};
 mod update_dialogs;
 use update_dialogs::{
-    SERVER_STOPPED_HINT,
-    show_up_to_date_dialog, show_update_available_dialog, show_update_error_dialog,
-    show_update_in_progress_dialog, show_update_window_ended_dialog, show_update_withheld_dialog,
+    install_failure_text, show_up_to_date_dialog, show_update_available_dialog,
+    show_update_error_dialog, show_update_in_progress_dialog, show_update_window_ended_dialog,
+    show_update_withheld_dialog,
 };
+mod update_window;
 pub mod keychain;
 // Scrubs an opted-in crash report's minidump (#2161); the integration it hooks
 // exists only on these three targets.
@@ -120,7 +121,6 @@ mod sidecar_anchor;
 // Spike #477 PR 4: sidecar launcher validation. Test-only; not shipped.
 #[cfg(test)]
 mod integrations_probe;
-mod update_window;
 
 /// OS open-candidate screening (#1415): `SUPPORTED_FILE_ASSOC_EXTS`, the two
 /// rejection enums and their reason-code mappers, `validate_open_candidate`,
@@ -2775,8 +2775,9 @@ async fn perform_install(
             // from `download` on every platform and the `Err` arm just below
             // clears it.
             //
-            // Since #1808 the stop-and-wait (up to 15 s) sits BETWEEN this
-            // write and `install(bytes)`. A process death in that gap strands a
+            // Since #1808 the stop-and-wait (up to 15 s), and since #2868 the
+            // window's answer (up to 5 s), sit BETWEEN this write and
+            // `install(bytes)`. A process death in that gap strands a
             // marker exactly as a death during `install` does today; narrowing
             // the marker to just before `install` would change #1118's
             // semantics and is deliberately not done in a PR about ordering.
@@ -2824,14 +2825,16 @@ async fn perform_install(
     // more input until this function ends (#2868).
     let window = update_window::lock(app).await;
 
-    // From here the sidecar being down is INTENTIONAL, so take any crash the
-    // #1809 handler deferred during the download. It is written off when the
-    // window holds nothing the dead server missed. Otherwise installing would
-    // lose that text, so the install is given up and the server restarted. The
-    // install-failure arm below deliberately leaves the sidecar stopped (an
-    // installer may be mid-write over the binary), and that decision must not be
-    // quietly reversed by a stale flag.
-    if sidecar::is_exiting() || (sidecar::take_deferred_crash() && !window.synced) {
+    // The server crashed during the download (the #1809 handler deferred it):
+    // what it had received but not saved now exists only in the window, and
+    // installing would lose it. So give up and restart the server, which gets
+    // the text back from the window (#2837). The window's own answer can't rule
+    // this out: "the server has it" says nothing about a server that died since.
+    //
+    // Taking the flag also matters below: the install-failure arm leaves the
+    // sidecar stopped on purpose (an installer may be mid-write over the
+    // binary), and a stale flag must not quietly reverse that.
+    if sidecar::is_exiting() || sidecar::take_deferred_crash() {
         drop(_shutting_down);
         return update_window::abandon(app, window);
     }
@@ -2883,7 +2886,7 @@ async fn perform_install(
     // before the OS releases the exe file handle.
 
     #[cfg(target_os = "windows")]
-    {
+    let server_stopped = {
         let (port_ok, unlock) = tokio::join!(
             wait_for_port_release(&client, POST_KILL_PORT_RELEASE_SECS),
             wait_for_sidecar_unlock(SIDECAR_UNLOCK_DEADLINE_SECS),
@@ -2900,11 +2903,16 @@ async fn perform_install(
             log::warn!("{msg}");
             pre_install_warnings.push(msg);
         }
-    }
+        port_ok
+    };
     #[cfg(not(target_os = "windows"))]
-    if !wait_for_port_release(&client, POST_KILL_PORT_RELEASE_SECS).await {
-        update_window::warn_port_still_responding(&mut pre_install_warnings);
-    }
+    let server_stopped = {
+        let port_ok = wait_for_port_release(&client, POST_KILL_PORT_RELEASE_SECS).await;
+        if !port_ok {
+            update_window::warn_port_still_responding(&mut pre_install_warnings);
+        }
+        port_ok
+    };
 
     match update.install(bytes) {
         Ok(()) => {
@@ -2929,14 +2937,8 @@ async fn perform_install(
             // installer may be mid-write over the binary is what
             // `SIDECAR_SHUTTING_DOWN` exists to prevent.
             pending_update::clear_pending_update(app);
-            let dialog_msg = if pre_install_warnings.is_empty() {
-                format!("{e}\n\n{SERVER_STOPPED_HINT}")
-            } else {
-                format!(
-                    "{e}\n\n{SERVER_STOPPED_HINT}\n\nPre-install warnings:\n  - {}",
-                    pre_install_warnings.join("\n  - ")
-                )
-            };
+            let dialog_msg =
+                install_failure_text(&e.to_string(), server_stopped, &pre_install_warnings);
             show_update_error_dialog(app, "Could not install the update.", &dialog_msg);
         }
     }

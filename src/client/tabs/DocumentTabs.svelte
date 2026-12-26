@@ -19,6 +19,7 @@ import { postDocumentOwnership } from "../ownership/ownership-api.js";
 import { easeOut, motionOff, tabEnter, tabExit } from "../panels/cardMotion.js";
 import { isTauriRuntime } from "../tauri/runtime.js";
 import { isRenamable, type OpenTab } from "../types.js";
+import { isEditingFrozen } from "../updates/update-lock.svelte.js";
 import { isInActiveDragRegion } from "../utils/dismiss-outside.js";
 import {
   addRecentFile,
@@ -842,6 +843,7 @@ $effect(() => {
     listen<{ id?: string }>("context-menu-action", (event) => {
       const id = event.payload?.id;
       if (!isTabContextMenuActionId(id)) return; // editor ids handled elsewhere
+      if (isEditingFrozen()) return; // an update is installing (#2868)
       void runTabAction(id, ctxTab);
     }),
   );

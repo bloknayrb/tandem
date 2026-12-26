@@ -68,8 +68,6 @@ pub(crate) fn update_window_ready(attempt: u64, synced: bool) {
 #[must_use = "dropping this unlocks the window before the server has stopped"]
 pub(crate) struct LockedWindow {
     app: tauri::AppHandle,
-    /// The server is known to have everything the window held.
-    pub(crate) synced: bool,
 }
 
 impl Drop for LockedWindow {
@@ -84,10 +82,10 @@ impl Drop for LockedWindow {
 pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
     let (attempt, rx) = expect_answer();
     // Before the emit, so a panic or an early return still unlocks.
-    let mut window = LockedWindow { app: app.clone(), synced: false };
+    let window = LockedWindow { app: app.clone() };
     match app.emit(UPDATE_STOPPING_EVENT, attempt) {
         Ok(()) => match tokio::time::timeout(READY_LIMIT, rx).await {
-            Ok(Ok(true)) => window.synced = true,
+            Ok(Ok(true)) => {}
             Ok(_) => log::warn!(
                 "Pre-install: the window could not hand everything to the server in time"
             ),
@@ -102,8 +100,8 @@ pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
 }
 
 /// Give the install up after the download: the user quit meanwhile, or the
-/// server crashed during the download and the window holds text it never got.
-/// Installing then would lose that text; restarting the server saves it.
+/// server crashed during the download. What it had not saved is then only in the
+/// window: installing would lose it, and restarting the server keeps it.
 ///
 /// Call after releasing `SIDECAR_SHUTTING_DOWN`, or the restart is declined.
 pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow) {
@@ -113,7 +111,7 @@ pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow) {
         log::warn!("Update install given up: Tandem is quitting");
         return;
     }
-    log::warn!("Update install given up: the server had crashed and the window holds unsent changes");
+    log::warn!("Update install given up: the server crashed during the download");
     sidecar::restart_sidecar_for(app.clone(), sidecar::RestartCause::PostBootCrash);
     update_dialogs::show_update_postponed_dialog(app);
 }
@@ -164,6 +162,8 @@ mod tests {
         };
         let download = at(".download(");
         let lock = at("let window = update_window::lock(app).await;");
+        // Whatever the window answered: a dead server's "I have it" is worth nothing.
+        at("if sidecar::is_exiting() || sidecar::take_deferred_crash() {");
         let give_up = at("return update_window::abandon(app, window);");
         let stop = at("match stop_sidecar_gracefully(");
         let install = at("match update.install(bytes)");
