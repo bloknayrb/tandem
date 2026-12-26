@@ -88,12 +88,16 @@ function readFormat4(r: Reader, add: Add): void {
   const starts = ends + 2 * segs + 2;
   const deltas = starts + 2 * segs;
   const ranges = deltas + 2 * segs;
+  let previousEnd = -1;
   for (let s = 0; s < segs; s++) {
     const end = r.u16(ends + 2 * s);
     const start = r.u16(starts + 2 * s);
     const delta = r.u16(deltas + 2 * s);
     const rangeOffset = r.u16(ranges + 2 * s);
-    if (start > end) refuse("cmap4-range");
+    // Sorted, disjoint segments, as the format requires and a shaper's binary
+    // search assumes; it also bounds the loop below to 65,536 code points.
+    if (start > end || start <= previousEnd) refuse("cmap4-range");
+    previousEnd = end;
     for (let cp = start; cp <= end && cp !== 0xffff; cp++) {
       if (rangeOffset === 0) {
         add(cp, (cp + delta) & 0xffff);
@@ -111,12 +115,15 @@ const MAX_MAPPED = 0x30000;
 function readFormat12(r: Reader, at: number, add: Add): void {
   const groups = r.u32(at + 12);
   let mapped = 0;
+  let previousEnd = -1;
   for (let i = 0; i < groups; i++) {
     const g = at + 16 + 12 * i;
     const start = r.u32(g);
     const end = r.u32(g + 4);
     const glyph = r.u32(g + 8);
-    if (start > end || end > 0x10ffff) refuse("cmap12-range");
+    // Sorted and disjoint, as the format requires.
+    if (start > end || end > 0x10ffff || start <= previousEnd) refuse("cmap12-range");
+    previousEnd = end;
     mapped += end - start + 1;
     if (mapped > MAX_MAPPED) refuse("cmap12-size");
     for (let cp = start; cp <= end; cp++) add(cp, glyph + (cp - start));

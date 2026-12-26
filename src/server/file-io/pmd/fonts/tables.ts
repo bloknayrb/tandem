@@ -185,13 +185,17 @@ export function writeMaxp(
 /** The length of an `OS/2` table of each version. A short version-0 table is refused. */
 const OS2_LENGTH = [78, 86, 96, 96, 96, 100];
 const FS_SELECTION_KEPT = 0x03ff;
+/** The embedding-permission bits 1-3, 8 and 9; the rest are reserved. */
+const FS_TYPE_KEPT = 0x030e;
 
 /**
  * `OS/2` copied field by field at its version's exact length. Every field is a
  * plain integer, so the copy is the same bytes as a field-by-field re-encode;
  * the fields checked or recomputed are the weight and width classes, the
- * reserved `fsSelection` bits, the vendor id (printable ASCII or spaces) and
- * the first and last character indices (from the rebuilt `cmap`).
+ * reserved `fsType` and `fsSelection` bits, the vendor id (printable ASCII or
+ * spaces), the first and last character indices (from the rebuilt `cmap`),
+ * and, where the version has them, the default and break characters (glyph 0
+ * and the space) and the optical size range (unset).
  */
 export function writeOs2(b: Uint8Array, firstChar: number, lastChar: number): Uint8Array {
   const r = new Reader(b, "OS/2");
@@ -203,10 +207,19 @@ export function writeOs2(b: Uint8Array, firstChar: number, lastChar: number): Ui
   const v = new DataView(out.buffer);
   v.setUint16(4, clampInt(v.getUint16(4), 1, 1000));
   v.setUint16(6, clampInt(v.getUint16(6), 1, 9));
+  v.setUint16(8, v.getUint16(8) & FS_TYPE_KEPT);
   for (let i = 58; i < 62; i++) if (out[i] < 0x20 || out[i] > 0x7e) out[i] = 0x20;
   v.setUint16(62, v.getUint16(62) & FS_SELECTION_KEPT);
   v.setUint16(64, firstChar);
   v.setUint16(66, lastChar);
+  if (version >= 2) {
+    v.setUint16(90, 0);
+    v.setUint16(92, 0x20);
+  }
+  if (version >= 5) {
+    v.setUint16(96, 0);
+    v.setUint16(98, 0xffff);
+  }
   return out;
 }
 

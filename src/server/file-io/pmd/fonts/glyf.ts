@@ -10,17 +10,14 @@
 
 import { Reader, refuse, Writer } from "./sfnt.js";
 
-export interface Point {
-  x: number;
-  y: number;
-  on: boolean;
-}
-
 export interface SimpleGlyph {
   kind: "simple";
   /** Index of each contour's last point, strictly increasing. */
   ends: number[];
-  points: Point[];
+  xs: Int16Array;
+  ys: Int16Array;
+  /** 1 where the point is on the curve. */
+  on: Uint8Array;
   overlap: boolean;
 }
 
@@ -32,7 +29,11 @@ export interface Component {
   matrix: [number, number, number, number] | null;
   /** How many matrix values the source wrote: 1 (scale), 2 (x/y scale) or 4. */
   matrixForm: 0 | 1 | 2 | 4;
-  /** Flags kept: USE_MY_METRICS, OVERLAP_COMPOUND, (UN)SCALED_COMPONENT_OFFSET. */
+  /**
+   * Flags kept: USE_MY_METRICS, OVERLAP_COMPOUND and exactly one of
+   * SCALED_ / UNSCALED_COMPONENT_OFFSET (UNSCALED when the source set
+   * neither), so every rasterizer places the component where its box says.
+   */
   keptFlags: number;
 }
 
@@ -47,7 +48,22 @@ export type Glyph = { kind: "empty" } | SimpleGlyph | CompositeGlyph;
 const COORD_LIMIT = 16383;
 const MAX_CONTOURS = 0x7fff;
 const MAX_COMPONENTS = 255;
-export const MAX_DEPTH = 8;
+const MAX_DEPTH = 8;
+/**
+ * Points stored across a face's simple glyphs. A REPEAT flag makes a point
+ * cost a fraction of a byte, so the 2 MB face cap alone does not bound them.
+ * The most measured in a face under 2 MB (FreeSerif Bold) is about 208,000.
+ */
+const MAX_FACE_POINTS = 1_500_000;
+/**
+ * Points placed across every glyph with its components expanded, which is
+ * the work of computing the boxes. A composite reuses its components' points,
+ * so this can exceed `MAX_FACE_POINTS` by the composites' share, never by the
+ * fan-out of a crafted nesting.
+ */
+const MAX_PLACED_POINTS = 3_000_000;
+/** `maxp` stores per-glyph point and contour totals as 16-bit values. */
+const MAX_GLYPH_TOTAL = 0xffff;
 
 // Simple-glyph flag bits.
 const ON_CURVE = 0x01;
@@ -96,22 +112,25 @@ export function readLoca(
 export function readGlyphs(glyf: Uint8Array, offsets: number[], numGlyphs: number): Glyph[] {
   const r = new Reader(glyf, "glyf");
   const glyphs: Glyph[] = [];
+  const budget = { points: 0 };
   for (let i = 0; i < numGlyphs; i++) {
     const size = offsets[i + 1] - offsets[i];
-    glyphs.push(size === 0 ? { kind: "empty" } : readGlyph(r.sub(offsets[i], size), numGlyphs));
+    glyphs.push(
+      size === 0 ? { kind: "empty" } : readGlyph(r.sub(offsets[i], size), numGlyphs, budget),
+    );
   }
   checkComposites(glyphs);
   return glyphs;
 }
 
-function readGlyph(r: Reader, numGlyphs: number): Glyph {
+function readGlyph(r: Reader, numGlyphs: number, budget: { points: number }): Glyph {
   const contours = r.i16(0);
-  if (contours >= 0) return readSimple(r, contours);
+  if (contours >= 0) return readSimple(r, contours, budget);
   if (contours === -1) return readComposite(r, numGlyphs);
   return refuse("glyph-contours", String(contours));
 }
 
-function readSimple(r: Reader, contours: number): Glyph {
+function readSimple(r: Reader, contours: number, budget: { points: number }): Glyph {
   if (contours === 0) return { kind: "empty" };
   if (contours > MAX_CONTOURS) refuse("glyph-contours");
   const ends: number[] = [];
@@ -121,37 +140,44 @@ function readSimple(r: Reader, contours: number): Glyph {
     ends.push(end);
   }
   const count = ends[contours - 1] + 1;
+  budget.points += count;
+  if (budget.points > MAX_FACE_POINTS) refuse("face-points");
   const instructionLength = r.u16(10 + 2 * contours);
   let at = 12 + 2 * contours + instructionLength;
-  const flags: number[] = [];
-  while (flags.length < count) {
+  const flags = new Uint8Array(count);
+  let n = 0;
+  while (n < count) {
     const flag = r.u8(at++);
-    let repeat = flag & REPEAT ? r.u8(at++) : 0;
-    if (flags.length + 1 + repeat > count) refuse("glyph-flags");
-    flags.push(flag);
-    while (repeat-- > 0) flags.push(flag);
+    const repeat = flag & REPEAT ? r.u8(at++) : 0;
+    if (n + 1 + repeat > count) refuse("glyph-flags");
+    flags.fill(flag, n, n + 1 + repeat);
+    n += 1 + repeat;
   }
   const xs = readCoords(r, at, flags, X_SHORT, X_SAME);
   const ys = readCoords(r, xs.end, flags, Y_SHORT, Y_SAME);
-  const points = flags.map((f, i) => ({
-    x: xs.values[i],
-    y: ys.values[i],
-    on: (f & ON_CURVE) !== 0,
-  }));
-  return { kind: "simple", ends, points, overlap: (flags[0] & OVERLAP_SIMPLE) !== 0 };
+  const on = flags.map((f) => f & ON_CURVE);
+  return {
+    kind: "simple",
+    ends,
+    xs: xs.values,
+    ys: ys.values,
+    on,
+    overlap: (flags[0] & OVERLAP_SIMPLE) !== 0,
+  };
 }
 
 function readCoords(
   r: Reader,
   start: number,
-  flags: number[],
+  flags: Uint8Array,
   short: number,
   same: number,
-): { values: number[]; end: number } {
+): { values: Int16Array; end: number } {
   let at = start;
   let v = 0;
-  const values: number[] = [];
-  for (const f of flags) {
+  const values = new Int16Array(flags.length);
+  for (let i = 0; i < flags.length; i++) {
+    const f = flags[i];
     if (f & short) {
       const d = r.u8(at++);
       v += f & same ? d : -d;
@@ -160,7 +186,7 @@ function readCoords(
       at += 2;
     }
     if (v < -COORD_LIMIT || v > COORD_LIMIT) refuse("glyph-coordinate");
-    values.push(v);
+    values[i] = v;
   }
   return { values, end: at };
 }
@@ -189,7 +215,9 @@ function readComposite(r: Reader, numGlyphs: number): Glyph {
       dy,
       matrix: m.matrix,
       matrixForm: m.form,
-      keptFlags: flags & (USE_MY_METRICS | OVERLAP_COMPOUND | SCALED_OFFSET | UNSCALED_OFFSET),
+      keptFlags:
+        (flags & (USE_MY_METRICS | OVERLAP_COMPOUND | SCALED_OFFSET | UNSCALED_OFFSET)) |
+        (flags & SCALED_OFFSET ? 0 : UNSCALED_OFFSET),
     });
     if (!(flags & MORE)) break;
   }
@@ -220,23 +248,23 @@ function readMatrix(
   return { matrix: null, form: 0, end: at };
 }
 
-/** Refuses a cycle or a nesting deeper than `MAX_DEPTH` among composite glyphs. */
+/**
+ * Refuses a cycle or a nesting deeper than `MAX_DEPTH` among composite glyphs.
+ * The depth is refused on the way down, before recursing past it, so a long
+ * chain of composites costs `MAX_DEPTH` frames, never the chain's length.
+ */
 function checkComposites(glyphs: Glyph[]): void {
-  const depth = new Map<number, number>();
+  const done = new Set<number>();
   const visiting = new Set<number>();
-  const visit = (g: number): number => {
-    const known = depth.get(g);
-    if (known !== undefined) return known;
+  const visit = (g: number): void => {
     const glyph = glyphs[g];
-    if (glyph.kind !== "composite") return 0;
+    if (glyph.kind !== "composite" || done.has(g)) return;
     if (visiting.has(g)) refuse("component-cycle", String(g));
+    if (visiting.size >= MAX_DEPTH) refuse("component-depth", String(g));
     visiting.add(g);
-    let d = 0;
-    for (const c of glyph.components) d = Math.max(d, visit(c.glyph) + 1);
+    for (const c of glyph.components) visit(c.glyph);
     visiting.delete(g);
-    if (d > MAX_DEPTH) refuse("component-depth", String(g));
-    depth.set(g, d);
-    return d;
+    done.add(g);
   };
   for (let g = 0; g < glyphs.length; g++) visit(g);
 }
@@ -257,53 +285,86 @@ export interface Box {
   yMax: number;
 }
 
-/** Points of a glyph with every component placed, for its box and `maxp`. */
-export function outlineOf(glyphs: Glyph[], g: number): Outline {
-  const pts = flatten(glyphs, g, IDENTITY, 0);
-  const glyph = glyphs[g];
-  return {
-    points: pts.points.length,
-    contours: pts.contours,
-    components: glyph.kind === "composite" ? glyph.components.length : 0,
-    depth: pts.depth,
-    box: boxOf(pts.points),
+interface Totals {
+  points: number;
+  contours: number;
+  depth: number;
+}
+
+/**
+ * Every glyph's outline totals and box. The totals are summed bottom-up with
+ * each glyph's computed once, so they cost one pass over the components; the
+ * boxes walk each glyph's placed points, and that work is bounded by
+ * `MAX_PLACED_POINTS` before any box is computed. Called after
+ * `readGlyphs`, whose `checkComposites` bounds the recursion.
+ */
+export function outlinesOf(glyphs: Glyph[]): Outline[] {
+  const memo = new Map<number, Totals>();
+  const totals = (g: number): Totals => {
+    const known = memo.get(g);
+    if (known) return known;
+    const glyph = glyphs[g];
+    let t: Totals = { points: 0, contours: 0, depth: 0 };
+    if (glyph.kind === "simple")
+      t = { points: glyph.xs.length, contours: glyph.ends.length, depth: 0 };
+    if (glyph.kind === "composite") {
+      for (const c of glyph.components) {
+        const inner = totals(c.glyph);
+        t.points += inner.points;
+        t.contours += inner.contours;
+        t.depth = Math.max(t.depth, inner.depth);
+      }
+      t.depth += 1;
+    }
+    if (t.points > MAX_GLYPH_TOTAL || t.contours > MAX_GLYPH_TOTAL)
+      refuse("glyph-totals", String(g));
+    memo.set(g, t);
+    return t;
   };
+  let placed = 0;
+  for (let g = 0; g < glyphs.length; g++) placed += totals(g).points;
+  if (placed > MAX_PLACED_POINTS) refuse("placed-points");
+  return glyphs.map((glyph, g) => {
+    const t = totals(g);
+    const acc = { xMin: Infinity, yMin: Infinity, xMax: -Infinity, yMax: -Infinity };
+    place(glyphs, g, IDENTITY, acc);
+    return {
+      points: t.points,
+      contours: t.contours,
+      components: glyph.kind === "composite" ? glyph.components.length : 0,
+      depth: t.depth,
+      box: t.points === 0 ? null : boxOf(acc, g),
+    };
+  });
 }
 
 type Affine = [number, number, number, number, number, number];
 const IDENTITY: Affine = [1, 0, 0, 1, 0, 0];
 
-function flatten(
-  glyphs: Glyph[],
-  g: number,
-  t: Affine,
-  level: number,
-): { points: { x: number; y: number }[]; contours: number; depth: number } {
+/** Widens `acc` by every point of glyph `g` placed by `t`; builds no arrays. */
+function place(glyphs: Glyph[], g: number, t: Affine, acc: Box): void {
   const glyph = glyphs[g];
-  if (glyph.kind === "empty") return { points: [], contours: 0, depth: level };
   if (glyph.kind === "simple") {
-    return {
-      points: glyph.points.map((p) => apply(t, p)),
-      contours: glyph.ends.length,
-      depth: level,
-    };
+    const [a, b, c, d, e, f] = t;
+    for (let i = 0; i < glyph.xs.length; i++) {
+      const px = glyph.xs[i];
+      const py = glyph.ys[i];
+      const x = a * px + c * py + e;
+      const y = b * px + d * py + f;
+      if (x < acc.xMin) acc.xMin = x;
+      if (x > acc.xMax) acc.xMax = x;
+      if (y < acc.yMin) acc.yMin = y;
+      if (y > acc.yMax) acc.yMax = y;
+    }
+  } else if (glyph.kind === "composite") {
+    for (const c of glyph.components) place(glyphs, c.glyph, compose(t, componentAffine(c)), acc);
   }
-  const points: { x: number; y: number }[] = [];
-  let contours = 0;
-  let depth = level + 1;
-  for (const c of glyph.components) {
-    const inner = flatten(glyphs, c.glyph, compose(t, componentAffine(c)), level + 1);
-    points.push(...inner.points);
-    contours += inner.contours;
-    depth = Math.max(depth, inner.depth);
-  }
-  return { points, contours, depth };
 }
 
 /**
- * A component's transform. Its offset is unscaled unless it says
- * SCALED_COMPONENT_OFFSET (the Microsoft default, which the engine and
- * browsers on Windows follow).
+ * A component's transform. Its offset is scaled only under
+ * SCALED_COMPONENT_OFFSET; `readComposite` writes UNSCALED explicitly
+ * otherwise, so the box and every rasterizer agree.
  */
 function componentAffine(c: Component): Affine {
   const [a, b, cc, d] = (c.matrix ?? [16384, 0, 0, 16384]).map((v) => v / 16384);
@@ -326,29 +387,22 @@ function compose(outer: Affine, inner: Affine): Affine {
   ];
 }
 
-function apply(t: Affine, p: { x: number; y: number }): { x: number; y: number } {
-  return { x: t[0] * p.x + t[2] * p.y + t[4], y: t[1] * p.x + t[3] * p.y + t[5] };
-}
-
-function boxOf(points: { x: number; y: number }[]): Box | null {
-  if (points.length === 0) return null;
-  let xMin = Infinity;
-  let yMin = Infinity;
-  let xMax = -Infinity;
-  let yMax = -Infinity;
-  for (const p of points) {
-    xMin = Math.min(xMin, p.x);
-    yMin = Math.min(yMin, p.y);
-    xMax = Math.max(xMax, p.x);
-    yMax = Math.max(yMax, p.y);
-  }
-  const clamp = (v: number) => Math.max(-0x8000, Math.min(0x7fff, v));
-  return {
-    xMin: clamp(Math.floor(xMin)),
-    yMin: clamp(Math.floor(yMin)),
-    xMax: clamp(Math.ceil(xMax)),
-    yMax: clamp(Math.ceil(yMax)),
+/**
+ * The integer box around the placed points. A composite can place points
+ * beyond any simple glyph's limit, and a box clamped to fit would not contain
+ * its outline, so such a glyph is refused.
+ */
+function boxOf(acc: Box, g: number): Box {
+  const box = {
+    xMin: Math.floor(acc.xMin),
+    yMin: Math.floor(acc.yMin),
+    xMax: Math.ceil(acc.xMax),
+    yMax: Math.ceil(acc.yMax),
   };
+  const out = (v: number) => v < -COORD_LIMIT || v > COORD_LIMIT;
+  if (out(box.xMin) || out(box.yMin) || out(box.xMax) || out(box.yMax))
+    refuse("glyph-extent", String(g));
+  return box;
 }
 
 /** `glyf` and `loca` written from the model; `long` says which `loca` format was used. */
@@ -389,25 +443,34 @@ function writeGlyph(w: Writer, g: Glyph, outline: Outline): void {
 function writeSimple(w: Writer, g: SimpleGlyph): void {
   for (const e of g.ends) w.u16(e);
   w.u16(0); // no instructions
-  const xs: number[] = [];
-  const ys: number[] = [];
-  let px = 0;
-  let py = 0;
-  g.points.forEach((p, i) => {
-    const dx = p.x - px;
-    const dy = p.y - py;
-    px = p.x;
-    py = p.y;
-    let flag = p.on ? ON_CURVE : 0;
+  const count = g.xs.length;
+  const flags = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const dx = g.xs[i] - (i > 0 ? g.xs[i - 1] : 0);
+    const dy = g.ys[i] - (i > 0 ? g.ys[i - 1] : 0);
+    let flag = g.on[i] ? ON_CURVE : 0;
     if (i === 0 && g.overlap) flag |= OVERLAP_SIMPLE;
-    flag |= deltaFlag(dx, X_SHORT, X_SAME);
-    flag |= deltaFlag(dy, Y_SHORT, Y_SAME);
-    w.u8(flag);
-    xs.push(dx);
-    ys.push(dy);
-  });
-  for (const d of xs) writeDelta(w, d);
-  for (const d of ys) writeDelta(w, d);
+    flags[i] = flag | deltaFlag(dx, X_SHORT, X_SAME) | deltaFlag(dy, Y_SHORT, Y_SAME);
+  }
+  writeFlags(w, flags);
+  for (let i = 0; i < count; i++) writeDelta(w, g.xs[i] - (i > 0 ? g.xs[i - 1] : 0));
+  for (let i = 0; i < count; i++) writeDelta(w, g.ys[i] - (i > 0 ? g.ys[i - 1] : 0));
+}
+
+/** Flags with runs of three or more written as one flag and a REPEAT count. */
+function writeFlags(w: Writer, flags: Uint8Array): void {
+  let i = 0;
+  while (i < flags.length) {
+    let run = 1;
+    while (run < 256 && i + run < flags.length && flags[i + run] === flags[i]) run++;
+    if (run >= 3) {
+      w.u8(flags[i] | REPEAT).u8(run - 1);
+    } else {
+      run = 1;
+      w.u8(flags[i]);
+    }
+    i += run;
+  }
 }
 
 function deltaFlag(d: number, short: number, same: number): number {

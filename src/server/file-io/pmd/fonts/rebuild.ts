@@ -10,7 +10,7 @@
  */
 
 import { charRange, readCmap, writeCmap } from "./cmap.js";
-import { type Box, type Outline, outlineOf, readGlyphs, readLoca, writeGlyphs } from "./glyf.js";
+import { type Box, type Outline, outlinesOf, readGlyphs, readLoca, writeGlyphs } from "./glyf.js";
 import { kernToGpos, readKern } from "./kern.js";
 import { FontRefusal, readDirectory, writeFace } from "./sfnt.js";
 import {
@@ -69,7 +69,11 @@ function build(src: Map<string, Uint8Array>, family: string) {
   const metrics = readHmtx(get("hmtx"), numGlyphs, hhea.numberOfHMetrics);
   const offsets = readLoca(get("loca"), get("glyf").length, numGlyphs, head.longLoca);
   const glyphs = readGlyphs(get("glyf"), offsets, numGlyphs);
-  const outlines = glyphs.map((_, g) => outlineOf(glyphs, g));
+  const outlines = outlinesOf(glyphs);
+  // A glyph's left side bearing is where its box starts, not what the file said.
+  metrics.forEach((m, g) => {
+    m.lsb = outlines[g].box?.xMin ?? 0;
+  });
   const cmap = readCmap(get("cmap"), numGlyphs);
   const { glyf, loca, long } = writeGlyphs(glyphs, outlines);
   const { first, last } = charRange(cmap);
