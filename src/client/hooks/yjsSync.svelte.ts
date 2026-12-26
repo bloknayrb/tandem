@@ -394,9 +394,7 @@ export function createYjsSync(opts?: {
     for (const pending of pendingProviders.values()) destroyRoom(pending);
     pendingProviders.clear();
     pendingIds.clear();
-    for (const t of tabsState) {
-      destroyRoom(t);
-    }
+    for (const t of tabsState) destroyRoom(t);
     tabsState = [];
     ownerFieldsState = new Map();
   };
@@ -592,11 +590,8 @@ export function createYjsSync(opts?: {
     const toRemove = currentTabs.filter((t) => !serverIds.has(t.id));
     for (const t of toRemove) {
       releasePmdFaces(t.id);
-      const obs = observers.get(t.id);
-      if (obs) {
-        obs.cleanup();
-        observers.delete(t.id);
-      }
+      observers.get(t.id)?.cleanup();
+      observers.delete(t.id);
       tabMetaCleanups.get(t.id)?.();
       tabMetaCleanups.delete(t.id);
       pendingIds.delete(t.id);
