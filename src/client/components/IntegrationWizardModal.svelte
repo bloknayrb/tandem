@@ -1249,8 +1249,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                      load-bearing on this surface. -->
                 {#if wizard.channelRegistered}
                   <p>
-                    The channel shim is already registered for Claude Code, and it is the one
-                    route that depends on none of these. Registration alone does not
+                    The channel shim is already registered for Claude Code. It is the fallback when neither route above fits. Registration alone does not
                     switch it on: start the session with
                     <code class="iw-code-inline"
                       >claude --dangerously-load-development-channels server:tandem-channel</code
@@ -1263,8 +1262,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                        user with a dangling instruction. Name the npm install
                        step first, in one line, before the command that needs it. -->
                   <p>
-                    If Claude reports no Monitor tool at all, the channel shim is the one route
-                    that depends on none of these. This wizard cannot register it, and the desktop
+                    If neither route above fits, the channel shim is the fallback. This wizard cannot register it, and the desktop
                     app doesn't include the <code class="iw-code-inline">tandem</code> command needed
                     to — install it with
                     <code class="iw-code-inline">npm install -g tandem-editor@latest</code>, then run
@@ -1276,8 +1274,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   </p>
                 {:else}
                   <p>
-                    If Claude reports no Monitor tool at all, the channel shim is the one route
-                    that depends on none of these. This wizard cannot register it — run
+                    If neither route above fits, the channel shim is the fallback. This wizard cannot register it — run
                     <code class="iw-code-inline">tandem setup --apply --with-channel-shim</code>
                     from a terminal (that flag is its only opt-in), then start each session with
                     <code class="iw-code-inline"

@@ -57,6 +57,15 @@ async function gapAboveFooter(page: Page, selector: string): Promise<number> {
   return footer.y - (above.y + above.height);
 }
 
+/** Down to the footer, and not running behind it. */
+async function expectReachesFooter(page: Page, selector: string) {
+  await expect(async () => {
+    const gap = await gapAboveFooter(page, selector);
+    expect(gap).toBeGreaterThanOrEqual(-1);
+    expect(gap).toBeLessThanOrEqual(12);
+  }).toPass({ timeout: 5_000 });
+}
+
 async function openPmd(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "report.pmd") });
@@ -67,13 +76,11 @@ async function openPmd(page: Page, width: number) {
 
 test("the outline and the page thumbnails both reach the rail's footer", async ({ page }) => {
   await openPmd(page, 1440);
-  await expect
-    .poll(() => gapAboveFooter(page, "[data-testid='outline-panel']"))
-    .toBeLessThanOrEqual(12);
+  await expectReachesFooter(page, "[data-testid='outline-panel']");
 
   await page.getByTestId("pages-tab").click();
   await expect(page.getByTestId("pmd-thumb").first()).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => gapAboveFooter(page, ".pmd-thumbs-grid")).toBeLessThanOrEqual(12);
+  await expectReachesFooter(page, ".pmd-thumbs-grid");
 });
 
 for (const [name, width] of [

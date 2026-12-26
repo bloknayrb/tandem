@@ -553,7 +553,7 @@ If you would rather not see the annotation list at all while you write, **Settin
 |---|---|
 | `tandem_checkInbox` (what Claude is told) | Yes |
 | `tandem_getAnnotations` (Claude reading the annotation list) | Yes |
-| Real-time push — the built-in Monitor watch, the plugin monitor, the channel shim, and the wake-up Tandem sends its own Claude | Yes — annotation events only; chat messages always deliver |
+| Real-time push — the built-in Monitor watch, the plugin wake, the channel shim, and the wake-up Tandem sends its own Claude | Yes — annotation events only; chat messages always deliver |
 | `tandem_exportAnnotations` (generating a review report) | Yes — the export reports how many items it withheld, so the report never reads as complete when it isn't. (This was previously exempt, on the reasoning that an export is an explicit "give everything" action. It isn't: only the AI can invoke this tool, so the "explicit action" was always the AI's, not yours. Your own export is [Exporting Comments](#exporting-comments), and it withholds nothing you tick.) |
 | `tandem_getTextContent`, `tandem_getContext`, `tandem_search` | Not applicable — these return document text only, never annotation records |
 
@@ -597,7 +597,7 @@ The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background
 - It reads, comments, replies and resolves comments without asking. Before it changes text, opens, saves, renames or closes a file, restores a backup, or removes a comment, a card in the chat panel shows what it wants to do, with **Allow once** and **Deny**. A card nobody answers is denied after two minutes.
 - What it reads goes to the model provider you set up in OpenCode, and OpenCode keeps its own history of it.
 - Its **Start mode** is in the same place: automatic, on click, or off. It stops after 15 idle minutes and starts again when you write. Each start is a new conversation: it can read the chat and the comments again, but it doesn't remember its earlier thinking.
-- OpenCode 1 downloads helper files the first time it starts, so its first answer can take a minute or two.
+- OpenCode 1 downloads helper files the first time it starts, so that start can take several minutes. Leave it running until then.
 
 An OpenCode you open yourself is separate from this one: the setup wizard connects it, and it keeps its own tools and permissions. By default it runs commands without asking. With the npm version of Tandem, this is the way to use OpenCode.
 
@@ -857,7 +857,7 @@ Your chat messages, the comments and replies you write, and your accepts, dismis
 
 The **built-in Monitor watch** needs no installation or flag and lasts only for that session. It requires a Claude Code account where Monitor is enabled and, on Windows, Git Bash. It also follows your own permission rules: a Claude Code permission rule that denies every Bash command (`Bash` or `Bash(*)`) removes the tool, and one that asks about every Bash command makes Claude Code prompt you each time the watch starts, which can be every 30 minutes (the plugin below isn't affected). Asking Claude to watch is recovery if the automatic attempt was skipped or the watch ended (for example after Tandem restarted), not a required setup step.
 
-The **Tandem plugin** also needs no flag — install it once and every `claude` you start afterwards picks it up, though it begins watching only when Claude first uses Tandem's skill in that session. Ask for Tandem by name and it starts; a session that has never heard of Tandem is not listening yet. Start `claude` from a terminal, since its [plugin monitor](glossary.md#plugin-monitor) uses that session's program path to find Node.
+The **Tandem plugin** also needs no flag, no Monitor tool and no Git Bash. Install it once and every `claude` you start afterwards picks it up, though it begins listening only after Claude's first successful use of a Tandem tool in that session. Ask for Tandem by name and it starts; a session that has never heard of Tandem is not listening yet. Its [wake](glossary.md#plugin-wake) needs Claude Code 2.1.333 or newer, wakes Claude at most 60 times an hour, and stops 12 hours after you last wrote in that session. The plugin's tools need Node.js, so start `claude` from a terminal, where it can find it.
 
 The **channel flag** is the third route. It drives the [channel shim](glossary.md#channel-shim), which is not registered by default: register it once with `tandem setup --apply --with-channel-shim` (the desktop app does not install the `tandem` command, so a desktop-only user needs the npm install for this; see [Troubleshooting](troubleshooting.md#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened)). The flag itself must be present on every session:
 

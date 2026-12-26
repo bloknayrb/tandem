@@ -97,6 +97,14 @@ function sentArguments(raw: unknown, running: boolean): Record<string, unknown> 
   return running || Object.keys(raw).length > 0 ? raw : undefined;
 }
 
+/**
+ * With any plugin, also Tandem's own wake plugin, OpenCode 1.x downloads helper
+ * files at its first start and answers nothing until it has them: 93 s and over
+ * 180 s seen; offline it gives up after about 70 s. Stopped too early, it starts
+ * the download again.
+ */
+const FIRST_ANSWER_MS = 5 * 60_000;
+
 const readCall: AcpAgentAdapter["readCall"] = (update, before, serverName) => {
   // 1.x puts a description where the tool's key was once the call has run.
   const title = before?.title ?? update.title;
@@ -118,6 +126,7 @@ export function createOpenCodeAdapter(opts: OpenCodeAdapterOptions = {}): AcpAge
     resolveLaunch: override
       ? async (ctx) => ({ ok: true, ...override, ...environment(ctx) })
       : resolveLaunch,
+    firstAnswerMs: FIRST_ANSWER_MS,
     projectFiles: [".opencode", "opencode.json", "opencode.jsonc"],
     // The limits are an agent profile with a name of this run's own, and
     // OpenCode reports the profile a session runs under as its mode.

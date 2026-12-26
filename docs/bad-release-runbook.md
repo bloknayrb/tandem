@@ -29,7 +29,7 @@ Throughout, `vBAD` is the broken release and `vGOOD` the last good **stable** re
 | Desktop updater, licensed route | The licence update Worker, which proxies the same URL (`PUBLIC_LATEST_JSON_URL` in `infra/license-update-worker/wrangler.toml`). Not live while `LICENSE_UPDATE_ENDPOINT` is empty (the Worker itself is deployed at `updates.tandem.ink`, and its tracked `wrangler.toml` is production's config) | Step 1, then [step 4](#4-licensed-route) |
 | Desktop download page | The README links `releases/latest` | Step 1 |
 | npm (`npm i -g tandem-editor`, and the CLI's update notice) | The `latest` dist-tag | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
-| Claude Code plugin | `.claude-plugin/marketplace.json` `source.ref` on `master`; the tagged `plugin.json` pins `npx -y tandem-editor@<version>`, which **ignores** dist-tags | [Step 3](#3-plugin-marketplace-point-the-ref-back) |
+| Claude Code plugin | `.claude-plugin/marketplace.json` `source` on `master`: one release's plugin zip by digest (a git tag before 1.3). Both **ignore** npm's dist-tags | [Step 3](#3-plugin-marketplace-point-it-back) |
 | Official MCP Registry | The versions the release skill's step 10 published from `server.json`; each names an exact `tandem-editor` version, so it too **ignores** dist-tags | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
 
 Prereleases (any version with a hyphen) never reach `releases/latest`, the npm `latest` tag, the
@@ -104,20 +104,26 @@ The CLI's update notice (`update-notifier` in `src/cli/index.ts`) caches its che
 some people see "update available" for `vBAD` for up to a day after the tag moves. Installing then
 gets `vGOOD`.
 
-### 3. Plugin marketplace: point the ref back
+### 3. Plugin marketplace: point it back
 
 Open one PR that does both of these, whether or not the release skill's step 9 has already moved
-`source.ref` in `.claude-plugin/marketplace.json` to `vBAD`:
+the plugin's `source` in `.claude-plugin/marketplace.json` to `vBAD`:
 
 1. Add `vBAD` to `WITHDRAWN_RELEASES` in `tests/plugin/plugin-version-pin.test.ts`, as
    `{ version: "x.y.z", issue: "#<incident issue>", reason: "<one line>" }`. The entry stays after
    the incident: the release stays withdrawn.
-2. If step 9 set the ref to `vBAD`, set it back to `vGOOD`. If it has not, leave it on `vGOOD`.
+2. If step 9 moved the source to `vBAD`, put back the `source` block it had for `vGOOD`
+   (`git log -p .claude-plugin/marketplace.json`), digest included. If it has not, leave it.
+   **Do not delete `vBAD`'s zip from its release, or replace it.**
 
-That test then refuses a ref naming a withdrawn release, and when it looks for "the stable release
+This stops new installs. Claude Code moves an installed plugin only when the marketplace offers
+another version, and whether it moves one *down* has not been tried: tell people who have `vBAD` to
+run `claude plugin uninstall tandem@tandem-editor` and install it again.
+
+That test then refuses a source naming a withdrawn release, and when it looks for "the stable release
 before package.json's" it skips withdrawn ones. So `vFIX`'s version-bump PR stays green with the
-ref on `vGOOD` (the allowed pair is `vFIX` / `vGOOD`, not `vFIX` / `vBAD`), and the release skill's
-step 9 moves the ref to `vFIX` once it is published, as for any release. Never point the ref at
+source on `vGOOD` (the allowed pair is `vFIX` / `vGOOD`, not `vFIX` / `vBAD`), and the release skill's
+step 9 moves it to `vFIX` once it is published, as for any release. Never point it at
 `vBAD`; the test fails if anyone does.
 
 ### 4. Licensed route

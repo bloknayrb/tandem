@@ -11,32 +11,23 @@ When an issue closes, remove it in the same PR or say what replaced it. A new it
 a release only by moving another one out, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
-_Last reconciled against the tracker: 2026-12-24 (v1.2.1 is the latest release)._
+_Last reconciled against the tracker: 2026-12-25 (v1.3.0 is the latest release)._
 
-## 1.3: .pmd pages and foundations
-
-Nothing new joins this release. The aim is to publish before 2027-01-27.
-What is left of it:
-
-- **A run with Claude Desktop** on MCP SDK v2 (#2796). The desktop app has passed.
-- **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
-
-## 1.4: lost work
+## 1.4: loose ends
 
 **In if ready, otherwise the next release:**
 
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
-- **One access token per computer** (#2570).
-- **A leaked licence key stays revoked after a restore** (#2744).
-- **Claude Code mods as a wake path** (#2015): one experiment, then keep or drop.
+- **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
 
-## 1.5: editing a .pmd on its pages, and reviewing direct edits
+## 1.5: editing a .pmd on its pages, and removing the old monitor
 
 None of these has an issue yet; file one when its work starts.
 
 - **The pages become the editor:** paragraphs and headings first, then lists, quotes and tables.
-  Building starts once 1.3 is out. macOS gets it only after the fidelity check passes on a Mac.
-- **PDF export** of those pages.
+  macOS gets it only after the fidelity check passes on a Mac.
+- **Remove the old plugin monitor** (`src/monitor/`, `tandem monitor`): the Claude Code plugin stopped using
+  it in 1.3 (#2015). Until then it keeps plugins that were not updated yet waking Claude.
 
 ## 1.6: cloud model keys
 
@@ -48,10 +39,10 @@ None of these has an issue yet; file one when its work starts.
 
 Not scheduled, in no order.
 
-- **Opening `.tex` files.** 1.3 covers formulas inside Markdown.
+- **Opening `.tex` files.** Formulas inside Markdown already work.
 - **Exporting an annotated document as PDF**, for formats other than `.pmd`.
 - **How a save replaces the file** (#2274): it loses some file metadata, such as Finder tags.
-- **Dependency majors:** hocuspocus 4 (#2099) and TypeScript 7 (#1857).
+- **Dependency majors:** TypeScript 7 (#1857).
 - **Serving the new MCP protocol** alongside the old one (#1505), and what depends on it: event
   subscriptions (#2781) and a skill served over MCP (#2582).
 - **The non-loopback bind** (#2141, ADR-056), with the #1906 decision behind it. Built, and switched off.
@@ -86,7 +77,6 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 | Date | Issue | Checkpoint |
 |---|---|---|
 | monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
-| 2026-12-15 (**overdue**) | #2015 | Claude Code mods as a push path (in 1.4 above) |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
 | 2027-02-01 | #2341 | Accepted: issuance Worker signature window widened |
@@ -135,7 +125,7 @@ tools. Other clients are best-effort: compatible with the MCP contract, but not 
 
 Four push paths wake a Claude session, and none is the default at setup:
 - **[Self-armed `/api/wake` watch](glossary.md#wake-watch)** (ADR-049). It is recommended first, but only where Claude Code offers a Monitor tool.
-- **[Plugin monitor](glossary.md#plugin-monitor).**
+- **[Plugin wake](glossary.md#plugin-wake)**: a Claude Code mod in the Tandem plugin.
 - **Opt-in [channel shim](glossary.md#channel-shim)** (`--with-channel-shim`), which is the fallback.
 - **[Supervisor](glossary.md#supervisor) stdin**, for auto-launched sessions.
 

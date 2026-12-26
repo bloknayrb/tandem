@@ -18,7 +18,7 @@ owns the detail; when the two disagree, the linked doc wins. Back to the [docs h
   [upload](#upload) · [documentId](#documentid)
 - **Connecting and waking Claude:** [MCP](#mcp) · [MCP server](#mcp-server) ·
   [Tandem's Claude](#tandems-claude) · [supervisor](#supervisor) · [wake watch](#wake-watch) ·
-  [plugin monitor](#plugin-monitor) · [channel shim](#channel-shim) · [push and pull](#push-and-pull)
+  [plugin wake](#plugin-wake) · [channel shim](#channel-shim) · [push and pull](#push-and-pull)
 - **Dark features:** [ships dark](#ships-dark) · [.docx support](#docx-support) ·
   [Cowork setup](#cowork-setup) · [licensing gate](#licensing-gate) · [LAN bind](#lan-bind)
 - **Under the hood:** [Hocuspocus](#hocuspocus) · [Y.Doc and CRDT](#ydoc-and-crdt) ·
@@ -218,19 +218,19 @@ Bedrock, Vertex or Foundry, or with telemetry or nonessential traffic turned off
 Claude Code 2.1.310 or later; on Windows it also needs Git Bash. A Claude Code permission
 rule that denies every Bash command removes the tool, and one that asks about every Bash command
 prompts you each time the watch starts. The stream answers only on this computer. Where
-Claude Code offers no Monitor tool, the [channel shim](#channel-shim) is the fallback.
+Claude Code offers no Monitor tool, the [plugin wake](#plugin-wake) or the
+[channel shim](#channel-shim) is the fallback.
 
-## Plugin monitor
+## Plugin wake
 
-A watcher shipped in Tandem's Claude Code plugin. It starts the first time Claude uses Tandem's
-skill in a session, not before, so ask for Tandem by name. It shares the wake watch's per-account
-Monitor gate (and its 2.1.310 floor on those setups) but does not need Git Bash on Windows, and
-permission rules about Bash don't affect it. It needs Claude Code 2.1.212 or newer; on an
-older version the plugin installs but the monitor never runs. Like the rest of the plugin it starts
-through `npx`, so it needs Node.js 22.12.0 or newer installed (the desktop app's own Node does not
-count); start `claude` from a terminal so it can find it. Where the account gate is off, the [channel shim](#channel-shim) is the
-fallback. See [Plugin install](../README.md#plugin-install) and
-[Plugin monitor](architecture.md#plugin-monitor).
+The part of Tandem's Claude Code plugin that wakes an idle session. It is a Claude Code *mod*: a
+small script that Claude Code runs itself, so it needs no Monitor tool, no Git Bash and no channel
+flag. It starts listening after Claude's first successful use of a Tandem tool in a session, not
+before, so ask for Tandem by name. When something new is waiting it sends Claude one fixed sentence,
+which says to check the [inbox](#inbox) and never what is in it. It needs Claude Code 2.1.333 or
+newer; on an older version the plugin's tools work and the wake stays off. Plugins from before
+Tandem 1.3 used a *plugin monitor* for this. See [Plugin install](../README.md#plugin-install) and
+[Plugin wake](architecture.md#plugin-wake).
 
 ## Channel shim
 
@@ -239,7 +239,8 @@ Claude Code's channels feature. It is opt-in: the setup wizard cannot register i
 `tandem setup --apply --with-channel-shim` does, and Claude Code must also be started with the
 channel flag each time, in an interactive session. The desktop app does not install the `tandem`
 command, so a desktop-only user needs the npm install to run that setup. It depends on no Monitor
-tool, which makes it the fallback when the other routes are unavailable. See
+tool and works on older versions of Claude Code, which makes it the fallback when the other routes are
+unavailable. See
 [Real-time updates](../README.md#real-time-updates) and
 [Why the channel is opt-in](architecture.md#why-tandem-channel-is-opt-in).
 
@@ -248,7 +249,7 @@ tool, which makes it the fallback when the other routes are unavailable. See
 Pull is the AI checking its [inbox](#inbox), and it is always authoritative. Push is a route that
 wakes an idle Claude. Sessions Tandem launches are woken by the [supervisor](#supervisor), with no
 setup. For a Claude Code session you start yourself there are three routes: the
-[wake watch](#wake-watch), the [plugin monitor](#plugin-monitor) and the
+[wake watch](#wake-watch), the [plugin wake](#plugin-wake) and the
 [channel shim](#channel-shim). Push is best-effort; a
 wake can be dropped or rate-limited, so Claude keeps polling. In Solo mode only chat messages are
 pushed. See [Real-time push](user-guide.md#real-time-push-recommended).

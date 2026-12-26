@@ -72,6 +72,8 @@ export interface AcpAgentAdapter {
   readonly clientCapabilities?: Record<string, unknown>;
   /** `_meta` of `session/new`. */
   readonly sessionMeta?: Record<string, unknown>;
+  /** How long its first answer may take, for an agent that can need minutes. */
+  readonly firstAnswerMs?: number;
   /** What the agent takes settings or plugins from in a folder it works under. */
   readonly projectFiles: readonly string[];
   /** The mode a session under Tandem's limits reports. */
