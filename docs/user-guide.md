@@ -400,7 +400,7 @@ If you *do* have unsaved edits, Tandem won't choose for you. A banner at the top
 - **Reload from file** — load the version on disk. For a `.md`, `.txt` or `.pmd` file you can edit, your unsaved edits are kept as a backup first, in Version history; if they can't be kept (the backup folder is full or can't be written), nothing is reloaded and the banner offers **Reload anyway**, which discards them. For other files, reloading discards your unsaved edits, and the banner says so.
 - **Compare** — for a `.md` or `.txt` file, see what is different between the file on disk and your document before you choose.
 
-![A banner across the top of the document saying the file changed on disk while you have unsaved edits, with Keep my edits and Reload from file buttons](screenshots/18-external-conflict-banner.png)
+![A banner across the top of the document saying the file changed on disk while you have unsaved edits, with Keep my edits, Reload from file and Compare buttons](screenshots/18-external-conflict-banner.png)
 
 Until you answer, autosave leaves that document alone, and while the disk holds changes you haven't chosen to discard, `Ctrl+S` won't write over them either — so neither version is lost by accident. The same banner appears when Tandem restores unsaved edits from your last session ("Unsaved edits for … were restored from your last session"), asking whether to keep them or reload fresh from the file. For a format Tandem can't write back to disk, keeping your edits keeps them in this session only, and the banner says so.
 
@@ -427,9 +427,9 @@ Colored background on the annotated text. User-only — the AI never creates hig
 
 ### Comment
 
-Dashed underline on the annotated text. Comments are the shared channel: you create them to send observations or questions to your AI, and it creates them to give feedback on your text. The comment text appears in the side panel card.
+An underline on the annotated text: dashed for your comments, solid for the AI's, wavy when a comment carries a suggestion. Comments are the shared channel: you create them to send observations or questions to your AI, and it creates them to give feedback on your text. The comment text appears in the side panel card.
 
-The AI's comments may carry a **replacement suggestion** (`suggestedText`) — a proposed text change. The side panel card shows a diff view: the original text in red with strikethrough, an arrow, and the replacement text in green. When a reason is provided, it appears below the diff. Accepting the comment applies the text change automatically. Suggestions are AI-only — your own comments are plain text; if you want a rewrite, ask for one in the comment and the AI responds with a suggestion you can accept.
+The AI's comments may carry a **replacement suggestion** (`suggestedText`) — a proposed text change. The side panel card shows a diff view: the words it removes in red with strikethrough, and the words it adds in green. When a reason is provided, it appears below the diff. Accepting the comment applies the text change automatically. Suggestions are AI-only — your own comments are plain text; if you want a rewrite, ask for one in the comment and the AI responds with a suggestion you can accept.
 
 If you reply to one of the AI's comments asking for different wording, the AI's answer in that thread can carry a refined replacement. That reply shows its own **Accept replacement** button, on the side panel card and on margin cards alike; it replaces the comment's original passage with the reply's text.
 
@@ -590,7 +590,7 @@ When to start it, and whether it stops after a stretch of idle time, are set in 
 
 #### Using OpenCode instead
 
-The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer; if npm left the install unfinished, Tandem [gives you the command that finishes it](troubleshooting.md#opencodes-npm-install-did-not-finish)), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one of the two at a time, and picking Claude Code switches back.
+The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer; if npm left the install unfinished, Tandem [gives you the command that finishes it](troubleshooting.md#opencodes-npm-install-did-not-finish)), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Assistant Tandem runs**. Tandem runs one assistant at a time, and picking Claude Code switches back.
 
 - It answers comments, replies and chat by itself, as Tandem's Claude does. Solo holds back your comments and replies, not chat.
 - It works only on documents that are open in Tandem. It can't run commands, browse the web or read other files.
@@ -600,6 +600,12 @@ The Tandem desktop app can run [OpenCode](https://opencode.ai) in the background
 - OpenCode 1 downloads helper files the first time it starts, so that start can take several minutes. Leave it running until then.
 
 An OpenCode you open yourself is separate from this one: the setup wizard connects it, and it keeps its own tools and permissions. By default it runs commands without asking. With the npm version of Tandem, this is the way to use OpenCode.
+
+#### Using Codex instead
+
+The desktop app can also run [OpenAI Codex](https://developers.openai.com/codex) in Claude's place. Install Codex and sign in to it, then pick **Codex** under **Settings → AI Assistant → Assistant Tandem runs**. It uses your OpenAI plan. It works as OpenCode does above: only on documents open in Tandem, with no commands and no other files, a card before it changes text or files, and the same start modes and idle stop. Tandem runs Codex 0.179 and 0.180, the versions it was tested with, and doesn't start any other.
+
+A Codex you open yourself is separate from this one. Connect it with the setup wizard, and Tandem can wake it when you comment, reply or chat; the switch is under **Settings → AI Assistant → Codex**. If it stays quiet, see [Codex doesn't react to my comments](troubleshooting.md#codex-doesnt-react-to-my-comments).
 
 #### The first hello
 
@@ -658,7 +664,7 @@ Tandem can use a model running on your own computer or on another machine on you
 
 *Settings → Models & chat: your local models, which one is the Default, and who answers your chat.*
 
-**Choosing it for chat.** **Who answers your chat** has two choices. **Connected assistant** is an app you connect, or the assistant Tandem runs for you: which one that is, Claude Code or OpenCode, is set under [AI Assistant](#ai-assistant-settings). It says where chat goes, not that anything is connected. To use your own model, choose **Local model**; after you add your first local model, Tandem also offers **Use it for chat**. If no local model can be used (none On, several On and none marked Default, your Default switched Off or an older cloud model, or its Endpoint missing or not accepted), Settings says so under that choice and your messages get a note saying what to fix: turn a local model On and mark it Default, or set chat back to **Connected assistant**. A local model needs an open document to answer.
+**Choosing it for chat.** **Who answers your chat** has two choices. **Connected assistant** is an app you connect, or the assistant Tandem runs for you: which one that is, Claude Code, OpenCode or Codex, is set under [AI Assistant](#ai-assistant-settings). It says where chat goes, not that anything is connected. To use your own model, choose **Local model**; after you add your first local model, Tandem also offers **Use it for chat**. If no local model can be used (none On, several On and none marked Default, your Default switched Off or an older cloud model, or its Endpoint missing or not accepted), Settings says so under that choice and your messages get a note saying what to fix: turn a local model On and mark it Default, or set chat back to **Connected assistant**. A local model needs an open document to answer.
 
 While chat is set to a local model, the title bar shows a chip with the model's name ("Local model" if it has none); click it to open Settings → Models & chat. The status bar's AI label reads **Chat: your local model** (see [Status Bar](#status-bar)).
 
@@ -666,7 +672,7 @@ While chat is set to a local model, the title bar shows a chip with the model's 
 
 *The title-bar chip shows which local model is answering your chat.*
 
-**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode it runs, and starts neither assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode if that is what Tandem runs, and its card shows **Waiting** until you switch back: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
+**What Claude still sees.** While a local model answers chat, Tandem stops handing Claude your chat messages and the changes you make. Tandem only stops handing them over: a Claude session that is already connected can still read your document and its comments (the local model's included) if it asks, and finish the step it is on. Tandem also stops the OpenCode or Codex it runs, and starts no assistant, until you switch back. Choose **Connected assistant** to switch back. A comment you sent to Claude meanwhile (and a note only if you sent it to Claude) waits for Claude, or for OpenCode or Codex if that is what Tandem runs, and its card shows **Waiting** until you switch back: it is delivered when Claude next looks, once chat is back on **Connected assistant**, Solo mode is off, the document is open and a Claude session is running; Tandem does not start a Claude for it in every case. Chat messages from that time are not handed to Claude afterwards, though a Claude session with file access on this computer can still read Tandem's own files.
 
 **Comments and suggestions (experimental).** By default a local model only chats. Turn on **Let local models comment and suggest changes** to let it add comments (its card shows the model's name), reply in comment threads that Claude or a local model started (and, on a build with multi-session ownership on, in your shared comments, never in a private note or private comment; with it off, a reply in a comment you wrote is refused), and suggest replacements, which change your text only when you accept them. It does this in Tandem mode only. Review every suggestion.
 
@@ -744,7 +750,7 @@ Many sections end with a link to a related one on another page. The bottom of th
 ### AI Assistant settings
 
 - **Connect an app** — Sets up Claude Code, Claude Desktop, OpenCode or Codex with the integration wizard (**Open integration wizard…** / **Reopen integration wizard…**). Links there jump to the sections below.
-- **Assistant Tandem runs** — Which assistant Tandem runs in the background: Claude Code (the default) or OpenCode. See [Using OpenCode instead](#using-opencode-instead). When OpenCode is chosen, **OpenCode startup** below it sets when it starts and stops.
+- **Assistant Tandem runs** — Which assistant Tandem runs in the background: Claude Code (the default), OpenCode or Codex. See [Using OpenCode instead](#using-opencode-instead) and [Using Codex instead](#using-codex-instead). When OpenCode or Codex is chosen, **OpenCode startup** or **Codex startup** below it sets when it starts and stops.
 - **Tandem's Claude** — the Claude Code session Tandem runs in the background to answer your chat and comments (see [Tandem's Claude in chat](#tandems-claude-in-chat)):
   - *When should it start?* **Start automatically** (the default — when Tandem starts), **Wait until I click Start** (from the status bar or the chat panel), or **Off** (Tandem doesn't run its own Claude; choosing Off stops it now).
   - *How long should it run?* **Keep it running in the background** (the default), or **Stop it when it has been idle** for a number of minutes you choose (30 by default, 1 to 1440). The idle time counts from the end of its last turn, so it never stops in the middle of one, and an idle stop keeps its conversation for the next start.
@@ -754,6 +760,7 @@ Many sections end with a link to a related one on another page. The bottom of th
   ![Settings → AI Assistant scrolled to the Tandem's Claude section, set to Wait until I click Start and Keep it running in the background](screenshots/25-settings-tandems-claude.png)
 - **Claude working folder** — The folder Tandem's Claude starts in, from its next start. Empty means your home folder. Type a path and click **Save**, use **Choose folder…** in the desktop app, or **Reset to default**. If you go to another page with a path you haven't saved, Tandem asks whether to keep editing or discard it. Closing Settings discards it.
 - **How long before AI notices selected text** — How long you must hold a selection still, from 0.5 to 3 seconds (1 second by default).
+- **Codex** — **Wake Codex when I comment, reply or chat**: whether Tandem wakes a Codex session you opened yourself. On by default; each wake starts a Codex turn, which uses your OpenAI plan.
 - **Real-time updates** — How a Claude Code session you started yourself hears about your comments as they happen, including the Tandem plugin's install commands with a Copy button. See [Real-Time Push](#real-time-push-recommended).
 
 The Tandem's Claude, Claude working folder and Real-time updates sections appear once Claude Code has been set up through the wizard; until then the page shows **Set up an AI app** with a **Connect AI…** button, and a link to one of those sections says what it needs.
