@@ -81,11 +81,24 @@ export function mapCaret(old: PmNode, pos: number, doc: PmNode): number {
   const target = nearestSame(block, index, doc) ?? Math.min(index, doc.childCount - 1);
   const start = doc.resolve(0).posAtIndex(target, 0);
   const within = pos - old.resolve(0).posAtIndex(index, 0) - 1;
-  const typed = flatten(block);
-  const kept = flatten(doc.child(target));
-  let agree = 0;
-  while (agree < within && agree < kept.length && typed[agree] === kept[agree]) agree++;
-  return start + 1 + agree;
+  const agree = agreeUpTo(flatten(block), flatten(doc.child(target)), within);
+  return start + 1 + Math.min(within, agree);
+}
+
+/**
+ * How far `kept` has the text `typed` has. When it only lacks one stretch of it,
+ * several places can be where that stretch began (its first letters may be those
+ * of the word after it). It is the one that puts its end at `caret`, or the
+ * nearest to that: the user was typing there.
+ */
+function agreeUpTo(typed: string, kept: string, caret: number): number {
+  let before = 0;
+  while (before < kept.length && typed[before] === kept[before]) before++;
+  let after = 0;
+  while (after < kept.length && typed.at(-1 - after) === kept.at(-1 - after)) after++;
+  if (before + after < kept.length) return before;
+  const began = caret - (typed.length - kept.length);
+  return Math.max(kept.length - after, Math.min(before, began));
 }
 
 /**
