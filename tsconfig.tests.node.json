@@ -67,6 +67,13 @@
     // `src/server/local-model/` must turn this check red with an error naming a
     // harness file -- which is how it stopped loading unnoticed once before.
     "probe/**/*.ts",
+    // The .pmd fidelity check (ADR-063 rule 6). Its job is advisory, so a
+    // renamed export it uses (`readRuns`, `gapStyle`, ...) must turn this check
+    // red rather than only that job. Its entry point is `scripts/pmd-fidelity.ts`,
+    // imported by its modules' directory through `draw.ts`'s types only, so the
+    // file is listed too.
+    "scripts/pmd-fidelity/**/*.ts",
+    "scripts/pmd-fidelity.ts",
     "tests/build/**/*.ts",
     "tests/channel/**/*.ts",
     "tests/cli/**/*.ts",

@@ -106,6 +106,7 @@ Every ADR lives in [decisions.md](../decisions.md). Grouped by what they govern:
   [ADR-004](../decisions.md#adr-004-docx-review-only-by-default),
   [ADR-052](../decisions.md#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor),
   [ADR-053](../decisions.md#adr-053-docx-ships-dark).
+- **.pmd files:** [ADR-063](../decisions.md#adr-063-editing-a-pmd-on-its-laid-out-pages) editing on the laid-out pages (Proposed).
 - **Desktop app:** [ADR-043](../decisions.md#adr-043-updater--no-rollback-no-in-updater-post-restart-health-probe-v1) updater,
   [ADR-046](../decisions.md#adr-046-start-at-login--desktop-only-hidden-boot-deferred-ai-launch) start-at-login.
 - **Client UI:** [ADR-025](../decisions.md#adr-025-svelte-5-migration-decision-probe-312) Svelte 5,
