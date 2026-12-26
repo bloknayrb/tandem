@@ -22,7 +22,7 @@ function sources(dir: string): string[] {
 }
 
 const IMPORTS_REBUILD =
-  /(from\s+|import\s*\(\s*)["'][^"']*fonts\/(rebuild|hb-subset|layout)(\.js)?["']/;
+  /(from\s+|import\s*\(\s*)["'][^"']*fonts\/(rebuild|hb-subset|layout)(\.[jt]s)?["']/;
 
 describe("harfbuzz-subset packaging", () => {
   it("is copied and listed in the notices once anything ships the rebuild", () => {
@@ -45,5 +45,6 @@ describe("harfbuzz-subset packaging", () => {
     );
     expect(IMPORTS_REBUILD.test('import { x } from "../fonts/hb-subset";')).toBe(true);
     expect(IMPORTS_REBUILD.test('await import("./pmd/fonts/rebuild.js")')).toBe(true);
+    expect(IMPORTS_REBUILD.test('import { rebuildFile } from "./fonts/rebuild.ts";')).toBe(true);
   });
 });

@@ -468,3 +468,33 @@ describe("shared rule sets", () => {
     expect(refusal(() => walk(layoutTable([{ type: 7, subtable }])))).toBe("accepted");
   });
 });
+
+describe("PairPos 2 class counts", () => {
+  it("refuses a zero class count while glyphs are covered (class 0 would have no records)", () => {
+    // header (8 words), Coverage [5], two empty ClassDefs; class1 1, class2 0
+    const subtable = [2, 16, 0x0004, 0, 22, 26, 1, 0, ...cov(5), 2, 0, 2, 0];
+    expect(refusal(() => walk(layoutTable([{ type: 2, subtable }])))).toBe("layout-count");
+  });
+});
+
+describe("shared GSUB objects", () => {
+  const glyphs = Array.from({ length: 1000 }, (_, i) => i);
+  function gsub(lookups: Lookup[]): LayoutTable {
+    return new LayoutTable(layoutTable(lookups), "GSUB", 2000);
+  }
+
+  it("checks an AlternateSet that every covered glyph shares once", () => {
+    const head = 3 + glyphs.length;
+    const set = 2 * (head + 2 + glyphs.length);
+    const subtable = [
+      1,
+      2 * head,
+      glyphs.length,
+      ...glyphs.map(() => set),
+      ...cov(...glyphs),
+      100,
+      ...glyphs.slice(0, 100),
+    ];
+    expect(refusal(() => walkGsubGpos(gsub([{ type: 3, subtable }]), GSUB, 0))).toBe("accepted");
+  });
+});

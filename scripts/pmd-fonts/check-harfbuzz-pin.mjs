@@ -49,7 +49,7 @@ async function download(url) {
     } catch (e) {
       last = String(e);
     }
-    await new Promise((done) => setTimeout(done, 2000 * attempt));
+    if (attempt < 3) await new Promise((done) => setTimeout(done, 2000 * attempt));
   }
   fail(`downloading ${url} ${last}`);
 }

@@ -288,6 +288,8 @@ export interface LayoutSpec {
   walkers: Map<number, SubtableWalker>;
   /** The Extension lookup type (GSUB 7, GPOS 9). */
   extension: number;
+  /** The contextual types, whose subtables record the lookups they call. */
+  contextual: ReadonlySet<number>;
 }
 
 /**
@@ -373,7 +375,8 @@ function lookup(t: LayoutTable, at: number, spec: LayoutSpec, markSets: number):
     return;
   }
   const walk = spec.walkers.get(type) ?? refuse("layout-lookup-type", `${t.tag} ${type}`);
-  for (let i = 0; i < count; i++) walkOnce(t, t.req16(at, at + 6 + 2 * i), type, walk);
+  const perLookup = spec.contextual.has(type);
+  for (let i = 0; i < count; i++) walkOnce(t, t.req16(at, at + 6 + 2 * i), type, walk, perLookup);
 }
 
 /** Extension subtables: format 1, one inner type for the whole lookup, never Extension. */
@@ -391,16 +394,24 @@ function extension(t: LayoutTable, at: number, count: number, spec: LayoutSpec):
         : (spec.walkers.get(type) ?? refuse("layout-lookup-type", `${t.tag} ${type}`));
     const target = t.off32(ext, ext + 4);
     if (target === 0) refuse("layout-null-offset", "extension");
-    walkOnce(t, target, type, walk);
+    walkOnce(t, target, type, walk, spec.contextual.has(type));
   }
 }
 
 /**
- * A subtable walked once per lookup that holds it: its checks do not depend
- * on the lookup, but the calls it records do.
+ * A subtable walked once, however many lookups share it (HarfBuzz stores
+ * identical subtables once). Its checks do not depend on the lookup, but a
+ * contextual subtable's recorded calls do, so that kind is walked once per
+ * lookup that holds it.
  */
-function walkOnce(t: LayoutTable, at: number, type: number, walk: SubtableWalker): void {
-  const key = `st:${at}:${type}:${t.current}`;
+function walkOnce(
+  t: LayoutTable,
+  at: number,
+  type: number,
+  walk: SubtableWalker,
+  perLookup: boolean,
+): void {
+  const key = `st:${at}:${type}:${perLookup ? t.current : ""}`;
   if (t.recall(key) !== undefined) return;
   t.remember(key, 0);
   walk(t, at, type);

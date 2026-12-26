@@ -58,15 +58,23 @@ export function rebuildFace(
   face: Uint8Array,
   family: string,
 ): { ok: true; face: Uint8Array } | { ok: false; reason: string } {
-  const result = refusalAsValue(face, () => {
-    const source = readDirectory(face);
-    const base = build(source, family);
-    const layout = rebuildLayout(face, source, base.numGlyphs);
-    // HarfBuzz's layout tables join the base ones; `kern` is Tandem's own.
-    for (const [tag, bytes] of layout) base.tables.set(tag, bytes);
-    return base;
-  });
-  return result.ok ? { ok: true, face: writeFace(result.tables) } : result;
+  // Each face gets a fresh HarfBuzz, dropped again after it, so a face that
+  // corrupts HarfBuzz's heap without trapping reaches no other face, and no
+  // face's bytes stay in that heap.
+  freshInstance();
+  try {
+    const result = refusalAsValue(face, () => {
+      const source = readDirectory(face);
+      const base = build(source, family);
+      const layout = rebuildLayout(face, source, base.numGlyphs);
+      // HarfBuzz's layout tables join the base ones; `kern` is Tandem's own.
+      for (const [tag, bytes] of layout) base.tables.set(tag, bytes);
+      return base;
+    });
+    return result.ok ? { ok: true, face: writeFace(result.tables) } : result;
+  } finally {
+    freshInstance();
+  }
 }
 
 export type RebuiltFile =
@@ -84,18 +92,12 @@ export function rebuildFile(faces: Uint8Array[], families: string[]): RebuiltFil
   const total = faces.reduce((n, f) => n + f.length, 0);
   if (total > FILE_FONTS_MAX_BYTES) return { ok: false, face: -1, reason: "file-fonts-too-large" };
   const out: Uint8Array[] = [];
-  freshInstance();
-  try {
-    for (let i = 0; i < faces.length; i++) {
-      const r = rebuildFace(faces[i], families[i]);
-      if (!r.ok) return { ok: false, face: i, reason: r.reason };
-      out.push(r.face);
-    }
-    return { ok: true, faces: out };
-  } finally {
-    // Not left holding the last file's fonts in HarfBuzz's fixed heap.
-    freshInstance();
+  for (let i = 0; i < faces.length; i++) {
+    const r = rebuildFace(faces[i], families[i]);
+    if (!r.ok) return { ok: false, face: i, reason: r.reason };
+    out.push(r.face);
   }
+  return { ok: true, faces: out };
 }
 
 function refusalAsValue(

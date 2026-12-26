@@ -12,7 +12,6 @@
  * `scripts/pmd-font-ots.ts` writes the same batch (same seeds) for OTS in CI.
  */
 import { describe, expect, it } from "vitest";
-import { freshInstance } from "../../src/server/file-io/pmd/fonts/hb-subset.js";
 import { walkAll } from "../../src/server/file-io/pmd/fonts/layout.js";
 import { LayoutTable } from "../../src/server/file-io/pmd/fonts/layout-common.js";
 import { rebuildFace } from "../../src/server/file-io/pmd/fonts/rebuild.js";
@@ -45,8 +44,6 @@ describe("font rebuild fuzz", () => {
         const seed = round + 1;
         const input = mutate(face, seed);
         const started = performance.now();
-        // A fresh HarfBuzz per input, as each file gets in the product.
-        freshInstance();
         const r = rebuildFace(input, "pmd-fuzz-0");
         expect(performance.now() - started, `seed ${seed}`).toBeLessThan(1000);
         if (!r.ok) continue;

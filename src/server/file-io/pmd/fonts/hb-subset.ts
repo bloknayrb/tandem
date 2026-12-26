@@ -232,10 +232,10 @@ function release(
 }
 
 /**
- * Drops the live instance, so the next call gets a fresh one: called before
- * and after each file's faces, so a face that corrupted HarfBuzz's heap
- * without trapping cannot affect another document's faces, and no file's
- * fonts stay in its heap once rebuilt.
+ * Drops the live instance, so the next call gets a fresh one: `rebuildFace`
+ * calls it before and after each face, so a face that corrupted HarfBuzz's
+ * heap without trapping cannot affect another face, and no face's bytes
+ * stay in that heap once it is rebuilt.
  */
 export function freshInstance(): void {
   instance = null;

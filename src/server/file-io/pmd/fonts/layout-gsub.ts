@@ -52,7 +52,10 @@ function sequences(t: LayoutTable, at: number, type: number): void {
   t.tick(count);
   for (let i = 0; i < count; i++) {
     const seq = t.req16(at, at + 6 + 2 * i);
+    // A list many glyphs share (HarfBuzz stores it once) is checked once.
+    if (t.recall(`sq:${seq}`) !== undefined) continue;
     t.glyphs(seq + 2, t.u16(seq));
+    t.remember(`sq:${seq}`, 0);
   }
 }
 
@@ -64,6 +67,7 @@ function ligature(t: LayoutTable, at: number): void {
   t.tick(count);
   for (let i = 0; i < count; i++) {
     const set = t.req16(at, at + 6 + 2 * i);
+    if (t.recall(`lg:${set}`) !== undefined) continue;
     const ligatures = t.u16(set);
     t.need(set + 2, 2 * ligatures);
     t.tick(ligatures);
@@ -74,6 +78,7 @@ function ligature(t: LayoutTable, at: number): void {
       if (components === 0) refuse("layout-ligature-empty");
       t.glyphs(lig + 4, components - 1);
     }
+    t.remember(`lg:${set}`, 0);
   }
 }
 
@@ -94,6 +99,7 @@ function reverseChain(t: LayoutTable, at: number): void {
 
 export const GSUB: LayoutSpec = {
   extension: 7,
+  contextual: new Set([5, 6]),
   walkers: new Map([
     [1, single],
     [2, sequences],

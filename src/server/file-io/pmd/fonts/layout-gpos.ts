@@ -90,11 +90,13 @@ function pair1(t: LayoutTable, at: number): void {
 }
 
 function pair2(t: LayoutTable, at: number): void {
-  coverage(t, t.req16(at, at + 2));
+  const covered = coverage(t, t.req16(at, at + 2));
   const f1 = t.u16(at + 4);
   const f2 = t.u16(at + 6);
   const class1 = t.u16(at + 12);
   const class2 = t.u16(at + 14);
+  // A glyph no ClassDef names is class 0, so class 0 must have records too.
+  if (covered > 0 && (class1 === 0 || class2 === 0)) refuse("layout-count", "pair 2 classes");
   classDef(t, t.req16(at, at + 8), class1);
   classDef(t, t.req16(at, at + 10), class2);
   const s1 = valueSize(f1);
@@ -177,6 +179,7 @@ function markLigature(t: LayoutTable, at: number): void {
 
 export const GPOS: LayoutSpec = {
   extension: 9,
+  contextual: new Set([7, 8]),
   walkers: new Map([
     [1, single],
     [2, pair],
