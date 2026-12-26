@@ -5,14 +5,21 @@ import { flushSync } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
+  allChangesReceived,
   hasUnsentChanges,
   isAnnotationUnsent,
   trackUnsentChanges,
 } from "../../src/client/hooks/unsent-changes.svelte.js";
 import AnnotationCardHeader from "../../src/client/panels/AnnotationCardHeader.svelte";
 import { warnBeforeUnload } from "../../src/client/utils/warn-before-unload.js";
-import { Y_MAP_ANNOTATIONS, Y_MAP_AWARENESS, Y_MAP_CHAT } from "../../src/shared/constants.js";
-import { withBrowser } from "../../src/shared/origins.js";
+import {
+  Y_MAP_ANNOTATIONS,
+  Y_MAP_AWARENESS,
+  Y_MAP_CHAT,
+  Y_MAP_DIRTY,
+  Y_MAP_DOCUMENT_META,
+} from "../../src/shared/constants.js";
+import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import { makeAnnotation } from "../helpers/ydoc-factory.js";
 
 const docs: Y.Doc[] = [];
@@ -20,11 +27,15 @@ afterEach(() => {
   for (const doc of docs.splice(0)) doc.destroy();
 });
 
-function tracked() {
+function tracked(isScratchpad = false) {
   const ydoc = new Y.Doc();
   docs.push(ydoc);
   const fns = new Map<string, (e: never) => void>();
-  trackUnsentChanges(ydoc, { on: (event: string, fn: (e: never) => void) => fns.set(event, fn) });
+  trackUnsentChanges(
+    ydoc,
+    { on: (event: string, fn: (e: never) => void) => fns.set(event, fn) },
+    isScratchpad,
+  );
   const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
   return {
     ydoc,
@@ -46,6 +57,23 @@ function closing(): Event {
 }
 
 describe("unsent changes", () => {
+  it("counts text a lost server had received but not saved", () => {
+    const doc = tracked();
+    const scratchpad = tracked(true);
+    const dirty = (ydoc: Y.Doc, value: boolean) =>
+      withInternal(ydoc, () => ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, value));
+    dirty(doc.ydoc, true);
+    dirty(scratchpad.ydoc, true);
+    expect(hasUnsentChanges()).toBe(false);
+    expect(allChangesReceived()).toBe(true);
+    doc.status("disconnected");
+    scratchpad.status("disconnected");
+    expect(hasUnsentChanges()).toBe(true);
+    expect(allChangesReceived()).toBe(false);
+    dirty(doc.ydoc, false);
+    expect(hasUnsentChanges()).toBe(false);
+  });
+
   it("says nothing while connected, however slow the answer", () => {
     const doc = tracked();
     doc.status("connected");
@@ -53,6 +81,16 @@ describe("unsent changes", () => {
     doc.type();
     expect(isAnnotationUnsent("a")).toBe(false);
     expect(hasUnsentChanges()).toBe(false);
+  });
+
+  it("counts a document that was unsaved before it was followed", () => {
+    const ydoc = new Y.Doc();
+    docs.push(ydoc);
+    withInternal(ydoc, () => ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true));
+    const fns = new Map<string, (e: never) => void>();
+    trackUnsentChanges(ydoc, { on: (event: string, fn: (e: never) => void) => fns.set(event, fn) });
+    fns.get("status")?.({ status: "disconnected" } as never);
+    expect(hasUnsentChanges()).toBe(true);
   });
 
   it("marks a comment written while down until the server has it, not just until it answers", () => {

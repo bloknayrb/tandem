@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What you type while an update installs is no longer lost (#2868).** Once an update is downloaded, the desktop app now stops taking input, waits until everything you typed is saved, and only then installs it. Before, letters typed in the last moments could be gone after the restart. If Tandem's server stopped during the download, or can't be reached, the update is put off so that nothing is lost.
 - **A sentence typed while Tandem's server restarts stays in one piece.** The window used to swap in an empty page before your document had loaded again, so what you typed at that moment could lose a letter and end up in a paragraph of its own. The window now loads the document first and keeps your cursor where it was. Text typed while the server was down is still kept in Version history. Typing right after opening a document can no longer add a stray paragraph either.
+- **Quitting no longer throws away changes that were never saved (#2876).** If Tandem's server had stopped, what you typed afterwards was only in the window, and **Quit** in the tray menu closed Tandem without a word. It now asks first and offers to restart the server, which keeps your text and new comments. It also asks when raw Markdown edits aren't applied yet, and on a Mac for Cmd+Q. Quitting from the Mac's Dock and logging off still can't ask.
 
 ## [1.3.0] - 2026-12-25
 

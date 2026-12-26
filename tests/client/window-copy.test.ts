@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { areCopiesPending } from "../../src/client/hooks/unsent-changes.svelte.js";
 import {
   createWindowCopies,
   resendLostChat,
@@ -82,7 +83,7 @@ function control(copies: WindowCopies, openIds: string[], ydoc = new Y.Doc()) {
 /** A document's new provider, in sync with what the server has. */
 function synced(copies: WindowCopies, id: string, ydoc: Y.Doc) {
   const provider = new FakeProvider();
-  copies.track(id, ydoc, provider);
+  copies.track({ id, filePath: `/x/${id}.md` }, ydoc, provider);
   provider.emit("synced", { state: true });
 }
 
@@ -127,7 +128,7 @@ function setup(filePath = "/x/a.md") {
   const provider = new FakeProvider();
   const copies = make();
   control(copies, ["a"]).sync();
-  copies.track("a", ydoc, provider);
+  copies.track({ id: "a", filePath }, ydoc, provider);
   const restart = async (openIds = ["a"], back = live, nextInstallId?: string | null) => {
     copies.capture([{ id: "a", fileName: "a.md", filePath, ydoc }]);
     if (nextInstallId !== undefined) installId = nextInstallId;
@@ -139,6 +140,26 @@ function setup(filePath = "/x/a.md") {
 }
 
 describe("createWindowCopies", () => {
+  it("says it still holds something until the server has it, so quitting can ask", async () => {
+    const { live, ydoc, copies } = setup();
+    expect(areCopiesPending()).toBe(false);
+    type(ydoc, "typed ");
+    copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    ydoc.destroy();
+    expect(areCopiesPending()).toBe(true);
+    control(copies, ["a"]).sync();
+    synced(copies, "a", live);
+    expect(areCopiesPending()).toBe(true);
+    await vi.waitFor(() => expect(reports).toHaveLength(1));
+    await vi.waitFor(() => expect(areCopiesPending()).toBe(false));
+  });
+
+  it("holds nothing after an ordinary restart", async () => {
+    const { restart } = setup();
+    await restart();
+    expect(areCopiesPending()).toBe(false);
+  });
+
   it("sends nothing and says nothing when nothing was typed", async () => {
     const { restart } = setup();
     await restart();
@@ -229,7 +250,7 @@ describe("createWindowCopies", () => {
     const copies = make();
     const ctrl = control(copies, ["a"]);
     ctrl.sync();
-    copies.track("a", ydoc, new FakeProvider());
+    copies.track({ id: "a", filePath: "/x/a.md" }, ydoc, new FakeProvider());
     // The server had this one, and saved it with the file.
     comment(ydoc, "saved", { timestamp: Date.now() - 60_000 });
     // Received, but a crash can come before the save.
@@ -329,8 +350,8 @@ describe("createWindowCopies", () => {
     control(copies, ["a", "b"]).sync();
     const lives = [docOf("one"), docOf("two")];
     const [a, b] = lives.map(copyOf);
-    copies.track("a", a, new FakeProvider());
-    copies.track("b", b, new FakeProvider());
+    copies.track({ id: "a", filePath: "/x/a.md" }, a, new FakeProvider());
+    copies.track({ id: "b", filePath: "/x/b.md" }, b, new FakeProvider());
     comment(a, "mine");
     type(b, "typed ");
     comment(b, "too");

@@ -46,6 +46,7 @@ mod notifications;
 mod os_floor;
 mod pending_update;
 mod port_holder;
+mod quit_guard;
 use port_holder::{port_holders_for_dialog, reported_holders, server_error_message, PortHolder};
 mod update_dialogs;
 use update_dialogs::{
@@ -1450,6 +1451,9 @@ pub fn run() {
                 .cloned()
                 .expect("No window icon configured — check bundle.icon in tauri.conf.json");
 
+            #[cfg(target_os = "macos")]
+            quit_guard::install_app_menu(app.handle())?;
+
             let tray_builder = TrayIconBuilder::new()
                 .icon(icon)
                 .tooltip("Tandem")
@@ -1473,19 +1477,10 @@ pub fn run() {
                             check_for_update(&handle, true).await;
                         });
                     }
-                    MENU_ABOUT => {
-                        use tauri_plugin_dialog::DialogExt;
-                        app.dialog()
-                            .message(format!(
-                                "Tandem v{}\n\nCollaborative AI-human document editor",
-                                env!("CARGO_PKG_VERSION")
-                            ))
-                            .title("About Tandem")
-                            .show(|_| {});
-                    }
+                    MENU_ABOUT => update_dialogs::show_about_dialog(app),
                     MENU_QUIT => {
                         log::info!("User-initiated quit from tray menu");
-                        app.exit(0);
+                        quit_guard::request_quit(app);
                     }
                     other => {
                         log::debug!("Unhandled tray menu event: {other}");
@@ -1721,7 +1716,10 @@ pub fn run() {
                     match window.hide() {
                         Ok(()) => api.prevent_close(),
                         Err(e) => {
-                            log::error!("Failed to hide window on close: {e} — allowing native close");
+                            // The native close would end the app without asking.
+                            log::error!("Failed to hide window on close: {e} — quitting instead");
+                            api.prevent_close();
+                            quit_guard::request_quit(window.app_handle());
                         }
                     }
                 } else {
@@ -1733,8 +1731,10 @@ pub fn run() {
                     // `warn`, not `info`: release builds log at `Warn` and up,
                     // and this line is the release smoke's evidence that the
                     // no-tray branch ran (docs/release-smoke-checklist.md §3).
-                    log::warn!("No tray icon — exiting on window close");
-                    window.app_handle().exit(0);
+                    api.prevent_close();
+                    if quit_guard::request_quit(window.app_handle()) {
+                        log::warn!("No tray icon — exiting on window close");
+                    }
                 }
             }
         })
@@ -1758,6 +1758,7 @@ pub fn run() {
             context_menu::show_tab_context_menu,
             context_menu::show_annotation_context_menu,
             install_update,
+            quit_guard::set_quit_risk,
             update_window::update_window_ready,
             keychain::keychain_set,
             keychain::keychain_delete,
@@ -1774,7 +1775,7 @@ pub fn run() {
         .run(|_app, _event| {
             match _event {
                 // Graceful stop, then the hard kill as fallback (#1756). Every
-                // quit gesture reaches Exit — tray Quit, macOS ⌘Q/Dock Quit
+                // quit gesture reaches Exit — tray Quit, macOS ⌘Q, Dock Quit
                 // (which never raise ExitRequested), the Linux no-tray window
                 // close (which raises ExitRequested unreliably — twice on some
                 // desktops), and the updater's restart on non-Windows.

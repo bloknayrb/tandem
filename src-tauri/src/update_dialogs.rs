@@ -225,6 +225,18 @@ pub(crate) fn show_update_below_floor_dialog(app: &tauri::AppHandle, title: &str
     builder.show(|_| {});
 }
 
+pub(crate) fn show_about_dialog(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+
+    app.dialog()
+        .message(format!(
+            "Tandem v{}\n\nCollaborative AI-human document editor",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .title("About Tandem")
+        .show(|_| {});
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
