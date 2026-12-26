@@ -14,8 +14,8 @@
  * A scratchpad's own text is not sent: `useScratchpadPersistence` keeps that.
  *
  * Limits, on purpose: the copies live in this window, so closing or reloading
- * it before they are sent loses them. `unsent-changes.svelte.ts` asks first
- * while the server is out of reach (#1134).
+ * it before they are sent loses them. So both ask first, and so does quitting
+ * the desktop app (`quit-risk.svelte.ts`).
  */
 import * as Y from "yjs";
 import { API_WINDOW_COPY } from "../../shared/api-paths.js";
@@ -38,7 +38,7 @@ import {
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { writeUserChat } from "./chat-row.js";
 import { onSynced } from "./prepared-rooms.js";
-import { hasUnsentText, trackUnsentChanges } from "./unsent-changes.svelte.js";
+import { hasUnsentText, setCopiesPending, trackUnsentChanges } from "./unsent-changes.svelte.js";
 
 /** What to tell the user about one document. Never made for one that lost nothing. */
 export interface WindowCopyReport {
@@ -102,7 +102,7 @@ const REQUEST_TIMEOUT_MS = 60_000;
 
 export interface WindowCopies {
   /** Follow a document. Call when its provider is made. */
-  track(documentId: string, ydoc: Y.Doc, provider: Connection): void;
+  track(doc: { id: string; filePath: string }, ydoc: Y.Doc, provider: Connection): void;
   /** Follow a control room. Call when its provider is made, before any document's. */
   trackControl(ydoc: Y.Doc, provider: Connection): void;
   /** Before the old Y.Docs, the control room's included, are destroyed. */
@@ -124,6 +124,7 @@ export function createWindowCopies(deps: {
   let waiting: WindowCopy[] = [];
   /** Sent one after another: the server reads one at a time. */
   let sending = Promise.resolve();
+  let unsentCopies = 0;
   let destroyed = false;
   let control: Y.Doc | null = null;
   /** The install `control` belongs to: `getInstallId` already names the new one at `capture`. */
@@ -135,6 +136,17 @@ export function createWindowCopies(deps: {
    */
   let droppedAt: number | null = null;
   let heldChat: HeldChat | null = null;
+
+  /**
+   * Not everything held: a copy also carries comments the server had long
+   * saved, and the chat its whole history. Quit would ask about those for
+   * nothing, on and on for a document that never syncs again.
+   */
+  function updatePending(): void {
+    const text = waiting.some((copy) => copy.unsaved || copy.offlineComments > 0);
+    const chat = heldChat !== null && unansweredChat(heldChat).length > 0;
+    setCopiesPending(text || chat || unsentCopies > 0);
+  }
 
   function settle(): void {
     if (openIds === null) return;
@@ -150,6 +162,7 @@ export function createWindowCopies(deps: {
     waiting = still;
     // Not kept past their use: a tab closed later would stay in memory.
     if (waiting.length === 0) synced.clear();
+    updatePending();
   }
 
   function compare(copy: WindowCopy, live: Y.Doc): void {
@@ -184,9 +197,14 @@ export function createWindowCopies(deps: {
       deps.report({ copyId, documentId, fileName, text, comments });
     };
     // Caught, or one failure would stop every copy after it.
+    unsentCopies++;
     sending = sending
       .then(keep)
-      .catch((err) => console.error("[window-copy] a copy was not handled:", err));
+      .catch((err) => console.error("[window-copy] a copy was not handled:", err))
+      .then(() => {
+        unsentCopies--;
+        if (!destroyed) updatePending();
+      });
   }
 
   function send(copy: WindowCopy, part: "text"): Promise<WindowTextOutcome | null>;
@@ -221,11 +239,11 @@ export function createWindowCopies(deps: {
   }
 
   return {
-    track(documentId, ydoc, provider) {
-      trackUnsentChanges(ydoc, provider);
+    track(doc, ydoc, provider) {
+      trackUnsentChanges(ydoc, provider, isScratchpadPath(doc.filePath));
       onSynced(provider, ({ state }) => {
         if (!state || waiting.length === 0) return;
-        synced.set(documentId, ydoc);
+        synced.set(doc.id, ydoc);
         settle();
       });
     },
@@ -295,11 +313,13 @@ export function createWindowCopies(deps: {
               : madeSince(tab.ydoc, comments, droppedAt - COMMENT_CRASH_MARGIN_MS),
         });
       }
+      updatePending();
     },
 
     destroy() {
       destroyed = true;
       waiting = [];
+      setCopiesPending(false);
     },
   };
 }
@@ -330,15 +350,14 @@ function chatRows(ctrl: Y.Doc): ChatMessage[] {
 }
 
 /**
- * Send again the chat messages the server never got: the user's, written since
- * the connection dropped at `since` (less a margin for a crash), that the
- * synced control room does not have and no AI has answered. An acknowledgement
- * or a notice is not an answer (`mcp/chat-handled.ts`); a local model's is.
+ * The held messages a restarted server may lack: the user's, written since the
+ * connection dropped at `since` (less a margin for a crash), that no AI has
+ * answered, here or in `newer`. An acknowledgement or a notice is not an answer
+ * (`mcp/chat-handled.ts`); a local model's is.
  */
-export function resendLostChat({ rows, documentNames, since }: HeldChat, ctrl: Y.Doc): void {
-  const chat = ctrl.getMap(Y_MAP_CHAT);
+function unansweredChat({ rows, since }: HeldChat, newer: ChatMessage[] = []): ChatMessage[] {
   const answered = new Set(
-    [...rows, ...chatRows(ctrl)]
+    [...rows, ...newer]
       .filter(
         (row) =>
           row.author === "claude" &&
@@ -348,9 +367,19 @@ export function resendLostChat({ rows, documentNames, since }: HeldChat, ctrl: Y
       )
       .flatMap((row) => [...(row.replyTo ? [row.replyTo] : []), ...(row.settles ?? [])]),
   );
-  for (const row of rows) {
-    if (row.author !== "user" || row.timestamp < since - CHAT_CRASH_MARGIN_MS) continue;
-    if (chat.has(row.id) || answered.has(row.id)) continue;
-    writeUserChat(ctrl, row, row.documentId ? documentNames.get(row.documentId) : undefined);
+  return rows.filter(
+    (row) =>
+      row.author === "user" &&
+      row.timestamp >= since - CHAT_CRASH_MARGIN_MS &&
+      !answered.has(row.id),
+  );
+}
+
+/** Send again the chat messages the synced control room does not have. */
+export function resendLostChat(held: HeldChat, ctrl: Y.Doc): void {
+  const chat = ctrl.getMap(Y_MAP_CHAT);
+  for (const row of unansweredChat(held, chatRows(ctrl))) {
+    if (chat.has(row.id)) continue;
+    writeUserChat(ctrl, row, row.documentId ? held.documentNames.get(row.documentId) : undefined);
   }
 }

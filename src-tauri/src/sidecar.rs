@@ -428,7 +428,7 @@ impl Drop for ShuttingDownGuard {
 /// own retry loop, and the "Retry Server Start" dialog. A child that lands after
 /// the exit-path kill is orphaned on macOS/Linux (on Windows the job object at
 /// the spawn site still reaps it).
-fn spawn_allowed() -> bool {
+pub(crate) fn spawn_allowed() -> bool {
     !EXITING.load(Ordering::Acquire) && !SIDECAR_SHUTTING_DOWN.load(Ordering::Acquire)
 }
 
@@ -1647,8 +1647,8 @@ mod graceful {
 /// `RunEvent::Exit` handler (#1756).
 ///
 /// `RunEvent::Exit` rather than `ExitRequested` because it is the one event
-/// every quit gesture reaches: macOS ⌘Q / Dock Quit go through
-/// `applicationWillTerminate:` -> `LoopDestroyed` and never raise
+/// every quit gesture reaches: macOS Dock Quit goes through
+/// `applicationWillTerminate:` -> `LoopDestroyed` and never raises
 /// `ExitRequested`, the Linux no-tray window close raises `ExitRequested`
 /// twice, and `prevent_exit()` is a no-op for a restart-coded exit.
 ///

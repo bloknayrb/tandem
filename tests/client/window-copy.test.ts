@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { areCopiesPending } from "../../src/client/hooks/unsent-changes.svelte.js";
 import {
   createWindowCopies,
   resendLostChat,
@@ -82,7 +83,7 @@ function control(copies: WindowCopies, openIds: string[], ydoc = new Y.Doc()) {
 /** A document's new provider, in sync with what the server has. */
 function synced(copies: WindowCopies, id: string, ydoc: Y.Doc) {
   const provider = new FakeProvider();
-  copies.track(id, ydoc, provider);
+  copies.track({ id, filePath: `/x/${id}.md` }, ydoc, provider);
   provider.emit("synced", { state: true });
 }
 
@@ -127,7 +128,7 @@ function setup(filePath = "/x/a.md") {
   const provider = new FakeProvider();
   const copies = make();
   control(copies, ["a"]).sync();
-  copies.track("a", ydoc, provider);
+  copies.track({ id: "a", filePath }, ydoc, provider);
   const restart = async (openIds = ["a"], back = live, nextInstallId?: string | null) => {
     copies.capture([{ id: "a", fileName: "a.md", filePath, ydoc }]);
     if (nextInstallId !== undefined) installId = nextInstallId;
@@ -139,6 +140,58 @@ function setup(filePath = "/x/a.md") {
 }
 
 describe("createWindowCopies", () => {
+  it("says it still holds something until the server has it, so quitting can ask", async () => {
+    const { live, ydoc, copies } = setup();
+    expect(areCopiesPending()).toBe(false);
+    type(ydoc, "typed ");
+    copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    ydoc.destroy();
+    expect(areCopiesPending()).toBe(true);
+    control(copies, ["a"]).sync();
+    synced(copies, "a", live);
+    expect(areCopiesPending()).toBe(true);
+    await vi.waitFor(() => expect(reports).toHaveLength(1));
+    await vi.waitFor(() => expect(areCopiesPending()).toBe(false));
+  });
+
+  it("does not count comments and chat the server had long before it went away", () => {
+    const { ydoc, copies } = setup();
+    const { ydoc: ctrl, provider, sync } = control(copies, ["a"]);
+    sync();
+    const chat = (id: string, timestamp: number) =>
+      withBrowser(ctrl, () =>
+        ctrl.getMap(Y_MAP_CHAT).set(id, { id, author: "user", text: id, timestamp }),
+      );
+    const old = Date.now() - 3_600_000;
+    comment(ydoc, "old", { timestamp: old });
+    chat("old", old);
+    provider.emit("status", { status: "disconnected" });
+    const capture = () =>
+      copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    capture();
+    expect(areCopiesPending()).toBe(false);
+
+    chat("new", Date.now());
+    capture();
+    expect(areCopiesPending()).toBe(true);
+  });
+
+  it("counts a comment made while the server was away", () => {
+    const { ydoc, copies } = setup();
+    const { provider, sync } = control(copies, ["a"]);
+    sync();
+    provider.emit("status", { status: "disconnected" });
+    comment(ydoc, "new", { timestamp: Date.now() });
+    copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    expect(areCopiesPending()).toBe(true);
+  });
+
+  it("holds nothing after an ordinary restart", async () => {
+    const { restart } = setup();
+    await restart();
+    expect(areCopiesPending()).toBe(false);
+  });
+
   it("sends nothing and says nothing when nothing was typed", async () => {
     const { restart } = setup();
     await restart();
@@ -229,7 +282,7 @@ describe("createWindowCopies", () => {
     const copies = make();
     const ctrl = control(copies, ["a"]);
     ctrl.sync();
-    copies.track("a", ydoc, new FakeProvider());
+    copies.track({ id: "a", filePath: "/x/a.md" }, ydoc, new FakeProvider());
     // The server had this one, and saved it with the file.
     comment(ydoc, "saved", { timestamp: Date.now() - 60_000 });
     // Received, but a crash can come before the save.
@@ -329,8 +382,8 @@ describe("createWindowCopies", () => {
     control(copies, ["a", "b"]).sync();
     const lives = [docOf("one"), docOf("two")];
     const [a, b] = lives.map(copyOf);
-    copies.track("a", a, new FakeProvider());
-    copies.track("b", b, new FakeProvider());
+    copies.track({ id: "a", filePath: "/x/a.md" }, a, new FakeProvider());
+    copies.track({ id: "b", filePath: "/x/b.md" }, b, new FakeProvider());
     comment(a, "mine");
     type(b, "typed ");
     comment(b, "too");

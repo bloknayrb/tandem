@@ -233,7 +233,7 @@ The desktop app puts a Tandem icon in the system tray (the menu bar on macOS). C
 - **Setup AI Assistant** — show the window and open the integration wizard.
 - **Check for Updates** — check now and tell you the result.
 - **About Tandem** — the version number.
-- **Quit** — close Tandem completely, including the server.
+- **Quit** — close Tandem completely, including the server. If some of your changes are only in the window, because Tandem lost its server or your raw Markdown edits aren't applied yet, it asks first. **Restart server** brings the server back and keeps your text and new comments; an edit to an older comment made meanwhile is not kept.
 
 On Linux without tray support, there is no icon and closing the window quits Tandem.
 

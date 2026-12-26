@@ -565,7 +565,7 @@ export function createYjsSync(opts?: {
       const { ydoc, provider } = prepared?.get(doc.id) ?? openDocument(doc.id, generationId);
       prepared?.delete(doc.id);
       provider.on("authenticationFailed", scheduleRebuild);
-      windowCopies.track(doc.id, ydoc, provider);
+      windowCopies.track(doc, ydoc, provider);
       pendingProviders.set(doc.id, { ydoc, provider });
 
       const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);

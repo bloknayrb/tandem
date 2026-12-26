@@ -7,7 +7,12 @@
  */
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import type * as Y from "yjs";
-import { Y_MAP_ANNOTATIONS, Y_MAP_CHAT } from "../../shared/constants.js";
+import {
+  Y_MAP_ANNOTATIONS,
+  Y_MAP_CHAT,
+  Y_MAP_DIRTY,
+  Y_MAP_DOCUMENT_META,
+} from "../../shared/constants.js";
 
 /** The events of `HocuspocusProvider` this needs. */
 interface Connection {
@@ -23,21 +28,30 @@ interface Unsent {
   other: boolean;
   /** Comments added or changed, by id. */
   marked: SvelteSet<string>;
+  /** The server has text it had not saved. If it is gone, so is that text. */
+  unsaved: boolean;
 }
 
 const documents = new SvelteMap<Y.Doc, Unsent>();
+let copiesPending = $state(false);
 
 /**
  * Follow a document, or the control room (chat), until it is destroyed. Call
  * when its provider is made. Replies are not here: they are sent over HTTP,
  * which says so when it fails.
  */
-export function trackUnsentChanges(ydoc: Y.Doc, provider: Connection): void {
+export function trackUnsentChanges(
+  ydoc: Y.Doc,
+  provider: Connection,
+  /** A scratchpad's text is also kept in this browser, so it need not be saved. */
+  isScratchpad = false,
+): void {
   const unsent: Unsent = $state({
     down: false,
     text: false,
     other: false,
     marked: new SvelteSet(),
+    unsaved: false,
   });
   documents.set(ydoc, unsent);
 
@@ -56,6 +70,15 @@ export function trackUnsentChanges(ydoc: Y.Doc, provider: Connection): void {
   ydoc.getMap(Y_MAP_CHAT).observe((event, tr) => {
     if (tr.local && event.keysChanged.size > 0) unsent.other = true;
   });
+  if (!isScratchpad) {
+    const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+    const update = () => {
+      unsent.unsaved = meta.get(Y_MAP_DIRTY) === true;
+    };
+    meta.observe(update);
+    // A document loaded before a restart's swap has its content already.
+    update();
+  }
   // The body only: the cursor and read marks are written to the same Y.Doc, and
   // moving the cursor is not an edit.
   ydoc.getXmlFragment("default").observeDeep((_events, tr) => {
@@ -91,21 +114,33 @@ export function isAnnotationUnsent(id: string): boolean {
 }
 
 /**
- * Whether the server has acknowledged every change made here, connected or not.
+ * Whether the server has acknowledged every change made here, connected or not,
+ * and is still there to save it.
  * One gap: a reconnect restarts the count, so an answer to an earlier update can
  * end it a moment early.
  */
 export function allChangesReceived(): boolean {
-  for (const { text, other, marked } of documents.values()) {
-    if (text || other || marked.size > 0) return false;
+  for (const { down, text, other, marked, unsaved } of documents.values()) {
+    if (text || other || marked.size > 0 || (down && unsaved)) return false;
   }
   return true;
 }
 
 /** Whether closing the window now would lose something. */
 export function hasUnsentChanges(): boolean {
-  for (const { down, text, other, marked } of documents.values()) {
-    if (down && (text || other || marked.size > 0)) return true;
+  for (const { down, text, other, marked, unsaved } of documents.values()) {
+    // Copies on their way back count too: with the server gone again, they are stuck here.
+    if (down && (text || other || marked.size > 0 || unsaved || copiesPending)) return true;
   }
   return false;
+}
+
+/** Set by `window-copy.ts`, while it holds something a restarted server may lack. */
+export function setCopiesPending(pending: boolean): void {
+  copiesPending = pending;
+}
+
+/** Whether what this window held at a server restart is still on its way back. */
+export function areCopiesPending(): boolean {
+  return copiesPending;
 }

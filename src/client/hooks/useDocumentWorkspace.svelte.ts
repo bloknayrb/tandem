@@ -67,9 +67,8 @@ import {
 } from "../tabs/tab-context-menu";
 import { saveExactTarget, type TargetSaveRefusal } from "../tabs/target-save.js";
 import type { OpenTab } from "../types.js";
-import { warnBeforeUnload } from "../utils/warn-before-unload.js";
 import { closeAndDrop, closeQuietFirst, confirmCloseWithUnsavedEdits } from "./close-confirm";
-import { hasUnsentChanges } from "./unsent-changes.svelte.js";
+import { guardUnsavedChanges } from "./quit-risk.svelte.js";
 import type { ClosedTabRecord } from "./useClosedTabStack.svelte";
 import type { NotificationsState } from "./useNotifications.svelte";
 
@@ -407,7 +406,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
   // Warn before unloading the page (reload / quit) while any source view holds
   // uncommitted edits, or the server is out of reach and hasn't received
   // everything (#1134) — mirrors the scratchpad #864 beforeunload guard.
-  $effect(() => warnBeforeUnload(() => sourceDirtyTabs.size > 0 || hasUnsentChanges()));
+  guardUnsavedChanges(() => opts.getTabs().some((tab) => sourceDirtyTabs.has(tab.id)));
 
   // ---- close / reopen ------------------------------------------------------
 

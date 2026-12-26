@@ -645,6 +645,11 @@ fn is_forwardable_ctx_id(id: &str) -> bool {
 /// future second window can't receive another window's action.
 pub(crate) fn forward_context_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
     let id = event.id().as_ref();
+    #[cfg(target_os = "macos")]
+    if id == crate::quit_guard::MENU_APP_QUIT {
+        crate::quit_guard::request_quit(app);
+        return;
+    }
     if !is_forwardable_ctx_id(id) {
         return;
     }
