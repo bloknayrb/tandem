@@ -9,7 +9,8 @@
  * file's and deterministic, so it is remembered at once; a timeout (the job's
  * own, or a rebuild budget's `face-time` / `file-time`) or a crash is
  * remembered only the second time, since it may have been the machine's.
- * A busy answer is never remembered.
+ * A busy answer is never remembered, and a second ask for the set being
+ * rebuilt waits for that job instead of being told busy.
  */
 import type { FontAsset, FontsOutcome } from "./pmd/font-assets.js";
 import { endWorker, LAYOUT_TIME_LIMIT_MS, PmdPagesError, spawnPagesWorker } from "./pmd-pages.js";
@@ -20,22 +21,34 @@ const FONTS_HEAP_MB = 256;
 const POSITIVE_MAX = 2;
 export const NEGATIVE_MAX = 64;
 
-export type FontsAnswer = FontsOutcome | { ok: false; reason: "busy" | "time" | "crashed" };
+/**
+ * `retry`: a failure that may have been the machine's and is not remembered
+ * yet, so the window should ask again rather than take it as the file's.
+ */
+export type FontsAnswer =
+  | FontsOutcome
+  | { ok: false; reason: "busy" }
+  | { ok: false; reason: string; id?: string; retry: true };
 
 const rebuilt = new Map<string, FontsOutcome & { ok: true }>();
 const refused = new Map<string, { reason: string; id?: string }>();
 const failedOnce = new Map<string, true>();
-let running = false;
+/** The one job running, by face set: a second ask for the same set waits for it. */
+let running: { faceSet: string; job: Promise<FontsAnswer> } | null = null;
 
 /** Refusals a loaded machine can cause as well as the file. */
 const MAYBE_MACHINE = new Set(["face-time", "file-time"]);
 
 /** A failure that may have been the machine's: refused only the second time. */
-function failedMaybe(faceSet: string, reason: string, id?: string): void {
+function failedMaybe(faceSet: string, reason: string, id?: string): FontsAnswer {
+  const named = { reason, ...(id ? { id } : {}) };
   if (failedOnce.has(faceSet)) {
     failedOnce.delete(faceSet);
-    remember(refused, faceSet, { reason, ...(id ? { id } : {}) }, NEGATIVE_MAX);
-  } else remember(failedOnce, faceSet, true, NEGATIVE_MAX);
+    remember(refused, faceSet, named, NEGATIVE_MAX);
+    return { ok: false, ...named };
+  }
+  remember(failedOnce, faceSet, true, NEGATIVE_MAX);
+  return { ok: false, ...named, retry: true };
 }
 
 function remember<V>(map: Map<string, V>, key: string, value: V, max: number): void {
@@ -53,14 +66,20 @@ export async function rebuiltFonts(faceSet: string, assets: FontAsset[]): Promis
   }
   const no = refused.get(faceSet);
   if (no) return { ok: false, ...no };
-  if (running) return { ok: false, reason: "busy" };
-  running = true;
+  if (running) return running.faceSet === faceSet ? running.job : { ok: false, reason: "busy" };
+  const job = rebuildOnce(faceSet, assets);
+  running = { faceSet, job };
+  try {
+    return await job;
+  } finally {
+    running = null;
+  }
+}
+
+async function rebuildOnce(faceSet: string, assets: FontAsset[]): Promise<FontsAnswer> {
   try {
     const out = await run(assets);
-    if (!out.ok && MAYBE_MACHINE.has(out.reason)) {
-      failedMaybe(faceSet, out.reason, out.id);
-      return out;
-    }
+    if (!out.ok && MAYBE_MACHINE.has(out.reason)) return failedMaybe(faceSet, out.reason, out.id);
     if (out.ok) remember(rebuilt, faceSet, out, POSITIVE_MAX);
     else
       remember(
@@ -73,11 +92,9 @@ export async function rebuiltFonts(faceSet: string, assets: FontAsset[]): Promis
     return out;
   } catch (err) {
     const reason = err instanceof PmdPagesError && err.failure === "time" ? "time" : "crashed";
-    if (err instanceof PmdPagesError && err.failure === "unavailable") return { ok: false, reason };
-    failedMaybe(faceSet, reason);
-    return { ok: false, reason };
-  } finally {
-    running = false;
+    if (err instanceof PmdPagesError && err.failure === "unavailable")
+      return { ok: false, reason, retry: true };
+    return failedMaybe(faceSet, reason);
   }
 }
 

@@ -145,6 +145,8 @@ interface Kept {
   layout: PmdLayout;
   /** The laid-out text, read again only for its font assets. */
   text: string;
+  /** Its font assets, read once on first ask (the parse costs less than the layout did). */
+  fonts?: FontSource;
   hits: HitRow[][] | null;
   paths: BodyPaths;
 }
@@ -260,7 +262,10 @@ function sourceReply(id: number, key: string, have: string): PagesReply {
   const entry = kept.get(key);
   if (!entry) return { id, ok: false, failure: "gone" };
   try {
-    return { id, ok: true, source: fontSource(entry.text, have) };
+    entry.fonts ??= fontSource(entry.text);
+    const read = entry.fonts;
+    const same = read.ok && read.faceSet === have;
+    return { id, ok: true, source: same ? { ok: true, faceSet: read.faceSet, same: true } : read };
   } catch (err) {
     console.error("[pmd-pages] fonts source failed:", err instanceof Error ? err.name : "unknown");
     return { id, ok: true, source: { ok: false, reason: "font-asset" } };

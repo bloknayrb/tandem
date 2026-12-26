@@ -347,10 +347,11 @@ answers 404 and the window never asks. What bounds it once on:
 - **Budgets per file**: at most 32 faces, 8 MB of assets and 8 MB rebuilt, 2 MB a rebuilt face.
   2 s a face and 8 s a file are checked between the rebuild's stages and between faces, so a
   single HarfBuzz call or walker pass is ended only by the job's own timer, 15 s from the
-  worker's start. The job runs in a one-shot worker with a 256 MB heap, one at a time (a second
-  request answers 503 with `Retry-After`); each face gets fresh HarfBuzz instances of a fixed
+  worker's start. The job runs in a one-shot worker with a 256 MB heap, one at a time (a request for
+  the same set waits for it, one for another set answers 503 with `Retry-After`); each face gets fresh HarfBuzz instances of a fixed
   65 MiB of wasm memory, outside that heap cap, freed with the worker. A timeout is remembered
-  as a refusal only the second time it happens for the same set.
+  as a refusal only the second time it happens for the same set; the first answers 503 with
+  `Retry-After`, so the window asks again.
 - **Loaded one way only**: `new FontFace(family, bytes)` in `src/client/utils/pmd-faces.ts`,
   under a generated family (`pmd-` and 59 hex digits of the source face's sha256), never
   `@font-face`, `data:` or `blob:`, so the page's CSP never needs a font source added; at most

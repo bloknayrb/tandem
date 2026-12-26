@@ -27,7 +27,8 @@ import { API_BASE } from "./fileUpload.js";
 
 /** Rule 5: at most this many bytes of rebuilt faces across open documents. */
 export const MAX_HELD_BYTES = 64 * 1024 * 1024;
-const BUSY_TRIES = 5;
+/** Longer than the server's rebuild job may take (15 s from its worker's start), with room. */
+const BUSY_TRIES = 12;
 const BUSY_WAIT_MS = 2000;
 
 interface NavigatorLike {
@@ -87,6 +88,11 @@ let generations = 0;
 /** Bumped by every release, so a fetch begun before a close never loads after it. */
 const epochs = new Map<string, number>();
 let allEpoch = 0;
+/** Each document's latest sync: an older one's answer, arriving late, is dropped. */
+const syncs = new Map<string, number>();
+let syncCount = 0;
+/** A set still loading, so a sync naming the same set waits for it rather than fetching again. */
+const loading = new Map<string, { faceSet: string; done: Promise<boolean> }>();
 const epochOf = (documentId: string) => `${allEpoch}:${epochs.get(documentId) ?? 0}`;
 
 async function digestOf(bytes: Uint8Array): Promise<string> {
@@ -107,6 +113,7 @@ function drop(documentId: string): void {
 /** Forget a closed document's faces; a face no other document holds is removed. */
 export function releasePmdFaces(documentId: string): void {
   epochs.set(documentId, (epochs.get(documentId) ?? 0) + 1);
+  syncs.delete(documentId);
   drop(documentId);
 }
 
@@ -184,7 +191,22 @@ async function loadFace(f: FaceBytes, current: () => boolean): Promise<"ok" | "g
  * nothing held for it) on a bad family, a family whose bytes differ from the
  * held ones, the cap, a face that fails to load, or a close meanwhile.
  */
-export async function acquirePmdFaces(
+export function acquirePmdFaces(
+  documentId: string,
+  faceSet: string,
+  families: Record<string, string>,
+  faces: FaceBytes[],
+): Promise<boolean> {
+  const done = acquireNow(documentId, faceSet, families, faces);
+  const entry = { faceSet, done };
+  loading.set(documentId, entry);
+  void done.finally(() => {
+    if (loading.get(documentId) === entry) loading.delete(documentId);
+  });
+  return done;
+}
+
+async function acquireNow(
   documentId: string,
   faceSet: string,
   families: Record<string, string>,
@@ -220,8 +242,13 @@ function fail(documentId: string, current: () => boolean): false {
   return false;
 }
 
-function fromBase64(s: string): Uint8Array {
-  const bin = atob(s);
+function fromBase64(s: string): Uint8Array | null {
+  let bin: string;
+  try {
+    bin = atob(s);
+  } catch {
+    return null;
+  }
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
@@ -242,15 +269,21 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function syncPmdFaces(documentId: string, key: string): Promise<FacesResult> {
   const epoch = epochOf(documentId);
+  const seq = ++syncCount;
+  syncs.set(documentId, seq);
+  // Closed, torn down, or overtaken by a newer layout's sync while the answer was on its way.
+  const late = () => epochOf(documentId) !== epoch || syncs.get(documentId) !== seq;
   const have = docs.get(documentId)?.faceSet ?? "";
   let answer = await fetchFonts(documentId, key, have);
+  if (late()) return "stale";
   if (answer.kind === "same") {
     if (holdsFaceSet(documentId, answer.faceSet)) return "loaded";
+    const pending = loading.get(documentId);
+    if (pending?.faceSet === answer.faceSet) return (await pending.done) ? "loaded" : "refused";
     answer = await fetchFonts(documentId, key, "");
+    if (late()) return "stale";
   }
   if (answer.kind !== "faces") return answer.kind === "same" ? "unavailable" : answer.kind;
-  // Closed (or every tab torn down) while the answer was on its way.
-  if (epochOf(documentId) !== epoch) return "stale";
   const ok = await acquirePmdFaces(documentId, answer.faceSet, answer.families, answer.faces);
   return ok ? "loaded" : "refused";
 }
@@ -298,10 +331,18 @@ function readFonts(data: unknown): FontsAnswer {
     if (typeof f !== "string") return { kind: "unavailable" };
     families[id] = f;
   }
+  const faces = readFaces(d.faces);
+  return faces ? { kind: "faces", faceSet: d.faceSet, families, faces } : { kind: "unavailable" };
+}
+
+/** Each face's family and bytes, or null on any malformed entry. */
+function readFaces(list: unknown[]): FaceBytes[] | null {
   const faces: FaceBytes[] = [];
-  for (const f of d.faces as { family?: unknown; data?: unknown }[]) {
-    if (typeof f?.family !== "string" || typeof f.data !== "string") return { kind: "unavailable" };
-    faces.push({ family: f.family, bytes: fromBase64(f.data) });
+  for (const f of list as { family?: unknown; data?: unknown }[]) {
+    if (typeof f?.family !== "string" || typeof f.data !== "string") return null;
+    const bytes = fromBase64(f.data);
+    if (!bytes) return null;
+    faces.push({ family: f.family, bytes });
   }
-  return { kind: "faces", faceSet: d.faceSet, families, faces };
+  return faces;
 }

@@ -130,7 +130,7 @@ export function withFaces(text: string, faces: Record<string, Uint8Array>): stri
     if (section.name !== "asset" || done.has(id)) return section;
     done.add(id);
     if (!FONT_TYPES.has(type)) return section;
-    const bytes = faces[id];
+    const bytes = Object.hasOwn(faces, id) ? faces[id] : undefined;
     if (!bytes) return null;
     const b64 = Buffer.from(bytes).toString("base64");
     return { ...section, lines: b64.match(/.{1,76}/g) ?? [b64] };

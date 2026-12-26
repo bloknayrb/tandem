@@ -77,7 +77,8 @@ async function answerFaces(res: Response, source: FontSource): Promise<void> {
     return;
   }
   const fonts = await rebuiltFonts(source.faceSet, source.assets);
-  if (!fonts.ok && fonts.reason === "busy") return unavailable(res, true);
+  // Busy, or a failure that may have been the machine's: the window asks again.
+  if (!fonts.ok && (fonts.reason === "busy" || "retry" in fonts)) return unavailable(res, true);
   if (!fonts.ok) {
     res.json({ faceSet: source.faceSet, refused: { reason: fonts.reason } });
     return;

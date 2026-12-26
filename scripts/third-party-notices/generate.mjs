@@ -1021,7 +1021,10 @@ function pmdEngine() {
     notes: std.note ? [std.note] : [],
     includedIn: [ENGINE_LABEL],
   });
-  crates.push(harfbuzzSubset());
+  const hb = harfbuzzSubset();
+  if (!licenceCovered(hb.license, hb.texts))
+    fail("harfbuzz-subset's vendored LICENSE does not cover its licence");
+  crates.push(hb);
   return crates;
 }
 
@@ -1045,8 +1048,9 @@ function harfbuzzSubset() {
     texts: [
       {
         file: "vendor/harfbuzz-subset/LICENSE",
+        // The component's own licence, as harfbuzzjs ships it: not `vendored`,
+        // which marks an aggregate a package carries for code it bundled.
         text: readFileSync(join(HB_DIR, "LICENSE"), "utf8"),
-        vendored: true,
       },
     ],
     notes: [

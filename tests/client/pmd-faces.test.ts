@@ -186,6 +186,74 @@ describe("syncPmdFaces", () => {
     expect(await again).toBe("loaded");
     expect(familyFor("a", "x")).toBe(fam(1));
   });
+
+  it("drops an older layout's answer that arrives after a newer one", async () => {
+    const answers: ((r: Response) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((r) => {
+          answers.push(r);
+        }),
+    );
+    const set = (n: number) => ({
+      faceSet: String(n).repeat(64),
+      families: { x: fam(n) },
+      faces: [{ family: fam(n), data: btoa(`face${n}`) }],
+    });
+    const older = syncPmdFaces("a", "k1");
+    const newer = syncPmdFaces("a", "k2");
+    await Promise.resolve();
+    answers[1](new Response(JSON.stringify(set(2))));
+    expect(await newer).toBe("loaded");
+    answers[0](new Response(JSON.stringify(set(1))));
+    expect(await older).toBe("stale");
+    expect(familyFor("a", "x")).toBe(fam(2));
+  });
+
+  it("answers a face that is not base64 as unavailable, without throwing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(
+          JSON.stringify({
+            faceSet: "f".repeat(64),
+            families: { x: fam(1) },
+            faces: [{ family: fam(1), data: "!!" }],
+          }),
+        ),
+    );
+    expect(await syncPmdFaces("a", "k")).toBe("unavailable");
+  });
+
+  it("waits for the set still loading when the server names it again", async () => {
+    let open = () => {};
+    gate = new Promise((r) => {
+      open = r;
+    });
+    const body = {
+      faceSet: "f".repeat(64),
+      families: { x: fam(1) },
+      faces: [{ family: fam(1), data: btoa("abcd") }],
+    };
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return new Response(
+        JSON.stringify(url.includes("have=") ? { faceSet: body.faceSet, same: true } : body),
+      );
+    });
+    const first = syncPmdFaces("a", "k1");
+    await new Promise((r) => setTimeout(r, 0));
+    const second = syncPmdFaces("a", "k2");
+    await new Promise((r) => setTimeout(r, 0));
+    open();
+    expect(await second).toBe("loaded");
+    // The first sync's own load is the one both waited for.
+    expect(await first).toBe("loaded");
+    expect(asked).toHaveLength(2);
+    expect(holdsFaceSet("a", body.faceSet)).toBe(true);
+  });
 });
 
 describe("windowEngine", () => {
