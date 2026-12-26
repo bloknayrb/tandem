@@ -1,0 +1,173 @@
+//! The window's part in an update install (#2868).
+//!
+//! `perform_install` stops the server, installs and restarts. The window used to
+//! stay editable meanwhile, so whatever it had not handed to the server yet died
+//! with it. Now, once the update is downloaded and before the server stops, the
+//! window is asked to take no more input and to answer when the server has
+//! everything. A window that never answers (hidden, crashed, mid-reload) delays
+//! the install by [`READY_LIMIT`] and no more.
+//!
+//! The client half is `src/client/updates/update-lock.svelte.ts`.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use tauri::Emitter;
+use tokio::sync::oneshot;
+
+use crate::{pending_update, sidecar, update_dialogs};
+
+/// "Take no more input, hand over what you have, then call `update_window_ready`."
+/// The payload is the attempt number.
+const UPDATE_STOPPING_EVENT: &str = "tandem://update-stopping";
+/// "The app is not restarting after all." No payload.
+const UPDATE_FAILED_EVENT: &str = "tandem://update-failed";
+
+/// Longer than the window's own limit (`SEND_LIMIT_MS`, 3 s), so its answer
+/// normally arrives even when that ran out.
+const READY_LIMIT: Duration = Duration::from_secs(5);
+
+/// The install waiting for the window: its number, and where the answer goes.
+type Waiting = Option<(u64, oneshot::Sender<bool>)>;
+static WAITING: Mutex<Waiting> = Mutex::new(None);
+static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
+
+fn waiting() -> std::sync::MutexGuard<'static, Waiting> {
+    WAITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Start waiting. An earlier attempt's late answer must not count for this one,
+/// which is what the number is for.
+fn expect_answer() -> (u64, oneshot::Receiver<bool>) {
+    let attempt = ATTEMPTS.fetch_add(1, Ordering::Relaxed) + 1;
+    let (tx, rx) = oneshot::channel();
+    *waiting() = Some((attempt, tx));
+    (attempt, rx)
+}
+
+fn answer(attempt: u64, synced: bool) {
+    let mut slot = waiting();
+    if slot.as_ref().is_some_and(|(current, _)| *current == attempt) {
+        if let Some((_, tx)) = slot.take() {
+            let _ = tx.send(synced);
+        }
+    }
+}
+
+/// The window's answer to [`UPDATE_STOPPING_EVENT`]. `synced` is whether the
+/// server has acknowledged everything this window held.
+#[tauri::command]
+pub(crate) fn update_window_ready(attempt: u64, synced: bool) {
+    answer(attempt, synced);
+}
+
+/// The window is locked for as long as this lives; dropping it unlocks. Bind it
+/// to a name that lives to the end of the install: every path on which the app
+/// keeps running ends in the drop, and on the others the process is gone.
+#[must_use = "dropping this unlocks the window before the server has stopped"]
+pub(crate) struct LockedWindow {
+    app: tauri::AppHandle,
+    /// The server is known to have everything the window held.
+    pub(crate) synced: bool,
+}
+
+impl Drop for LockedWindow {
+    fn drop(&mut self) {
+        if let Err(e) = self.app.emit(UPDATE_FAILED_EVENT, ()) {
+            log::warn!("Could not tell the window that the update stopped: {e}");
+        }
+    }
+}
+
+/// Lock the window and wait until the server has what was typed in it.
+pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
+    let (attempt, rx) = expect_answer();
+    // Before the emit, so a panic or an early return still unlocks.
+    let mut window = LockedWindow { app: app.clone(), synced: false };
+    match app.emit(UPDATE_STOPPING_EVENT, attempt) {
+        Ok(()) => match tokio::time::timeout(READY_LIMIT, rx).await {
+            Ok(Ok(true)) => window.synced = true,
+            Ok(_) => log::warn!(
+                "Pre-install: the window could not hand everything to the server in time"
+            ),
+            Err(_) => log::warn!(
+                "Pre-install: the window did not answer within {}s",
+                READY_LIMIT.as_secs()
+            ),
+        },
+        Err(e) => log::warn!("Pre-install: could not ask the window to stop: {e}"),
+    }
+    window
+}
+
+/// Give the install up after the download: the user quit meanwhile, or the
+/// server crashed during the download and the window holds text it never got.
+/// Installing then would lose that text; restarting the server saves it.
+///
+/// Call after releasing `SIDECAR_SHUTTING_DOWN`, or the restart is declined.
+pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow) {
+    pending_update::clear_pending_update(app);
+    drop(window);
+    if sidecar::is_exiting() {
+        log::warn!("Update install given up: Tandem is quitting");
+        return;
+    }
+    log::warn!("Update install given up: the server had crashed and the window holds unsent changes");
+    sidecar::restart_sidecar_for(app.clone(), sidecar::RestartCause::PostBootCrash);
+    update_dialogs::show_update_postponed_dialog(app);
+}
+
+/// Log + record the "sidecar didn't release the port in time" warning shared
+/// by `perform_install`'s Windows and non-Windows branches. Interpolates the
+/// const rather than hardcoding the duration: this string reaches the failure
+/// dialog, and a hardcoded duration would silently go stale on the next bump.
+pub(crate) fn warn_port_still_responding(warnings: &mut Vec<String>) {
+    let msg = format!(
+        "Sidecar still responding after {}s kill deadline -- proceeding with install anyway",
+        sidecar::POST_KILL_PORT_RELEASE_SECS
+    );
+    log::warn!("{msg}");
+    warnings.push(msg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One test, because the slot is process-wide.
+    #[test]
+    fn only_the_current_attempts_first_answer_counts() {
+        let (first, mut first_rx) = expect_answer();
+        let (second, mut second_rx) = expect_answer();
+        answer(first, true);
+        assert!(first_rx.try_recv().is_err(), "a replaced attempt gets nothing");
+        assert!(second_rx.try_recv().is_err(), "and its answer is not the new one's");
+        answer(second, false);
+        answer(second, true);
+        assert_eq!(second_rx.try_recv(), Ok(false));
+        answer(second + 1, true);
+        assert!(waiting().is_none());
+    }
+
+    /// The order IS the fix: locked after the download (a long download must not
+    /// lock anyone out) and before the server stops, and held until the end.
+    #[test]
+    fn perform_install_locks_the_window_between_download_and_stop() {
+        let src = include_str!("lib.rs");
+        let start = src.find("async fn perform_install(").expect("perform_install");
+        let rest = &src[start..];
+        let body = &rest[..rest.find("\n}\n").expect("its end")];
+        let at = |needle: &str| {
+            assert_eq!(body.matches(needle).count(), 1, "exactly one `{needle}`");
+            body.find(needle).unwrap()
+        };
+        let download = at(".download(");
+        let lock = at("let window = update_window::lock(app).await;");
+        let give_up = at("return update_window::abandon(app, window);");
+        let stop = at("match stop_sidecar_gracefully(");
+        let install = at("match update.install(bytes)");
+        assert!(download < lock && lock < give_up && give_up < stop && stop < install);
+        assert!(!body.contains("drop(window)"), "the window stays locked to the end");
+    }
+}

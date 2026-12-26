@@ -725,6 +725,7 @@ tutorial-next-btn
 undo-btn
 unsaved-dot
 unsaved-indicator-{*}
+update-lock
 updater-banner
 updater-banner-dismiss
 updater-banner-install

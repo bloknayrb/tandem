@@ -51,7 +51,11 @@ describe("listenTauriEvent's docblock", () => {
     const users = files
       .filter((rel) => rel !== HELPER_REL && read(rel).includes("listenTauriEvent"))
       .sort();
-    expect(users).toEqual(["src/client/App.svelte", "src/client/utils/sidecar-restart-toast.ts"]);
+    expect(users).toEqual([
+      "src/client/App.svelte",
+      "src/client/updates/update-lock.svelte.ts",
+      "src/client/utils/sidecar-restart-toast.ts",
+    ]);
     for (const rel of users) expect(docblock).toContain(rel);
   });
 

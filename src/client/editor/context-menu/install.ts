@@ -16,6 +16,7 @@ import type { HighlightColor } from "../../../shared/types";
 import { showContextMenu } from "../../context-menu/show-menu";
 import { closeThemedMenuIn } from "../../context-menu/themed-menu.svelte";
 import { isTauriRuntime } from "../../tauri/runtime";
+import { isEditingFrozen } from "../../updates/update-lock.svelte";
 import { readWithPermission } from "./clipboard";
 import { detectContext, normalizePlatform, type Platform } from "./detect";
 import { dispatchContextAction } from "./dispatch";
@@ -173,7 +174,7 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
   // the editor is destroyed before listen() resolves (async-ordering race).
   const unlistenP = import("@tauri-apps/api/event").then(({ listen }) =>
     listen<{ id?: string }>("context-menu-action", (event) => {
-      runAction(event.payload?.id, contextSelection);
+      if (!isEditingFrozen()) runAction(event.payload?.id, contextSelection);
     }),
   );
   unlistenP.catch(() => {});

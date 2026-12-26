@@ -46,6 +46,7 @@ import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
 import { SizeGuardExtension } from "./extensions/size-guard";
 import { SoftWrapExtension } from "./extensions/soft-wrap";
+import { UpdateFreezeExtension } from "./extensions/update-freeze";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
@@ -245,6 +246,8 @@ $effect(() => {
       // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
+      // Nothing changes the text once an update is installing.
+      UpdateFreezeExtension,
       // An edit at a note's front matter leaves it front matter, or removes it whole.
       FrontmatterGuardExtension.configure({ getFormat: () => format ?? undefined }),
       // Hides its source while the properties panel above the editor shows it as a list.

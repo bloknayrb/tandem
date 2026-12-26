@@ -91,6 +91,27 @@ pub(crate) fn show_update_error_dialog(app: &tauri::AppHandle, lead: &str, error
     builder.show(|_| {});
 }
 
+/// For the install-failure dialog: that arm leaves the server stopped on purpose.
+pub(crate) const SERVER_STOPPED_HINT: &str =
+    "Tandem's server is stopped. To start it again, choose Settings, then Server, then Restart server.";
+
+/// The update was given up to save what the window holds (#2868).
+pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let mut builder = app
+        .dialog()
+        .message(
+            "Tandem's server stopped while the update was downloading, and this window has \
+             changes it hasn't saved yet.\n\n\
+             The server is starting again. Once it is back, you can install the update.",
+        )
+        .title("Update Not Installed")
+        .kind(MessageDialogKind::Warning);
+    builder = attach_main_window_or_warn(app, builder, "show_update_postponed_dialog");
+    builder.show(|_| {});
+}
+
 /// Tell the user no manifest is served for this device, and which of the two
 /// reasons it is.
 ///

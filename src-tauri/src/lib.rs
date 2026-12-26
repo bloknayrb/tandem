@@ -49,6 +49,7 @@ mod port_holder;
 use port_holder::{port_holders_for_dialog, reported_holders, server_error_message, PortHolder};
 mod update_dialogs;
 use update_dialogs::{
+    SERVER_STOPPED_HINT,
     show_up_to_date_dialog, show_update_available_dialog, show_update_error_dialog,
     show_update_in_progress_dialog, show_update_window_ended_dialog, show_update_withheld_dialog,
 };
@@ -119,6 +120,7 @@ mod sidecar_anchor;
 // Spike #477 PR 4: sidecar launcher validation. Test-only; not shipped.
 #[cfg(test)]
 mod integrations_probe;
+mod update_window;
 
 /// OS open-candidate screening (#1415): `SUPPORTED_FILE_ASSOC_EXTS`, the two
 /// rejection enums and their reason-code mappers, `validate_open_candidate`,
@@ -1756,6 +1758,7 @@ pub fn run() {
             context_menu::show_tab_context_menu,
             context_menu::show_annotation_context_menu,
             install_update,
+            update_window::update_window_ready,
             keychain::keychain_set,
             keychain::keychain_delete,
             autostart::autostart_get_status,
@@ -2674,20 +2677,9 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Log + record the "sidecar didn't release the port in time" warning shared
-/// by `perform_install`'s Windows and non-Windows branches. Interpolates the
-/// const rather than hardcoding the duration: this string reaches the failure
-/// dialog, and a hardcoded duration would silently go stale on the next bump.
-fn warn_port_still_responding(warnings: &mut Vec<String>) {
-    let msg = format!(
-        "Sidecar still responding after {POST_KILL_PORT_RELEASE_SECS}s kill deadline -- proceeding with install anyway"
-    );
-    log::warn!("{msg}");
-    warnings.push(msg);
-}
-
 /// Shared install flow: download the update with the sidecar still running,
-/// then kill the sidecar, await port + file-lock release, and install. On
+/// then lock the window until the server has what was typed in it (#2868), kill
+/// the sidecar, await port + file-lock release, and install. On
 /// success the application is restarted; on failure a native dialog surfaces
 /// the error.
 ///
@@ -2828,12 +2820,21 @@ async fn perform_install(
     // that can go into it, and the cfg blocks below both contribute too.
     let mut pre_install_warnings: Vec<String> = Vec::new();
 
-    // From here the sidecar being down is INTENTIONAL, so write off any crash
-    // the #1809 handler deferred during the download rather than leaving a
-    // latched debt behind. The install-failure arm below deliberately leaves the
-    // sidecar stopped (an installer may be mid-write over the binary), and that
-    // decision must not be quietly reversed by a stale flag.
-    let _ = sidecar::take_deferred_crash();
+    // Nothing typed from here on could reach the server, so the window takes no
+    // more input until this function ends (#2868).
+    let window = update_window::lock(app).await;
+
+    // From here the sidecar being down is INTENTIONAL, so take any crash the
+    // #1809 handler deferred during the download. It is written off when the
+    // window holds nothing the dead server missed. Otherwise installing would
+    // lose that text, so the install is given up and the server restarted. The
+    // install-failure arm below deliberately leaves the sidecar stopped (an
+    // installer may be mid-write over the binary), and that decision must not be
+    // quietly reversed by a stale flag.
+    if sidecar::is_exiting() || (sidecar::take_deferred_crash() && !window.synced) {
+        drop(_shutting_down);
+        return update_window::abandon(app, window);
+    }
 
     // Stop sidecar BEFORE install — on Windows, the NSIS installer runs during
     // `install()` and needs to replace node-sidecar.exe on disk. If the process
@@ -2888,7 +2889,7 @@ async fn perform_install(
             wait_for_sidecar_unlock(SIDECAR_UNLOCK_DEADLINE_SECS),
         );
         if !port_ok {
-            warn_port_still_responding(&mut pre_install_warnings);
+            update_window::warn_port_still_responding(&mut pre_install_warnings);
         }
         // The verdict carries WHICH failure it was. A missing exe returns
         // without entering the polling loop (`unlock_verdict_when_absent`), so
@@ -2902,7 +2903,7 @@ async fn perform_install(
     }
     #[cfg(not(target_os = "windows"))]
     if !wait_for_port_release(&client, POST_KILL_PORT_RELEASE_SECS).await {
-        warn_port_still_responding(&mut pre_install_warnings);
+        update_window::warn_port_still_responding(&mut pre_install_warnings);
     }
 
     match update.install(bytes) {
@@ -2929,10 +2930,10 @@ async fn perform_install(
             // `SIDECAR_SHUTTING_DOWN` exists to prevent.
             pending_update::clear_pending_update(app);
             let dialog_msg = if pre_install_warnings.is_empty() {
-                e.to_string()
+                format!("{e}\n\n{SERVER_STOPPED_HINT}")
             } else {
                 format!(
-                    "{e}\n\nPre-install warnings:\n  - {}",
+                    "{e}\n\n{SERVER_STOPPED_HINT}\n\nPre-install warnings:\n  - {}",
                     pre_install_warnings.join("\n  - ")
                 )
             };
