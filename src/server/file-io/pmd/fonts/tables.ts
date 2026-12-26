@@ -164,7 +164,9 @@ export function writeMaxp(
   let components = 0;
   let depth = 0;
   outlines.forEach((o, g) => {
-    if (glyphKinds[g] === "composite") {
+    // A composite that places no points is written as an empty glyph, so
+    // it counts as one.
+    if (glyphKinds[g] === "composite" && o.box) {
       compositePoints = Math.max(compositePoints, o.points);
       compositeContours = Math.max(compositeContours, o.contours);
       components = Math.max(components, o.components);

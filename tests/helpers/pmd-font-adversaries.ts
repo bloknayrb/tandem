@@ -280,3 +280,8 @@ export function manyKernSubtables(): Uint8Array {
 export function offsetComponent(): Uint8Array {
   return face([new Uint8Array(0), point(1000, 0), composite([{ glyph: 1, dx: 100 }])]);
 }
+
+/** A face whose only composite places two empty glyphs, so it is written empty. */
+export function emptyComposite(): Uint8Array {
+  return face([new Uint8Array(0), point(), composite([{ glyph: 0 }, { glyph: 0 }])]);
+}

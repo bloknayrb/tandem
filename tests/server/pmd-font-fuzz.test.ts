@@ -27,7 +27,7 @@ const ALLOWED = new Set([
   "loca",
   "glyf",
   "name",
-  "GPOS",
+  "kern",
 ]);
 
 describe("font rebuild fuzz", () => {
@@ -45,9 +45,6 @@ describe("font rebuild fuzz", () => {
         const out = assemble(r.tables);
         for (const tag of readDirectory(out).keys())
           expect(ALLOWED.has(tag), `seed ${seed} ${tag}`).toBe(true);
-        // GPOS is the layout half's to rebuild; here it is only Tandem's own
-        // (from `kern`), which a second pass has no `kern` to rewrite.
-        r.tables.delete("GPOS");
         const again = rebuildBase(assemble(r.tables), "pmd-fuzz-0");
         expect(again.ok, `seed ${seed}`).toBe(true);
         if (again.ok) expect(assemble(again.tables), `seed ${seed}`).toEqual(assemble(r.tables));

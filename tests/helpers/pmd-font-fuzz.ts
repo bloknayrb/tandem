@@ -33,8 +33,10 @@ export function distinctFaces(): { name: string; face: Uint8Array }[] {
   for (const f of readdirSync(samples)
     .filter((f) => f.endsWith(".pmd"))
     .sort()) {
-    const parsed = parseContainer(readFileSync(path.join(samples, f), "utf8"));
-    if (!parsed.ok) continue;
+    const text = readFileSync(path.join(samples, f), "utf8").replace(/\r\n/g, "\n");
+    const parsed = parseContainer(text);
+    // A sample that stops parsing would quietly shrink the batch.
+    if (!parsed.ok) throw new Error(`${f} does not parse as a .pmd`);
     for (const s of parsed.container.sections) {
       const m = /^%PMD:asset (\S+) font\/ttf base64$/.exec(s.marker);
       if (m) add(`${f}:${m[1]}`, new Uint8Array(Buffer.from(s.lines.join(""), "base64")));

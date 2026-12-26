@@ -4,9 +4,11 @@
  * face carries no other subtable kind: no format 14 variation sequences, no
  * Macintosh or legacy formats (ADR-063 rule 5).
  *
- * Which subtable is read: Windows full-repertoire (3,10) or Unicode full
+ * Which subtable is read, in the shaper's order (read-fonts' `Charmap`, which
+ * harfrust uses, and HarfBuzz, harfbuzz#1918): Windows symbol (3,0) whenever
+ * there is one, then Windows full-repertoire (3,10) or Unicode full
  * (0,4 / 0,6) at format 12, then Windows BMP (3,1) or Unicode BMP (0,0-0,3)
- * at format 4 or 12, then Windows symbol (3,0). A symbol face is written
+ * at format 4 or 12. A symbol face is written
  * back as a symbol (3,0) subtable, so browsers and the engine keep mapping it
  * the same way.
  */
@@ -36,6 +38,7 @@ interface Record {
 }
 
 const PREFERENCE: [platform: number, encoding: number, formats: number[]][] = [
+  [3, 0, [4]],
   [3, 10, [12]],
   [0, 6, [12]],
   [0, 4, [12]],
@@ -44,7 +47,6 @@ const PREFERENCE: [platform: number, encoding: number, formats: number[]][] = [
   [0, 2, [4]],
   [0, 1, [4]],
   [0, 0, [4]],
-  [3, 0, [4]],
 ];
 
 export function readCmap(b: Uint8Array, numGlyphs: number): CharMap {

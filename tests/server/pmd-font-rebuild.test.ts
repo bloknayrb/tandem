@@ -7,7 +7,7 @@
  * Until the layout half lands, the record tests copy the source's GSUB, GPOS
  * and GDEF into the rebuilt face unchanged, so they pin that every table
  * Tandem writes is layout-neutral. The kern-only face has no layout tables,
- * so its test also pins that `kern` written as GPOS shapes the same.
+ * so its test also pins that `kern` written again by Tandem shapes the same.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -46,6 +46,7 @@ const ALLOWED = new Set([
   "GDEF",
   "GSUB",
   "GPOS",
+  "kern",
 ]);
 
 function rebuilt(face: Uint8Array, family = "pmd-test-0"): Uint8Array {
@@ -127,17 +128,17 @@ describe("records are unchanged with rebuilt faces", () => {
     expect(record(oneFaceFile(withSourceLayout(face, "pmd-h-0")))).toBe(record(text));
   });
 
-  it("a face whose kerning is only in `kern`, written as Tandem's GPOS", () => {
+  it("a face whose kerning is only in `kern`, written again by Tandem", () => {
     const face = font("kern-only.ttf");
     expect(readDirectory(face).has("GPOS")).toBe(false);
     const after = rebuilt(face);
-    expect(readDirectory(after).has("GPOS")).toBe(true);
+    expect(readDirectory(after).has("GPOS")).toBe(false);
     const before = record(oneFaceFile(face));
     expect(record(oneFaceFile(after))).toBe(before);
     // and the kerning is real: without it, the record changes
     const unkerned = rebuildBase(face, "pmd-test-0");
     if (!unkerned.ok) throw new Error("refused");
-    unkerned.tables.delete("GPOS");
+    unkerned.tables.delete("kern");
     expect(record(oneFaceFile(assemble(unkerned.tables)))).not.toBe(before);
   });
 });

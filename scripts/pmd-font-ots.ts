@@ -10,12 +10,17 @@
  *
  * The batch is the same as tests/server/pmd-font-fuzz.test.ts's (same faces,
  * same seeds). OTS needs a `name` table, which every rebuilt face has.
+ *
+ * OTS exits 0 when it drops a malformed optional table (a broken GPOS or
+ * `kern`) and keeps the rest, which Chromium would then render without it, so
+ * a face also fails unless OTS's output holds every table Tandem wrote.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { assemble, rebuildBase } from "../src/server/file-io/pmd/fonts/rebuild.js";
+import { readDirectory } from "../src/server/file-io/pmd/fonts/sfnt.js";
 import { distinctFaces, FUZZ_ROUNDS, mutate } from "../tests/helpers/pmd-font-fuzz.js";
 
 const python = process.argv[2] ?? "python3";
@@ -39,6 +44,8 @@ try {
     try {
       // `-I`: isolated, so nothing beside the faces is imported as code.
       execFileSync(python, ["-I", "-m", "ots", file, `${file}.out`], { stdio: "pipe" });
+      const dropped = droppedTables(file, `${file}.out`);
+      if (dropped.length > 0) rejected.push(`${label}: OTS dropped ${dropped.join(", ")}`);
     } catch (e) {
       const err = (e as { stderr?: Buffer }).stderr?.toString().trim() ?? String(e);
       rejected.push(`${label}: ${err.split("\n")[0]}`);
@@ -53,4 +60,10 @@ try {
   if (rejected.length > 0) process.exitCode = 1;
 } finally {
   rmSync(dir, { recursive: true, force: true });
+}
+
+/** Tables in the rebuilt face that OTS's sanitized copy no longer holds. */
+function droppedTables(input: string, output: string): string[] {
+  const kept = readDirectory(new Uint8Array(readFileSync(output)));
+  return [...readDirectory(new Uint8Array(readFileSync(input))).keys()].filter((t) => !kept.has(t));
 }

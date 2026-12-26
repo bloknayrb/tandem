@@ -1,155 +1,113 @@
 /**
- * A legacy `kern` table, read and written again as a GPOS pair-adjustment
- * lookup of Tandem's own, so a face whose kerning lives only in `kern` keeps
- * it once `kern` is dropped (ADR-063 rule 5).
+ * A legacy `kern` table, read and written again by Tandem as horizontal
+ * format 0 subtables, so the shaper applies a face's legacy kerning the way
+ * it applied the file's (ADR-063 rule 5). It stays a `kern` table rather than
+ * becoming a GPOS lookup because the shaper treats the two differently:
+ * HarfBuzz and harfrust apply `kern` skipping marks, only when GPOS has no
+ * `kern` feature, and keep fallback mark positioning while a face has no GPOS.
  *
- * Only the OpenType (version 0) form is read, and from it only horizontal
- * format 0 subtables that are neither minimum values nor cross-stream; a
- * later subtable adds to the earlier ones unless it sets the override bit, as
- * HarfBuzz applies them. Apple's version 1 `kern` is dropped without
- * replacement.
+ * Read: the OpenType (version 0) form only, and from it horizontal,
+ * in-stream format 0 subtables. Their pairs are summed, as the shaper sums
+ * subtables (it ignores the override and minimum bits). Dropped: Apple's
+ * version 1 table, vertical, cross-stream and format 2 or 3 subtables.
+ *
+ * `kern` is optional, so a fault in it drops the table and never refuses the
+ * face: a pair naming a glyph past the face's count is skipped, as the
+ * shaper's lookup never matches it, and any other fault drops every pair.
  */
 
-import { Reader, refuse, Writer } from "./sfnt.js";
+import { FontRefusal, Reader, Writer } from "./sfnt.js";
 
 /** First glyph to second glyph to the x-advance adjustment, in font units. */
 export type KernPairs = Map<number, Map<number, number>>;
 
 const MAX_PAIRS = 200_000;
 const HORIZONTAL = 0x01;
-const MINIMUM = 0x02;
 const CROSS_STREAM = 0x04;
-const OVERRIDE = 0x08;
 
+/** The face's usable kerning, or an empty map when the table is unusable. */
 export function readKern(b: Uint8Array, numGlyphs: number): KernPairs {
-  const r = new Reader(b, "kern");
+  try {
+    return readPairs(new Reader(b, "kern"), numGlyphs);
+  } catch (e) {
+    if (e instanceof FontRefusal) return new Map();
+    throw e;
+  }
+}
+
+function readPairs(r: Reader, numGlyphs: number): KernPairs {
   const pairs: KernPairs = new Map();
   if (r.u16(0) !== 0) return pairs;
   const count = r.u16(2);
   let at = 4;
   let total = 0;
-  for (let t = 0; t < count; t++) {
-    const length = r.u16(at + 2);
+  for (let t = 0; t < count && at < r.length; t++) {
     const coverage = r.u16(at + 4);
-    if (length < 6) refuse("kern-length");
-    const usable =
-      coverage >> 8 === 0 && (coverage & (HORIZONTAL | MINIMUM | CROSS_STREAM)) === HORIZONTAL;
-    if (usable) total += readFormat0(r, at + 6, numGlyphs, pairs, (coverage & OVERRIDE) !== 0);
-    if (total > MAX_PAIRS) refuse("kern-size");
+    const format = coverage >> 8;
+    // A format 0 subtable's real length follows from its pair count; the
+    // stored u16 length wraps once a subtable holds more than about 10,900
+    // pairs, which fonts in the wild do.
+    const length = format === 0 ? 14 + 6 * r.u16(at + 6) : r.u16(at + 2);
+    if (length < 6) return new Map();
+    if (format === 0 && (coverage & (HORIZONTAL | CROSS_STREAM)) === HORIZONTAL) {
+      total += readFormat0(r, at + 6, numGlyphs, pairs);
+      if (total > MAX_PAIRS) return new Map();
+    }
     at += length;
   }
   return pairs;
 }
 
-function readFormat0(
-  r: Reader,
-  at: number,
-  numGlyphs: number,
-  pairs: KernPairs,
-  override: boolean,
-): number {
+function readFormat0(r: Reader, at: number, numGlyphs: number, pairs: KernPairs): number {
   const n = r.u16(at);
+  r.slice(at + 8, 6 * n); // every pair in bounds before any is read
   for (let i = 0; i < n; i++) {
     const p = at + 8 + 6 * i;
     const left = r.u16(p);
     const right = r.u16(p + 2);
-    const value = r.i16(p + 4);
-    if (left >= numGlyphs || right >= numGlyphs) refuse("kern-glyph");
+    if (left >= numGlyphs || right >= numGlyphs) continue;
     let row = pairs.get(left);
     if (!row) {
       row = new Map();
       pairs.set(left, row);
     }
-    const sum = override ? value : (row.get(right) ?? 0) + value;
+    const sum = (row.get(right) ?? 0) + r.i16(p + 4);
     row.set(right, Math.max(-0x8000, Math.min(0x7fff, sum)));
   }
   return n;
 }
 
-/** PairPos format 1 subtables are split so each stays well under 64 KB of u16 offsets. */
-const SUBTABLE_BUDGET = 48_000;
+/** Pairs per written subtable, so each one's u16 length cannot wrap. */
+const PAIRS_PER_SUBTABLE = 10_000;
 
-/**
- * A GPOS table holding one `kern` feature for the DFLT and latn scripts,
- * whose one lookup is an Extension (type 9) over PairPos format 1 subtables.
- */
-export function kernToGpos(pairs: KernPairs): Uint8Array | null {
-  const firsts = [...pairs.keys()]
-    .filter((g) => (pairs.get(g)?.size ?? 0) > 0)
-    .sort((a, b) => a - b);
-  if (firsts.length === 0) return null;
-  const chunks: number[][] = [[]];
-  let size = 0;
-  for (const g of firsts) {
-    const cost = 4 + 2 + 4 * (pairs.get(g)?.size ?? 0);
-    if (size + cost > SUBTABLE_BUDGET && chunks[chunks.length - 1].length > 0) {
-      chunks.push([]);
-      size = 0;
+/** A version 0 `kern` table of horizontal format 0 subtables, or null when there are no pairs. */
+export function writeKern(pairs: KernPairs): Uint8Array | null {
+  const flat: [left: number, right: number, value: number][] = [];
+  for (const [left, row] of [...pairs].sort((a, b) => a[0] - b[0])) {
+    for (const [right, value] of [...row].sort((a, b) => a[0] - b[0])) {
+      if (value !== 0) flat.push([left, right, value]);
     }
-    chunks[chunks.length - 1].push(g);
-    size += cost;
   }
-  return gposWith(chunks.map((c) => pairPos(c, pairs)));
-}
-
-function pairPos(firsts: number[], pairs: KernPairs): Uint8Array {
-  const n = firsts.length;
-  const coverageAt = 10 + 2 * n;
-  const coverageLength = 4 + 2 * n;
+  if (flat.length === 0) return null;
+  const chunks: (typeof flat)[] = [];
+  for (let i = 0; i < flat.length; i += PAIRS_PER_SUBTABLE) {
+    chunks.push(flat.slice(i, i + PAIRS_PER_SUBTABLE));
+  }
   const w = new Writer();
-  w.u16(1).u16(coverageAt).u16(0x0004).u16(0).u16(n);
-  let setAt = coverageAt + coverageLength;
-  const sets = firsts.map((g) => {
-    const row = [...(pairs.get(g) as Map<number, number>)].sort((a, b) => a[0] - b[0]);
-    const off = setAt;
-    setAt += 2 + 4 * row.length;
-    return { off, row };
-  });
-  for (const s of sets) w.u16(s.off);
-  w.u16(1).u16(n);
-  for (const g of firsts) w.u16(g);
-  for (const s of sets) {
-    w.u16(s.row.length);
-    for (const [second, value] of s.row) w.u16(second).i16(value);
+  w.u16(0).u16(chunks.length);
+  for (const chunk of chunks) {
+    const n = chunk.length;
+    let entrySelector = 0;
+    while (2 ** (entrySelector + 1) <= n) entrySelector++;
+    const searchRange = 6 * 2 ** entrySelector;
+    w.u16(0)
+      .u16(14 + 6 * n)
+      .u16(HORIZONTAL)
+      .u16(n)
+      .u16(searchRange)
+      .u16(entrySelector)
+      .u16(6 * n - searchRange);
+    for (const [left, right, value] of chunk) w.u16(left).u16(right).i16(value);
   }
   return w.done();
-}
-
-function gposWith(subtables: Uint8Array[]): Uint8Array {
-  const w = new Writer();
-  // Header: version 1.0, then offsets to ScriptList, FeatureList, LookupList.
-  const scriptListAt = 10;
-  const scriptListLength = 2 + 6 * 2 + 4 + 8;
-  const featureListAt = scriptListAt + scriptListLength;
-  const featureListLength = 2 + 6 + 4 + 2;
-  const lookupListAt = featureListAt + featureListLength;
-  w.u32(0x00010000).u16(scriptListAt).u16(featureListAt).u16(lookupListAt);
-  // ScriptList: DFLT and latn share one Script table with a default LangSys.
-  const scriptAt = 2 + 6 * 2;
-  w.u16(2).bytes(tag("DFLT")).u16(scriptAt).bytes(tag("latn")).u16(scriptAt);
-  w.u16(4).u16(0); // Script: default LangSys at 4, no others
-  w.u16(0).u16(0xffff).u16(1).u16(0); // LangSys: no required feature, feature 0
-  // FeatureList: one `kern` feature using lookup 0.
-  w.u16(1).bytes(tag("kern")).u16(8);
-  w.u16(0).u16(1).u16(0);
-  // LookupList: one Extension lookup with one extension subtable per PairPos.
-  const n = subtables.length;
-  w.u16(1).u16(4);
-  const lookupLength = 6 + 2 * n;
-  w.u16(9).u16(0).u16(n);
-  for (let i = 0; i < n; i++) w.u16(lookupLength + 8 * i);
-  let dataAt = lookupLength + 8 * n;
-  for (let i = 0; i < n; i++) {
-    const extAt = lookupLength + 8 * i;
-    w.u16(1)
-      .u16(2)
-      .u32(dataAt - extAt);
-    dataAt += subtables[i].length;
-  }
-  for (const s of subtables) w.bytes(s);
-  return w.done();
-}
-
-function tag(s: string): Uint8Array {
-  return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }

@@ -11,7 +11,7 @@
 
 import { charRange, readCmap, writeCmap } from "./cmap.js";
 import { type Box, type Outline, outlinesOf, readGlyphs, readLoca, writeGlyphs } from "./glyf.js";
-import { kernToGpos, readKern } from "./kern.js";
+import { readKern, writeKern } from "./kern.js";
 import { FontRefusal, readDirectory, writeFace } from "./sfnt.js";
 import {
   readHead,
@@ -96,9 +96,8 @@ function build(src: Map<string, Uint8Array>, family: string) {
     ["glyf", glyf],
     ["name", writeName(family)],
   ]);
-  const kern =
-    src.has("kern") && !src.has("GPOS") ? kernToGpos(readKern(get("kern"), numGlyphs)) : null;
-  if (kern) tables.set("GPOS", kern);
+  const kern = src.has("kern") ? writeKern(readKern(get("kern"), numGlyphs)) : null;
+  if (kern) tables.set("kern", kern);
   return { tables, numGlyphs };
 }
 
