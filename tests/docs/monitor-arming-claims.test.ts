@@ -6,10 +6,11 @@ import { describe, expect, it } from "vitest";
  * Guards the plugin monitor's arming claim, which #1354 inverted.
  *
  * The monitor used to arm with `when: "always"` — every Claude Code session,
- * whatever you were working on. It now arms on `on-skill-invoke`, so a session
- * that never dispatches the Tandem skill has no monitor. Six user-facing
- * surfaces stated the old behaviour in the words "every session automatically"
- * or a paraphrase, and all six were false the moment the manifest changed.
+ * whatever you were working on. Six user-facing surfaces stated that in the
+ * words "every session automatically" or a paraphrase, and all six were false
+ * the moment the manifest changed. Since 1.3 the plugin's hooks module wakes
+ * Claude instead (#2015), and only once a Tandem tool has been used in the
+ * session, so the same sentence is still false.
  *
  * Worth a tripwire rather than a one-time sweep, for the same reason as its
  * sibling `wake-availability-claims.test.ts`:
@@ -28,9 +29,8 @@ import { describe, expect, it } from "vitest";
  * it catches a new carrier surface making the bare claim. It cannot judge
  * whether the qualification is prominent or well-written.
  *
- * It deliberately does NOT assert on `.claude-plugin/plugin.json` — the
- * manifest itself is pinned by `tests/plugin-manifest.test.ts`, which checks
- * the `when` values directly rather than through prose.
+ * It deliberately does NOT assert on the module: `tests/plugin/tandem-wake.test.ts`
+ * runs it, and holds that nothing starts before a Tandem tool is used.
  */
 
 const ROOT = join(__dirname, "..", "..");
@@ -85,7 +85,7 @@ const ABOUT_THE_MONITOR = /plugin|monitor/i;
  * plausibly appear except when describing this trigger.
  */
 const NAMES_THE_TRIGGER =
-  /on-skill-invoke|first uses|first use of|asking for Tandem by name|ask for Tandem by name|dispatch(es|ed|ing)? the|uses (the |Tandem's )?(Tandem )?skill|skill dispatch/i;
+  /first uses|first (successful )?use of|has used|was used|asking for Tandem by name|ask for Tandem by name/i;
 
 /**
  * The three regexes above ask three different questions, so they are asked of

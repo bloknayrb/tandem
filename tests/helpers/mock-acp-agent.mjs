@@ -10,7 +10,7 @@
  *   - `log.jsonl`: what the agent saw, one JSON object a line.
  *
  * `start` (every run): `exit` (code, before answering), `stderr`, `agent`
- * (the profile it reports), `noBind`, `ignoreStop`.
+ * (the profile it reports), `noBind`, `ignoreStop`, `silent` (never answers).
  * Steps: `{tool, args, status?}`; with `ask`, a permission request first, and
  * with `lateInput` the arguments only after that request (1.x); `{rename}`,
  * `{raw}` (an update as is), `{sleep}`, `{hang}` (until cancelled),
@@ -203,6 +203,7 @@ function onSessionNew(id, params) {
 
 const handlers = {
   initialize: (id) =>
+    !start.silent &&
     send({
       id,
       result: { protocolVersion: 1, agentInfo: { name: "mock", version: "2.6.6" } },

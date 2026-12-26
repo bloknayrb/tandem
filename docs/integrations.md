@@ -11,7 +11,7 @@ The [Model Context Protocol](https://modelcontextprotocol.io) (MCP) is an open s
 
 The integration policy is set by [ADR-038](decisions.md#adr-038-mcp-first-integration-policy-claude-as-default-integration):
 
-> Tandem's integration contract is **MCP**. The default integration is **Claude** (Claude Code + Claude Desktop) — it's what we recommend, what we test against, and it ships with the channel push, plugin monitor, and auto-launcher features. Any MCP-capable client can connect to the same MCP HTTP endpoint and use the same MCP tools, but the Claude-specific transports don't apply. Other clients are **best-effort, MCP-contract-compatible, not validated** today.
+> Tandem's integration contract is **MCP**. The default integration is **Claude** (Claude Code + Claude Desktop) — it's what we recommend, what we test against, and it ships with the channel push, plugin wake, and auto-launcher features. Any MCP-capable client can connect to the same MCP HTTP endpoint and use the same MCP tools, but the Claude-specific transports don't apply. Other clients are **best-effort, MCP-contract-compatible, not validated** today.
 >
 > **Integration setup** runs through the integration setup wizard (#477 PR 3). The earlier transitional behavior — Tandem auto-writing its MCP entry to Claude's config files on Tauri startup — was **removed in #477 PR 3c-ii-c**. Every integration (Claude included) is now configured via the wizard, never silently; `tandem setup --apply` is the scriptable non-interactive equivalent.
 
@@ -21,7 +21,7 @@ Client compatibility:
 
 | AI surface | Status |
 |---|---|
-| **Claude Code** (local CLI) | Default. Validated. Real-time push through the self-armed watch, the plugin monitor or the opt-in channel shim (see [Real-time push](#real-time-push)); Tandem can also start and supervise its own Claude Code session. |
+| **Claude Code** (local CLI) | Default. Validated. Real-time push through the self-armed watch, the plugin wake or the opt-in channel shim (see [Real-time push](#real-time-push)); Tandem can also start and supervise its own Claude Code session. |
 | **Claude Desktop** (local app) | Supported on all three platforms — the wizard and `tandem setup --apply` write `claude_desktop_config.json` wherever Claude Desktop puts it (`%APPDATA%\Claude\`, `~/Library/Application Support/Claude/`, `~/.config/claude/`, plus the Microsoft Store's MSIX location). Request/response only — none of the push transports apply. **Cowork**, its separate agent mode, which Anthropic [is merging with chat](https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude), is not a supported surface, and Tandem's own setup for it has been removed ([ADR-062](decisions.md#adr-062-tandems-cowork-setup-is-removed)). |
 | **claude.ai web chat** | Not supported. Would require exposing the local server publicly via a tunnel, which is outside scope. |
 | **Other MCP-capable clients** (Cursor, Continue.dev, LM Studio as an MCP host, …) | Best-effort, MCP-contract-compatible, not validated. |
@@ -40,7 +40,7 @@ Tandem's MCP tools span six capability areas. Full reference: [docs/mcp-tools.md
 
 ## Real-time push
 
-The Claude-specific push transports — the [self-armed watch](glossary.md#wake-watch), the [plugin monitor](glossary.md#plugin-monitor), and the [channel
+The Claude-specific push transports — the [self-armed watch](glossary.md#wake-watch), the [plugin wake](glossary.md#plugin-wake), and the [channel
 shim](glossary.md#channel-shim) — are described in [Real-time updates](../README.md#real-time-updates) in the README. Other MCP
 clients pull with `tandem_checkInbox`, which is authoritative for every client regardless of which
 push route is active.

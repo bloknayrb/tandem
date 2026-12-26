@@ -192,7 +192,7 @@ describe("tandemClaudeDoneCopy (#2197)", () => {
   });
 
   it.each([
-    ["other-ai", "another AI session"],
+    ["other-ai", "another AI is chosen or already connected"],
     ["refused", "Settings → License"],
     ["not-configured", "couldn't find the Claude Code setup it just saved"],
     ["cli-unusable", "couldn't find Claude Code on this computer"],

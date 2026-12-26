@@ -10,8 +10,8 @@
  *
  * 1. **The `$UpdateMode` guard.** Tauri's NSIS template runs the OLD
  *    uninstaller when installing over an existing version (`PageLeaveReinstall`
- *    executes the stored `UninstallString` with `/UPDATE` appended), and it
- *    inserts `NSIS_HOOK_PREUNINSTALL` unconditionally at the top of
+ *    executes the stored `UninstallString`, with `/UPDATE` appended when the
+ *    installer was started with it), and it inserts `NSIS_HOOK_PREUNINSTALL` unconditionally at the top of
  *    `Section Uninstall`. Without the guard, every routine upgrade runs the
  *    full scrub and wipes the user's Cowork registrations, firewall rules, and
  *    start-at-login preference.
@@ -302,5 +302,82 @@ describe("the installer saves before it closes Tandem", () => {
     const cargo = fs.readFileSync(path.join(repoRoot, "src-tauri/Cargo.toml"), "utf8");
     const name = /^\[package\]\s+name = "([^"]+)"/m.exec(cargo)?.[1];
     expect(hook).toContain(`!define TANDEM_SHELL_EXE "${name}.exe"`);
+  });
+});
+
+/**
+ * An upgrade by hand keeps "Start Tandem at login": the old uninstaller, run
+ * without `/UPDATE`, removes the entry, and the new installer puts it back.
+ */
+function loginViolations(source: string): string[] {
+  const src = code(source);
+  const remember = block(src, "Function TandemRememberLogin", "FunctionEnd");
+  const leave = block(src, "Function TandemWelcomeLeave", "FunctionEnd");
+  const post = block(src, "!macro NSIS_HOOK_POSTINSTALL", "!macroend");
+  const out: string[] = [];
+  const rule = (name: string, ok: boolean) => {
+    if (!ok) out.push(name);
+  };
+  rule(
+    "looks before any page, for passive runs",
+    /^!define MUI_CUSTOMFUNCTION_GUIINIT TandemRememberLogin$/m.test(src),
+  );
+  rule(
+    "looks again once Tandem is closed, while the old version is there",
+    /Call TandemSaveAndClose[\s\S]*\$\{If\} \$\{FileExists\} "\$INSTDIR\\\$\{TANDEM_SHELL_EXE\}"\s+Call TandemRememberLogin/.test(
+      leave,
+    ),
+  );
+  rule("starts from off", /^\s*StrCpy \$TandemLogin 0$/m.test(remember));
+  rule(
+    "asks Task Manager's switch, as binary",
+    /RegGetValueW\(p 0x80000001, w "\$\{TANDEM_APPROVED_KEY\}".* i 8,/.test(remember) &&
+      /\$\{If\} \$0 = 0\s+\$\{AndIf\} \$2 = 0\s+StrCpy \$TandemLogin 1/.test(remember),
+  );
+  rule(
+    "restores only an entry that was on and is gone",
+    /^[^\n]*\n\s*\$\{If\} \$TandemLogin = 1[\s\S]*ReadRegStr[^\n]*\n\s*\$\{If\} \$\{Errors\}\s+WriteRegStr/.test(
+      post,
+    ) && (src.match(/WriteReg/g) ?? []).length === 1,
+  );
+  return out;
+}
+
+describe("an upgrade by hand keeps start-at-login", () => {
+  it("holds every rule", () => {
+    expect(loginViolations(hook)).toEqual([]);
+  });
+
+  it.each<[string, string | RegExp, string]>([
+    ["looks before any page, for passive runs", "!define MUI_CUSTOMFUNCTION_GUIINIT", "; $&"],
+    [
+      "looks again once Tandem is closed, while the old version is there",
+      '${If} ${FileExists} "$INSTDIR\\${TANDEM_SHELL_EXE}"',
+      "${If} 1 = 1",
+    ],
+    ["starts from off", "StrCpy $TandemLogin 0", "StrCpy $TandemLogin 1"],
+    ["asks Task Manager's switch, as binary", "${AndIf} $2 = 0", "${OrIf} $2 = 0"],
+    ["restores only an entry that was on and is gone", "${If} $TandemLogin = 1", "${If} 1 = 1"],
+  ])("notices when it no longer %s", (rule, find, replacement) => {
+    const broken = hook.replace(find, () => replacement.replace("$&", String(find)));
+    expect(broken, "the fixture changed nothing").not.toBe(hook);
+    expect(loginViolations(broken)).toContain(rule);
+  });
+
+  it("names the entry the app names", () => {
+    const rust = (file: string) =>
+      fs.readFileSync(path.join(repoRoot, "src-tauri/src", file), "utf8");
+    const value = (file: string, name: string) =>
+      new RegExp(`const ${name}: &str\\s*=\\s*r?"([^"]+)"`).exec(rust(file))?.[1];
+    for (const [define, file, name] of [
+      ["TANDEM_RUN_KEY", "autostart.rs", "WIN_RUN_SUBKEY"],
+      ["TANDEM_APPROVED_KEY", "autostart.rs", "WIN_STARTUP_APPROVED_SUBKEY"],
+      ["TANDEM_LOGIN_FLAG", "autostart.rs", "AUTOSTART_FLAG"],
+      ["TANDEM_RUN_NAME", "uninstall_scrub.rs", "AUTOSTART_APP_NAME"],
+    ]) {
+      const expected = value(file, name);
+      expect(expected, name).toBeTruthy();
+      expect(hook).toContain(`!define ${define} "${expected}"`);
+    }
   });
 });

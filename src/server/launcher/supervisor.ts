@@ -1008,7 +1008,7 @@ export interface Supervisor {
    * calls; this remains for a caller that must not start Claude. */
   refreshConfigured(): Promise<void>;
   /**
-   * After a setup-wizard Apply that wrote a claude-code entry (#2197): refresh
+   * After a setup-wizard Apply (#2197; `onClaudeCodeApplied`): refresh
    * `configured` and, when nothing is running, the start mode is automatic,
    * nothing is stopped by choice, the licence admits it and no other AI is
    * attached, start Tandem's Claude. Resolves with the decision as soon as it
@@ -1639,6 +1639,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   const acpHeld = (): boolean => acpPeriodHeld(opts);
   /** An automatic start must wait: another agent or a local model has the chat. */
   const startHeld = (): boolean => acpHeld() || localHeld();
+  const otherAiHolds = (): boolean => acpHeld() || anotherAiOn();
   /** Only the local period runs its held starts later; an agent switch re-decides. */
   function recordHeldStart(kind: Parameters<typeof holdForLocalPeriod>[0]): void {
     if (!acpHeld()) holdForLocalPeriod(kind);
@@ -5887,11 +5888,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // not be confirmed (its child may still be alive) is a diagnosis for the
       // user to act on: an Apply does not clear it the way their Start does.
       if (breakerTripped || lastError === "stop-failed") return decide("held");
-      // Bryan's #2196 rule, applied here as well: never a second AI beside
-      // the user's own. Before the licence check, which RECORDS its refusal:
-      // a recorded refusal is what activating the licence resumes, and that
-      // resume would then start Tandem's Claude beside the user's own AI.
-      if (anotherAiOn()) return decide("other-ai");
+      // Bryan's #2196 rule here too: never a second AI beside the user's own.
+      // Before the licence check, which RECORDS its refusal: activating the
+      // licence resumes that, starting Tandem's Claude beside the user's AI.
+      if (otherAiHolds()) return decide("other-ai");
       const refusal = decideRefusal();
       if (refusal !== null) {
         recordLicenceRefusal(refusal);
@@ -5901,7 +5901,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // starting and then shows nothing is the false claim this answer exists
       // to avoid.
       if (resolveCommand() === null) {
-        recordCliUnusable("Setup wrote a Claude Code entry");
+        recordCliUnusable("Setup found a Claude Code entry");
         // Nothing started, so nothing was released: the next Apply — after
         // the user installs Claude Code — releases the walkthrough's hold as
         // this one would have.
@@ -5909,7 +5909,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         return decide("cli-unusable");
       }
       decide("starting");
-      console.error("[Launcher] Setup wrote a Claude Code entry — starting Tandem's Claude");
+      console.error("[Launcher] Setup found a Claude Code entry — starting Tandem's Claude");
       // `respawn` reads the plan and settings again under this same lock: a
       // second read, kept so this start takes respawn's one path rather than
       // a variant fed from the checks above.

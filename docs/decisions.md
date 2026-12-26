@@ -407,7 +407,8 @@ Probe instrumentation — `src/server/mcp/server.ts` patched to (a) advertise `b
 
 **Status:** Split — the v0.10.1 resolution (`resolveTandemUrl` / `resolveAuthToken` precedence) is **Accepted** and shipped in v0.11.0; the v0.10.2 `userConfig` installer pre-population remains **Proposed**, pending the Sub-task D gate.
 **Superseded in part by [ADR-047](#adr-047-claude-code-push-transport-activation):** the URL/auth resolution decision this ADR is titled for is untouched. Everything this ADR accumulated *about which transport is canonical* — the four updates and two corrections below — is superseded there, including rationale (1) of the 2026-07-19 decision, which rested on a permission relay that turns out to be unimplemented. Read ADR-047 for the transport question; the material below is kept as the record of how it was arrived at.
-**See ADR-038:** the [plugin monitor](glossary.md#plugin-monitor) is one of the six Claude-specific extras built on top of the MCP contract. The URL/auth resolution policy here applies to the Claude monitor; other MCP clients connect to the same MCP HTTP endpoint without the plugin-host indirection.
+**The monitor left the plugin in 1.3 (2026-12-24, #2015):** see the last amendment of [ADR-049](#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames). The URL and auth resolution stays in use by the stdio subcommands.
+**See ADR-038:** the [plugin monitor](architecture.md#plugin-monitor-plugins-from-before-13) is one of the six Claude-specific extras built on top of the MCP contract. The URL/auth resolution policy here applies to the Claude monitor; other MCP clients connect to the same MCP HTTP endpoint without the plugin-host indirection.
 **Context:** `src/monitor/index.ts` hardcoded `http://localhost:3479` and `authFetch` in `src/shared/cli-runtime.ts` read only `TANDEM_AUTH_TOKEN`. In Cowork VM sessions the monitor connects to loopback inside the VM (not the host's server) and silently fails; in custom-port and LAN-dev setups the URL override was ignored entirely. Phase 0 probe (2026-05) confirmed: (a) Claude Code's `monitors[]` manifest schema (CLI 2.1.126) rejects `env` blocks — the proposed manifest-level env injection approach is impossible; (b) the documented channel for runtime config is `userConfig` + `CLAUDE_PLUGIN_OPTION_*` env exports.
 **Decision (v0.10.1):** Bake `CLAUDE_PLUGIN_OPTION_SERVER_URL` into `resolveTandemUrl()`'s precedence chain (before `TANDEM_URL`, after explicit override) and add peer function `resolveAuthToken()` with the same pattern for `CLAUDE_PLUGIN_OPTION_AUTH_TOKEN`. `authFetch` calls `resolveAuthToken()` instead of reading `TANDEM_AUTH_TOKEN` directly. Both the monitor and channel shim automatically benefit — no per-caller changes needed.
 **Precedence rationale:** The order is `explicit override → CLAUDE_PLUGIN_OPTION_* → TANDEM_*`. Plugin-host vars represent the per-install configured value (written into `settings.json` by the Cowork installer or set by the user via `userConfig` UI), so they are the canonical install-time configuration. `TANDEM_*` is reserved for ad-hoc per-shell overrides — common in dev workflows but secondary to a stable plugin install. The explicit programmatic override sits above both so test code (and any future caller that needs to force a value) can short-circuit env entirely. Operators relying on `TANDEM_URL` from a plugin context must clear `CLAUDE_PLUGIN_OPTION_SERVER_URL` (or unset both and use the loopback default).
@@ -1345,7 +1346,7 @@ This ADR records the policy that resolves the gap: Tandem is an MCP-first produc
 
 **Decision §1 — canonical policy statement.** Every doc surface that states the policy quotes the following paragraphs verbatim:
 
-> Tandem's integration contract is **MCP**. The default integration is **Claude** (Claude Code + Claude Desktop) — it's what we recommend, what we test against, and it ships with the channel push, plugin monitor, and auto-launcher features. Any MCP-capable client can connect to the same MCP HTTP endpoint and use the same MCP tools, but the Claude-specific transports don't apply. Other clients are **best-effort, MCP-contract-compatible, not validated** today.
+> Tandem's integration contract is **MCP**. The default integration is **Claude** (Claude Code + Claude Desktop) — it's what we recommend, what we test against, and it ships with the channel push, plugin wake, and auto-launcher features. Any MCP-capable client can connect to the same MCP HTTP endpoint and use the same MCP tools, but the Claude-specific transports don't apply. Other clients are **best-effort, MCP-contract-compatible, not validated** today.
 >
 > **Integration setup** runs through the integration setup wizard (#477 PR 3). The earlier transitional behavior — Tandem auto-writing its MCP entry to Claude's config files on Tauri startup — was **removed in #477 PR 3c-ii-c**. Every integration (Claude included) is now configured via the wizard, never silently; `tandem setup --apply` is the scriptable non-interactive equivalent.
 
@@ -1363,7 +1364,7 @@ Four terms have precise meanings; every doc surface uses them consistently:
 |---|---|
 | **MCP contract** | The active MCP tools at `http://127.0.0.1:3479` and the SSE event stream at `/api/events`. Available to every MCP client. |
 | **Default integration** | Claude. Recommended in all install flows. Documented, tested, and the target of the first-run wizard's one-click setup. |
-| **Claude-specific extras** | Six features built on top of the MCP contract that only work with Claude today: (1) channel push (channel shim + plugin monitor), (2) `--dangerously-load-development-channels` documentation for hand-launched sessions — the *launcher* wiring was deleted 2026-08-07 as inert under `-p` ([ADR-047](#adr-047-claude-code-push-transport-activation)), (3) auto-launcher (#477 PR 4), (4) Cowork plugin bridge (`tandem mcp-stdio`) — the workspace setup that used it is removed ([ADR-062](#adr-062-tandems-cowork-setup-is-removed)), (5) Claude Code skill (`skills/tandem/SKILL.md`), (6) plugin marketplace artifacts (`.claude-plugin/`). |
+| **Claude-specific extras** | Six features built on top of the MCP contract that only work with Claude today: (1) channel push (channel shim + plugin wake), (2) `--dangerously-load-development-channels` documentation for hand-launched sessions — the *launcher* wiring was deleted 2026-08-07 as inert under `-p` ([ADR-047](#adr-047-claude-code-push-transport-activation)), (3) auto-launcher (#477 PR 4), (4) Cowork plugin bridge (`tandem mcp-stdio`) — the workspace setup that used it is removed ([ADR-062](#adr-062-tandems-cowork-setup-is-removed)), (5) Claude Code skill (`skills/tandem/SKILL.md`), (6) plugin marketplace artifacts (`.claude-plugin/`). |
 | **Best-effort, not validated** | What we say about other MCP clients today. We don't intentionally break them; we don't test them. The MCP HTTP endpoint is the same surface they all use. |
 
 **Claude-side dev tooling** (`CLAUDE.md`, `.claude/hooks/`, `.claude/agents/`, `.claude/skills/`) is contributor-facing automation for working ON Tandem — not user-facing integration. It is listed separately from "Claude-specific extras" to avoid conflation.
@@ -2862,6 +2863,26 @@ Three reasons, in ascending order of force:
 >   watch down in favour of the plugin's loses wake at the plugin's deadline.
 >
 > **Cost:** an idle hand-started session now spends one short turn every 30 minutes re-arming.
+
+> **Amendment (2026-12-24) — the plugin wakes with a Claude Code mod instead of a monitor (#2015).**
+> Claude Code 2.1.333 lets a plugin's hooks module hold a stream (`$.http.stream`) and start a turn
+> (`$.prompt.submit`). The Tandem plugin now ships one, `hooks/tandem-wake.js`, and its two
+> `experimental.monitors` entries are gone. That changes ADR-028's 2026-08-09 verdict to keep them:
+> it rested on there being no other flagless way to wake a session from a plugin.
+>
+> - **It is independent of the self-armed watch.** It needs neither the Monitor tool's account gate
+>   nor Git Bash, so user-facing copy may name it, beside the channel shim, as a fallback for a
+>   Claude Code that offers no Monitor tool. Measured on Claude Code 2.1.333 and 2.1.358 (Linux) and
+>   2.1.357 (Windows). What it needs instead: 2.1.333 or newer, hooks not disabled by settings, and
+>   Tandem at `127.0.0.1:3479`.
+> - **Payload-free, as decision 2 has it**, on the same `?filter=wake` stream. The turn it starts is
+>   one fixed sentence that names its sender, so the skill can tell it from the user and stand its own
+>   watch down at the first one, where the monitor left doubled wakes as the only sign.
+> - **It does not stop the self-armed watch itself.** It could deny the Monitor call, but then a
+>   session where the mod cannot connect would have no wake at all.
+> - **It limits itself**, because a program that takes Tandem's port while Tandem is closed could
+>   otherwise start turns without end: see [Plugin Wake](architecture.md#plugin-wake).
+> - **`tandem monitor` stays** for plugins already installed, which pin their own version.
 
 **Cross-references:** [ADR-045](#adr-045-mcp-transport-multiplexing--one-mcpserver-per-session-keyed-by-mcp-session-id) (why neither session id is a usable key), ADR-027 (the Solo/privacy contract the strip reinforces), #1266 (the supervisor's payload-free wake), `docs/spikes/monitor-self-arm-probe.md` (P-A2, P4, and the burst measurement).
 

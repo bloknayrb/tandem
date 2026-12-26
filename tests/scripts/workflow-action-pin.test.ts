@@ -56,6 +56,7 @@ const WORKFLOW_DIR = path.join(ROOT, ".github/workflows");
 const WORKFLOW_FILES = [
   "ci.yml",
   "claude-code-review.yml",
+  "plugin-archive.yml",
   "publish.yml",
   "release-trial.yml",
   "tauri-release.yml",

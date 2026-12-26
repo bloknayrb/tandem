@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { formatRenameErrorMessage } from "../../../src/client/hooks/yjsSync.svelte";
+import { formatRenameErrorMessage } from "../../../src/client/utils/rename-error";
 
 describe("formatRenameErrorMessage", () => {
   it.each([

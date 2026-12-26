@@ -1044,6 +1044,17 @@ describe("#1123 A2 — the real queue, the real switch and the real supervisor",
 });
 
 describe("another managed agent is chosen (ADR-060)", () => {
+  it("a setup Apply does not start Claude beside the chosen agent", async () => {
+    const { sup } = makeSupervisor({
+      readSettings: settingsOf("auto"),
+      acpPeriod: { held: () => true, subscribe: () => () => {} },
+    });
+    await sup.start();
+    expect(await sup.startAfterSetup()).toBe("other-ai");
+    await quiet();
+    expect(children).toHaveLength(0);
+  });
+
   /** A Claude that ignores every signal, under a launcher told to stand down. */
   async function stuckClaude() {
     let held = false;

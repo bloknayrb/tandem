@@ -23,6 +23,7 @@ import { projectModelsFile } from "../models/project.js";
 import { modelsWriteWasRefused, noteModelsWriteRefused } from "../models/write-refusal.js";
 import type { AgentLabelSource } from "../utils/agentLabel.js";
 import { API_BASE } from "../utils/fileUpload.js";
+import { sleep } from "../utils/sleep.js";
 import { throwUnlessReadable } from "./useModelsWriteAccess.svelte.js";
 import {
   loadSettings,
@@ -223,10 +224,6 @@ type PostOutcome = { ok: true; etag: string } | { ok: false; kind: PostFailure }
 const BUSY_RETRY_LIMIT = 3;
 const BUSY_RETRY_DELAY_MS = 25;
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /** POST the current `$state` to the server with the last-seen ETag as `ifMatch`. */
 async function postCurrent(): Promise<PostOutcome> {
   const body: ModelsPostBody = {
@@ -271,7 +268,7 @@ async function postCurrentWithBusyRetry(): Promise<PostOutcome> {
     attempt < BUSY_RETRY_LIMIT && !outcome.ok && outcome.kind === "busy";
     attempt++
   ) {
-    await delay(BUSY_RETRY_DELAY_MS);
+    await sleep(BUSY_RETRY_DELAY_MS);
     outcome = await postCurrent();
   }
   return outcome;

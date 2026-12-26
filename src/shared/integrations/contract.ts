@@ -394,8 +394,9 @@ export interface ApplyResponse {
   results: ApplyItemResult[];
   /** Fresh nonce for the next apply (rotates on every successful call). */
   nextNonce: string;
-  /** What the apply did about Tandem's own Claude (#2197), when a claude-code
-   * entry was written — the done screen's initial view. Absent otherwise. */
+  /** What the apply did about Tandem's own Claude (#2197) — the done screen's
+   * initial view. Sent when a claude-code entry was written, or when the apply
+   * finished the walkthrough and an earlier entry exists. Absent otherwise. */
   tandemClaude?: TandemClaudeAfterSetup;
 }
 

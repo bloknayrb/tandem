@@ -201,13 +201,12 @@ export interface IntegrationsRoutesDeps {
    */
   installClaudeCli?: typeof installClaudeCli;
   /**
-   * Called once at the end of a successful apply in which at least one
-   * `claude-code` entry was written (#2180, #2197). Production wires it to the
-   * launcher supervisor's `startAfterSetup()`, which refreshes "configured" and
-   * starts Tandem's Claude when it should. The route waits at most
-   * `TANDEM_CLAUDE_DECISION_MS` for the decision and answers `"unknown"` past
-   * that or on a throw — the start itself still runs, and the config is
-   * already written, so nothing here can fail the apply.
+   * Called once at the end of a successful apply that wrote a `claude-code`
+   * entry (#2180, #2197) or finished the walkthrough (#2198). Production wires it to the
+   * supervisor's `startAfterSetup()`, which refreshes "configured" and starts
+   * Tandem's Claude when it should. The route waits `TANDEM_CLAUDE_DECISION_MS`
+   * at most and answers `"unknown"` past that or on a throw — the start still
+   * runs and the config is already written, so nothing here can fail the apply.
    */
   onClaudeCodeApplied?: () => Promise<TandemClaudeAfterSetup> | undefined;
   /**
@@ -231,9 +230,8 @@ export interface IntegrationsRoutesDeps {
  */
 const LAUNCH_ID = randomBytes(8).toString("hex");
 
-/** How long the apply waits for the launcher's after-setup decision (#2197).
- * The decision is one plan read and one settings read; a lock held by a
- * relaunch's SIGTERM wait can take far longer, and the apply must not. */
+/** How long the apply waits for the after-setup decision (#2197): two reads, but
+ * a lock held by a relaunch's SIGTERM wait can take far longer. */
 export const TANDEM_CLAUDE_DECISION_MS = 2_000;
 
 async function decideTandemClaude(
@@ -262,6 +260,10 @@ async function decideTandemClaude(
     clearTimeout(timer);
   }
 }
+
+/** With no claude-code entry applied, `not-configured` is no failure: not sent. */
+const reportable = (d: TandemClaudeAfterSetup | undefined, claudeCodeApplied: boolean) =>
+  d === "not-configured" && !claudeCodeApplied ? undefined : d;
 
 /**
  * Per-process nonce + mutex state for `POST /api/integrations/apply`.
@@ -1005,12 +1007,10 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         deps.walkthrough.isPending() &&
         (await markWalkthrough(deps.walkthrough, "apply"));
 
-      // A walkthrough confirmed by this Apply releases the boot hold
-      // (supervisor `walkthroughHold`) even when no claude-code entry was in it.
-      const tandemClaude =
-        claudeCodeApplied || walkthroughDone
-          ? await decideTandemClaude(deps.onClaudeCodeApplied)
-          : undefined;
+      // A finished walkthrough releases the boot hold even with no claude-code entry.
+      const ask = claudeCodeApplied || walkthroughDone;
+      const decision = ask ? await decideTandemClaude(deps.onClaudeCodeApplied) : undefined;
+      const tandemClaude = reportable(decision, claudeCodeApplied);
 
       // Rotate nonce on every successful apply (rejected calls don't burn the nonce).
       gate.nonce = randomBytes(32).toString("base64url");

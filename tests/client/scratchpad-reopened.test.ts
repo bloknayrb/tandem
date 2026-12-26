@@ -1,5 +1,6 @@
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { flushSync } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
@@ -62,18 +63,19 @@ function tab(uuid: string, ydoc: Y.Doc, provider: HocuspocusProvider): OpenTab {
 const running: ScratchpadPersistence[] = [];
 
 /** One page load over these rooms. `sync()` delivers the server's state. */
-function loadPage(rooms: Array<{ uuid: string; server: Y.Doc }>) {
+function loadPage(rooms: Array<{ uuid: string; server: Y.Doc; ready?: boolean }>) {
   const syncs: Array<() => void> = [];
   const openScratchpad = vi.fn(async () => {});
-  const tabs = rooms.map(({ uuid, server }) => {
+  const tabs = rooms.map(({ uuid, server, ready = false }) => {
     const ydoc = new Y.Doc();
     const handlers = new Set<() => void>();
     syncs.push(() => {
       Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(server));
       for (const fn of [...handlers]) fn();
     });
+    if (ready) syncs[syncs.length - 1]();
     const provider = {
-      synced: false,
+      synced: ready,
       on: (_event: string, fn: () => void) => handlers.add(fn),
       off: (_event: string, fn: () => void) => handlers.delete(fn),
     };
@@ -129,6 +131,42 @@ afterEach(() => {
 });
 
 describe("a scratchpad the server reopened", () => {
+  it("is still kept in this browser when its new tab replaces the old one at once", () => {
+    const provider = { synced: true, on: () => {}, off: () => {} } as unknown as HocuspocusProvider;
+    const current = new SvelteMap([["tab", tab(OLD, new Y.Doc(), provider)]]);
+    const persistence = createScratchpadPersistence(
+      () => [...current.values()],
+      () => INSTALL,
+      vi.fn(async () => {}),
+    );
+    running.push(persistence);
+    flushSync();
+    const fresh = new Y.Doc();
+    current.set("tab", tab(OLD, fresh, provider));
+    flushSync();
+    type(fresh, "after the restart");
+    vi.advanceTimersByTime(PERSIST_MS);
+    expect(localStorage.getItem(contentKey(OLD))).toContain("after the restart");
+  });
+
+  it("does not take another open scratchpad's text when it is ready first", async () => {
+    // After a restart the one on screen is in sync before its tab appears.
+    const other = loadPage([{ uuid: OTHER, server: new Y.Doc() }]);
+    other.sync();
+    type(other.ydocs[0], "more");
+    vi.advanceTimersByTime(PERSIST_MS);
+    const stored = localStorage.getItem(contentKey(OTHER));
+    expect(stored).toContain("more");
+    other.persistence.destroy();
+
+    const page = loadPage([
+      { uuid: OLD, server: new Y.Doc(), ready: true },
+      { uuid: OTHER, server: savedCopyOf(other.ydocs[0]) },
+    ]);
+    expect(page.text(0)).toBe("");
+    expect(localStorage.getItem(contentKey(OTHER))).toBe(stored);
+  });
+
   it("moves text the server never got to a scratchpad of its own", async () => {
     const room = typeThenLoseServer(OLD, "saved line", "typed too late");
     const page = loadPage([{ uuid: OLD, server: room }]);

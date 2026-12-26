@@ -253,16 +253,10 @@ export function createTandemModeBroadcast(
     // Clearing here is what stops the detector comparing the NEW room's restored
     // value against a write that only happened on the previous generation's doc.
     //
-    // The two halves are NOT interchangeable, though an earlier comment here said
-    // so. `bootstrapCleanup` and `startBootstrap` run synchronously within one
-    // call, so Svelte never observes the intermediate `(null, false)` state and
-    // the effect flushes once against the final `(newDoc, false)` — where
-    // `!bootstrapYdoc` is already false. So `!synced` is what covers a doc swap;
-    // `!bootstrapYdoc` covers only pre-bootstrap and post-`destroy()`. A
-    // doc-identity check was here too and was removed: no reachable scenario
-    // could distinguish it, because `startBootstrap` sets
-    // `ctrlInitialSyncComplete = false` before publishing the new doc and only an
-    // async `provider.on("synced")` sets it true.
+    // After a server restart `yjsSync` flushes effects between letting go of the
+    // old room and taking the new one, which may be synced already, so
+    // `!bootstrapYdoc` is what covers that swap. `!synced` covers a room that is
+    // new and still waiting for its content.
     if (!bootstrapYdoc || !synced) {
       lastBroadcast = null;
       return;
