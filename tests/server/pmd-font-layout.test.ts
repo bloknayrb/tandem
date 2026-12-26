@@ -15,7 +15,11 @@ import {
   subsetLayout,
 } from "../../src/server/file-io/pmd/fonts/hb-subset.js";
 import { walkAll } from "../../src/server/file-io/pmd/fonts/layout.js";
-import { LayoutTable, walkGsubGpos } from "../../src/server/file-io/pmd/fonts/layout-common.js";
+import {
+  countInRange,
+  LayoutTable,
+  walkGsubGpos,
+} from "../../src/server/file-io/pmd/fonts/layout-common.js";
 import { walkGdef } from "../../src/server/file-io/pmd/fonts/layout-gdef.js";
 import { GPOS } from "../../src/server/file-io/pmd/fonts/layout-gpos.js";
 import { GSUB } from "../../src/server/file-io/pmd/fonts/layout-gsub.js";
@@ -188,8 +192,8 @@ describe("what the walker refuses", () => {
     );
   });
 
-  it("contextual lookups nested deeper than eight", () => {
-    const chain = Array.from({ length: 10 }, (_, i) => ({
+  it("contextual lookups nested deeper than the engine's 64", () => {
+    const chain = Array.from({ length: 66 }, (_, i) => ({
       type: 7,
       subtable: contextCalling(i + 1),
     }));
@@ -385,18 +389,14 @@ describe("the vendored HarfBuzz module", () => {
 });
 
 describe("the work budget", () => {
-  it("counts a format 1 Coverage each time a lookup reaches it", () => {
-    // 5,000 LookupList entries share one SingleSubst over 1,000 glyphs: a small
-    // table whose walk would read five million glyph ids.
-    const n = 5000;
-    const glyphs = Array.from({ length: 1000 }, (_, i) => i);
-    const body = [1, 0, 1, 8, 1, 6, 1, ...cov(...glyphs)];
+  /** A GSUB whose `n` LookupList entries all point at one Lookup of `body`'s subtable. */
+  function aliased(n: number, subtable: number[]): Uint8Array {
     const scriptList = [1, 0x4446, 0x4c54, 8, 4, 0, 0x1234, 0xffff, 1, 0];
     const featureList = [1, 0x6b65, 0x726e, 8, 0x0004, 1, 0];
     const scripts = 10;
     const features = scripts + 2 * scriptList.length;
     const list = features + 2 * featureList.length;
-    const table = words(
+    return words(
       1,
       0,
       scripts,
@@ -406,9 +406,40 @@ describe("the work budget", () => {
       ...featureList,
       n,
       ...Array.from({ length: n }, () => 2 + 2 * n),
-      ...body,
+      ...[1, 0, 1, 8, ...subtable],
     );
-    const t = new LayoutTable(table, "GSUB", 2000);
-    expect(refusal(() => walkGsubGpos(t, GSUB, 0))).toBe("layout-work");
+  }
+  const glyphs = Array.from({ length: 1000 }, (_, i) => i);
+
+  it("reads a Coverage shared by many lookups once", () => {
+    // 5,000 lookups over one SingleSubst of 1,000 glyphs: five million glyph
+    // reads if each lookup listed the Coverage again.
+    const t = new LayoutTable(aliased(5000, [1, 6, 1, ...cov(...glyphs)]), "GSUB", 2000);
+    const started = performance.now();
+    walkGsubGpos(t, GSUB, 0);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
+  it("still refuses a delta that leaves the face, through the shared list", () => {
+    const t = new LayoutTable(aliased(3, [1, 6, 1001, ...cov(...glyphs)]), "GSUB", 2000);
+    expect(refusal(() => walkGsubGpos(t, GSUB, 0))).toBe("layout-glyph");
+  });
+});
+
+describe("countInRange", () => {
+  it("agrees with a scan for every wrapped delta check", () => {
+    const list = [0, 3, 7, 100, 4000, 65000, 65535];
+    for (const numGlyphs of [1, 8, 101, 65535]) {
+      for (const delta of [-32768, -65000, -8, -1, 0, 1, 7, 32767]) {
+        const lo = (numGlyphs - delta) & 0xffff;
+        const hi = (0xffff - delta) & 0xffff;
+        const fast =
+          lo <= hi
+            ? countInRange(list, lo, hi)
+            : countInRange(list, lo, 0xffff) + countInRange(list, 0, hi);
+        const scan = list.filter((g) => ((g + delta) & 0xffff) >= numGlyphs).length;
+        expect(fast, `${numGlyphs} ${delta}`).toBe(scan);
+      }
+    }
   });
 });

@@ -38,8 +38,22 @@ function untar(tar, name) {
 if (sha256(readFileSync(path.join(dir, "harfbuzz-subset.wasm"))) !== pin.sha256) {
   fail("the vendored file does not match pin.json's sha256");
 }
-const response = await fetch(pin.tarball);
-if (!response.ok) fail(`downloading ${pin.tarball} answered ${response.status}`);
+/** The registry, tried up to three times so a brief outage does not fail the check. */
+async function download(url) {
+  let last = "";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return r;
+      last = `answered ${r.status}`;
+    } catch (e) {
+      last = String(e);
+    }
+    await new Promise((done) => setTimeout(done, 2000 * attempt));
+  }
+  fail(`downloading ${url} ${last}`);
+}
+const response = await download(pin.tarball);
 const tarball = Buffer.from(await response.arrayBuffer());
 const [algorithm, expected] = pin.integrity.split("-");
 if (createHash(algorithm).update(tarball).digest("base64") !== expected) {

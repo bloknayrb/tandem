@@ -19,6 +19,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { freshInstance } from "../src/server/file-io/pmd/fonts/hb-subset.js";
 import { rebuildFace } from "../src/server/file-io/pmd/fonts/rebuild.js";
 import { readDirectory } from "../src/server/file-io/pmd/fonts/sfnt.js";
 import { distinctFaces, FUZZ_ROUNDS, mutate } from "../tests/helpers/pmd-font-fuzz.js";
@@ -29,6 +30,7 @@ const faces: { label: string; file: string }[] = [];
 try {
   let n = 0;
   const add = (label: string, input: Uint8Array) => {
+    freshInstance(); // as each file gets in the product
     const r = rebuildFace(input, "pmd-ots-0");
     if (!r.ok) return;
     const file = path.join(dir, `${n++}.ttf`);

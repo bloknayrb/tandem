@@ -23,13 +23,19 @@ import { refuse } from "./sfnt.js";
 /** LookupFlag bits 5-7 are reserved. */
 const LOOKUP_FLAG_RESERVED = 0x00e0;
 const USE_MARK_FILTERING_SET = 0x0010;
-/** How deep contextual lookups may call each other. */
-const MAX_NESTING = 8;
+/**
+ * How deep contextual lookups may call each other: the engine's own limit
+ * (harfrust's `MAX_NESTING_LEVEL`). A cycle is still refused, although the
+ * engine would stop it at that depth, because no face seen needs one.
+ */
+const MAX_NESTING = 64;
 
 /** One layout table, mutable, with its walk's state. */
 export class LayoutTable {
   private readonly view: DataView;
   private readonly seen = new Map<string, number>();
+  /** Each Coverage's glyphs, listed once however many subtables share it. */
+  readonly coverageLists = new Map<number, number[]>();
   private work = 0;
   private readonly maxWork: number;
   /** Lookup index to the lookups its contextual rules call. */
@@ -173,6 +179,34 @@ export function coveredGlyphs(t: LayoutTable, at: number): number[] {
   }
   t.tick(out.length);
   return out;
+}
+
+/**
+ * A checked Coverage's glyphs (sorted and unique), read and counted against
+ * the budget once per table however many subtables share the Coverage.
+ */
+export function coverageList(t: LayoutTable, at: number): number[] {
+  let list = t.coverageLists.get(at);
+  if (!list) {
+    list = coveredGlyphs(t, at);
+    t.coverageLists.set(at, list);
+  }
+  return list;
+}
+
+/** How many of sorted `list`'s values lie in [lo, hi]. */
+export function countInRange(list: number[], lo: number, hi: number): number {
+  const first = (v: number) => {
+    let a = 0;
+    let b = list.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (list[m] < v) a = m + 1;
+      else b = m;
+    }
+    return a;
+  };
+  return lo > hi ? 0 : first(hi + 1) - first(lo);
 }
 
 /** No bound on a ClassDef's class values (beyond 16 bits). */

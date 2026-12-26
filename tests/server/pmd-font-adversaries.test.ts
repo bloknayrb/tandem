@@ -6,7 +6,7 @@
  * `tests/helpers/pmd-font-adversaries.ts`.
  */
 import { describe, expect, it } from "vitest";
-import { rebuildBase } from "../../src/server/file-io/pmd/fonts/rebuild.js";
+import { rebuildBase, rebuildFace } from "../../src/server/file-io/pmd/fonts/rebuild.js";
 import {
   ADVERSARIES,
   manyKernSubtables,
@@ -24,12 +24,14 @@ describe("font rebuild against crafted faces", () => {
       const result = rebuildBase(input, "adversary");
       expect(performance.now() - started).toBeLessThan(BUDGET_MS);
       expect(result).toEqual({ ok: false, reason });
+      // and the same on the whole path, HarfBuzz and the walker included
+      expect(rebuildFace(input, "adversary")).toEqual({ ok: false, reason });
     });
   }
 
   it("reads 65,535 empty kern subtables quickly", () => {
     const started = performance.now();
-    const result = rebuildBase(manyKernSubtables(), "adversary");
+    const result = rebuildFace(manyKernSubtables(), "adversary");
     expect(performance.now() - started).toBeLessThan(BUDGET_MS);
     expect(result.ok).toBe(true);
   });

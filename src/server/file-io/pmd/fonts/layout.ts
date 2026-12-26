@@ -31,6 +31,11 @@ export function rebuildLayout(
   const subset = readDirectory(subsetLayout(face, source.keys()));
   const maxp = subset.get("maxp") ?? refuse("layout-subset-failed", "no maxp");
   if (readNumGlyphs(maxp) !== numGlyphs) refuse("layout-glyph-count");
+  // HarfBuzz leaves out a table it could not parse, without failing: the face
+  // would then lay out without it, so it is refused instead.
+  for (const tag of LAYOUT_TAGS) {
+    if (source.has(tag) && !subset.has(tag)) refuse("layout-table-dropped", tag);
+  }
   for (const tag of subset.keys()) {
     if (tag !== "maxp" && !(LAYOUT_TAGS as readonly string[]).includes(tag)) {
       refuse("layout-extra-table", tag);

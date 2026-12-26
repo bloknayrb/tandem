@@ -12,6 +12,7 @@
  * `scripts/pmd-font-ots.ts` writes the same batch (same seeds) for OTS in CI.
  */
 import { describe, expect, it } from "vitest";
+import { freshInstance } from "../../src/server/file-io/pmd/fonts/hb-subset.js";
 import { walkAll } from "../../src/server/file-io/pmd/fonts/layout.js";
 import { LayoutTable } from "../../src/server/file-io/pmd/fonts/layout-common.js";
 import { rebuildFace } from "../../src/server/file-io/pmd/fonts/rebuild.js";
@@ -43,6 +44,8 @@ describe("font rebuild fuzz", () => {
         const seed = round + 1;
         const input = mutate(face, seed);
         const started = performance.now();
+        // A fresh HarfBuzz per input, as each file gets in the product.
+        freshInstance();
         const r = rebuildFace(input, "pmd-fuzz-0");
         expect(performance.now() - started, `seed ${seed}`).toBeLessThan(1000);
         if (!r.ok) continue;
@@ -81,10 +84,13 @@ describe("font rebuild fuzz", () => {
  */
 describe("layout walker fuzz", () => {
   /** An accepted table must also be one the walker leaves unchanged a second time. */
-  const walk = (tag: string, bytes: Uint8Array, numGlyphs: number) => {
+  // GSUB and GPOS are walked beside the face's own GDEF, unchanged, so a
+  // lookup using a mark filtering set reaches its subtables.
+  const walk = (tag: string, bytes: Uint8Array, numGlyphs: number, gdef?: Uint8Array) => {
     const t = new LayoutTable(bytes, tag, numGlyphs);
+    const g = () => (gdef ? new LayoutTable(gdef.slice(), "GDEF", numGlyphs) : null);
     const out = walkAll(
-      tag === "GDEF" ? t : null,
+      tag === "GDEF" ? t : g(),
       tag === "GSUB" ? t : null,
       tag === "GPOS" ? t : null,
       numGlyphs,
@@ -92,7 +98,7 @@ describe("layout walker fuzz", () => {
     const again = new LayoutTable((out.get(tag) as Uint8Array).slice(), tag, numGlyphs);
     expect(
       walkAll(
-        tag === "GDEF" ? again : null,
+        tag === "GDEF" ? again : g(),
         tag === "GSUB" ? again : null,
         tag === "GPOS" ? again : null,
         numGlyphs,
@@ -112,7 +118,7 @@ describe("layout walker fuzz", () => {
           const input = mutateTable(table, seed);
           const started = performance.now();
           try {
-            walk(tag, input, numGlyphs);
+            walk(tag, input, numGlyphs, tag === "GDEF" ? undefined : dir.get("GDEF"));
           } catch (e) {
             expect(e, `seed ${seed}`).toBeInstanceOf(FontRefusal);
           }

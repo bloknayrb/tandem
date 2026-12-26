@@ -4,7 +4,13 @@
  * lookup walk. Each output glyph id is checked against the face's glyph count.
  */
 
-import { coverage, coveredGlyphs, type LayoutSpec, type LayoutTable } from "./layout-common.js";
+import {
+  countInRange,
+  coverage,
+  coverageList,
+  type LayoutSpec,
+  type LayoutTable,
+} from "./layout-common.js";
 import { chainContext, context } from "./layout-context.js";
 import { refuse } from "./sfnt.js";
 
@@ -17,10 +23,18 @@ function single(t: LayoutTable, at: number): void {
   const covered = t.req16(at, at + 2);
   const count = coverage(t, covered);
   if (format === 1) {
+    // Some covered glyph g has (g + delta) mod 65536 >= numGlyphs exactly
+    // when one lies in [numGlyphs - delta, 65535 - delta] (mod 65536). Searched
+    // in the Coverage's sorted list, so a shared Coverage is read only once.
     const delta = t.i16(at + 4);
-    for (const g of coveredGlyphs(t, covered)) {
-      if (((g + delta) & 0xffff) >= t.numGlyphs) refuse("layout-glyph", "single delta");
-    }
+    const list = coverageList(t, covered);
+    const lo = (t.numGlyphs - delta) & 0xffff;
+    const hi = (0xffff - delta) & 0xffff;
+    const bad =
+      lo <= hi
+        ? countInRange(list, lo, hi)
+        : countInRange(list, lo, 0xffff) + countInRange(list, 0, hi);
+    if (bad > 0) refuse("layout-glyph", "single delta");
   } else if (format === 2) {
     if (t.u16(at + 4) !== count) refuse("layout-count", "single 2");
     t.glyphs(at + 6, count);
