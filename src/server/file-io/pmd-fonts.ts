@@ -8,7 +8,8 @@
  * two rebuilt sets, and up to `NEGATIVE_MAX` sets that failed. A refusal is the
  * file's and deterministic, so it is remembered at once; a timeout (the job's
  * own, or a rebuild budget's `face-time` / `file-time`) or a crash is
- * remembered only the second time, since it may have been the machine's.
+ * remembered only the second time within `FAILED_FORGET_MS`, since it may have
+ * been the machine's; an error the rebuild code throws is the file's.
  * A busy answer is never remembered, and a second ask for the set being
  * rebuilt waits for that job instead of being told busy.
  */
@@ -37,6 +38,8 @@ const refused = new Map<string, { reason: string; id?: string; until?: number }>
 const failedOnce = new Map<string, number>();
 /** A second such failure counts only this long after the first: a retry under the same load is not one. */
 export const FAILED_AGAIN_MS = 60_000;
+/** A first such failure older than this is forgotten: the next one is a new first one. */
+export const FAILED_FORGET_MS = 5 * FAILED_AGAIN_MS;
 /** How long a remembered machine-like failure refuses the set. */
 export const MACHINE_REFUSAL_MS = 10 * 60_000;
 /** The one job running, by face set: a second ask for the same set waits for it. */
@@ -52,8 +55,12 @@ const MAYBE_MACHINE = new Set(["face-time", "file-time"]);
  */
 function failedMaybe(faceSet: string, reason: string, id?: string): FontsAnswer {
   const named = { reason, ...(id ? { id } : {}) };
-  const first = failedOnce.get(faceSet);
   const now = Date.now();
+  let first = failedOnce.get(faceSet);
+  if (first !== undefined && now - first > FAILED_FORGET_MS) {
+    failedOnce.delete(faceSet);
+    first = undefined;
+  }
   if (first !== undefined && now - first >= FAILED_AGAIN_MS) {
     failedOnce.delete(faceSet);
     remember(refused, faceSet, { ...named, until: now + MACHINE_REFUSAL_MS }, NEGATIVE_MAX);
@@ -140,6 +147,8 @@ async function run(assets: FontAsset[]): Promise<FontsOutcome> {
       const request: PagesRequest = { id: 1, kind: "fonts", assets };
       w.postMessage(request);
     });
+    // An error the rebuild code threw on this file's bytes is the file's, not the machine's.
+    if (!reply.ok && reply.failure === "bad-output") return { ok: false, reason: "rebuild-error" };
     if (!reply.ok || !reply.fonts) throw new PmdPagesError("crashed");
     return reply.fonts;
   } finally {

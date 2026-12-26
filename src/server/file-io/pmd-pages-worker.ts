@@ -23,6 +23,7 @@ import { countComments } from "./pmd/comments.js";
 import {
   bodyText,
   getSection,
+  type PmdContainer,
   parseContainer,
   serializeContainer,
   withSection,
@@ -271,8 +272,29 @@ function sourceReply(id: number, key: string, have: string): PagesReply {
  */
 function readFonts(parsed: ReturnType<typeof parseContainer>): FontSource {
   if (!parsed.ok) return { ok: false, reason: "not-pmd" };
+  // A live layout's assets rarely change between edits: a text match skips the scan and hash.
+  const sig = parsed.container.sections
+    .filter((s) => s.name === "asset")
+    .map((s) => `${s.marker}\n${s.lines.join("\n")}`)
+    .join("\n");
+  const hit = fontsRead.get(sig);
+  if (hit) {
+    fontsRead.delete(sig);
+    fontsRead.set(sig, hit);
+    return hit;
+  }
+  const read = readFontsNow(parsed.container);
+  fontsRead.set(sig, read);
+  while (fontsRead.size > MAX_KEPT) fontsRead.delete(fontsRead.keys().next().value as string);
+  return read;
+}
+
+/** The last few reads of a file's font assets, by the asset sections' text. */
+const fontsRead = new Map<string, FontSource>();
+
+function readFontsNow(container: PmdContainer): FontSource {
   try {
-    return fontSourceOf(parsed.container);
+    return fontSourceOf(container);
   } catch (err) {
     console.error("[pmd-pages] fonts source failed:", err instanceof Error ? err.name : "unknown");
     return { ok: false, reason: "font-asset" };

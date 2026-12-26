@@ -130,8 +130,9 @@ describe("rebuildFile's budgets", () => {
   it("refuses a file past its time budget between faces", () => {
     let t = 0;
     const clock = () => {
-      // Three readings a face (its start, two checks): each face fits its own
-      // 2 s, and the fifth starts past the file's 8 s.
+      // Three readings a face (its start, two checks), 700 ms apart: each face
+      // would fit its own 2 s, but the file's 8 s deadline runs out inside
+      // face 3, and that deadline caps the face too, so face 3 is refused.
       t += 700;
       return t;
     };

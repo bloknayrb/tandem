@@ -7,6 +7,8 @@ import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let reply: unknown = null;
+/** A whole worker reply to send instead of `{ ok: true, fonts: reply }`. */
+let whole: object | null = null;
 let spawned = 0;
 let release: () => void = () => {};
 vi.mock(import("../../src/server/file-io/pmd-pages.js"), async (orig) => {
@@ -18,7 +20,8 @@ vi.mock(import("../../src/server/file-io/pmd-pages.js"), async (orig) => {
       spawned++;
       const w = new EventEmitter() as EventEmitter & { postMessage: (m: { id: number }) => void };
       w.postMessage = (m) => {
-        const send = () => w.emit("message", { id: m.id, ok: true, fonts: reply });
+        const send = () =>
+          w.emit("message", whole ? { id: m.id, ...whole } : { id: m.id, ok: true, fonts: reply });
         new Promise<void>((r) => {
           release = r;
         }).then(send);
@@ -31,6 +34,7 @@ vi.mock(import("../../src/server/file-io/pmd-pages.js"), async (orig) => {
 import {
   clearPmdFontsCache,
   FAILED_AGAIN_MS,
+  FAILED_FORGET_MS,
   MACHINE_REFUSAL_MS,
   rebuiltFonts,
 } from "../../src/server/file-io/pmd-fonts.js";
@@ -40,6 +44,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
   clearPmdFontsCache();
   spawned = 0;
+  whole = null;
 });
 
 describe("rebuiltFonts", () => {
@@ -65,6 +70,32 @@ describe("rebuiltFonts", () => {
     now += MACHINE_REFUSAL_MS;
     expect(await ask()).toEqual({ ok: false, reason: "face-time", retry: true });
     clock.mockRestore();
+  });
+
+  it("forgets a first machine-like failure after a while: a later one is a new first one", async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    reply = { ok: false, reason: "file-time" };
+    const ask = async () => {
+      const p = rebuiltFonts("s", []);
+      await tick();
+      release();
+      return p;
+    };
+    expect(await ask()).toEqual({ ok: false, reason: "file-time", retry: true });
+    now += FAILED_FORGET_MS + 1;
+    expect(await ask()).toEqual({ ok: false, reason: "file-time", retry: true });
+    clock.mockRestore();
+  });
+
+  it("takes an error the rebuild code throws as the file's, remembered at once", async () => {
+    whole = { ok: false, failure: "bad-output" };
+    const first = rebuiltFonts("s", []);
+    await tick();
+    release();
+    expect(await first).toEqual({ ok: false, reason: "rebuild-error" });
+    expect(await rebuiltFonts("s", [])).toEqual({ ok: false, reason: "rebuild-error" });
+    expect(spawned).toBe(1);
   });
 
   it("remembers a refusal the file causes at once", async () => {

@@ -55,7 +55,11 @@ async function answerFaces(res: Response, source: FontSource): Promise<void> {
     res.json({ faceSet: source.faceSet, same: true });
     return;
   }
-  const fonts = await rebuiltFonts(source.faceSet, source.assets);
+  // No font assets: nothing to rebuild, so no worker and no rebuild slot.
+  const fonts =
+    source.assets.length === 0
+      ? { ok: true as const, families: {}, faces: [] }
+      : await rebuiltFonts(source.faceSet, source.assets);
   // Busy, or a failure that may have been the machine's: the window asks again.
   if (!fonts.ok && (fonts.reason === "busy" || "retry" in fonts)) return unavailable(res, true);
   if (!fonts.ok) {

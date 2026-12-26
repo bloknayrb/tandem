@@ -93,8 +93,22 @@ const syncs = new Map<string, number>();
 let syncCount = 0;
 /** A set still loading, so a sync naming the same set waits for it rather than fetching again. */
 const loading = new Map<string, { faceSet: string; done: Promise<AcquireResult> }>();
-/** The set this window last turned down for a document (cap, bad family): not fetched again. */
-const turnedDown = new Map<string, string>();
+/**
+ * The set last turned down for a document, not fetched again: by this window
+ * (cap, bad family) for good, or by the server for `SERVER_REFUSAL_MS`, which
+ * may have been the machine's (it refuses such a set for ten minutes).
+ */
+const turnedDown = new Map<string, { faceSet: string; until?: number }>();
+const SERVER_REFUSAL_MS = 10 * 60_000;
+
+function turnedDownSet(documentId: string): string | undefined {
+  const t = turnedDown.get(documentId);
+  if (t?.until !== undefined && Date.now() >= t.until) {
+    turnedDown.delete(documentId);
+    return undefined;
+  }
+  return t?.faceSet;
+}
 
 async function digestOf(bytes: Uint8Array): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
@@ -320,38 +334,52 @@ export async function syncPmdFaces(
   syncs.set(documentId, seq);
   // Closed, torn down, overtaken by a newer layout's sync, or no longer shown.
   const late = () => syncs.get(documentId) !== seq || !alive();
-  const have = docs.get(documentId)?.faceSet ?? turnedDown.get(documentId) ?? "";
+  const have = docs.get(documentId)?.faceSet ?? turnedDownSet(documentId) ?? "";
   let answer = await fetchFonts(documentId, key, have, late);
   if (late()) return "stale";
   if (answer.kind === "same") {
-    const known = await knownSet(documentId, answer.faceSet);
+    const known = await knownSet(documentId, answer.faceSet, late);
     if (known) return known;
     answer = await fetchFonts(documentId, key, "", late);
     if (late()) return "stale";
   }
-  // A refused set: the pages go back to a picture, so the document holds no older set either.
-  if (answer.kind === "refused") drop(documentId);
+  if (answer.kind === "refused") refusedByServer(documentId, answer.faceSet, late);
   if (answer.kind !== "faces") return answer.kind === "same" ? "unavailable" : answer.kind;
   const r = await startAcquire(documentId, answer.faceSet, answer.families, answer.faces);
-  if (r === "refused" && !late()) turnedDown.set(documentId, answer.faceSet);
+  if (r === "refused" && !late()) turnedDown.set(documentId, { faceSet: answer.faceSet });
   return outcome(r);
+}
+
+/** The pages go back to a picture: no older set held, and this one not asked for again for a while. */
+function refusedByServer(documentId: string, faceSet: string | undefined, late: () => boolean) {
+  drop(documentId);
+  if (faceSet && !late())
+    turnedDown.set(documentId, { faceSet, until: Date.now() + SERVER_REFUSAL_MS });
 }
 
 const outcome = (r: AcquireResult): FacesResult => (r === "gone" ? "stale" : r);
 
 /** The outcome for a set the server says the window has, or null to fetch it. */
-async function knownSet(documentId: string, faceSet: string): Promise<FacesResult | null> {
+async function knownSet(
+  documentId: string,
+  faceSet: string,
+  late: () => boolean,
+): Promise<FacesResult | null> {
   if (holdsFaceSet(documentId, faceSet)) return "loaded";
-  if (turnedDown.get(documentId) === faceSet) return "refused";
+  if (turnedDownSet(documentId) === faceSet) return "refused";
   const pending = loading.get(documentId);
-  if (pending?.faceSet === faceSet) return outcome(await pending.done);
-  return null;
+  if (pending?.faceSet !== faceSet) return null;
+  const r = await pending.done;
+  // The sync that started the load may be overtaken: this one records the refusal.
+  if (r === "refused" && !late()) turnedDown.set(documentId, { faceSet });
+  return outcome(r);
 }
 
 type FontsAnswer =
   | { kind: "same"; faceSet: string }
   | { kind: "faces"; faceSet: string; families: Record<string, string>; faces: FaceBytes[] }
-  | { kind: "refused" | "stale" | "unavailable" };
+  | { kind: "refused"; faceSet?: string }
+  | { kind: "stale" | "unavailable" };
 
 async function fetchFonts(
   documentId: string,
@@ -388,7 +416,10 @@ function readFonts(data: unknown): FontsAnswer {
     faces?: unknown;
   } | null;
   if (!d || typeof d !== "object") return { kind: "unavailable" };
-  if (d.refused) return { kind: "refused" };
+  if (d.refused)
+    return typeof d.faceSet === "string"
+      ? { kind: "refused", faceSet: d.faceSet }
+      : { kind: "refused" };
   if (typeof d.faceSet !== "string") return { kind: "unavailable" };
   if (d.same === true) return { kind: "same", faceSet: d.faceSet };
   if (!d.families || typeof d.families !== "object" || !Array.isArray(d.faces))

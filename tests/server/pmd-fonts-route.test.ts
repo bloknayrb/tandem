@@ -171,6 +171,14 @@ describe("GET /api/pmd/fonts", () => {
     expect(res._status).toBe(409);
   });
 
+  it("answers a file with no fonts at once, with no rebuild", async () => {
+    open("d1", "minimal.pmd");
+    const key = await keyOf("d1");
+    const res = mockRes();
+    await fonts(req({ documentId: "d1", key }), res);
+    expect(res._json).toMatchObject({ families: {}, faces: [] });
+  });
+
   it("answers a file's refusal, so its pages stay a picture", async () => {
     open("d1", "report.pmd", (t) =>
       t.replace(/(%PMD:asset \S+ font\/ttf base64\n)[A-Za-z0-9+/=]/, "$1!"),

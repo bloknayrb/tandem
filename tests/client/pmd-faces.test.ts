@@ -266,6 +266,25 @@ describe("syncPmdFaces", () => {
     expect(added.size).toBe(0);
   });
 
+  it("sends a set the server refused as have, so the next layout is told same", async () => {
+    const set = "c".repeat(64);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return new Response(
+        JSON.stringify(
+          url.includes(`have=${set}`)
+            ? { faceSet: set, same: true }
+            : { faceSet: set, refused: { reason: "cff" } },
+        ),
+      );
+    });
+    expect(await syncPmdFaces("a", "k1")).toBe("refused");
+    expect(await syncPmdFaces("a", "k2")).toBe("refused");
+    expect(asked[1]).toContain(`have=${set}`);
+    expect(asked).toHaveLength(2);
+  });
+
   it("does not fetch again a set the window turned down, until a close frees room", async () => {
     const big = {
       faceSet: "b".repeat(64),
