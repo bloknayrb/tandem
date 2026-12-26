@@ -154,6 +154,38 @@ describe("createWindowCopies", () => {
     await vi.waitFor(() => expect(areCopiesPending()).toBe(false));
   });
 
+  it("does not count comments and chat the server had long before it went away", () => {
+    const { ydoc, copies } = setup();
+    const { ydoc: ctrl, provider, sync } = control(copies, ["a"]);
+    sync();
+    const chat = (id: string, timestamp: number) =>
+      withBrowser(ctrl, () =>
+        ctrl.getMap(Y_MAP_CHAT).set(id, { id, author: "user", text: id, timestamp }),
+      );
+    const old = Date.now() - 3_600_000;
+    comment(ydoc, "old", { timestamp: old });
+    chat("old", old);
+    provider.emit("status", { status: "disconnected" });
+    const capture = () =>
+      copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    capture();
+    expect(areCopiesPending()).toBe(false);
+
+    chat("new", Date.now());
+    capture();
+    expect(areCopiesPending()).toBe(true);
+  });
+
+  it("counts a comment made while the server was away", () => {
+    const { ydoc, copies } = setup();
+    const { provider, sync } = control(copies, ["a"]);
+    sync();
+    provider.emit("status", { status: "disconnected" });
+    comment(ydoc, "new", { timestamp: Date.now() });
+    copies.capture([{ id: "a", fileName: "a.md", filePath: "/x/a.md", ydoc }]);
+    expect(areCopiesPending()).toBe(true);
+  });
+
   it("holds nothing after an ordinary restart", async () => {
     const { restart } = setup();
     await restart();

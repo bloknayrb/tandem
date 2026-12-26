@@ -1452,7 +1452,7 @@ pub fn run() {
                 .expect("No window icon configured — check bundle.icon in tauri.conf.json");
 
             #[cfg(target_os = "macos")]
-            quit_guard::install_app_menu(app.handle())?;
+            quit_guard::install_app_menu(app.handle());
 
             let tray_builder = TrayIconBuilder::new()
                 .icon(icon)
@@ -1776,7 +1776,7 @@ pub fn run() {
             match _event {
                 // Graceful stop, then the hard kill as fallback (#1756). Every
                 // quit gesture reaches Exit — tray Quit, macOS ⌘Q, Dock Quit
-                // (which never raise ExitRequested), the Linux no-tray window
+                // (which never raises ExitRequested), the Linux no-tray window
                 // close (which raises ExitRequested unreliably — twice on some
                 // desktops), and the updater's restart on non-Windows.
                 //

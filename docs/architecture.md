@@ -1067,7 +1067,7 @@ is only half fixed: the identity check is positive-only.
 
 `RunEvent::Exit` rather than `ExitRequested` because it is the one event every
 quit gesture reaches: tray Quit, macOS ⌘Q (`quit_guard.rs`), Dock Quit (which goes through
-`applicationWillTerminate:` and never raise `ExitRequested`), and the window
+`applicationWillTerminate:` and never raises `ExitRequested`), and the window
 close on a Linux desktop with no tray.
 
 What it does **not** cover:

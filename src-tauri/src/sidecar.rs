@@ -1648,7 +1648,7 @@ mod graceful {
 ///
 /// `RunEvent::Exit` rather than `ExitRequested` because it is the one event
 /// every quit gesture reaches: macOS Dock Quit goes through
-/// `applicationWillTerminate:` -> `LoopDestroyed` and never raise
+/// `applicationWillTerminate:` -> `LoopDestroyed` and never raises
 /// `ExitRequested`, the Linux no-tray window close raises `ExitRequested`
 /// twice, and `prevent_exit()` is a no-op for a restart-coded exit.
 ///

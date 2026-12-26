@@ -137,8 +137,15 @@ export function createWindowCopies(deps: {
   let droppedAt: number | null = null;
   let heldChat: HeldChat | null = null;
 
+  /**
+   * Not everything held: a copy also carries comments the server had long
+   * saved, and the chat its whole history. Quit would ask about those for
+   * nothing, on and on for a document that never syncs again.
+   */
   function updatePending(): void {
-    setCopiesPending(waiting.length + unsentCopies > 0 || (heldChat?.rows.length ?? 0) > 0);
+    const text = waiting.some((copy) => copy.unsaved || copy.offlineComments > 0);
+    const chat = heldChat !== null && unansweredChat(heldChat).length > 0;
+    setCopiesPending(text || chat || unsentCopies > 0);
   }
 
   function settle(): void {
@@ -343,15 +350,14 @@ function chatRows(ctrl: Y.Doc): ChatMessage[] {
 }
 
 /**
- * Send again the chat messages the server never got: the user's, written since
- * the connection dropped at `since` (less a margin for a crash), that the
- * synced control room does not have and no AI has answered. An acknowledgement
- * or a notice is not an answer (`mcp/chat-handled.ts`); a local model's is.
+ * The held messages a restarted server may lack: the user's, written since the
+ * connection dropped at `since` (less a margin for a crash), that no AI has
+ * answered, here or in `newer`. An acknowledgement or a notice is not an answer
+ * (`mcp/chat-handled.ts`); a local model's is.
  */
-export function resendLostChat({ rows, documentNames, since }: HeldChat, ctrl: Y.Doc): void {
-  const chat = ctrl.getMap(Y_MAP_CHAT);
+function unansweredChat({ rows, since }: HeldChat, newer: ChatMessage[] = []): ChatMessage[] {
   const answered = new Set(
-    [...rows, ...chatRows(ctrl)]
+    [...rows, ...newer]
       .filter(
         (row) =>
           row.author === "claude" &&
@@ -361,9 +367,19 @@ export function resendLostChat({ rows, documentNames, since }: HeldChat, ctrl: Y
       )
       .flatMap((row) => [...(row.replyTo ? [row.replyTo] : []), ...(row.settles ?? [])]),
   );
-  for (const row of rows) {
-    if (row.author !== "user" || row.timestamp < since - CHAT_CRASH_MARGIN_MS) continue;
-    if (chat.has(row.id) || answered.has(row.id)) continue;
-    writeUserChat(ctrl, row, row.documentId ? documentNames.get(row.documentId) : undefined);
+  return rows.filter(
+    (row) =>
+      row.author === "user" &&
+      row.timestamp >= since - CHAT_CRASH_MARGIN_MS &&
+      !answered.has(row.id),
+  );
+}
+
+/** Send again the chat messages the synced control room does not have. */
+export function resendLostChat(held: HeldChat, ctrl: Y.Doc): void {
+  const chat = ctrl.getMap(Y_MAP_CHAT);
+  for (const row of unansweredChat(held, chatRows(ctrl))) {
+    if (chat.has(row.id)) continue;
+    writeUserChat(ctrl, row, row.documentId ? held.documentNames.get(row.documentId) : undefined);
   }
 }

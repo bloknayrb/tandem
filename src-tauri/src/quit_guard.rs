@@ -62,7 +62,7 @@ struct Question {
 }
 
 /// What to ask, or `None` to quit at once. `can_restart` is false while an
-/// update installs, when a restart of the server is declined.
+/// update installs or a restart is already running: another is declined then.
 fn question(risk: QuitRisk, can_restart: bool) -> Option<Question> {
     let mut parts = Vec::new();
     if risk.unsent {
@@ -86,7 +86,9 @@ fn question(risk: QuitRisk, can_restart: bool) -> Option<Question> {
 /// Quit, or ask first. Returns whether the app is exiting now.
 pub(crate) fn request_quit(app: &tauri::AppHandle) -> bool {
     let risk = *RISK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(question) = question(risk, sidecar::spawn_allowed()) else {
+    let can_restart =
+        sidecar::spawn_allowed() && !sidecar::RESTART_IN_PROGRESS.load(Ordering::Acquire);
+    let Some(question) = question(risk, can_restart) else {
         app.exit(0);
         return true;
     };
@@ -128,9 +130,17 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) -> bool {
     false
 }
 
-/// Tauri's default menu, with a Quit that goes through [`request_quit`].
+/// Tauri's default menu, with a Quit that goes through [`request_quit`]. Should
+/// that fail, Tauri's own stays: its Quit works, but never asks.
 #[cfg(target_os = "macos")]
-pub(crate) fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+pub(crate) fn install_app_menu(app: &tauri::AppHandle) {
+    if let Err(e) = try_install_app_menu(app) {
+        log::error!("Failed to install the app menu: {e}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn try_install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
 
     let menu = Menu::default(app)?;
@@ -185,7 +195,7 @@ mod tests {
     /// Compiled on a Mac only, and nothing there would fail without them.
     #[test]
     fn the_mac_app_menu_is_wired_up() {
-        assert!(include_str!("lib.rs").contains("quit_guard::install_app_menu(app.handle())?;"));
+        assert!(include_str!("lib.rs").contains("quit_guard::install_app_menu(app.handle());"));
         assert!(include_str!("context_menu.rs").contains("if id == crate::quit_guard::MENU_APP_QUIT {"));
     }
 
