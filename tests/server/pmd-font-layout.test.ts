@@ -443,3 +443,28 @@ describe("countInRange", () => {
     }
   });
 });
+
+describe("shared rule sets", () => {
+  it("walks a rule set many classes share once per lookup", () => {
+    // ContextPos 2: 200 classes share one set of 400 rules (one rule, aliased):
+    // 80,000 rule walks if each class walked the set again.
+    const n = 200;
+    const head = 4 + n;
+    const set = 2 * (head + 5);
+    const ruleSet = [400, ...Array.from({ length: 400 }, () => 2 * 401)];
+    const subtable = [
+      2,
+      2 * head,
+      2 * (head + 3),
+      n,
+      ...Array.from({ length: n }, () => set),
+      ...cov(1),
+      2,
+      0,
+      ...ruleSet,
+      1,
+      0,
+    ];
+    expect(refusal(() => walk(layoutTable([{ type: 7, subtable }])))).toBe("accepted");
+  });
+});

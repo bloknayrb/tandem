@@ -28,6 +28,7 @@ vi.mock("../../src/server/file-io/pmd/fonts/hb-subset.js", async (importOriginal
 });
 
 const { rebuildFace } = await import("../../src/server/file-io/pmd/fonts/rebuild.js");
+const { holdsNothing } = await import("../../src/server/file-io/pmd/fonts/layout.js");
 
 describe("a layout table HarfBuzz drops", () => {
   it("refuses the face", () => {
@@ -35,5 +36,20 @@ describe("a layout table HarfBuzz drops", () => {
       readFileSync(path.resolve(import.meta.dirname, "../fixtures/pmd-fonts/hinted.ttf")),
     );
     expect(rebuildFace(face, "pmd-x")).toEqual({ ok: false, reason: "layout-table-dropped" });
+  });
+});
+
+describe("a layout table that holds nothing", () => {
+  const bytes = (...words: number[]) =>
+    new Uint8Array(words.flatMap((w) => [(w >> 8) & 0xff, w & 0xff]));
+  it("is a GDEF of null offsets or a GSUB/GPOS without lookups", () => {
+    expect(holdsNothing("GDEF", bytes(1, 0, 0, 0, 0, 0))).toBe(true);
+    expect(holdsNothing("GDEF", bytes(1, 2, 0, 0, 0, 0, 0))).toBe(true);
+    expect(holdsNothing("GDEF", bytes(1, 0, 12, 0, 0, 0))).toBe(false);
+    expect(holdsNothing("GDEF", bytes(1, 2, 0, 0, 0, 0, 14))).toBe(false);
+    expect(holdsNothing("GPOS", bytes(1, 0, 10, 12, 0))).toBe(true);
+    expect(holdsNothing("GPOS", bytes(1, 0, 10, 12, 10, 0))).toBe(true);
+    expect(holdsNothing("GPOS", bytes(1, 0, 10, 12, 10, 1))).toBe(false);
+    expect(holdsNothing("GSUB", bytes(1, 0, 10, 12, 14))).toBe(false); // cut short
   });
 });

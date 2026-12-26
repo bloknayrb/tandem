@@ -32,9 +32,11 @@ export function rebuildLayout(
   const maxp = subset.get("maxp") ?? refuse("layout-subset-failed", "no maxp");
   if (readNumGlyphs(maxp) !== numGlyphs) refuse("layout-glyph-count");
   // HarfBuzz leaves out a table it could not parse, without failing: the face
-  // would then lay out without it, so it is refused instead.
+  // would then lay out without it, so it is refused instead. A table that
+  // holds nothing (HarfBuzz drops those too) lays out as no table at all.
   for (const tag of LAYOUT_TAGS) {
-    if (source.has(tag) && !subset.has(tag)) refuse("layout-table-dropped", tag);
+    const src = source.get(tag);
+    if (src && !subset.has(tag) && !holdsNothing(tag, src)) refuse("layout-table-dropped", tag);
   }
   for (const tag of subset.keys()) {
     if (tag !== "maxp" && !(LAYOUT_TAGS as readonly string[]).includes(tag)) {
@@ -84,4 +86,22 @@ export function walkAll(
     out.set(t.tag, t.bytes);
   });
   return out;
+}
+
+/**
+ * A layout table the shaper reads as absent: a GDEF whose subtable offsets
+ * are all null, or a GSUB or GPOS with no lookups. Anything it cannot read
+ * is not empty.
+ */
+export function holdsNothing(tag: string, bytes: Uint8Array): boolean {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (at: number) => (at + 2 <= bytes.length ? v.getUint16(at) : -1);
+  if (u16(0) !== 1) return false;
+  if (tag === "GDEF") {
+    const minor = u16(2);
+    const fields = [4, 6, 8, 10, ...(minor >= 2 ? [12] : []), ...(minor >= 3 ? [14, 16] : [])];
+    return minor >= 0 && fields.every((at) => u16(at) === 0);
+  }
+  const lookups = u16(8);
+  return lookups === 0 || u16(lookups) === 0;
 }

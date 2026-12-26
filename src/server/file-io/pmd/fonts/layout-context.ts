@@ -31,9 +31,16 @@ export function chainContext(t: LayoutTable, at: number): void {
   else refuse("layout-chain-format", String(format));
 }
 
-/** The rule sets of a format 1 or 2 subtable: `count` nullable offsets at `at`, each walked by `rule`. */
+/**
+ * The rule sets of a format 1 or 2 subtable: `count` nullable offsets at
+ * `at`, each walked by `rule`. A set many indices share (HarfBuzz stores
+ * identical objects once) is walked once per lookup and kind of rule, as
+ * PairPos sets are, so sharing costs no more than the bytes it saves; per
+ * lookup because the walk records the lookups its rules call.
+ */
 function ruleSets(
   t: LayoutTable,
+  kind: string,
   base: number,
   at: number,
   count: number,
@@ -44,10 +51,13 @@ function ruleSets(
   for (let i = 0; i < count; i++) {
     const set = t.off16(base, at + 2 * i);
     if (set === 0) continue;
+    const key = `rs:${kind}:${t.current}:${set}`;
+    if (t.recall(key) !== undefined) continue;
     const rules = t.u16(set);
     t.need(set + 2, 2 * rules);
     t.tick(rules);
     for (let j = 0; j < rules; j++) rule(t.req16(set, set + 2 + 2 * j));
+    t.remember(key, 0);
   }
 }
 
@@ -78,7 +88,7 @@ function rule(t: LayoutTable, at: number, input: Items): void {
 function context1(t: LayoutTable, at: number): void {
   const count = coverage(t, t.req16(at, at + 2));
   if (t.u16(at + 4) !== count) refuse("layout-count", "context 1");
-  ruleSets(t, at, at + 6, count, (r) => rule(t, r, glyphItems(t)));
+  ruleSets(t, "c1", at, at + 6, count, (r) => rule(t, r, glyphItems(t)));
 }
 
 function context2(t: LayoutTable, at: number): void {
@@ -86,7 +96,7 @@ function context2(t: LayoutTable, at: number): void {
   const sets = t.u16(at + 6);
   // A class with no rule set (at or past `sets`) is legal and matches nothing.
   classDef(t, t.req16(at, at + 4), ANY_CLASS);
-  ruleSets(t, at, at + 8, sets, (r) => rule(t, r, classItems(t)));
+  ruleSets(t, "c2", at, at + 8, sets, (r) => rule(t, r, classItems(t)));
 }
 
 function context3(t: LayoutTable, at: number): void {
@@ -124,7 +134,7 @@ function chain1(t: LayoutTable, at: number): void {
   const count = coverage(t, t.req16(at, at + 2));
   if (t.u16(at + 4) !== count) refuse("layout-count", "chain 1");
   const glyphs = glyphItems(t);
-  ruleSets(t, at, at + 6, count, (r) => chainRule(t, r, glyphs, glyphs));
+  ruleSets(t, "h1", at, at + 6, count, (r) => chainRule(t, r, glyphs, glyphs));
 }
 
 function chain2(t: LayoutTable, at: number): void {
@@ -136,7 +146,7 @@ function chain2(t: LayoutTable, at: number): void {
   const lookahead = t.off16(at, at + 8);
   if (lookahead) classDef(t, lookahead, ANY_CLASS);
   const classes = classItems(t);
-  ruleSets(t, at, at + 12, sets, (r) => chainRule(t, r, classes, classes));
+  ruleSets(t, "h2", at, at + 12, sets, (r) => chainRule(t, r, classes, classes));
 }
 
 function chain3(t: LayoutTable, at: number): void {

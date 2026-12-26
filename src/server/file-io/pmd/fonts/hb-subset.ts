@@ -157,8 +157,18 @@ function tagValue(tag: string): number {
  * replaced before the next call.
  */
 export function subsetLayout(face: Uint8Array, tags: Iterable<string>): Uint8Array {
+  let x: Exports;
   try {
-    return run(current(), face, tags);
+    x = current();
+  } catch (e) {
+    // Compiling or starting the module failed (memory not reserved, an
+    // export missing): Tandem's or the runtime's fault, not the face's.
+    instance = null;
+    if (e instanceof FontRefusal) throw e;
+    return refuse("layout-unavailable", e instanceof Error ? e.name : "unknown");
+  }
+  try {
+    return run(x, face, tags);
   } catch (e) {
     instance = null;
     if (e instanceof FontRefusal) throw e;
@@ -171,6 +181,7 @@ function run(x: Exports, face: Uint8Array, tags: Iterable<string>): Uint8Array {
   const ptr = x.malloc(face.length);
   if (ptr === 0) refuse("layout-memory");
   const handles = { blob: 0, face: 0, input: 0, out: 0, outBlob: 0 };
+  let failed = true;
   try {
     new Uint8Array(x.memory.buffer).set(face, ptr);
     handles.blob = x.hb_blob_create(ptr, face.length, MEMORY_MODE_READONLY, 0, 0);
@@ -188,9 +199,22 @@ function run(x: Exports, face: Uint8Array, tags: Iterable<string>): Uint8Array {
     const length = x.hb_blob_get_length(handles.outBlob);
     const data = x.hb_blob_get_data(handles.outBlob, 0);
     if (data === 0 || data + length > x.memory.buffer.byteLength) refuse("layout-subset-failed");
-    return new Uint8Array(x.memory.buffer).slice(data, data + length);
+    const out = new Uint8Array(x.memory.buffer).slice(data, data + length);
+    failed = false;
+    return out;
   } finally {
-    release(x, handles, ptr);
+    // A trap in the cleanup must not replace the error that got here (the
+    // instance is discarded after any error); after a success it refuses.
+    let ok = true;
+    try {
+      release(x, handles, ptr);
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      instance = null;
+      if (!failed) refuse("layout-subset-failed", "release");
+    }
   }
 }
 

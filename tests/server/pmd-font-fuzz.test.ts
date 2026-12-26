@@ -18,6 +18,7 @@ import { LayoutTable } from "../../src/server/file-io/pmd/fonts/layout-common.js
 import { rebuildFace } from "../../src/server/file-io/pmd/fonts/rebuild.js";
 import { FontRefusal, readDirectory } from "../../src/server/file-io/pmd/fonts/sfnt.js";
 import { distinctFaces, FUZZ_ROUNDS, mutate } from "../helpers/pmd-font-fuzz.js";
+import { mulberry32 } from "../helpers/prng.js";
 
 const ALLOWED = new Set([
   "head",
@@ -135,11 +136,9 @@ describe("layout walker fuzz", () => {
  * objects come to share bytes.
  */
 function mutateTable(table: Uint8Array, seed: number): Uint8Array {
-  let x = seed * 2654435761;
-  const int = (n: number) => {
-    x = (x * 1103515245 + 12345) >>> 0;
-    return x % n;
-  };
+  // mulberry32, as `mutate` uses: a float LCG loses its low bits past 2^53.
+  const rand = mulberry32(seed);
+  const int = (n: number) => Math.floor(rand() * n);
   const out = table.slice();
   const v = new DataView(out.buffer);
   if (seed % 4 === 3) {
