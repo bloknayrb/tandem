@@ -74,6 +74,9 @@
     // file is listed too.
     "scripts/pmd-fidelity/**/*.ts",
     "scripts/pmd-fidelity.ts",
+    // The OTS font check (ADR-063 rule 5), run in check-static by tsx, which
+    // does not typecheck; listed so a renamed rebuild export fails here.
+    "scripts/pmd-font-ots.ts",
     "tests/build/**/*.ts",
     "tests/channel/**/*.ts",
     "tests/cli/**/*.ts",

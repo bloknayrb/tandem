@@ -1,0 +1,4 @@
+# OTS for scripts/pmd-font-ots.ts (CI check-static). Hash from PyPI's JSON
+# for this exact wheel; install with --require-hashes --only-binary=:all:.
+opentype-sanitizer==9.2.0 \
+    --hash=sha256:e291475c692286a0dc952dbfb1fd7d21b41b1f2d9298986fd9c0297aa0c31c52
