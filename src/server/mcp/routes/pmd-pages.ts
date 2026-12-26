@@ -268,7 +268,7 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   return next;
 }
 
-function failed(res: Response, err: unknown): void {
+export function failed(res: Response, err: unknown): void {
   const failure = err instanceof PmdPagesError ? err.failure : "unavailable";
   // Merged text or an answer past the size cap: too large, not unreadable.
   if (failure === "too-large") return tooLarge(res);
@@ -283,7 +283,7 @@ function failed(res: Response, err: unknown): void {
 /** Re-layouts running, by key: page requests that all find a key gone share one. */
 const relayouts = new Map<string, Promise<string>>();
 
-function layOutOnce(key: string, again: () => Promise<string>): Promise<string> {
+export function layOutOnce(key: string, again: () => Promise<string>): Promise<string> {
   const running = relayouts.get(key);
   if (running) return running;
   const job = again();
@@ -295,7 +295,7 @@ function layOutOnce(key: string, again: () => Promise<string>): Promise<string> 
   return job;
 }
 
-function stale(res: Response): void {
+export function stale(res: Response): void {
   res.status(409).json({ error: "STALE", message: "The file changed; ask for its pages again." });
 }
 
@@ -304,7 +304,7 @@ function stale(res: Response): void {
  * on disk now, or its live one while the file is unchanged since that merge.
  * `again` lays it out once more (the worker lost it) and answers the new key.
  */
-async function heldLayout(
+export async function heldLayout(
   entry: OpenPmd,
   key: string,
 ): Promise<{ pages: number; again: () => Promise<string> } | null> {

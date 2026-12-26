@@ -26,7 +26,9 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
+import type { FontSource } from "./pmd/font-assets.js";
 import { pagesKey, type WasmModule, wasm } from "./pmd/layout-engine.js";
+import { workerReadsFonts } from "./pmd-fonts-offered.js";
 import type {
   LaidOut,
   PageHits,
@@ -64,11 +66,11 @@ function workerSource(): { url: URL; execArgv?: string[] } {
 const running = new Set<Worker>();
 
 /** A new worker on the pages bundle; its streams go to stderr. End it with `endWorker`. */
-export function spawnPagesWorker(): Worker {
+export function spawnPagesWorker(heapMb = HEAP_LIMIT_MB): Worker {
   const { url, execArgv } = workerSource();
   const w = new Worker(url, {
     ...(execArgv ? { execArgv } : {}),
-    resourceLimits: { maxOldGenerationSizeMb: HEAP_LIMIT_MB },
+    resourceLimits: { maxOldGenerationSizeMb: heapMb },
     stdout: true,
     stderr: true,
   });
@@ -154,7 +156,9 @@ function start(): Promise<Worker> {
     w.on("messageerror", crashed);
     w.on("exit", crashed);
     w.unref();
-    return send(w, { kind: "init", module }, LAYOUT_TIME_LIMIT_MS).then(() => w);
+    return send(w, { kind: "init", module, fonts: workerReadsFonts() }, LAYOUT_TIME_LIMIT_MS).then(
+      () => w,
+    );
   });
   ready.catch(() => {
     ready = null;
@@ -248,6 +252,17 @@ export async function drawPage(
   const reply = await ask({ kind: "page", key, index }, PAGE_TIME_LIMIT_MS);
   if (typeof reply.svg !== "string") throw new PmdPagesError("crashed");
   return { svg: reply.svg, ...(reply.hits ? { hits: reply.hits } : {}) };
+}
+
+/**
+ * The font assets of the layout kept under `key` (`pmd/font-assets.ts`), or
+ * only their set's hash when it is `have`; `gone` when it was not kept. Plain
+ * JavaScript in the worker, never the engine.
+ */
+export async function fontsSource(key: string, have: string): Promise<FontSource> {
+  const reply = await ask({ kind: "fonts-source", key, have }, PAGE_TIME_LIMIT_MS);
+  if (!reply.source) throw new PmdPagesError("crashed");
+  return reply.source;
 }
 
 /** Forget the file kept under `key` (its tab closed, or the file changed). */
