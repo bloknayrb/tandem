@@ -11,7 +11,8 @@
  *    simultaneously, and exactly one rebuild must run.
  *  - The cycle starts on a microtask so no Y.Doc is destroyed while a Yjs
  *    observer or provider event is mid-dispatch.
- *  - Generation rotated → `rebuild(gen)` (tear down + re-bootstrap).
+ *  - Generation rotated → `prepare(gen)`, with everything old still in use, then
+ *    `rebuild` (tear down + re-bootstrap). Nothing prepared → poll again.
  *  - Generation unchanged → `onGenerationUnchanged()` (near-unreachable:
  *    /api/info and the auth gate disagreeing; nothing to rebuild).
  *  - Server unreachable → poll every `POLL_INTERVAL_MS` until it answers.
@@ -21,7 +22,7 @@
 
 export const POLL_INTERVAL_MS = 1000;
 
-export interface RebuildSchedulerDeps {
+export interface RebuildSchedulerDeps<Rooms> {
   isDestroyed: () => boolean;
   /** Resolve the server's current generation id, or null if unreachable/absent. */
   fetchGenerationId: () => Promise<string | null>;
@@ -29,12 +30,14 @@ export interface RebuildSchedulerDeps {
   getPinnedGeneration: () => string | null;
   /** Auth rejected but the generation didn't change — log/observe only. */
   onGenerationUnchanged: () => void;
+  /** Bring the replacement up to date first; null when the server went away meanwhile. */
+  prepare: (gen: string) => Promise<Rooms | null>;
   /** Generation rotated: tear everything down and re-bootstrap with `gen`. */
-  rebuild: (gen: string) => void;
+  rebuild: (gen: string, rooms: Rooms) => void;
   sleep: (ms: number) => Promise<void>;
 }
 
-export function createRebuildScheduler(deps: RebuildSchedulerDeps): () => void {
+export function createRebuildScheduler<Rooms>(deps: RebuildSchedulerDeps<Rooms>): () => void {
   let inFlight = false;
   return function scheduleRebuild(): void {
     if (deps.isDestroyed() || inFlight) return;
@@ -49,10 +52,14 @@ export function createRebuildScheduler(deps: RebuildSchedulerDeps): () => void {
             return;
           }
           if (gen) {
-            deps.rebuild(gen);
-            return;
+            const rooms = await deps.prepare(gen);
+            if (rooms !== null) {
+              deps.rebuild(gen, rooms);
+              return;
+            }
+            if (deps.isDestroyed()) return;
           }
-          await deps.sleep(POLL_INTERVAL_MS); // server still down — poll until it's back
+          await deps.sleep(POLL_INTERVAL_MS); // server down (again) — poll until it's back
         }
       } finally {
         inFlight = false;

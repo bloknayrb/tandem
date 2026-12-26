@@ -6,9 +6,9 @@
  *
  * **The property (R4.1).** The browser client only ever adds a user row with
  * `author: "user"` and `read: false` (`useChatState`'s `send`), and never
- * changes or deletes one. So a write whose origin is a Hocuspocus
- * `Connection` may add a user row carrying only the client's own fields and
- * the fixed values; any other change it makes to the chat map is undone,
+ * changes or deletes one. So a write from a client connection
+ * (`yjs/client-origin.ts`) may add a user row carrying only the client's own
+ * fields and the fixed values; any other change it makes to the chat map is undone,
  * leaving each row as it was before that write:
  *  - a changed value on an existing row, or an add under a key that already
  *    exists (Yjs reports both as `update`): the old value is put back;

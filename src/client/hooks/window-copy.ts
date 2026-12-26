@@ -37,6 +37,7 @@ import {
 } from "../../shared/window-copy.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { writeUserChat } from "./chat-row.js";
+import { onSynced } from "./prepared-rooms.js";
 import { hasUnsentText, trackUnsentChanges } from "./unsent-changes.svelte.js";
 
 /** What to tell the user about one document. Never made for one that lost nothing. */
@@ -78,6 +79,8 @@ interface WindowCopy {
 
 /** The events of `HocuspocusProvider` this needs. */
 interface Connection {
+  /** True already for a room made ready before a rebuild (`prepared-rooms.ts`). */
+  readonly synced: boolean;
   on(event: "synced", fn: (e: { state: boolean }) => void): unknown;
   on(event: "status", fn: (e: { status: string }) => void): unknown;
   on(event: "unsyncedChanges", fn: (e: { number: number }) => void): unknown;
@@ -220,7 +223,7 @@ export function createWindowCopies(deps: {
   return {
     track(documentId, ydoc, provider) {
       trackUnsentChanges(ydoc, provider);
-      provider.on("synced", ({ state }) => {
+      onSynced(provider, ({ state }) => {
         if (!state || waiting.length === 0) return;
         synced.set(documentId, ydoc);
         settle();
@@ -235,7 +238,7 @@ export function createWindowCopies(deps: {
       provider.on("status", ({ status }) => {
         if (everSynced && status !== "connected") droppedAt ??= Date.now();
       });
-      provider.on("synced", ({ state }) => {
+      onSynced(provider, ({ state }) => {
         if (!state) return;
         droppedAt = null;
         if (everSynced) return;

@@ -155,7 +155,7 @@ function addHighlight(
     color,
   } as Annotation;
   // A browser-initiated user edit, so `withBrowser` (Critical Rule #2 /
-  // ADR-031). The tag stays client-side; the server sees the `Connection`.
+  // ADR-031). The tag stays client-side; the server sees only the connection.
   withBrowser(ydoc, () => map.set(id, annotation));
 }
 

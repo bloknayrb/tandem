@@ -52,6 +52,7 @@ const comment = (doc: Y.Doc, id: string, over = {}) =>
   );
 
 class FakeProvider {
+  synced = false;
   private readonly fns: Array<[string, (e: never) => void]> = [];
   on(event: string, fn: (e: never) => void) {
     this.fns.push([event, fn]);
@@ -514,10 +515,19 @@ describe("yjsSync wiring", () => {
   const source = readFileSync("src/client/hooks/yjsSync.svelte.ts", "utf-8");
 
   it("captures before the rebuild destroys the old documents", () => {
-    const rebuild = source.slice(source.indexOf("rebuild: (gen) => {"));
+    const rebuild = source.slice(source.indexOf("rebuild: (gen, rooms) => {"));
     const capture = rebuild.indexOf("windowCopies.capture(");
     expect(capture).toBeGreaterThan(-1);
     expect(capture).toBeLessThan(rebuild.indexOf("teardownAllTabs()"));
     expect(capture).toBeLessThan(rebuild.indexOf("bootstrapCleanup?.()"));
+    // The new rooms are followed only from here on: `trackControl` earlier would
+    // make `capture` read the new control room, and lose the chat in the old one.
+    expect(capture).toBeLessThan(rebuild.indexOf("startBootstrap(gen, rooms)"));
+    const making = source.slice(
+      source.indexOf("const openRoom ="),
+      source.indexOf("const pickActive ="),
+    );
+    expect(making).toContain("trackFirstSync(");
+    expect(making).not.toContain("windowCopies");
   });
 });
