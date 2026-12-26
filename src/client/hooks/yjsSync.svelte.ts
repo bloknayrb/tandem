@@ -1,8 +1,5 @@
-import {
-  type CompleteHocuspocusProviderWebsocketConfiguration,
-  HocuspocusProvider,
-  type HocuspocusProviderConfiguration,
-} from "@hocuspocus/provider";
+import { HocuspocusProvider, type HocuspocusProviderConfiguration } from "@hocuspocus/provider";
+import { flushSync } from "svelte";
 import * as Y from "yjs";
 import { API_CLOSE, API_INFO, API_RENAME } from "../../shared/api-paths.js";
 import {
@@ -27,6 +24,8 @@ import type {
 } from "../../shared/ownership-published";
 import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize";
 import type { Annotation, ClaudeAwareness, TandemMode } from "../../shared/types";
+import { trackFirstSync } from "../editor/first-sync";
+import { liveEditorIsComposing, withCaretHeld } from "../editor/swap-caret";
 import type { ReplyBaseline } from "../notifications/thread-answer-detector";
 import {
   ownerFieldsFromList,
@@ -37,89 +36,37 @@ import {
 import type { AppInfoData, DocListEntry, OpenTab } from "../types";
 import { MCP_BASE_URL, WS_URL } from "../utils/backend-ports.js";
 import { installIdFromStoragePath } from "../utils/install-id.js";
+import { formatRenameErrorMessage } from "../utils/rename-error.js";
+import { sleep } from "../utils/sleep.js";
 import { installUntaggedWriteWarning } from "../utils/untagged-write-warning.js";
+import {
+  destroyRoom,
+  onSynced,
+  type PreparedRooms,
+  prepareRooms,
+  type Room,
+} from "./prepared-rooms.js";
 import { createRebuildScheduler } from "./rebuild-scheduler.js";
+import { backoffOptionsFor } from "./reconnect-backoff";
 import { captureReplyBaseline } from "./reply-baseline";
 import { resolveActiveTabId, withServerMetadata } from "./tab-reconcile.js";
 import type { SidecarRetryStrategy } from "./useTandemSettings";
 import { deduplicateDocList } from "./useYjsSync";
 import { createWindowCopies, type WindowCopyReport } from "./window-copy";
 
+type DocumentRooms = Map<string, Room<HocuspocusProvider>>;
+interface ControlRoom extends Room<HocuspocusProvider> {
+  /** Null until its first sync. */
+  initialClaudeIds: readonly string[] | null;
+}
+
+const readOpenList = (meta: Y.Map<unknown>) => ({
+  docs: meta.get(Y_MAP_OPEN_DOCUMENTS) as DocListEntry[] | undefined,
+  active: (meta.get(Y_MAP_ACTIVE_DOCUMENT_ID) as string | null | undefined) ?? null,
+  epoch: (meta.get(Y_MAP_ACTIVE_DOCUMENT_EPOCH) as number | null | undefined) ?? null,
+});
+
 export type ConnectionStatus = "connected" | "connecting" | "disconnected";
-
-/**
- * cr-2 (#1816 follow-up, J2 review round 3): `renameDocument`'s errorCode is semantic for most
- * rejections — `body.message` (from `routes/rename.ts`, either the loopback `reason` or the
- * `RENAME_GENERIC_MESSAGE` lookup for a non-loopback caller) is ALREADY a complete, finished
- * sentence for every one of these. Appending "(ALREADY_EXISTS)" or "(EXTENSION_MISMATCH)" to an
- * already-finished sentence is just noise on the two most common rename failures. Mirrors the key
- * set of `RENAME_GENERIC_MESSAGE` in `src/server/mcp/routes/rename.ts` — keep the two in sync.
- *
- * The suffix earns its place only for the two producers `renameDocument` still hands back a raw fs
- * errno alongside a content-free generic reason ("The document could not be renamed."): the
- * `fs.rename` catch and the outer catch-all in `document-service.ts`. Neither of those codes
- * appears in this set, so they fall through to getting the suffix.
- */
-const RENAME_SEMANTIC_ERROR_CODES = new Set([
-  "NOT_FOUND",
-  "READ_ONLY",
-  "NOT_RENAMABLE",
-  "INVALID_NAME",
-  "INVALID_PATH",
-  "EXTENSION_MISMATCH",
-  "PATH_REJECTED",
-  "ALREADY_EXISTS",
-  "RENAME_IN_PROGRESS",
-  "SAVE_IN_PROGRESS",
-]);
-
-/** Exported for unit testing (cr-2) — pure, no client/server wiring needed. */
-export function formatRenameErrorMessage(
-  body: { message?: string; error?: string },
-  status: number,
-): string {
-  const base = body.message ? body.message : `Rename failed (${status}).`;
-  // Only append the suffix for an errno-shaped code — a semantic one (see
-  // RENAME_SEMANTIC_ERROR_CODES) means `base` is already the complete sentence, and "UNKNOWN" (the
-  // outer catch-all's fallback when the underlying error carried no `.code`) is as uninformative as
-  // a semantic one.
-  const showSuffix =
-    !!body.error && body.error !== "UNKNOWN" && !RENAME_SEMANTIC_ERROR_CODES.has(body.error);
-  return showSuffix ? `${base} (${body.error})` : base;
-}
-
-/**
- * Map a user-chosen reconnect strategy onto @hocuspocus/provider's
- * websocket backoff knobs. Both strategies keep `maxAttempts: 0` (unlimited) —
- * auto-reconnect must NEVER be disabled, because the stale-tab generation-gate
- * recovery depends on a rejected provider eventually reconnecting and re-sending
- * Auth to trigger `authenticationFailed → scheduleRebuild`. The strategy only
- * changes the backoff *timing*:
- *   - "exponential": mirrors the provider defaults (1s → 30s, factor 2, jitter).
- *   - "constant-2s": a flat 2s retry (factor 1, no jitter).
- * The provider passes them on to the websocket it creates for its `url`.
- * NOTE: this assumes each provider owns its own socket (current design — a bare
- * `url` per provider). If a shared `websocketProvider` is ever introduced, this
- * per-construction config would be silently ignored.
- */
-type ReconnectBackoff = Pick<
-  CompleteHocuspocusProviderWebsocketConfiguration,
-  "delay" | "factor" | "maxAttempts" | "minDelay" | "maxDelay" | "jitter"
->;
-export function backoffOptionsFor(strategy: SidecarRetryStrategy): ReconnectBackoff {
-  if (strategy === "constant-2s") {
-    return {
-      delay: 2000,
-      factor: 1,
-      maxAttempts: 0,
-      minDelay: 2000,
-      maxDelay: 2000,
-      jitter: false,
-    };
-  }
-  // "exponential" (default): provider defaults — 1s base, ×2, capped at 30s.
-  return { delay: 1000, factor: 2, maxAttempts: 0, minDelay: 1000, maxDelay: 30000, jitter: true };
-}
 
 /**
  * Typing-presence snapshot derived from `ClaudeAwareness.working` (#651). `annotationId` is present
@@ -375,8 +322,6 @@ export function createYjsSync(opts?: {
   };
 
   // ---------- Generation fetch + full-rebuild plumbing (stale-tab resync) ----------
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
   /**
    * Fetch the server's identity: returns the generation id (or null if unreachable/absent) and, as
    * a side effect, refreshes `installId` from the SAME response — named for that rather than for
@@ -444,19 +389,23 @@ export function createYjsSync(opts?: {
     observers.clear();
     for (const cleanup of tabMetaCleanups.values()) cleanup();
     tabMetaCleanups.clear();
-    for (const pending of pendingProviders.values()) {
-      pending.provider.destroy();
-      pending.ydoc.destroy();
-    }
+    for (const pending of pendingProviders.values()) destroyRoom(pending);
     pendingProviders.clear();
     pendingIds.clear();
     for (const t of tabsState) {
-      t.provider.destroy();
-      t.ydoc.destroy();
+      destroyRoom(t);
     }
     tabsState = [];
-    replyBaselines = new Map();
     ownerFieldsState = new Map();
+  };
+
+  const flushSwap = () => {
+    try {
+      flushSync();
+    } catch (err) {
+      // An effect that throws must not leave the window without any provider.
+      console.error("[Tandem] An effect failed while documents were resynced:", err);
+    }
   };
 
   /**
@@ -482,27 +431,104 @@ export function createYjsSync(opts?: {
       // refused socket within 30s, the provider auto-reconnects and re-sends Auth — the state self-heals.
       console.warn("[Tandem] Provider auth failed without a generation change");
     },
-    rebuild: (gen) => {
+    prepare: (gen) =>
+      prepareRooms({
+        openControl: () => openControl(gen),
+        openDocument: (id) => openDocument(id, gen),
+        shownDocument: (control) => {
+          const { docs, active, epoch } = readOpenList(control.getMap(Y_MAP_DOCUMENT_META));
+          if (!docs || !active) return null;
+          // As `rebuild` below will ask it: nothing removed, no epoch applied yet.
+          return pickActive(active, epoch, new Set(docs.map((d) => d.id)), 0, null);
+        },
+        isComposing: liveEditorIsComposing,
+        isDestroyed: () => destroyed,
+      }),
+    rebuild: (gen, rooms) => {
       console.warn("[Tandem] Server restarted — resyncing documents");
-      windowCopies.capture(tabsState);
-      teardownAllTabs();
-      bootstrapCleanup?.();
-      // Banner state set AFTER cleanup (bootstrapCleanup clears restartTimer).
-      serverRestarted = true;
-      lastApplied.epoch = null; // the id stays: see resolveActiveTabId
-      restartTimer = setTimeout(() => {
-        serverRestarted = false;
-      }, 5000);
-      startBootstrap(gen);
+      withCaretHeld(() => {
+        windowCopies.capture(tabsState);
+        teardownAllTabs();
+        bootstrapCleanup?.();
+        // Every component and hook sees the tabs gone, then new ones, though the
+        // ids are the same. In one task, so no key is typed in between.
+        flushSwap();
+        // Banner state set AFTER cleanup (bootstrapCleanup clears restartTimer).
+        serverRestarted = true;
+        lastApplied.epoch = null; // the id stays: see resolveActiveTabId
+        restartTimer = setTimeout(() => {
+          serverRestarted = false;
+        }, 5000);
+        startBootstrap(gen, rooms);
+        flushSwap();
+      });
     },
     sleep,
   });
+
+  // ---------- Making a room: its Y.Doc and provider, before anything follows it ----------
+  // `gen` is a pinned string, not a closure: if the generation changes after the
+  // provider is built, its ydoc is stale and must NOT re-authenticate.
+  const openRoom = (name: string, gen: string | null, label: string): Room<HocuspocusProvider> => {
+    const ydoc = new Y.Doc();
+    if (import.meta.env.DEV) installUntaggedWriteWarning(ydoc, { label });
+    const provider = new HocuspocusProvider(
+      withBackoff({ url: WS_URL, name, document: ydoc, token: gen }),
+    );
+    return { ydoc, provider };
+  };
+  const openDocument = (id: string, gen: string | null) => {
+    const room = openRoom(id, gen, `doc ${id}`);
+    const { ydoc, provider } = room;
+    trackFirstSync(ydoc, provider);
+    // #2360: the thread-answer baseline, captured synchronously in the
+    // provider callback (see `captureReplyBaseline`).
+    provider.on("synced", ({ state }: { state: boolean }) => {
+      const next = captureReplyBaseline(ydoc, replyBaselines, state, Date.now());
+      if (next) replyBaselines = next;
+    });
+    ydoc.on("destroy", () => dropReplyBaseline(ydoc));
+    return room;
+  };
+  /** The control room, with the Claude messages it held at its first sync. */
+  const openControl = (gen: string): ControlRoom => {
+    const room: ControlRoom = { ...openRoom(CTRL_ROOM, gen, "ctrl room"), initialClaudeIds: null };
+    room.provider.on("synced", ({ state }: { state: boolean }) => {
+      if (!state || room.initialClaudeIds) return;
+      // Capture synchronously in the provider callback. A chat update can land
+      // before Svelte runs consumers' effects; it must not join this baseline.
+      const ids: string[] = [];
+      room.ydoc.getMap(Y_MAP_CHAT).forEach((value, id) => {
+        if ((value as { author?: unknown }).author === "claude") ids.push(id);
+      });
+      room.initialClaudeIds = ids.sort();
+    });
+    return room;
+  };
+  /** Which tab to show for a list from the server, given the one on screen. */
+  const pickActive = (
+    serverActiveId: string,
+    serverEpoch: number | null,
+    serverIds: Set<string>,
+    removedCount: number,
+    lastAppliedEpoch: number | null,
+  ) =>
+    resolveActiveTabId({
+      prev: activeTabIdState,
+      serverActiveId,
+      serverIds,
+      removedCount,
+      serverEpoch,
+      lastAppliedEpoch,
+      lastServerActiveId: lastApplied.id,
+    });
 
   // ---------- handleDocumentList: reconcile tabs from server-broadcast list ----------
   const handleDocumentList = (
     docList: DocListEntry[],
     newActiveId: string | null,
     activeEpoch: number | null,
+    prepared?: DocumentRooms,
   ) => {
     const currentTabs = tabsState;
     const existingIds = new Set(currentTabs.map((t) => t.id));
@@ -525,9 +551,7 @@ export function createYjsSync(opts?: {
       if (!serverIds.has(id)) {
         tabMetaCleanups.get(id)?.();
         tabMetaCleanups.delete(id);
-        pending.provider.destroy();
-        dropReplyBaseline(pending.ydoc);
-        pending.ydoc.destroy();
+        destroyRoom(pending);
         pendingProviders.delete(id);
         pendingIds.delete(id);
       }
@@ -538,25 +562,9 @@ export function createYjsSync(opts?: {
     for (const doc of toCreate) {
       pendingIds.add(doc.id);
 
-      const ydoc = new Y.Doc();
-      if (import.meta.env.DEV) installUntaggedWriteWarning(ydoc, { label: `doc ${doc.id}` });
-      const provider = new HocuspocusProvider(
-        withBackoff({
-          url: WS_URL,
-          name: doc.id,
-          document: ydoc,
-          // Pinned string, not a closure: if the generation changes after this
-          // provider is built, its ydoc is stale and must NOT re-authenticate.
-          token: generationId,
-        }),
-      );
+      const { ydoc, provider } = prepared?.get(doc.id) ?? openDocument(doc.id, generationId);
+      prepared?.delete(doc.id);
       provider.on("authenticationFailed", scheduleRebuild);
-      // #2360: the thread-answer baseline, captured synchronously in the
-      // provider callback (see `captureReplyBaseline`).
-      provider.on("synced", ({ state }: { state: boolean }) => {
-        const next = captureReplyBaseline(ydoc, replyBaselines, state, Date.now());
-        if (next) replyBaselines = next;
-      });
       windowCopies.track(doc.id, ydoc, provider);
       pendingProviders.set(doc.id, { ydoc, provider });
 
@@ -571,10 +579,7 @@ export function createYjsSync(opts?: {
           !event.keysChanged.has(Y_MAP_ACTIVE_DOCUMENT_EPOCH)
         )
           return;
-        const docs = meta.get(Y_MAP_OPEN_DOCUMENTS) as DocListEntry[] | undefined;
-        const active = meta.get(Y_MAP_ACTIVE_DOCUMENT_ID) as string | null | undefined;
-        const epoch = meta.get(Y_MAP_ACTIVE_DOCUMENT_EPOCH) as number | null | undefined;
-        if (docs) handleDocumentList(docs, active ?? null, epoch ?? null);
+        applyOpenList(meta);
       };
       meta.observe(metaObserver);
       tabMetaCleanups.set(doc.id, () => meta.unobserve(metaObserver));
@@ -593,9 +598,7 @@ export function createYjsSync(opts?: {
       tabMetaCleanups.delete(t.id);
       pendingIds.delete(t.id);
       pendingProviders.delete(t.id);
-      t.provider.destroy();
-      dropReplyBaseline(t.ydoc);
-      t.ydoc.destroy();
+      destroyRoom(t);
     }
 
     // Kept tabs reuse their live ydoc/provider, but refresh the fields the server owns.
@@ -609,19 +612,24 @@ export function createYjsSync(opts?: {
     // (same epoch) must not clobber a local keyboard/click switch; a genuine
     // (re)activation (advanced epoch) applies. See resolveActiveTabId.
     if (newActiveId !== null) {
-      activeTabIdState = resolveActiveTabId({
-        prev: activeTabIdState,
-        serverActiveId: newActiveId,
+      const removed = toRemove.length;
+      activeTabIdState = pickActive(
+        newActiveId,
+        activeEpoch,
         serverIds,
-        removedCount: toRemove.length,
-        serverEpoch: activeEpoch,
-        lastAppliedEpoch: lastApplied.epoch,
-        lastServerActiveId: lastApplied.id,
-      });
+        removed,
+        lastApplied.epoch,
+      );
       lastApplied = { id: newActiveId, epoch: activeEpoch };
     }
     // Left stale when newActiveId === null (last tab closed). Harmless: the epoch
     // is monotonic, so the next genuine reactivation still differs from it.
+  };
+
+  /** `prepared`: documents synced ahead of a rebuild; a tab takes its own out. */
+  const applyOpenList = (meta: Y.Map<unknown>, prepared?: DocumentRooms) => {
+    const { docs, active, epoch } = readOpenList(meta);
+    if (docs) handleDocumentList(docs, active, epoch, prepared);
   };
 
   // Forward-declared so startBootstrap (below) can assign and destroy() can call.
@@ -634,40 +642,27 @@ export function createYjsSync(opts?: {
   // on fetching the generation from /api/info — the ctrl provider needs the
   // token at construction, and a ctrl Y.Map broadcast can't be the source (a
   // stale tab's merge-back could clobber a CRDT-carried value).
-  function startBootstrap(gen: string) {
+  function startBootstrap(
+    gen: string,
+    rooms?: PreparedRooms<ControlRoom, Room<HocuspocusProvider>>,
+  ) {
     ctrlInitialSyncComplete = false;
     ctrlInitialClaudeMessageIds = [];
     generationId = gen;
-    const ydoc = new Y.Doc();
-    if (import.meta.env.DEV) installUntaggedWriteWarning(ydoc, { label: "ctrl room" });
-    const provider = new HocuspocusProvider(
-      withBackoff({
-        url: WS_URL,
-        name: CTRL_ROOM,
-        document: ydoc,
-        // Pinned string — same provenance rule as tab providers.
-        token: gen,
-      }),
-    );
+    const control = rooms?.control ?? openControl(gen);
+    const { ydoc, provider } = control;
     bootstrapYdocState = ydoc;
     bootstrapProviderRef = provider;
 
     provider.on("authenticationFailed", scheduleRebuild);
     const onCtrlSynced = ({ state }: { state: boolean }) => {
       if (!state || ctrlInitialSyncComplete) return;
-      // Capture synchronously in the provider callback. A chat update can land
-      // before Svelte runs consumers' effects; it must not join this baseline.
-      const initialClaudeIds: string[] = [];
-      ydoc.getMap(Y_MAP_CHAT).forEach((value, id) => {
-        if ((value as { author?: unknown }).author === "claude") initialClaudeIds.push(id);
-      });
-      initialClaudeIds.sort();
-      ctrlInitialClaudeMessageIds = initialClaudeIds;
+      ctrlInitialClaudeMessageIds = control.initialClaudeIds ?? [];
       ctrlInitialSyncComplete = true;
     };
-    provider.on("synced", onCtrlSynced);
+    onSynced(provider, onCtrlSynced);
     windowCopies.trackControl(ydoc, provider);
-    provider.on("status", ({ status }: { status: string }) => {
+    const onStatus = ({ status }: { status: string }) => {
       connected = status === "connected";
       const known: ConnectionStatus[] = ["connected", "connecting", "disconnected"];
       connectionStatus = known.includes(status as ConnectionStatus)
@@ -684,7 +679,10 @@ export function createYjsSync(opts?: {
         if (hadConnection) reconnectAttempts = reconnectAttempts + 1;
         if (disconnectedSince === null) disconnectedSince = Date.now();
       }
-    });
+    };
+    provider.on("status", onStatus);
+    // Prepared rooms only: a new one is still connecting, and says so itself.
+    if (rooms) onStatus({ status: provider.configuration.websocketProvider.status });
 
     // Wire bootstrap-doc meta observer. Guard #4 (generation-id key) is gone:
     // restart detection moved to the authenticationFailed → scheduleRebuild
@@ -699,10 +697,7 @@ export function createYjsSync(opts?: {
         event.keysChanged.has(Y_MAP_ACTIVE_DOCUMENT_ID) ||
         event.keysChanged.has(Y_MAP_ACTIVE_DOCUMENT_EPOCH)
       ) {
-        const docs = meta.get(Y_MAP_OPEN_DOCUMENTS) as DocListEntry[] | undefined;
-        const active = meta.get(Y_MAP_ACTIVE_DOCUMENT_ID) as string | null | undefined;
-        const epoch = meta.get(Y_MAP_ACTIVE_DOCUMENT_EPOCH) as number | null | undefined;
-        if (docs) handleDocumentList(docs, active ?? null, epoch ?? null);
+        applyOpenList(meta);
       }
 
       // keysChanged guard #6: annotation store read-only state
@@ -732,10 +727,9 @@ export function createYjsSync(opts?: {
     readChat();
 
     // Initial read — process state that synced before observer was wired
-    const initDocs = meta.get(Y_MAP_OPEN_DOCUMENTS) as DocListEntry[] | undefined;
-    const initActive = meta.get(Y_MAP_ACTIVE_DOCUMENT_ID) as string | null | undefined;
-    const initEpoch = meta.get(Y_MAP_ACTIVE_DOCUMENT_EPOCH) as number | null | undefined;
-    if (initDocs) handleDocumentList(initDocs, initActive ?? null, initEpoch ?? null);
+    applyOpenList(meta, rooms?.documents);
+    // One closed on the server since it was prepared has no tab to go to.
+    for (const room of rooms?.documents.values() ?? []) destroyRoom(room);
     storeReadOnly = (meta.get(Y_MAP_STORE_READ_ONLY) as boolean | undefined) === true;
 
     // Stash bootstrap cleanup for destroy() and the rebuild path
@@ -749,8 +743,7 @@ export function createYjsSync(opts?: {
         clearTimeout(restartTimer);
         restartTimer = null;
       }
-      provider.destroy();
-      ydoc.destroy();
+      destroyRoom(control);
       bootstrapYdocState = null;
       ctrlInitialSyncComplete = false;
       ctrlInitialClaudeMessageIds = [];

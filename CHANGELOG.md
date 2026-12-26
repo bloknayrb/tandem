@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **What you type while an update installs is no longer lost (#2868).** Once an update is downloaded, the desktop app now stops taking input, waits until everything you typed is saved, and only then installs it. Before, letters typed in the last moments could be gone after the restart. If Tandem's server stopped during the download and the window still holds unsaved text, the update is put off and the text is kept in Version history.
+- **A sentence typed while Tandem's server restarts stays in one piece.** The window used to swap in an empty page before your document had loaded again, so what you typed at that moment could lose a letter and end up in a paragraph of its own. The window now loads the document first and keeps your cursor where it was. Text typed while the server was down is still kept in Version history. Typing right after opening a document can no longer add a stray paragraph either.
 
 ## [1.3.0] - 2026-12-25
 

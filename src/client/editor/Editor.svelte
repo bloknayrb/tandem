@@ -28,6 +28,7 @@ import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
 import { DirectEditMarksExtension } from "./extensions/direct-edit-marks";
 import { FindReplaceExtension } from "./extensions/find-replace";
+import { FirstSyncGuardExtension } from "./extensions/first-sync-guard";
 import { FrontmatterGuardExtension } from "./extensions/frontmatter-guard";
 import { FrontmatterViewExtension } from "./extensions/frontmatter-view";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
@@ -49,6 +50,7 @@ import { SoftWrapExtension } from "./extensions/soft-wrap";
 import { UpdateFreezeExtension } from "./extensions/update-freeze";
 import PropertiesPanel from "./properties/PropertiesPanel.svelte";
 import { SlashCommandExtension } from "./slash-menu";
+import { restoreHeldCaret, setLiveEditor, startsAtTop } from "./swap-caret";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
 import { canClearRange, highlightRange } from "./toolbar/highlight-range";
 import type { RemoveHighlights } from "./toolbar/highlight-toggle";
@@ -180,6 +182,7 @@ $effect(() => {
       // HeadingCollapse stays after AnnotationExtension (#650).
       ...buildSchemaExtensions(),
       Collaboration.configure({ document: ydoc }),
+      FirstSyncGuardExtension.configure({ ydoc }),
       SizeGuardExtension.configure({ ydoc, onNotify: (n) => untrack(() => onNotify?.(n)) }),
       CollaborationCursor.configure({
         provider,
@@ -267,8 +270,10 @@ $effect(() => {
       () => format ?? undefined,
     ),
     editable: untrack(() => !readOnly),
-    autofocus: untrack(() => !readOnly),
+    autofocus: untrack(() => !readOnly) && startsAtTop(provider.configuration.name),
   });
+  restoreHeldCaret(provider.configuration.name, next.view);
+  const offScreen = setLiveEditor(provider.configuration.name, next.view);
 
   editor = next;
   untrack(() => onEditorReady?.(next));
@@ -327,6 +332,7 @@ $effect(() => {
   return () => {
     untrack(() => onEditorReady?.(null));
     teardownContextMenu();
+    offScreen();
     next.destroy();
     if (editor === next) editor = null;
   };

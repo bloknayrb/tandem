@@ -18,12 +18,13 @@ import {
 /** Let the scheduled microtask + chained awaits run to completion. */
 const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-function makeDeps(overrides: Partial<RebuildSchedulerDeps> = {}) {
+function makeDeps(overrides: Partial<RebuildSchedulerDeps<string>> = {}) {
   const deps = {
     isDestroyed: vi.fn(() => false),
     fetchGenerationId: vi.fn(async () => "gen-new" as string | null),
     getPinnedGeneration: vi.fn(() => "gen-old" as string | null),
     onGenerationUnchanged: vi.fn(),
+    prepare: vi.fn(async () => "rooms" as string | null),
     rebuild: vi.fn(),
     sleep: vi.fn(async () => {}),
     ...overrides,
@@ -36,7 +37,7 @@ describe("createRebuildScheduler", () => {
     const deps = makeDeps();
     createRebuildScheduler(deps)();
     await flushAsync();
-    expect(deps.rebuild).toHaveBeenCalledExactlyOnceWith("gen-new");
+    expect(deps.rebuild).toHaveBeenCalledExactlyOnceWith("gen-new", "rooms");
     expect(deps.onGenerationUnchanged).not.toHaveBeenCalled();
   });
 
@@ -59,7 +60,7 @@ describe("createRebuildScheduler", () => {
     await flushAsync();
     expect(deps.sleep).toHaveBeenCalledTimes(2);
     expect(deps.sleep).toHaveBeenCalledWith(POLL_INTERVAL_MS);
-    expect(deps.rebuild).toHaveBeenCalledExactlyOnceWith("gen-new");
+    expect(deps.rebuild).toHaveBeenCalledExactlyOnceWith("gen-new", "rooms");
   });
 
   it("is single-flight: concurrent triggers run exactly one cycle", async () => {
@@ -78,7 +79,7 @@ describe("createRebuildScheduler", () => {
     release("gen-new");
     await flushAsync();
     expect(deps.fetchGenerationId).toHaveBeenCalledOnce();
-    expect(deps.rebuild).toHaveBeenCalledExactlyOnceWith("gen-new");
+    expect(deps.rebuild).toHaveBeenCalledExactlyOnceWith("gen-new", "rooms");
   });
 
   it("re-arms after a completed cycle", async () => {
@@ -127,5 +128,18 @@ describe("createRebuildScheduler", () => {
     await flushAsync();
     expect(deps.sleep).toHaveBeenCalledOnce();
     expect(deps.rebuild).not.toHaveBeenCalled();
+  });
+
+  it("asks for the generation again when the server went away before anything was ready", async () => {
+    const ready: (string | null)[] = [null, "rooms"];
+    const gens = ["gen-2", "gen-3"];
+    const deps = makeDeps({
+      fetchGenerationId: vi.fn(async () => gens.shift() ?? null),
+      prepare: vi.fn(async () => ready.shift() ?? null),
+    });
+    createRebuildScheduler(deps)();
+    await flushAsync();
+    expect(deps.sleep).toHaveBeenCalledOnce();
+    expect(deps.rebuild).toHaveBeenCalledExactlyOnceWith("gen-3", "rooms");
   });
 });

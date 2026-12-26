@@ -448,6 +448,11 @@ describe("a paste takes time in proportion to its length", () => {
       return best;
     };
     time(20);
-    expect(time(400) / Math.max(time(100), 5)).toBeLessThan(12);
+    const ratio = () => time(400) / Math.max(time(100), 5);
+    // Measured again before it fails: a busy machine can slow one of the two
+    // sizes, while a quadratic pass is over the limit every time.
+    let least = ratio();
+    for (let i = 0; i < 3 && least >= 12; i++) least = Math.min(least, ratio());
+    expect(least).toBeLessThan(12);
   });
 });

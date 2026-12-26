@@ -13,6 +13,7 @@
  */
 import { allChangesReceived } from "../hooks/unsent-changes.svelte.js";
 import { isTauriRuntime } from "../tauri/runtime.js";
+import { sleep } from "../utils/sleep.js";
 import { listenTauriEvent, type TauriEventModule } from "../utils/tauri-event.js";
 
 const UPDATE_STOPPING_EVENT = "tandem://update-stopping";
@@ -54,8 +55,6 @@ interface UpdateLockDeps {
   loadEvent?: () => Promise<TauriEventModule>;
   ready?: (answer: { attempt: number; synced: boolean }) => Promise<unknown>;
 }
-
-const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /**
  * Call once, before the app is mounted: several components listen for keys on

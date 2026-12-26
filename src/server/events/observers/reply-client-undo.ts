@@ -41,7 +41,7 @@
  * leaves (`docs/security.md` #2576): a pending struct or delete aimed at the
  * server's next clock is integrated only inside a later `applyUpdate` after
  * that write lands (a local write never retries pending data). In the live
- * room that is a client's update, a `Connection` transaction, so this undo
+ * room that is a client's update, in that client's transaction, so this undo
  * still sees it. But `encodeStateAsUpdate` carries pending data, so a session
  * file written while it is held integrates it under no origin when restored,
  * past this undo, and a lit file is trusted, so the load sweep keeps a forged
