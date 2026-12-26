@@ -285,9 +285,9 @@ static DEFERRED_CRASH: AtomicBool = AtomicBool::new(false);
 /// observed while spawns were suppressed and has not been acted on yet.
 ///
 /// Public to the crate because the update path both *pays* the debt (the
-/// download-failure arm, via [`recover_deferred_crash`]) and *writes it off*
-/// (once the install's deliberate stop has run, the sidecar being down is
-/// intentional and no longer this latch's business).
+/// download-failure arm, via [`recover_deferred_crash`]) and takes it just before
+/// the install's deliberate stop: a crash found there gives the install up and
+/// restarts the sidecar (`update_window::abandon`, #2868).
 pub(crate) fn take_deferred_crash() -> bool {
     DEFERRED_CRASH.swap(false, Ordering::AcqRel)
 }
@@ -3135,9 +3135,9 @@ mod crash_restart_tests {
         assert!(!retry.contains("report_pending_opens_with("));
     }
 
-    /// The debt is take-once. A second consumer (the install path writes it off
-    /// once the deliberate stop has run) must not find it still set and respawn
-    /// a child over a binary the installer may be mid-write on.
+    /// The debt is take-once. The install path takes it before its deliberate
+    /// stop; a second consumer must not find it still set and respawn a child
+    /// over a binary the installer may be mid-write on.
     #[test]
     fn take_deferred_crash_is_one_shot() {
         DEFERRED_CRASH.store(true, Ordering::Release);

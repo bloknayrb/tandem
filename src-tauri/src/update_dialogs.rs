@@ -91,6 +91,42 @@ pub(crate) fn show_update_error_dialog(app: &tauri::AppHandle, lead: &str, error
     builder.show(|_| {});
 }
 
+/// The failed-install arm leaves the server stopped on purpose.
+const SERVER_STOPPED_HINT: &str =
+    "Tandem's server is stopped. To start it again, choose Settings, then Server, then Restart server.";
+
+/// What the dialog says when the install itself failed. `server_stopped` is false
+/// when the server still answered after the kill; the warnings then say so.
+pub(crate) fn install_failure_text(error: &str, server_stopped: bool, warnings: &[String]) -> String {
+    let mut text = error.to_string();
+    if server_stopped {
+        text.push_str(&format!("\n\n{SERVER_STOPPED_HINT}"));
+    }
+    if !warnings.is_empty() {
+        text.push_str(&format!("\n\nPre-install warnings:\n  - {}", warnings.join("\n  - ")));
+    }
+    text
+}
+
+/// The update was given up because only the window has some of the text (#2868):
+/// the server crashed, or is out of reach. It may not come back by itself.
+pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let mut builder = app
+        .dialog()
+        .message(
+            "This window lost contact with Tandem's server, and installing the update now could \
+             lose changes that aren't saved yet.\n\n\
+             Once the window is connected again, you can install the update. If it stays \
+             disconnected, choose Settings, then Server, then Restart server.",
+        )
+        .title("Update Not Installed")
+        .kind(MessageDialogKind::Warning);
+    builder = attach_main_window_or_warn(app, builder, "show_update_postponed_dialog");
+    builder.show(|_| {});
+}
+
 /// Tell the user no manifest is served for this device, and which of the two
 /// reasons it is.
 ///
@@ -192,6 +228,14 @@ pub(crate) fn show_update_below_floor_dialog(app: &tauri::AppHandle, title: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_install_calls_the_server_stopped_only_when_it_is() {
+        let warnings = ["Sidecar still responding".to_string()];
+        assert!(install_failure_text("disk full", true, &[]).ends_with(SERVER_STOPPED_HINT));
+        let running = install_failure_text("disk full", false, &warnings);
+        assert!(!running.contains(SERVER_STOPPED_HINT) && running.contains(&warnings[0]));
+    }
 
     /// The ended-window copy must not be the up-to-date copy (#1819). A
     /// licensed device whose window has lapsed gets a 204, which the updater

@@ -20,6 +20,7 @@
 import type { Annotation } from "../../shared/types";
 import { showContextMenu } from "../context-menu/show-menu";
 import { isTauriRuntime } from "../tauri/runtime";
+import { isEditingFrozen } from "../updates/update-lock.svelte";
 import {
   type AnnotationContextMenuActionId,
   buildAnnotationMenuContext,
@@ -162,6 +163,7 @@ export function subscribeAnnotationActions(): () => void {
     unlistenP = import("@tauri-apps/api/event").then(({ listen }) =>
       listen<{ id?: string }>("context-menu-action", (event) => {
         const id = event.payload?.id;
+        if (isEditingFrozen()) return; // an update is installing (#2868)
         if (!isAnnotationContextMenuActionId(id)) return; // editor/tab ids handled elsewhere
         // Null-guard: a forged event with no preceding right-click has no gesture.
         currentGesture?.run(id);

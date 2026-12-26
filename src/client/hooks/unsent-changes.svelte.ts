@@ -90,6 +90,18 @@ export function isAnnotationUnsent(id: string): boolean {
   return false;
 }
 
+/**
+ * Whether the server has acknowledged every change made here, connected or not.
+ * One gap: a reconnect restarts the count, so an answer to an earlier update can
+ * end it a moment early.
+ */
+export function allChangesReceived(): boolean {
+  for (const { text, other, marked } of documents.values()) {
+    if (text || other || marked.size > 0) return false;
+  }
+  return true;
+}
+
 /** Whether closing the window now would lose something. */
 export function hasUnsentChanges(): boolean {
   for (const { down, text, other, marked } of documents.values()) {
