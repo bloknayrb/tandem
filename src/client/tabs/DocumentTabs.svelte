@@ -29,6 +29,7 @@ import {
   saveRecentFiles,
 } from "../utils/recentFiles.js";
 import { openServerPath } from "../utils/server-paths.js";
+import { listenTauriEvent } from "../utils/tauri-event.js";
 import NewTabMenu from "./NewTabMenu.svelte";
 import { placeNewTabMenu } from "./new-tab-placement";
 import TabItem from "./TabItem.svelte";
@@ -835,22 +836,19 @@ $effect(() => {
   return () => el.removeEventListener("contextmenu", handleTabContextMenu);
 });
 
-// Single Tauri listener for the whole strip. Store the listen() PROMISE and
-// await it in teardown so a fast unmount can't leak the global listener.
+// Single Tauri listener for the whole strip.
 $effect(() => {
   if (!isTauriRuntime()) return;
-  const unlistenP = import("@tauri-apps/api/event").then(({ listen }) =>
-    listen<{ id?: string }>("context-menu-action", (event) => {
-      const id = event.payload?.id;
+  return listenTauriEvent({
+    loadEvent: () => import("@tauri-apps/api/event"),
+    event: "context-menu-action",
+    onEvent: (payload) => {
+      const id = (payload as { id?: string } | undefined)?.id;
       if (!isTabContextMenuActionId(id)) return; // editor ids handled elsewhere
       if (isEditingFrozen()) return; // an update is installing (#2868)
       void runTabAction(id, ctxTab);
-    }),
-  );
-  unlistenP.catch(() => {});
-  return () => {
-    unlistenP.then((un) => un()).catch(() => {});
-  };
+    },
+  });
 });
 
 // Re-check overflow when tabs change

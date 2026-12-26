@@ -11,13 +11,13 @@
  * has been destroyed. Getting that wrong leaks a listener across a hot reload.
  *
  * **This is not yet the one implementation, and a fix applied here does not
- * reach the rest.** Exactly three sites route through it — `src/client/App.svelte`
+ * reach the rest.** Exactly four sites route through it — `src/client/App.svelte`
  * (`sidecar-restart-failed`, `notification-activated` since #2168, and
  * `open-integration-wizard` since #1610), `src/client/utils/sidecar-restart-toast.ts`
- * (`sidecar-restarted`), the #1959 pair it was extracted from, and
- * `src/client/updates/update-lock.svelte.ts` (`update-stopping`, `update-failed`, #2868). Hand-rolled
+ * (`sidecar-restarted`), the #1959 pair it was extracted from,
+ * `src/client/updates/update-lock.svelte.ts` (`update-stopping`, `update-failed`, #2868) and
+ * `src/client/tabs/DocumentTabs.svelte` (`context-menu-action`). Hand-rolled
  * chains against the same dynamic import still live in
- * `src/client/tabs/DocumentTabs.svelte`,
  * `src/client/editor/context-menu/install.ts`,
  * `src/client/panels/annotation-context-menu-host.ts`,
  * `src/client/hooks/useUpdaterChannel.svelte.ts`,

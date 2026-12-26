@@ -108,17 +108,18 @@ pub(crate) fn install_failure_text(error: &str, server_stopped: bool, warnings: 
     text
 }
 
-/// The update was given up because the server had crashed: what it had not saved
-/// is only in the window (#2868).
+/// The update was given up because only the window has some of the text (#2868):
+/// the server crashed, or is out of reach. It may not come back by itself.
 pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
     let mut builder = app
         .dialog()
         .message(
-            "Tandem's server stopped while the update was downloading. Installing now could \
-             lose changes it hadn't saved.\n\n\
-             The server is starting again. Once it is back, you can install the update.",
+            "This window lost contact with Tandem's server, and installing the update now could \
+             lose changes that aren't saved yet.\n\n\
+             Once the window is connected again, you can install the update. If it stays \
+             disconnected, choose Settings, then Server, then Restart server.",
         )
         .title("Update Not Installed")
         .kind(MessageDialogKind::Warning);

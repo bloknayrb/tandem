@@ -4,8 +4,9 @@
 //! stay editable meanwhile, so whatever it had not handed to the server yet died
 //! with it. Now, once the update is downloaded and before the server stops, the
 //! window is asked to take no more input and to answer when the server has
-//! everything. A window that never answers (hidden, crashed, mid-reload) delays
-//! the install by [`READY_LIMIT`] and no more.
+//! everything. If it answers that the server does not, the install is given up.
+//! A window that never answers (hidden, crashed, mid-reload) delays the install
+//! by [`READY_LIMIT`] and no more: it could never update otherwise.
 //!
 //! The client half is `src/client/updates/update-lock.svelte.ts`.
 
@@ -68,6 +69,8 @@ pub(crate) fn update_window_ready(attempt: u64, synced: bool) {
 #[must_use = "dropping this unlocks the window before the server has stopped"]
 pub(crate) struct LockedWindow {
     app: tauri::AppHandle,
+    /// The window answered that the server did not get everything in time.
+    pub(crate) holds_unsent: bool,
 }
 
 impl Drop for LockedWindow {
@@ -82,14 +85,13 @@ impl Drop for LockedWindow {
 pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
     let (attempt, rx) = expect_answer();
     // Before the emit, so a panic or an early return still unlocks.
-    let window = LockedWindow { app: app.clone() };
+    let mut window = LockedWindow { app: app.clone(), holds_unsent: false };
     match app.emit(UPDATE_STOPPING_EVENT, attempt) {
         Ok(()) => match tokio::time::timeout(READY_LIMIT, rx).await {
             Ok(Ok(true)) => {}
-            Ok(_) => log::warn!(
-                "Pre-install: the window could not hand everything to the server in time"
-            ),
-            Err(_) => log::warn!(
+            Ok(Ok(false)) => window.holds_unsent = true,
+            // `Ok(Err)`: a newer attempt took the slot, which the update latch rules out.
+            Ok(Err(_)) | Err(_) => log::warn!(
                 "Pre-install: the window did not answer within {}s",
                 READY_LIMIT.as_secs()
             ),
@@ -99,20 +101,24 @@ pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
     window
 }
 
-/// Give the install up after the download: the user quit meanwhile, or the
-/// server crashed during the download. What it had not saved is then only in the
-/// window: installing would lose it, and restarting the server keeps it.
+/// Give the install up after the download: the user quit meanwhile, the server
+/// crashed during the download, or it did not get everything the window holds.
+/// In the last two cases installing would lose text that only the window has. A
+/// crashed server is restarted; one that is up is left alone.
 ///
 /// Call after releasing `SIDECAR_SHUTTING_DOWN`, or the restart is declined.
-pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow) {
+pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow, crashed: bool) {
+    let unsent = window.holds_unsent;
     pending_update::clear_pending_update(app);
     drop(window);
     if sidecar::is_exiting() {
         log::warn!("Update install given up: Tandem is quitting");
         return;
     }
-    log::warn!("Update install given up: the server crashed during the download");
-    sidecar::restart_sidecar_for(app.clone(), sidecar::RestartCause::PostBootCrash);
+    log::warn!("Update install given up: server crashed = {crashed}, window holds unsent changes = {unsent}");
+    if crashed {
+        sidecar::restart_sidecar_for(app.clone(), sidecar::RestartCause::PostBootCrash);
+    }
     update_dialogs::show_update_postponed_dialog(app);
 }
 
@@ -163,8 +169,8 @@ mod tests {
         let download = at(".download(");
         let lock = at("let window = update_window::lock(app).await;");
         // Whatever the window answered: a dead server's "I have it" is worth nothing.
-        at("if sidecar::is_exiting() || sidecar::take_deferred_crash() {");
-        let give_up = at("return update_window::abandon(app, window);");
+        at("if sidecar::is_exiting() || crashed || window.holds_unsent {");
+        let give_up = at("return update_window::abandon(app, window, crashed);");
         let stop = at("match stop_sidecar_gracefully(");
         let install = at("match update.install(bytes)");
         assert!(download < lock && lock < give_up && give_up < stop && stop < install);

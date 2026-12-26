@@ -53,6 +53,7 @@ describe("listenTauriEvent's docblock", () => {
       .sort();
     expect(users).toEqual([
       "src/client/App.svelte",
+      "src/client/tabs/DocumentTabs.svelte",
       "src/client/updates/update-lock.svelte.ts",
       "src/client/utils/sidecar-restart-toast.ts",
     ]);

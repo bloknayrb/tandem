@@ -187,10 +187,12 @@ describe("update lock", () => {
   it("stops what is chosen from a right-click menu, whoever listens", () => {
     const listeners = globSync("src/client/**/*.{ts,svelte}")
       .map((file) => readFileSync(file, "utf8"))
-      .flatMap((source) => source.split(/listen<[^(]*\(\s*"context-menu-action"/).slice(1));
+      .flatMap((source) =>
+        source.split(/(?:listen<[^(]*\(\s*|event: )"context-menu-action"/).slice(1),
+      );
     expect(listeners.length).toBeGreaterThanOrEqual(3);
     for (const body of listeners) {
-      expect(body.split("unlisten")[0].slice(0, 500)).toContain("isEditingFrozen()");
+      expect(body.slice(0, 400)).toContain("isEditingFrozen()");
     }
   });
 });

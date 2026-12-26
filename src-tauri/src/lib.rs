@@ -2830,13 +2830,15 @@ async fn perform_install(
     // installing would lose it. So give up and restart the server, which gets
     // the text back from the window (#2837). The window's own answer can't rule
     // this out: "the server has it" says nothing about a server that died since.
+    // Give up as well when the window says that its changes did not get through.
     //
     // Taking the flag also matters below: the install-failure arm leaves the
     // sidecar stopped on purpose (an installer may be mid-write over the
     // binary), and a stale flag must not quietly reverse that.
-    if sidecar::is_exiting() || sidecar::take_deferred_crash() {
+    let crashed = sidecar::take_deferred_crash();
+    if sidecar::is_exiting() || crashed || window.holds_unsent {
         drop(_shutting_down);
-        return update_window::abandon(app, window);
+        return update_window::abandon(app, window, crashed);
     }
 
     // Stop sidecar BEFORE install — on Windows, the NSIS installer runs during
