@@ -494,7 +494,6 @@ export function createScratchpadPersistence(
   };
 
   const attach = (uuid: string, ydoc: Y.Doc, provider: HocuspocusProvider) => {
-    if (entries.has(uuid)) return;
     const entry: ScratchpadEntry = {
       uuid,
       ydoc,
@@ -749,17 +748,19 @@ export function createScratchpadPersistence(
     // Diff open tabs → attach/detach scratchpad observers. Reading getTabs()
     // makes this effect re-run on any tab open/close.
     $effect(() => {
-      const tabs = getTabs();
       const liveUuids = new Set<string>();
       const ready: string[] = [];
-      for (const tab of tabs) {
+      for (const tab of getTabs()) {
         if (!isScratchpadPath(tab.filePath)) continue;
         const uuid = scratchpadUuidFromPath(tab.filePath);
         if (!uuid) continue;
         liveUuids.add(uuid);
-        const known = entries.has(uuid);
+        // Keyed by the document, not the uuid: after a server restart the same
+        // scratchpad comes back with a new one, and the old is destroyed.
+        if (entries.get(uuid)?.ydoc === tab.ydoc) continue;
+        detach(uuid);
         attach(uuid, tab.ydoc, tab.provider);
-        if (!known && tab.provider.synced) ready.push(uuid);
+        if (tab.provider.synced) ready.push(uuid);
       }
       for (const uuid of [...entries.keys()]) {
         if (!liveUuids.has(uuid)) detach(uuid);

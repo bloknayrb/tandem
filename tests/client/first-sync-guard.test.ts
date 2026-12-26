@@ -86,6 +86,14 @@ describe("FirstSyncGuard", () => {
     expect(editor.getText({ blockSeparator: "|" })).toBe("one|two");
   });
 
+  it("keeps the characters an input rule would have taken", () => {
+    open();
+    for (const char of '- "quoted" ...') type(char);
+    arrive(null);
+    synced({ state: true });
+    expect(editor.getText()).toBe('- "quoted" ...');
+  });
+
   it("does not repeat a word for each stage an input method reports", () => {
     open();
     type("a");

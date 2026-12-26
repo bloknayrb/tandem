@@ -761,7 +761,7 @@ Many sections end with a link to a related one on another page. The bottom of th
 - **Claude working folder** — The folder Tandem's Claude starts in, from its next start. Empty means your home folder. Type a path and click **Save**, use **Choose folder…** in the desktop app, or **Reset to default**. If you go to another page with a path you haven't saved, Tandem asks whether to keep editing or discard it. Closing Settings discards it.
 - **How long before AI notices selected text** — How long you must hold a selection still, from 0.5 to 3 seconds (1 second by default).
 - **Real-time updates** — How a Claude Code session you started yourself hears about your comments as they happen, including the Tandem plugin's install commands with a Copy button. See [Real-Time Push](#real-time-push-recommended).
-- **Codex** — **Wake Codex when I comment, reply or chat**: whether Tandem wakes a Codex session you opened yourself. On by default; each wake starts a Codex turn, which uses your OpenAI plan.
+- **Codex** — **Wake Codex when I comment, reply or chat**: whether Tandem wakes a Codex session you opened yourself. On by default; each wake starts a Codex turn, which counts against the plan of the account Codex is signed in with.
 
 The Tandem's Claude, Claude working folder and Real-time updates sections appear once Claude Code has been set up through the wizard; until then the page shows **Set up an AI app** with a **Connect AI…** button, and a link to one of those sections says what it needs.
 
