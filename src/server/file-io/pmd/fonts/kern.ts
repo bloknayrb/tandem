@@ -47,8 +47,10 @@ function readPairs(r: Reader, numGlyphs: number): KernPairs {
   for (let t = 0; t < count && at < r.length; t++) {
     // As read-fonts walks them: each subtable's stored length, except that
     // the last runs to the end of the table (fonts use that to pass the u16
-    // limit). A zero length, or one past the table's end, ends the walk; a
-    // subtable that then fails to parse is skipped.
+    // limit). A header cut short, a zero length, or one past the table's
+    // end ends the walk, keeping the subtables before it; a subtable that
+    // then fails to parse is skipped.
+    if (at + 4 > r.length) break;
     const length = t === count - 1 ? r.length - at : r.u16(at + 2);
     if (length === 0 || at + length > r.length) break;
     if (length >= 14 && usable(r, at, length)) {

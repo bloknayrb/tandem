@@ -86,6 +86,14 @@ describe("legacy kern", () => {
     expect(asObject(readKern(table, 10))).toEqual({ 1: { 2: 5 } });
   });
 
+  it("keeps the subtables before a header cut short", () => {
+    const table = kern([{ pairs: [[1, 2, 5]] }]);
+    const padded = new Uint8Array(table.length + 2);
+    padded.set(table);
+    new DataView(padded.buffer).setUint16(2, 3);
+    expect(asObject(readKern(padded, 10))).toEqual({ 1: { 2: 5 } });
+  });
+
   it("skips a last subtable cut short, never refusing the face", () => {
     const table = kern([{ pairs: [[1, 2, 5]] }, { pairs: [[3, 4, 6]] }]);
     expect(asObject(readKern(table.subarray(0, table.length - 2), 10))).toEqual({ 1: { 2: 5 } });
@@ -134,6 +142,24 @@ describe("cmap subtable choice", () => {
     const b = both();
     new DataView(b.buffer).setUint16(52, 6);
     expect(() => readCmap(b, 3)).toThrow(/cmap-format/);
+  });
+
+  it("refuses a symbol subtable mapping past the BMP, which format 4 cannot hold", () => {
+    const w = new Writer();
+    w.u16(0).u16(1).u16(3).u16(0).u32(12);
+    w.u16(12).u16(0).u32(40).u32(0).u32(2);
+    w.u32(0xf041).u32(0xf041).u32(1);
+    w.u32(0x1f600).u32(0x1f600).u32(2);
+    expect(() => readCmap(w.done(), 3)).toThrow(/cmap-symbol-supplementary/);
+  });
+
+  it("keeps U+180E, which is not a variation selector", () => {
+    const w = new Writer();
+    w.u16(0).u16(1).u16(3).u16(10).u32(12);
+    w.u16(12).u16(0).u32(40).u32(0).u32(2);
+    w.u32(0x180d).u32(0x180e).u32(1);
+    w.u32(0x180f).u32(0x180f).u32(3);
+    expect([...readCmap(w.done(), 4).map]).toEqual([[0x180e, 2]]);
   });
 
   it("takes the symbol subtable whenever the face has one, as the shaper does", () => {

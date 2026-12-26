@@ -28,7 +28,8 @@ function isVariationSelector(cp: number): boolean {
   return (
     (cp >= 0xfe00 && cp <= 0xfe0f) ||
     (cp >= 0xe0100 && cp <= 0xe01ef) ||
-    (cp >= 0x180b && cp <= 0x180f)
+    (cp >= 0x180b && cp <= 0x180d) ||
+    cp === 0x180f
   );
 }
 
@@ -72,7 +73,12 @@ export function readCmap(b: Uint8Array, numGlyphs: number): CharMap {
     if (!rec) continue;
     // The subtable the shaper would use; any other would map differently.
     if (rec.format !== 4 && rec.format !== 12) refuse("cmap-format", `format ${rec.format}`);
-    return { symbol: platform === 3 && encoding === 0, map: readSubtable(r, rec, numGlyphs) };
+    const symbol = platform === 3 && encoding === 0;
+    const map = readSubtable(r, rec, numGlyphs);
+    // A symbol face is written back as a (3,0) format 4, which holds the BMP
+    // only; one mapping past it would lose those code points.
+    if (symbol && [...map.keys()].some((cp) => cp > 0xffff)) refuse("cmap-symbol-supplementary");
+    return { symbol, map };
   }
   return refuse("cmap-none");
 }

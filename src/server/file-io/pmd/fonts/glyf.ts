@@ -204,16 +204,17 @@ function readComposite(r: Reader, numGlyphs: number): Glyph {
     const flags = r.u16(at);
     const glyph = r.u16(at + 2);
     at += 4;
-    if (flags & COMPONENT_RESERVED) refuse("component-flags");
-    if (!(flags & ARGS_XY)) refuse("component-point-match");
-    if (glyph >= numGlyphs) refuse("component-glyph");
-    if (flags & SCALED_OFFSET && flags & UNSCALED_OFFSET) refuse("component-offset-mode");
+    checkComponent(flags, glyph, numGlyphs);
     const words = (flags & ARG_WORDS) !== 0;
     const dx = words ? r.i16(at) : r.i8(at);
     const dy = words ? r.i16(at + 2) : r.i8(at + 1);
     at += words ? 4 : 2;
     const m = readMatrix(r, at, flags);
     at = m.end;
+    // FreeType scales a SCALED offset by each axis's length, never its sign or
+    // rotation, so the box below matches it only for a positive scale.
+    if (flags & SCALED_OFFSET && m.matrix && !positiveScale(m.matrix))
+      refuse("component-scaled-offset");
     components.push({
       glyph,
       dx,
@@ -227,6 +228,13 @@ function readComposite(r: Reader, numGlyphs: number): Glyph {
     if (!(flags & MORE)) break;
   }
   return { kind: "composite", xMin: r.i16(2), components };
+}
+
+function checkComponent(flags: number, glyph: number, numGlyphs: number): void {
+  if (flags & COMPONENT_RESERVED) refuse("component-flags");
+  if (!(flags & ARGS_XY)) refuse("component-point-match");
+  if (glyph >= numGlyphs) refuse("component-glyph");
+  if (flags & SCALED_OFFSET && flags & UNSCALED_OFFSET) refuse("component-offset-mode");
 }
 
 function readMatrix(
@@ -383,10 +391,15 @@ function place(glyphs: Glyph[], g: number, t: Affine, acc: Box): void {
   }
 }
 
+function positiveScale([a, b, c, d]: readonly number[]): boolean {
+  return b === 0 && c === 0 && a > 0 && d > 0;
+}
+
 /**
  * A component's transform. Its offset is scaled only under
  * SCALED_COMPONENT_OFFSET; `readComposite` writes UNSCALED explicitly
- * otherwise, so the box and every rasterizer agree.
+ * otherwise, and refuses a SCALED one whose matrix is not a positive scale,
+ * so the box and every rasterizer agree.
  */
 function componentAffine(c: Component): Affine {
   const [a, b, cc, d] = (c.matrix ?? [16384, 0, 0, 16384]).map((v) => v / 16384);

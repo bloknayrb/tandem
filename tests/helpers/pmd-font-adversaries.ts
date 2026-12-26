@@ -12,6 +12,8 @@ interface Ref {
   dx?: number;
   /** A 2x2 matrix as F2Dot14 values. */
   matrix?: [number, number, number, number];
+  /** Extra component flags, such as SCALED_COMPONENT_OFFSET (0x0800). */
+  flags?: number;
 }
 
 /** A minimal face around `glyphs` (raw glyph bytes, empty for an empty glyph). */
@@ -90,7 +92,12 @@ function composite(refs: Ref[]): Uint8Array {
   const w = new Writer();
   w.i16(-1).i16(0).i16(0).i16(0).i16(0);
   refs.forEach((r, i) => {
-    const flags = 0x0001 | 0x0002 | (i < refs.length - 1 ? 0x0020 : 0) | (r.matrix ? 0x0080 : 0);
+    const flags =
+      0x0001 |
+      0x0002 |
+      (i < refs.length - 1 ? 0x0020 : 0) |
+      (r.matrix ? 0x0080 : 0) |
+      (r.flags ?? 0);
     w.u16(flags)
       .u16(r.glyph)
       .i16(r.dx ?? 0)
@@ -247,6 +254,16 @@ export const ADVERSARIES: Adversary[] = [
     face: () =>
       face([point(), point(16383, 0), composite([{ glyph: 1, matrix: [0x7fff, 0, 0, 0x7fff] }])]),
     reason: "glyph-extent",
+  },
+  {
+    name: "a mirrored component whose offset is scaled",
+    face: () =>
+      face([
+        point(),
+        point(),
+        composite([{ glyph: 1, dx: 100, matrix: [-16384, 0, 0, 16384], flags: 0x0800 }]),
+      ]),
+    reason: "component-scaled-offset",
   },
   {
     name: "8,000 copies of one format 4 segment",
