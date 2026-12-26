@@ -48,6 +48,17 @@ describe("a layout table that holds nothing", () => {
     expect(holdsNothing("GDEF", bytes(1, 0, 12, 0, 0, 0))).toBe(false);
     expect(holdsNothing("GDEF", bytes(1, 2, 0, 0, 0, 0, 14))).toBe(false);
     expect(holdsNothing("GPOS", bytes(1, 0, 10, 12, 0))).toBe(true);
+  });
+  it("counts a GDEF whose sub-tables are all empty as holding nothing", () => {
+    // GlyphClassDef -> ClassDef 2 with 0 ranges; HarfBuzz subsets it to nothing.
+    expect(holdsNothing("GDEF", bytes(1, 0, 12, 0, 0, 0, 2, 0))).toBe(true);
+    // ClassDef 1 with 0 glyphs, AttachList and LigCaretList with 0 entries.
+    expect(holdsNothing("GDEF", bytes(1, 0, 12, 18, 22, 0, 1, 5, 0, 0, 0, 0, 0))).toBe(true);
+    // Version 1.2: an empty MarkGlyphSetsDef.
+    expect(holdsNothing("GDEF", bytes(1, 2, 0, 0, 0, 0, 14, 1, 0))).toBe(true);
+    // One class range, or one mark set, is something.
+    expect(holdsNothing("GDEF", bytes(1, 0, 12, 0, 0, 0, 2, 1, 3, 3, 1))).toBe(false);
+    expect(holdsNothing("GDEF", bytes(1, 2, 0, 0, 0, 0, 14, 1, 1, 0, 0))).toBe(false);
     expect(holdsNothing("GPOS", bytes(1, 0, 10, 12, 10, 0))).toBe(true);
     expect(holdsNothing("GPOS", bytes(1, 0, 10, 12, 10, 1))).toBe(false);
     expect(holdsNothing("GSUB", bytes(1, 0, 10, 12, 14))).toBe(false); // cut short

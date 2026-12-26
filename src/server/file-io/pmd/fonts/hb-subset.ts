@@ -61,6 +61,26 @@ const wasm = (
   }
 ).WebAssembly;
 
+const EXPORTS = [
+  "malloc",
+  "free",
+  "hb_blob_create",
+  "hb_blob_destroy",
+  "hb_blob_get_length",
+  "hb_blob_get_data",
+  "hb_face_create",
+  "hb_face_destroy",
+  "hb_face_reference_blob",
+  "hb_set_add",
+  "hb_subset_input_create_or_fail",
+  "hb_subset_input_destroy",
+  "hb_subset_input_keep_everything",
+  "hb_subset_input_set_flags",
+  "hb_subset_input_get_flags",
+  "hb_subset_input_set",
+  "hb_subset_or_fail",
+] as const satisfies readonly Exclude<keyof Exports, "memory">[];
+
 interface Exports {
   memory: WasmMemory;
   malloc(size: number): number;
@@ -127,6 +147,11 @@ function current(): Exports {
   if (instance) return instance;
   const { module, pin } = load();
   const x = new wasm.Instance(module, {}).exports as unknown as Exports;
+  // A module without an export the rebuild calls is Tandem's fault: refuse
+  // here, before a call would throw and read as the face's.
+  for (const name of EXPORTS) {
+    if (typeof x[name] !== "function") refuse("layout-unavailable", `export ${name}`);
+  }
   if (x.memory.buffer.byteLength !== pin.memoryPages * 65536)
     refuse("layout-unavailable", "memory");
   let grew = true;

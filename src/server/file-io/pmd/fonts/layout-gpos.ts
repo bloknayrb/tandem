@@ -173,7 +173,10 @@ function markLigature(t: LayoutTable, at: number): void {
   t.tick(ligatures);
   for (let i = 0; i < ligatures; i++) {
     const attach = t.req16(array, array + 2 + 2 * i);
+    // Many ligatures may share one LigatureAttach: check it once.
+    if (t.recall(`la:${attach}:${classes}`) !== undefined) continue;
     anchors(t, attach, attach + 2, t.u16(attach) * classes);
+    t.remember(`la:${attach}:${classes}`, 0);
   }
 }
 

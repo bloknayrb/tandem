@@ -498,3 +498,29 @@ describe("shared GSUB objects", () => {
     expect(refusal(() => walkGsubGpos(gsub([{ type: 3, subtable }]), GSUB, 0))).toBe("accepted");
   });
 });
+
+describe("shared GPOS objects", () => {
+  it("checks a LigatureAttach that every ligature shares once", () => {
+    const n = 1000;
+    const ligatures = Array.from({ length: n }, (_, i) => i);
+    const markArray = 11 + n;
+    const ligArray = markArray + 6;
+    const subtable = [
+      1,
+      12, // mark coverage at word 6
+      18, // ligature coverage at word 9
+      30, // mark classes
+      2 * markArray,
+      2 * ligArray,
+      ...cov(1500),
+      ...cov(...ligatures),
+      ...[1, 0, 6, 1, 0, 0], // one mark of class 0, its anchor
+      n,
+      ...ligatures.map(() => 2 * (1 + n)), // every ligature -> one LigatureAttach
+      4,
+      ...Array.from({ length: 4 * 30 }, () => 0), // 4 components x 30 null anchors
+    ];
+    const t = new LayoutTable(layoutTable([{ type: 5, subtable }]), "GPOS", 2000);
+    expect(refusal(() => walkGsubGpos(t, GPOS, 0))).toBe("accepted");
+  });
+});

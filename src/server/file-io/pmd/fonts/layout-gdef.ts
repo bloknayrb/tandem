@@ -35,6 +35,9 @@ function ligatureCarets(t: LayoutTable, at: number): void {
   t.tick(count);
   for (let i = 0; i < count; i++) {
     const glyph = t.req16(at, at + 4 + 2 * i);
+    // Many ligatures may share one LigGlyph: check it once.
+    if (t.recall(`lc:${glyph}`) !== undefined) continue;
+    t.remember(`lc:${glyph}`, 0);
     const carets = t.u16(glyph);
     t.need(glyph + 2, 2 * carets);
     t.tick(carets);

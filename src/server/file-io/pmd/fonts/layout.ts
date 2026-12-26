@@ -99,8 +99,25 @@ export function holdsNothing(tag: string, bytes: Uint8Array): boolean {
   if (u16(0) !== 1) return false;
   if (tag === "GDEF") {
     const minor = u16(2);
-    const fields = [4, 6, 8, 10, ...(minor >= 2 ? [12] : []), ...(minor >= 3 ? [14, 16] : [])];
-    return minor >= 0 && fields.every((at) => u16(at) === 0);
+    if (minor < 0) return false;
+    // HarfBuzz also drops a GDEF whose sub-tables all subset to nothing, so
+    // an offset to an empty ClassDef, list or mark-set list counts as null.
+    const empty = (at: number, kind: "classes" | "list" | "sets") => {
+      const to = u16(at);
+      if (to === 0) return true;
+      if (kind === "list") return u16(to + 2) === 0;
+      if (kind === "sets") return u16(to) === 1 && u16(to + 2) === 0;
+      const format = u16(to);
+      return (format === 1 && u16(to + 4) === 0) || (format === 2 && u16(to + 2) === 0);
+    };
+    return (
+      empty(4, "classes") &&
+      empty(6, "list") &&
+      empty(8, "list") &&
+      empty(10, "classes") &&
+      (minor < 2 || empty(12, "sets")) &&
+      (minor < 3 || (u16(14) === 0 && u16(16) === 0))
+    );
   }
   const lookups = u16(8);
   return lookups === 0 || u16(lookups) === 0;

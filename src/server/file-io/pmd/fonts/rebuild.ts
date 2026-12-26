@@ -63,15 +63,19 @@ export function rebuildFace(
   // face's bytes stay in that heap.
   freshInstance();
   try {
+    let written: Uint8Array | null = null;
     const result = refusalAsValue(face, () => {
       const source = readDirectory(face);
       const base = build(source, family);
       const layout = rebuildLayout(face, source, base.numGlyphs);
       // HarfBuzz's layout tables join the base ones; `kern` is Tandem's own.
       for (const [tag, bytes] of layout) base.tables.set(tag, bytes);
+      // Written inside the refusal boundary: a writer refusal is a value too.
+      written = writeFace(base.tables);
       return base;
     });
-    return result.ok ? { ok: true, face: writeFace(result.tables) } : result;
+    if (!result.ok) return result;
+    return written ? { ok: true, face: written } : { ok: false, reason: "unwritten" };
   } finally {
     freshInstance();
   }
