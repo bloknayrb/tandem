@@ -159,6 +159,8 @@ describe("update lock", () => {
 
   it("covers the window with a dialog that stays until the install fails", async () => {
     const { queryByTestId } = render(UpdateLock);
+    const text = document.body.appendChild(document.createElement("textarea"));
+    text.focus();
     expect(queryByTestId("update-lock")).toBeNull();
     stopping(9);
     flushSync();
@@ -170,8 +172,12 @@ describe("update lock", () => {
     dialog.close();
     await vi.advanceTimersByTimeAsync(0);
     expect(dialog.open).toBe(true);
+    dialog.querySelector("h2")?.focus();
+    expect(document.activeElement).not.toBe(text);
     failed();
     flushSync();
     expect(queryByTestId("update-lock")).toBeNull();
+    expect(document.activeElement).toBe(text);
+    text.remove();
   });
 });

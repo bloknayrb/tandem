@@ -9,7 +9,14 @@ import { isUpdateInstalling } from "./update-lock.svelte.js";
 let dialog = $state<HTMLDialogElement | null>(null);
 
 $effect(() => {
-  if (dialog && !dialog.open) dialog.showModal();
+  if (!dialog) return;
+  // Removing a dialog does not give the focus back, as closing one does. After
+  // a failed install the user goes on typing where they were.
+  const before = document.activeElement;
+  dialog.showModal();
+  return () => {
+    if (before instanceof HTMLElement && before.isConnected) before.focus();
+  };
 });
 
 /** The browser may close a dialog on a second Escape whatever `cancel` says. */
