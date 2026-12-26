@@ -58,6 +58,16 @@ describe("server boot ordering invariants (#334)", () => {
       Number(/annotationsDeadline = Date\.now\(\) \+ (\d+)/.exec(body)?.[1]),
     ).toBeLessThanOrEqual(3000);
   });
+
+  it("prepares the backup folder at start, un-awaited, so the closing save needn't (#2871)", async () => {
+    const src = await fs.readFile(path.join(__dirname, "../../src/server/index.ts"), "utf-8");
+    const main = src.slice(src.indexOf("async function main("));
+    // After the sweep and in its chain: awaited here, it would hold up the start by seconds.
+    expect(main).toMatch(
+      /\n {4}sweepDocBackups\([\s\S]{0,700}?\.then\(\(\) => prepareDocBackupRoot\(resolveAppDataDir\(\)\)\);/,
+    );
+    expect(main).not.toMatch(/await\s+(sweepDocBackups|prepareDocBackupRoot)/);
+  });
 });
 
 /**

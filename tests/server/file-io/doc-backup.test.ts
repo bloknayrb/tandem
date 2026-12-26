@@ -28,6 +28,7 @@ import {
   snapshotUnsavedEdits,
   sweepDocBackups,
 } from "../../../src/server/file-io/doc-backup.js";
+import { prepareDocBackupRoot } from "../../../src/server/file-io/doc-backup-root.js";
 
 // Notifications buffer + SSE fan-out are irrelevant here; capture calls instead.
 vi.mock(import("../../../src/server/notifications.js"), () => ({
@@ -687,6 +688,31 @@ describe("doc-backup", () => {
       // Releases the `readdir` and `console.error` spies. Also strips the ACL
       // mock's resolved value, which the outer `beforeEach` re-applies.
       vi.restoreAllMocks();
+    });
+
+    it("the folder prepared at start leaves the first save no ACL work (#2871)", async () => {
+      fakeWindows();
+      writeFileSync(docPath, "original content\n");
+      await prepareDocBackupRoot(appDataDir);
+      expect(setRestrictiveAclMock).toHaveBeenCalledTimes(1);
+      expect(setRestrictiveAclMock.mock.calls[0][0]).toBe(docBackupsRoot(appDataDir));
+
+      await expect(snapshotBeforeFirstWrite(docPath, { appDataDir })).resolves.toBe("written");
+      expect(setRestrictiveAclMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("preparing at start never rejects, and off Windows creates nothing (#2871)", async () => {
+      fakePosix();
+      await prepareDocBackupRoot(appDataDir);
+      expect(existsSync(docBackupsRoot(appDataDir))).toBe(false);
+
+      fakeWindows();
+      writeFileSync(join(root, "not-a-folder"), "");
+      await expect(prepareDocBackupRoot(join(root, "not-a-folder"))).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[DocBackup] Could not prepare the backup folder at start:",
+        expect.any(Error),
+      );
     });
 
     it("A: an ACL failure stays invisible to snapshotBeforeFirstWrite (best-effort contract)", async () => {
