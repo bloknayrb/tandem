@@ -23,6 +23,7 @@ import { correctGap, gapStyle, snap64 } from "../../../shared/pmd/page-gaps.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
+import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import { type VLine, verticalPass, worstBaseline } from "./vertical.js";
 
 export interface PassBlock {
@@ -99,6 +100,7 @@ export function runPass(
     return sheets;
   };
   const scale = probeScale();
+  if (fresh.some(Boolean) && wholePixelWindow(blocks)) throw new WholePixelAdvances();
   const content = view.dom.getBoundingClientRect();
   const pageTop = (n: number) => n * (geo.pageHeight + geo.pageGap);
   const refs: LineRef[] = [];
@@ -243,16 +245,20 @@ function rangeRect(view: EditorView, from: number, to: number, scale: number) {
 }
 
 /**
- * The window's scale from CSS px to rect px. The box is 960 px, a whole
- * number of px at every checked zoom step, so its snapped width does not skew
- * the scale (the fidelity check's own 10 px box once did, at 2/3).
+ * The fidelity check's probe (rule 6), in the face of the first block's
+ * first word: "n" when that run draws one, else the word's first character.
+ * Asked again whenever a block is measured from scratch, so a window moved to
+ * a display that rounds is refused at its next full pass.
  */
-function probeScale(): number {
-  const box = document.createElement("div");
-  box.setAttribute("aria-hidden", "true");
-  box.style.cssText = "position:absolute;left:0;top:0;width:960px;height:1px;visibility:hidden";
-  document.body.append(box);
-  const s = box.getBoundingClientRect().width / 960;
-  box.remove();
-  return s;
+function wholePixelWindow(blocks: readonly PassBlock[]): boolean {
+  for (const b of blocks) {
+    const first = b.model.lines[0]?.words[0];
+    const family = first && b.families[first.run];
+    if (!first || !family) continue;
+    const words = b.model.lines.flatMap((l) => l.words.filter((w) => w.run === first.run));
+    const drawsN = words.some((w) => b.model.text.slice(w.from, w.to).includes("n"));
+    const glyph = drawsN ? "n" : Array.from(b.model.text.slice(first.from, first.to))[0];
+    return glyph ? probeWholePixel(family, glyph) : false;
+  }
+  return false;
 }

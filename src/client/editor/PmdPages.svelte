@@ -157,8 +157,11 @@ $effect(() => {
 $effect(() => {
   if (mode !== "edit" || !editor || editor.isDestroyed) return;
   editNote = "";
-  const stop = startPageEdit(editor, documentId, ydoc, () => {
-    editNote = "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
+  const stop = startPageEdit(editor, documentId, ydoc, (why) => {
+    editNote =
+      why.kind === "display"
+        ? "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly."
+        : "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
     setMode("text");
   });
   return stop;

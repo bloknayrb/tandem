@@ -95,8 +95,10 @@ describe("page CSS (ADR-063 rule 9)", () => {
         return statSync(p).isDirectory() ? walk(p) : [p];
       });
     const utils = join("src", "client", "utils");
+    const plugin = join("src", "client", "editor", "pmd-page-edit");
     const files = [
       ...walk(join("src", "shared", "pmd")),
+      ...walk(plugin),
       ...readdirSync(utils)
         .filter((n) => n.startsWith("pmd-"))
         .map((n) => join(utils, n)),
@@ -105,6 +107,9 @@ describe("page CSS (ADR-063 rule 9)", () => {
     const writes =
       /\.style\.[a-zA-Z]+\s*=(?!=)|\.style\.cssText|setAttribute\(\s*["'`]style|setProperty\(/;
     const writers = files.filter((f) => writes.test(readFileSync(f, "utf8")));
-    expect(writers).toEqual([]);
+    // The plugin's two exceptions, neither on the document's text: the
+    // measuring boxes (fixed literals on hidden throwaway elements) and the
+    // underlay layer's placement (the page drawings beneath the editor).
+    expect(writers.sort()).toEqual([join(plugin, "probes.ts"), join(plugin, "underlay.ts")]);
   });
 });

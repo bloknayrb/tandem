@@ -22,6 +22,7 @@ const p = (t: string) => schema.node("paragraph", null, t ? [schema.text(t)] : [
 const model: ModelBlock = {
   runs: [{ face: 0, size: 10, colour: "000000", features: [], lang: null }],
   length: 8,
+  text: "aa bb cc",
   lines: [
     {
       page: 0,

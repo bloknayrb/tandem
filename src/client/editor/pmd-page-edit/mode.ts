@@ -12,6 +12,7 @@ import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
 import type { PmdPages } from "../../utils/pmd-pages.js";
 import { type ApplyResult, applyPageLayout, offeredTo } from "./apply-layout.js";
 import { pmdPageEditKey, pmdPageEditPlugin } from "./plugin.js";
+import { WholePixelAdvances } from "./probes.js";
 
 /** Quiet time after an edit before the page is laid out again. */
 export const RELAYOUT_AFTER_MS = 1500;
@@ -33,7 +34,9 @@ export function editOffered(
 
 export type EditEnd =
   | { kind: "refused"; reason: Extract<ApplyResult, { kind: "refused" }>["reason"] }
-  | { kind: "failed" };
+  | { kind: "failed" }
+  /** The window draws whole-pixel advances (ADR-063 rule 6), so no zoom would help. */
+  | { kind: "display" };
 
 /**
  * Starts the mode on `editor`; `onEnd` is called once if it ends by itself.
@@ -62,7 +65,8 @@ export function startPageEdit(
   editor.registerPlugin(
     pmdPageEditPlugin({
       zoom: () => (live ? cssZoom() : null),
-      onFail: () => end({ kind: "failed" }),
+      onFail: (err) =>
+        end(err instanceof WholePixelAdvances ? { kind: "display" } : { kind: "failed" }),
     }),
     (plugin, plugins) => [plugin, ...plugins],
   );
