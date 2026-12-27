@@ -1,0 +1,110 @@
+import { Editor } from "@tiptap/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import { PE_BLOCK } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
+import {
+  modelsFor,
+  PE_FLOW,
+  topBlocks,
+} from "../../../src/client/editor/pmd-page-edit/layout-decorations";
+import {
+  type PageEditMeta,
+  PE_ON,
+  pmdPageEditKey,
+  pmdPageEditPlugin,
+} from "../../../src/client/editor/pmd-page-edit/plugin";
+import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
+
+const editors: Editor[] = [];
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+});
+
+function setup(html: string) {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const e = new Editor({ element, content: html, extensions: buildSchemaExtensions() });
+  editors.push(e);
+  const onFail = vi.fn();
+  e.registerPlugin(pmdPageEditPlugin({ geometry: () => null, onFail }));
+  return { e, onFail };
+}
+
+function answer(e: Editor, i: number): RunBlock {
+  const t = textOfNode(topBlocks(e.state.doc)[i].node as unknown as PmNodeLike)!;
+  const words: [number, number, number, number][] = [];
+  for (const m of t.text.matchAll(/\S+/g))
+    words.push([m.index, m[0].length, words.length * 50_000, 0]);
+  return {
+    ordinal: i,
+    digest: t.digest,
+    copies: 1,
+    copy: 0,
+    align: null,
+    runs: [
+      {
+        page: 0,
+        baseline: 20_000 * (i + 1),
+        face: 0,
+        size: 11_000,
+        colour: "000000",
+        features: [],
+        lang: null,
+        right: null,
+        words,
+      },
+    ],
+  };
+}
+
+function apply(e: Editor) {
+  const blocks = [answer(e, 0), answer(e, 1)];
+  const meta: PageEditMeta = {
+    apply: {
+      applied: { key: "k", blocks, models: modelsFor(e.state.doc, blocks) },
+      families: new Map([
+        [0, [`pmd-${"a".repeat(59)}`]],
+        [1, [`pmd-${"a".repeat(59)}`]],
+      ]),
+    },
+  };
+  e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
+}
+
+describe("pmdPageEditPlugin", () => {
+  it("is inert until a layout is applied", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    expect(e.view.dom.classList.contains(PE_ON)).toBe(false);
+    expect(e.view.dom.querySelector(`.${PE_BLOCK}`)).toBeNull();
+  });
+
+  it("decorates paired blocks once applied, and clears", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    expect(e.view.dom.classList.contains(PE_ON)).toBe(true);
+    expect(e.view.dom.querySelectorAll(`.${PE_BLOCK}`)).toHaveLength(2);
+    e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, { clear: true }));
+    expect(e.view.dom.classList.contains(PE_ON)).toBe(false);
+    expect(e.view.dom.querySelector(`.${PE_BLOCK}`)).toBeNull();
+  });
+
+  it("an edited block flows the browser's way; the other stays paired", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    e.commands.insertContentAt(topBlocks(e.state.doc)[1].pos + 3, "x");
+    expect(e.view.dom.querySelectorAll(`.${PE_FLOW}`)).toHaveLength(1);
+    expect(e.view.dom.querySelectorAll(`.${PE_BLOCK}:not(.${PE_FLOW})`)).toHaveLength(1);
+  });
+
+  it("maps, rather than rebuilds, during composition", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const before = pmdPageEditKey.getState(e.state)!.decos;
+    e.view.dispatch(
+      e.state.tr.insertText("x", topBlocks(e.state.doc)[1].pos + 3).setMeta("composition", 1),
+    );
+    const after = pmdPageEditKey.getState(e.state)!.decos;
+    expect(after.find().length).toBe(before.find().length);
+    expect(e.view.dom.querySelector(`.${PE_FLOW}`)).toBeNull();
+  });
+});

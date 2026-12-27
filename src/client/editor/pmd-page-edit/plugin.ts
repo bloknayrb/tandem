@@ -1,0 +1,203 @@
+/**
+ * "Edit on pages" (ADR-063; page-editing plan step 4, PR 4.2), dark behind
+ * rule 7: the ProseMirror plugin that lays a `.pmd`'s paired paragraphs and
+ * headings out at the engine's word starts, with decorations only (rule 2:
+ * the editor stays the editor), and measures them in the window.
+ *
+ * State: the applied layout, each once-paired block's start mapped through
+ * every edit, and the decorations. A transaction with `PMD_PAGE_EDIT` meta
+ * applies a layout (or clears it); any other edit re-pairs the whole document
+ * and rebuilds the decorations, except during input-method composition, when
+ * they are mapped (plan §9: a rebuild from stale offsets moved line breaks
+ * mid-composition in the spike).
+ *
+ * View: after each state with new decorations, a pass (`page-pass.ts`)
+ * measures and writes the page sheets synchronously, before the browser
+ * paints. A block that unpaired loses its lengths, so it is measured afresh
+ * if it pairs again. A pass that throws clears the layout and reports, so the
+ * caller can open the Text view.
+ */
+import type { Node as PmNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { DecorationSet, type EditorView } from "@tiptap/pm/view";
+import {
+  type AppliedLayout,
+  layoutSpecs,
+  pairedBlocks,
+  toDecorationSet,
+} from "./layout-decorations.js";
+import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
+import { baseSheetText } from "./page-sheet.js";
+
+export interface PageEditApply {
+  applied: AppliedLayout;
+  /** By answer ordinal: each run's face's generated family. */
+  families: ReadonlyMap<number, readonly string[]>;
+}
+
+export type PageEditMeta = { apply: PageEditApply } | { clear: true };
+
+interface PageEditState {
+  layout: PageEditApply | null;
+  flowing: Map<string, number | null>;
+  decos: DecorationSet;
+}
+
+export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
+
+/** The class on the editor's root while a layout is applied. */
+export const PE_ON = "pmd-pe-on";
+
+/**
+ * The mode's resets, scoped to `PE_ON` (not decorations: they remove the
+ * editor's own block margins and mark padding, which would otherwise move
+ * the lines the record placed; the spike measured code padding at 3.8 pt).
+ */
+export const MODE_CSS = `
+.${PE_ON} > * { margin: 0 !important; padding: 0 !important; }
+.${PE_ON} .pmd-pe-block :is(code, strong, em, a, s, u, mark) {
+  padding: 0 !important; margin: 0 !important; border: 0 !important;
+  font: inherit; letter-spacing: inherit; background: none;
+}
+`;
+
+export interface PageEditOptions {
+  /** The pages' geometry, or null while it is not known (no pass runs). */
+  geometry: () => PassGeometry | null;
+  /** A pass threw: the layout is cleared, and the caller opens the Text view. */
+  onFail: (err: unknown) => void;
+}
+
+function startsOf(doc: PmNode, layout: PageEditApply): Map<string, number | null> {
+  return new Map(pairedBlocks(doc, layout.applied).map((b) => [b.prefix, b.pos]));
+}
+
+function build(doc: PmNode, layout: PageEditApply, flowing: Map<string, number | null>) {
+  return toDecorationSet(doc, layoutSpecs(doc, layout.applied, flowing));
+}
+
+function applyTr(tr: Transaction, old: PageEditState): PageEditState {
+  const meta = tr.getMeta(pmdPageEditKey) as PageEditMeta | undefined;
+  if (meta && "clear" in meta)
+    return { layout: null, flowing: new Map(), decos: DecorationSet.empty };
+  if (meta && "apply" in meta) {
+    const flowing = startsOf(tr.doc, meta.apply);
+    return { layout: meta.apply, flowing, decos: build(tr.doc, meta.apply, flowing) };
+  }
+  if (!old.layout || !tr.docChanged) return old;
+  const flowing = new Map<string, number | null>();
+  for (const [prefix, pos] of old.flowing) {
+    if (pos === null) flowing.set(prefix, null);
+    else {
+      const r = tr.mapping.mapResult(pos, 1);
+      flowing.set(prefix, r.deleted ? null : r.pos);
+    }
+  }
+  const decos = tr.getMeta("composition")
+    ? old.decos.map(tr.mapping, tr.doc)
+    : build(tr.doc, old.layout, flowing);
+  return { layout: old.layout, flowing, decos };
+}
+
+export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
+  return new Plugin<PageEditState>({
+    key: pmdPageEditKey,
+    state: {
+      init: () => ({ layout: null, flowing: new Map(), decos: DecorationSet.empty }),
+      apply: applyTr,
+    },
+    props: {
+      decorations: (s) => pmdPageEditKey.getState(s)?.decos,
+      attributes: (s): Record<string, string> =>
+        pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
+    },
+    view: (view) => new PageEditView(view, opts),
+  });
+}
+
+class PageEditView {
+  private known = new Map<string, Lengths>();
+  private readonly base = new CSSStyleSheet();
+  private readonly pages = new Map<number, CSSStyleSheet>();
+  private last: DecorationSet | null = null;
+
+  constructor(
+    view: EditorView,
+    private readonly opts: PageEditOptions,
+  ) {
+    this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
+    this.update(view);
+  }
+
+  update(view: EditorView): void {
+    const st = pmdPageEditKey.getState(view.state);
+    if (!st || st.decos === this.last) return;
+    this.last = st.decos;
+    if (!st.layout) {
+      this.detach();
+      return;
+    }
+    if (view.composing) return; // measured again once the composition ends
+    const geo = this.opts.geometry();
+    if (!geo) return;
+    const paired = pairedBlocks(view.state.doc, st.layout.applied);
+    const live = new Set(paired.map((b) => b.prefix));
+    for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
+    try {
+      this.attach();
+      const res = runPass(
+        view,
+        paired.map((b) => ({
+          prefix: b.prefix,
+          model: b.model,
+          pos: b.pos,
+          families: st.layout?.families.get(b.ordinal) ?? [],
+        })),
+        geo,
+        (sheets) => this.writeSheets(sheets),
+        this.known,
+      );
+      this.known = res.lengths;
+    } catch (err) {
+      this.detach();
+      // Not from inside this update: the clear is its own transaction.
+      queueMicrotask(() => {
+        if (pmdPageEditKey.getState(view.state)?.layout)
+          view.dispatch(
+            view.state.tr.setMeta(pmdPageEditKey, { clear: true } satisfies PageEditMeta),
+          );
+      });
+      this.opts.onFail(err);
+    }
+  }
+
+  private writeSheets(sheets: Map<number, string>): void {
+    for (const [n, text] of sheets) {
+      let sheet = this.pages.get(n);
+      if (!sheet) {
+        sheet = new CSSStyleSheet();
+        this.pages.set(n, sheet);
+      }
+      sheet.replaceSync(text);
+    }
+    for (const n of [...this.pages.keys()]) if (!sheets.has(n)) this.pages.get(n)?.replaceSync("");
+    this.attach();
+  }
+
+  private attach(): void {
+    const mine = new Set<CSSStyleSheet>([this.base, ...this.pages.values()]);
+    const others = document.adoptedStyleSheets.filter((s) => !mine.has(s));
+    document.adoptedStyleSheets = [...others, this.base, ...this.pages.values()];
+  }
+
+  private detach(): void {
+    const mine = new Set<CSSStyleSheet>([this.base, ...this.pages.values()]);
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
+    this.pages.clear();
+    this.known.clear();
+  }
+
+  destroy(): void {
+    this.detach();
+  }
+}

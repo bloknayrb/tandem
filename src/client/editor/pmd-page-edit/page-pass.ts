@@ -1,0 +1,250 @@
+/**
+ * One read-back pass over an editable document (ADR-063 rule 1; plan step 4
+ * §3 and §4): every paired block's lengths are measured in the window and
+ * written to the plugin's per-page sheets, never through a transaction.
+ *
+ * Geometry: in the mode the editor's content box is the page column. Page n's
+ * top is `n · (pageHeight + pageGap)` below the content box's top and its left
+ * edge is the content box's left, which is where the page drawings underneath
+ * are placed too. Every x is from the page's left, every baseline from its
+ * top, in CSS px; rects are divided by the probe's scale to get CSS px back.
+ *
+ * Order, all synchronous inside the view update that dispatched the
+ * decorations, so no frame paints unmeasured text:
+ *  1. lines' x as their record x, gaps at their glyph's own advance, vertical
+ *     lengths 0; read;
+ *  2. each line's x corrected by its first word's miss, and the vertical
+ *     lengths set by `verticalPass` twice;
+ *  3. the gaps by the shared read-back loop (`page-readback.ts`).
+ * A throw is the caller's to catch: it leaves the document in the Text view.
+ */
+import type { EditorView } from "@tiptap/pm/view";
+import { correctGap, gapStyle, snap64 } from "../../../shared/pmd/page-gaps.js";
+import type { ModelBlock } from "../../../shared/pmd/page-model.js";
+import { readBack } from "../../../shared/pmd/page-readback.js";
+import { type BlockLengths, pageSheetText } from "./page-sheet.js";
+import { type VLine, verticalPass, worstBaseline } from "./vertical.js";
+
+export interface PassBlock {
+  prefix: string;
+  model: ModelBlock;
+  /** The block node's start in the current document. */
+  pos: number;
+  /** Per run, its face's generated family. */
+  families: readonly string[];
+}
+
+export interface PassGeometry {
+  pageHeight: number;
+  pageGap: number;
+  /** The CSS zoom the lengths snap at (1 under a device pixel ratio). */
+  snapZoom: number;
+}
+
+/** A block's lengths while a pass writes them, kept by the plugin between passes. */
+export interface Lengths extends BlockLengths {
+  gaps: Map<string, number>;
+  margins: Map<string, number>;
+  breaks: Map<string, number>;
+}
+
+export interface PassResult {
+  /** Per page index, its sheet's text. */
+  sheets: Map<number, string>;
+  /** Worst start miss after the pass, CSS px. */
+  worstStart: number;
+  /** Worst baseline miss after the pass, CSS px. */
+  worstBaseline: number;
+  /** Every block's lengths, by prefix, for the next pass. */
+  lengths: Map<string, Lengths>;
+}
+
+/** Corrections after the first gap write, as the fidelity check runs them. */
+const CORRECTIONS = 2;
+
+interface LineRef {
+  block: number;
+  line: number;
+  page: number;
+  want: number;
+}
+
+/**
+ * A block found in `known` keeps its x lengths (its text is the one they were
+ * measured for: the plugin drops a block's entry when it unpairs) and only
+ * its vertical lengths are measured again, so a keystroke elsewhere costs two
+ * reads of the line marks, not a whole read-back.
+ */
+export function runPass(
+  view: EditorView,
+  blocks: readonly PassBlock[],
+  geo: PassGeometry,
+  write: (sheets: Map<number, string>) => void,
+  known: ReadonlyMap<string, Lengths> = new Map(),
+): PassResult {
+  const lengths = blocks.map((b) => known.get(b.prefix) ?? initialLengths(b));
+  const fresh = blocks.map((b) => !known.has(b.prefix));
+  let dirty = true;
+  const pageOf = (b: PassBlock) => b.model.lines[0].page;
+  const flush = () => {
+    const byPage = new Map<number, BlockLengths[]>();
+    blocks.forEach((b, i) => {
+      const list = byPage.get(pageOf(b)) ?? [];
+      list.push(lengths[i]);
+      byPage.set(pageOf(b), list);
+    });
+    const sheets = new Map([...byPage].map(([p, ls]) => [p, pageSheetText(ls)]));
+    write(sheets);
+    dirty = false;
+    return sheets;
+  };
+  const scale = probeScale();
+  const content = view.dom.getBoundingClientRect();
+  const pageTop = (n: number) => n * (geo.pageHeight + geo.pageGap);
+  const refs: LineRef[] = [];
+  blocks.forEach((b, bi) =>
+    b.model.lines.forEach((l, li) =>
+      refs.push({ block: bi, line: li, page: l.page, want: l.baseline }),
+    ),
+  );
+  refs.sort((a, b) => a.page - b.page || a.want - b.want);
+
+  const wordRect = (bi: number, li: number, k: number) => {
+    const b = blocks[bi];
+    const w = b.model.lines[li].words[k];
+    return rangeRect(view, b.pos + 1 + w.from, b.pos + 1 + w.to, scale);
+  };
+  const markBottom = (bi: number, li: number) => {
+    const el = view.dom.querySelector(`.${blocks[bi].prefix}-m${li}`);
+    return el ? (el.getBoundingClientRect().bottom - content.top) / scale : Number.NaN;
+  };
+  const vLines = (): VLine[] =>
+    refs.map((r) => ({
+      want: r.want,
+      got: markBottom(r.block, r.line) - pageTop(r.page),
+      length: vLength(lengths[r.block], blocks[r.block], r.line),
+    }));
+  const setV = (values: number[]) =>
+    refs.forEach((r, i) => setVLength(lengths[r.block], blocks[r.block], r.line, values[i]));
+
+  // 1 and 2: first read, then line x and vertical lengths.
+  flush();
+  blocks.forEach((b, bi) =>
+    b.model.lines.forEach((l, li) => {
+      if (!fresh[bi]) return;
+      const id = `${b.prefix}-l${li}`;
+      const miss = l.words[0].x - (wordRect(bi, li, 0).left - content.left / scale);
+      lengths[bi].margins.set(id, snap64((lengths[bi].margins.get(id) ?? 0) + miss, geo.snapZoom));
+    }),
+  );
+  for (let i = 0; i < 2; i++) {
+    setV(verticalPass(vLines(), geo.snapZoom));
+    flush();
+  }
+
+  // 3: the gaps.
+  const flat = blocks.flatMap((b, bi) =>
+    fresh[bi] ? b.model.lines.map((l, li) => ({ b, bi, l, li })) : [],
+  );
+  const gapIds = flat.map(({ b, l, li }) =>
+    l.words
+      .slice(1)
+      .map((w, k) => ({ id: `${b.prefix}-g${li}-${k}`, textual: w.from > l.words[k].to })),
+  );
+  const result = readBack(
+    flat.map(({ l }, i) => ({
+      xs: l.words.map((w) => w.x),
+      textual: gapIds[i].map((g) => g.textual),
+    })),
+    {
+      read: () => {
+        if (dirty) flush();
+        const starts: number[][] = [];
+        const ends: number[][] = [];
+        flat.forEach(({ bi, li, l }) => {
+          const rects = l.words.map((_, k) => wordRect(bi, li, k));
+          starts.push(rects.map((r) => r.left - content.left / scale));
+          ends.push(rects.map((r) => r.right - content.left / scale));
+        });
+        return { starts, ends };
+      },
+      write: (i, k, g, advance) => {
+        const { bi } = flat[i];
+        const { id } = gapIds[i][k];
+        if (advance === null) lengths[bi].margins.set(id, g.width + g.marginStart);
+        else lengths[bi].gaps.set(id, g.width + g.marginStart - advance);
+        dirty = true;
+      },
+    },
+    { snap64, gapStyle, correctGap },
+    geo.snapZoom,
+    CORRECTIONS,
+  );
+  const sheets = flush();
+  return {
+    sheets,
+    lengths: new Map(blocks.map((b, i) => [b.prefix, lengths[i]])),
+    worstStart: result.worst.reduce((w, x) => Math.max(w, x), 0),
+    worstBaseline: worstBaseline(vLines()),
+  };
+}
+
+function initialLengths(b: PassBlock): Lengths {
+  const margins = new Map<string, number>();
+  const gaps = new Map<string, number>();
+  const breaks = new Map<string, number>();
+  b.model.lines.forEach((l, li) => {
+    margins.set(`${b.prefix}-l${li}`, l.words[0].x);
+    if (li > 0) breaks.set(`${b.prefix}-s${li}`, 0);
+    l.words.slice(1).forEach((w, k) => {
+      const id = `${b.prefix}-g${li}-${k}`;
+      if (w.from > l.words[k].to) gaps.set(id, 0);
+      else margins.set(id, 0);
+    });
+  });
+  return {
+    prefix: b.prefix,
+    runs: b.model.runs,
+    families: b.families,
+    top: 0,
+    gaps,
+    margins,
+    breaks,
+  };
+}
+
+/** A line's vertical length: the block's margin-top for its first line, else its spacer. */
+function vLength(len: Lengths, b: PassBlock, line: number): number {
+  return line === 0 ? len.top : (len.breaks.get(`${b.prefix}-s${line}`) ?? 0);
+}
+
+function setVLength(len: Lengths, b: PassBlock, line: number, v: number): void {
+  if (line === 0) len.top = v;
+  else len.breaks.set(`${b.prefix}-s${line}`, v);
+}
+
+/** A text range's rect in CSS px (left and right only are read). */
+function rangeRect(view: EditorView, from: number, to: number, scale: number) {
+  const a = view.domAtPos(from, 1);
+  const b = view.domAtPos(to, -1);
+  const r = document.createRange();
+  r.setStart(a.node, a.offset);
+  r.setEnd(b.node, b.offset);
+  const rect = r.getBoundingClientRect();
+  return { left: rect.left / scale, right: rect.right / scale };
+}
+
+/**
+ * The window's scale from CSS px to rect px. The box is 960 px, a whole
+ * number of px at every checked zoom step, so its snapped width does not skew
+ * the scale (the fidelity check's own 10 px box once did, at 2/3).
+ */
+function probeScale(): number {
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText = "position:absolute;left:0;top:0;width:960px;height:1px;visibility:hidden";
+  document.body.append(box);
+  const s = box.getBoundingClientRect().width / 960;
+  box.remove();
+  return s;
+}

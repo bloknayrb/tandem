@@ -51,6 +51,37 @@ export function topBlocks(doc: PmNode): { node: PmNode; pos: number }[] {
   return out;
 }
 
+export interface PairedBlock {
+  prefix: string;
+  ordinal: number;
+  model: ModelBlock;
+  pos: number;
+  nodeSize: number;
+}
+
+/** Every top-level block of `doc` paired with the applied layout and drawable. */
+export function pairedBlocks(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
+  const top = topBlocks(doc);
+  const pairs = pairRuns(
+    top.map((t) => textOfNode(t.node as unknown as PmNodeLike)?.digest ?? null),
+    applied.blocks,
+  );
+  const out: PairedBlock[] = [];
+  for (const [index, rb] of pairs) {
+    const model = applied.models.get(rb.ordinal);
+    if (!model) continue;
+    const { node, pos } = top[index];
+    out.push({
+      prefix: pairingPrefix(rb.ordinal),
+      ordinal: rb.ordinal,
+      model,
+      pos,
+      nodeSize: node.nodeSize,
+    });
+  }
+  return out;
+}
+
 /**
  * The specs for `doc`: `flowing` maps each prefix whose block was paired at
  * apply time to that block's start, mapped through every edit since (null
@@ -62,19 +93,11 @@ export function layoutSpecs(
   flowing: ReadonlyMap<string, number | null>,
 ): DecorationSpec[] {
   const top = topBlocks(doc);
-  const pairs = pairRuns(
-    top.map((t) => textOfNode(t.node as unknown as PmNodeLike)?.digest ?? null),
-    applied.blocks,
-  );
   const out: DecorationSpec[] = [];
   const paired = new Set<string>();
-  for (const [index, rb] of pairs) {
-    const model = applied.models.get(rb.ordinal);
-    if (!model) continue;
-    const prefix = pairingPrefix(rb.ordinal);
-    paired.add(prefix);
-    const { node, pos } = top[index];
-    out.push(...blockSpecs(model, prefix, pos, node.nodeSize));
+  for (const b of pairedBlocks(doc, applied)) {
+    paired.add(b.prefix);
+    out.push(...blockSpecs(b.model, b.prefix, b.pos, b.nodeSize));
   }
   const starts = new Map(top.map((t) => [t.pos, t.node]));
   for (const [prefix, pos] of flowing) {
