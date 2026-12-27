@@ -346,7 +346,7 @@ wasn't previously written down):**
 - **A surface with a STATIC inline-style `transition`/`animation` is not a
   token-zeroing case — move the declaration into a stylesheet rule and guard
   THAT with the re-declare mechanism above.** #1396 did this for the rail
-  drag strip; #1425 did it for `.editor-scroll` (App.svelte) — the duration
+  drag strip (`layout/RailShell.svelte`); #1425 did it for `.editor-scroll` (App.svelte) — the duration
   itself never changed, only *where* it lives, so a stylesheet rule reaches it
   exactly as well as it reaches any other selector. Try this first; it keeps
   the guard local to the one selector instead of introducing a global token
@@ -382,10 +382,11 @@ which between them cover every `.svelte` and `.css` file under `src/client/` plu
 `index.html`:
 
 - `tests/design-system-impl/reduce-motion-guards.test.ts` — everything except
-  `App.svelte`.
-- `tests/design-system-impl/app-shell-reduce-motion-guards.test.ts` — `App.svelte`
-  alone, because its float-slide rules are guarded under a different selector that
-  needs a proof against the rail markup.
+  `App.svelte` and `layout/RailShell.svelte`.
+- `tests/design-system-impl/app-shell-reduce-motion-guards.test.ts` — those two
+  files, each against its own rules, because the rail's float-slide rules (in
+  `RailShell.svelte`) are guarded under a different selector that needs a proof
+  against the rail markup.
 
 Both DERIVE the set of motion-bearing rules from source rather than listing
 selectors, so a newly-added `transition` is covered the moment it is written. Four

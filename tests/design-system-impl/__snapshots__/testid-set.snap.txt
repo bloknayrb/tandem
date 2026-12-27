@@ -269,6 +269,7 @@ first-run-save-reason
 first-run-skip
 first-run-skip-secondary
 first-run-subtitle
+floating ? (side === "left" ? "rail-float-left" : "rail-float-right") : undefined
 font-by-extension-reset
 font-by-extension-row-{*}
 font-by-extension-section
@@ -347,7 +348,6 @@ kept-edits-banner
 kept-edits-banner-dismiss
 kept-edits-banner-view
 kept-edits-live
-left-outline-rail
 license-activate-error
 license-activate-input
 license-activate-submit
@@ -522,8 +522,6 @@ property-problem
 property-remove
 property-row
 property-value
-railFloat.left ? "rail-float-left" : undefined
-railFloat.right || railContent.revealOpen ? "rail-float-right" : undefined
 reachability-harness
 read-only-file-banner
 read-only-file-dismiss-btn
@@ -669,6 +667,8 @@ shortcut-recording-{*}
 shortcut-reset-{*}
 shortcut-row-{*}
 shortcuts-reset-all
+side === "left" ? "left-outline-rail" : undefined
+side === "left" ? "left-panel-resize-handle" : "panel-resize-handle"
 slash-command-menu
 source-view-annotation-warning
 source-view-container
@@ -700,7 +700,6 @@ tab-owner-release
 tab-owner-start
 tab-scroll-container
 tab-{*}
-testId ?? `{*}-panel-resize-handle`
 testid ? `{*}-toggle` : undefined
 text-size-{*}-btn
 theme-{*}-btn

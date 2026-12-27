@@ -4,7 +4,7 @@
  *
  * The stamp is `markUserChatRead`, called by `tandem_reply` and
  * `/api/channel-reply` — deliberately not folded into `appendClaudeChatMessage`,
- * whose third caller, the local-model collaborator, replies to EVERY user chat
+ * one of whose callers, the local-model collaborator, replies to EVERY user chat
  * with `replyTo` set: stamping on its behalf would hide each message from
  * Claude's inbox. The "append alone does not
  * stamp" case below is that caller's exact call shape.

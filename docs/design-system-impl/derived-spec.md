@@ -219,7 +219,7 @@ Each row:
   correcting.
 
   **True:** there IS an `overflow: hidden` track, and it IS absolutely
-  positioned — `.rail-full` in `App.svelte` is `position: absolute;
+  positioned — `.rail-full` in `layout/RailShell.svelte` is `position: absolute;
   inset-block: 0; display: flex; flex-direction: column; overflow: hidden`. The
   SidePanel is a descendant of it, via `PanelSlot`.
 

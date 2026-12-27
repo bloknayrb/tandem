@@ -529,13 +529,10 @@ export type RailSide = "left" | "right";
  * `rail-float-right`) cannot serve: they are conditional on the floating state,
  * so their absence does not mean the rail is closed.
  *
- * The right entry is NOT `right-panel-resize-handle`: App.svelte overrides the
- * snippet's default at the call site. That asymmetry is a documented blind spot
- * of the testid extractor (docs/design-system-impl/testid-manifest.md) — the
- * snapshot only ever sees the template form, so a rename of the call-site
- * literal slips past testid-coverage.test.ts and breaks specs at runtime with
- * nothing catching it at source level. Hence one copy, here — reference it
- * rather than re-typing either literal.
+ * The right entry is NOT `right-panel-resize-handle`: `layout/RailShell.svelte`
+ * names the two strips in one ternary, and the right one has no side prefix.
+ * Both literals are in the testid snapshot, so a rename there diffs it. One
+ * copy for the specs, here — reference it rather than re-typing either literal.
  */
 export const RAIL_HANDLE_TESTID: Record<RailSide, string> = {
   left: "left-panel-resize-handle",

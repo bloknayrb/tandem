@@ -27,7 +27,7 @@ aliases: [Test-selector manifest, testid manifest, data-testid]
    run tests/design-system-impl/testid-coverage.test.ts -u`) and committed in
    the same PR so the diff is reviewable.
 3. **Wrapper-prop passthroughs** (e.g. `ToolbarButton`, `ChipGroup`,
-   `CollapsibleSection`, `App.svelte#resizeHandle`) accept a testid prop and
+   `CollapsibleSection`) accept a testid prop and
    the literal value lives at the call site. The snapshot captures both the
    wrapper's templated form and the call sites' literal strings. `ChipGroup`
    (#798 A15) is fully templated. Its root (`{groupTestId}`) is a
@@ -55,21 +55,18 @@ selectors were added or removed and reviewers gate on the change.
 
 ## Known gaps
 
-- **Synthesized selectors from snippets.** `App.svelte#resizeHandle` snippet
-  produces `left-panel-resize-handle`, `right-panel-resize-handle`, and
-  `panel-resize-handle` (overridden via the snippet's `testId` arg) but the
-  extractor only sees the template form `testId ?? \`{*}-panel-resize-handle\``
-  in the snapshot. Renaming the snippet's literal `${side}-panel-resize-handle`
-  template would still trigger a diff (the snapshot line changes), but
-  renaming a call-site `testId="panel-resize-handle"` argument would slip
-  past this gate — the corresponding E2E test would still fail loudly.
+- **The rail drag strips.** `layout/RailShell.svelte` names them with a ternary
+  over its `side` prop (`left-panel-resize-handle`, and `panel-resize-handle`
+  for the right rail: there is no `right-panel-resize-handle`), so the snapshot
+  holds the expression, with both literal ids in it. Renaming either string
+  diffs the snapshot.
 - **Constants other than the two error-boundary ones** are not auto-resolved.
   If you add a new testid constant module, also add it to
   `CONSTANT_RESOLUTIONS` so the snapshot shows the literal selector instead
   of the identifier.
-- **Conditional expressions land verbatim.** `App.svelte`'s two rail shells
-  set their testid with a ternary (`rail-float-left` / `rail-float-right`, or
-  `undefined` when not floating), and the scan records each as a raw
+- **Conditional expressions land verbatim.** `layout/RailShell.svelte` sets
+  the rail shell's testid with a ternary (`rail-float-left` / `rail-float-right`, or
+  `undefined` when not floating), and the scan records it as a raw
   expression line rather than a selector. Renaming either string still diffs
   the snapshot, but the snapshot line is not a selector you can copy.
 - **`LinkEditor`'s `testIdPrefix`.** `editor/toolbar/LinkEditor.svelte` builds
@@ -273,8 +270,8 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `context-menu`, `context-submenu`, `context-menu-edit-{*}`,
   `context-menu-item-{*}` (the themed right-click menus, #1370)
 - `peek-strip-{*}`, `peek-dot-{*}` (one dot per annotation in the collapsed
-  rail's peek strip), `panel-edge-collapse-{*}` (resize-handle selectors
-  synthesized — see Known gaps)
+  rail's peek strip), `panel-edge-collapse-{*}` (the drag strips'
+  ids are in a ternary — see Known gaps)
 
 ### Chat panel
 - `chat-panel`, `chat-composer-input`, `chat-send-btn`, `clear-chat-btn`

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  * so nothing here could ever have contradicted it — carries an anti-pattern on
  * both rows reading "position absolute at rail bottom, never floats above the
  * rail's `overflow: hidden` track". Half of that is real: `.rail-full` in
- * `App.svelte` genuinely is `position: absolute` and `overflow: hidden`. The
+ * `layout/RailShell.svelte` genuinely is `position: absolute` and `overflow: hidden`. The
  * false half is that it says anything about the BARS, which are in normal flow
  * near the TOP of a panel that is its own scroller. A cluster-3.4 canvas drawn
  * from that sentence would place both bars where neither is.
@@ -50,7 +50,7 @@ describe("derived-spec 3.4 describes the batch/bulk layout that ships", () => {
   });
 
   it("neither bar is absolutely positioned", () => {
-    // The rail track above them IS absolute (`.rail-full` in `App.svelte`);
+    // The rail track above them IS absolute (`.rail-full` in `layout/RailShell.svelte`);
     // this pins only that the bars themselves are not, which is the half of
     // the manifest's anti-pattern that never matched.
     for (const [name, src] of [
@@ -80,7 +80,7 @@ describe("derived-spec 3.4 describes the batch/bulk layout that ships", () => {
     // The claim 3.4 rests on: the element the bars live in scrolls, so they
     // participate in its flow rather than floating over a separate track.
     // This does not (and must not) assert that nothing anywhere is
-    // `overflow: hidden` — `.rail-full` in `App.svelte` is exactly that.
+    // `overflow: hidden` — `.rail-full` in `layout/RailShell.svelte` is exactly that.
     expect(PANEL).toContain("overflow-y: auto");
     expect(PANEL).toContain("flex-direction: column");
     expect(PANEL, "the scroller must still carry the y-axis scroll fade").toContain(

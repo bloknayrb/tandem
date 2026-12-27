@@ -9,7 +9,8 @@ import { cssRulesBySelector, styleBlocks } from "../helpers/css-source";
  * The mechanic (the editor row sets no `align-items`, so it stretches its
  * children, and under stretch an item's margins inset its stretched cross size)
  * is documented on the shared `.rail-shell, .rail-resize-handle` rule in
- * App.svelte; this file pins the shape of that fix rather than re-explaining it.
+ * `layout/RailShell.svelte` (in App.svelte until the rails moved out of it);
+ * this file pins the shape of that fix rather than re-explaining it.
  *
  * What it pins, and why each half matters:
  *
@@ -33,12 +34,12 @@ import { cssRulesBySelector, styleBlocks } from "../helpers/css-source";
  */
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const APP_SVELTE = join(ROOT, "src", "client", "App.svelte");
+const RAIL_SHELL = join(ROOT, "src", "client", "layout", "RailShell.svelte");
 
 const SHELL = ".rail-shell";
 const STRIP = ".rail-resize-handle";
 
-const css = styleBlocks(APP_SVELTE);
+const css = styleBlocks(RAIL_SHELL);
 const rules = cssRulesBySelector(css);
 
 describe("#1396 rail clearance is declared once and shared", () => {
@@ -54,7 +55,7 @@ describe("#1396 rail clearance is declared once and shared", () => {
     // If a structural fix ever moves this clearance onto a wrapper element,
     // this assertion is SUPERSEDED, not violated — delete the block rather than
     // re-satisfying it. The geometry invariant lives in the E2E spec.
-    it(`declares ${token} once in App.svelte, shared by the shell and the strip`, () => {
+    it(`declares ${token} once in RailShell.svelte, shared by the shell and the strip`, () => {
       const declaring = rules.filter((r) => re.test(r.body));
       expect(declaring).toHaveLength(1);
       // Exact entries, not `includes`: a partial or prose match must not pass.
@@ -67,6 +68,11 @@ describe("#1396 rail clearance is declared once and shared", () => {
   // at the cozy density where the token also resolves to 60. It would overhang
   // by 8px at compact and spacious: the original bug, at two densities of three.
   it("gives the strip no vertical margin outside the shared rule", () => {
+    // Not vacuous: there are strip rules here to judge. Pointed at a file with
+    // none (App.svelte, after the rails moved out) this test would pass on nothing.
+    expect(
+      rules.filter((r) => r.selectors.some((s) => s.startsWith(STRIP))).length,
+    ).toBeGreaterThan(2);
     const offenders = rules.filter(
       (r) =>
         r.selectors.some((s) => s.startsWith(STRIP)) &&
@@ -78,7 +84,7 @@ describe("#1396 rail clearance is declared once and shared", () => {
 });
 
 describe("#1396 the strip's chrome lives in the stylesheet", () => {
-  const src = readFileSync(APP_SVELTE, "utf-8");
+  const src = readFileSync(RAIL_SHELL, "utf-8");
   const start = src.indexOf("{#snippet resizeHandle");
   const end = src.indexOf("{/snippet}", start);
 

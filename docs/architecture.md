@@ -1266,6 +1266,7 @@ Run as `tandem monitor` by the `experimental.monitors[]` entry of plugins from b
 
 - `shell/` -- Window chrome: `TitleBar.svelte` (Solo/Tandem toggle) and siblings
 - `layout/`, `status/`, `annotations/`, `keychain/`, `tauri/` -- layout model, status surfaces, annotation UI, keychain bridge, Tauri IPC wrappers
+- `layout/RailShell.svelte` -- one side rail's frame: the width-animated shell, the floating shadow, the full layer with its edge-collapse strip, and the drag strip beside it, with every style rule for those classes. Stateless: `App.svelte` owns the pin, float and resize state and passes the panel content and the peek layer in as snippets.
 - `layout/model.svelte.ts` -- `createLayoutModel`: both rails' **persisted** visibility, and the right rail's tab selection + pending badge (ADR-037 + Unit 10b). `rightVisible` is not "on screen" -- the float and chat-reveal terms live in `App.svelte`
 - `positions.ts` -- Unified client position module: `annotationToPmRange` (with `method` diagnostic), `pmSelectionToFlat`, `flatOffsetToPmPos`/`pmPosToFlatOffset`
 - Tiptap editor with collaboration extensions, connects to Hocuspocus via WebSocket (@hocuspocus/provider)
