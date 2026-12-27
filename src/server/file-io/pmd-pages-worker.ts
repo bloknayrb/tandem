@@ -60,6 +60,7 @@ import {
   pageHits,
   pageRanges,
 } from "./pmd/layout-hits.js";
+import { stripPage } from "./pmd/page-strip.js";
 import { checkPdf } from "./pmd/pdf-check.js";
 import { recordLayout } from "./pmd/record-layout.js";
 import { PmdSaveError } from "./pmd/save-error.js";
@@ -86,13 +87,22 @@ export type PagesRequest =
       /**
        * Match the words to the editor's blocks (ADR-063 rule 3), kept under
        * `token`; sent only while runs are offered, and never with hits off.
+       * `drop`: the same document's previous token, whose runs are now dead.
        */
-      /** `drop`: the same document's previous token, whose runs are now dead. */
       runs?: { token: string; editor: EditorBlocks; drop?: string };
     }
   /** Pages `from` to `from + count - 1` of the runs a live job kept under `token`. */
   | { id: number; kind: "runs"; token: string; key: string; from: number; count: number }
   | { id: number; kind: "page"; key: string; index: number }
+  /** Page `index` drawn without the words of the blocks `without` names, from `token`'s runs (plan step 2). */
+  | {
+      id: number;
+      kind: "page-without";
+      key: string;
+      token: string;
+      index: number;
+      without: number[];
+    }
   | { id: number; kind: "drop"; key: string }
   /** A kept layout's font assets (`pmd/font-assets.ts`); only the set's hash if it is `have`. */
   | { id: number; kind: "fonts-source"; key: string; have: string }
@@ -142,7 +152,9 @@ export type PagesFailure =
   /** `record`: the file has a problem that a recorded layout may not have. */
   | "invalid"
   /** `pdf`: the PDF links to targets a PDF from Tandem may not carry (`links`). */
-  | "links";
+  | "links"
+  /** `page-without`: an ordinal the token's runs do not hold. */
+  | "unknown-block";
 
 export type PagesReply =
   | {
@@ -157,6 +169,8 @@ export type PagesReply =
       source?: FontSource;
       fonts?: FontsOutcome;
       runs?: RunsAnswer;
+      /** `page-without`: the ordinals removed from the page, or null when it is drawn whole. */
+      removed?: number[] | null;
     }
   | { id: number; ok: false; failure: PagesFailure; links?: string[] };
 
@@ -239,6 +253,8 @@ function dispatch(message: PagesRequest): PagesReply {
       return engine ? liveReply(id, engine, message) : { id, ok: false, failure: "gone" };
     case "page":
       return pageReply(id, message.key, message.index);
+    case "page-without":
+      return pageWithoutReply(id, message);
     case "drop":
       forget(message.key);
       return { id, ok: true };
@@ -402,6 +418,38 @@ function pageReply(id: number, key: string, index: number): PagesReply {
   keep(key, entry);
   const svg = entry.layout.page(index);
   return { id, ok: true, svg, ...(entry.hits ? { hits: pageOf(entry, index) } : {}) };
+}
+
+/**
+ * A kept layout's page without the words of the blocks `without` names, from
+ * the runs kept under the request's own token, never another document's of
+ * the same text (rule 1). An ordinal those runs do not hold is refused; one
+ * with no run on this page is ignored. A page that cannot be stripped is
+ * drawn whole (`removed: null`), never refused (`pmd/page-strip.ts`).
+ */
+function pageWithoutReply(
+  id: number,
+  message: Extract<PagesRequest, { kind: "page-without" }>,
+): PagesReply {
+  const { key, token, index } = message;
+  const runs = keptRuns.get(token);
+  const entry = kept.get(key);
+  if (!runs || runs.key !== key || !entry) return { id, ok: false, failure: "gone" };
+  keep(key, entry);
+  const byOrdinal = new Map((runs.runs?.blocks ?? []).map((b) => [b.ordinal, b]));
+  const left = new Map<number, number>();
+  for (const o of message.without) {
+    const block = byOrdinal.get(o);
+    if (!block) return { id, ok: false, failure: "unknown-block" };
+    block.runs.forEach((r, i) => {
+      if (r.page === index) left.set(block.firstWord[i], o);
+    });
+  }
+  const page = runs.runs?.pages[index];
+  const svg = entry.layout.page(index);
+  const hits = entry.hits ? { hits: pageOf(entry, index) } : {};
+  if (!page) return { id, ok: true, svg, removed: null, ...hits };
+  return { id, ok: true, ...stripPage(svg, page, left), ...hits };
 }
 
 function layOutText(
