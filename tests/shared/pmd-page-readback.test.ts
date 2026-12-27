@@ -133,6 +133,18 @@ describe("advancesWholePixel", () => {
     expect(advancesWholePixel(widths(false))).toBe(false);
   });
 
+  it("finds advances rounded to whole device pixels at a pixel ratio above 1", () => {
+    // At a ratio of 2, each advance is a whole number of half CSS px.
+    const half = WHOLE_PIXEL_PROBE_SIZES.map(
+      (size) => (WHOLE_PIXEL_PROBE_REPEAT * Math.round(size * 0.553 * 2)) / 2,
+    );
+    expect(half.some((w) => !Number.isInteger(w))).toBe(true);
+    expect(advancesWholePixel(half)).toBe(false);
+    expect(advancesWholePixel(half, 2)).toBe(true);
+    expect(advancesWholePixel(widths(false), 2)).toBe(false);
+    expect(advancesWholePixel(widths(true), 1.25)).toBe(true);
+  });
+
   it("needs every size, each width whole and not empty", () => {
     const w = widths(true);
     expect(advancesWholePixel(w.slice(1))).toBe(false);

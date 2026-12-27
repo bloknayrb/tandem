@@ -354,7 +354,7 @@ async function main(): Promise<void> {
   // Printed, never hidden: each takes its step out of the passing steps.
   const startMisses: string[] = [];
   let measured = 0;
-  // The whole-pixel probe's answers, from every context at a pixel ratio of 1.
+  // The whole-pixel probe's answers, from every context (CSS and device pixels both judged).
   const probes = new Set<boolean>();
   const fit = { a: 0, perPt: 0 };
   // Closed however the run ends, so a failed page leaves no browser running.
@@ -386,7 +386,7 @@ async function main(): Promise<void> {
           } finally {
             await ctx.close();
           }
-          if (mode === "css") probes.add(out.wholePixel);
+          probes.add(out.wholePixel);
           if (out.failedFaces.length)
             problems.push(`${s.name}: faces ${out.failedFaces} failed to load`);
           if (out.missing.length)

@@ -127,10 +127,14 @@ export const WHOLE_PIXEL_PROBE_REPEAT = 23;
  * the system's font settings turn subpixel positioning off (ADR-063 rule 6);
  * the gaps are then drawn as letter-spacing on whole-pixel glyphs and cannot
  * meet the engine's starts, so editing is refused. True only when every width
- * is a whole pixel (within 1/128 px) and no width is empty: a subpixel browser
- * would have to land on a whole pixel at every size at once.
+ * is a whole pixel and no width is empty: a subpixel browser would have to
+ * land on a whole pixel at every size at once. A whole pixel is a CSS pixel or
+ * a device pixel (1/`dpr` CSS px), since a browser may round to either on a
+ * screen with a pixel ratio above 1; each within 1/128 of its own pixel.
  */
-export function advancesWholePixel(widths: readonly number[]): boolean {
+export function advancesWholePixel(widths: readonly number[], dpr = 1): boolean {
   if (widths.length !== WHOLE_PIXEL_PROBE_SIZES.length) return false;
-  return widths.every((w) => w > 0 && Math.abs(w - Math.round(w)) <= 1 / 128);
+  const whole = (scale: number) =>
+    widths.every((w) => w > 0 && Math.abs(w * scale - Math.round(w * scale)) <= 1 / 128);
+  return whole(1) || (Number.isFinite(dpr) && dpr > 0 && whole(dpr));
 }

@@ -183,7 +183,7 @@ describe("pmd-fidelity wiring", () => {
     expect(one).toBeGreaterThan(-1);
     expect(one).toBeLessThan(src.indexOf("if (!measure) {"));
     expect(src).toContain("if (wholePixel && !measure)");
-    expect(src).toContain('if (mode === "css") probes.add(out.wholePixel);');
+    expect(src).toContain("probes.add(out.wholePixel);");
   });
 
   it("skips only what reads the bounds file when it measures", () => {

@@ -100,7 +100,7 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     span.remove();
     return w;
   });
-  const wholePixel = rb.advancesWholePixel(probeWidths);
+  const wholePixel = rb.advancesWholePixel(probeWidths, window.devicePixelRatio);
   document.documentElement.style.zoom = String(input.cssZoom);
   document.body.style.margin = "0";
   const page = document.createElement("div");
@@ -130,8 +130,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
 
   const t0 = performance.now();
   // One line box per laid-out line, as the editable page draws it: each run a
-  // span in its own style, every gap (inside a run or across two) an empty
-  // inline-block, and the line placed at its first word's x.
+  // span in its own style, every gap (inside a run or across two) its
+  // separator text with the first character's letter-spacing and the rest
+  // with no width (an empty box for a word split in two runs), and the line
+  // placed at its first word's x.
   interface Line {
     div: HTMLDivElement;
     mark: HTMLSpanElement;
@@ -229,10 +231,11 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     const o = origin();
     return { left: (b.left - o.left) / scale, right: (b.right - o.left) / scale };
   };
+  const gapsFns = (window as unknown as { __gaps: Gaps }).__gaps;
   const set = (l: Line, k: number, g: GapStyleOf, advance: number | null) => {
     const el = l.gaps[k];
     if (advance !== null) {
-      el.style.letterSpacing = `${g.width + g.marginStart - advance}px`;
+      el.style.letterSpacing = `${gapsFns.letterSpacingOf(g, advance)}px`;
       return;
     }
     el.style.width = `${g.width}px`;

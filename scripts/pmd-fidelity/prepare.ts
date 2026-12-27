@@ -79,8 +79,9 @@ export interface Sample {
   lineRuns: number[][];
   /**
    * Per line (as `lineRuns`), per gap: what stands between the two words, from
-   * the block's text: `""` for a word split in two runs, one space for
-   * collapsible white space, the no-break spaces themselves. A line whose
+   * the block's text: `""` for a word split in two runs, else the gap's own
+   * characters (spaces and no-break spaces as they stand; a gap holding a tab
+   * or a soft line end, which the page refuses, as one space). A line whose
    * words were not found in the text is drawn with one space per gap.
    */
   separators: string[][];
@@ -260,8 +261,8 @@ function agreement(
     walked.set(block, found.next);
     // The gap's own characters, as the editable page draws them. A tab or a
     // soft line end between two words makes the page refuse the block
-    // (`blockModel`), so such a gap is drawn as one space, the width CSS
-    // collapses it to.
+    // (`blockModel`), so such a gap is drawn as one space: drawn as itself
+    // under white-space: pre it would be a tab stop or a line break.
     separators[i] = found.raw.map((r) => (/[\t\n]/.test(r) ? " " : r));
     found.classes.forEach((cls, k) => {
       const left = line[k];

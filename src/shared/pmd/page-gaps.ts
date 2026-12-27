@@ -1,8 +1,9 @@
 /**
  * The gaps between the words of an editable page (ADR "Editing a .pmd on its
  * laid-out pages", rule 1): every word's start comes from the engine's
- * record, and each gap between two words is an empty inline-block whose size
- * the editor sets. One function computes them for the product and for the
+ * record. A gap made of separator text is drawn as its first character's
+ * letter-spacing (`letterSpacingOf`), its other characters with no width; a
+ * word split in two runs has an empty box between them. One function computes them for the product and for the
  * fidelity check (`scripts/pmd-fidelity.ts`), so the check measures what the
  * product draws.
  *
@@ -11,6 +12,14 @@
  * from it.
  */
 
+/**
+ * The letter-spacing that draws `gap` on a separator character whose own
+ * glyph advance, read back with no letter-spacing, is `advance` CSS px.
+ */
+export function letterSpacingOf(gap: GapStyle, advance: number): number {
+  return gap.width + gap.marginStart - advance;
+}
+
 /** `v` CSS px snapped to the 1/64 px grid of a page drawn at `zoom`. */
 export function snap64(v: number, zoom: number): number {
   const unit = 64 * zoom;
@@ -18,7 +27,7 @@ export function snap64(v: number, zoom: number): number {
 }
 
 export interface GapStyle {
-  /** The inline-block's width, never negative. */
+  /** The gap's width, never negative (an empty box's width, or the lettered character's advance plus letter-spacing). */
   width: number;
   /** `margin-inline-start`: the part of a negative gap a width cannot hold. */
   marginStart: number;

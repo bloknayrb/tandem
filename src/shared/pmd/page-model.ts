@@ -17,8 +17,9 @@
  * glyph's end).
  *
  * Fails closed: anything the model cannot draw exactly (a word out of order
- * or out of the text, a character between two words that is not a space,
- * tab, soft line end or no-break space, a line the engine ends with a
+ * or out of the text, a character between two words that is not a space or
+ * a no-break space (a tab or a soft line end, drawn as itself under
+ * white-space: pre, would be a tab stop or a line break), a line the engine ends with a
  * hyphen it draws itself) returns null, and the block flows the browser's way.
  */
 
