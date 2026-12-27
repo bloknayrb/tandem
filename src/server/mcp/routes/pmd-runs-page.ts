@@ -20,11 +20,12 @@ type Query = { key: string; n: number; without: number[] };
  * Only from the live layout and its own runs token, as `/api/pmd/runs` (a key
  * that is not that layout answers 409, checked again after the worker), never
  * a disk layout (rule 1). With no runs, or under a conflict, the page is drawn
- * whole. Only when the page can be stripped are the ordinals checked: one the
- * runs do not hold answers 400, one with no run on page `n` is ignored, so the
- * window can send one list for every page (`removed: []` when none was on it).
- * Under a conflict, or with no runs, every list answers the whole page
- * (`removed: null`): the window then draws the whole page either way. A page that
+ * whole. Whenever the layout's runs were read, the ordinals are checked: one
+ * the runs do not hold answers 400, even for a page then drawn whole; one with
+ * no run on page `n` is ignored, so the window can send one list for every
+ * page (`removed: []` when none was on it). Under a conflict, or with no runs,
+ * every list answers the whole page (`removed: null`): the window then draws
+ * the whole page either way. A page that
  * cannot be stripped safely is drawn whole (`pmd/page-strip.ts`).
  *
  * The window's side (step 4): it shows such a page only while it still draws

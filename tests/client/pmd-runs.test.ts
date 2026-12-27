@@ -204,7 +204,7 @@ describe("loadStrippedPage", () => {
           true,
         ),
       ).toBeNull();
-    for (const removed of [[9], "3", [3, "7"]])
+    for (const removed of [[9], "3", [3, "7"], [7, 3], [3, 3]])
       expect(
         await loadStrippedPage(
           "d",
@@ -234,6 +234,10 @@ describe("loadStrippedPage", () => {
           true,
         ),
       ).toBeNull();
+    const badHits = reply(200, { ...page([3]), hits: "x" });
+    expect(
+      await loadStrippedPage("d", "k", 0, [3], badHits as unknown as typeof fetch, true),
+    ).toBeNull();
     const notSvg = reply(200, { ...page([3]), svg: "<script/>" });
     expect(
       await loadStrippedPage("d", "k", 0, [3], notSvg as unknown as typeof fetch, true),

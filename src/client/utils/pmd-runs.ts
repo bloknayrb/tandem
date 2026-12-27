@@ -221,9 +221,25 @@ function readStripped(data: unknown, without: readonly number[]): StrippedPage |
   const same =
     Array.isArray(echo) && echo.length === without.length && echo.every((o, i) => o === without[i]);
   if (!same || typeof body.svg !== "string" || !body.svg.startsWith("<svg ")) return null;
-  // `removed` must be null or a part of what was sent; anything else is not this request's page.
   const removed = body.removed ?? null;
-  if (removed !== null && !(Array.isArray(removed) && removed.every((o) => without.includes(o))))
-    return null;
-  return { svg: body.svg, hits: body.hits, removed };
+  if (removed !== null && !partOf(removed, without)) return null;
+  const hits = body.hits;
+  if (hits !== undefined && (typeof hits !== "object" || hits === null)) return null;
+  return { svg: body.svg, hits, removed };
+}
+
+/**
+ * Whether `removed` is strictly ascending and a part of `without` (itself
+ * ascending): what the server promises, so anything else is not this
+ * request's page. One pass over both.
+ */
+function partOf(removed: unknown, without: readonly number[]): boolean {
+  if (!Array.isArray(removed)) return false;
+  let j = 0;
+  for (const o of removed) {
+    while (j < without.length && without[j] < o) j++;
+    if (j === without.length || without[j] !== o) return false;
+    j++;
+  }
+  return true;
 }

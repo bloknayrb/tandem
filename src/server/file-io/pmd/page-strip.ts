@@ -268,7 +268,9 @@ function keepsRect(rect: RecordRect, link: RecordBox[], index: Lines): boolean {
   const owned = new Set(own);
   for (const l of link) for (const o of ownersOf(l, index.around(l))) owned.add(o);
   if (own.size === 0 && near.some((l) => l.owner !== KEPT && touches(rect, l))) whole();
-  if (![...owned].some((o) => o !== KEPT) || isBackground(rect, near)) return true;
+  // A file comment's highlight is never a background, however it is padded.
+  if (![...owned].some((o) => o !== KEPT) || (!rect.comment && isBackground(rect, near)))
+    return true;
   if (owned.size > 1) whole();
   if (link.length && !isUnderline(rect, near, owned)) whole();
   if (!link.length && !rect.comment) whole();

@@ -278,6 +278,17 @@ describe("stripPage fails closed", () => {
     expect(stripPage(svg, page, new Map([[1, 6]])).removed).toBeNull();
   });
 
+  it("removes a padded file comment's highlight with its block, never keeping it as a background", () => {
+    const hl = { x: 60000, y: 90000, w: 30000, h: 12000 };
+    const { page, svg } = twoLines(
+      [{ kind: "rect", ...hl, colour: "ffe98a", comment: true }],
+      [rect(hl.x, hl.y, hl.w, hl.h, "ffe98a")],
+    );
+    const out = stripPage(svg, page, new Map([[0, 5]]));
+    expect(out.removed).toEqual([5]);
+    expect(rectLines(out.svg)).toHaveLength(0);
+  });
+
   it("draws whole when the page's marks could not be read", () => {
     const { page, svg } = twoLines(null);
     expect(stripPage(svg, page, new Map([[0, 5]])).removed).toBeNull();
