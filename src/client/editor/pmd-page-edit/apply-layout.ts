@@ -102,6 +102,8 @@ export async function applyPageLayout(
       );
     return { kind: "refused", reason };
   };
+  // Nothing fetched or decoded while an input method composes: asked again later.
+  if (editor.view.composing) return { kind: "busy" };
   const pages = await livePages(documentId, ydoc, alive, engine);
   if (typeof pages === "string") return refuse(pages);
   // Before anything is sized by the page count, which the reply carries.

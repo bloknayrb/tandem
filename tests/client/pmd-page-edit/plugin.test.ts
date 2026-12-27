@@ -160,13 +160,22 @@ describe("pmdPageEditPlugin", () => {
     expect(e.state.doc.child(2).textContent).toBe("hxidden");
   });
 
+  it("redraws after a refusal, so a change the browser made does not stay on screen", async () => {
+    const { e } = setup("<p>one two</p><p>three four</p><p>hidden</p>");
+    apply(e);
+    const redrawn = vi.spyOn(e.view, "updateState");
+    e.view.dispatch(e.state.tr.insertText("x", topBlocks(e.state.doc)[2].pos + 2));
+    await Promise.resolve();
+    expect(redrawn).toHaveBeenCalledWith(e.state);
+  });
+
   it("refuses an input rule's transaction, and Enter goes in without one", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     apply(e);
     const rules = e.state.plugins.find((p) => (p.spec as { isInputRules?: boolean }).isInputRules);
     expect(rules).toBeDefined();
     const before = e.state.doc;
-    e.view.dispatch(e.state.tr.insertText("x", 2).setMeta(rules!, { transform: null }));
+    e.view.dispatch(e.state.tr.insertText("x", 2).setMeta("inputRule", true));
     expect(e.state.doc.eq(before)).toBe(true);
     // "```" then Enter: a new paragraph, not a code block.
     const end = topBlocks(e.state.doc)[1].pos + 1 + "three four".length;

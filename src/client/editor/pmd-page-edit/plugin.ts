@@ -29,6 +29,7 @@ import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
+import { redraw } from "../extensions/raw-join-guard.js";
 import {
   deletesTail,
   enterAtTail,
@@ -170,6 +171,7 @@ function applyTr(tr: Transaction, old: PageEditState): PageEditState {
 }
 
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
+  let current: EditorView | null = null;
   return new Plugin<PageEditState>({
     key: pmdPageEditKey,
     state: {
@@ -217,13 +219,26 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     filterTransaction: (tr, state) => {
       const st = pmdPageEditKey.getState(state);
       if (!st?.layout || tr.getMeta(ySyncPluginKey) !== undefined) return true;
-      // Whatever path reaches the input rules (Enter, a composition's end).
-      if (state.plugins.some((p) => isInputRules(p) && tr.getMeta(p) !== undefined)) return false;
-      if (!tr.docChanged) return true;
-      const tailed = hasTail(st.layout.applied)
-        ? tailedBlocks(state.doc, pairedBlocks(state.doc, st.layout.applied))
-        : [];
-      return keepsHidden(tr, st.collapsed, tailed);
+      // Whatever path reaches the input rules (Enter, a composition's end):
+      // Tiptap marks every rule's transaction so, undoable or not.
+      const refused =
+        tr.getMeta("inputRule") === true ||
+        (tr.docChanged &&
+          !keepsHidden(
+            tr,
+            st.collapsed,
+            hasTail(st.layout.applied)
+              ? tailedBlocks(state.doc, pairedBlocks(state.doc, st.layout.applied))
+              : [],
+          ));
+      if (!refused) return true;
+      // Tiptap returns before `updateState` when its root transaction is
+      // filtered out, so a change the browser already made (an input method,
+      // autocorrect) would stay on screen, unsaved. Redraw once the dispatch
+      // is over, as raw-join-guard does.
+      const view = current;
+      if (view) queueMicrotask(() => redraw(view));
+      return false;
     },
     appendTransaction: (trs, old, state) => {
       const st = pmdPageEditKey.getState(state);
@@ -245,7 +260,17 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
           : null)
       );
     },
-    view: (view) => new PageEditView(view, opts),
+    view: (view) => {
+      current = view;
+      const v = new PageEditView(view, opts);
+      return {
+        update: (u) => v.update(u),
+        destroy: () => {
+          current = null;
+          v.destroy();
+        },
+      };
+    },
   });
 }
 
@@ -253,10 +278,16 @@ function isInputRules(p: Plugin): boolean {
   return (p.spec as { isInputRules?: boolean }).isInputRules === true;
 }
 
-/** Runs `call` on each plugin after this one but the input rules, until one handles it. */
+/**
+ * Runs `call` on each plugin after this one but the input rules, until one
+ * handles it (the ones before it have answered already, as ProseMirror asks
+ * plugins in order).
+ */
 function othersHandle(view: EditorView, call: (p: Plugin) => boolean | void): boolean {
-  for (const p of view.state.plugins) {
-    if (p.spec.key === pmdPageEditKey || isInputRules(p)) continue;
+  const plugins = view.state.plugins;
+  const me = plugins.findIndex((p) => p.spec.key === pmdPageEditKey);
+  for (const p of plugins.slice(me + 1)) {
+    if (isInputRules(p)) continue;
     if (call(p)) return true;
   }
   return false;
@@ -422,8 +453,10 @@ class PageEditView {
       return;
     }
     // Not marked as measured: the composition's end rebuilds the decorations
-    // (see compositionend below), and this runs again with them.
-    if (view.composing) return;
+    // (see compositionend below), and this runs again with them. Mapped
+    // decorations sit at offsets read before the composed text, so no pass
+    // runs on them either.
+    if (view.composing || st.mapped) return;
     this.last = st.decos;
     const u = st.layout.underlay;
     const snapZoom = this.opts.zoom();
@@ -521,6 +554,7 @@ class PageEditView {
     this.pages.clear();
     this.known.clear();
     this.layer.remove();
+    if (this.held === this.shown) this.held = null;
     if (this.shown) releaseUnderlay(this.shown);
     this.shown = null;
     this.measuredAt = null;

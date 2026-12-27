@@ -206,7 +206,7 @@ export function verticalTarget(
   for (
     let p = start + words[0].from;
     p <= last;
-    p = p < last ? start + charEnd(text, p - start) : p + 1
+    p = p < last ? Math.min(start + charEnd(text, p - start), last) : p + 1
   ) {
     const d = Math.abs(xAt(p) - goalX);
     if (d < bestD) {
