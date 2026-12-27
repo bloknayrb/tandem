@@ -178,14 +178,16 @@ describe("pmd-fidelity wiring", () => {
     // whole-pixel advances (the window refuses editing there, ADR-063 rule 6);
     // a leg with bounds fails on whole-pixel advances.
     const one = src.indexOf(
-      'else if (!passing.includes(1) && !zoomOneWhole) problems.push("zoom 1 did not pass");',
+      'else if (!passing.includes(1) && zoomOneBad) problems.push("zoom 1 did not pass");',
     );
     expect(one).toBeGreaterThan(-1);
     expect(one).toBeLessThan(src.indexOf("if (!measure) {"));
     expect(src).toContain("if (wholePixel && !measure)");
     // Judged per page: a whole-pixel page takes its step out, and zoom 1 is
-    // excused only when every page drawn at zoom 1 is whole-pixel.
-    expect(src).toContain("if (zoom === 1 && !whole) zoomOneWhole = false;");
+    // excused only when every zoom-1 page that is not whole-pixel passed.
+    expect(src).toContain(
+      "if (zoom === 1 && !whole && (r.failures.length || r.misses.length)) zoomOneBad = true;",
+    );
   });
 
   it("skips only what reads the bounds file when it measures", () => {

@@ -40,6 +40,9 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
     "font-feature-settings",
     "font-kerning",
     "font-variant-ligatures",
+    "font-weight",
+    "font-style",
+    "font-synthesis",
   ],
   gap: ["letter-spacing"],
   zero: ["display", "width", "overflow", "white-space"],
@@ -81,6 +84,13 @@ export function runCss(run: ModelRun, family: string): Declarations {
     // `font-variant-ligatures: none` (tiptap-base.css) must not win here.
     ["font-kerning", "normal"],
     ["font-variant-ligatures", "normal"],
+    // Each face is loaded at weight 400 and normal style, and its own glyphs
+    // are already bold or italic where the file says so. A heading or a
+    // bold or italic mark around the run must not make the browser fake it
+    // again (thicker glyphs, and wider advances in WebKit).
+    ["font-weight", "400"],
+    ["font-style", "normal"],
+    ["font-synthesis", "none"],
   ];
 }
 

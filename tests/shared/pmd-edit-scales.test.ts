@@ -33,5 +33,8 @@ describe("PMD_EDIT_SCALES (ADR-063 rule 7)", () => {
     expect(editScaleChecked("msedge", 0.4)).toBe(false);
     expect(editScaleChecked("msedge", Number.NaN)).toBe(false);
     expect(editScaleChecked("chromium", 1)).toBe(false);
+    // An engine the record does not name, reaching here past the type.
+    expect(editScaleChecked("firefox" as "msedge", 1)).toBe(false);
+    expect(editScaleChecked("toString" as "msedge", 1)).toBe(false);
   });
 });

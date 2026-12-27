@@ -33,7 +33,9 @@ export function editScaleChecked(
   scale: number,
   scales: Readonly<Record<PmdPagesEngine, readonly number[]>> = PMD_EDIT_SCALES,
 ): boolean {
-  if (!Number.isFinite(scale)) return false;
+  // Refuses what it does not know, even past the type: an engine name from a
+  // reply or a user agent may reach here under a cast.
+  if (!Number.isFinite(scale) || !Object.hasOwn(scales, engine)) return false;
   const name = Number(scale.toFixed(2));
   const exact = name === 0.67 ? 2 / 3 : name;
   return Math.abs(scale - exact) < 1e-6 && scales[engine].includes(name);

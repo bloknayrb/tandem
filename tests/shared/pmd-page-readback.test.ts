@@ -144,6 +144,18 @@ describe("advancesWholePixel", () => {
     expect(advancesWholePixel(widths(true), 1.25)).toBe(true);
   });
 
+  it("allows one LayoutUnit at a fractional pixel ratio", () => {
+    // Whole device pixels at p/q, read back snapped to the 1/64 CSS px grid.
+    for (const dpr of [1.25, 1.5, 1.75]) {
+      const snapped = WHOLE_PIXEL_PROBE_SIZES.map((size) => {
+        const devicePx = WHOLE_PIXEL_PROBE_REPEAT * Math.round(size * 0.553 * dpr);
+        return Math.round((devicePx / dpr) * 64) / 64;
+      });
+      expect(advancesWholePixel(snapped, dpr)).toBe(true);
+      expect(advancesWholePixel(widths(false), dpr)).toBe(false);
+    }
+  });
+
   it("needs every size, each width whole and not empty", () => {
     const w = widths(true);
     expect(advancesWholePixel(w.slice(1))).toBe(false);

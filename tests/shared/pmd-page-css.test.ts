@@ -57,6 +57,14 @@ describe("page CSS (ADR-063 rule 9)", () => {
   });
 
   it("refuses values that did not come from a checked record", () => {
+    // A heading or a bold or italic mark around the run cannot fake bold or italic.
+    expect(runCss(run, family)).toEqual(
+      expect.arrayContaining([
+        ["font-weight", "400"],
+        ["font-style", "normal"],
+        ["font-synthesis", "none"],
+      ]),
+    );
     expect(() => runCss(run, "Arial")).toThrow();
     expect(() => runCss({ ...run, colour: "red" }, family)).toThrow();
     expect(() => runCss({ ...run, features: [["li;a", 1]] }, family)).toThrow();

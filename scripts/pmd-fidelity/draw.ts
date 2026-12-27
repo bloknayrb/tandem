@@ -3,8 +3,8 @@
  * editable page does (one text node per word; each gap its own separator
  * text, the first character carrying the letter-spacing that brings the next
  * word to its record start and the rest drawn with no width, as
- * `src/shared/pmd/page-model.ts` lays it out; a word split in two runs an
- * empty inline-block), with lengths from `src/shared/pmd/page-gaps.ts`, then
+ * `src/shared/pmd/page-model.ts` lays it out; a word split in two runs a
+ * margin-inline-start on the second part's first character), with lengths from `src/shared/pmd/page-gaps.ts`, then
  * measures every word's start, end and baseline against the page origin with
  * `Range`.
  *
@@ -48,7 +48,7 @@ export interface DrawOutput {
   missing: string[];
   /**
    * `advancesWholePixel` at this page's pixel ratio, probed before the zoom is
-   * set, in the first face that loaded and holds the probe glyph; null if none.
+   * set, in the first face that loaded and holds a probe glyph; null if none.
    */
   wholePixel: boolean | null;
   ms: number;
@@ -98,17 +98,25 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   // system font; null when no face qualifies.
   const rb = (window as unknown as { __readback: Readback }).__readback;
   const glyphCanvas = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
-  const holdsN = (family: string) => {
+  const holds = (family: string, ch: string) => {
     glyphCanvas.font = `64px ${family}, monospace`;
-    const a = glyphCanvas.measureText("n").width;
+    const a = glyphCanvas.measureText(ch).width;
     glyphCanvas.font = `64px ${family}, serif`;
-    return Math.abs(a - glyphCanvas.measureText("n").width) <= 1e-6;
+    return Math.abs(a - glyphCanvas.measureText(ch).width) <= 1e-6;
   };
-  const probeFamily = families.find((f, i) => !failedFaces.includes(i) && holdsN(f));
+  // "n" where a face has it, else each run's first character in its own face.
+  const candidates: [number, string][] = [
+    ...families.map((_, i): [number, string] => [i, "n"]),
+    ...input.runs.map((r): [number, string] => [r.face, Array.from(r.words[0]?.text ?? " ")[0]]),
+  ];
+  const probeGlyph = candidates.find(
+    ([f, ch]) => ch.trim() !== "" && !failedFaces.includes(f) && holds(families[f], ch),
+  );
+  const probeFamily = probeGlyph ? families[probeGlyph[0]] : undefined;
   const probeWidths = rb.WHOLE_PIXEL_PROBE_SIZES.map((size) => {
     const span = document.createElement("span");
     span.style.cssText = `position:absolute;white-space:pre;font:${size}px ${probeFamily ?? "serif"}`;
-    span.textContent = "n".repeat(rb.WHOLE_PIXEL_PROBE_REPEAT);
+    span.textContent = (probeGlyph?.[1] ?? "n").repeat(rb.WHOLE_PIXEL_PROBE_REPEAT);
     document.body.append(span);
     const w = span.getBoundingClientRect().width;
     span.remove();
@@ -147,18 +155,22 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   // One line box per laid-out line, as the editable page draws it: each run a
   // span in its own style, every gap (inside a run or across two) its
   // separator text with the first character's letter-spacing and the rest
-  // with no width (an empty box for a word split in two runs), and the line
+  // with no width (a margin on the second part's first character for a word split in two runs), and the line
   // placed at its first word's x.
   interface Line {
     div: HTMLDivElement;
     mark: HTMLSpanElement;
-    texts: Text[];
+    /** Each word's text: its first and last text node (two when its first character carries a split word's margin). */
+    texts: { from: Text; to: Text }[];
     /** Each text's record x, pt. */
     xs: number[];
     /** Each text's run and word. */
     refs: [number, number][];
     gaps: HTMLSpanElement[];
-    /** Per gap: whether it is separator text (letter-spacing) rather than an empty box. */
+    /**
+     * Per gap: whether it is separator text (letter-spacing) rather than a
+     * split word's margin on the next word's first character.
+     */
     textual: boolean[];
     baseline: number;
   }
@@ -190,6 +202,7 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       const span = document.createElement("span");
       span.style.cssText = style(run);
       run.words.forEach((w, k) => {
+        let splitGap: HTMLSpanElement | null = null;
         if (line.texts.length > 0) {
           const sep = seps[line.gaps.length] ?? " ";
           const gap = document.createElement("span");
@@ -197,8 +210,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
           // product draws it (page-model.ts `pieces`: a run covers the gap after it).
           const holder = k > 0 ? span : (prevSpan ?? div);
           if (sep === "") {
-            gap.style.cssText = "display:inline-block;width:0;height:0";
-            holder.append(gap);
+            // A word split in two runs: the gap is the second part's first
+            // character's margin-inline-start, as page-model.ts draws it (a
+            // `margin` piece); appended below, with the word.
+            splitGap = gap;
           } else {
             // The first character keeps its glyph; the rest have no width.
             gap.textContent = sep[0];
@@ -215,9 +230,20 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
           line.textual.push(sep !== "");
         }
         if (k === 0) div.append(span);
-        const t = document.createTextNode(w.text);
-        span.append(t);
-        line.texts.push(t);
+        if (splitGap) {
+          const gap = splitGap;
+          const [head, ...rest] = Array.from(w.text);
+          const from = document.createTextNode(head);
+          gap.append(from);
+          span.append(gap);
+          const to = rest.length ? document.createTextNode(rest.join("")) : from;
+          if (to !== from) span.append(to);
+          line.texts.push({ from, to });
+        } else {
+          const t = document.createTextNode(w.text);
+          span.append(t);
+          line.texts.push({ from: t, to: t });
+        }
         line.xs.push(w.x);
         line.refs.push([id, k]);
       });
@@ -239,9 +265,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   const scale = scaleBox.getBoundingClientRect().width / 960;
   scaleBox.remove();
   const origin = () => page.getBoundingClientRect();
-  const rect = (t: Text) => {
+  const rect = (t: { from: Text; to: Text }) => {
     const r = document.createRange();
-    r.selectNodeContents(t);
+    r.setStart(t.from, 0);
+    r.setEnd(t.to, t.to.length);
     const b = r.getBoundingClientRect();
     const o = origin();
     return { left: (b.left - o.left) / scale, right: (b.right - o.left) / scale };
@@ -252,8 +279,7 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       el.style.letterSpacing = `${letterSpacing}px`;
       return;
     }
-    el.style.width = `${g.width}px`;
-    el.style.marginInlineStart = `${g.marginStart}px`;
+    el.style.marginInlineStart = `${g.width + g.marginStart}px`;
   };
 
   // Each line's top from its baseline mark, then the gaps by the shared
@@ -278,10 +304,7 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
         lines.forEach((l) =>
           l.gaps.forEach((el, k) => {
             if (l.textual[k]) el.style.letterSpacing = "";
-            else {
-              el.style.width = "0px";
-              el.style.marginInlineStart = "0px";
-            }
+            else el.style.marginInlineStart = "0px";
           }),
         ),
       write: (i, k, g, letterSpacing) => set(lines[i], k, g, letterSpacing),

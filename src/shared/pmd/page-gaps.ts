@@ -3,7 +3,8 @@
  * laid-out pages", rule 1): every word's start comes from the engine's
  * record. A gap made of separator text is drawn as its first character's
  * letter-spacing (computed by `readBack` in `page-readback.ts`), its other characters with no width; a
- * word split in two runs has an empty box between them. One function computes them for the product and for the
+ * word split in two runs carries its gap as the second part's first
+ * character's margin-inline-start. One function computes them for the product and for the
  * fidelity check (`scripts/pmd-fidelity.ts`), so the check measures what the
  * product draws.
  *
@@ -19,7 +20,7 @@ export function snap64(v: number, zoom: number): number {
 }
 
 export interface GapStyle {
-  /** The gap's width, never negative (an empty box's width, or the lettered character's advance plus letter-spacing). */
+  /** The gap's width, never negative (with `marginStart`, a split word's margin; or the lettered character's advance plus letter-spacing). */
   width: number;
   /** `margin-inline-start`: the part of a negative gap a width cannot hold. */
   marginStart: number;

@@ -5,7 +5,7 @@
  * import nothing at run time: the gap functions are passed in).
  *
  * Whole-page passes, never one read per gap: reset every gap, read every word with every gap
- * at its glyph's own advance (an empty box for a word split in two runs);
+ * at its glyph's own advance (no margin on a split word's second part);
  * write every gap from each word's own width as if every earlier word sat at
  * its record start; then `corrections` times read again and correct each gap
  * by its own share of the miss; after a last read put each line back in the
@@ -22,14 +22,14 @@ import type { GapStyle } from "./page-gaps.js";
 export interface ReadbackLine {
   /** Each word's record start, CSS px from the page's left edge. */
   xs: number[];
-  /** Per gap: separator text (true) or an empty box (false). */
+  /** Per gap: separator text (true) or a split word's margin (false). */
   textual: boolean[];
 }
 
 export interface ReadbackIO {
   /**
    * Draw every textual gap at its glyph's own advance (no letter-spacing) and
-   * every box empty. Called first, so a read-back run again (fonts loaded, the
+   * every split word's margin zero. Called first, so a read-back run again (fonts loaded, the
    * zoom changed) takes each advance from the bare glyph, not from the glyph
    * plus the letter-spacing an earlier run left.
    */
@@ -38,7 +38,7 @@ export interface ReadbackIO {
   read(): { starts: number[][]; ends: number[][] };
   /**
    * Draw gap `k` of line `line`: a textual gap as `letterSpacing` on its first
-   * character, a box (`letterSpacing` null) from `gap`'s width and margin.
+   * character, a split word's margin (`letterSpacing` null) as `gap`'s width plus margin.
    */
   write(line: number, k: number, gap: GapStyle, letterSpacing: number | null): void;
 }
@@ -52,7 +52,7 @@ export interface GapFns {
 export interface ReadbackResult {
   /** Per line, per gap: the style left drawn. */
   gaps: GapStyle[][];
-  /** Per line, per gap: the textual gap's glyph advance (0 for a box). */
+  /** Per line, per gap: the textual gap's glyph advance (0 for a split word). */
   advances: number[][];
   /** Per line: its worst start miss in the state left drawn, CSS px. */
   worst: number[];
@@ -134,11 +134,14 @@ export const WHOLE_PIXEL_PROBE_REPEAT = 23;
  * is a whole pixel and no width is empty: a subpixel browser would have to
  * land on a whole pixel at every size at once. A whole pixel is a CSS pixel or
  * a device pixel (1/`dpr` CSS px), since a browser may round to either on a
- * screen with a pixel ratio above 1; each within 1/128 of its own pixel.
+ * screen with a pixel ratio above 1; each within one 1/64 CSS px LayoutUnit.
  */
 export function advancesWholePixel(widths: readonly number[], dpr = 1): boolean {
   if (widths.length !== WHOLE_PIXEL_PROBE_SIZES.length) return false;
+  // Widths are read on the 1/64 CSS px LayoutUnit grid, so a sum of whole
+  // device pixels can sit up to a unit off one (at a ratio of 1.75, 23 whole
+  // device pixels are k/1.75 CSS px, snapped): judge within one unit.
   const whole = (scale: number) =>
-    widths.every((w) => w > 0 && Math.abs(w * scale - Math.round(w * scale)) <= 1 / 128);
+    widths.every((w) => w > 0 && Math.abs(w - Math.round(w * scale) / scale) <= 1 / 64 + 1e-9);
   return whole(1) || (Number.isFinite(dpr) && dpr > 0 && whole(dpr));
 }

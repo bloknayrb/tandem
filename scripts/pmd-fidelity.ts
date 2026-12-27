@@ -356,9 +356,10 @@ async function main(): Promise<void> {
   let measured = 0;
   // Pages whose whole-pixel probe found rounded advances (ADR-063 rule 6: the
   // window refuses editing there). Such a page takes its step out, and zoom 1
-  // need not pass when every page drawn at zoom 1 is one.
+  // is excused when every zoom-1 page that is not one passed.
   const wholePages: string[] = [];
-  let zoomOneWhole = true;
+  let zoomOneBad = false;
+  const unprobed = new Set<string>();
   const fit = { a: 0, perPt: 0 };
   // Closed however the run ends, so a failed page leaves no browser running.
   try {
@@ -389,11 +390,11 @@ async function main(): Promise<void> {
           } finally {
             await ctx.close();
           }
-          if (out.wholePixel === null)
-            problems.push(`${s.name}: no loaded face holds the whole-pixel probe's glyph`);
+          // Not probed (no loaded face holds a probe glyph): judged as
+          // subpixel, so a whole-pixel browser still fails on its starts.
+          if (out.wholePixel === null) unprobed.add(s.name);
           const whole = out.wholePixel === true;
           if (whole) wholePages.push(`z ${zoom.toFixed(2)} ${mode} ${s.name}`);
-          if (zoom === 1 && !whole) zoomOneWhole = false;
           if (out.failedFaces.length)
             problems.push(`${s.name}: faces ${out.failedFaces} failed to load`);
           if (out.missing.length)
@@ -413,6 +414,7 @@ async function main(): Promise<void> {
           stepFit.a = Math.max(stepFit.a, r.worstWidth);
           stepFit.perPt = Math.max(stepFit.perPt, r.worstPerPt);
           if (whole || r.failures.length || r.misses.length) stepOk = false;
+          if (zoom === 1 && !whole && (r.failures.length || r.misses.length)) zoomOneBad = true;
           if (!whole)
             for (const m of r.misses.slice(0, 3))
               startMisses.push(
@@ -464,7 +466,8 @@ async function main(): Promise<void> {
   // exception, and only while measuring: a judged leg must draw subpixel.
   if (wholePixel && !measure)
     problems.push("glyph advances are whole pixels: a leg with bounds must draw subpixel advances");
-  else if (!passing.includes(1) && !zoomOneWhole) problems.push("zoom 1 did not pass");
+  else if (!passing.includes(1) && zoomOneBad) problems.push("zoom 1 did not pass");
+  if (unprobed.size) console.log(`not probed (no face holds a probe glyph): ${[...unprobed]}`);
   console.log(
     `measured (judged faces, passing steps): worst width ${fit.a.toFixed(4)} pt, least k at a = ${FIT_A} pt ${fit.perPt.toExponential(2)}`,
   );
