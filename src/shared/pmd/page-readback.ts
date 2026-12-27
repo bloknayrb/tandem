@@ -103,3 +103,26 @@ export function readBack(
   });
   return { gaps, advances, worst: best.map((b) => b.worst) };
 }
+
+/**
+ * Text sizes, CSS px, at which `advancesWholePixel` is asked: chosen so a
+ * subpixel advance of an ordinary glyph lands off a whole pixel at most of them.
+ */
+export const WHOLE_PIXEL_PROBE_SIZES = [10.3, 11.7, 13.1, 14.9, 17.3] as const;
+/** How many times the probe glyph is repeated at each size. */
+export const WHOLE_PIXEL_PROBE_REPEAT = 23;
+
+/**
+ * Whether the browser rounds glyph advances to whole CSS pixels, from the
+ * widths of one glyph repeated `WHOLE_PIXEL_PROBE_REPEAT` times at each of
+ * `WHOLE_PIXEL_PROBE_SIZES` (CSS px, at zoom 1). Linux Chromium does this when
+ * the system's font settings turn subpixel positioning off (ADR-063 rule 6);
+ * the gaps are then drawn as letter-spacing on whole-pixel glyphs and cannot
+ * meet the engine's starts, so editing is refused. True only when every width
+ * is a whole pixel (within 1/128 px) and no width is empty: a subpixel browser
+ * would have to land on a whole pixel at every size at once.
+ */
+export function advancesWholePixel(widths: readonly number[]): boolean {
+  if (widths.length !== WHOLE_PIXEL_PROBE_SIZES.length) return false;
+  return widths.every((w) => w > 0 && Math.abs(w - Math.round(w)) <= 1 / 128);
+}

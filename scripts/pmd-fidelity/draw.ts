@@ -46,6 +46,8 @@ export interface DrawOutput {
   failedFaces: number[];
   /** Characters whose glyph the face does not hold, as `face:char`. */
   missing: string[];
+  /** `advancesWholePixel` of the first face, probed at zoom 1 before the zoom is set. */
+  wholePixel: boolean;
   ms: number;
 }
 
@@ -87,6 +89,18 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       failedFaces.push(i);
     }
   }
+  // Probed before the zoom is set: the probe's sizes are CSS px at zoom 1.
+  const rb = (window as unknown as { __readback: Readback }).__readback;
+  const probeWidths = rb.WHOLE_PIXEL_PROBE_SIZES.map((size) => {
+    const span = document.createElement("span");
+    span.style.cssText = `position:absolute;white-space:pre;font:${size}px ${families[0] ?? "serif"}`;
+    span.textContent = "n".repeat(rb.WHOLE_PIXEL_PROBE_REPEAT);
+    document.body.append(span);
+    const w = span.getBoundingClientRect().width;
+    span.remove();
+    return w;
+  });
+  const wholePixel = rb.advancesWholePixel(probeWidths);
   document.documentElement.style.zoom = String(input.cssZoom);
   document.body.style.margin = "0";
   const page = document.createElement("div");
@@ -262,5 +276,5 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       baselines[run] = base;
     });
   }
-  return { words, baselines, failedFaces, missing, ms };
+  return { words, baselines, failedFaces, missing, wholePixel, ms };
 }

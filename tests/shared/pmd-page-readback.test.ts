@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as gaps from "../../src/shared/pmd/page-gaps.js";
-import { readBack } from "../../src/shared/pmd/page-readback.js";
+import {
+  advancesWholePixel,
+  readBack,
+  WHOLE_PIXEL_PROBE_REPEAT,
+  WHOLE_PIXEL_PROBE_SIZES,
+} from "../../src/shared/pmd/page-readback.js";
 
 /**
  * A fake browser: each line lays its words out left to right from x0, each
@@ -81,5 +86,30 @@ describe("readBack", () => {
     const again = page.io.read().starts[0][1];
     expect(Math.abs(again - 13)).toBeLessThan(1 / 64);
     expect(out.gaps[0][0].width).toBe(first);
+  });
+});
+
+describe("advancesWholePixel", () => {
+  // An "n" advance is about 0.55 em in an ordinary face.
+  const widths = (round: boolean) =>
+    WHOLE_PIXEL_PROBE_SIZES.map((size) => {
+      const adv = size * 0.553;
+      return WHOLE_PIXEL_PROBE_REPEAT * (round ? Math.round(adv) : adv);
+    });
+
+  it("finds advances rounded to whole pixels", () => {
+    expect(advancesWholePixel(widths(true))).toBe(true);
+  });
+
+  it("does not call subpixel advances whole-pixel", () => {
+    expect(widths(false).some((w) => Math.abs(w - Math.round(w)) > 1 / 128)).toBe(true);
+    expect(advancesWholePixel(widths(false))).toBe(false);
+  });
+
+  it("needs every size, each width whole and not empty", () => {
+    const w = widths(true);
+    expect(advancesWholePixel(w.slice(1))).toBe(false);
+    expect(advancesWholePixel(w.map((x, i) => (i === 2 ? x + 0.3 : x)))).toBe(false);
+    expect(advancesWholePixel(w.map(() => 0))).toBe(false);
   });
 });
