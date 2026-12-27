@@ -82,6 +82,14 @@ describe("publishFile", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("removes its own temp when the rename, not the create, answers EEXIST", async () => {
+    vi.spyOn(fs.promises, "rename").mockRejectedValueOnce(
+      Object.assign(new Error("EEXIST"), { code: "EEXIST", syscall: "rename" }),
+    );
+    await expect(publishFile(temp, dest, "one")).rejects.toMatchObject({ code: "EEXIST" });
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("publishes on a filesystem that cannot fsync", async () => {
     const real = fs.promises.writeFile.bind(fs.promises);
     vi.spyOn(fs.promises, "writeFile").mockImplementationOnce(async (p, data, opts) => {
@@ -152,6 +160,31 @@ describe("publishFileSync", () => {
     });
     expect(() => publishFileSync(temp, dest, "one")).toThrow(/EPERM/);
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("removes its own temp when the rename, not the create, answers EEXIST", () => {
+    vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+      throw Object.assign(new Error("EEXIST"), { code: "EEXIST", syscall: "rename" });
+    });
+    expect(() => publishFileSync(temp, dest, "one")).toThrow(/EEXIST/);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("replaces an existing destination", () => {
+    fs.writeFileSync(dest, "old");
+    publishFileSync(temp, dest, "new");
+    expect(fs.readFileSync(dest, "utf8")).toBe("new");
+  });
+
+  it.skipIf(process.platform === "win32")("publishes owner-only, never through a link", () => {
+    const victim = path.join(dir, "victim");
+    fs.writeFileSync(victim, "untouched");
+    fs.symlinkSync(victim, temp);
+    expect(() => publishFileSync(temp, dest, "new")).toThrow(/EEXIST/);
+    expect(fs.readFileSync(victim, "utf8")).toBe("untouched");
+    fs.unlinkSync(temp);
+    publishFileSync(temp, dest, "new");
+    expect(fs.statSync(dest).mode & 0o777).toBe(0o600);
   });
 
   it("publishes on a filesystem that cannot fsync", () => {

@@ -37,9 +37,14 @@ export interface PublishOptions {
   anyFlushFailure?: boolean;
 }
 
-/** Only the `wx` create answers EEXIST here: a rename replaces its target. */
+/**
+ * The `wx` create found the name taken. The syscall is checked too: on Windows
+ * and some network filesystems a rename can also answer EEXIST, and that temp
+ * is this call's to remove.
+ */
 function isNameTaken(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | undefined)?.code === "EEXIST";
+  const e = err as NodeJS.ErrnoException | undefined;
+  return e?.code === "EEXIST" && e.syscall === "open";
 }
 
 export async function publishFile(
@@ -70,7 +75,7 @@ export function publishFileSync(temp: string, dest: string, data: string | Uint8
     try {
       if (!isNameTaken(err)) fs.rmSync(temp, { force: true });
     } catch {
-      // Best effort: the reaper takes an orphaned temp file.
+      // Best effort: an orphaned temp file is never read as the destination.
     }
     throw err;
   }

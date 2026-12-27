@@ -699,6 +699,48 @@ describe("callers of the shared client-config replace", () => {
   });
 });
 
+/**
+ * Who may import the shared temp-then-rename helper. It writes wherever its
+ * caller says, and the durable-write pattern sees only a call spelled
+ * `publishFile…(`, so an aliased import would be a writer the census cannot
+ * count. A new importer is a new durable writer: name it here and give it its
+ * row above. None of these writes a Claude config file.
+ */
+const PUBLISH_FILE_IMPORTERS = [
+  "src/cli/rotate-token.ts",
+  "src/server/file-io/doc-backup.ts",
+  "src/server/integrations/bridge-copy.ts",
+  "src/server/license/grace.ts",
+  "src/server/models/chat-answerer.ts",
+] as const;
+
+describe("importers of the shared temp-then-rename helper", () => {
+  const importers = sourceFiles("src").filter(
+    (f) =>
+      f !== "src/server/file-io/publish-file.ts" &&
+      /publish-file\b/.test(stripComments(readFileSync(join(ROOT, f), "utf8"))),
+  );
+
+  it("are each named", () => {
+    expect(importers).toEqual(PUBLISH_FILE_IMPORTERS);
+  });
+
+  it("import it under its own names, so every call is counted", () => {
+    for (const f of importers) {
+      const src = stripComments(readFileSync(join(ROOT, f), "utf8"));
+      const clauses = [...src.matchAll(/import\s*([^;]*?)\s*from\s*"[^"]*publish-file\.js"/g)];
+      expect(clauses.length, `${f}: no static import found`).toBeGreaterThan(0);
+      for (const [, clause] of clauses) {
+        expect(clause, `${f} must import by name, without \`as\``).toMatch(
+          /^\{\s*publishFile(?:Sync)?(?:\s*,\s*publishFile(?:Sync)?)?\s*,?\s*\}$/,
+        );
+      }
+      // Passed by reference, a call would not be spelled `publishFile(`.
+      expect(src.match(/\bpublishFile(?:Sync)?\b(?!\s*[(,}])/g) ?? [], f).toEqual([]);
+    }
+  });
+});
+
 describe("resource surfaces (repo-wide, because the writer scan is directory-scoped)", () => {
   const all = sourceFiles("src");
 

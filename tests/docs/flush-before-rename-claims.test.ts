@@ -20,7 +20,7 @@ import { SRC_FILES } from "../helpers/src-tree.js";
  *    previous rename (or the function's start) and this one, there is at least
  *    one content write and EVERY content write is followed by a flush before
  *    the next write or the rename. Two write-and-rename pairs in one function
- *    (`rotate-token.ts`) are therefore checked separately.
+ *    are therefore checked separately.
  *  - `{ flushedIn }`: the rename lives in a retry helper; the named function in
  *    the same file is the writer and is held to the same every-write rule.
  *  - `{ move }`: nothing was written; an existing file is renamed aside. Held
