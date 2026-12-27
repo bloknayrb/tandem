@@ -26,7 +26,7 @@ function setup(html: string) {
   const e = new Editor({ element, content: html, extensions: buildSchemaExtensions() });
   editors.push(e);
   const onFail = vi.fn();
-  e.registerPlugin(pmdPageEditPlugin({ zoom: () => null, onFail }));
+  e.registerPlugin(pmdPageEditPlugin({ zoom: () => null, onFail }), (p, ps) => [p, ...ps]);
   return { e, onFail };
 }
 
@@ -95,6 +95,27 @@ describe("pmdPageEditPlugin", () => {
     e.commands.insertContentAt(topBlocks(e.state.doc)[1].pos + 3, "x");
     expect(e.view.dom.querySelectorAll(`.${PE_FLOW}`)).toHaveLength(1);
     expect(e.view.dom.querySelectorAll(`.${PE_BLOCK}:not(.${PE_FLOW})`)).toHaveLength(1);
+  });
+
+  it("lets no input rule fire while applied: typed text goes in as typed", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    const typeAt = (pos: number, text: string) =>
+      e.view.someProp("handleTextInput", (f) => f(e.view, pos, pos, text, () => e.state.tr));
+    // Before the layout, "# " at a paragraph's start makes a heading.
+    const start = topBlocks(e.state.doc)[1].pos + 1;
+    e.commands.insertContentAt(start, "#");
+    typeAt(start + 1, " ");
+    expect(e.state.doc.child(1).type.name).toBe("heading");
+    const { e: f } = setup("<p>one two</p><p>three four</p>");
+    apply(f);
+    const s2 = topBlocks(f.state.doc)[1].pos + 1;
+    f.view.dispatch(f.state.tr.insertText("#", s2));
+    const handled = f.view.someProp("handleTextInput", (g) =>
+      g(f.view, s2 + 1, s2 + 1, " ", () => f.state.tr),
+    );
+    expect(handled).toBe(true);
+    expect(f.state.doc.child(1).type.name).toBe("paragraph");
+    expect(f.state.doc.child(1).textContent).toBe("# three four");
   });
 
   it("maps, rather than rebuilds, during composition", () => {

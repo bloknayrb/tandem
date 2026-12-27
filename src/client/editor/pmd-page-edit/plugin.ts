@@ -163,6 +163,16 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       attributes: (s): Record<string, string> =>
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
       handleKeyDown: (view, event) => pageKeyDown(view, event),
+      // No input rules while the layout is applied: a rule that turns a
+      // paragraph into a heading, list or quote (or text into a mark) would
+      // change the block under the page drawing as a side effect of typing.
+      // Typed text goes in as typed; the formatting commands still work. The
+      // plugin is registered ahead of the editor's own, so it answers first.
+      handleTextInput: (view, from, to, text) => {
+        if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
+        view.dispatch(view.state.tr.insertText(text, from, to));
+        return true;
+      },
     },
     appendTransaction: (trs, old, state) => {
       const st = pmdPageEditKey.getState(state);
