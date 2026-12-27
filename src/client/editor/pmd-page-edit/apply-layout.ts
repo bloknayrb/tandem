@@ -22,7 +22,7 @@ import {
 } from "../../utils/pmd-faces.js";
 import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
-import { modelsFor, pairedBlocks } from "./layout-decorations.js";
+import { type AppliedLayout, modelsFor, pairedBlocks } from "./layout-decorations.js";
 import { type PageEditMeta, pmdPageEditKey } from "./plugin.js";
 import { loadUnderlay, releaseUnderlay, strippedLists } from "./underlay.js";
 
@@ -49,6 +49,41 @@ export function offeredTo(pages: PmdPages, engine: PmdPagesEngine | null): boole
 const BEHIND_TRIES = 40;
 const BEHIND_WAIT_MS = 250;
 
+type Reason = Extract<ApplyResult, { kind: "refused" }>["reason"];
+
+/** The live pages for the editor's state, waiting out `behind`; a reason on any refusal. */
+async function livePages(
+  documentId: string,
+  ydoc: Y.Doc,
+  alive: () => boolean,
+  engine: PmdPagesEngine | null,
+): Promise<PmdPages | Reason> {
+  let answer = await fetchPmdPages(documentId, Y.encodeStateVector(ydoc));
+  for (let i = 0; i < BEHIND_TRIES && answer.ok && "behind" in answer && alive(); i++) {
+    await new Promise((r) => setTimeout(r, BEHIND_WAIT_MS));
+    answer = await fetchPmdPages(documentId, Y.encodeStateVector(ydoc));
+  }
+  if (!alive()) return "stale";
+  if (!answer.ok) return "no-pages";
+  if ("behind" in answer) return "behind";
+  const pages = answer.pages;
+  if (!offeredTo(pages, engine)) return "not-offered";
+  // Rule 1: only a layout of the editor's own text, merged and with no conflict.
+  if (!pages.live || pages.unmerged || !pages.hits) return "not-live";
+  return pages;
+}
+
+/** Each answer block's run families, by ordinal; a block with a face not loaded is left out (it flows). */
+function familiesOf(documentId: string, runs: RunsReply): Map<number, string[]> {
+  const families = new Map<number, string[]>();
+  for (const b of runs.blocks) {
+    const list = b.runs.map((r) => familyFor(documentId, runs.faces[r.face] ?? ""));
+    if (list.some((f) => f === null)) continue;
+    families.set(b.ordinal, list as string[]);
+  }
+  return families;
+}
+
 export async function applyPageLayout(
   editor: Editor,
   documentId: string,
@@ -56,59 +91,51 @@ export async function applyPageLayout(
   alive: () => boolean = () => true,
   engine: PmdPagesEngine | null = windowEngine(),
 ): Promise<ApplyResult> {
-  const clear = () => {
+  const refuse = (reason: Reason): ApplyResult => {
     if (!editor.isDestroyed)
       editor.view.dispatch(
         editor.state.tr.setMeta(pmdPageEditKey, { clear: true } satisfies PageEditMeta),
       );
-  };
-  let answer = await fetchPmdPages(documentId, Y.encodeStateVector(ydoc));
-  for (let i = 0; i < BEHIND_TRIES && answer.ok && "behind" in answer && alive(); i++) {
-    await new Promise((r) => setTimeout(r, BEHIND_WAIT_MS));
-    answer = await fetchPmdPages(documentId, Y.encodeStateVector(ydoc));
-  }
-  const refuse = (reason: Extract<ApplyResult, { kind: "refused" }>["reason"]): ApplyResult => {
-    clear();
     return { kind: "refused", reason };
   };
-  if (!alive()) return refuse("stale");
-  if (!answer.ok) return refuse("no-pages");
-  if ("behind" in answer) return refuse("behind");
-  const pages = answer.pages;
-  if (!offeredTo(pages, engine)) return refuse("not-offered");
-  // Rule 1: only a layout of the editor's own text, merged and with no conflict.
-  if (!pages.live || pages.unmerged || !pages.hits) return refuse("not-live");
+  const pages = await livePages(documentId, ydoc, alive, engine);
+  if (typeof pages === "string") return refuse(pages);
   const faces = await syncPmdFaces(documentId, pages.key, alive);
   if (faces !== "loaded") return refuse(faces === "stale" ? "stale" : "faces");
   const runs = await loadRuns(documentId, pages.key, 0, pages.pages, fetch, true);
   if (!runs || runs.key !== pages.key) return refuse("runs");
   if (!alive() || editor.isDestroyed) return refuse("stale");
-  const families = new Map<number, string[]>();
-  for (const b of runs.blocks) {
-    const list = b.runs.map((r) => familyFor(documentId, runs.faces[r.face] ?? ""));
-    if (list.some((f) => f === null)) continue; // a face not loaded: that block flows
-    families.set(b.ordinal, list as string[]);
-  }
+  const families = familiesOf(documentId, runs);
   const blocks = runs.blocks.filter((b) => families.has(b.ordinal));
   const applied = { key: pages.key, blocks, models: modelsFor(editor.state.doc, blocks) };
   // Each page without exactly the blocks paired on it now (plan §1).
   const before = pairedBlocks(editor.state.doc, applied);
-  const lists = strippedLists(before, pages.pages);
-  const underlay = await loadUnderlay(documentId, pages, lists, alive);
+  const underlay = await loadUnderlay(documentId, pages, strippedLists(before, pages.pages), alive);
   if (!underlay) return refuse("underlay");
-  const fail = (reason: "stale" | "faces"): ApplyResult => {
+  const reason = stillGood(editor, documentId, applied, before, alive);
+  if (reason) {
     releaseUnderlay(underlay);
     return refuse(reason);
-  };
-  if (!alive() || editor.isDestroyed) return fail("stale");
-  // An edit while the drawings loaded may pair a block they still draw: refuse.
-  const asked = new Set(before.map((b) => b.ordinal));
-  if (pairedBlocks(editor.state.doc, applied).some((b) => !asked.has(b.ordinal)))
-    return fail("stale");
-  // The face set must still be held: a swap meanwhile drops every decoration.
-  const held = heldFaceSet(documentId);
-  if (held === null || !holdsFaceSet(documentId, held)) return fail("faces");
+  }
   const meta: PageEditMeta = { apply: { applied, families, underlay } };
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));
   return { kind: "applied", pages, runs };
+}
+
+/** After the drawings loaded: null when the layout may still be applied, else why not. */
+function stillGood(
+  editor: Editor,
+  documentId: string,
+  applied: AppliedLayout,
+  before: readonly { ordinal: number }[],
+  alive: () => boolean,
+): Reason | null {
+  if (!alive() || editor.isDestroyed) return "stale";
+  // An edit meanwhile may pair a block the drawings still draw.
+  const asked = new Set(before.map((b) => b.ordinal));
+  if (pairedBlocks(editor.state.doc, applied).some((b) => !asked.has(b.ordinal))) return "stale";
+  // The face set must still be held: a swap meanwhile drops every decoration.
+  const held = heldFaceSet(documentId);
+  if (held === null || !holdsFaceSet(documentId, held)) return "faces";
+  return null;
 }

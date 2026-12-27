@@ -166,39 +166,55 @@ const goals = new WeakMap<EditorView, { head: number; x: number }>();
 function pageKeyDown(view: EditorView, event: KeyboardEvent): boolean {
   const st = pmdPageEditKey.getState(view.state);
   if (!st?.layout || event.altKey || event.ctrlKey || event.metaKey || view.composing) return false;
-  if (event.key === "Backspace" || event.key === "Delete")
-    return joinsHidden(view.state, st.collapsed, event.key === "Backspace");
-  const { selection, doc } = view.state;
-  const blocks = pairedBlocks(doc, st.layout.applied);
-  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-    const kept = goals.get(view);
-    const goalX =
-      kept && kept.head === selection.head ? kept.x : view.coordsAtPos(selection.head).left;
-    const dir = event.key === "ArrowUp" ? -1 : 1;
-    const to = verticalTarget(
-      blocks,
-      selection.head,
-      dir,
-      goalX,
-      (p) => view.coordsAtPos(p).left,
-      (a, z) => onlyCollapsed(doc, st.collapsed, a, z),
-    );
-    if (to === null) return false;
-    goals.set(view, { head: to, x: goalX });
-    const sel = event.shiftKey
-      ? TextSelection.create(doc, selection.anchor, to)
-      : TextSelection.create(doc, to);
-    view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
-    return true;
+  switch (event.key) {
+    case "Backspace":
+    case "Delete":
+      return joinsHidden(view.state, st.collapsed, event.key === "Backspace");
+    case "ArrowUp":
+    case "ArrowDown":
+      return moveTo(view, event.shiftKey, vertical(view, st, event.key === "ArrowUp" ? -1 : 1));
+    case "Home":
+    case "End": {
+      const blocks = pairedBlocks(view.state.doc, st.layout.applied);
+      return moveTo(
+        view,
+        event.shiftKey,
+        lineEdge(blocks, view.state.selection.head, event.key === "End"),
+      );
+    }
+    default:
+      return false;
   }
-  if (event.key !== "Home" && event.key !== "End") return false;
-  const to = lineEdge(blocks, selection.head, event.key === "End");
+}
+
+/** Puts the caret (or the selection's head, with shift) at `to`; false when there is none. */
+function moveTo(view: EditorView, extend: boolean, to: number | null): boolean {
   if (to === null) return false;
-  const sel = event.shiftKey
+  const { doc, selection } = view.state;
+  const sel = extend
     ? TextSelection.create(doc, selection.anchor, to)
     : TextSelection.create(doc, to);
   view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
   return true;
+}
+
+/** Where ArrowUp/Down goes, keeping the x of a run of vertical moves. */
+function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | null {
+  if (!st.layout) return null;
+  const { doc, selection } = view.state;
+  const kept = goals.get(view);
+  const goalX =
+    kept && kept.head === selection.head ? kept.x : view.coordsAtPos(selection.head).left;
+  const to = verticalTarget(
+    pairedBlocks(doc, st.layout.applied),
+    selection.head,
+    dir,
+    goalX,
+    (p) => view.coordsAtPos(p).left,
+    (a, z) => onlyCollapsed(doc, st.collapsed, a, z),
+  );
+  if (to !== null) goals.set(view, { head: to, x: goalX });
+  return to;
 }
 
 /**
