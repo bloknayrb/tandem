@@ -13,8 +13,9 @@
  * in the better one.
  *
  * Lengths are CSS px. A textual gap (separator text, written as the first
- * character's letter-spacing) is given to `write` with its glyph's advance,
- * so the caller sets `letter-spacing = width + marginStart - advance`.
+ * character's letter-spacing) is given to `write` with that letter-spacing,
+ * `width + marginStart - advance` (the glyph's own advance, read after
+ * `reset`): this module is the one place that formula lives.
  */
 import type { GapStyle } from "./page-gaps.js";
 
@@ -35,8 +36,11 @@ export interface ReadbackIO {
   reset(): void;
   /** Every line's word starts and ends, as drawn now. */
   read(): { starts: number[][]; ends: number[][] };
-  /** Draw gap `k` of line `line`; `advance` is the glyph's own for a textual gap, else null. */
-  write(line: number, k: number, gap: GapStyle, advance: number | null): void;
+  /**
+   * Draw gap `k` of line `line`: a textual gap as `letterSpacing` on its first
+   * character, a box (`letterSpacing` null) from `gap`'s width and margin.
+   */
+  write(line: number, k: number, gap: GapStyle, letterSpacing: number | null): void;
 }
 
 export interface GapFns {
@@ -68,7 +72,7 @@ export function readBack(
     l.textual.map((t, k) => (t ? first.starts[i][k + 1] - first.ends[i][k] : 0)),
   );
   const put = (i: number, k: number, g: GapStyle) =>
-    io.write(i, k, g, lines[i].textual[k] ? advances[i][k] : null);
+    io.write(i, k, g, lines[i].textual[k] ? g.width + g.marginStart - advances[i][k] : null);
   const gaps = lines.map((l, i) =>
     l.textual.map((_, k) => {
       const s = first.starts[i];

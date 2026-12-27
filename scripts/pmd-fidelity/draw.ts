@@ -231,11 +231,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     const o = origin();
     return { left: (b.left - o.left) / scale, right: (b.right - o.left) / scale };
   };
-  const gapsFns = (window as unknown as { __gaps: Gaps }).__gaps;
-  const set = (l: Line, k: number, g: GapStyleOf, advance: number | null) => {
+  const set = (l: Line, k: number, g: GapStyleOf, letterSpacing: number | null) => {
     const el = l.gaps[k];
-    if (advance !== null) {
-      el.style.letterSpacing = `${gapsFns.letterSpacingOf(g, advance)}px`;
+    if (letterSpacing !== null) {
+      el.style.letterSpacing = `${letterSpacing}px`;
       return;
     }
     el.style.width = `${g.width}px`;
@@ -270,7 +269,7 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
             }
           }),
         ),
-      write: (i, k, g, advance) => set(lines[i], k, g, advance),
+      write: (i, k, g, letterSpacing) => set(lines[i], k, g, letterSpacing),
     },
     (window as unknown as { __gaps: Gaps }).__gaps,
     input.snapZoom,

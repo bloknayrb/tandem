@@ -46,12 +46,11 @@ function fakePage(
         });
         return { starts: [starts], ends: [ends] };
       },
-      write(_line: number, k: number, g: gaps.GapStyle, advance: number | null) {
-        expect(advance === null).toBe(!textual[k]);
-        // As the product does: a textual gap is its glyph's own advance plus
-        // the letter-spacing the caller sets from the advance it was given.
-        const asked =
-          advance === null ? g.width + g.marginStart : adv + (g.width + g.marginStart - advance);
+      write(_line: number, k: number, g: gaps.GapStyle, letterSpacing: number | null) {
+        expect(letterSpacing === null).toBe(!textual[k]);
+        // As the browser does: a textual gap is its glyph's own advance plus
+        // the letter-spacing it was given.
+        const asked = letterSpacing === null ? g.width + g.marginStart : adv + letterSpacing;
         drawn[k] = trunc(asked);
         writes.push(k);
       },
