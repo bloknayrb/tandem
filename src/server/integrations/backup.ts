@@ -36,7 +36,7 @@ import { promises } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-
+import { flushHandle } from "../file-io/flush-unsupported.js";
 import { setRestrictiveAcl } from "./acl-win.js";
 
 /** Directory name (under appDataDir) for non-default-config backups. */
@@ -122,7 +122,11 @@ export async function writeBackup(
   let writeFailed = false;
   try {
     try {
-      await fd.write(content);
+      // All of it, then flushed: "the backup is on disk, or this throws". A
+      // bare `write` may write short, and the config that replaces the
+      // original IS flushed, so an unflushed backup could be the torn one.
+      await writeAllThrough(fd, content);
+      await flushHandle(fd);
     } catch (writeErr) {
       writeFailed = true;
       throw writeErr;
@@ -218,6 +222,7 @@ export async function commitReservedBackup(
 ): Promise<string> {
   try {
     await writeAllThrough(reserved.handle, content);
+    await flushHandle(reserved.handle);
     await reserved.handle.close();
     await renameWithRetry(reserved.partPath, reserved.finalPath);
   } catch (err) {

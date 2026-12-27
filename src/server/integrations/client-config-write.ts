@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, open, rename, unlink } from "node:fs/promises";
 import path from "node:path";
-
+import { flushHandle } from "../file-io/flush-unsupported.js";
 import { resolveAppDataDir } from "../platform.js";
 import { setRestrictiveAcl } from "./acl-win.js";
 import {
@@ -57,7 +57,7 @@ export async function replaceClientConfig(
     const fh = await open(tmpPath, "wx", 0o600);
     try {
       await fh.writeFile(next);
-      await fh.sync();
+      await flushHandle(fh);
     } finally {
       await fh.close();
     }

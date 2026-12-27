@@ -395,6 +395,61 @@ describe("rotateToken CLI", () => {
     stderrSpy.mockRestore();
   });
 
+  it("flushes both the new token and the rolled-back one before the rename", async () => {
+    // A rename publishes whatever the temp holds on disk; unflushed, a power cut
+    // can leave the token file empty. Both write-and-rename pairs are checked:
+    // the first flush must not stand in for the rollback's.
+    fetchMock.mockResolvedValue({ ok: false, status: 409, json: vi.fn().mockResolvedValue({}) });
+    const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { rotateToken } = await import("../../src/cli/rotate-token.js");
+    await rotateToken();
+
+    expect(_writeFileSpy).toHaveBeenCalledTimes(2);
+    for (const call of _writeFileSpy.mock.calls) {
+      expect(call[2], "written with flush: true").toMatchObject({ flush: true });
+    }
+    stderrSpy.mockRestore();
+  });
+
+  it("a filesystem that cannot fsync still rotates", async () => {
+    const refused = Object.assign(new Error("EINVAL: invalid argument, fsync"), {
+      code: "EINVAL",
+      syscall: "fsync",
+    });
+    _writeFileSpy.mockRejectedValueOnce(refused);
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: vi.fn().mockResolvedValue({}) });
+    const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { rotateToken } = await import("../../src/cli/rotate-token.js");
+    await rotateToken();
+
+    expect(_renameSpy, "the write landed; only the fsync was refused").toHaveBeenCalledOnce();
+    stderrSpy.mockRestore();
+  });
+
+  it("the rollback lands the old token even when its fsync fails outright", async () => {
+    // The server still accepts only the old token, so the old token on disk,
+    // perhaps not durable, beats the rejected new one staying there.
+    fetchMock.mockResolvedValue({ ok: false, status: 403, json: vi.fn().mockResolvedValue({}) });
+    const eio = Object.assign(new Error("EIO: i/o error, fsync"), {
+      code: "EIO",
+      syscall: "fsync",
+    });
+    _writeFileSpy.mockResolvedValueOnce(undefined).mockRejectedValueOnce(eio);
+    const stderrCalls: unknown[][] = [];
+    const stderrSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args) => stderrCalls.push(args));
+
+    const { rotateToken } = await import("../../src/cli/rotate-token.js");
+    await rotateToken();
+
+    expect(_renameSpy).toHaveBeenCalledTimes(2);
+    expect(stderrCalls.flat().join("\n")).toContain("No token was rotated");
+    stderrSpy.mockRestore();
+  });
+
   it("names the loopback rule when the refusal is a 403", async () => {
     // #1320 makes 403 the standard outcome for `tandem rotate-token` against a
     // remote TANDEM_URL, so the generic "server rejected" message would leave a

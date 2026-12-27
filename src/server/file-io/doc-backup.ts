@@ -51,6 +51,7 @@ import {
   ensureBackupRootHardened,
 } from "./doc-backup-root.js";
 import { WIN_RESERVED_NAMES } from "./filename-safety.js";
+import { FLUSHED_0600_WX, tolerateFlushUnsupported } from "./flush-unsupported.js";
 import { _resetPrivateDirAclForTests, type AclRepairOutcome } from "./private-dir.js";
 
 export { docBackupsRoot };
@@ -723,7 +724,7 @@ async function writeSnapshotFile(
   const snapshotName = snapshotFilename(filePath, new Date(), kind);
   const snapshotPath = path.join(subdir, snapshotName);
   try {
-    await fs.writeFile(snapshotPath, bytes, { flag: "wx", mode: 0o600 });
+    await tolerateFlushUnsupported(fs.writeFile(snapshotPath, bytes, FLUSHED_0600_WX));
   } catch (writeErr) {
     // Remove any partial file so it never counts as a valid snapshot.
     // Best-effort: if the cleanup itself fails, the partial survives until
@@ -793,10 +794,9 @@ async function writeUnseen(subdir: string, names: Iterable<string>): Promise<voi
   const file = path.join(subdir, KEPT_UNSEEN_FILENAME);
   const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
   try {
-    await fs.writeFile(temp, `${JSON.stringify({ unseen: [...names] })}\n`, {
-      flag: "wx",
-      mode: 0o600,
-    });
+    await tolerateFlushUnsupported(
+      fs.writeFile(temp, `${JSON.stringify({ unseen: [...names] })}\n`, FLUSHED_0600_WX),
+    );
     await fs.rename(temp, file);
   } catch (err) {
     await fs.rm(temp, { force: true }).catch(() => {});

@@ -1185,7 +1185,7 @@ export {
   isBareNameLaunchable,
 } from "../../shared/integrations/detect-claude-cli.js";
 
-import { isFlushUnsupported } from "../file-io/flush-unsupported.js";
+import { flushHandle, isFlushUnsupported } from "../file-io/flush-unsupported.js";
 
 /**
  * Atomic write: write to a temp file in the SAME directory as the destination,
@@ -1313,12 +1313,8 @@ async function atomicWrite(
     const { handle } = opts.preparedTmp;
     try {
       await writeAllThrough(handle, Buffer.from(content, "utf-8"));
-      try {
-        await handle.sync();
-      } catch (syncErr) {
-        // As below: a filesystem that refuses fsync gets an unflushed write.
-        if (!isFlushUnsupported(syncErr)) throw syncErr;
-      }
+      // As below: a filesystem that refuses fsync gets an unflushed write.
+      await flushHandle(handle);
       await handle.close();
     } catch (writeErr) {
       await handle.close().catch(() => {});

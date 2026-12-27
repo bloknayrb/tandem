@@ -27,7 +27,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { isFlushUnsupported } from "../file-io/flush-unsupported.js";
+import { flushHandle } from "../file-io/flush-unsupported.js";
 import { setRestrictiveAcl } from "./acl-win.js";
 import { pruneOldBackups } from "./backup.js";
 import { migrateUp } from "./migrations.js";
@@ -237,9 +237,7 @@ export async function atomicWriteConfigFile(filePath: string, content: string): 
       await fh.writeFile(content, "utf8");
       // Durable before the rename publishes it; a filesystem that refuses fsync
       // keeps the unflushed write, as `atomicWrite` does.
-      await fh.sync().catch((err: unknown) => {
-        if (!isFlushUnsupported(err)) throw err;
-      });
+      await flushHandle(fh);
     } finally {
       await fh.close();
     }
@@ -255,16 +253,15 @@ export async function atomicWriteConfigFile(filePath: string, content: string): 
   try {
     await fs.promises.rename(tmp, filePath);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EXDEV") {
+    // The temp file holds the full content, perhaps a secret: it goes whether
+    // the in-place write below succeeds or throws.
+    try {
+      if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
       await writeViaOpen(filePath, content);
+    } finally {
       await fs.promises.unlink(tmp).catch(() => {
         /* best-effort tmp cleanup */
       });
-    } else {
-      await fs.promises.unlink(tmp).catch(() => {
-        /* best-effort tmp cleanup */
-      });
-      throw err;
     }
   }
 
@@ -330,6 +327,7 @@ async function writeViaOpen(filePath: string, content: string): Promise<void> {
   }
   try {
     await fh.writeFile(content, "utf8");
+    await flushHandle(fh);
     if (process.platform !== "win32") {
       await fh.chmod(0o600);
     }

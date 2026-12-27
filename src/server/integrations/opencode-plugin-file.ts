@@ -3,6 +3,7 @@ import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { lstatOrNull } from "../../shared/integrations/opencode-entry.js";
+import { flushHandle } from "../file-io/flush-unsupported.js";
 import { withTransientRenameRetry } from "./backup.js";
 import {
   judge,
@@ -78,7 +79,7 @@ export async function installOpencodePlugin(
     const handle = await open(tmp, "wx", 0o600);
     try {
       await handle.writeFile(wanted, "utf-8");
-      await handle.sync();
+      await flushHandle(handle);
     } finally {
       await handle.close();
     }

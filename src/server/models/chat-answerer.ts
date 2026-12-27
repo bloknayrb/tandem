@@ -97,6 +97,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { ANSWERER_LOCAL_NOTICE_KEY, type ChatAnswerer } from "../../shared/models/contract.js";
+import { tolerateFlushUnsupportedSync } from "../file-io/flush-unsupported.js";
 import { atomicWriteConfigFile, readBoundedJsonFileSync } from "../integrations/storage.js";
 import { resolveAppDataDir } from "../platform.js";
 import {
@@ -430,8 +431,7 @@ async function writeLocal(): Promise<DiskOutcome> {
  * before the route answers — a quit straight after cannot bring the local
  * model back — and a FILE rather than no file, so the next start can tell the
  * user's own choice of Claude (silent) from any other change (announced, when
- * the user had chosen the local model). Never throws; false when it did not
- * land.
+ * the user had chosen the local model). Never throws; false on failure.
  */
 function writeClaudeSync(file: string, own: boolean): boolean {
   const tmp = path.join(path.dirname(file), `.${CHAT_ANSWERER_FILE_NAME}.${randomUUID()}.tmp`);
@@ -445,7 +445,7 @@ function writeClaudeSync(file: string, own: boolean): boolean {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fd = fs.openSync(tmp, "wx", 0o600);
     fs.writeSync(fd, body);
-    fs.fsyncSync(fd);
+    tolerateFlushUnsupportedSync(fs.fsyncSync.bind(fs, fd));
     fs.closeSync(fd);
     fd = null;
     fs.renameSync(tmp, file);

@@ -29,6 +29,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { tolerateFlushUnsupportedSync } from "../file-io/flush-unsupported.js";
 import { licenseGraceFilePath } from "./paths.js";
 
 /**
@@ -220,7 +221,10 @@ export function recordGraceStart(appDataDir: string, key: string, startMs: numbe
     const iso = new Date(memo.get(mk) ?? startMs).toISOString();
     const body: GraceFile = { version: 1, entries: { ...Object.fromEntries(others), [key]: iso } };
     fs.mkdirSync(appDataDir, { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
+    // A Buffer, not a string: see `tolerateFlushUnsupportedSync`.
+    tolerateFlushUnsupportedSync(() =>
+      fs.writeFileSync(tmp, Buffer.from(JSON.stringify(body)), { mode: 0o600, flush: true }),
+    );
     fs.renameSync(tmp, filePath);
   } catch (err) {
     writeFailed.add(mk);

@@ -247,6 +247,8 @@ describe("rewriteJson", () => {
     );
     expect(result).toBe(true);
     expect(_writeFileSpy).toHaveBeenCalledOnce();
+    // Flushed before the rename publishes it (flush-before-rename-claims).
+    expect(_writeFileSpy.mock.calls[0][2]).toMatchObject({ flush: true });
     expect(_renameSpy).toHaveBeenCalledOnce();
   });
 });

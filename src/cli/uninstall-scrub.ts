@@ -68,6 +68,7 @@ import type { FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { tolerateFlushUnsupported } from "../server/file-io/flush-unsupported.js";
 import {
   assertPathSafe,
   CLAUDE_PACKAGE_PREFIXES,
@@ -753,15 +754,14 @@ export async function rewriteJson(
       return false;
     }
 
-    const dir = path.dirname(filePath);
     // randomUUID, not Math.random: same path-prediction rationale as
     // apply.ts#atomicWrite — these files can hold bearer tokens. It is also
     // the only reason this `writeFile`, which follows a link at the name, is
     // safe: nobody can plant a link at a name they cannot predict.
-    const tmpPath = path.join(dir, `${SCRUB_TEMP_PREFIX}${randomUUID()}`);
-
+    const tmpPath = path.join(path.dirname(filePath), `${SCRUB_TEMP_PREFIX}${randomUUID()}`);
+    const json = JSON.stringify(parsed, null, 2);
     try {
-      await fsPromises.writeFile(tmpPath, JSON.stringify(parsed, null, 2), "utf8");
+      await tolerateFlushUnsupported(fsPromises.writeFile(tmpPath, json, { flush: true }));
       await fsPromises.rename(tmpPath, filePath);
     } catch (err) {
       await fsPromises.unlink(tmpPath).catch(() => {});
