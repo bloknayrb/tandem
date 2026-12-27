@@ -151,8 +151,9 @@ $effect(() => {
       // this effect never re-runs when App rewrites the live draft.
       currentMarkdown = draftAtMount ?? originalMarkdown;
     } catch (err) {
-      if (cancelled) return;
-      errorMessage = (err instanceof Error && err.message) || "Failed to load markdown source.";
+      // The carried draft was applied meanwhile, so the view needs no source.
+      if (cancelled || originalMarkdown !== null) return;
+      errorMessage = failureText(err, "Failed to load markdown source.");
       nothingToEdit = draftAtMount === undefined;
     } finally {
       if (!cancelled) loading = false;
@@ -164,6 +165,12 @@ $effect(() => {
     settleInitialization(false);
   };
 });
+
+/** `fetch` rejects with a TypeError when nothing answers; its own text ("Failed to fetch") says nothing. */
+function failureText(err: unknown, fallback: string): string {
+  if (err instanceof TypeError) return `${fallback} Tandem's server isn't answering.`;
+  return (err instanceof Error && err.message) || fallback;
+}
 
 /**
  * Persist the edited markdown back into the Y.Doc (replaces content, clears
@@ -196,7 +203,7 @@ async function sendMarkdown(): Promise<boolean> {
     onDraftChange(targetDocumentId, currentMarkdown, currentMarkdown !== submittedMarkdown);
     return true;
   } catch (err) {
-    errorMessage = (err instanceof Error && err.message) || "Failed to apply markdown changes.";
+    errorMessage = failureText(err, "Failed to apply markdown changes.");
     return false;
   } finally {
     saving = false;
@@ -239,7 +246,7 @@ async function saveWithIntent(intent: "save" | "save-as"): Promise<boolean> {
     try {
       return await onSave(sourceDocumentId, intent, ydoc);
     } catch (err) {
-      errorMessage = (err instanceof Error && err.message) || "Failed to save markdown source.";
+      errorMessage = failureText(err, "Failed to save markdown source.");
       return false;
     }
   } finally {

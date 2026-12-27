@@ -331,6 +331,29 @@ describe("SourceView exact-document commands", () => {
     expect(onExit).toHaveBeenCalledWith("draft-doc");
   });
 
+  it("a source that fails after the draft was applied reports nothing", async () => {
+    let failRaw!: (reason: Error) => void;
+    const { commands, findByTestId, queryByTestId } = mountWithDraft(
+      new Promise<Response>((_resolve, reject) => {
+        failRaw = reject;
+      }),
+    );
+    await expect(commands.current!.save("save")).resolves.toBe(true);
+
+    failRaw(new TypeError("Failed to fetch"));
+    await findByTestId("source-view-textarea");
+
+    expect(queryByTestId("source-view-error")).toBeNull();
+  });
+
+  it("names the server when nothing answers", async () => {
+    const { findByTestId } = mountWithDraft(Promise.reject(new TypeError("Failed to fetch")));
+
+    const error = await findByTestId("source-view-error");
+    expect(error.textContent).toContain("Tandem's server isn't answering.");
+    expect(error.textContent).not.toContain("Failed to fetch");
+  });
+
   it("leaves after a save that is still applying the text, without applying it twice", async () => {
     const { commands, onExit, fetchMock } = mountWithDraft(new Promise(() => {}));
     let applied!: (response: Response) => void;
