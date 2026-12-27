@@ -133,9 +133,7 @@ $effect(() => {
   errorMessage = null;
   (async () => {
     try {
-      const res = await fetch(
-        `${API_BASE}${API_DOCUMENT_RAW}?documentId=${encodeURIComponent(id)}`,
-      );
+      const res = await askServer(`${API_DOCUMENT_RAW}?documentId=${encodeURIComponent(id)}`);
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
         throw new Error(body.message ?? res.statusText);
@@ -153,7 +151,7 @@ $effect(() => {
     } catch (err) {
       // The carried draft was applied meanwhile, so the view needs no source.
       if (cancelled || originalMarkdown !== null) return;
-      errorMessage = failureText(err, "Failed to load markdown source.");
+      errorMessage = (err instanceof Error && err.message) || "Failed to load markdown source.";
       nothingToEdit = draftAtMount === undefined;
     } finally {
       if (!cancelled) loading = false;
@@ -166,10 +164,13 @@ $effect(() => {
   };
 });
 
-/** `fetch` rejects with a TypeError when nothing answers; its own text ("Failed to fetch") says nothing. */
-function failureText(err: unknown, fallback: string): string {
-  if (err instanceof TypeError) return `${fallback} Tandem's server isn't answering.`;
-  return (err instanceof Error && err.message) || fallback;
+/** `fetch`, saying in words that nothing answered: its own error text is "Failed to fetch". */
+async function askServer(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, init);
+  } catch {
+    throw new Error("Tandem's server isn't answering.");
+  }
 }
 
 /**
@@ -189,7 +190,7 @@ async function sendMarkdown(): Promise<boolean> {
   saving = true;
   errorMessage = null;
   try {
-    const res = await fetch(`${API_BASE}${API_DOCUMENT_RELOAD}`, {
+    const res = await askServer(API_DOCUMENT_RELOAD, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ documentId: targetDocumentId, markdown: submittedMarkdown }),
@@ -199,11 +200,13 @@ async function sendMarkdown(): Promise<boolean> {
       throw new Error(body.message ?? res.statusText);
     }
     originalMarkdown = submittedMarkdown;
+    // The source request may have failed while this one was under way.
+    errorMessage = null;
     // Preserve any keystroke that landed while the request was in flight.
     onDraftChange(targetDocumentId, currentMarkdown, currentMarkdown !== submittedMarkdown);
     return true;
   } catch (err) {
-    errorMessage = failureText(err, "Failed to apply markdown changes.");
+    errorMessage = (err instanceof Error && err.message) || "Failed to apply markdown changes.";
     return false;
   } finally {
     saving = false;
@@ -246,7 +249,7 @@ async function saveWithIntent(intent: "save" | "save-as"): Promise<boolean> {
     try {
       return await onSave(sourceDocumentId, intent, ydoc);
     } catch (err) {
-      errorMessage = failureText(err, "Failed to save markdown source.");
+      errorMessage = (err instanceof Error && err.message) || "Failed to save markdown source.";
       return false;
     }
   } finally {

@@ -346,12 +346,45 @@ describe("SourceView exact-document commands", () => {
     expect(queryByTestId("source-view-error")).toBeNull();
   });
 
+  it("a source that fails while the draft is being applied reports nothing", async () => {
+    let failRaw!: (reason: Error) => void;
+    const { commands, fetchMock, queryByTestId } = mountWithDraft(
+      new Promise<Response>((_resolve, reject) => {
+        failRaw = reject;
+      }),
+    );
+    let applied!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          applied = resolve;
+        }),
+    );
+
+    const saving = commands.current!.save("save");
+    failRaw(new TypeError("Failed to fetch"));
+    await vi.waitFor(() => expect(queryByTestId("source-view-error")).not.toBeNull());
+    applied(jsonResponse({ success: true }));
+    await expect(saving).resolves.toBe(true);
+
+    await vi.waitFor(() => expect(queryByTestId("source-view-error")).toBeNull());
+  });
+
   it("names the server when nothing answers", async () => {
     const { findByTestId } = mountWithDraft(Promise.reject(new TypeError("Failed to fetch")));
 
     const error = await findByTestId("source-view-error");
     expect(error.textContent).toContain("Tandem's server isn't answering.");
     expect(error.textContent).not.toContain("Failed to fetch");
+  });
+
+  it("does not blame the server for an error thrown by the save itself", async () => {
+    const { commands, onSave, findByTestId } = mountWithDraft(new Promise(() => {}));
+    onSave.mockRejectedValueOnce(new TypeError("a bug"));
+
+    await expect(commands.current!.save("save")).resolves.toBe(false);
+
+    expect((await findByTestId("source-view-error")).textContent).toContain("a bug");
   });
 
   it("leaves after a save that is still applying the text, without applying it twice", async () => {
