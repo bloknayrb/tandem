@@ -12,9 +12,10 @@ import {
   Y_MAP_SELECTION,
   Y_MAP_USER_AWARENESS,
 } from "../shared/constants.js";
+import { appendClaudeChatMessage } from "./chat/writes.js";
 import { discardSuspendedRound, suspendDeliveryRound } from "./events/delivery-state.js";
 import { clearBufferedSelections, emitAnswererReturnWake } from "./events/queue.js";
-import { appendClaudeChatMessage, unansweredUserChatKeys } from "./mcp/awareness.js";
+import { unansweredUserChatKeys } from "./mcp/awareness.js";
 import { getOpenDocs } from "./mcp/document-service.js";
 import {
   bootLocalPeriod,

@@ -1,6 +1,7 @@
 /**
  * What `createSupervisor` is handed: its options and the seams `index.ts`
- * wires. Declarations only; `tests/server/ownership-source-pins.test.ts`
+ * wires. Declarations only, apart from the `START_OR_WAKE_CAUSES` set;
+ * `tests/server/ownership-source-pins.test.ts`
  * holds this file to that, because the lists of who names an entry point
  * leave it out.
  */
@@ -180,7 +181,7 @@ export interface SupervisorOpts {
   /**
    * Seam onto `tandem_reply` (#2197): `cb` runs whenever a `tandem_reply`
    * lands a chat message, with the caller's Claude session id, undefined when
-   * its transport sends none (`onTandemReply` in `mcp/awareness.ts`, wired in
+   * its transport sends none (`onTandemReply` in `chat/writes.ts`, wired in
    * `index.ts`; supervisor.ts must not import the MCP layer). That is how the
    * supervisor learns the greeting arrived; a reply from a session it did not
    * spawn is not the greeting. With ownership on, `bound` is the reply's

@@ -52,6 +52,7 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createAnnotationLifecycle } from "../../src/server/annotations/lifecycle.js";
 import { resetForTesting as resetAnnotationStoreForTesting } from "../../src/server/annotations/store.js";
+import { appendClaudeChatMessage } from "../../src/server/chat/writes.js";
 import {
   getDeliveryState,
   keyedDeliveryRoundsForTests,
@@ -84,7 +85,6 @@ import {
   licenseGraceFilePath,
   trialFilePath,
 } from "../../src/server/license/paths.js";
-import { appendClaudeChatMessage } from "../../src/server/mcp/awareness.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import {

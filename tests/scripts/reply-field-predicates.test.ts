@@ -142,7 +142,7 @@ const ALLOWLIST: AllowRow[] = [
       "Destructures the field away to strip it from a reply handed out; the value is discarded.",
   },
   {
-    file: "src/server/mcp/awareness.ts",
+    file: "src/server/chat/writes.ts",
     snippet: "opts.inProgress === true",
     count: 1,
     reason:

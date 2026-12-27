@@ -25,6 +25,7 @@ import { dropAppImageMediaEnv } from "./appimage-env.js";
 import { loadOrCreateToken, readTokenAtStartup } from "./auth/token-store.js";
 import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check.js";
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
+import { onTandemReply } from "./chat/writes.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
 import { lookForCodexWork } from "./codex-wake/index.js";
@@ -57,7 +58,6 @@ import {
   documentWaiting,
   handOverDocumentInbox,
   oldestDocumentWaiting,
-  onTandemReply,
   ownershipChatSide,
 } from "./mcp/awareness.js";
 import {

@@ -29,6 +29,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
+import { onTandemReply } from "../../src/server/chat/writes.js";
 import { setChatClientWritesUndone } from "../../src/server/chat-client-writes.js";
 import { setChatRowsDeletedListener } from "../../src/server/chat-row-deletions.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -36,7 +37,6 @@ import { unwatchFile } from "../../src/server/file-watcher.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
   handOverDocumentInbox,
-  onTandemReply,
   ownershipChatSide,
   registerAwarenessTools,
   resetInbox,

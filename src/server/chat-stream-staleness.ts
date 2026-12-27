@@ -16,9 +16,11 @@
  * of producer activity, so the sweep calls {@link reconcileStreamSidecars}
  * from there.
  *
- * This is a leaf module with no project imports on purpose: `session/manager.ts`
- * cannot import `mcp/awareness.ts` (awareness → mcp/document → session/manager
- * is an import cycle), so the ledger both sides need lives on its own.
+ * This is a leaf module with no project imports on purpose: the chat
+ * writers (`chat/writes.ts`) seed it and `session/manager.ts` checks it, and
+ * neither needs to import the other for that. (When it was written the
+ * writers were in `mcp/awareness.ts`, which `session/manager.ts` cannot import
+ * without a cycle.)
  */
 
 /** Age at which a live sidecar entry is reported as abandoned. */
