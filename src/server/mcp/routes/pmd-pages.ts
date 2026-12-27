@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../shared/constants.js";
 import { getOpenDocs } from "../../documents/registry.js";
 import { yDocToMdast } from "../../file-io/mdast-ydoc.js";
+import type { EditorBlocks } from "../../file-io/pmd/block-runs.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
+import { editorBlocks } from "../../file-io/pmd-block-text.js";
+import { runsOffered } from "../../file-io/pmd-fonts-offered.js";
 import {
   drawPage,
   dropPages,
@@ -52,7 +56,7 @@ interface Current {
   laidOut: LaidOut;
 }
 
-interface Live {
+export interface Live {
   doc: Y.Doc;
   changes: number;
   path: string;
@@ -64,6 +68,12 @@ interface Live {
   diskText: string;
   editedJson: string;
   hits: boolean;
+  /**
+   * The editor's blocks the runs were matched against, and the token the
+   * worker keeps them under (ADR-063 rule 3): only while runs are offered and
+   * hits are on. The window never holds the token.
+   */
+  runs?: { token: string; editor: EditorBlocks };
 }
 
 const current = new Map<string, Current>();
@@ -217,6 +227,18 @@ function loadLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
 
 const noop = () => undefined;
 
+/**
+ * The editor's blocks to match a live job's runs against, under a new token
+ * per merge, while runs are offered. The worker drops this document's last
+ * token, so edits that keep the text do not pile up tokens (or evict another
+ * document's).
+ */
+function runsWanted(was: Live | undefined, doc: Y.Doc) {
+  if (!runsOffered()) return undefined;
+  const drop = was?.doc === doc ? was.runs?.token : undefined;
+  return { token: randomUUID(), editor: editorBlocks(doc), ...(drop ? { drop } : {}) };
+}
+
 async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   const changes = changesOf(doc);
   // Under a conflict the editor's text was not loaded from this file: its
@@ -242,10 +264,12 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   const merged = changesOf(doc);
   const mergedHits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
   const editedJson = JSON.stringify(yDocToMdast(doc));
+  // Read in the same step as the tree, so the runs match the text laid out.
+  const runs = mergedHits ? runsWanted(was, doc) : undefined;
   const diskText = decodePmd(bytes);
   let made: { key: string; laidOut: LaidOut };
   try {
-    made = await layOutLive(diskText, editedJson, mergedHits);
+    made = await layOutLive(diskText, editedJson, mergedHits, runs);
   } catch (err) {
     if (err instanceof PmdPagesError && err.failure === "cannot-merge") return "unmerged";
     throw err;
@@ -261,6 +285,7 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
     diskText,
     editedJson,
     hits: mergedHits,
+    ...(runs ? { runs } : {}),
   };
   if (!Number.isNaN(stat.mtimeMs)) live.set(entry.id, next);
   else live.delete(entry.id);
@@ -307,7 +332,7 @@ export function stale(res: Response): void {
 export async function heldLayout(
   entry: OpenPmd,
   key: string,
-): Promise<{ pages: number; again: () => Promise<string> } | null> {
+): Promise<{ pages: number; job: string; again: () => Promise<string> } | null> {
   const l = live.get(entry.id);
   if (l?.key === key && l.path === entry.filePath) {
     const same = await readWithin(entry.filePath, (st) =>
@@ -316,7 +341,8 @@ export async function heldLayout(
     if (same !== true) return null;
     return {
       pages: l.laidOut.info.pages,
-      again: async () => (await layOutLive(l.diskText, l.editedJson, l.hits)).key,
+      job: liveJob(l),
+      again: () => layOutLiveAgain(l),
     };
   }
   // A stat, and the kept layout when the file is unchanged.
@@ -324,6 +350,7 @@ export async function heldLayout(
   if (c === "too-large" || c.key !== key) return null;
   return {
     pages: c.laidOut.info.pages,
+    job: key,
     again: async () => {
       const read = await readPmdBytes(entry.filePath);
       if (read === "too-large") throw new PmdPagesError("gone");
@@ -333,6 +360,39 @@ export async function heldLayout(
       return k;
     },
   };
+}
+
+/**
+ * The document's live layout, if it is still `key` and the file is unchanged
+ * since its merge: the only layout runs are ever served from (ADR-063 rule
+ * 1), never the disk one, which `heldLayout` falls back to.
+ */
+export async function liveLayout(entry: OpenPmd, key: string): Promise<Live | null> {
+  const l = live.get(entry.id);
+  if (l?.key !== key || l.path !== entry.filePath) return null;
+  const same = await readWithin(entry.filePath, (st) =>
+    st.mtimeMs === l.mtimeMs && st.size === l.size ? true : null,
+  );
+  return same === true && live.get(entry.id) === l ? l : null;
+}
+
+/** Whether `l` is still document `id`'s live layout (no file read). */
+export function isLive(id: string, l: Live): boolean {
+  return live.get(id) === l;
+}
+
+/**
+ * The `layOutOnce` key for laying `l` out again: its runs token with its text
+ * key, so the page, fonts and runs routes share one job for one live layout,
+ * and never join another document's job for the same text.
+ */
+export function liveJob(l: Live): string {
+  return l.runs ? `${l.key}#${l.runs.token}` : l.key;
+}
+
+/** Lay a live layout out again (the worker lost it), under its own runs token. */
+export async function layOutLiveAgain(l: Live): Promise<string> {
+  return (await layOutLive(l.diskText, l.editedJson, l.hits, l.runs)).key;
 }
 
 function tooLarge(res: Response): void {
@@ -357,7 +417,7 @@ function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, u
   });
 }
 
-function underConflict(id: string): boolean {
+export function underConflict(id: string): boolean {
   return Boolean(getDocument(id)?.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT));
 }
 
@@ -418,7 +478,7 @@ export function makePmdPageHandler(policy: OwnWindowPolicy | undefined) {
         // Pushed out of the worker by another file's layout, or the worker restarted.
         if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
           throw err;
-        if ((await layOutOnce(key, held.again)) !== key) throw new PmdPagesError("gone");
+        if ((await layOutOnce(held.job, held.again)) !== key) throw new PmdPagesError("gone");
         return drawPage(key, n);
       });
       res.json(page);

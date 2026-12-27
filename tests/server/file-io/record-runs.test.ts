@@ -32,6 +32,7 @@ describe("readRuns", () => {
           ["tnum", 1],
           ["liga", 0],
         ],
+        lang: null,
         words: [
           { x: 94578, text: "A" },
           { x: 102000, text: "two words" },
@@ -88,6 +89,7 @@ describe("readRuns", () => {
     ["a face with no asset", "face\n"],
     ["a face with an empty asset", "face \n"],
     ["a face with two assets", "face a b\n"],
+    ["a face whose asset id the file could not hold", 'face Serif";x\n'],
     ["a negative block line", "block -1\n"],
     ["a marker with no line", "marker\n"],
     ["a marker with a bad line", "marker x\n"],
@@ -142,5 +144,17 @@ describe("readRuns", () => {
   it("reads a lang line, with or without a tag", () => {
     expect(readRuns(`${HEAD}lang en-GB\nlang\n`).pages).toHaveLength(1);
     expect(() => readRuns(`${HEAD}lang en GB\n`)).toThrow(RecordRunsError);
+  });
+
+  it("sets each run in the language open around it, checked before it can reach CSS", () => {
+    const out = readRuns(
+      `${HEAD}font 0 11000 000000\nlang en-GB\ntext 1 1 a\nlang\ntext 2 1 b\nlang de\npage 100 100 2\ntext 3 1 c\n`,
+    );
+    expect(out.pages.flatMap((p) => p.runs.map((r) => r.lang))).toEqual(["en-GB", null, "de"]);
+    // A tag the check refuses is dropped, never sent and never fatal to the record.
+    for (const bad of ["e", "en_GB", "en-", "en-GB;x", 'a"b', "toolongtag-x", "x-pig-latin"]) {
+      const runs = readRuns(`${HEAD}font 0 11000 000000\nlang ${bad}\ntext 1 1 a\n`).pages[0].runs;
+      expect(runs.map((r) => r.lang)).toEqual([null]);
+    }
   });
 });

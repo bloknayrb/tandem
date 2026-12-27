@@ -31,3 +31,18 @@ export function fontsOffered(
 export function workerReadsFonts(): boolean {
   return fontsOffered();
 }
+
+/**
+ * Whether this server offers a layout's runs (`GET /api/pmd/runs`, plan step
+ * 1): its own name, read by the route and the live merge (the worker matches
+ * only when a live job carries the editor's blocks), so the runs and the
+ * faces cannot drift apart without a change here. Runs are only
+ * of use with the rebuilt faces, so the answer is the same today.
+ */
+export function runsOffered(
+  flags: Record<PmdPagesEngine, boolean> = PMD_EDIT_ON_PAGES,
+  sidecar = isTauriSidecar(),
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return fontsOffered(flags, sidecar, platform);
+}
