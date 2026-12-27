@@ -2,6 +2,7 @@ import envPaths from "env-paths";
 import fs from "fs";
 import path from "path";
 import { TOKEN_FILE_NAME, TOKEN_TEMP_PREFIX } from "../shared/constants.js";
+import { flushCopiedFile } from "./file-io/flush-copy.js";
 import { ATOMIC_TEMP_PREFIX, atomicWrite } from "./file-io/index.js";
 import { hardenPrivateDir } from "./file-io/private-dir.js";
 
@@ -147,6 +148,9 @@ async function copyFileAtomically(from: string, to: string): Promise<void> {
   const tmp = path.join(path.dirname(to), `${ATOMIC_TEMP_PREFIX}${path.basename(to)}`);
   try {
     await fs.promises.copyFile(from, tmp);
+    // An existing target wins on every later run, so a copy torn by a power cut
+    // would be permanent: flushed, "the target exists" means "it is whole".
+    await flushCopiedFile(tmp);
     await fs.promises.rename(tmp, to);
   } catch (err) {
     // Never leave our own temp behind on a failed copy (#1850's class).

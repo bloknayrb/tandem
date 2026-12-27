@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { getTokenFilePath, readTokenFromFile } from "../../shared/auth/token-file.js";
+import { flushHandle } from "../file-io/flush-unsupported.js";
 
 export { getTokenFilePath, readTokenFromFile } from "../../shared/auth/token-file.js";
 
@@ -70,6 +71,9 @@ export async function writeTokenToFile(token: string): Promise<string> {
 
   try {
     await fh.writeFile(token, "utf8");
+    // Flushed: a token file torn by a power cut mints a new token at the next
+    // start, stranding every client config that holds this one.
+    await flushHandle(fh);
   } finally {
     await fh.close();
   }

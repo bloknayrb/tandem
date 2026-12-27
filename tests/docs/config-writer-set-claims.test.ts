@@ -341,6 +341,10 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // doc-backups folder. Tandem's OWN app-data root, never a Claude config
   // file, so the accepted #1599 scope is unchanged.
   "src/server/file-io/doc-backup.ts": 4,
+  // A2a: the handle `flushCopiedFile` opens to fsync a file `copyFile` just
+  // made (the app-data migration, a preserved partial envelope). It writes
+  // nothing, so the accepted #1599 scope is unchanged.
+  "src/server/file-io/flush-copy.ts": 1,
   "src/server/file-io/index.ts": 2,
   // #2266: `hardenPrivateDir`'s `O_RDONLY | O_DIRECTORY | O_NOFOLLOW` open of
   // an app-data store DIRECTORY, so it can `fchmod` the descriptor. The idiom

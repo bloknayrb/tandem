@@ -84,7 +84,7 @@
     "src/server/integrations/api-routes.ts|Async arrow function": 40,
     "src/server/integrations/api-routes.ts|Function 'validateApplyBody'": 19,
     "src/server/integrations/apply.ts|Async function 'applyConfig'": 25,
-    "src/server/integrations/apply.ts|Async function 'atomicWrite'": 29,
+    "src/server/integrations/apply.ts|Async function 'atomicWrite'": 27,
     "src/server/integrations/apply.ts|Async function 'refreshAllMcpEntryBinaries'": 38,
     "src/server/integrations/apply.ts|Async function 'refreshExistingSkillIfStale'": 22,
     "src/server/integrations/apply.ts|Function 'bridgeScriptVersion'": 18,
