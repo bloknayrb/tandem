@@ -9,11 +9,15 @@
  * and `content` appear nowhere. Lengths are CSS px, written to 1/64 px or
  * finer so the read-back's snapped values survive serialisation.
  */
+import { PMD_FACE_FAMILY } from "./edit-on-pages.js";
 import type { ModelRun } from "./page-model.js";
 
 /** What a decoration is, for its allowlist. */
 export type CssKind =
-  /** A run's style over its words: face, size, colour, features, language. */
+  /**
+   * A run's style over its words: face, size, colour, features. A run's
+   * language is not CSS: it goes on the decoration as a `lang` attribute.
+   */
   | "run"
   /** A gap's first character: its letter-spacing carries the gap. */
   | "gap"
@@ -57,12 +61,11 @@ function px(v: number): string {
 }
 
 /** A face's generated family, checked again here so no other text reaches CSS. */
-const FAMILY = /^pmd-[0-9a-f]{59}$/;
 const COLOUR = /^[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
 const TAG = /^[a-z0-9]{4}$/;
 
 export function runCss(run: ModelRun, family: string): Declarations {
-  if (!FAMILY.test(family)) throw new RangeError("bad family");
+  if (!PMD_FACE_FAMILY.test(family)) throw new RangeError("bad family");
   if (!COLOUR.test(run.colour)) throw new RangeError("bad colour");
   const features = run.features.map(([tag, value]) => {
     if (!TAG.test(tag) || !Number.isInteger(value) || value < 0 || value > 65_535)

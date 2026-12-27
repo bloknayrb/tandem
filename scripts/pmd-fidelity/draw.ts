@@ -46,8 +46,11 @@ export interface DrawOutput {
   failedFaces: number[];
   /** Characters whose glyph the face does not hold, as `face:char`. */
   missing: string[];
-  /** `advancesWholePixel` of the first face, probed at zoom 1 before the zoom is set. */
-  wholePixel: boolean;
+  /**
+   * `advancesWholePixel` at this page's pixel ratio, probed before the zoom is
+   * set, in the first face that loaded and holds the probe glyph; null if none.
+   */
+  wholePixel: boolean | null;
   ms: number;
 }
 
@@ -90,17 +93,29 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     }
   }
   // Probed before the zoom is set: the probe's sizes are CSS px at zoom 1.
+  // In the first face that loaded and holds the probe glyph (drawn the same
+  // over two different fallbacks), so the probe judges a file's face, never a
+  // system font; null when no face qualifies.
   const rb = (window as unknown as { __readback: Readback }).__readback;
+  const glyphCanvas = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
+  const holdsN = (family: string) => {
+    glyphCanvas.font = `64px ${family}, monospace`;
+    const a = glyphCanvas.measureText("n").width;
+    glyphCanvas.font = `64px ${family}, serif`;
+    return Math.abs(a - glyphCanvas.measureText("n").width) <= 1e-6;
+  };
+  const probeFamily = families.find((f, i) => !failedFaces.includes(i) && holdsN(f));
   const probeWidths = rb.WHOLE_PIXEL_PROBE_SIZES.map((size) => {
     const span = document.createElement("span");
-    span.style.cssText = `position:absolute;white-space:pre;font:${size}px ${families[0] ?? "serif"}`;
+    span.style.cssText = `position:absolute;white-space:pre;font:${size}px ${probeFamily ?? "serif"}`;
     span.textContent = "n".repeat(rb.WHOLE_PIXEL_PROBE_REPEAT);
     document.body.append(span);
     const w = span.getBoundingClientRect().width;
     span.remove();
     return w;
   });
-  const wholePixel = rb.advancesWholePixel(probeWidths, window.devicePixelRatio);
+  const wholePixel =
+    probeFamily === undefined ? null : rb.advancesWholePixel(probeWidths, window.devicePixelRatio);
   document.documentElement.style.zoom = String(input.cssZoom);
   document.body.style.margin = "0";
   const page = document.createElement("div");
