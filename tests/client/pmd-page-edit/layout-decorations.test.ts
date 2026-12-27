@@ -1,0 +1,102 @@
+import { Editor } from "@tiptap/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import {
+  type AppliedLayout,
+  layoutSpecs,
+  modelsFor,
+  PE_FLOW,
+  toDecorationSet,
+  topBlocks,
+} from "../../../src/client/editor/pmd-page-edit/layout-decorations";
+import { type PmNodeLike, type RunBlock, textOfNode } from "../../../src/client/utils/pmd-runs";
+
+const editors: Editor[] = [];
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+});
+
+function editor(html: string): Editor {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const e = new Editor({ element, content: html, extensions: buildSchemaExtensions() });
+  editors.push(e);
+  return e;
+}
+
+/** An answer block for top-level block `i`: one line, each word at 50 px steps. */
+function answer(e: Editor, i: number, ordinal: number): RunBlock {
+  const { node } = topBlocks(e.state.doc)[i];
+  const t = textOfNode(node as unknown as PmNodeLike)!;
+  const words: [number, number, number, number][] = [];
+  for (const m of t.text.matchAll(/\S+/g))
+    words.push([m.index, m[0].length, words.length * 50_000, 0]);
+  return {
+    ordinal,
+    digest: t.digest,
+    copies: 1,
+    copy: 0,
+    align: null,
+    runs: [
+      {
+        page: 0,
+        baseline: 20_000 * (i + 1),
+        face: 0,
+        size: 11_000,
+        colour: "000000",
+        features: [],
+        lang: null,
+        right: null,
+        words,
+      },
+    ],
+  };
+}
+
+function apply(e: Editor): AppliedLayout {
+  const blocks = [answer(e, 0, 0), answer(e, 1, 1)];
+  return { key: "k", blocks, models: modelsFor(e.state.doc, blocks) };
+}
+
+describe("layoutSpecs", () => {
+  it("decorates every paired block, and only those", () => {
+    const e = editor("<p>one two</p><p>three four</p><p>five</p>");
+    const applied = apply(e);
+    const specs = layoutSpecs(e.state.doc, applied, new Map());
+    const nodes = specs.filter((s) => s.type === "node");
+    expect(nodes.map((n) => n.from)).toEqual(
+      topBlocks(e.state.doc)
+        .slice(0, 2)
+        .map((t) => t.pos),
+    );
+    expect(() => toDecorationSet(e.state.doc, specs)).not.toThrow();
+  });
+
+  it("an edited block flows the browser's way and keeps its runs' fonts only", () => {
+    const e = editor("<p>one two</p><p>three four</p>");
+    const applied = apply(e);
+    const second = topBlocks(e.state.doc)[1].pos;
+    e.commands.insertContentAt(second + 3, "x");
+    const flowing = new Map([
+      ["pe0", topBlocks(e.state.doc)[0].pos],
+      ["pe1", second],
+    ]);
+    const specs = layoutSpecs(e.state.doc, applied, flowing);
+    const atSecond = specs.filter((s) => (s.type === "widget" ? s.at : s.from) >= second);
+    expect(atSecond.some((s) => s.type === "node" && s.classes.includes(PE_FLOW))).toBe(true);
+    expect(atSecond.every((s) => s.kind === "run" || s.kind === "block")).toBe(true);
+    // The first block is untouched and still fully drawn.
+    expect(specs.some((s) => s.type === "inline" && s.kind === "gap" && s.from < second)).toBe(
+      true,
+    );
+  });
+
+  it("a block whose model was refused gets nothing", () => {
+    const e = editor("<p>one two</p><p>three four</p>");
+    const applied = apply(e);
+    const models = new Map(applied.models);
+    models.set(1, null);
+    const specs = layoutSpecs(e.state.doc, { ...applied, models }, new Map());
+    expect(specs.filter((s) => s.type === "node")).toHaveLength(1);
+  });
+});
