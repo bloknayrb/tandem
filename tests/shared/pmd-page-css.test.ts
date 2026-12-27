@@ -63,12 +63,14 @@ describe("page CSS (ADR-063 rule 9)", () => {
     expect(() => runCss({ ...run, features: [["liga", 70_000]] }, family)).toThrow();
     expect(() => gapCss(Number.NaN)).toThrow();
     expect(() => breakCss(-1)).toThrow();
-    expect(() => cssRule("x}y", [])).toThrow();
+    expect(() => cssRule("gap", "x}y", [])).toThrow();
+    expect(() => cssRule("gap", "ok", [["position", "absolute"]])).toThrow();
+    expect(() => cssRule("gap", "ok", marginCss(1))).toThrow();
   });
 
   it("writes lengths fine enough for a 1/64 px grid", () => {
     expect(gapCss(1 / 64 / 1.25)).toEqual([["letter-spacing", "0.0125px"]]);
-    expect(cssRule("p-g0-1", gapCss(2))).toBe(".p-g0-1{letter-spacing:2px}");
+    expect(cssRule("gap", "p-g0-1", gapCss(2))).toBe(".p-g0-1{letter-spacing:2px}");
   });
 
   it("no other shared or client pmd module writes a style property directly", () => {

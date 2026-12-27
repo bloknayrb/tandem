@@ -130,11 +130,11 @@ describe("pieces", () => {
 
   it("gives a word split into two runs a margin on its second part, not a gap", () => {
     const text = "unbolded";
-    const m = blockModel(text, [run(0, 1, [[0, 2, 0]]), run(0, 1, [[2, 4, 9_000]], 1)])!;
+    const m = blockModel(text, [run(0, 1, [[0, 2, 0]]), run(0, 1, [[2, 6, 9_000]], 1)])!;
     const p = pieces(m, "k");
     expect(p).toContainEqual({ kind: "margin", at: 2, id: "k-g0-0" });
     expect(p).toContainEqual({ kind: "run", from: 0, to: 2, run: 0 });
-    expect(p).toContainEqual({ kind: "run", from: 2, to: 6, run: 1 });
+    expect(p).toContainEqual({ kind: "run", from: 2, to: 8, run: 1 });
   });
 
   it("covers a gap between two runs with the first run's style", () => {
@@ -143,5 +143,38 @@ describe("pieces", () => {
     const p = pieces(m, "k");
     expect(p).toContainEqual({ kind: "run", from: 0, to: 2, run: 0 });
     expect(p).toContainEqual({ kind: "gap", at: 1, id: "k-g0-0" });
+  });
+
+  it("refuses words drawn out of reading order (rule 8)", () => {
+    const text = "ab cd";
+    // Right to left within a line.
+    expect(
+      blockModel(text, [
+        run(0, 10_000, [
+          [0, 2, 9_000],
+          [3, 2, 0],
+        ]),
+      ]),
+    ).toBeNull();
+    // A second line above the first, or on an earlier page.
+    expect(blockModel(text, [run(0, 10_000, [[0, 2, 0]]), run(0, 5_000, [[3, 2, 0]])])).toBeNull();
+    expect(blockModel(text, [run(1, 10_000, [[0, 2, 0]]), run(0, 20_000, [[3, 2, 0]])])).toBeNull();
+    // The same, in order, is a model.
+    expect(
+      blockModel(text, [run(0, 10_000, [[0, 2, 0]]), run(0, 20_000, [[3, 2, 0]])]),
+    ).not.toBeNull();
+    expect(
+      blockModel(text, [run(0, 10_000, [[0, 2, 0]]), run(1, 5_000, [[3, 2, 0]])]),
+    ).not.toBeNull();
+  });
+
+  it("refuses text the words leave uncovered at either end, and draws edge gaps with no width", () => {
+    expect(blockModel("xab", [run(0, 1, [[1, 2, 0]])])).toBeNull();
+    expect(blockModel("abx", [run(0, 1, [[0, 2, 0]])])).toBeNull();
+    const m = blockModel(" ab ", [run(0, 1, [[1, 2, 0]])])!;
+    const p = pieces(m, "k");
+    expect(p).toContainEqual({ kind: "zero", at: 0 });
+    expect(p).toContainEqual({ kind: "zero", at: 3 });
+    expect(p).toContainEqual({ kind: "run", from: 0, to: 4, run: 0 });
   });
 });

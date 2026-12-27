@@ -30,7 +30,11 @@ function fakePage(x0: number, widths: number[], adv: number, textual: boolean[],
       },
       write(_line: number, k: number, g: gaps.GapStyle, advance: number | null) {
         expect(advance === null).toBe(!textual[k]);
-        drawn[k] = trunc(g.width + g.marginStart);
+        // As the product does: a textual gap is its glyph's own advance plus
+        // the letter-spacing the caller sets from the advance it was given.
+        const asked =
+          advance === null ? g.width + g.marginStart : adv + (g.width + g.marginStart - advance);
+        drawn[k] = trunc(asked);
         writes.push(k);
       },
     },
@@ -61,18 +65,21 @@ describe("readBack", () => {
     expect(page.writes).toEqual([0, 0, 0, 0]);
   });
 
-  it("leaves the best state read when a line swings", () => {
-    // A browser that draws every second write 0.5 px wide of what was asked.
-    let n = 0;
+  it("puts each line back in the best state it was read in", () => {
+    // A browser that draws any gap value other than the first one written
+    // 0.5 px wide of what was asked, so every correction makes it worse.
     const page = fakePage(0, [10, 10], 2, [true], 1);
+    let first: number | null = null;
     const io = {
       read: page.io.read,
       write(l: number, k: number, g: gaps.GapStyle, a: number | null) {
-        n++;
-        page.io.write(l, k, n % 2 === 0 ? { ...g, width: g.width + 0.5 } : g, a);
+        first ??= g.width;
+        page.io.write(l, k, g.width === first ? g : { ...g, width: g.width + 0.5 }, a);
       },
     };
-    const out = readBack([{ xs: [0, 13], textual: [true] }], io, gaps, 1, 3);
-    expect(out.worst[0]).toBeLessThan(0.5);
+    const out = readBack([{ xs: [0, 13], textual: [true] }], io, gaps, 1, 2);
+    const again = page.io.read().starts[0][1];
+    expect(Math.abs(again - 13)).toBeLessThan(1 / 64);
+    expect(out.gaps[0][0].width).toBe(first);
   });
 });

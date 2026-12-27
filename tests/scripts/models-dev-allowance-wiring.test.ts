@@ -11,8 +11,11 @@
  *     esbuild with and without the define, asked each row (L1 to L8).
  *  2. The one call in `server.ts`, its import, and that nothing else reads the
  *     variable or decides the build.
- *  3. The harness signal's reach: only the leaf names it under `src/`, nothing
- *     under `src-tauri/`, and no server code pushes it onto `process.argv`.
+ *  3. The harness signal's reach: only the leaf and its one second reader,
+ *     `src/server/file-io/pmd-edit-engines.ts` (ADR-063's test-only engine
+ *     switch, which also needs `TANDEM_PMD_EDIT_HARNESS`), name it under
+ *     `src/`; nothing under `src-tauri/` does, and no server code pushes it
+ *     onto `process.argv`.
  *  4. The shipped launchers pass nothing else: the npm `tandem` spawns the
  *     server with exactly `[SERVER_DIST]`, and the desktop shell's Node command
  *     takes no argument beyond the ones `tests/build/sidecar-argv-flag.test.ts`
@@ -243,11 +246,24 @@ describe("the one call, and nothing else decides it", () => {
 });
 
 describe("the harness signal's reach", () => {
-  it("under src/, only the leaf names the argument or its constant (comments stripped)", () => {
+  it("under src/, only the leaf and the pmd edit switch name the argument or its constant (comments stripped)", () => {
     const naming = srcTsFiles().filter((f) =>
       /--tandem-e2e-harness|E2E_HARNESS_ARGV_FLAG/.test(code(f)),
     );
-    expect(naming).toEqual(["src/server/models/dev-allowance-build.ts"]);
+    expect(naming).toEqual([
+      "src/server/file-io/pmd-edit-engines.ts",
+      "src/server/models/dev-allowance-build.ts",
+    ]);
+  });
+
+  it("the pmd edit switch imports the constant from the leaf and tests argv once, as an element", () => {
+    const src = code("src/server/file-io/pmd-edit-engines.ts");
+    expect(src).toContain(
+      'import { E2E_HARNESS_ARGV_FLAG } from "../models/dev-allowance-build.js";',
+    );
+    expect([...src.matchAll(/E2E_HARNESS_ARGV_FLAG/g)]).toHaveLength(2);
+    expect([...src.matchAll(/argv\.includes\(E2E_HARNESS_ARGV_FLAG\)/g)]).toHaveLength(1);
+    expect(src).not.toContain("--tandem-e2e-harness");
   });
 
   it("no tracked file under src-tauri/ names it", () => {

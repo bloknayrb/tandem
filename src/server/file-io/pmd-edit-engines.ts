@@ -14,7 +14,8 @@
  *
  * What it does not stop is whoever controls the server's environment and
  * command line, the residual #2410 already accepts ("a process running as the
- * user"). `tests/scripts/pmd-edit-harness-wiring.test.ts` pins the readers.
+ * user"). `tests/server/pmd-edit-engines.test.ts` and
+ * `tests/scripts/models-dev-allowance-wiring.test.ts` pin the readers.
  */
 import { PMD_EDIT_ON_PAGES, type PmdPagesEngine } from "../../shared/pmd/edit-on-pages.js";
 import { E2E_HARNESS_ARGV_FLAG } from "../models/dev-allowance-build.js";

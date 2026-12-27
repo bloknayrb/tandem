@@ -26,6 +26,9 @@ describe("PMD_EDIT_SCALES (ADR-063 rule 7)", () => {
     expect(editScaleChecked("msedge", 1.25)).toBe(true);
     expect(editScaleChecked("msedge", 1.5 * 1)).toBe(true);
     expect(editScaleChecked("msedge", 1.15)).toBe(false);
+    expect(editScaleChecked("msedge", 1.004)).toBe(false);
+    expect(editScaleChecked("msedge", 0.67)).toBe(false);
+    expect(editScaleChecked("msedge", 0.1 * 3 + 0.9)).toBe(true);
     expect(editScaleChecked("msedge", 2.5)).toBe(false);
     expect(editScaleChecked("msedge", 0.4)).toBe(false);
     expect(editScaleChecked("msedge", Number.NaN)).toBe(false);

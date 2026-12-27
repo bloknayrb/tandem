@@ -68,9 +68,18 @@ describe("pmd edit harness wiring", () => {
   });
 
   it("every server reader of the engines goes through pmdEditEngines", () => {
-    const direct = files(join("src", "server")).filter((f) =>
-      /import[^;]*\bPMD_EDIT_ON_PAGES\b/.test(readFileSync(f, "utf8")),
+    // Any import of the flag module, named or namespace: only the switch takes
+    // the constant, and pmd-fonts-offered.ts takes only the type and the
+    // pure helper, to which it always passes the switch's answer.
+    const importers = files(join("src", "server")).filter((f) =>
+      /from\s+["'][./]*shared\/pmd\/edit-on-pages\.js["']/.test(readFileSync(f, "utf8")),
     );
-    expect(direct).toEqual([join("src", "server", "file-io", "pmd-edit-engines.ts")]);
+    expect(importers.sort()).toEqual([
+      join("src", "server", "file-io", "pmd-edit-engines.ts"),
+      join("src", "server", "file-io", "pmd-fonts-offered.ts"),
+    ]);
+    const offered = readFileSync(join("src", "server", "file-io", "pmd-fonts-offered.ts"), "utf8");
+    expect(offered).not.toMatch(/\bPMD_EDIT_ON_PAGES\b/);
+    expect(offered).not.toMatch(/editOnPagesAnywhere\(\)/);
   });
 });

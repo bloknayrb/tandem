@@ -153,6 +153,7 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       textual: [],
       baseline: first.baseline,
     };
+    let prevSpan: HTMLElement | null = null;
     for (const id of ids) {
       const run = input.runs[id];
       const span = document.createElement("span");
@@ -161,7 +162,9 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
         if (line.texts.length > 0) {
           const sep = seps[line.gaps.length] ?? " ";
           const gap = document.createElement("span");
-          const holder = k > 0 ? span : div;
+          // A gap across two runs is drawn in the earlier run's style, as the
+          // product draws it (page-model.ts `pieces`: a run covers the gap after it).
+          const holder = k > 0 ? span : (prevSpan ?? div);
           if (sep === "") {
             gap.style.cssText = "display:inline-block;width:0;height:0";
             holder.append(gap);
@@ -177,7 +180,6 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
               holder.append(zero);
             }
           }
-          // A gap inside a run sits in the run's span; one across two runs sits between them.
           line.gaps.push(gap);
           line.textual.push(sep !== "");
         }
@@ -188,6 +190,7 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
         line.xs.push(w.x);
         line.refs.push([id, k]);
       });
+      prevSpan = span;
     }
     page.append(div);
     return line;
@@ -224,9 +227,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
 
   // Each line's top from its baseline mark, then the gaps by the shared
   // read-back loop (`src/shared/pmd/page-readback.ts`).
-  lines.forEach((l) => {
-    const base = (l.mark.getBoundingClientRect().bottom - origin().top) / scale;
-    l.div.style.top = `${l.baseline * PX - base}px`;
+  // Every mark is read before any top is written, so the page lays out once.
+  const marks = lines.map((l) => (l.mark.getBoundingClientRect().bottom - origin().top) / scale);
+  lines.forEach((l, i) => {
+    l.div.style.top = `${l.baseline * PX - marks[i]}px`;
   });
   const { readBack } = (window as unknown as { __readback: Readback }).__readback;
   readBack(

@@ -24,9 +24,9 @@ export const PMD_EDIT_SCALES: Readonly<Record<PmdPagesEngine, readonly number[]>
 };
 
 /**
- * Whether `scale` is one of `engine`'s passing steps. A step named 0.67 is
- * 2/3 (Chromium's 67%), so a scale matches a step when it rounds to it at two
- * decimals and lies within 0.005 of it; anything between steps is unchecked.
+ * Whether `scale` is one of `engine`'s passing steps, the very scale the check
+ * ran (within float noise): the step named 0.67 is 2/3 (Chromium's 67%), every
+ * other step is its own value. A scale between steps, even 1.004, is unchecked.
  */
 export function editScaleChecked(
   engine: PmdPagesEngine,
@@ -35,5 +35,6 @@ export function editScaleChecked(
 ): boolean {
   if (!Number.isFinite(scale)) return false;
   const name = Number(scale.toFixed(2));
-  return Math.abs(scale - name) < 0.005 && scales[engine].includes(name);
+  const exact = name === 0.67 ? 2 / 3 : name;
+  return Math.abs(scale - exact) < 1e-6 && scales[engine].includes(name);
 }

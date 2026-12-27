@@ -67,6 +67,8 @@ export interface ModelLine {
 export interface ModelBlock {
   runs: ModelRun[];
   lines: ModelLine[];
+  /** The block's text length: gap characters before its first word or after its last are drawn with no width. */
+  length: number;
 }
 
 /** Characters that may stand between two words of one line. */
@@ -108,7 +110,7 @@ export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock |
   const lines = [...byLine.values()];
   for (const l of lines) l.words.sort((a, b) => a.from - b.from);
   lines.sort((a, b) => a.words[0].from - b.words[0].from);
-  return inOrder(text, lines) ? { runs, lines } : null;
+  return inOrder(text, lines) ? { runs, lines, length: text.length } : null;
 }
 
 /** One wire word checked against the block's text, or null to refuse the block. */
@@ -123,18 +125,36 @@ function modelWord(
   return { from: offset, to: offset + length, x: x * PX_PER_MILLI, run };
 }
 
-/** The block's words, in order, do not overlap, and only gap characters stand between them. */
+/**
+ * The block's words, in text order, do not overlap; only gap characters stand
+ * between them or before the first and after the last; and they are drawn in
+ * reading order (rule 8): x strictly increasing within a line, and each line
+ * strictly after the one before in (page, baseline). Anything else, such as
+ * right-to-left text or a line drawn above its predecessor, is refused.
+ */
 function inOrder(text: string, lines: readonly ModelLine[]): boolean {
+  const gapsOnly = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if (!GAP_CHAR.test(text[i])) return false;
+    return true;
+  };
   let prev: ModelWord | null = null;
-  for (const l of lines)
-    for (const w of l.words) {
-      if (prev) {
-        if (w.from < prev.to) return false;
-        for (let i = prev.to; i < w.from; i++) if (!GAP_CHAR.test(text[i])) return false;
-      }
+  let prevLine: ModelLine | null = null;
+  for (const l of lines) {
+    if (prevLine && !lineAfter(prevLine, l)) return false;
+    prevLine = l;
+    for (const [k, w] of l.words.entries()) {
+      if (k > 0 && !(w.x > l.words[k - 1].x)) return false;
+      if (prev && (w.from < prev.to || !gapsOnly(prev.to, w.from))) return false;
       prev = w;
     }
-  return true;
+  }
+  return (
+    lines.length > 0 && gapsOnly(0, lines[0].words[0].from) && gapsOnly(prev?.to ?? 0, text.length)
+  );
+}
+
+function lineAfter(a: ModelLine, b: ModelLine): boolean {
+  return b.page > a.page || (b.page === a.page && b.baseline > a.baseline);
 }
 
 /** A decoration piece: where it goes and what it is. Ids are stable for one pairing. */
@@ -167,10 +187,12 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
     if (li > 0) out.push({ kind: "break", at: first.from, id: `${prefix}-s${li}` });
     out.push({ kind: "mark", at: first.from, id: `${prefix}-m${li}` });
     out.push({ kind: "margin", at: first.from, id: `${prefix}-l${li}` });
-    let runStart = first.from;
+    // Gap characters before the block's first word ride in its first run, drawn with no width.
+    let runStart = li === 0 ? 0 : first.from;
+    if (li === 0) for (let p = 0; p < first.from; p++) out.push({ kind: "zero", at: p });
     line.words.forEach((w, k) => {
       const after = line.words[k + 1];
-      const gapEnd = after ? after.from : (next?.from ?? w.to);
+      const gapEnd = after ? after.from : (next?.from ?? block.length);
       if (!after || after.run !== w.run) {
         out.push({ kind: "run", from: runStart, to: gapEnd, run: w.run });
         runStart = gapEnd;
