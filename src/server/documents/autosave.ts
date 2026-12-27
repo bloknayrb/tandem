@@ -21,12 +21,14 @@ import { ensureScratchpadSaves } from "./scratchpad-saves.js";
 export async function saveDocumentSession(
   docId: string,
   { filePath, format }: Pick<OpenDoc, "filePath" | "format">,
+  opts?: { skipIfUnchanged?: boolean },
 ): Promise<void> {
   const doc = getOrCreateDocument(docId);
   await saveSession(filePath, format, doc, {
     dirty: isDirty(docId),
     conflict: readPendingConflict(doc),
     stillOpen: () => isStillOpenAs(docId, filePath),
+    ...opts,
   });
 }
 
@@ -34,6 +36,8 @@ export function ensureAutoSave(): void {
   if (isAutoSaveRunning()) return;
   startAutoSave(async () => {
     // Session saves (all documents — preserves CRDT state for restart recovery).
+    // A document whose session is provably current is left alone, and rewritten
+    // at least every five minutes anyway (`session/save-skip.ts`).
     // `dirty` rides along (#1069) so reopen can tell whether the session holds
     // unsaved edits — the restore-vs-reload prompt keys off it. `conflict`
     // rides along too (#1238): this pass runs BEFORE autoSaveAllToDisk below,
@@ -49,7 +53,7 @@ export function ensureAutoSave(): void {
     let failures = 0;
     for (const [docId, state] of getOpenDocs()) {
       try {
-        await saveDocumentSession(docId, state);
+        await saveDocumentSession(docId, state, { skipIfUnchanged: true });
       } catch (err) {
         failures++;
         console.error("[AutoSave] saveSession failed for %s:", state.filePath, err);

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Tandem writes far less to disk while your documents sit open.** Every minute it used to rewrite the recovery copy of every open document, changed or not: about 195 MB an hour for one untouched 1 MB document. It now rewrites an unchanged document every five minutes, and one you are editing every minute as before.
+
 ### Fixed
 
 - **A pasted list keeps its own blank lines.** A list pasted as Markdown with a blank line inside one item (a second paragraph, a code block) used to be saved with a blank line between every item, and a `$$` block after a blank line in an item lost that line. Both are now read as they are when the same text is opened as a file, as is a block that follows a nested list. Two rare shapes still differ: a blank line after a nested list inside a quote, and a list item that holds a link definition.

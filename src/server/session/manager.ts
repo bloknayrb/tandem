@@ -46,6 +46,12 @@ import {
 } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
 import { SESSION_DIR } from "../platform.js";
+import {
+  noteSessionRewritten,
+  type SessionFields,
+  type SessionWriteOptions,
+  writeSessionUnlessCurrent,
+} from "./save-skip.js";
 import { quarantineNaming } from "./scratchpad-file.js";
 import { stripWordFootnoteMarks } from "./word-footnote-marks.js";
 
@@ -200,7 +206,7 @@ export async function saveSession(
   filePath: string,
   format: string,
   doc: Y.Doc,
-  opts?: { dirty?: boolean; conflict?: ExternalConflictState; stillOpen?: () => boolean },
+  opts?: { dirty?: boolean; conflict?: ExternalConflictState } & SessionWriteOptions,
 ): Promise<void> {
   let sourceFileMtime = 0;
   // Upload paths have no disk file — skip stat
@@ -214,34 +220,26 @@ export async function saveSession(
   }
 
   await ensureSessionDirReady();
+  const sessionPath = sessionPathFor(filePath);
 
-  // No await between here and `atomicWrite`: its per-path queue orders renames
-  // by call, so call order must be snapshot order, and a close that lands after
-  // this check queues its delete behind the write.
-  if (opts?.stillOpen?.() === false) return;
-  const state = Y.encodeStateAsUpdate(doc);
-  const ydocState = Buffer.from(state).toString("base64");
-
-  const readOnly = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY) === true;
-
-  const data: SessionData = {
+  const fields = (): SessionFields => ({
     filePath,
     format,
-    ydocState,
     sourceFileMtime,
-    lastAccessed: Date.now(),
     modelRevision: DOCUMENT_MODEL_REVISION,
     ...(opts?.dirty ? { dirty: true } : {}),
     ...(opts?.conflict ? { conflict: opts.conflict } : {}),
     // Conditional spread, not `readOnly`, so a writable document's record stays
     // byte-identical to the shape it had before this field existed.
-    ...(readOnly ? { readOnly: true } : {}),
+    ...(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY) === true ? { readOnly: true } : {}),
     // #2360 (ownership on): only a lit build marks the file; see `restoreYDoc`.
     ...(clientWritesUndoneGrant() ? { threadFieldsTrusted: true as const } : {}),
     ...(isScratchpadPath(filePath) ? { openAtSave: true as const } : {}),
-  };
-
-  await atomicWrite(sessionPathFor(filePath), JSON.stringify(data), SESSION_FILE_WRITE);
+  });
+  const wrote = await writeSessionUnlessCurrent(doc, sessionPath, fields, opts, (json) =>
+    atomicWrite(sessionPath, json, SESSION_FILE_WRITE),
+  );
+  if (!wrote) return;
 
   // One-shot #1750 migration, ORDERED AFTER the successful write: a failed
   // new-key save must leave the old file intact, or an ENOSPC destroys the only
@@ -510,6 +508,7 @@ export async function quarantineSession(
 
   try {
     const quarantinePath = `${sessionPath}.corrupt.${Date.now()}`;
+    noteSessionRewritten(sessionPath);
     await fs.rename(sessionPath, quarantinePath);
     await fs.utimes(quarantinePath, new Date(), new Date());
   } catch (err: unknown) {
@@ -697,6 +696,7 @@ export async function touchSession(filePath: string, stamp: number): Promise<voi
     // Never move a stamp BACKWARDS: `stamp` is the window anchor, and a record
     // already newer than it is one this call has no business aging.
     if (loaded.session.lastAccessed >= stamp) return;
+    noteSessionRewritten(loaded.path);
     await atomicWrite(
       loaded.path,
       JSON.stringify({ ...loaded.session, lastAccessed: stamp }),
@@ -721,14 +721,11 @@ export async function touchSession(filePath: string, stamp: number): Promise<voi
 export async function deleteSession(filePath: string): Promise<void> {
   for (const target of [sessionPathFor(filePath), legacySessionPath(filePath)]) {
     if (target === null) continue;
-    try {
-      await unlinkSerialized(target);
-    } catch (err: unknown) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT") {
+    noteSessionRewritten(target);
+    await unlinkSerialized(target).catch((err: unknown) => {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
         console.error("[Tandem] deleteSession: failed to delete", target, err);
-      }
-    }
+    });
   }
 }
 
@@ -819,6 +816,7 @@ export async function moveSessionFile(
     // JSON under both names. An older second name is left behind.
     for (const from of await sessionNamesNewestFirst(fromPath)) {
       if (from === to) continue;
+      noteSessionRewritten(to, from); // both names change hands
       await fs.link(from, to);
       if (!(await removeOldName(from))) {
         // Both names now hold the same complete session. The open reads the
@@ -852,6 +850,7 @@ async function restampMovedSession(file: string, filePath: string): Promise<void
   try {
     const parsed: unknown = JSON.parse(await fs.readFile(file, "utf-8"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
+    noteSessionRewritten(file);
     await atomicWrite(file, JSON.stringify({ ...parsed, filePath }), SESSION_FILE_WRITE);
   } catch (err) {
     console.error("[Tandem] moveSessionFile: the moved session keeps its old stored path:", err);

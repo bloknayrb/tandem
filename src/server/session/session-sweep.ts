@@ -18,6 +18,7 @@ import {
   mtimeOf,
   sessionNamesNewestFirst,
 } from "./manager.js";
+import { noteSessionRewritten } from "./save-skip.js";
 import { holdsOpenScratchpad } from "./scratchpad-file.js";
 
 /**
@@ -110,6 +111,7 @@ export async function cleanupSessions(): Promise<number> {
       // `closed/` is a folder here, with a sweep of its own.
       if (!stat.isFile() || now - stat.mtimeMs <= SESSION_MAX_AGE) continue;
       if ((await owesUserNews(file, now)) || (await holdsOpenScratchpad(filePath))) continue;
+      noteSessionRewritten(filePath);
       await fs.unlink(filePath);
       cleaned++;
     } catch (err) {
