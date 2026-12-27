@@ -58,6 +58,26 @@ describe("server boot ordering invariants (#334)", () => {
       Number(/annotationsDeadline = Date\.now\(\) \+ (\d+)/.exec(body)?.[1]),
     ).toBeLessThanOrEqual(3000);
   });
+
+  it("prepares the backup folder at start, un-awaited, so the closing save needn't (#2871)", async () => {
+    const src = await fs.readFile(path.join(__dirname, "../../src/server/index.ts"), "utf-8");
+    const main = src.slice(src.indexOf("async function main("));
+    // Awaited, it would hold up the start by seconds; behind the sweep, it would come too late.
+    expect(main).toMatch(
+      /\n {4}void prepareDocBackupRoot\(resolveAppDataDir\(\)\);[^\n]*\n[^\n]*\n {4}sweepDocBackups\(/,
+    );
+    expect(main).not.toMatch(/await\s+(sweepDocBackups|prepareDocBackupRoot)/);
+  });
+
+  it("logs a timed-out closing save in the words the smoke checklist greps for (#2871)", async () => {
+    const read = (file: string) => fs.readFile(path.join(__dirname, "../..", file), "utf-8");
+    expect(await read("src/server/index.ts")).toMatch(
+      /console\.error\(\s*"\[Tandem\] Shutdown disk flush timed out/,
+    );
+    expect(await read("docs/release-smoke-checklist.md")).toContain(
+      "Shutdown disk flush timed out",
+    );
+  });
 });
 
 /**
