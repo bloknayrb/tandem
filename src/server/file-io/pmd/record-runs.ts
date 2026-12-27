@@ -41,6 +41,8 @@ const KINDS = new Set<string>(RECORD_KINDS);
 const INT = /^-?\d{1,9}$/;
 const COLOUR = /^(?:[0-9a-f]{6}|[0-9a-f]{8})$/;
 const FEATURE = /^([a-z0-9]{4})=(\d{1,5})$/;
+/** A BCP 47 tag's shape: letter-or-digit subtags of 1 to 8, joined by hyphens. */
+const LANG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,7}$/;
 const MIN_SIZE = 1_000;
 const MAX_SIZE = 1_000_000;
 /** The record format version this reader knows (`version 1`). */
@@ -62,6 +64,8 @@ export interface RecordRun {
   colour: string;
   /** `[tag, value]` pairs, checked. */
   features: [string, number][];
+  /** The language the run is set in (`lang <tag>`), checked; null outside one. */
+  lang: string | null;
   words: RecordWord[];
 }
 
@@ -142,6 +146,7 @@ interface ReadState {
   page: RecordPage | null;
   font: Font | null;
   block: number;
+  lang: string | null;
 }
 
 /**
@@ -163,13 +168,20 @@ const FIELDS: Partial<Record<string, [number, number]>> = {
   field: [5, 6],
   comment: [5, 5],
   image: [5, 5],
-  // `lang` alone ends a language; `lang <tag>` starts one. Nothing reads it yet.
+  // `lang` alone ends a language; `lang <tag>` starts one.
   lang: [0, 1],
 };
 
 /** Read `record`, or throw `RecordRunsError`. */
 export function readRuns(record: string): RecordRuns {
-  const st: ReadState = { faces: [], pages: [], page: null, font: null, block: 0 };
+  const st: ReadState = {
+    faces: [],
+    pages: [],
+    page: null,
+    font: null,
+    block: 0,
+    lang: null,
+  };
   // One final newline is allowed; a blank line anywhere else is a format change.
   const lines = (record.endsWith("\n") ? record.slice(0, -1) : record).split("\n");
   // Exactly one version line, and it comes first.
@@ -190,15 +202,26 @@ function readLine(st: ReadState, parts: string[]): void {
   else if (kind === "page") readPage(st, parts);
   else if (kind === "block" || kind === "marker") readBlock(st, kind, parts);
   else if (kind === "font") st.font = readFont(parts, st.faces.length);
-  else if (kind === "text") {
-    if (!st.page || !st.font) fail("a text line before its page or font");
-    st.page.runs.push({
-      block: st.block,
-      baseline: int(parts[1], "baseline"),
-      ...st.font,
-      words: readWords(parts),
-    });
-  }
+  else if (kind === "lang") st.lang = readLang(parts[1]);
+  else if (kind === "text") readText(st, parts);
+}
+
+function readText(st: ReadState, parts: string[]): void {
+  if (!st.page || !st.font) fail("a text line before its page or font");
+  st.page.runs.push({
+    block: st.block,
+    baseline: int(parts[1], "baseline"),
+    ...st.font,
+    lang: st.lang,
+    words: readWords(parts),
+  });
+}
+
+/** `lang <tag>` starts a language and a bare `lang` ends it; a tag reaches CSS only checked. */
+function readLang(tag: string | undefined): string | null {
+  if (tag === undefined) return null;
+  if (!LANG.test(tag)) fail("a bad language tag");
+  return tag;
 }
 
 function readPage(st: ReadState, parts: string[]): void {

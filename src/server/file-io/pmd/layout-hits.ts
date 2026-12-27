@@ -82,6 +82,8 @@ export interface BodyPaths {
   paths: number[][];
   /** The editor's top-level block kinds this body loads as, for the client to compare. */
   kinds: string[];
+  /** Each top-level block's heading depth, 0 when it is not a heading (the run matcher's check). */
+  levels: number[];
 }
 
 /** The editor's name for a top-level block's kind, or "?" (matches any) where the mapping is not one to one. */
@@ -108,6 +110,7 @@ function kindOf(node: RootContent): string {
 export function bodyPaths(body: string): BodyPaths {
   const entries: { start: number; path: number[] }[] = [];
   const kinds: string[] = [];
+  const levels: number[] = [];
   const visit = (blocks: PmdBlock[], prefix: number[]) => {
     if (prefix.length >= MAX_DEPTH) return;
     blocks.forEach((b, k) => {
@@ -125,7 +128,11 @@ export function bodyPaths(body: string): BodyPaths {
   };
   const top = parseBody(body).blocks;
   visit(top, []);
-  for (const b of top) kinds.push(kindOf(b.node as RootContent));
+  for (const b of top) {
+    const node = b.node as RootContent;
+    kinds.push(kindOf(node));
+    levels.push(node.type === "heading" ? node.depth : 0);
+  }
   // Stable: at one start line the deepest block (pushed last) wins.
   const order = entries
     .map((_, i) => i)
@@ -134,6 +141,7 @@ export function bodyPaths(body: string): BodyPaths {
     starts: order.map((i) => entries[i].start),
     paths: order.map((i) => entries[i].path),
     kinds,
+    levels,
   };
 }
 

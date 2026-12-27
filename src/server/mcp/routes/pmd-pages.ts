@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import * as Y from "yjs";
 import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../shared/constants.js";
 import { getOpenDocs } from "../../documents/registry.js";
 import { yDocToMdast } from "../../file-io/mdast-ydoc.js";
+import type { EditorBlocks } from "../../file-io/pmd/block-runs.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
+import { editorBlocks } from "../../file-io/pmd-block-text.js";
+import { runsOffered } from "../../file-io/pmd-fonts-offered.js";
 import {
   drawPage,
   dropPages,
@@ -64,6 +68,12 @@ interface Live {
   diskText: string;
   editedJson: string;
   hits: boolean;
+  /**
+   * The editor's blocks the runs were matched against, and the token the
+   * worker keeps them under (ADR-063 rule 3): only while runs are offered and
+   * hits are on. The window never holds the token.
+   */
+  runs?: { token: string; editor: EditorBlocks };
 }
 
 const current = new Map<string, Current>();
@@ -242,10 +252,13 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   const merged = changesOf(doc);
   const mergedHits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
   const editedJson = JSON.stringify(yDocToMdast(doc));
+  // Read in the same step as the tree, so the runs match the text laid out.
+  const runs =
+    mergedHits && runsOffered() ? { token: randomUUID(), editor: editorBlocks(doc) } : undefined;
   const diskText = decodePmd(bytes);
   let made: { key: string; laidOut: LaidOut };
   try {
-    made = await layOutLive(diskText, editedJson, mergedHits);
+    made = await layOutLive(diskText, editedJson, mergedHits, runs);
   } catch (err) {
     if (err instanceof PmdPagesError && err.failure === "cannot-merge") return "unmerged";
     throw err;
@@ -261,6 +274,7 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
     diskText,
     editedJson,
     hits: mergedHits,
+    ...(runs ? { runs } : {}),
   };
   if (!Number.isNaN(stat.mtimeMs)) live.set(entry.id, next);
   else live.delete(entry.id);
@@ -316,7 +330,7 @@ export async function heldLayout(
     if (same !== true) return null;
     return {
       pages: l.laidOut.info.pages,
-      again: async () => (await layOutLive(l.diskText, l.editedJson, l.hits)).key,
+      again: () => layOutLiveAgain(l),
     };
   }
   // A stat, and the kept layout when the file is unchanged.
@@ -333,6 +347,25 @@ export async function heldLayout(
       return k;
     },
   };
+}
+
+/**
+ * The document's live layout, if it is still `key` and the file is unchanged
+ * since its merge: the only layout runs are ever served from (ADR-063 rule
+ * 1), never the disk one, which `heldLayout` falls back to.
+ */
+export async function liveLayout(entry: OpenPmd, key: string): Promise<Live | null> {
+  const l = live.get(entry.id);
+  if (l?.key !== key || l.path !== entry.filePath) return null;
+  const same = await readWithin(entry.filePath, (st) =>
+    st.mtimeMs === l.mtimeMs && st.size === l.size ? true : null,
+  );
+  return same === true && live.get(entry.id) === l ? l : null;
+}
+
+/** Lay a live layout out again (the worker lost it), under its own runs token. */
+export async function layOutLiveAgain(l: Live): Promise<string> {
+  return (await layOutLive(l.diskText, l.editedJson, l.hits, l.runs)).key;
 }
 
 function tooLarge(res: Response): void {
@@ -357,7 +390,7 @@ function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, u
   });
 }
 
-function underConflict(id: string): boolean {
+export function underConflict(id: string): boolean {
   return Boolean(getDocument(id)?.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT));
 }
 

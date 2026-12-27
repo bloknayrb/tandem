@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
+import type { EditorBlocks } from "./pmd/block-runs.js";
 import type { FontSource } from "./pmd/font-assets.js";
 import { pagesKey, type WasmModule, wasm } from "./pmd/layout-engine.js";
 import { workerReadsFonts } from "./pmd-fonts-offered.js";
@@ -35,6 +36,7 @@ import type {
   PagesFailure,
   PagesReply,
   PagesRequest,
+  RunsAnswer,
 } from "./pmd-pages-worker.js";
 
 export const LAYOUT_TIME_LIMIT_MS = 15_000;
@@ -226,6 +228,7 @@ export async function layOutLive(
   diskText: string,
   editedJson: string,
   hits: boolean,
+  runs?: { token: string; editor: EditorBlocks },
 ): Promise<{ key: string; laidOut: LaidOut }> {
   const { sha256 } = await engineModule();
   const reply = await ask(
@@ -237,6 +240,7 @@ export async function layOutLive(
       maxComments: MAX_PMD_SAVE_COMMENTS,
       maxBytes: MAX_FILE_SIZE,
       hits,
+      ...(runs && hits ? { runs } : {}),
     },
     LAYOUT_TIME_LIMIT_MS,
   );
@@ -263,6 +267,22 @@ export async function fontsSource(key: string, have: string): Promise<FontSource
   const reply = await ask({ kind: "fonts-source", key, have }, PAGE_TIME_LIMIT_MS);
   if (!reply.source) throw new PmdPagesError("crashed");
   return reply.source;
+}
+
+/**
+ * Pages `from` to `from + count - 1` of the runs the live job kept under
+ * `token` for the layout `key`; `gone` when the worker no longer holds them.
+ * No parse and no engine: a slice of what the layout matched.
+ */
+export async function layoutRuns(
+  token: string,
+  key: string,
+  from: number,
+  count: number,
+): Promise<RunsAnswer> {
+  const reply = await ask({ kind: "runs", token, key, from, count }, PAGE_TIME_LIMIT_MS);
+  if (!reply.runs) throw new PmdPagesError("crashed");
+  return reply.runs;
 }
 
 /** Forget the file kept under `key` (its tab closed, or the file changed). */
