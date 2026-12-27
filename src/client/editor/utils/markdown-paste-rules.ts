@@ -137,8 +137,14 @@ export function readListSpacing({ src, tokens }: MdCoreState): void {
     if (tok.type === "blockquote_close") quotes--;
     if (/^(?:bullet|ordered)_list_close$/.test(tok.type)) {
       const closed = open.pop();
-      // What follows it in the item is measured from the nested list's last block.
-      if (open.length > 0 && closed) open[open.length - 1].end = closed.end;
+      const parent = open[open.length - 1];
+      // What follows it in the item is measured from the nested list's last
+      // block (an empty last item ends on its own line). Only for the item's
+      // own list: one inside a quote in the item ends where the quote does.
+      if (closed && parent?.item && closed.list.level === parent.item.level + 1) {
+        const emptyItemEnd = closed.item?.map ? closed.item.map[0] + 1 : null;
+        parent.end = closed.end ?? emptyItemEnd;
+      }
       continue;
     }
     const top = open[open.length - 1];
