@@ -1,10 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { promises as fsPromises } from "node:fs";
 import path from "node:path";
-import {
-  tolerateFlushFailure,
-  tolerateFlushUnsupported,
-} from "../server/file-io/flush-unsupported.js";
+import { publishFile } from "../server/file-io/publish-file.js";
 import { applyConfigWithToken, type TargetKind } from "../server/integrations/apply.js";
 import { API_ROTATE_TOKEN } from "../shared/api-paths.js";
 import { getTokenFilePath, readTokenFromFile } from "../shared/auth/token-file.js";
@@ -86,15 +82,7 @@ export async function rotateToken(): Promise<void> {
   const tokenPath = getTokenFilePath();
   const dir = path.dirname(tokenPath);
   const tmpPath = path.join(dir, `${TOKEN_TEMP_PREFIX}${randomBytes(4).toString("hex")}`);
-  try {
-    await tolerateFlushUnsupported(
-      fsPromises.writeFile(tmpPath, newToken, { encoding: "utf8", mode: 0o600, flush: true }),
-    );
-    await fsPromises.rename(tmpPath, tokenPath);
-  } catch (err) {
-    await fsPromises.unlink(tmpPath).catch(() => {});
-    throw err;
-  }
+  await publishFile(tmpPath, tokenPath, newToken);
 
   const serverUrl = resolveTandemUrl();
 
@@ -143,13 +131,9 @@ export async function rotateToken(): Promise<void> {
     try {
       // The old token landing matters more than its durability (the server
       // still accepts only this one), so ANY failed fsync is tolerated here.
-      await tolerateFlushFailure(
-        fsPromises.writeFile(tmpPath, oldToken, { encoding: "utf8", mode: 0o600, flush: true }),
-      );
-      await fsPromises.rename(tmpPath, tokenPath);
+      await publishFile(tmpPath, tokenPath, oldToken, { anyFlushFailure: true });
     } catch (err) {
       restored = false;
-      await fsPromises.unlink(tmpPath).catch(() => {});
       console.error(
         `[tandem] Error: server refused the rotation AND the token file could not be restored: ${err instanceof Error ? err.message : String(err)}`,
       );

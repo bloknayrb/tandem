@@ -13,7 +13,7 @@
     "src/cli/license.ts|Async function 'runActivate'": 17,
     "src/cli/license.ts|Function 'formatLicenseStatus'": 26,
     "src/cli/mcp-stdio.ts|Async function 'runReconnect'": 26,
-    "src/cli/rotate-token.ts|Async function 'rotateToken'": 20,
+    "src/cli/rotate-token.ts|Async function 'rotateToken'": 19,
     "src/cli/setup.ts|Async function 'applySetup'": 20,
     "src/cli/uninstall-scrub.ts|Async function 'sweepOrphanedTemps'": 17,
     "src/client/actions/builtin.svelte.ts|Async function 'runTauriSaveAs'": 23,

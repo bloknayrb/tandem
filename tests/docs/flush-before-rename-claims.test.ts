@@ -20,7 +20,7 @@ import { SRC_FILES } from "../helpers/src-tree.js";
  *    previous rename (or the function's start) and this one, there is at least
  *    one content write and EVERY content write is followed by a flush before
  *    the next write or the rename. Two write-and-rename pairs in one function
- *    (`rotate-token.ts`) are therefore checked separately.
+ *    would therefore be checked separately (no listed file has two today).
  *  - `{ flushedIn }`: the rename lives in a retry helper; the named function in
  *    the same file is the writer and is held to the same every-write rule.
  *  - `{ move }`: nothing was written; an existing file is renamed aside. Held
@@ -45,7 +45,6 @@ import { SRC_FILES } from "../helpers/src-tree.js";
 type Site = "flushed" | { flushedIn: string } | { move: string };
 
 const RENAME_SITES: Record<string, Site[]> = {
-  "src/cli/rotate-token.ts": ["flushed", "flushed"],
   "src/cli/uninstall-scrub.ts": ["flushed"],
   "src/server/annotations/store.ts": [
     { move: "quarantines an unreadable envelope" },
@@ -53,19 +52,17 @@ const RENAME_SITES: Record<string, Site[]> = {
     { move: "sets a future-version envelope aside" },
   ],
   "src/server/app-data-owner.ts": ["flushed"],
-  "src/server/file-io/doc-backup.ts": ["flushed"],
   "src/server/file-io/index.ts": [{ flushedIn: "writeTemp" }],
+  // The shared helper: its async form, then its sync form.
+  "src/server/file-io/publish-file.ts": ["flushed", "flushed"],
   "src/server/integrations/apply.ts": ["flushed"],
   "src/server/integrations/backup.ts": [{ flushedIn: "commitReservedBackup" }],
-  "src/server/integrations/bridge-copy.ts": ["flushed"],
   "src/server/integrations/client-config-write.ts": ["flushed"],
   "src/server/integrations/opencode-plugin-file.ts": ["flushed"],
   "src/server/integrations/storage.ts": ["flushed"],
-  "src/server/license/grace.ts": ["flushed"],
   "src/server/mcp/document-service.ts": [{ move: "the user's rename of an open document" }],
   "src/server/models/chat-answerer.ts": [
     { move: "moves a removed-marker aside; nothing is written" },
-    "flushed",
   ],
   "src/server/session/manager.ts": [{ move: "quarantines a corrupt session file" }],
 };
