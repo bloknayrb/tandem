@@ -23,16 +23,9 @@ import type { SessionData } from "../../shared/types.js";
  */
 export const MAX_UNWRITTEN_MS = 4.5 * 60_000;
 
-/** Counts a Y.Doc's changes. Its identity is the pairing with one live Y.Doc. */
-interface Counter {
-  updates: number;
-}
-
 interface Saved {
-  counter: Counter;
   updates: number;
-  path: string;
-  /** The record written, without the document state and the timestamp. */
+  /** The record written, its path included, without the document state and the timestamp. */
   meta: string;
   seq: number;
   mtimeMs: number;
@@ -40,36 +33,45 @@ interface Saved {
   writtenAt: number;
 }
 
+/** One live Y.Doc's change count, and the last session written from it. */
+interface Track {
+  updates: number;
+  saved: Saved | null;
+}
+
 /**
  * By Y.Doc, never by path: Hocuspocus replaces the Y.Doc when a tab connects,
  * and a new one has no entry, so it is written.
  */
-const counters = new WeakMap<Y.Doc, Counter>();
-const saved = new WeakMap<Y.Doc, Saved>();
+const tracks = new WeakMap<Y.Doc, Track>();
 /** Writes started per session path, so a record never describes another write's file. */
 const started = new Map<string, number>();
 
 /**
  * Count this Y.Doc's changes from now on.
  *
+ * Every change counts, the selection a tab mirrors into the document
+ * included: a document someone is reading is written like one being edited,
+ * and only a document nobody touches is skipped. Counting less would mean
+ * deciding which changes a restore can do without.
+ *
  * `destroy` forgets the document: Hocuspocus destroys the Y.Doc when the last
  * tab leaves, which removes every `update` listener, and Tandem keeps using
  * that Y.Doc (`retireRoomDocument`). A forgotten document is written, and
  * counted afresh from that write.
  */
-function counterFor(doc: Y.Doc): Counter {
-  const known = counters.get(doc);
+function trackOf(doc: Y.Doc): Track {
+  const known = tracks.get(doc);
   if (known) return known;
-  const counter: Counter = { updates: 0 };
+  const track: Track = { updates: 0, saved: null };
   doc.on("update", () => {
-    counter.updates++;
+    track.updates++;
   });
   doc.on("destroy", () => {
-    if (counters.get(doc) === counter) counters.delete(doc);
-    if (saved.get(doc)?.counter === counter) saved.delete(doc);
+    tracks.delete(doc);
   });
-  counters.set(doc, counter);
-  return counter;
+  tracks.set(doc, track);
+  return track;
 }
 
 /**
@@ -86,14 +88,13 @@ function isSettled(doc: Y.Doc): boolean {
 }
 
 function matches(doc: Y.Doc, path: string, meta: string, now: number): Saved | null {
-  const record = saved.get(doc);
-  if (!record) return null;
+  const track = tracks.get(doc);
+  const record = track?.saved;
+  if (!track || !record) return null;
   const age = now - record.writtenAt;
   const same =
-    record.counter === counters.get(doc) &&
-    record.updates === record.counter.updates &&
+    record.updates === track.updates &&
     isSettled(doc) &&
-    record.path === path &&
     record.meta === meta &&
     record.seq === started.get(path) &&
     // A clock set back makes the age negative: that is not "recent".
@@ -103,9 +104,11 @@ function matches(doc: Y.Doc, path: string, meta: string, now: number): Saved | n
 }
 
 /**
- * Another writer replaced the session at `path`. The file check below would
- * usually see it, but a rewrite of the same size inside one timestamp tick of
- * the filesystem looks identical.
+ * Another writer is replacing or deleting the session at `path`: call this
+ * before that write is queued. The file check below would usually see it, but
+ * a rewrite of the same size inside one timestamp tick of the filesystem looks
+ * identical, and a delete still in its queue has not happened yet. A session
+ * moved to another path needs no call: its record names the old path.
  */
 export function noteSessionRewritten(path: string): void {
   started.set(path, (started.get(path) ?? 0) + 1);
@@ -137,8 +140,10 @@ export interface SessionWriteOptions {
  * Answers false when nothing was written: the document is no longer open, or
  * the caller allowed a skip and the session on disk is current.
  *
- * `fields` is called at the moment it is used, because the document can change
- * across an `await`.
+ * `fields` is called at the moment it is used, because what it reads from the
+ * document can change across an `await`. What the caller read before calling
+ * (dirty, a pending conflict, the source file's time) is the caller's snapshot,
+ * as it always was: a change there shows as different fields on the next pass.
  */
 export async function writeSessionUnlessCurrent(
   doc: Y.Doc,
@@ -160,43 +165,33 @@ export async function writeSessionUnlessCurrent(
   // renames by call, so call order must be snapshot order, and a close that
   // lands after this check queues its delete behind the write.
   if (!open()) return false;
-  const meta = fields();
-  const counter = counterFor(doc);
-  const updates = counter.updates;
+  const record = fields();
+  const meta = JSON.stringify(record);
+  const track = trackOf(doc);
+  const updates = track.updates;
   const settled = isSettled(doc);
   const data: SessionData = {
-    ...meta,
+    ...record,
     ydocState: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"),
     lastAccessed: Date.now(),
   };
   const json = JSON.stringify(data);
+  const size = Buffer.byteLength(json);
   const seq = (started.get(path) ?? 0) + 1;
   started.set(path, seq);
-  // The old record describes a file this write is about to replace.
-  saved.delete(doc);
 
   await write(json);
 
-  // Record the write, unless anything makes the file's identity doubtful: a
-  // state that held pending updates, a file that is not the size just written,
-  // a later write to the same path, or a Y.Doc destroyed meanwhile.
+  // Record the write, unless the state held pending updates: dropping them
+  // changes the state again with no event (`dropPendingUpdates`). What is recorded
+  // is what was written (its size, its place in the path's sequence), with the
+  // time the file now shows: if another writer got there first, the size or
+  // the sequence gives it away at the next pass. A Y.Doc destroyed meanwhile
+  // is no longer in `tracks`, so this record is never read.
   if (!settled) return true;
   const onDisk = await fs.stat(path).catch(() => null);
-  if (
-    onDisk?.size === Buffer.byteLength(json) &&
-    started.get(path) === seq &&
-    counters.get(doc) === counter
-  ) {
-    saved.set(doc, {
-      counter,
-      updates,
-      path,
-      meta: JSON.stringify(meta),
-      seq,
-      mtimeMs: onDisk.mtimeMs,
-      size: onDisk.size,
-      writtenAt: Date.now(),
-    });
+  if (onDisk) {
+    track.saved = { updates, meta, seq, mtimeMs: onDisk.mtimeMs, size, writtenAt: Date.now() };
   }
   return true;
 }

@@ -25,6 +25,7 @@ process.env.TANDEM_APP_DATA_DIR = appData;
 
 const { loadMarkdown } = await import("../src/server/file-io/markdown.js");
 const { saveSession } = await import("../src/server/session/manager.js");
+const { MAX_UNWRITTEN_MS } = await import("../src/server/session/save-skip.js");
 const { Y_MAP_ANNOTATIONS } = await import("../src/shared/constants.js");
 
 const PARAGRAPH =
@@ -155,8 +156,8 @@ try {
   fs.rmSync(appData, { recursive: true, force: true });
 }
 
-/** An unchanged document is rewritten on every fifth pass (`session/save-skip.ts`). */
-const IDLE_WRITES_PER_HOUR = 12;
+/** An unchanged document is rewritten on the first pass past the cap (`session/save-skip.ts`). */
+const IDLE_WRITES_PER_HOUR = 60 / Math.ceil(MAX_UNWRITTEN_MS / 60_000);
 const mb = (n: number) => (n / 1e6).toFixed(n < 1e6 ? 2 : 1);
 console.log(
   `node ${process.version}, ${os.platform()} ${os.arch()}, ${os.cpus()[0]?.model ?? "?"}`,

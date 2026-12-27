@@ -17,7 +17,13 @@ vi.mock("../../src/server/platform", async (importOriginal) => {
 
 // Counts session writes. A skip is "no write happened", which file contents
 // cannot show: only the timestamp differs between two writes of one state.
-const writes = vi.hoisted(() => ({ count: 0, onWrite: null as null | (() => void) }));
+const writes = vi.hoisted(() => ({
+  count: 0,
+  /** Runs as a write starts. */
+  onWrite: null as null | (() => void),
+  /** Runs once a write is on disk, before its caller hears of it. */
+  afterWrite: null as null | (() => Promise<void>),
+}));
 vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
   const original = await importOriginal();
   return {
@@ -25,11 +31,14 @@ vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
     atomicWrite: (async (...args: Parameters<typeof original.atomicWrite>) => {
       writes.count++;
       writes.onWrite?.();
-      return original.atomicWrite(...args);
+      const result = await original.atomicWrite(...args);
+      await writes.afterWrite?.();
+      return result;
     }) as typeof original.atomicWrite,
   };
 });
 
+import { dropPendingUpdates } from "../../src/server/events/observers/chat-client-undo.js";
 import { SESSION_DIR } from "../../src/server/platform";
 import {
   deleteSession,
@@ -81,11 +90,48 @@ beforeEach(async () => {
   doc = new Y.Doc();
   withInternal(doc, () => text().insert(0, "hello"));
   writes.onWrite = null;
+  writes.afterWrite = null;
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
+
+/** Run `during` once, while the next read of the session file's stat is in flight. */
+function duringNextSessionStat(during: () => void): void {
+  const real = fs.stat.bind(fs);
+  let done = false;
+  vi.spyOn(fs, "stat").mockImplementation((async (...args: Parameters<typeof fs.stat>) => {
+    const result = await real(...args);
+    if (!done && args[0] === sessionFile()) {
+      done = true;
+      during();
+    }
+    return result;
+  }) as typeof fs.stat);
+}
+
+/**
+ * Put other bytes in the session file, of the same size or one more. Its time
+ * always differs afterwards (a time cannot be put back to the nanosecond).
+ */
+async function replaceOnDisk(opts: { sameSize: boolean }): Promise<void> {
+  const before = await fs.stat(sessionFile());
+  await fs.writeFile(sessionFile(), "y".repeat(opts.sameSize ? before.size : before.size + 1));
+  const when = new Date(before.mtimeMs + 5000);
+  await fs.utimes(sessionFile(), when, when);
+}
+
+/** Make the session file report `mtimeMs`, as a rewrite inside one timestamp tick would. */
+function pretendSessionTime(mtimeMs: number): void {
+  const real = fs.stat.bind(fs);
+  vi.spyOn(fs, "stat").mockImplementation((async (...args: Parameters<typeof fs.stat>) => {
+    const result = await real(...args);
+    if (args[0] === sessionFile()) Object.defineProperty(result, "mtimeMs", { value: mtimeMs });
+    return result;
+  }) as typeof fs.stat);
+}
 
 afterAll(async () => {
   await fs.rm(docsRoot, { recursive: true, force: true });
@@ -152,6 +198,77 @@ describe("the 60-second pass skips a session that is provably current", () => {
       expect(doc.store.pendingStructs).not.toBeNull();
       expect(await pass()).toBe(true);
       // A state that holds pending updates is never recorded as current.
+      expect(await pass()).toBe(true);
+    });
+
+    it("pending updates that were written, then dropped with no event", async () => {
+      const other = new Y.Doc();
+      const updates: Uint8Array[] = [];
+      other.on("update", (u: Uint8Array) => updates.push(u));
+      other.getText("body").insert(0, "a");
+      other.getText("body").insert(1, "b");
+      Y.applyUpdate(doc, updates[1]);
+      expect(await pass()).toBe(true);
+      // The session on disk holds the pending bytes; the document no longer does.
+      expect(dropPendingUpdates(doc)).toBe(true);
+      expect(await pass()).toBe(true);
+    });
+
+    it("a deletion that waits for a missing update, which fires no event either", async () => {
+      await savedAndIdle();
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      other.getText("body").insert(0, "zz");
+      const beforeDelete = Y.encodeStateVector(other);
+      other.getText("body").delete(0, 2);
+      // Only the deletion: what it deletes never arrived.
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, beforeDelete));
+      expect(doc.store.pendingStructs).toBeNull();
+      expect(doc.store.pendingDs).not.toBeNull();
+      expect(await pass()).toBe(true);
+    });
+
+    it("anything, once a listener threw and Yjs stopped announcing changes", async () => {
+      const broken = new Y.Doc();
+      // Registered before the counter, as Hocuspocus's own listener is.
+      broken.once("update", () => {
+        throw new Error("a listener failed");
+      });
+      expect(() => edit(broken)).toThrow("a listener failed");
+      expect(await pass({}, broken)).toBe(true);
+      edit(broken);
+      expect(await pass({}, broken)).toBe(true);
+      expect(await pass({}, broken)).toBe(true);
+    });
+
+    it("an edit that lands while the skip is checking the file", async () => {
+      await savedAndIdle();
+      duringNextSessionStat(() => edit());
+      expect(await pass()).toBe(true);
+      const onDisk = new Y.Doc();
+      const stored = JSON.parse(await fs.readFile(sessionFile(), "utf-8"));
+      Y.applyUpdate(onDisk, Buffer.from(stored.ydocState, "base64"));
+      expect(text(onDisk).toString()).toBe(text().toString());
+    });
+
+    it("read-only set while the skip is checking the file", async () => {
+      await savedAndIdle();
+      duringNextSessionStat(() =>
+        withInternal(doc, () => doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_READ_ONLY, true)),
+      );
+      expect(await pass()).toBe(true);
+      expect(JSON.parse(await fs.readFile(sessionFile(), "utf-8")).readOnly).toBe(true);
+    });
+
+    it("a Y.Doc destroyed and edited while its session was being written", async () => {
+      await savedAndIdle();
+      edit();
+      writes.onWrite = () => {
+        writes.onWrite = null;
+        doc.destroy();
+        edit();
+      };
+      expect(await pass()).toBe(true);
       expect(await pass()).toBe(true);
     });
 
@@ -233,9 +350,57 @@ describe("the 60-second pass skips a session that is provably current", () => {
       expect(await pass()).toBe(true);
     });
 
-    it("replaced by other bytes", async () => {
+    it("replaced by bytes of another size that show the same time", async () => {
       await savedAndIdle();
-      await fs.writeFile(sessionFile(), "{}", "utf-8");
+      const { mtimeMs } = await fs.stat(sessionFile());
+      await replaceOnDisk({ sameSize: false });
+      pretendSessionTime(mtimeMs);
+      expect(await pass()).toBe(true);
+    });
+
+    it("replaced by bytes of the same size at another time", async () => {
+      await savedAndIdle();
+      await replaceOnDisk({ sameSize: true });
+      expect(await pass()).toBe(true);
+    });
+
+    it("rewritten by touchSession, even when size and time look the same", async () => {
+      await savedAndIdle();
+      const before = await fs.stat(sessionFile());
+      await touchSession(filePath, Date.now() + 60_000);
+      expect((await fs.stat(sessionFile())).size).toBe(before.size);
+      pretendSessionTime(before.mtimeMs);
+      expect(await pass()).toBe(true);
+    });
+
+    it("replaced between the write and the moment it is recorded", async () => {
+      await pass();
+      edit();
+      writes.afterWrite = async () => {
+        writes.afterWrite = null;
+        await fs.writeFile(sessionFile(), "{}");
+      };
+      expect(await pass()).toBe(true);
+      expect(await pass()).toBe(true);
+    });
+
+    it("written from another Y.Doc while this one's write was still queued", async () => {
+      await savedAndIdle();
+      const other = new Y.Doc();
+      withInternal(other, () => text(other).insert(0, "other"));
+      edit();
+      // Two overlapping saves of one path: the later call lands last.
+      const first = saveSession(filePath, "md", doc, { skipIfUnchanged: true });
+      const second = saveSession(filePath, "md", other, { skipIfUnchanged: true });
+      await Promise.all([first, second]);
+      expect(await pass()).toBe(true);
+    });
+
+    it("written for another path from the same Y.Doc since", async () => {
+      await savedAndIdle();
+      const elsewhere = path.join(docsRoot, "elsewhere.md");
+      await fs.writeFile(elsewhere, "# elsewhere\n", "utf-8");
+      await saveSession(elsewhere, "md", doc, { skipIfUnchanged: true });
       expect(await pass()).toBe(true);
     });
   });

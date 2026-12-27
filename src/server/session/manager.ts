@@ -222,7 +222,6 @@ export async function saveSession(
   await ensureSessionDirReady();
   const sessionPath = sessionPathFor(filePath);
 
-  // Everything in the record but the document state and the timestamp.
   const fields = (): SessionFields => ({
     filePath,
     format,
@@ -722,6 +721,7 @@ export async function deleteSession(filePath: string): Promise<void> {
   for (const target of [sessionPathFor(filePath), legacySessionPath(filePath)]) {
     if (target === null) continue;
     try {
+      noteSessionRewritten(target);
       await unlinkSerialized(target);
     } catch (err: unknown) {
       const code = (err as NodeJS.ErrnoException).code;
