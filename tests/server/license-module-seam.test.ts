@@ -100,6 +100,9 @@ describe("licence module seam (#1521)", () => {
         "src/server/acp/gates.ts",
         "src/server/acp/server-wiring.ts",
         "src/server/acp/supervisor.ts",
+        // The chat write choke point (`appendClaudeChatMessage`), moved here from
+        // `mcp/awareness.ts` by the tech-debt plan's step D1.
+        "src/server/chat/writes.ts",
         "src/server/codex-wake/index.ts",
         "src/server/events/queue.ts",
         "src/server/events/sse.ts",

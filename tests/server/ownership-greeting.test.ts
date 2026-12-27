@@ -19,11 +19,8 @@
 
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  onTandemReply,
-  registerAwarenessTools,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
+import { onTandemReply } from "../../src/server/chat/writes.js";
+import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
 import { registerChannelRoutes } from "../../src/server/mcp/channel-routes.js";
 import {
   type GreetingReplyQuery,

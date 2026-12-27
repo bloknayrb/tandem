@@ -1,4 +1,4 @@
-import type { ClaudeChatAppend } from "../../src/server/mcp/awareness.js";
+import type { ClaudeChatAppend } from "../../src/server/chat/writes.js";
 
 /**
  * Unwrap an admitted `appendClaudeChatMessage` result to its message id (#1521).

@@ -1,4 +1,7 @@
-/** The child's argument list and the small helpers the spawn path uses. */
+/**
+ * The child's argument list and the spawn path's small helpers, plus the test
+ * the standby watch uses for an event that starts Tandem's Claude.
+ */
 import { randomBytes } from "node:crypto";
 import os from "node:os";
 import type { TandemEvent } from "../../shared/events/types.js";

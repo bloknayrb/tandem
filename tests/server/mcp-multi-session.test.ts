@@ -12,7 +12,7 @@
 
 import type { Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { onTandemReply } from "../../src/server/mcp/awareness.js";
+import { onTandemReply } from "../../src/server/chat/writes.js";
 import { setGreetingReplyClassifier } from "../../src/server/mcp/greeting-reply.js";
 import {
   closeMcpSession,

@@ -15,6 +15,10 @@
  * `run-ending-parity.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  removeClaudeChatMessage,
+  updateClaudeChatMessage,
+} from "../../../src/server/chat/writes.js";
 import { bumpContentGeneration } from "../../../src/server/documents/content-generation.js";
 import {
   CHAT_NOTICE_TEXT,
@@ -29,11 +33,7 @@ import {
   thinkFilterMaxBufferedForTests,
   thinkFilterScannedForTests,
 } from "../../../src/server/local-model/think-filter.js";
-import {
-  removeClaudeChatMessage,
-  unansweredUserChatKeys,
-  updateClaudeChatMessage,
-} from "../../../src/server/mcp/awareness.js";
+import { unansweredUserChatKeys } from "../../../src/server/mcp/awareness.js";
 import { LOCAL_RUN_GENERATION as G } from "../../../src/server/models/local-run-generation.js";
 import { getOrCreateDocument } from "../../../src/server/yjs/provider.js";
 import { CTRL_ROOM } from "../../../src/shared/constants.js";
@@ -76,8 +76,8 @@ vi.mock("../../../src/server/license/ai-refusal.js", async (importOriginal) => {
  * as it does for any row that is not a local-model reply. Off by default.
  */
 const remover = vi.hoisted(() => ({ refuses: false }));
-vi.mock("../../../src/server/mcp/awareness.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/server/mcp/awareness.js")>();
+vi.mock("../../../src/server/chat/writes.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/server/chat/writes.js")>();
   return {
     ...actual,
     removeClaudeChatMessage: (id: string) =>

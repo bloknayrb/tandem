@@ -2,6 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  appendClaudeChatMessage,
+  finalizeClaudeChatMessage,
+  updateClaudeChatMessage,
+} from "../../../src/server/chat/writes.js";
+import {
   bumpContentGeneration,
   contentGeneration,
 } from "../../../src/server/documents/content-generation.js";
@@ -36,11 +41,6 @@ import type {
 } from "../../../src/server/local-model/config-source.js";
 import type { LoopResult, RunTurnOpts } from "../../../src/server/local-model/index.js";
 import type { LoopMetrics } from "../../../src/server/local-model/loop.js";
-import {
-  appendClaudeChatMessage,
-  finalizeClaudeChatMessage,
-  updateClaudeChatMessage,
-} from "../../../src/server/mcp/awareness.js";
 import { populateYDoc } from "../../../src/server/mcp/document.js";
 import {
   getBuffer,

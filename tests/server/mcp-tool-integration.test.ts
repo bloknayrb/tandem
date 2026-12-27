@@ -13,6 +13,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
+import { onTandemReply, REPLY_TO_UNMATCHED_WARNING } from "../../src/server/chat/writes.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import {
   getDeliveryState,
@@ -28,8 +29,6 @@ import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
   CHAT_ACK_DIRECTIVE,
   CHAT_REFUSED_DIRECTIVE,
-  onTandemReply,
-  REPLY_TO_UNMATCHED_WARNING,
   registerAwarenessTools,
   resetInbox,
 } from "../../src/server/mcp/awareness.js";
