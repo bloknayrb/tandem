@@ -1,5 +1,6 @@
 import { API_PMD_PAGE, API_PMD_PAGES } from "../../shared/api-paths.js";
 import { topBlockMap } from "../../shared/pmd/block-map.js";
+import { PMD_EDIT_ON_PAGES, type PmdPagesEngine } from "../../shared/pmd/edit-on-pages.js";
 import { API_BASE } from "./fileUpload.js";
 
 /**
@@ -35,6 +36,8 @@ export interface PmdPages {
   kinds: string[];
   /** Each page's first and last block path (null: none), when `hits` is on. */
   ranges?: { starts: (number[] | null)[]; ends: (number[] | null)[] };
+  /** The engines the server offers editing on pages to (ADR-063 rule 7); empty while dark. */
+  editOnPages: PmdPagesEngine[];
 }
 
 /** One page's click targets: `[baseline, firstX, lastX, path index]` in 1/1000 pt. */
@@ -84,7 +87,7 @@ export function readPages(data: unknown): PmdPages | null {
 
 function readLive(
   d: Partial<PmdPages> & { starts?: unknown; ends?: unknown },
-): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds" | "ranges"> {
+): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds" | "ranges" | "editOnPages"> {
   const hits = d.hits === true;
   const pages = d.pages as number;
   const starts = hits ? readPaths(d.starts, pages) : null;
@@ -95,6 +98,9 @@ function readLive(
     hits,
     kinds: Array.isArray(d.kinds) ? d.kinds.map((k) => String(k)) : [],
     ...(starts && ends ? { ranges: { starts, ends } } : {}),
+    editOnPages: Array.isArray(d.editOnPages)
+      ? d.editOnPages.filter((e): e is PmdPagesEngine => Object.hasOwn(PMD_EDIT_ON_PAGES, e))
+      : [],
   };
 }
 

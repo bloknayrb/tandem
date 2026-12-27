@@ -25,9 +25,16 @@ const base = {
   unmerged: false,
   hits: false,
   kinds: [],
+  editOnPages: [],
 };
 
 describe("readPages", () => {
+  it("keeps only known engines in editOnPages (ADR-063 rule 7)", () => {
+    const d = { ...base, editOnPages: ["msedge", "firefox", "toString", 3] };
+    expect(readPages(d)?.editOnPages).toEqual(["msedge"]);
+    expect(readPages({ ...base, editOnPages: "chromium" })?.editOnPages).toEqual([]);
+  });
+
   it("keeps a well-formed answer", () => {
     expect(readPages(base)).toEqual(base);
   });

@@ -249,6 +249,9 @@ describe("live pages (unsaved edits)", () => {
     const first = await pages({ documentId: "l1", live: "1", sv: sv(doc) });
     // Nothing edited: the merge writes the file's own bytes, so the same key.
     expect(first).toMatchObject({ live: true, hits: true, key: disk.key });
+    // Dark (ADR-063 rule 7): no engine is offered editing on pages.
+    expect(first).toMatchObject({ editOnPages: [] });
+    expect(disk).toMatchObject({ editOnPages: [] });
     expect(first.kinds[0]).toBe("heading");
     // Each page's first and last block, for the rail's Pages tab.
     expect(first.starts).toHaveLength(first.pages);

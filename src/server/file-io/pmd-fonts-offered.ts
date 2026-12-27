@@ -3,12 +3,9 @@
  * read by `GET /api/pmd/fonts` and by the pages worker, which reads a layout's
  * font assets only when they are.
  */
-import {
-  editOnPagesAnywhere,
-  PMD_EDIT_ON_PAGES,
-  type PmdPagesEngine,
-} from "../../shared/pmd/edit-on-pages.js";
+import { editOnPagesAnywhere, type PmdPagesEngine } from "../../shared/pmd/edit-on-pages.js";
 import { isTauriSidecar } from "../platform.js";
+import { pmdEditEngines } from "./pmd-edit-engines.js";
 
 /** The desktop app's engine, which the server knows; elsewhere the window's browser decides. */
 function sidecarEngine(platform: NodeJS.Platform = process.platform): PmdPagesEngine | null {
@@ -18,7 +15,7 @@ function sidecarEngine(platform: NodeJS.Platform = process.platform): PmdPagesEn
 }
 
 export function fontsOffered(
-  flags: Record<PmdPagesEngine, boolean> = PMD_EDIT_ON_PAGES,
+  flags: Record<PmdPagesEngine, boolean> = pmdEditEngines(),
   sidecar = isTauriSidecar(),
   platform: NodeJS.Platform = process.platform,
 ): boolean {
@@ -33,6 +30,22 @@ export function workerReadsFonts(): boolean {
 }
 
 /**
+ * The engines a window may edit on pages in, for the pages reply's
+ * `editOnPages`: on the desktop sidecar only its own engine, if on; elsewhere
+ * every engine that is on (the window then checks its own).
+ */
+export function offeredEngines(
+  flags: Record<PmdPagesEngine, boolean> = pmdEditEngines(),
+  sidecar = isTauriSidecar(),
+  platform: NodeJS.Platform = process.platform,
+): PmdPagesEngine[] {
+  const on = (Object.keys(flags) as PmdPagesEngine[]).filter((e) => flags[e]);
+  if (!sidecar) return on;
+  const engine = sidecarEngine(platform);
+  return engine !== null && flags[engine] ? [engine] : [];
+}
+
+/**
  * Whether this server offers a layout's runs (`GET /api/pmd/runs`, plan step
  * 1): its own name, read by the route and the live merge (the worker matches
  * only when a live job carries the editor's blocks), so the runs and the
@@ -40,7 +53,7 @@ export function workerReadsFonts(): boolean {
  * of use with the rebuilt faces, so the answer is the same today.
  */
 export function runsOffered(
-  flags: Record<PmdPagesEngine, boolean> = PMD_EDIT_ON_PAGES,
+  flags: Record<PmdPagesEngine, boolean> = pmdEditEngines(),
   sidecar = isTauriSidecar(),
   platform: NodeJS.Platform = process.platform,
 ): boolean {
