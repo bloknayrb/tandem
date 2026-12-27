@@ -208,19 +208,22 @@ export async function loadStrippedPage(
   try {
     const res = await fetchImpl(`${API_BASE}${API_PMD_RUNS_PAGE}?${q}`);
     if (!res.ok) return null;
-    const body = (await res.json()) as Partial<StrippedPage> & { without?: unknown };
-    const echo = body.without;
-    const same =
-      Array.isArray(echo) &&
-      echo.length === without.length &&
-      echo.every((o, i) => o === without[i]);
-    if (!same || typeof body.svg !== "string" || !body.svg.startsWith("<svg ")) return null;
-    // `removed` must be null or a part of what was sent; anything else is not this request's page.
-    const removed = body.removed ?? null;
-    if (removed !== null && !(Array.isArray(removed) && removed.every((o) => without.includes(o))))
-      return null;
-    return { svg: body.svg, hits: body.hits, removed };
+    return readStripped(await res.json(), without);
   } catch {
     return null;
   }
+}
+
+/** The route's answer, only if it is the page for exactly the list sent. */
+function readStripped(data: unknown, without: readonly number[]): StrippedPage | null {
+  const body = data as Partial<StrippedPage> & { without?: unknown };
+  const echo = body.without;
+  const same =
+    Array.isArray(echo) && echo.length === without.length && echo.every((o, i) => o === without[i]);
+  if (!same || typeof body.svg !== "string" || !body.svg.startsWith("<svg ")) return null;
+  // `removed` must be null or a part of what was sent; anything else is not this request's page.
+  const removed = body.removed ?? null;
+  if (removed !== null && !(Array.isArray(removed) && removed.every((o) => without.includes(o))))
+    return null;
+  return { svg: body.svg, hits: body.hits, removed };
 }
