@@ -44,6 +44,11 @@ const SAMPLES: [string, string][] = [
   ["a blank line inside an unclosed fence in an item", "- a\n\n  ```\n  x\n\n- b"],
   ["a blank line after a fence in an item", "- a\n  ```\n  x\n  ```\n\n- b"],
   ["a loose list two quotes deep", "> > - a\n> >\n> > - b"],
+  ["a blank line inside an unclosed fence in a nested item", "- a\n  - b\n\n    ```\n    x\n\n- c"],
+  ["a quote straight after a nested list", "- a\n  - b\n  > q\n- c"],
+  ["a fence straight after a nested list", "- a\n  - b\n  ```\n  x\n  ```\n- c"],
+  ["a paragraph after a nested list and a blank line", "- a\n  - b\n\n  more\n- c"],
+  ["a used definition after a blank line in an item", "- a [x]\n\n  [x]: /u\n- b"],
   ["an empty item, then a blank line", "-\n\n- b"],
   ["a blank line after a nested list in a quote", "> - a\n>   - b\n>\n> - c"],
   ["a quote", "> quoted\n> still quoted\n\nAfter"],
@@ -81,6 +86,13 @@ describe("pasted Markdown reads as the file loader reads it", () => {
         "The file loader (remark) does not count the `>` line after a nested list inside a " +
         "quote as a blank line between the outer items, though it counts the same line " +
         "outside a quote. The paste counts both, which is what the text says.",
+      targets: ["md", "none"],
+    },
+    "a used definition after a blank line in an item": {
+      why:
+        "The paste parser (markdown-it) takes a link definition that is used out of the " +
+        "text without leaving a block, so the blank line before it reads as one between " +
+        "the items; the file loader keeps it as a blank line inside the item.",
       targets: ["md", "none"],
     },
   };

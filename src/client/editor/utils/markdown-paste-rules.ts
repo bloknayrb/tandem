@@ -84,7 +84,11 @@ export function readTaskItems({ tokens }: MdCoreState): void {
 interface OpenList {
   list: MdToken;
   item: MdToken | null;
-  /** The line the item's last block ended on; -1 after a list, null before the first block. */
+  /**
+   * The line the item's last block ended on, null before the first block. After
+   * a nested list it is where that list's last block ended, not the list's own
+   * span, which runs on over the blank lines after it.
+   */
   end: number | null;
   /** How many quotes are open around the list: each puts one `>` on its lines. */
   quotes: number;
@@ -111,22 +115,30 @@ export function readListSpacing({ src, tokens }: MdCoreState): void {
   const lines = src.split("\n");
   // Blank as CommonMark has it (spaces and tabs only), after the `>` of each
   // quote around the list. A `>` beyond those is a quote inside the item.
-  const blankBefore = (line: number, quotes: number): boolean =>
-    line > 0 && new RegExp(`^(?:[ \\t]*>){0,${quotes}}[ \\t]*$`).test(lines[line - 1]);
+  const blankBefore = (line: number, quotes: number): boolean => {
+    if (line <= 0) return false;
+    let left = quotes;
+    for (const ch of lines[line - 1]) {
+      if (ch === ">" && left-- > 0) continue;
+      if (ch !== " " && ch !== "\t") return false;
+    }
+    return true;
+  };
   // Is there a blank line between `into`'s last item and the one starting at `line`?
   const gapBefore = (into: OpenList, line: number): boolean =>
     // The item's last block says where it ended: a code block or a quote that
-    // runs up to this line holds the blank-looking lines before it.
-    into.end !== null && into.end >= 0 ? line > into.end : blankBefore(line, into.quotes);
+    // runs up to this line holds the blank-looking lines before it. An item
+    // with no block in it has only the line itself to go by.
+    into.end !== null ? line > into.end : blankBefore(line, into.quotes);
   const open: OpenList[] = [];
   let quotes = 0;
   for (const tok of tokens) {
     if (tok.type === "blockquote_open") quotes++;
     if (tok.type === "blockquote_close") quotes--;
     if (/^(?:bullet|ordered)_list_close$/.test(tok.type)) {
-      open.pop();
-      // Its lines run on over the blank ones after it, and what follows needs one there.
-      if (open.length > 0) open[open.length - 1].end = -1;
+      const closed = open.pop();
+      // What follows it in the item is measured from the nested list's last block.
+      if (open.length > 0 && closed) open[open.length - 1].end = closed.end;
       continue;
     }
     const top = open[open.length - 1];
