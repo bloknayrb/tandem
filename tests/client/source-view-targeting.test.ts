@@ -36,7 +36,7 @@ describe("SourceView exact-document commands", () => {
     expect((await findByTestId("source-command-count")).textContent).toBe("1");
   });
 
-  it("waits for a delayed inactive-tab source load before committing its carried draft", async () => {
+  it("waits for a delayed inactive-tab source load before saving", async () => {
     let commands: SourceCommands | null = null;
     let resolveRaw!: (response: Response) => void;
     const fetchMock = vi
@@ -66,7 +66,6 @@ describe("SourceView exact-document commands", () => {
           props: {
             documentId: target.id,
             ydoc: new Y.Doc(),
-            initialDraft: "# Inactive dirty draft\n",
             onDraftChange: vi.fn(),
             onSave,
             onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
@@ -91,12 +90,7 @@ describe("SourceView exact-document commands", () => {
 
     resolveRaw(jsonResponse({ markdown: "# Original\n" }));
     await expect(savePromise).resolves.toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const commitRequest = fetchMock.mock.calls[1][1] as RequestInit;
-    expect(JSON.parse(String(commitRequest.body))).toEqual({
-      documentId: target.id,
-      markdown: "# Inactive dirty draft\n",
-    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith(target.id, "save", expect.any(Y.Doc));
   });
 
@@ -223,9 +217,10 @@ describe("SourceView exact-document commands", () => {
   });
 
   /** A tab whose draft is only in the window, toggled out of source view at once. */
-  function mountWithDraft(raw: Promise<Response>, ...draft: [undefined?]) {
+  function mountWithDraft(raw: Promise<Response>, ...draft: [string?]) {
     const commands: { current: SourceCommands | null } = { current: null };
     const onExit = vi.fn();
+    const onSave = vi.fn(async () => true);
     const fetchMock = vi
       .fn()
       .mockImplementationOnce(() => raw)
@@ -235,16 +230,16 @@ describe("SourceView exact-document commands", () => {
       props: {
         documentId: "draft-doc",
         ydoc: new Y.Doc(),
-        initialDraft: draft.length === 0 ? "# Carried draft\n" : undefined,
+        initialDraft: draft.length === 0 ? "# Carried draft\n" : draft[0],
         onDraftChange: vi.fn(),
-        onSave: vi.fn(async () => true),
+        onSave,
         onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
           if (next) commands.current = next;
         },
         onExit,
       },
     });
-    return { ...view, commands, onExit, fetchMock };
+    return { ...view, commands, onExit, onSave, fetchMock };
   }
 
   const reloadBody = (fetchMock: { mock: { calls: unknown[][] } }, call: number) =>
@@ -299,6 +294,61 @@ describe("SourceView exact-document commands", () => {
     await commands.current!.exit();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
+  it("applies a draft that empties the document, though the source never arrived", async () => {
+    const { commands, onExit, fetchMock, findByTestId } = mountWithDraft(
+      Promise.resolve(new Response("unavailable", { status: 503 })),
+      "",
+    );
+    await findByTestId("source-view-textarea");
+
+    await commands.current!.exit();
+
+    expect(reloadBody(fetchMock, 1)).toEqual({ documentId: "draft-doc", markdown: "" });
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
+  it("applies a saved draft once, and a source that arrives late does not undo that", async () => {
+    let resolveRaw!: (response: Response) => void;
+    const { commands, onExit, onSave, fetchMock, findByTestId } = mountWithDraft(
+      new Promise<Response>((resolve) => {
+        resolveRaw = resolve;
+      }),
+    );
+
+    await expect(commands.current!.save("save")).resolves.toBe(true);
+    expect(reloadBody(fetchMock, 1)).toEqual(carried);
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    resolveRaw(jsonResponse({ markdown: "# Original\n" }));
+    const textarea = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("# Carried draft\n");
+    await commands.current!.exit();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
+  it("leaves after a save that is still applying the text, without applying it twice", async () => {
+    const { commands, onExit, fetchMock } = mountWithDraft(new Promise(() => {}));
+    let applied!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          applied = resolve;
+        }),
+    );
+
+    const saving = commands.current!.save("save");
+    const exiting = commands.current!.exit();
+    await Promise.resolve();
+    expect(onExit).not.toHaveBeenCalled();
+    applied(jsonResponse({ success: true }));
+    await Promise.all([saving, exiting]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(onExit).toHaveBeenCalledWith("draft-doc");
   });
 });

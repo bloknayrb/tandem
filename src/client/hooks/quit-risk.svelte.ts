@@ -32,6 +32,11 @@ export function reportQuitRisk(risk: QuitRisk): void {
     .catch((err) => console.warn("[quit-risk] could not tell the desktop app:", err));
 }
 
+/** Settles once the desktop app has everything reported so far. */
+export function quitRiskReported(): Promise<void> {
+  return sending;
+}
+
 /** Call while a component initialises. `hasDrafts`: unapplied raw Markdown edits. */
 export function guardUnsavedChanges(hasDrafts: () => boolean): void {
   // Derived one by one, so typing on does not report the same answer again.

@@ -14,6 +14,7 @@
  * Not covered: text in a comment or chat box that was never sent, and a request
  * over HTTP (a reply) that is still on its way.
  */
+import { quitRiskReported } from "../hooks/quit-risk.svelte.js";
 import { allChangesReceived } from "../hooks/unsent-changes.svelte.js";
 import { isTauriRuntime } from "../tauri/runtime.js";
 import { sleep } from "../utils/sleep.js";
@@ -82,6 +83,9 @@ export function installUpdateLock(deps: UpdateLockDeps = {}): () => void {
     if (current !== attempt) return;
     phase = "locked";
     while (!allChangesReceived() && Date.now() < deadline) await sleep(POLL_MS);
+    // The desktop side decides on raw Markdown edits by the last report, so that
+    // has to arrive before the answer.
+    await Promise.race([quitRiskReported(), sleep(Math.max(0, deadline - Date.now()))]);
     if (current !== attempt) return;
     await ready({ attempt, synced: allChangesReceived() }).catch((err) =>
       console.warn("[update-lock] update_window_ready failed:", err),
