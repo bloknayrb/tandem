@@ -7,7 +7,7 @@ import { yDocToMdast } from "../../file-io/mdast-ydoc.js";
 import type { EditorBlocks } from "../../file-io/pmd/block-runs.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
 import { editorBlocks } from "../../file-io/pmd-block-text.js";
-import { runsOffered } from "../../file-io/pmd-fonts-offered.js";
+import { offeredEngines, runsOffered } from "../../file-io/pmd-fonts-offered.js";
 import {
   drawPage,
   dropPages,
@@ -414,6 +414,9 @@ function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, u
     ...(hits && ranges ? { starts: ranges.starts, ends: ranges.ends } : {}),
     live: isLive,
     ...(unmerged ? { unmerged: true } : {}),
+    // Rule 7: the engines this server offers editing on pages to, so the
+    // window needs no build-time switch (empty while dark).
+    editOnPages: offeredEngines(),
   });
 }
 

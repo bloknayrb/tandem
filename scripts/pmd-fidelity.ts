@@ -27,7 +27,10 @@
  * bounds, the browser-version match, the check that the listed passing steps
  * still pass, and the failure for a leg with no bounds. A start or baseline
  * miss still takes its step out, and
- * zoom 1, counts, faces, glyphs and HarfBuzz agreement still fail; `--dump <file>` writes
+ * zoom 1, counts, faces, glyphs and HarfBuzz agreement still fail, except that
+ * zoom 1 need not pass where the whole-pixel probe (`advancesWholePixel`) finds
+ * glyph advances rounded to whole pixels: the window refuses editing there
+ * (ADR-063 rule 6), and a leg with bounds fails on it. `--dump <file>` writes
  * every word's width error for fitting them. Bounds are recorded by hand. HarfBuzz (`harfbuzzjs`) is installed by the CI job only;
  * `PMD_FIDELITY_HARFBUZZ` names its directory when it is not resolvable.
  *
@@ -351,6 +354,12 @@ async function main(): Promise<void> {
   // Printed, never hidden: each takes its step out of the passing steps.
   const startMisses: string[] = [];
   let measured = 0;
+  // Pages whose whole-pixel probe found rounded advances (ADR-063 rule 6: the
+  // window refuses editing there). Such a page takes its step out, and zoom 1
+  // is excused when every zoom-1 page that is not one passed.
+  const wholePages: string[] = [];
+  let zoomOneBad = false;
+  const unprobed = new Set<string>();
   const fit = { a: 0, perPt: 0 };
   // Closed however the run ends, so a failed page leaves no browser running.
   try {
@@ -370,6 +379,7 @@ async function main(): Promise<void> {
               faces: s.faces,
               runs: s.runs,
               lines: s.lineRuns,
+              separators: s.separators,
               // Under a device pixel ratio the grid is taken to stay 1/64 CSS px
               // (ADR rule 1 leaves it to these runs): every DPR step measured the
               // same figures on the first CI run, which a device-pixel grid would not.
@@ -380,6 +390,11 @@ async function main(): Promise<void> {
           } finally {
             await ctx.close();
           }
+          // Not probed (no loaded face holds a probe glyph): judged as
+          // subpixel, so a whole-pixel browser still fails on its starts.
+          if (out.wholePixel === null) unprobed.add(s.name);
+          const whole = out.wholePixel === true;
+          if (whole) wholePages.push(`z ${zoom.toFixed(2)} ${mode} ${s.name}`);
           if (out.failedFaces.length)
             problems.push(`${s.name}: faces ${out.failedFaces} failed to load`);
           if (out.missing.length)
@@ -398,11 +413,13 @@ async function main(): Promise<void> {
           measured += out.words.reduce((n, w) => n + w.filter((m) => m.end > m.start).length, 0);
           stepFit.a = Math.max(stepFit.a, r.worstWidth);
           stepFit.perPt = Math.max(stepFit.perPt, r.worstPerPt);
-          if (r.failures.length || r.misses.length) stepOk = false;
-          for (const m of r.misses.slice(0, 3))
-            startMisses.push(
-              `z ${zoom.toFixed(2)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
-            );
+          if (whole || r.failures.length || r.misses.length) stepOk = false;
+          if (zoom === 1 && !whole && (r.failures.length || r.misses.length)) zoomOneBad = true;
+          if (!whole)
+            for (const m of r.misses.slice(0, 3))
+              startMisses.push(
+                `z ${zoom.toFixed(2)} ${mode} ${s.name}: ${m} (bound ${bounds.startPt} pt)`,
+              );
           console.log(
             `  z ${zoom.toFixed(2)} ${mode} ${s.name}: ${r.words} words, start/baseline worst ${r.worstStart.toFixed(4)} pt, width worst ${r.worstWidth.toFixed(4)} pt${r.worstWord ? ` (${r.worstWord})` : ""}` +
               (legBounds && !measure
@@ -437,9 +454,20 @@ async function main(): Promise<void> {
   console.log(`passing steps: ${passing.join(" ")}`);
   if (startMisses.length)
     console.log(`steps taken out by a start or baseline miss:\n  ${startMisses.join("\n  ")}`);
+  // ADR-063 rule 6: where glyph advances come out whole-pixel the window
+  // refuses editing, so this leg's starts describe nothing that is offered.
+  const wholePixel = wholePages.length > 0;
+  if (wholePixel)
+    console.log(
+      `glyph advances are whole pixels on ${wholePages.length} pages (the probe): the window refuses editing there, so their steps are not offered and set no figure:\n  ${wholePages.slice(0, 10).join("\n  ")}`,
+    );
   // Even in --measure: the default zoom must pass, so a broken read-back
-  // cannot hide behind every step being taken out.
-  if (!passing.includes(1)) problems.push("zoom 1 did not pass");
+  // cannot hide behind every step being taken out. A whole-pixel leg is the one
+  // exception, and only while measuring: a judged leg must draw subpixel.
+  if (wholePixel && !measure)
+    problems.push("glyph advances are whole pixels: a leg with bounds must draw subpixel advances");
+  else if (!passing.includes(1) && zoomOneBad) problems.push("zoom 1 did not pass");
+  if (unprobed.size) console.log(`not probed (no face holds a probe glyph): ${[...unprobed]}`);
   console.log(
     `measured (judged faces, passing steps): worst width ${fit.a.toFixed(4)} pt, least k at a = ${FIT_A} pt ${fit.perPt.toExponential(2)}`,
   );

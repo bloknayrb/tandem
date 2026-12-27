@@ -336,7 +336,16 @@ anyone who sent them the `.pmd` wrote. What bounds that:
 Editing on the laid-out pages (ADR-063) draws a `.pmd`'s text in its own faces, so Tandem's
 window loads fonts that anyone who sent the file chose. **Dark until an engine's flag is on**
 (`PMD_EDIT_ON_PAGES`, `src/shared/pmd/edit-on-pages.ts`, rule 7): until then `GET /api/pmd/fonts`
-answers 404 and the window never asks. What bounds it once on:
+answers 404 and the window never asks. One engine can be lit for the page-editing E2E harness
+alone (`src/server/file-io/pmd-edit-engines.ts`): only when the server's argv carries
+`--tandem-e2e-harness`, which no shipped launcher passes, and `TANDEM_PMD_EDIT_HARNESS` names the
+engine exactly. The pages reply names the lit engines in `editOnPages`, which the editing surface
+will read in place of a build switch (until it lands, the window's runs and fonts requests still
+check the build-time flag, so the harness lights only the server's half);
+`tests/server/pmd-edit-engines.test.ts` pins the one reader. Lighting it skips rule 7's
+required-CI-leg gate, but only for someone who sets both the server's command line and its
+environment, that is, code already running as the user, which can do anything Tandem does. What
+bounds it once on:
 
 - **The window never sees the file's font bytes.** The server rebuilds each face
   (`file-io/pmd/fonts/`, rule 5): it writes every table but the layout ones itself, from values

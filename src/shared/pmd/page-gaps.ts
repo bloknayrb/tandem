@@ -1,8 +1,10 @@
 /**
  * The gaps between the words of an editable page (ADR "Editing a .pmd on its
  * laid-out pages", rule 1): every word's start comes from the engine's
- * record, and each gap between two words is an empty inline-block whose size
- * the editor sets. One function computes them for the product and for the
+ * record. A gap made of separator text is drawn as its first character's
+ * letter-spacing (computed by `readBack` in `page-readback.ts`), its other characters with no width; a
+ * word split in two runs carries its gap as the second part's first
+ * character's margin-inline-start. One function computes them for the product and for the
  * fidelity check (`scripts/pmd-fidelity.ts`), so the check measures what the
  * product draws.
  *
@@ -18,7 +20,7 @@ export function snap64(v: number, zoom: number): number {
 }
 
 export interface GapStyle {
-  /** The inline-block's width, never negative. */
+  /** The gap's width, never negative (with `marginStart`, a split word's margin; or the lettered character's advance plus letter-spacing). */
   width: number;
   /** `margin-inline-start`: the part of a negative gap a width cannot hold. */
   marginStart: number;
@@ -91,13 +93,14 @@ export type GapClass =
  * left out of the comparison, never guessed. Soft hyphens (U+00AD) are not
  * text: a word broken at one is two words with nothing between them, so
  * callers pass `text` and `words` with them removed (`withoutSoftHyphens`).
+ * `raw` holds each gap's characters as they stand in `text`.
  */
 export function classifyGaps(
   text: string,
   words: readonly string[],
   justified: boolean,
   from = 0,
-): { classes: GapClass[]; next: number } | null {
+): { classes: GapClass[]; raw: string[]; next: number } | null {
   // Only separators a class names are walked over; anything else between two
   // words (a thin space, a mix of space kinds) makes the line unmatched.
   // An empty word (one made only of soft hyphens) matches everywhere, and the
@@ -126,9 +129,10 @@ function walkFrom(
   words: readonly string[],
   justified: boolean,
   start: number,
-): { classes: GapClass[]; next: number } | null {
+): { classes: GapClass[]; raw: string[]; next: number } | null {
   let at = start;
   const classes: GapClass[] = [];
+  const raw: string[] = [];
   for (let k = 0; k + 1 < words.length; k++) {
     let p = at + words[k].length;
     const gapStart = p;
@@ -137,9 +141,10 @@ function walkFrom(
     const cls = gapClass(text.slice(gapStart, p), justified);
     if (!cls) return null;
     classes.push(cls);
+    raw.push(text.slice(gapStart, p));
     at = p;
   }
-  return { classes, next: at + words[words.length - 1].length };
+  return { classes, raw, next: at + words[words.length - 1].length };
 }
 
 const SEPARATOR = /[ \t\n\u00a0]/;

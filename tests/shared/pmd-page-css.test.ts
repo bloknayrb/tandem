@@ -1,0 +1,104 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  blockCss,
+  breakCss,
+  CSS_ALLOWED,
+  CSS_FORBIDDEN,
+  type CssKind,
+  cssRule,
+  type Declarations,
+  gapCss,
+  marginCss,
+  markCss,
+  runCss,
+  zeroCss,
+} from "../../src/shared/pmd/page-css.js";
+
+const family = `pmd-${"a".repeat(59)}`;
+const run = {
+  face: 0,
+  size: 10.5,
+  colour: "112233",
+  features: [["liga", 0]] as [string, number][],
+  lang: null,
+};
+
+const built: Record<CssKind, Declarations[]> = {
+  run: [runCss(run, family), runCss({ ...run, features: [], colour: "11223344" }, family)],
+  gap: [gapCss(-1.25), gapCss(3.015625)],
+  zero: [zeroCss()],
+  margin: [marginCss(-0.5), marginCss(72)],
+  block: [blockCss(0), blockCss(13.5)],
+  break: [breakCss(0), breakCss(14.2)],
+  mark: [markCss()],
+};
+
+describe("page CSS (ADR-063 rule 9)", () => {
+  it("every kind sets only its allowed properties", () => {
+    for (const [kind, sets] of Object.entries(built) as [CssKind, Declarations[]][])
+      for (const decls of sets)
+        for (const [p] of decls) expect(CSS_ALLOWED[kind], `${kind}: ${p}`).toContain(p);
+  });
+
+  it("no kind may move a box off its line", () => {
+    for (const list of Object.values(CSS_ALLOWED))
+      for (const p of list) for (const bad of CSS_FORBIDDEN) expect(p.includes(bad)).toBe(false);
+  });
+
+  it("only the block spacer and mark have height, and only zero-width boxes have width", () => {
+    for (const [kind, list] of Object.entries(CSS_ALLOWED)) {
+      if (list.includes("height")) expect(["break", "mark"]).toContain(kind);
+      if (list.includes("width")) expect(["zero", "mark"]).toContain(kind);
+    }
+    expect(zeroCss()).toContainEqual(["width", "0"]);
+    expect(markCss()).toContainEqual(["width", "0"]);
+  });
+
+  it("refuses values that did not come from a checked record", () => {
+    // A heading or a bold or italic mark around the run cannot fake bold or italic.
+    expect(runCss(run, family)).toEqual(
+      expect.arrayContaining([
+        ["font-weight", "400"],
+        ["font-style", "normal"],
+        ["font-synthesis", "none"],
+      ]),
+    );
+    expect(() => runCss(run, "Arial")).toThrow();
+    expect(() => runCss({ ...run, colour: "red" }, family)).toThrow();
+    expect(() => runCss({ ...run, features: [["li;a", 1]] }, family)).toThrow();
+    expect(() => runCss({ ...run, features: [["liga", 70_000]] }, family)).toThrow();
+    expect(() => gapCss(Number.NaN)).toThrow();
+    expect(() => breakCss(-1)).toThrow();
+    expect(() => cssRule("gap", "x}y", [])).toThrow();
+    expect(() => cssRule("gap", "ok", [["position", "absolute"]])).toThrow();
+    expect(() => cssRule("gap", "ok", marginCss(1))).toThrow();
+    expect(() => cssRule("gap", "ok", [["letter-spacing", "1px;position:absolute"]])).toThrow();
+  });
+
+  it("writes lengths fine enough for a 1/64 px grid", () => {
+    expect(gapCss(1 / 64 / 1.25)).toEqual([["letter-spacing", "0.0125px"]]);
+    expect(cssRule("gap", "p-g0-1", gapCss(2))).toBe(".p-g0-1{letter-spacing:2px}");
+  });
+
+  it("no shared or client pmd module writes a style directly (rule 9: every length goes through cssRule)", () => {
+    const walk = (d: string): string[] =>
+      readdirSync(d).flatMap((n) => {
+        const p = join(d, n);
+        return statSync(p).isDirectory() ? walk(p) : [p];
+      });
+    const utils = join("src", "client", "utils");
+    const files = [
+      ...walk(join("src", "shared", "pmd")),
+      ...readdirSync(utils)
+        .filter((n) => n.startsWith("pmd-"))
+        .map((n) => join(utils, n)),
+    ];
+    // Any style property, a whole style string, a style attribute or setProperty.
+    const writes =
+      /\.style\.[a-zA-Z]+\s*=(?!=)|\.style\.cssText|setAttribute\(\s*["'`]style|setProperty\(/;
+    const writers = files.filter((f) => writes.test(readFileSync(f, "utf8")));
+    expect(writers).toEqual([]);
+  });
+});

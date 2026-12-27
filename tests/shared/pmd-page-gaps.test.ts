@@ -101,6 +101,12 @@ describe("classifyGaps", () => {
 
   it("reads a soft line end as one space", () => {
     expect(classifyGaps("a\nb", ["a", "b"], false)?.classes).toEqual([{ kind: "space" }]);
+    // Each gap's own characters, as they stand in the text.
+    expect(classifyGaps("a  b\u00a0c\nd", ["a", "b", "c", "d"], false)?.raw).toEqual([
+      "  ",
+      "\u00a0",
+      "\n",
+    ]);
   });
 
   it("names every spaced gap of a justified line justified, and keeps a split word", () => {
