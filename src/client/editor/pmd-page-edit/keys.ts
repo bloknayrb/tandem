@@ -98,12 +98,14 @@ export function guardSelection(
   state: EditorState,
   collapsed: readonly (number | null)[],
   remote: boolean,
+  /** The head before the transaction: a caret leaves the way it was moving. */
+  oldHead: number = state.selection.head,
 ): Transaction | null {
   if (remote) return null;
-  const { head, anchor } = state.selection;
+  const { head, anchor, empty } = state.selection;
   const hit = inside(state.doc, collapsed, head);
   if (!hit) return null;
-  const forward = head >= anchor;
+  const forward = empty ? head >= oldHead : head >= anchor;
   // The way the selection went, else (at the document's edge) the other.
   const target =
     outOf(state.doc, collapsed, hit, forward) ?? outOf(state.doc, collapsed, hit, !forward);

@@ -106,6 +106,8 @@ describe("page-editing keys", () => {
     expect(guardSelection(st2, [5, 10], false)?.selection.head).toBe(16);
     // A backwards selection leaves towards the block before.
     expect(guardSelection(at(7, 12), [hiddenAt], false)?.selection.head).toBe(4);
+    // A caret moved left into it (ArrowLeft from "six") goes on to "one".
+    expect(guardSelection(at(9), [hiddenAt], false, 11)?.selection.head).toBe(4);
   });
 
   it("ArrowUp/Down go to the nearest x on the engine line, across hidden blocks only", () => {

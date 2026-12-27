@@ -29,6 +29,7 @@ import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
+import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
 import {
   deletesTail,
@@ -50,7 +51,7 @@ import {
   unsupportedStarts,
 } from "./layout-decorations.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
-import { baseSheetText, PE_ON } from "./page-sheet.js";
+import { baseSheetText, flowSheetText, PE_ON } from "./page-sheet.js";
 import { releaseUnderlay, type Underlay, UnderlayLayer } from "./underlay.js";
 
 export interface PageEditApply {
@@ -99,6 +100,9 @@ export const MODE_CSS = `
   padding: 0 !important; margin-left: auto !important; margin-right: auto !important;
   max-width: none !important; box-sizing: content-box !important;
   position: relative; z-index: 1; background: transparent !important;
+  /* Its own formatting context: the first block's margin-top must not
+     collapse through the root and move it (every pass would add it again). */
+  display: flow-root !important;
   box-shadow: none !important; outline: none !important;
 }
 .${PE_ON} > * { border: 0 !important; box-shadow: none !important; background: none !important; }
@@ -249,7 +253,7 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
         return m !== undefined && !m.isUndoRedoOperation;
       });
       return (
-        guardSelection(state, st.collapsed, remote) ??
+        guardSelection(state, st.collapsed, remote, old.selection.head) ??
         (hasTail(st.layout.applied)
           ? guardTail(
               state,
@@ -291,6 +295,24 @@ function othersHandle(view: EditorView, call: (p: Plugin) => boolean | void): bo
     if (call(p)) return true;
   }
   return false;
+}
+
+/** The runs and families of each block paired at apply time that no longer is. */
+function flowingRuns(
+  layout: PageEditApply,
+  flowing: ReadonlyMap<string, number | null>,
+  live: ReadonlySet<string>,
+) {
+  const out: { prefix: string; runs: ModelBlock["runs"]; families: readonly string[] }[] = [];
+  for (const [prefix, pos] of flowing) {
+    if (live.has(prefix) || pos === null) continue;
+    const ordinal = Number(prefix.slice(2));
+    const model = layout.applied.models.get(ordinal);
+    const families = layout.families.get(ordinal);
+    if (model && families && families.length === model.runs.length)
+      out.push({ prefix, runs: model.runs, families });
+  }
+  return out;
 }
 
 /** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
@@ -410,6 +432,10 @@ class PageEditView {
   private known = new Map<string, Lengths>();
   private readonly base = new CSSStyleSheet();
   private readonly frame = new CSSStyleSheet();
+  /** The fonts of the blocks that unpaired since apply (they flow, in their own runs' faces). */
+  private readonly flow = new CSSStyleSheet();
+  /** The layout the kept lengths belong to: a prefix names an ordinal of one layout only. */
+  private measuredLayout: AppliedLayout | null = null;
   private readonly layer = new UnderlayLayer();
   private shown: Underlay | null = null;
   private readonly pages = new Map<number, CSSStyleSheet>();
@@ -461,18 +487,26 @@ class PageEditView {
     const u = st.layout.underlay;
     const snapZoom = this.opts.zoom();
     if (!u || snapZoom === null) return;
-    this.pass(view, st.layout, u, snapZoom);
+    this.pass(view, st.layout, st.flowing, u, snapZoom);
   }
 
   /** Every paired block read back and written at the window's scale; any miss ends the mode. */
-  private pass(view: EditorView, layout: PageEditApply, u: Underlay, snapZoom: number): void {
+  private pass(
+    view: EditorView,
+    layout: PageEditApply,
+    flowing: ReadonlyMap<string, number | null>,
+    u: Underlay,
+    snapZoom: number,
+  ): void {
     const scale = snapZoom * window.devicePixelRatio;
-    if (this.measuredAt !== scale) this.known.clear();
+    if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.known.clear();
     this.measuredAt = scale;
+    this.measuredLayout = layout.applied;
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
     for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
+    this.flow.replaceSync(flowSheetText(flowingRuns(layout, flowing, live)));
     try {
       this.showFrame(view, u);
       this.attach();
@@ -539,13 +573,19 @@ class PageEditView {
   }
 
   private mine(): Set<CSSStyleSheet> {
-    return new Set<CSSStyleSheet>([this.base, this.frame, ...this.pages.values()]);
+    return new Set<CSSStyleSheet>([this.base, this.frame, this.flow, ...this.pages.values()]);
   }
 
   private attach(): void {
     const mine = this.mine();
     const others = document.adoptedStyleSheets.filter((s) => !mine.has(s));
-    document.adoptedStyleSheets = [...others, this.base, this.frame, ...this.pages.values()];
+    document.adoptedStyleSheets = [
+      ...others,
+      this.base,
+      this.frame,
+      this.flow,
+      ...this.pages.values(),
+    ];
   }
 
   private detach(): void {
@@ -558,6 +598,7 @@ class PageEditView {
     if (this.shown) releaseUnderlay(this.shown);
     this.shown = null;
     this.measuredAt = null;
+    this.measuredLayout = null;
   }
 
   destroy(): void {

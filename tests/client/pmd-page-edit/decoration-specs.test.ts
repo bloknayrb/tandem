@@ -10,6 +10,7 @@ import {
 } from "../../../src/client/editor/pmd-page-edit/decoration-specs.js";
 import {
   baseSheetText,
+  flowSheetText,
   pageSheetText,
 } from "../../../src/client/editor/pmd-page-edit/page-sheet.js";
 import { CSS_ALLOWED, CSS_FORBIDDEN } from "../../../src/shared/pmd/page-css.js";
@@ -118,6 +119,16 @@ describe("page sheets (rule 9)", () => {
       breaks: new Map([["pe3-s1", 16]]),
     },
   ]);
+
+  it("keeps a flowing block's fonts and writes it no lengths", () => {
+    const flow = flowSheetText([{ prefix: "pe3", runs: model.runs, families: [family, family] }]);
+    expect(flow).toContain(".pe3-r0{");
+    expect(flow).toContain(family);
+    expect(flow).not.toMatch(/margin|letter-spacing|height|width/);
+    expect(() =>
+      flowSheetText([{ prefix: "pe3", runs: model.runs, families: [family] }]),
+    ).toThrow();
+  });
 
   it("names every class the specs use for a length", () => {
     for (const cls of ["pe3-b", "pe3-r0", "pe3-r1", "pe3-g0-0", "pe3-l0", "pe3-s1"])

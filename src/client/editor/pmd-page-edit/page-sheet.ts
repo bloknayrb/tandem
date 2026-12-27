@@ -65,3 +65,20 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
   }
   return out.join("\n");
 }
+
+/**
+ * The run rules of the blocks that were paired at apply time and flow the
+ * browser's way since an edit: their fonts, no lengths.
+ */
+export function flowSheetText(
+  blocks: readonly { prefix: string; runs: readonly ModelRun[]; families: readonly string[] }[],
+): string {
+  const out: string[] = [];
+  for (const b of blocks) {
+    if (b.families.length !== b.runs.length) throw new RangeError("a family per run");
+    b.runs.forEach((r, i) => {
+      out.push(cssRule("run", runClass(b.prefix, i), runCss(r, b.families[i]), PE_ON));
+    });
+  }
+  return out.join("\n");
+}

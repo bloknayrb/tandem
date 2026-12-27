@@ -17,6 +17,9 @@ import { WholePixelAdvances } from "./probes.js";
 /** Quiet time after an edit before the page is laid out again. */
 export const RELAYOUT_AFTER_MS = 1500;
 
+/** Stale runs in a row (a race, asked again) before the mode gives up. */
+const MAX_STALE = 5;
+
 /** The root's CSS zoom, the scale the pass snaps lengths to (1/64 px of it). */
 export function cssZoom(): number {
   const z = Number.parseFloat(getComputedStyle(document.documentElement).zoom || "1");
@@ -52,6 +55,7 @@ export function startPageEdit(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let again = false;
+  let staleRuns = 0;
   const end = (why: EditEnd | null) => {
     if (!live) return;
     live = false;
@@ -82,8 +86,13 @@ export function startPageEdit(
     }
     running = applyPageLayout(editor, documentId, ydoc, () => live)
       .then((res) => {
-        if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
+        // "stale" while the mode is live is a race (another face sync, an edit
+        // during the fetch), not a page that can't be drawn: asked again.
+        if (res.kind === "refused" && live && res.reason === "stale" && ++staleRuns <= MAX_STALE)
+          onUpdate();
+        else if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
         else if (res.kind === "busy" && live) onUpdate();
+        if (res.kind === "applied") staleRuns = 0;
       })
       .catch(() => end({ kind: "failed" }))
       .finally(() => {

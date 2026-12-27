@@ -191,10 +191,17 @@ export function runPass(
     CORRECTIONS,
   );
   const sheets = flush();
+  // Each line's first word, read once more after the last write: the gap
+  // read-back scores only the words after it.
+  let firstWorst = 0;
+  for (const { bi, li, l } of flat) {
+    const miss = Math.abs(l.words[0].x - (wordRect(bi, li, 0).left - content.left / scale));
+    firstWorst = Math.max(firstWorst, Number.isNaN(miss) ? Number.POSITIVE_INFINITY : miss);
+  }
   return {
     sheets,
     lengths: new Map(blocks.map((b, i) => [b.prefix, lengths[i]])),
-    worstStart: result.worst.reduce((w, x) => Math.max(w, x), 0),
+    worstStart: result.worst.reduce((w, x) => Math.max(w, x), firstWorst),
     worstBaseline: worstBaseline(vLines()),
   };
 }

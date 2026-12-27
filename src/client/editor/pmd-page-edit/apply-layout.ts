@@ -108,8 +108,8 @@ export async function applyPageLayout(
   if (typeof pages === "string") return refuse(pages);
   // Before anything is sized by the page count, which the reply carries.
   if (pages.pages > MAX_UNDERLAY_PAGES) return refuse("underlay");
-  const faces = await syncPmdFaces(documentId, pages.key, alive);
-  if (faces !== "loaded") return refuse(faces === "stale" ? "stale" : "faces");
+  const faceSet = await loadFaces(documentId, pages.key, alive);
+  if (faceSet.kind === "refused") return refuse(faceSet.reason);
   const runs = await loadRuns(documentId, pages.key, 0, pages.pages, fetch, true);
   if (!runs || runs.key !== pages.key) return refuse("runs");
   if (!alive() || editor.isDestroyed) return refuse("stale");
@@ -120,7 +120,7 @@ export async function applyPageLayout(
   const before = pairedBlocks(editor.state.doc, applied);
   const underlay = await loadUnderlay(documentId, pages, strippedLists(before, pages.pages), alive);
   if (!underlay) return refuse("underlay");
-  const reason = stillGood(editor, documentId, applied, before, alive);
+  const reason = stillGood(editor, documentId, applied, before, faceSet.set, alive);
   if (reason) {
     releaseUnderlay(underlay);
     return refuse(reason);
@@ -136,20 +136,38 @@ export async function applyPageLayout(
   return { kind: "applied", pages, runs };
 }
 
+/** The document's faces loaded for `key`, and the set the families are read from. */
+async function loadFaces(
+  documentId: string,
+  key: string,
+  alive: () => boolean,
+): Promise<{ kind: "loaded"; set: string } | { kind: "refused"; reason: Reason }> {
+  const faces = await syncPmdFaces(documentId, key, alive);
+  if (faces !== "loaded") return { kind: "refused", reason: faces === "stale" ? "stale" : "faces" };
+  // A swap before dispatch is caught against this.
+  const set = heldFaceSet(documentId);
+  return set === null ? { kind: "refused", reason: "faces" } : { kind: "loaded", set };
+}
+
 /** After the drawings loaded: null when the layout may still be applied, else why not. */
 function stillGood(
   editor: Editor,
   documentId: string,
   applied: AppliedLayout,
   before: readonly { ordinal: number }[],
+  faceSet: string,
   alive: () => boolean,
 ): Reason | null {
   if (!alive() || editor.isDestroyed) return "stale";
-  // An edit meanwhile may pair a block the drawings still draw.
-  const asked = new Set(before.map((b) => b.ordinal));
-  if (pairedBlocks(editor.state.doc, applied).some((b) => !asked.has(b.ordinal))) return "stale";
-  // The face set must still be held: a swap meanwhile drops every decoration.
-  const held = heldFaceSet(documentId);
-  if (held === null || !holdsFaceSet(documentId, held)) return "faces";
+  // The drawings were stripped of exactly the blocks paired before they
+  // loaded. An edit meanwhile that pairs another (still drawn) or unpairs one
+  // (drawn by neither layer, and collapsed at dispatch) makes them wrong.
+  const asked = [...new Set(before.map((b) => b.ordinal))].sort((a, b) => a - b);
+  const now = [...new Set(pairedBlocks(editor.state.doc, applied).map((b) => b.ordinal))].sort(
+    (a, b) => a - b,
+  );
+  if (asked.length !== now.length || asked.some((o, i) => o !== now[i])) return "stale";
+  // The same face set, still held: a swap meanwhile drops the families named.
+  if (heldFaceSet(documentId) !== faceSet || !holdsFaceSet(documentId, faceSet)) return "faces";
   return null;
 }
