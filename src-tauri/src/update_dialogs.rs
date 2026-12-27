@@ -127,6 +127,24 @@ pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle) {
     builder.show(|_| {});
 }
 
+/// The update waits because raw Markdown edits exist only in the window (#2873).
+pub(crate) fn show_update_waits_for_drafts_dialog(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let mut builder = app
+        .dialog()
+        .message(
+            "A document has raw Markdown changes that aren't applied yet, and installing the \
+             update now would lose them.\n\n\
+             Go to its tab and save it, or switch back to the formatted editor. Then install the \
+             update.",
+        )
+        .title("Update Not Installed")
+        .kind(MessageDialogKind::Warning);
+    builder = attach_main_window_or_warn(app, builder, "show_update_waits_for_drafts_dialog");
+    builder.show(|_| {});
+}
+
 /// Tell the user no manifest is served for this device, and which of the two
 /// reasons it is.
 ///

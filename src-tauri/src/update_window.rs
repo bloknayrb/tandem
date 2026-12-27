@@ -8,6 +8,11 @@
 //! A window that never answers (hidden, crashed, mid-reload) delays the install
 //! by [`READY_LIMIT`] and no more: it could never update otherwise.
 //!
+//! Raw Markdown edits that were not applied are only in the window too, and
+//! handing over does not send them (#2873). The window has already reported them
+//! for Quit, so the install is refused before the download, and once more after
+//! it for edits begun meanwhile.
+//!
 //! The client half is `src/client/updates/update-lock.svelte.ts`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +22,8 @@ use std::time::Duration;
 use tauri::Emitter;
 use tokio::sync::oneshot;
 
-use crate::{pending_update, sidecar, update_dialogs};
+use crate::sidecar::ShuttingDownGuard;
+use crate::{pending_update, quit_guard, sidecar, update_dialogs};
 
 /// "Take no more input, hand over what you have, then call `update_window_ready`."
 /// The payload is the attempt number.
@@ -70,7 +76,16 @@ pub(crate) fn update_window_ready(attempt: u64, synced: bool) {
 pub(crate) struct LockedWindow {
     app: tauri::AppHandle,
     /// The window answered that the server did not get everything in time.
-    pub(crate) holds_unsent: bool,
+    holds_unsent: bool,
+    /// Raw Markdown edits were not applied when the window stopped taking input.
+    holds_drafts: bool,
+}
+
+impl LockedWindow {
+    /// Whether installing now would lose something that only the window has.
+    pub(crate) fn holds_text(&self) -> bool {
+        self.holds_unsent || self.holds_drafts
+    }
 }
 
 impl Drop for LockedWindow {
@@ -85,7 +100,7 @@ impl Drop for LockedWindow {
 pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
     let (attempt, rx) = expect_answer();
     // Before the emit, so a panic or an early return still unlocks.
-    let mut window = LockedWindow { app: app.clone(), holds_unsent: false };
+    let mut window = LockedWindow { app: app.clone(), holds_unsent: false, holds_drafts: false };
     match app.emit(UPDATE_STOPPING_EVENT, attempt) {
         Ok(()) => match tokio::time::timeout(READY_LIMIT, rx).await {
             Ok(Ok(true)) => {}
@@ -98,28 +113,58 @@ pub(crate) async fn lock(app: &tauri::AppHandle) -> LockedWindow {
         },
         Err(e) => log::warn!("Pre-install: could not ask the window to stop: {e}"),
     }
+    window.holds_drafts = quit_guard::holds_drafts();
     window
 }
 
+/// Start an install the user asked for, or say why not: another is running, or
+/// raw Markdown edits are not applied. The guard keeps the server from being
+/// respawned until it drops.
+pub(crate) fn claim_install(app: &tauri::AppHandle, version: &str) -> Option<ShuttingDownGuard> {
+    // Before the guard: a server that crashes while it is held is not restarted.
+    if quit_guard::holds_drafts() {
+        log::warn!("Update install to v{version} refused: raw Markdown edits are not applied");
+        // The tray menu can ask for an update while the window is hidden.
+        crate::show_main_window_for_user(app);
+        update_dialogs::show_update_waits_for_drafts_dialog(app);
+        return None;
+    }
+    let guard = ShuttingDownGuard::try_acquire();
+    if guard.is_none() {
+        // Do not just log. The modal is already dismissed (tray path) or the
+        // banner CTA is about to re-arm (`INSTALL_WATCHDOG_MS` = 30s, and a
+        // download longer than 30s is ordinary), so a bare return means the
+        // user's explicit click produced nothing at all on screen — the same
+        // decision already made for `RestartGate::try_acquire`.
+        log::warn!("Update install to v{version} ignored — an install is already in flight");
+        update_dialogs::show_update_in_progress_dialog(app);
+    }
+    guard
+}
+
 /// Give the install up after the download: the user quit meanwhile, the server
-/// crashed during the download, or it did not get everything the window holds.
-/// In the last two cases installing would lose text that only the window has. A
-/// crashed server is restarted; one that is up is left alone.
+/// crashed during the download, it did not get everything the window holds, or
+/// raw Markdown edits were begun meanwhile. In all but the first case installing
+/// would lose text that only the window has. A crashed server is restarted; one that is up is left alone.
 ///
 /// Call after releasing `SIDECAR_SHUTTING_DOWN`, or the restart is declined.
 pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow, crashed: bool) {
-    let unsent = window.holds_unsent;
+    let (unsent, drafts) = (window.holds_unsent, window.holds_drafts);
     pending_update::clear_pending_update(app);
     drop(window);
     if sidecar::is_exiting() {
         log::warn!("Update install given up: Tandem is quitting");
         return;
     }
-    log::warn!("Update install given up: server crashed = {crashed}, window holds unsent changes = {unsent}");
+    log::warn!("Update install given up: server crashed = {crashed}, window holds unsent changes = {unsent}, raw Markdown edits = {drafts}");
     if crashed {
         sidecar::restart_sidecar_for(app.clone(), sidecar::RestartCause::PostBootCrash);
     }
-    update_dialogs::show_update_postponed_dialog(app);
+    if crashed || unsent {
+        update_dialogs::show_update_postponed_dialog(app);
+    } else {
+        update_dialogs::show_update_waits_for_drafts_dialog(app);
+    }
 }
 
 /// Log + record the "sidecar didn't release the port in time" warning shared
@@ -166,14 +211,15 @@ mod tests {
             assert_eq!(body.matches(needle).count(), 1, "exactly one `{needle}`");
             body.find(needle).unwrap()
         };
+        let claim = at("= update_window::claim_install(app, version) else {");
         let download = at(".download(");
         let lock = at("let window = update_window::lock(app).await;");
         // Whatever the window answered: a dead server's "I have it" is worth nothing.
-        at("if sidecar::is_exiting() || crashed || window.holds_unsent {");
+        at("if sidecar::is_exiting() || crashed || window.holds_text() {");
         let give_up = at("return update_window::abandon(app, window, crashed);");
         let stop = at("match stop_sidecar_gracefully(");
         let install = at("match update.install(bytes)");
-        assert!(download < lock && lock < give_up && give_up < stop && stop < install);
+        assert!(claim < download && download < lock && lock < give_up && give_up < stop && stop < install);
         assert!(!body.contains("drop(window)"), "the window stays locked to the end");
     }
 }

@@ -51,8 +51,7 @@ use port_holder::{port_holders_for_dialog, reported_holders, server_error_messag
 mod update_dialogs;
 use update_dialogs::{
     install_failure_text, show_up_to_date_dialog, show_update_available_dialog,
-    show_update_error_dialog, show_update_in_progress_dialog, show_update_window_ended_dialog,
-    show_update_withheld_dialog,
+    show_update_error_dialog, show_update_window_ended_dialog, show_update_withheld_dialog,
 };
 mod update_window;
 pub mod keychain;
@@ -199,8 +198,7 @@ use tauri_plugin_window_state::StateFlags;
 use crate::sidecar::{
     build_http_client, shutdown_sidecar_on_exit, start_sidecar, stop_sidecar_gracefully,
     wait_for_port_release, GRACEFUL_SHUTDOWN_DEADLINE_SECS, HTTP_CLIENT_TIMEOUT,
-    POST_KILL_PORT_RELEASE_SECS, RestartGate, SidecarState,
-    ShuttingDownGuard as SidecarShuttingDownGuard, SpawnOutcome,
+    POST_KILL_PORT_RELEASE_SECS, RestartGate, SidecarState, SpawnOutcome,
 };
 #[cfg(target_os = "windows")]
 use crate::sidecar::{wait_for_sidecar_unlock, SIDECAR_UNLOCK_DEADLINE_SECS};
@@ -2644,7 +2642,7 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
             // nothing but `console.warn` and re-arm the CTA -- no dialog, no
             // toast, no banner text -- so returning the code alone makes
             // "Restart to install" a silent no-op on screen. That is the exact
-            // failure `perform_install` refuses for `SidecarShuttingDownGuard`:
+            // failure `perform_install` refuses for `ShuttingDownGuard`:
             // an explicit click must never produce nothing at all.
             //
             // Reachable on an entitled device: the banner is raised by a check
@@ -2730,14 +2728,9 @@ async fn perform_install(
     // these futures. Under a bare store, the first to finish would release the
     // latch out from under the second — which is still downloading over the
     // binary — and re-permit a spawn into that slot. See `ShuttingDownGuard`.
-    let Some(_shutting_down) = SidecarShuttingDownGuard::try_acquire() else {
-        // Do not just log. The modal is already dismissed (tray path) or the
-        // banner CTA is about to re-arm (`INSTALL_WATCHDOG_MS` = 30s, and a
-        // download longer than 30s is ordinary), so a bare return means the
-        // user's explicit click produced nothing at all on screen — the same
-        // decision already made for `RestartGate::try_acquire` above.
-        log::warn!("Update install to v{version} ignored — an install is already in flight");
-        show_update_in_progress_dialog(app);
+    //
+    // It also refuses while raw Markdown edits are not applied (#2873).
+    let Some(_shutting_down) = update_window::claim_install(app, version) else {
         return;
     };
     let client = app.state::<reqwest::Client>().inner().clone();
@@ -2837,7 +2830,7 @@ async fn perform_install(
     // sidecar stopped on purpose (an installer may be mid-write over the
     // binary), and a stale flag must not quietly reverse that.
     let crashed = sidecar::take_deferred_crash();
-    if sidecar::is_exiting() || crashed || window.holds_unsent {
+    if sidecar::is_exiting() || crashed || window.holds_text() {
         drop(_shutting_down);
         return update_window::abandon(app, window, crashed);
     }

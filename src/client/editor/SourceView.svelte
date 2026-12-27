@@ -143,6 +143,9 @@ $effect(() => {
     } catch (err) {
       if (cancelled) return;
       errorMessage = err instanceof Error ? err.message : "Failed to load markdown source.";
+      // Show the carried draft all the same: over an empty box, the next key
+      // typed would replace it.
+      currentMarkdown = draftAtMount ?? "";
     } finally {
       if (!cancelled) loading = false;
       settleInitialization(!cancelled && loaded);
@@ -205,6 +208,11 @@ function handleInput(e: Event): void {
 }
 
 async function handleExit(): Promise<void> {
+  // Until the source is loaded, `dirty` is false whatever the carried draft
+  // holds, and leaving discards that draft. The same goes for a load that failed
+  // or was cut short by a tab switch: stay, so the text is not lost.
+  const loaded = await initialization;
+  if (saving || (!loaded && draftAtMount !== undefined)) return;
   if (dirty) {
     const ok = await commit();
     if (!ok) return; // stay in source view so edits aren't lost

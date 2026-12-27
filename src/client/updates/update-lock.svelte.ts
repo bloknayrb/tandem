@@ -8,8 +8,11 @@
  * It unlocks only when told that the app is not restarting after all: a timer
  * here could unlock in the middle of an install.
  *
- * Not covered: text in a comment, chat or raw Markdown box that was never sent
- * or applied, and a request over HTTP (a reply) that is still on its way.
+ * Raw Markdown edits not applied yet make the desktop side refuse the install
+ * (#2873; reported by `quit-risk.svelte.ts`).
+ *
+ * Not covered: text in a comment or chat box that was never sent, and a request
+ * over HTTP (a reply) that is still on its way.
  */
 import { allChangesReceived } from "../hooks/unsent-changes.svelte.js";
 import { isTauriRuntime } from "../tauri/runtime.js";
