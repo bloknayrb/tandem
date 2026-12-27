@@ -77,7 +77,7 @@ The Status column repeats the first status line a record states; a dash means th
 | ADR-060 | OpenCode Agent Integration via ACP (Agent Client Protocol) | Accepted | [Read](#adr-060-opencode-agent-integration-via-acp-agent-client-protocol) |
 | ADR-061 | Word Support Is Dropped | Accepted | [Read](#adr-061-word-support-is-dropped) |
 | ADR-062 | Tandem's Cowork Setup Is Removed | Accepted | [Read](#adr-062-tandems-cowork-setup-is-removed) |
-| ADR-063 | Editing a .pmd on Its Laid-Out Pages | Proposed | [Read](#adr-063-editing-a-pmd-on-its-laid-out-pages) |
+| ADR-063 | Editing a .pmd on Its Laid-Out Pages | Accepted | [Read](#adr-063-editing-a-pmd-on-its-laid-out-pages) |
 
 ## ADR-001: Tiptap over ProseMirror Direct
 **Decision:** Use Tiptap instead of raw ProseMirror.
@@ -4666,7 +4666,7 @@ Run on Linux against real Codex 0.179.0 and 0.180.0 with a stand-in model and a 
 
 ## ADR-063: Editing a .pmd on Its Laid-Out Pages
 
-**Status:** Proposed (2026-12-25). Bryan picked option A on 2026-12-22; this record states its rules and becomes Accepted with the first product PR. Its first PR adds only the drawing check of rule 6 (6a) and the record reader, with nothing a user can reach.
+**Status:** Accepted (2026-12-27), with the first PR of the editing surface (still dark, rule 7). Proposed 2026-12-25; Bryan picked option A on 2026-12-22 and approved the amendments to rules 1, 2, 6 and 9 on 2026-12-27. Its first PR added only the drawing check of rule 6 (6a) and the record reader, with nothing a user can reach.
 
 **Context.** A Portable Markdown file's look is fixed by its layout rules (LAYOUT.md): page size, margins, the file's own fonts, line and page breaks. Tandem shows those pages beside the text (PR #2798; engine `pmd-rs` as wasm in a server worker), but you edit a different-looking text view. Bryan wants the editing surface to look like the pages, built as a core part of the editor because .pmd is expected to grow. Measured on 2026-12-22: left to wrap lines itself, the browser breaks 7% of lines differently from the engine; given the engine's line breaks and the file's fonts but left to space words itself, the browser misses by up to 0.3 pt on an 11 pt line in Chromium (an earlier "within 0.03 pt" figure was fitted and is withdrawn). Chromium shapes at a font size rounded to 1/64 px, which explains most but not all of that (a 16.8 px size misses by 9.3e-4 of its advance, unexplained). With every word placed from the record, a word's end lands within 0.043 pt at 11 pt and 0.08 pt on a long word at 12.6 pt. At pmd-rs d2d8b89 the page SVG holds one `<g>` per laid-out word, in record order.
 
