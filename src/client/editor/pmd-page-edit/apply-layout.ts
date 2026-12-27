@@ -40,6 +40,7 @@ export type ApplyResult =
         | "faces"
         | "runs"
         | "underlay"
+        | "too-long"
         | "stale";
     };
 
@@ -102,7 +103,7 @@ export async function applyPageLayout(
   const pages = await livePages(documentId, ydoc, alive, engine);
   if (typeof pages === "string") return refuse(pages);
   // Before anything is sized by the page count, which the reply carries.
-  if (pages.pages > MAX_UNDERLAY_PAGES) return refuse("underlay");
+  if (pages.pages > MAX_UNDERLAY_PAGES || pages.pages < 1) return refuse("too-long");
   const faceSet = await loadFaces(documentId, pages.key, alive);
   if (faceSet.kind === "refused") return refuse(faceSet.reason);
   const runs = await loadAllRuns(documentId, pages.key, pages.pages);

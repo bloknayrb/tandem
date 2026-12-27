@@ -17,6 +17,8 @@
 import { snap64 } from "../../../shared/pmd/page-gaps.js";
 
 export interface VLine {
+  /** The page the line is on. */
+  page: number;
   /** The record's baseline, from the page's top. */
   want: number;
   /** The baseline as read, from the page's top. */
@@ -25,17 +27,50 @@ export interface VLine {
   length: number;
 }
 
-/** Each line's new length, for lines in page order (one page). */
+/** Each line's new length, for lines in page order (each page's lines by baseline). */
 export function verticalPass(lines: readonly VLine[], snapZoom: number): number[] {
   return lines.map((l, i) => {
-    const prev = lines[i - 1];
+    // The first line on a page from the page's top: a miss carried from the
+    // page before (a length held at zero there) is absorbed by this one.
+    const prev = lines[i - 1]?.page === l.page ? lines[i - 1] : undefined;
     const miss = prev ? l.want - prev.want - (l.got - prev.got) : l.want - l.got;
     if (!Number.isFinite(miss)) return l.length;
     return Math.max(0, snap64(l.length + miss, snapZoom));
   });
 }
 
-/** The worst baseline miss of a page as read, CSS px. */
-export function worstBaseline(lines: readonly VLine[]): number {
-  return lines.reduce((w, l) => Math.max(w, Math.abs(l.want - l.got)), 0);
+/** The worst baseline miss of the lines judged, as read, CSS px. */
+export function worstBaseline(lines: readonly VLine[], judged?: readonly boolean[]): number {
+  return lines.reduce(
+    (w, l, i) => (judged && !judged[i] ? w : Math.max(w, Math.abs(l.want - l.got))),
+    0,
+  );
+}
+
+/** A block in browser flow (edited since the layout, or new): where it is, and the page it sits on. */
+export interface Disturber {
+  at: number;
+  page: number;
+}
+
+/**
+ * Which lines the bound judges. A block in browser flow can only push the
+ * lines after it down (no length goes below zero), so until the next layout
+ * the lines after it on its page are not judged; nor is the rest of any later
+ * page whose first line it pushed past what that page's top could absorb.
+ * Every other line is (plan §7: a pass past the bound ends the mode).
+ */
+export function judgedLines(
+  lines: readonly (VLine & { pos: number })[],
+  disturbers: readonly Disturber[],
+): boolean[] {
+  const pushed = new Set<number>();
+  return lines.map((l, i) => {
+    const before = disturbers.filter((d) => d.at < l.pos);
+    if (before.length === 0) return true;
+    if (before.some((d) => d.page === l.page)) return false;
+    const first = lines[i - 1]?.page !== l.page;
+    if (first && l.length === 0 && l.got > l.want) pushed.add(l.page);
+    return !pushed.has(l.page);
+  });
 }

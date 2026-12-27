@@ -13,6 +13,7 @@ import type { PmdPages } from "../../utils/pmd-pages.js";
 import { type ApplyResult, applyPageLayout, offeredTo } from "./apply-layout.js";
 import { pmdPageEditKey, pmdPageEditPlugin } from "./plugin.js";
 import { WholePixelAdvances } from "./probes.js";
+import { MAX_UNDERLAY_PAGES } from "./underlay.js";
 
 /** Quiet time after an edit before the page is laid out again. */
 export const RELAYOUT_AFTER_MS = 1500;
@@ -30,6 +31,11 @@ const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]
   "underlay",
 ]);
 
+/** Whether the mode may be offered for this answer's page count (the underlay's cap). */
+export function pageCountOffered(pages: PmdPages): boolean {
+  return pages.pages > 0 && pages.pages <= MAX_UNDERLAY_PAGES;
+}
+
 /** The root's CSS zoom, the scale the pass snaps lengths to (1/64 px of it). */
 export function cssZoom(): number {
   const z = Number.parseFloat(getComputedStyle(document.documentElement).zoom || "1");
@@ -42,7 +48,13 @@ export function editOffered(
   engine: PmdPagesEngine | null,
   scale: number,
 ): boolean {
-  return !!pages && engine !== null && offeredTo(pages, engine) && editScaleChecked(engine, scale);
+  return (
+    !!pages &&
+    engine !== null &&
+    offeredTo(pages, engine) &&
+    pageCountOffered(pages) &&
+    editScaleChecked(engine, scale)
+  );
 }
 
 export type EditEnd =
@@ -70,7 +82,7 @@ export function startPageEdit(
     if (!live) return;
     live = false;
     if (timer) clearTimeout(timer);
-    editor.off("update", onUpdate);
+    editor.off("update", onEdit);
     if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
     // Never inside the dispatch that failed: the caller writes UI state.
     if (why) queueMicrotask(() => onEnd(why));
@@ -119,7 +131,13 @@ export function startPageEdit(
     if (timer) clearTimeout(timer);
     timer = setTimeout(apply, RELAYOUT_AFTER_MS);
   }
-  editor.on("update", onUpdate);
+  // The user's own edit: runs overtaken by typing say nothing about the
+  // page, so they do not count towards giving up.
+  function onEdit(): void {
+    staleRuns = 0;
+    onUpdate();
+  }
+  editor.on("update", onEdit);
   apply();
   return () => end(null);
 }

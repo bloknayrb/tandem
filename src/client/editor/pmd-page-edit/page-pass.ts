@@ -24,7 +24,13 @@ import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
-import { type VLine, verticalPass, worstBaseline } from "./vertical.js";
+import {
+  type Disturber,
+  judgedLines,
+  type VLine,
+  verticalPass,
+  worstBaseline,
+} from "./vertical.js";
 
 export interface PassBlock {
   prefix: string;
@@ -82,6 +88,8 @@ export function runPass(
   geo: PassGeometry,
   write: (sheets: Map<number, string>) => void,
   known: ReadonlyMap<string, Lengths> = new Map(),
+  /** The blocks in browser flow, whose pushes the bound does not judge. */
+  disturbers: readonly Disturber[] = [],
 ): PassResult {
   const lengths = blocks.map((b) => known.get(b.prefix) ?? initialLengths(b));
   const fresh = blocks.map((b) => !known.has(b.prefix));
@@ -122,6 +130,7 @@ export function runPass(
   };
   const vLines = (): VLine[] =>
     refs.map((r) => ({
+      page: r.page,
       want: r.want,
       got: markBottom(r.block, r.line) - pageTop(r.page),
       length: vLength(lengths[r.block], blocks[r.block], r.line),
@@ -202,7 +211,11 @@ export function runPass(
     sheets,
     lengths: new Map(blocks.map((b, i) => [b.prefix, lengths[i]])),
     worstStart: result.worst.reduce((w, x) => Math.max(w, x), firstWorst),
-    worstBaseline: worstBaseline(vLines()),
+    worstBaseline: (() => {
+      const lines = vLines();
+      const at = lines.map((l, i) => ({ ...l, pos: blocks[refs[i].block].pos }));
+      return worstBaseline(lines, judgedLines(at, disturbers));
+    })(),
   };
 }
 

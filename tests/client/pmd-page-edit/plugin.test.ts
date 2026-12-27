@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { PE_BLOCK } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
+  disturbersOf,
   modelsFor,
   PE_FLOW,
+  pairedBlocks,
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import {
@@ -190,5 +192,32 @@ describe("pmdPageEditPlugin", () => {
     expect(e.state.doc.childCount).toBe(3);
     expect(e.state.doc.child(1).type.name).toBe("paragraph");
     expect(e.state.doc.child(2).type.name).toBe("paragraph");
+  });
+
+  it("lets an empty paragraph flow, and moves a caret out of a block the layout collapsed", () => {
+    const { e } = setup("<p>one two</p><p>three four</p><p></p><ul><li><p>x</p></li></ul>");
+    const list = topBlocks(e.state.doc)[3].pos;
+    e.view.dispatch(
+      e.state.tr.setSelection(TextSelection.create(e.state.doc, list + 3)), // selection-ok: test
+    );
+    apply(e);
+    const st = pmdPageEditKey.getState(e.state)!;
+    expect(st.collapsed).toEqual([list]);
+    // The applied layout moved the caret out of the list it collapsed.
+    expect(e.state.selection.head).toBeLessThan(list);
+    // Typing into the empty paragraph goes in.
+    const empty = topBlocks(e.state.doc)[2].pos;
+    e.view.dispatch(e.state.tr.insertText("z", empty + 1));
+    expect(e.state.doc.child(2).textContent).toBe("z");
+  });
+
+  it("names the blocks in browser flow with the page they sit on", () => {
+    const { e } = setup("<p>one two</p><p>three four</p><p></p>");
+    apply(e);
+    const st = pmdPageEditKey.getState(e.state)!;
+    const paired = pairedBlocks(e.state.doc, st.layout!.applied);
+    expect(disturbersOf(e.state.doc, paired, st.collapsed)).toEqual([
+      { at: topBlocks(e.state.doc)[2].pos, page: 0 },
+    ]);
   });
 });

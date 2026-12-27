@@ -17,7 +17,7 @@ import {
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf } from "../utils/pmd-pdf.js";
 import { offeredTo } from "./pmd-page-edit/apply-layout.js";
-import { cssZoom, editOffered, startPageEdit } from "./pmd-page-edit/mode.js";
+import { cssZoom, type EditEnd, editOffered, startPageEdit } from "./pmd-page-edit/mode.js";
 
 /**
  * The Pages view of an open `.pmd` (pmd-render page-layout plan): the file
@@ -123,10 +123,24 @@ $effect(() => {
 // the window comes back to the front.
 $effect(() => {
   const a = attached;
-  if (!a || mode !== "pages") return;
-  a.session.need(a.viewer, "fast");
+  // "edit" too: a document shown again in that mode needs its pages answer.
+  if (!a || (mode !== "pages" && mode !== "edit")) return;
+  // Slowly while editing on the page: the mode lays out on its own quiet time.
+  a.session.need(a.viewer, mode === "edit" ? "slow" : "fast");
   return () => a.session.need(a.viewer, null);
 });
+
+function endNote(why: EditEnd): string {
+  if (why.kind === "display")
+    return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
+  if (why.kind === "refused" && why.reason === "not-live")
+    return "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
+  if (why.kind === "refused" && why.reason === "not-offered")
+    return "Editing on the page isn't available for this document now.";
+  if (why.kind === "refused" && why.reason === "too-long")
+    return "Editing on the page is available for documents of up to 60 pages for now.";
+  return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
+}
 
 function setMode(next: PmdViewMode): void {
   setPmdPagesMode(documentId, next);
@@ -175,10 +189,7 @@ $effect(() => {
   let alive = true;
   const stop = startPageEdit(editor, id, ydoc, (why) => {
     if (!alive) return;
-    editNote =
-      why.kind === "display"
-        ? "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly."
-        : "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
+    editNote = endNote(why);
     setPmdPagesMode(id, "text");
   });
   return () => {

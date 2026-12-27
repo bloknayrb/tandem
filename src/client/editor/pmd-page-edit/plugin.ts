@@ -17,6 +17,8 @@
  * if it pairs again. A pass that throws clears the layout and reports, so the
  * caller can open the Text view.
  */
+
+import { splitBlock } from "@tiptap/pm/commands";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import {
   type EditorState,
@@ -45,6 +47,7 @@ import {
 } from "./keys.js";
 import {
   type AppliedLayout,
+  disturbersOf,
   layoutSpecs,
   pairedBlocks,
   toDecorationSet,
@@ -246,7 +249,12 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     },
     appendTransaction: (trs, old, state) => {
       const st = pmdPageEditKey.getState(state);
-      if (!st?.layout || !trs.some((t) => t.selectionSet || t.docChanged)) return null;
+      // An applied layout too: it may collapse the block the caret is in.
+      if (
+        !st?.layout ||
+        !trs.some((t) => t.selectionSet || t.docChanged || t.getMeta(pmdPageEditKey) !== undefined)
+      )
+        return null;
       // An undo is this window's own change, so its selection is guarded too.
       const remote = trs.some((t) => {
         const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
@@ -357,8 +365,11 @@ function plainKey(
         view.dispatch(tr);
         return true;
       }
-      // The editor's own Enter, without the input rules (```, then Enter).
-      return othersHandle(view, (p) => p.props.handleKeyDown?.call(p, view, event));
+      // The editor's own Enter, without the input rules (```, then Enter);
+      // answered here either way, so no plugin is asked twice.
+      if (!othersHandle(view, (p) => p.props.handleKeyDown?.call(p, view, event)))
+        splitBlock(view.state, view.dispatch);
+      return true;
     }
     case "Backspace":
     case "Delete":
@@ -487,17 +498,13 @@ class PageEditView {
     const u = st.layout.underlay;
     const snapZoom = this.opts.zoom();
     if (!u || snapZoom === null) return;
-    this.pass(view, st.layout, st.flowing, u, snapZoom);
+    this.pass(view, st, u, snapZoom);
   }
 
   /** Every paired block read back and written at the window's scale; any miss ends the mode. */
-  private pass(
-    view: EditorView,
-    layout: PageEditApply,
-    flowing: ReadonlyMap<string, number | null>,
-    u: Underlay,
-    snapZoom: number,
-  ): void {
+  private pass(view: EditorView, st: PageEditState, u: Underlay, snapZoom: number): void {
+    const layout = st.layout;
+    if (!layout) return;
     const scale = snapZoom * window.devicePixelRatio;
     if (this.measuredAt !== scale || this.measuredLayout !== layout.applied) this.known.clear();
     this.measuredAt = scale;
@@ -506,7 +513,7 @@ class PageEditView {
     const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
     for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
-    this.flow.replaceSync(flowSheetText(flowingRuns(layout, flowing, live)));
+    this.flow.replaceSync(flowSheetText(flowingRuns(layout, st.flowing, live)));
     try {
       this.showFrame(view, u);
       this.attach();
@@ -521,6 +528,7 @@ class PageEditView {
         geo,
         (sheets) => this.writeSheets(sheets),
         this.known,
+        disturbersOf(view.state.doc, paired, st.collapsed),
       );
       // The check fails a step that leaves a start or baseline past the bound
       // (rule 7); the window ends the mode at such a pass. Written as

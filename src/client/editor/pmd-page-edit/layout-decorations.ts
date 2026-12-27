@@ -101,9 +101,40 @@ export function pairedBlocks(doc: PmNode, applied: AppliedLayout): PairedBlock[]
  */
 export function unsupportedStarts(doc: PmNode, applied: AppliedLayout): number[] {
   const placed = new Set(pairedBlocks(doc, applied).map((b) => b.pos));
+  // An empty paragraph or heading has no runs to pair, and nothing of it is
+  // drawn: it flows, so the caret can go there and typing in it works.
   return topBlocks(doc)
-    .map((t) => t.pos)
-    .filter((pos) => !placed.has(pos));
+    .filter((t) => !placed.has(t.pos) && !(t.node.isTextblock && t.node.content.size === 0))
+    .map((t) => t.pos);
+}
+
+/**
+ * The top-level blocks in browser flow (neither paired nor collapsed), each
+ * with the page it sits on: the last page of the paired block before it, or
+ * the first page of the one after when none comes before.
+ */
+export function disturbersOf(
+  doc: PmNode,
+  paired: readonly PairedBlock[],
+  collapsed: readonly (number | null)[],
+): { at: number; page: number }[] {
+  const pairedAt = new Map(paired.map((b) => [b.pos, b]));
+  const hidden = new Set(collapsed);
+  const out: { at: number; page: number }[] = [];
+  const pending: number[] = [];
+  let last: number | null = null;
+  for (const t of topBlocks(doc)) {
+    const b = pairedAt.get(t.pos);
+    if (b) {
+      for (const at of pending.splice(0)) out.push({ at, page: b.model.lines[0].page });
+      last = b.model.lines[b.model.lines.length - 1].page;
+    } else if (!hidden.has(t.pos)) {
+      if (last === null) pending.push(t.pos);
+      else out.push({ at: t.pos, page: last });
+    }
+  }
+  for (const at of pending) out.push({ at, page: 0 });
+  return out;
 }
 
 /**
