@@ -38,8 +38,8 @@ import { type ModelRegistryEntry, VALID_MODEL_PROVIDERS } from "./useTandemSetti
  *
  * **Three access shapes over ONE `$state`**:
  *  - reactive getters (`createModels()` facade) for Svelte consumers;
- *  - `getModelsSnapshot()` — a synchronous, subscription-free accessor for
- *    non-Svelte callers;
+ *  - `getModelsSnapshot()` — a synchronous, subscription-free accessor. Only
+ *    tests call it since 2026-12-27: no label reads the registry any more;
  *  - mutators, all optimistic-then-reconcile.
  *
  * The localStorage→server *reconcile* (a registry a pre-0.32 build left in
@@ -512,8 +512,8 @@ export async function initializeStore(): Promise<void> {
 }
 
 /**
- * Synchronous snapshot of the store `$state` for non-Svelte callers.
- * Subscription-free read.
+ * Synchronous, subscription-free snapshot of the store `$state`. Kept for
+ * tests: its one production caller (the editor's label source) is gone.
  */
 export function getModelsSnapshot(): AgentLabelSource {
   return { models: _models, defaultModelId: _defaultModelId };

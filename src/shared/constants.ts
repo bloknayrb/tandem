@@ -115,7 +115,7 @@ export const TANDEM_SUPPORT_EMAIL = "support@tandem.ink";
  * code that ran with this `false` was deleted on 2026-12-27 (ADR-039's
  * amendment of that date; the tech-debt plan's step C1), so nothing reads this
  * and setting it to `false` changes nothing. It stays for one release step so
- * branches written against it still compile; the follow-up removes it.
+ * branches written against it still compile; issue #2897 removes it.
  * `tests/scripts/no-byo-flag-readers.test.ts` refuses any new reader.
  */
 export const BYO_MODELS_ENABLED = true;

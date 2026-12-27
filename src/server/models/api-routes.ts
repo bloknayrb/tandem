@@ -166,7 +166,7 @@ export function registerModelsRoutes(app: Express, mw: Handler, deps: ModelsRout
     makePostLocalSettingsHandler(deps.ownWindow),
   );
   // Who answers chat (#1123). Same gating as the local settings: own-window
-  // POST, loopback GET.
+  // POST, and a GET that is loopback and own-window-read.
   app.options(API_MODELS_CHAT_ANSWERER, mw);
   app.get(
     API_MODELS_CHAT_ANSWERER,

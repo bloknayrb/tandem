@@ -239,18 +239,15 @@ describe("tandem_getAnnotations: the local-model mark", () => {
     const schema = structuredClone(tool.outputSchema) as unknown as Obj & {
       properties: { annotations: { items: Obj & { properties: { replies: { items: Obj } } } } };
     };
-    // The two additions since the frozen copy, each shown to be there and then
-    // taken out: the mark (two places) and ownership's top-level `owner` label.
+    // The additions since the frozen copy. The mark (two places) is shown to
+    // be there and then taken out. Ownership's top-level `owner` label is there
+    // only with ownership on, so the schema itself says whether to take it out.
     const item = schema.properties.annotations.items;
-    for (const holder of [
-      item.properties,
-      item.properties.replies.items.properties,
-      schema.properties,
-    ]) {
-      const key = holder === schema.properties ? "owner" : "byLocalModel";
-      expect(key in holder, key).toBe(true);
-      delete holder[key];
+    for (const holder of [item.properties, item.properties.replies.items.properties]) {
+      expect("byLocalModel" in holder).toBe(true);
+      delete holder.byLocalModel;
     }
+    delete schema.properties.owner;
     const frozen = JSON.parse(
       fs.readFileSync(
         path.join(process.cwd(), "tests/fixtures/local-period/master-getannotations-tool.json"),
@@ -258,6 +255,7 @@ describe("tandem_getAnnotations: the local-model mark", () => {
       ),
     ) as { description: string; outputSchema: unknown };
     expect(schema).toEqual(frozen.outputSchema);
+    expect(tool.description).toBe(frozen.description);
   });
 
   it("a forged stamp on a user comment or user reply marks nothing", async () => {

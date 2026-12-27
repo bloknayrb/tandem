@@ -17,8 +17,8 @@ import type { AgentIdentity, ClientAttribution } from "../../shared/types.js";
 import type { ModelRegistryEntry } from "../hooks/useTandemSettings.js";
 
 /**
- * The Models store's synchronous snapshot (`getModelsSnapshot()`),
- * server-authoritative since M2. `readonly` because the store hands out its
+ * The Models store's synchronous snapshot (`getModelsSnapshot()`, read by
+ * tests only), server-authoritative since M2. `readonly` because the store hands out its
  * live `$state` array.
  */
 export interface AgentLabelSource {

@@ -1036,7 +1036,7 @@ async function main() {
     // Decision 11's boot record point (#1123 A2), again now that every
     // startup document is open (a document opened here can restore a session
     // holding a selection), immediately before Hocuspocus binds. A no-op
-    // unless `wireLocalPeriod` ran (the local-models block above).
+    // only if `wireLocalPeriod` threw at boot.
     {
       const { recordBootSelections } = await import("./models/local-period.js");
       recordBootSelections();
@@ -1198,7 +1198,7 @@ async function main() {
         if (held.length > 0) return exitOnHeldPorts(held);
       }
       // Decision 11's boot record point (#1123 A2), immediately before bind;
-      // a no-op unless the local-models block wired the local period.
+      // a no-op only if `wireLocalPeriod` threw at boot.
       {
         const { recordBootSelections } = await import("./models/local-period.js");
         recordBootSelections();
