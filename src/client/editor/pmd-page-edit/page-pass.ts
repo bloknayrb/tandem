@@ -168,11 +168,19 @@ export function runPass(
         });
         return { starts, ends };
       },
-      write: (i, k, g, advance) => {
+      reset: () => {
+        flat.forEach(({ bi }, i) =>
+          gapIds[i].forEach(({ id, textual }) =>
+            (textual ? lengths[bi].gaps : lengths[bi].margins).set(id, 0),
+          ),
+        );
+        dirty = true;
+      },
+      write: (i, k, g, letterSpacing) => {
         const { bi } = flat[i];
         const { id } = gapIds[i][k];
-        if (advance === null) lengths[bi].margins.set(id, g.width + g.marginStart);
-        else lengths[bi].gaps.set(id, g.width + g.marginStart - advance);
+        if (letterSpacing === null) lengths[bi].margins.set(id, g.width + g.marginStart);
+        else lengths[bi].gaps.set(id, letterSpacing);
         dirty = true;
       },
     },
