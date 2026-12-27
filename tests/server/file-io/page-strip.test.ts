@@ -223,6 +223,13 @@ describe("stripPage fails closed", () => {
       [rect(box.x, box.y, box.w, box.h, "ffe98a")],
     );
     expect(stripPage(svg, page, new Map([[0, 5]])).removed).toBeNull();
+    // A box over the glyphs' tops, its bottom most of a size above the baseline.
+    const tops = { x: 70000, y: 90000, w: 20000, h: 3000 };
+    const high = twoLines(
+      [{ kind: "rect", ...tops, colour: "ffe98a", comment: true }],
+      [rect(tops.x, tops.y, tops.w, tops.h, "ffe98a")],
+    );
+    expect(stripPage(high.svg, high.page, new Map([[0, 5]])).removed).toBeNull();
     // The same box beside the text (a quote's bar) or under it (a rule) stays.
     for (const keep of [
       { x: 60000, y: 90000, w: 2000, h: 12000 },
@@ -253,6 +260,22 @@ describe("stripPage fails closed", () => {
       );
       expect(stripPage(svg, page, new Map([[0, 5]])).removed).toBeNull();
     }
+  });
+
+  it("judges a rect inside a kept block's link against a left-out line it reaches", () => {
+    // The first line is kept and its link box reaches down to, but not over,
+    // the second line's baseline; inside it, a box over the second line's
+    // glyphs, which is left out.
+    const link = { x: 70000, y: 89000, w: 40000, h: 20000 };
+    const box = { x: 70000, y: 105000, w: 10000, h: 4000 };
+    const { page, svg } = twoLines(
+      [
+        { kind: "link", ...link },
+        { kind: "rect", ...box, colour: "ffe98a", comment: false },
+      ],
+      [rect(box.x, box.y, box.w, box.h, "ffe98a")],
+    );
+    expect(stripPage(svg, page, new Map([[1, 6]])).removed).toBeNull();
   });
 
   it("draws whole when the page's marks could not be read", () => {
@@ -321,6 +344,17 @@ describe("stripPage cost", () => {
     const out = stripPage(svg, page, left);
     expect(out.removed).not.toBeNull();
     expect(rectLines(out.svg)).toHaveLength(5_000);
+  });
+
+  it("names the removed blocks in linear time, every one of 20,000 left out", () => {
+    const N = 20_000;
+    const runs = Array.from({ length: N }, (_, i) => run(i + 1, 10_000 + i * 12_000, [70_000]));
+    const svg = [...HEAD, ...runs.map((r) => glyph(70_000, r.baseline)), "</svg>", ""].join("\n");
+    const page: RecordPage = { width: 595276, height: 841890, runs, marks: [] };
+    const t0 = performance.now();
+    const out = stripPage(svg, page, new Map(runs.map((_, k) => [k, k])));
+    expect(out.removed).toHaveLength(N);
+    expect(performance.now() - t0).toBeLessThan(3_000);
   });
 
   it("draws whole, quickly, when one huge line widens every box's window", () => {

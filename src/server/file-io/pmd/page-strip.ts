@@ -23,7 +23,20 @@
  */
 
 import { checkPageSvg } from "./layout-engine.js";
-import type { RecordBox, RecordMark, RecordPage, RecordRun } from "./record-runs.js";
+import type { RecordBox, RecordMark, RecordPage } from "./record-runs.js";
+
+/** What stripping reads of a record page: no word text (`block-runs.ts` keeps only this). */
+export interface StripRun {
+  baseline: number;
+  size: number;
+  colour: string;
+  words: { x: number }[];
+}
+
+export interface StripPage {
+  runs: StripRun[];
+  marks: RecordPage["marks"];
+}
 
 type RecordRect = Extract<RecordMark, { kind: "rect" }>;
 
@@ -70,7 +83,7 @@ function whole(): never {
  * page-wide index of its first word (`KeptRunBlock.firstWord`) to its block's
  * ordinal. Never throws: a page that cannot be stripped is returned whole.
  */
-export function stripPage(svg: string, page: RecordPage, left: Map<number, number>): Stripped {
+export function stripPage(svg: string, page: StripPage, left: Map<number, number>): Stripped {
   if (left.size === 0) return { svg, removed: [] };
   try {
     return strip(svg, page, left);
@@ -80,7 +93,7 @@ export function stripPage(svg: string, page: RecordPage, left: Map<number, numbe
   }
 }
 
-function strip(svg: string, page: RecordPage, left: Map<number, number>): Stripped {
+function strip(svg: string, page: StripPage, left: Map<number, number>): Stripped {
   const lines = svg.split("\n");
   const defsEnd = lines.indexOf("</defs>");
   if (defsEnd < 0) whole();
@@ -96,7 +109,8 @@ function strip(svg: string, page: RecordPage, left: Map<number, number>): Stripp
   dropRects(lines, rectLines, page.marks, owners, drop);
   const out = lines.filter((_, i) => !drop.has(i)).join("\n");
   if (!checkPageSvg(out)) whole();
-  const removed = [...new Set(left.values())].filter((o) => owners.some((l) => l.owner === o));
+  const onPage = new Set(owners.map((l) => l.owner));
+  const removed = [...new Set(left.values())].filter((o) => onPage.has(o));
   return { svg: out, removed: removed.sort((a, b) => a - b) };
 }
 
@@ -104,7 +118,7 @@ function strip(svg: string, page: RecordPage, left: Map<number, number>): Stripp
 function dropWords(
   lines: string[],
   runLines: number[],
-  runs: RecordRun[],
+  runs: StripRun[],
   left: Map<number, number>,
   drop: Set<number>,
 ): Line[] {
@@ -182,9 +196,12 @@ class Lines {
     }
     return out;
   }
-  /** Every line a box could sit on, under either rule. */
+  /**
+   * Every line a box could sit on, under either rule, or reach over
+   * (`touches`: a baseline up to a size below the box's bottom).
+   */
   around(box: RecordBox): Line[] {
-    return this.near(box.y - 0.25 * this.maxSize, box.y + box.h + 0.4 * this.maxSize);
+    return this.near(box.y - 0.25 * this.maxSize, box.y + box.h + this.maxSize);
   }
 }
 
@@ -244,11 +261,13 @@ function linksAround(
  * alone; anything else draws the page whole.
  */
 function keepsRect(rect: RecordRect, link: RecordBox[], index: Lines): boolean {
-  const owned = new Set<number>();
-  for (const l of link.length ? link : [rect])
-    for (const o of ownersOf(l, index.around(l))) owned.add(o);
   const near = index.around(rect);
-  if (owned.size === 0 && near.some((l) => l.owner !== KEPT && touches(rect, l))) whole();
+  // The rect's own owners always count, so one inside a kept block's link is
+  // still judged against a left-out line it reaches.
+  const own = ownersOf(rect, near);
+  const owned = new Set(own);
+  for (const l of link) for (const o of ownersOf(l, index.around(l))) owned.add(o);
+  if (own.size === 0 && near.some((l) => l.owner !== KEPT && touches(rect, l))) whole();
   if (![...owned].some((o) => o !== KEPT) || isBackground(rect, near)) return true;
   if (owned.size > 1) whole();
   if (link.length && !isUnderline(rect, near, owned)) whole();

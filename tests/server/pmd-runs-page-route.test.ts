@@ -211,7 +211,7 @@ describe("GET /api/pmd/runs/page", () => {
       res,
     );
     expect(res._status).toBe(404);
-    expect((res._json as { error: string }).error).toBe("NOT_OFFERED");
+    expect((res._json as { error: string }).error).toBe("NOT_FOUND");
     expect(res.headers["cache-control"]).toBe("no-store");
   });
 

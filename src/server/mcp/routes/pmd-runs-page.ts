@@ -3,11 +3,10 @@ import { runsOffered } from "../../file-io/pmd-fonts-offered.js";
 import { drawPage, drawPageWithout, PmdPagesError } from "../../file-io/pmd-pages.js";
 import type { OwnWindowPolicy } from "../../models/own-window.js";
 import { failed, front, type Live, liveLayout, stale, underConflict } from "./pmd-pages.js";
+import { KEY, withLiveLayout } from "./pmd-runs.js";
 import type { OpenPmd } from "./pmd-view.js";
 
 type Query = { key: string; n: number; without: number[] };
-
-import { KEY, withLiveLayout } from "./pmd-runs.js";
 
 /**
  * GET /api/pmd/runs/page?documentId=&key=&n=&without=3,7,12 — page `n` of the
@@ -21,15 +20,18 @@ import { KEY, withLiveLayout } from "./pmd-runs.js";
  * Only from the live layout and its own runs token, as `/api/pmd/runs` (a key
  * that is not that layout answers 409, checked again after the worker), never
  * a disk layout (rule 1). With no runs, or under a conflict, the page is drawn
- * whole. An ordinal the runs do not hold answers 400; one with no run on page
- * `n` is ignored, so the window can send one list for every page. A page that
+ * whole. Only when the page can be stripped are the ordinals checked: one the
+ * runs do not hold answers 400, one with no run on page `n` is ignored, so the
+ * window can send one list for every page (`removed: []` when none was on it).
+ * Under a conflict, or with no runs, every list answers the whole page
+ * (`removed: null`): the window then draws the whole page either way. A page that
  * cannot be stripped safely is drawn whole (`pmd/page-strip.ts`).
  *
  * The window's side (step 4): it shows such a page only while it still draws
  * every block it named, drops it the moment it stops pairing one, and on a
  * 400 or an echo that is not its list draws `/api/pmd/page` instead.
  *
- * Dark behind `PMD_EDIT_ON_PAGES` (rule 7): 404 `NOT_OFFERED` until an engine
+ * Dark behind `PMD_EDIT_ON_PAGES` (rule 7): 404 `NOT_FOUND`, as `/api/pmd/runs`, until an engine
  * is on, before anything is read. GET only, Tandem's own window only, loopback-
  * only, `no-store`, and not an AI surface (rule 10).
  */
@@ -59,7 +61,7 @@ export function makePmdRunsPageHandler(
   return async (req: Request, res: Response): Promise<void> => {
     res.setHeader("Cache-Control", "no-store");
     if (!offered()) {
-      res.status(404).json({ error: "NOT_OFFERED", message: "Not offered." });
+      res.status(404).json({ error: "NOT_FOUND", message: "Not offered." });
       return;
     }
     const entry = front(req, res, policy);
