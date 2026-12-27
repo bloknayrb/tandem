@@ -24,7 +24,11 @@ export const PE_COLLAPSED = "pmd-pe-collapsed";
 export type DecorationSpec =
   /** A node decoration over the whole paired block. */
   | { type: "node"; from: number; to: number; classes: string[]; kind: CssKind }
-  /** An inline decoration; `inclusiveEnd` keeps a run's style on text typed at its end. */
+  /**
+   * An inline decoration; `inclusiveEnd` keeps a run's style on text typed at
+   * its end. `lang` (a run's, checked by `blockModel`) is its one attribute
+   * besides the class: a language is not CSS (ADR-063 rule 9).
+   */
   | {
       type: "inline";
       from: number;
@@ -32,6 +36,7 @@ export type DecorationSpec =
       classes: string[];
       kind: CssKind;
       inclusiveEnd: boolean;
+      lang?: string;
     }
   /** A widget, drawn as an `aria-hidden` element with these classes. */
   | {
@@ -79,7 +84,11 @@ export function blockSpecs(
       kind: "block",
     },
   ];
-  for (const p of pieces(block, prefix)) out.push(specOf(p, prefix, base));
+  for (const p of pieces(block, prefix)) {
+    const spec = specOf(p, prefix, base);
+    const lang = p.kind === "run" ? block.runs[p.run]?.lang : null;
+    out.push(spec.type === "inline" && lang ? { ...spec, lang } : spec);
+  }
   return out;
 }
 

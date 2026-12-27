@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blockModel, pieces, type WireRun } from "../../src/shared/pmd/page-model.js";
+import { blockModel, LANG_TAG, pieces, type WireRun } from "../../src/shared/pmd/page-model.js";
 
 const PX = 96 / 72 / 1000;
 
@@ -22,6 +23,17 @@ function run(
 }
 
 describe("blockModel", () => {
+  it("refuses a run whose language is not a tag", () => {
+    for (const lang of ['en" onclick="x', "x-private", "en_US", ""])
+      expect(blockModel("ab", [{ ...run(0, 10_000, [[0, 2, 0]]), lang }])).toBeNull();
+    expect(blockModel("ab", [{ ...run(0, 10_000, [[0, 2, 0]]), lang: "de-CH" }])).not.toBeNull();
+  });
+
+  it("checks a language tag exactly as the server's readRuns does", () => {
+    const server = readFileSync("src/server/file-io/pmd/record-runs.ts", "utf8");
+    expect(server).toContain(`const LANG = /${LANG_TAG.source}/;`);
+  });
+
   it("groups runs into lines by page and baseline, in text order", () => {
     // "one two three" with "three" on a second line
     const text = "one two three";

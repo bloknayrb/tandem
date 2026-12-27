@@ -173,7 +173,7 @@ export function toDecorationSet(doc: PmNode, specs: readonly DecorationSpec[]): 
         return Decoration.inline(
           s.from,
           s.to,
-          { class: s.classes.join(" ") },
+          s.lang ? { class: s.classes.join(" "), lang: s.lang } : { class: s.classes.join(" ") },
           { inclusiveEnd: s.inclusiveEnd },
         );
       case "widget":

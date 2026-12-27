@@ -44,6 +44,24 @@ const model = blockModel(text, [
 describe("blockSpecs", () => {
   const specs = blockSpecs(model, pairingPrefix(3), 10, text.length + 2);
 
+  it("sets a run's language as the run decoration's lang, and nothing else does", () => {
+    const fr = blockModel(text, [
+      {
+        ...wire(0, 10_000, [
+          [0, 2, 0],
+          [3, 2, 9_000],
+        ]),
+        lang: "fr-CA",
+      },
+      wire(0, 22_000, [[6, 2, 0]]),
+    ])!;
+    const langs = blockSpecs(fr, pairingPrefix(3), 10, text.length + 2).flatMap((s) =>
+      s.type === "inline" && s.lang ? [[s.kind, s.lang]] : [],
+    );
+    expect(langs).toEqual([["run", "fr-CA"]]);
+    expect(specs.some((s) => s.type === "inline" && s.lang)).toBe(false);
+  });
+
   it("covers the block with one node decoration", () => {
     expect(specs[0]).toEqual({
       type: "node",

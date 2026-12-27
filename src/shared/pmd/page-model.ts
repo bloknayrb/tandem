@@ -29,6 +29,15 @@ const PX_PER_MILLI = 96 / 72 / 1000;
 /** `WORD_HYPHEN` in `server/file-io/pmd/block-runs.ts`: the engine draws a hyphen after this word. */
 const WORD_HYPHEN = 1;
 
+/**
+ * A language tag as `readRuns` admits one (BCP 47's shape, without private
+ * use): the window sets it as an element's `lang` attribute, so it is checked
+ * on both sides of the wire. The server keeps its own copy (`LANG` in
+ * `record-runs.ts`, which the pages worker's pinned import graph keeps from
+ * importing this module); a test holds the two equal.
+ */
+export const LANG_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,7}$/;
+
 /** A run as the wire carries it (`RunLine` in `client/utils/pmd-runs.ts`). */
 export interface WireRun {
   page: number;
@@ -124,9 +133,10 @@ export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock |
 }
 
 /**
- * The run's page, baseline and size as `readRuns` admits them (sizes 1 to
- * 1000 pt, in thousandths): a block whose run is outside them is refused here,
- * so no builder downstream sees a NaN or a zero size.
+ * The run's page, baseline, size and language as `readRuns` admits them
+ * (sizes 1 to 1000 pt, in thousandths): a block whose run is outside them is
+ * refused here, so no builder downstream sees a NaN, a zero size or a tag
+ * that is not one.
  */
 function runInRange(r: WireRun): boolean {
   return (
@@ -135,7 +145,8 @@ function runInRange(r: WireRun): boolean {
     Number.isFinite(r.baseline) &&
     Number.isFinite(r.size) &&
     r.size >= 1000 &&
-    r.size <= 1_000_000
+    r.size <= 1_000_000 &&
+    (r.lang === null || (typeof r.lang === "string" && LANG_TAG.test(r.lang)))
   );
 }
 
