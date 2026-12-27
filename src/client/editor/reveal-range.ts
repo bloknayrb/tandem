@@ -32,9 +32,7 @@ export function revealRange(
   { focusEditor = true }: { focusEditor?: boolean } = {},
 ): void {
   const { from, to } = range;
-  // Text inside a collapsed section is not drawn, so there is nothing to tint
-  // or centre until the sections that hide it are open.
-  expandSectionsAround(editor.view, from);
+  expandForRange(editor, from, to);
   const chain = editor.chain();
   if (focusEditor) chain.focus(undefined, { scrollIntoView: false });
   chain
@@ -53,6 +51,32 @@ export function revealRange(
     })
     .run();
   centre(editor, from, to, behavior);
+}
+
+/**
+ * Text inside a collapsed section is not drawn, so there is nothing to tint or
+ * centre until the sections that hide it are open. Every text block the range
+ * actually covers text of: a range can start in drawn text (the collapsed
+ * heading itself) and run into what it hides, or cross a whole collapsed
+ * section. A block the range only touches at its edge (a selection that ends
+ * just past a collapsed heading's line break) is not a reason to open anything,
+ * because opening is saved.
+ */
+function expandForRange(editor: Editor, from: number, to: number): void {
+  const covered: number[] = [];
+  if (to > from) {
+    editor.state.doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock) return true;
+      const start = Math.max(from, pos + 1);
+      const end = Math.min(to, pos + node.nodeSize - 1);
+      if (start < end) covered.push(start);
+      return false;
+    });
+  }
+  // A point, or a range over no text at all: the place itself.
+  if (covered.length === 0) covered.push(from);
+  // Opening a section moves no position, so the list stays good across dispatches.
+  for (const pos of covered) expandSectionsAround(editor.view, pos);
 }
 
 /**
@@ -91,10 +115,12 @@ export function revealFlatRange(
 export function revealSpot(editor: Editor | null, range: { from: number; to: number }): void {
   if (!editor || editor.isDestroyed) return;
   try {
-    const { doc, tr } = editor.state;
+    const { doc } = editor.state;
     const from = flatOffsetToPmPos(doc, toFlatOffset(range.from));
     const to = flatOffsetToPmPos(doc, toFlatOffset(range.to));
-    editor.view.dispatch(setRevealFlash(tr, from, to));
+    // Opening a section is a dispatch of its own, so take the transaction after.
+    expandForRange(editor, from, to);
+    editor.view.dispatch(setRevealFlash(editor.state.tr, from, to));
     centre(editor, from, to, "auto");
   } catch (err) {
     console.warn("[reveal] could not show the range:", err instanceof Error ? err.message : err);

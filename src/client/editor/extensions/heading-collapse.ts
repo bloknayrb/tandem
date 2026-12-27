@@ -363,7 +363,13 @@ function sectionEnd(doc: PmNode, headings: HeadingEntry[], index: number): numbe
   return headings.slice(index + 1).find((h) => h.level <= level)?.pos ?? doc.content.size;
 }
 
-/** Expand every collapsed section that hides `pos`, before scrolling to it. */
+/**
+ * Expand every collapsed section that hides `pos`, before scrolling to it.
+ *
+ * It sends the chevron's own toggle, so the section stays open and that is
+ * saved, on purpose: what Tandem opened to show something is open on screen,
+ * and a reload that shut it again would hide what the user was just taken to.
+ */
 export function expandSectionsAround(view: EditorView, pos: number): void {
   const state = headingCollapseKey.getState(view.state);
   if (!state) return;

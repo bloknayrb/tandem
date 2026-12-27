@@ -89,7 +89,7 @@ export interface RailContentModel {
 }
 
 export function createRailContentModel(opts: RailContentOptions): RailContentModel {
-  // Command-driven Chat-only float. Unlike `railFloat` (hover), this never
+  // Command-driven Chat-only float. Unlike the hover float (`rail-float.svelte.ts`), this never
   // mutates saved panel visibility and has an explicit send/Escape/outside/
   // tab/pin lifecycle.
   let chatReveal = $state(false);
@@ -218,7 +218,7 @@ export function createRailContentModel(opts: RailContentOptions): RailContentMod
   //
   // This does NOT replace `toggleRightPanel`'s explicit `closeReveal()`. That
   // one is the synchronous half -- it lands the close in the same commit as
-  // `railPinSnap.right = true`, whose whole job is a single frame. An effect
+  // `railFloat.pinSnap.right = true`, whose whole job is a single frame. An effect
   // flushing afterwards would let that frame paint a still-floating shell.
   $effect(() => {
     const visible = opts.getEffectiveRightVisible();

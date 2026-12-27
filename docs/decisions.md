@@ -1315,6 +1315,18 @@ through the same CSS classes but is rail *chrome*, and moving four timers, two
 rAF dances and a `transitionend` filter with no behavioural net is how a
 behaviour-preserving refactor stops preserving behaviour.
 
+**Amendment (2026-12-27, tech-debt plan step D3):** that machinery has since left
+`App.svelte`, each part once it had the net this paragraph asked for. The
+collapse animation and its `transitionend` filter are `createRailCollapse`
+(`src/client/layout/rail-collapse.svelte.ts`); the rail's frame and styles are
+`layout/RailShell.svelte`; the hover-float lifecycle with its four timers is
+`createRailFloat` (`src/client/layout/rail-float.svelte.ts`), moved with
+`tests/client/rail-float.svelte.test.ts` driving it under fake timers and the
+whole-window mount test comparing the rendered structure before and after. They
+are still rail chrome and still separate from this model: the reveal is OR-ed
+into the right shell's `floating` class by `App.svelte`'s markup, never folded
+into the float's own flag.
+
 **#1719 amendment (2026-09-15):** The injected `closeTransientChat` and its Unit
 10c ordering are **removed**. `LayoutModelOptions` no longer carries the closer,
 `selectRailTab` is the single statement `activeRailTab = tab`, and `App.svelte`

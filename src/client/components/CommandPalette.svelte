@@ -378,7 +378,9 @@ function runResult(result: PaletteResult) {
     const pos = result.pos;
     try {
       // A heading inside a collapsed section is not drawn: open what hides it.
-      expandSectionsAround(ed.view, pos);
+      // Only while `pos` still opens a heading: a stale one could sit inside an
+      // unrelated collapsed section, and opening that is saved.
+      if (ed.state.doc.nodeAt(pos)?.type.name === "heading") expandSectionsAround(ed.view, pos);
       // pos may be stale if a concurrent edit removed or shifted the heading.
       const resolvedPos = ed.state.doc.resolve(pos + 1);
       const selection = TextSelection.near(resolvedPos);
