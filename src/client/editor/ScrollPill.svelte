@@ -34,7 +34,7 @@
  * ACCESSIBILITY — `aria-hidden`, no `role="scrollbar"`, no tab stop. A
  * scrollbar role that is not focusable with arrow/Page/Home/End handling is
  * worse than no role (APG), and a redundant tab stop next to `role="main"` is
- * the same trade `App.svelte` already refuses for the edge-collapse strips.
+ * the same trade `layout/RailShell.svelte` already refuses for the edge-collapse strips.
  * Known gap, pre-existing and NOT introduced here: `.editor-scroll` carries no
  * `tabindex`, and WebKit — the macOS desktop WebView — does not make overflow
  * scrollers implicitly focusable, so a READ-ONLY document has no keyboard

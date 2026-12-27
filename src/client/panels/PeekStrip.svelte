@@ -8,7 +8,7 @@ interface Props {
   side: "left" | "right";
   onActivate: () => void;
   /** Whether the parent rail is collapsed. Drives aria-expanded; the peek
-      layer is only displayed (by App.svelte) while the rail is collapsed. */
+      layer is only displayed (by RailShell.svelte) while the rail is collapsed. */
   collapsed: boolean;
   /** Which contextual preview to render in the sliver. */
   kind: "outline" | "annotations";
@@ -135,7 +135,7 @@ function dotClass(a: Annotation): string {
 
 <style>
   /* The peek button is the collapsed rail's content layer. It lives INSIDE
-     the width-controlled `.rail-shell` (App.svelte), which owns the chrome
+     the width-controlled `.rail-shell` (layout/RailShell.svelte), which owns the chrome
      (surface-muted bg, border, inner radius, shadow) and the hover-grow to
      28px. So the button itself is transparent and simply fills the shell's
      inside edge — the chevron + preview + label sit right next to the editor.
@@ -302,7 +302,7 @@ function dotClass(a: Annotation): string {
       transition: none;
     }
   }
-  /* Width-grow on hover lives on the parent `.rail-shell` (App.svelte) so the
+  /* Width-grow on hover lives on the parent `.rail-shell` (layout/RailShell.svelte) so the
      widened button isn't clipped by the shell's overflow:hidden. Here we only
      brighten the preview atoms when the (shell-)hovered button shows. */
   .peek-strip:hover .peek-chevron {

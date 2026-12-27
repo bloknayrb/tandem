@@ -31,7 +31,8 @@ test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
 // Duplicated literals, deliberately: these are unexported module consts in
 // `src/client/App.svelte` (`HOVER_LEAVE_MS`, `FLOAT_CLOSE_MS`) and the
-// `.rail-shell.collapsed` width in its stylesheet. Keep them in step by hand.
+// `.rail-shell.collapsed` width in `layout/RailShell.svelte`'s stylesheet. Keep
+// them in step by hand.
 const HOVER_LEAVE_MS = 180;
 const FLOAT_CLOSE_MS = 300;
 const COLLAPSED_WIDTH = "14px";

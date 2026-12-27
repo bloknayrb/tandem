@@ -10,7 +10,8 @@ import {
 
 /**
  * Reduce-motion guard coverage across the WHOLE client, generalizing
- * `app-shell-reduce-motion-guards.test.ts` (which pins `App.svelte` alone).
+ * `app-shell-reduce-motion-guards.test.ts` (which pins `App.svelte` and the rail
+ * frame that moved out of it, `layout/RailShell.svelte`).
  *
  * #1425 pinned one file and recorded that roughly ten others had the same gaps;
  * #1530 is that backlog. Its own doc comment explains why it could not simply be
@@ -29,8 +30,9 @@ import {
  *
  * ## Why this file and the App.svelte one both exist
  *
- * `App.svelte` is deliberately EXCLUDED here — see `APP_SVELTE` below. Its eight
- * float-slide rules are guarded under a different selector that matches the same
+ * `App.svelte` and `layout/RailShell.svelte` are deliberately EXCLUDED here —
+ * see `APP_SHELL_FILES` below. The rail's eight float-slide rules (in
+ * `RailShell.svelte` since the rails moved out of `App.svelte`) are guarded under a different selector that matches the same
  * element only because of a fact about the markup, and that fact is proved
  * against the markup by a second `describe` block over there. Re-deriving that
  * proof here would duplicate ~120 lines to reach the same verdict. The exclusion
@@ -41,15 +43,18 @@ import {
 const ROOT = join(import.meta.dirname, "..", "..");
 const CLIENT = join(ROOT, "src", "client");
 const APP_SVELTE = join(CLIENT, "App.svelte");
+const RAIL_SHELL = join(CLIENT, "layout", "RailShell.svelte");
+/** The files the app-shell test scans instead of this one. */
+const APP_SHELL_FILES = [APP_SVELTE, RAIL_SHELL];
 const APP_SVELTE_TEST = join(import.meta.dirname, "app-shell-reduce-motion-guards.test.ts");
 const GLOBAL_TOGGLE = "body.tandem-reduce-motion";
 
-/** `.svelte` and `.css` under `src/client/`, plus `index.html`, minus App.svelte. */
+/** `.svelte` and `.css` under `src/client/`, plus `index.html`, minus the app-shell files. */
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, entry.name);
     if (entry.isDirectory()) walk(p, out);
-    else if (/\.(svelte|css)$/.test(entry.name) && p !== APP_SVELTE) out.push(p);
+    else if (/\.(svelte|css)$/.test(entry.name) && !APP_SHELL_FILES.includes(p)) out.push(p);
   }
   return out;
 }
@@ -353,14 +358,25 @@ function findGuard(
 }
 
 describe("reduce-motion guard coverage across src/client (#1530)", () => {
-  it("App.svelte's own guard test still exists — this file excludes that file and defers to it", () => {
+  it("the app shell's own guard test still exists and scans every file this one excludes", () => {
     expect(
       existsSync(APP_SVELTE_TEST),
-      "app-shell-reduce-motion-guards.test.ts is gone, so App.svelte — excluded from the scan in " +
-        "this file — is now unscanned by anything. Either restore it or drop the App.svelte " +
+      "app-shell-reduce-motion-guards.test.ts is gone, so App.svelte and RailShell.svelte — excluded " +
+        "from the scan in this file — are now unscanned by anything. Either restore it or drop the " +
         "exclusion in `walk()` and port its float-slide EXCEPTIONS (with their markup proofs) here.",
     ).toBe(true);
-    expect(existsSync(APP_SVELTE)).toBe(true);
+    // An exclusion here with no scan there is a file nobody checks, so every
+    // excluded file must exist and be named in that test's own file list.
+    // Line comments out, so a commented-out row there does not count as a scan.
+    const shellTest = readFileSync(APP_SVELTE_TEST, "utf-8").replace(/^\s*\/\/.*$/gm, "");
+    for (const file of APP_SHELL_FILES) {
+      expect(existsSync(file), file).toBe(true);
+      // Matches that test's `FILES` row, e.g. `name: "layout/RailShell.svelte", path:`.
+      const name = file.split(/[\\/]/).pop() as string;
+      expect(shellTest, `${name} is excluded here but not scanned there`).toContain(
+        `${name}", path:`,
+      );
+    }
   });
 
   it("finds motion-bearing declarations to check — a count near zero means the extractor desynced", () => {

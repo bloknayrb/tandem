@@ -14,7 +14,7 @@ import {
  * #1396 — the drag strip must not overhang the visible rail.
  *
  * The mechanic (flex `stretch` + margins) is documented on the shared
- * `.rail-shell, .rail-resize-handle` rule in App.svelte. The source-level guard
+ * `.rail-shell, .rail-resize-handle` rule in layout/RailShell.svelte. The source-level guard
  * on the *shape* of that fix lives in
  * tests/design-system-impl/rail-clearance-contract.test.ts.
  *

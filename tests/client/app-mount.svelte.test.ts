@@ -103,14 +103,22 @@ const testIds = (root: Element): string[] => [
   ),
 ];
 
-/** Every element, indented by depth, with its test id and stable classes. */
+/**
+ * Every element, indented by depth, with all its attributes: classes without
+ * Svelte's per-component hash, and the rest sorted by name. Attributes are in,
+ * not only the test id and classes, because a move into a child component can
+ * as easily drop an `aria-label`, a `tabindex` or an inline width as a class.
+ */
 function skeleton(root: Element): string {
   const lines: string[] = [];
   const walk = (el: Element, depth: number) => {
-    const id = el.getAttribute("data-testid");
     const classes = [...el.classList].filter((c) => !/^svelte-[a-z0-9]+$/.test(c)).sort();
+    const attrs = [...el.attributes]
+      .filter((a) => a.name !== "class")
+      .map((a) => `${a.name}=${JSON.stringify(a.value)}`)
+      .sort();
     lines.push(
-      `${"  ".repeat(depth)}${el.tagName.toLowerCase()}${id ? `#${id}` : ""}${classes.map((c) => `.${c}`).join("")}`,
+      `${"  ".repeat(depth)}${el.tagName.toLowerCase()}${classes.map((c) => `.${c}`).join("")}${attrs.length ? ` ${attrs.join(" ")}` : ""}`,
     );
     for (const child of el.children) walk(child, depth + 1);
   };
@@ -185,6 +193,31 @@ describe("App.svelte mounts whole under happy-dom", () => {
     );
     expect(target.querySelector(".ProseMirror")).toBeNull();
     record("nothing open", target);
+    expect(errors).toEqual([]);
+  });
+
+  it("with the rails the other way round: outline pinned open, comments and chat collapsed", async () => {
+    const target = await mountApp();
+    await vi.waitFor(() => expect(testIds(target)).toContain("empty-state-open-file"));
+    const shell = (side: "left" | "right") =>
+      target.querySelector(`.rail-shell-${side}`) as HTMLElement;
+    expect(shell("left").classList.contains("collapsed")).toBe(true);
+    expect(shell("right").classList.contains("collapsed")).toBe(false);
+    expect(testIds(target)).toContain("panel-resize-handle");
+    expect(testIds(target)).not.toContain("left-panel-resize-handle");
+
+    (shell("left").querySelector(".peek-strip") as HTMLElement).click();
+    (target.querySelector('[data-testid="panel-edge-collapse-right"]') as HTMLElement).click();
+    flushSync();
+
+    expect(shell("left").classList.contains("collapsed")).toBe(false);
+    expect(shell("right").classList.contains("collapsed")).toBe(true);
+    // The drag strip belongs to a pinned rail only, on the editor's side of it.
+    expect(shell("left").nextElementSibling?.getAttribute("data-testid")).toBe(
+      "left-panel-resize-handle",
+    );
+    expect(testIds(target)).not.toContain("panel-resize-handle");
+    record("rails the other way round", target);
     expect(errors).toEqual([]);
   });
 
