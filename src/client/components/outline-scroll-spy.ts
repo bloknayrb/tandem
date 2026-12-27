@@ -40,11 +40,13 @@ export function collapsedHeadingPositions(
 /**
  * Index of the last visible heading whose top is at or above `threshold`, or -1.
  *
- * `topOf(i)` answers the heading's top on screen, `null` when it has no box to
- * measure, and may throw for a position that no longer exists. Stale positions
- * come after an edit shortened the document, so they are a suffix: a throw
- * moves the upper bound down. A `null` is stepped over towards the start; a
- * run of them costs one call each, which only an odd document has.
+ * `topOf(i)` answers the heading's top on screen, `null` when it cannot be
+ * measured (no box, or measuring it failed), and throws ONLY for a position
+ * past the end of the document. Those come after an edit shortened the
+ * document, so they are a suffix: a throw moves the upper bound down. Any
+ * other failure must be a `null`, or one bad heading would hide every heading
+ * after it. A `null` is stepped over towards the start; a run of them costs one
+ * call each, which only an odd document has.
  */
 export function sectionAtThreshold(
   count: number,

@@ -197,3 +197,34 @@ test("collapsing an h2 hides an intervening h3 (nested-level collapse)", async (
   // The next same-level heading stays visible.
   await expect(afterParent).toBeVisible();
 });
+
+test("jumping from the outline to a heading inside a collapsed section opens the section", async ({
+  page,
+}) => {
+  // The heading had no box while its section was collapsed, so the jump
+  // measured nothing and scrolled to the top with the section still shut.
+  const nestedPath = path.join(tmpDir, "nested.md");
+  fsWriteNested(nestedPath);
+  await mcp.callTool("tandem_open", { filePath: nestedPath });
+  await page.goto("/");
+
+  const editor = page.locator(".tandem-editor");
+  await expect(editor).toBeVisible({ timeout: 10_000 });
+  const child = editor.locator("h3", { hasText: "Child" });
+  await expect(child).toBeVisible();
+
+  const parentChevron = editor
+    .locator("h2", { hasText: "Parent" })
+    .locator("[data-testid='heading-chevron']");
+  await parentChevron.click({ force: true });
+  await expect(child).toBeHidden();
+
+  // The outline rail is closed by default; its shortcut pins it open.
+  await page.keyboard.press("Alt+Shift+ArrowLeft");
+  await page.locator("[data-testid='outline-panel'] .outline-item", { hasText: "Child" }).click();
+
+  await expect(child).toBeVisible();
+  await expect(child).toBeInViewport();
+  await expect(parentChevron).toHaveAttribute("data-collapsed", "false");
+  await expect(editor.locator("p", { hasText: "Child paragraph content." })).toBeVisible();
+});

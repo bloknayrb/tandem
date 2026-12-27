@@ -7,6 +7,7 @@ import { runAction } from "../actions/executor.js";
 import { type Action, getActionsMap } from "../actions/registry.svelte.js";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
 import { STATIC_SHORTCUT_ROWS } from "../actions/static-shortcuts.js";
+import { expandSectionsAround } from "../editor/extensions/heading-collapse.js";
 import { trapTab } from "../utils/focus-trap.js";
 import { rankByScore, scoreFields, toSegments } from "../utils/fuzzy-match.js";
 import { walkHeadings } from "../utils/headings.js";
@@ -376,6 +377,8 @@ function runResult(result: PaletteResult) {
     if (!ed || ed.isDestroyed) return;
     const pos = result.pos;
     try {
+      // A heading inside a collapsed section is not drawn: open what hides it.
+      expandSectionsAround(ed.view, pos);
       // pos may be stale if a concurrent edit removed or shifted the heading.
       const resolvedPos = ed.state.doc.resolve(pos + 1);
       const selection = TextSelection.near(resolvedPos);

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The outline marks the right section when one is collapsed.** With a section collapsed, the outline could mark a heading hidden inside it as the one you were reading. It now marks the collapsed heading.
+- **Jumping to something inside a collapsed section opens the section.** Clicking a heading in the outline, picking one in the command palette, or clicking a comment whose text sits in a collapsed section used to scroll to nothing and leave the section shut.
 - **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.
 - **An update put off because the server stopped also mentions unapplied raw Markdown edits**, which would have held back the next try.
 

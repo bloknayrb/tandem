@@ -27,6 +27,9 @@ function baseProps(overrides: Partial<ComponentProps<typeof OutlinePanel>> = {})
   };
 }
 
+const HEADING_NODE = { type: { name: "heading" } };
+const PARAGRAPH_NODE = { type: { name: "paragraph" } };
+
 describe("OutlinePanel headings prop (#832)", () => {
   it("shows the empty state when there are no headings", () => {
     const { getByText, queryAllByRole } = render(OutlinePanel, { props: baseProps() });
@@ -107,7 +110,7 @@ describe("OutlinePanel current section while typing", () => {
     const dom = scroller.appendChild(document.createElement("div"));
     const editor = {
       isDestroyed: false,
-      state: { doc: { content: { size: 1 } } },
+      state: { doc: { content: { size: 1 }, nodeAt: () => HEADING_NODE } },
       view: { dom, coordsAtPos },
       on() {},
       off() {},
@@ -136,7 +139,7 @@ describe("OutlinePanel current section at the top of the document", () => {
   ])("a document that opens $opens", ({ pos, expected }) => {
     const editor = {
       isDestroyed: false,
-      state: { doc: { content: { size: 20 } } },
+      state: { doc: { content: { size: 20 }, nodeAt: () => HEADING_NODE } },
       // Below the threshold: the page's own top margin.
       view: { dom: document.createElement("div"), coordsAtPos: () => ({ top: 90 }) },
       on() {},
@@ -159,13 +162,21 @@ describe("OutlinePanel current section with collapsed and undrawn headings", () 
     coords: Record<number, { top: number; bottom: number; left: number; right: number }>;
     boxes?: Record<number, { top: number; width: number; height: number }>;
     collapse?: unknown;
+    /** Positions that no longer open a heading (the `headings` prop is a tick behind). */
+    notHeadings?: number[];
+    /** Positions whose measurement throws although the position exists. */
+    throwing?: number[];
   }) {
     const dom = document.createElement("div");
     measured.length = 0;
     return {
       isDestroyed: false,
       state: {
-        doc: { content: { size: 100 } },
+        doc: {
+          content: { size: 100 },
+          nodeAt: (pos: number) =>
+            opts.notHeadings?.includes(pos) ? PARAGRAPH_NODE : HEADING_NODE,
+        },
         ...(opts.collapse
           ? { [(headingCollapseKey as unknown as { key: string }).key]: opts.collapse }
           : {}),
@@ -174,6 +185,7 @@ describe("OutlinePanel current section with collapsed and undrawn headings", () 
         dom,
         coordsAtPos: (pos: number) => {
           measured.push(pos - 1);
+          if (opts.throwing?.includes(pos - 1)) throw new Error("no DOM for this position");
           return opts.coords[pos - 1] ?? zero;
         },
         nodeDOM: (pos: number) =>
@@ -214,6 +226,71 @@ describe("OutlinePanel current section with collapsed and undrawn headings", () 
     // of hidden headings must not cost a measurement each.
     expect(measured).not.toContain(10);
     expect(measured.length).toBeGreaterThan(0);
+  });
+
+  it("a heading that fails to measure hides only itself, not the headings after it", () => {
+    // B exists but measuring it throws (its DOM is mid-update). The reader is in
+    // C; treating the throw as "everything from here on is stale" answered A.
+    const editor = spyEditor({
+      coords: {
+        0: { top: -400, bottom: -380, left: 5, right: 50 },
+        20: { top: 10, bottom: 30, left: 5, right: 50 },
+      },
+      throwing: [10],
+    });
+    const onSectionChange = vi.fn();
+    render(OutlinePanel, {
+      props: baseProps({
+        editor,
+        headings: [heading(1, "A", 0), heading(2, "B", 10), heading(1, "C", 20)],
+        onSectionChange,
+      }),
+    });
+    expect(onSectionChange).toHaveBeenLastCalledWith(2);
+  });
+
+  it("a position past the end of the document drops it and every later heading", () => {
+    const editor = spyEditor({
+      coords: {
+        0: { top: 10, bottom: 30, left: 5, right: 50 },
+        100: { top: 20, bottom: 40, left: 5, right: 50 },
+        120: { top: 30, bottom: 50, left: 5, right: 50 },
+      },
+    });
+    const onSectionChange = vi.fn();
+    render(OutlinePanel, {
+      props: baseProps({
+        editor,
+        headings: [heading(1, "A", 0), heading(1, "B", 100), heading(1, "C", 120)],
+        onSectionChange,
+      }),
+    });
+    expect(onSectionChange).toHaveBeenLastCalledWith(0);
+    expect(measured).toEqual([0]);
+  });
+
+  it("a position that no longer opens a heading is not measured", () => {
+    // The `headings` prop lags the document by a tick. Position 10 now holds a
+    // paragraph with a box above the line; measuring it made a heading that may
+    // be hidden the current section for a frame.
+    const editor = spyEditor({
+      coords: {
+        0: { top: -400, bottom: -380, left: 5, right: 50 },
+        10: { top: 10, bottom: 30, left: 5, right: 50 },
+        20: { top: 500, bottom: 520, left: 5, right: 50 },
+      },
+      notHeadings: [10],
+    });
+    const onSectionChange = vi.fn();
+    render(OutlinePanel, {
+      props: baseProps({
+        editor,
+        headings: [heading(1, "A", 0), heading(2, "B", 10), heading(1, "C", 20)],
+        onSectionChange,
+      }),
+    });
+    expect(onSectionChange).toHaveBeenLastCalledWith(0);
+    expect(measured).not.toContain(10);
   });
 
   it("works the current section out again when the headings change, with no scroll", async () => {

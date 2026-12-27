@@ -5,7 +5,7 @@ import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
-import { headingCollapseKey } from "../editor/extensions/heading-collapse";
+import { expandSectionsAround, headingCollapseKey } from "../editor/extensions/heading-collapse";
 import { getDisplayAuthor } from "../panels/annotation-card-helpers";
 import type { FilterAuthor, FilterStatus, FilterType } from "../panels/FilterBar.svelte";
 import { annotationToPmRange, pmAnchorLookup } from "../positions";
@@ -109,8 +109,21 @@ $effect(() => {
     const view = ed.view;
     const topOf = (i: number): number | null => {
       const pos = headings[i].pos;
-      // Throws for a position past the end after a concurrent edit.
-      const coords = view.coordsAtPos(pos + 1);
+      const doc = ed.state.doc;
+      // Past the end after a concurrent edit: the one case the search reads as
+      // "every later heading is stale too".
+      if (pos >= doc.content.size) throw new RangeError("stale heading position");
+      // `headings` lags the document by a tick. A position that no longer opens
+      // a heading must not be measured: the box there belongs to something else.
+      if (doc.nodeAt(pos)?.type.name !== "heading") return null;
+      let coords: ReturnType<typeof view.coordsAtPos>;
+      try {
+        coords = view.coordsAtPos(pos + 1);
+      } catch {
+        // One heading that cannot be measured (its DOM is mid-update) is skipped
+        // like an undrawn one; the headings after it are still candidates.
+        return null;
+      }
       if (coords.top !== 0 || coords.bottom !== 0 || coords.left !== 0) return coords.top;
       // All zeros: the heading opens with text that is not drawn (a hidden
       // marker or attribute block). The block's own box still says where it is.
@@ -241,8 +254,11 @@ const headingAnnotationCounts = $derived.by(() => {
 function jumpTo(entry: HeadingEntry, index: number) {
   const ed = editor;
   if (!ed || ed.isDestroyed) return;
-  const { state } = ed;
   try {
+    // A heading inside a collapsed section has no box to scroll to: open the
+    // sections that hide it first. Each one is a dispatch, so read the state after.
+    expandSectionsAround(ed.view, entry.pos);
+    const { state } = ed;
     const resolved = state.doc.resolve(entry.pos + 1);
     const sel = TextSelection.near(resolved);
     ed.view.dispatch(state.tr.setSelection(sel)); // selection-ok: collapsed caret

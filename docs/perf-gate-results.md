@@ -716,15 +716,17 @@ without a shared lookup, with the reason each is bounded.
   the code, not timed.
 - **Opening a 5 MB document in the window still takes about a minute**, most of it y-prosemirror
   building the ProseMirror document from the Y.Doc.
-- **Jumping to a heading from the outline** when that heading is inside a collapsed section scrolls
-  to the top instead of opening the section. Found while reading the outline code; not a speed
-  matter and not changed here.
 
 ### Found and fixed on the way
 
 With a section collapsed, the outline marked the last heading hidden inside it as the current
 section, because a heading that is not drawn measures as a box at the top of the screen. The
 search now leaves hidden headings out, so the collapsed heading itself is current.
+
+Clicking an outline heading that sits inside a collapsed section scrolled to the top of the
+document and left the section shut, because a heading that is not drawn has no box to scroll to.
+The click now opens the sections that hide the heading first (`expandSectionsAround`). The command
+palette's heading jump and the reveal of a comment's text had the same gap and got the same fix.
 
 ### What this does not establish
 

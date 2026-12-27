@@ -25,6 +25,9 @@ const RESOLVERS: Record<string, number> = {
   refreshRange: 5,
   relRangeToPmPositions: 4,
   annotationToPmRange: 4,
+  // A wrapper that forwards an optional index: its inner call always has the
+  // full argument count, so the wrapper's own callers are counted instead.
+  checkSuggestionTarget: 5,
 };
 
 /**
@@ -63,8 +66,8 @@ const BARE_CALLS: Record<string, { count: number; why: string }> = {
     why: "one coalesce candidate per insertion",
   },
   "src/client/panels/useAnnotationReview.svelte.ts": {
-    count: 2,
-    why: "the one annotation being accepted or scrolled to",
+    count: 3,
+    why: "the one annotation being accepted (checked, then resolved) or scrolled to",
   },
 };
 
@@ -131,6 +134,30 @@ function bareCallsByFile(): Record<string, number> {
   return found;
 }
 
+/** The text between the `(` at `open` and its matching `)`. */
+function parenBody(code: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === "(") depth++;
+    else if (code[i] === ")" && --depth === 0) return code.slice(open + 1, i);
+  }
+  throw new Error("unbalanced parameter list");
+}
+
+/** Declared functions that take an optional index parameter, by name. */
+function optionalIndexFunctions(): string[] {
+  const out: string[] = [];
+  const decl = /function\s+(\w+)\s*(?:<[^>(]*>)?\s*\(/g;
+  for (const file of sourceFiles(SRC)) {
+    const code = codeOnly(readFileSync(file, "utf8"));
+    for (const match of code.matchAll(decl)) {
+      const params = parenBody(code, match.index + match[0].length - 1);
+      if (/\b(lookup\?\s*:\s*PmAnchorLookup|getIndex\?\s*:)/.test(params)) out.push(match[1]);
+    }
+  }
+  return out.sort();
+}
+
 describe("anchor resolution shares an index wherever it runs per annotation", () => {
   it("counts the arguments of a call, nested and multi-line", () => {
     expect(argCount("f()", 1)).toBe(0);
@@ -143,6 +170,14 @@ describe("anchor resolution shares an index wherever it runs per annotation", ()
     // If the scan matched nothing the list below would pass empty.
     const total = Object.values(bareCallsByFile()).reduce((a, b) => a + b, 0);
     expect(total).toBeGreaterThan(10);
+  });
+
+  it("every function that forwards an optional index has its own callers counted", () => {
+    // A loop over such a wrapper, written without an index, walks the document
+    // per annotation while the wrapper's inner call still looks indexed.
+    // (Declared `function`s only: an arrow or a method that forwards one is not seen.)
+    // Equal to the whole table, so a scan that stopped matching fails too.
+    expect(optionalIndexFunctions()).toEqual(Object.keys(RESOLVERS).sort());
   });
 
   it("every call without an index is on the written list, with the same count", () => {
