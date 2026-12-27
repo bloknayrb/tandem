@@ -26,6 +26,8 @@
 /** One record point is a thousandth of a point; one point is 4/3 CSS px. */
 const PX_PER_MILLI = 96 / 72 / 1000;
 
+import { LEAF_CHAR } from "./block-digest.js";
+
 /** `WORD_HYPHEN` in `server/file-io/pmd/block-runs.ts`: the engine draws a hyphen after this word. */
 const WORD_HYPHEN = 1;
 
@@ -81,6 +83,8 @@ export interface ModelBlock {
   length: number;
   /** Where the drawn text ends (`blockModel`'s `drawn`); `length` without a hidden tail. */
   drawn: number;
+  /** Offsets of the hard line breaks, ascending: each between two lines, drawn as the editor's own break. */
+  breaks: number[];
   /** The block's text, as `blockModel` was given it. */
   text: string;
 }
@@ -105,14 +109,18 @@ const EDGE_CHAR = GAP_CHAR;
  * `drawn` is where the text the engine draws ends: a heading's trailing
  * `{#id}` (`headingIdTail`) is in the editor's text but never on the page.
  * No word may reach past it, and what lies after it is drawn with no width.
+ * `breaks` are the offsets of the block's hard line breaks (`LEAF_CHAR`s that
+ * are a `hardBreak`): one may stand only between a line's last word and the
+ * next line's first, where the engine broke the line too.
  */
 export function blockModel(
   text: string,
   wire: readonly WireRun[],
-  drawn = text.length,
+  opts: { drawn?: number; breaks?: readonly number[] } = {},
 ): ModelBlock | null {
-  if (wire.length === 0 || !Number.isInteger(drawn) || drawn < 0 || drawn > text.length)
-    return null;
+  const drawn = opts.drawn ?? text.length;
+  const breaks = [...new Set(opts.breaks ?? [])].sort((a, b) => a - b);
+  if (wire.length === 0 || !optsInRange(text, drawn, breaks)) return null;
   const runs: ModelRun[] = [];
   const byLine = new Map<string, ModelLine>();
   for (const r of wire) {
@@ -141,7 +149,15 @@ export function blockModel(
   for (const l of lines) l.words.sort((a, b) => a.from - b.from);
   lines.sort((a, b) => a.words[0].from - b.words[0].from);
   if (lines.some((l) => l.words.some((w) => w.to > drawn))) return null;
-  return inOrder(text, lines, drawn) ? { runs, lines, length: text.length, drawn, text } : null;
+  return inOrder(text, lines, drawn, new Set(breaks))
+    ? { runs, lines, length: text.length, drawn, breaks, text }
+    : null;
+}
+
+/** `drawn` inside the text, and every break a leaf character before it. */
+function optsInRange(text: string, drawn: number, breaks: readonly number[]): boolean {
+  if (!Number.isInteger(drawn) || drawn < 0 || drawn > text.length) return false;
+  return breaks.every((b) => Number.isInteger(b) && b >= 0 && b < drawn && text[b] === LEAF_CHAR);
 }
 
 /**
@@ -206,10 +222,24 @@ function modelWord(
  * strictly after the one before in (page, baseline). Anything else, such as
  * right-to-left text or a line drawn above its predecessor, is refused.
  */
-function inOrder(text: string, lines: readonly ModelLine[], drawn: number): boolean {
+function inOrder(
+  text: string,
+  lines: readonly ModelLine[],
+  drawn: number,
+  breaks: ReadonlySet<number>,
+): boolean {
   const gapsOnly = (from: number, to: number, chars = GAP_CHAR) => {
     for (let i = from; i < to; i++) if (!chars.test(text[i])) return false;
     return true;
+  };
+  // Between two lines: gap characters around at most one hard break.
+  const lineGap = (from: number, to: number) => {
+    let seen = 0;
+    for (let i = from; i < to; i++) {
+      if (breaks.has(i)) seen++;
+      else if (!GAP_CHAR.test(text[i])) return false;
+    }
+    return seen <= 1;
   };
   let prev: ModelWord | null = null;
   let prevLine: ModelLine | null = null;
@@ -218,7 +248,8 @@ function inOrder(text: string, lines: readonly ModelLine[], drawn: number): bool
     prevLine = l;
     for (const [k, w] of l.words.entries()) {
       if (k > 0 && !(w.x > l.words[k - 1].x)) return false;
-      if (prev && (w.from < prev.to || !gapsOnly(prev.to, w.from))) return false;
+      const between = k === 0 ? lineGap : gapsOnly;
+      if (prev && (w.from < prev.to || !between(prev.to, w.from))) return false;
       prev = w;
     }
   }
@@ -288,8 +319,9 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
         runStart = gapEnd;
       }
       if (!after) {
+        // A hard break is the editor's own element: it breaks the line, and no width is set on it.
         for (let p = w.to; p < Math.min(gapEnd, block.drawn); p++)
-          out.push({ kind: "zero", at: p });
+          if (!block.breaks.includes(p)) out.push({ kind: "zero", at: p });
         if (!next && block.drawn < block.length)
           out.push({ kind: "hidden", from: block.drawn, to: block.length });
         return;

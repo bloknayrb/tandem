@@ -25,6 +25,7 @@ const model: ModelBlock = {
   runs: [{ face: 0, size: 10, colour: "000000", features: [], lang: null }],
   length: 8,
   drawn: 8,
+  breaks: [],
   text: "aa bb cc",
   lines: [
     {

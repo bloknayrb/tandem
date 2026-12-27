@@ -47,7 +47,11 @@ export function modelsFor(
   const out = new Map<number, ModelBlock | null>();
   for (const [index, rb] of pairs) {
     const text = textOfNode(top[index].node as unknown as PmNodeLike);
-    out.set(rb.ordinal, text ? blockModel(text.text, rb.runs, headingIdTail(text)) : null);
+    const breaks = text?.parts.flatMap((p) => (p.leaf === "hardBreak" ? [p.from] : []));
+    out.set(
+      rb.ordinal,
+      text ? blockModel(text.text, rb.runs, { drawn: headingIdTail(text), breaks }) : null,
+    );
   }
   return out;
 }

@@ -26,6 +26,7 @@ import {
   type Transaction,
 } from "@tiptap/pm/state";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import {
   deletesTail,
@@ -335,6 +336,12 @@ class PageEditView {
         (sheets) => this.writeSheets(sheets),
         this.known,
       );
+      // The check fails a step that leaves a start or baseline past the bound
+      // (rule 7); the window ends the mode at such a pass. Written as
+      // !(x <= bound) so a NaN read fails too.
+      const bound = (PMD_EDIT_START_PT * 96) / 72;
+      if (!(res.worstStart <= bound) || !(res.worstBaseline <= bound))
+        throw new Error("page pass left the text off its record");
       this.known = res.lengths;
     } catch (err) {
       this.detach();
