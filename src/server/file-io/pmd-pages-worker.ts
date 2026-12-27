@@ -200,13 +200,20 @@ function forget(key: string): void {
   for (const [token, r] of keptRuns) if (r.key === key) keptRuns.delete(token);
 }
 
+/** Most live jobs' runs kept for one layout (two documents can hold the same text). */
+export const MAX_RUN_TOKENS = 4;
+
 /**
- * One token per layout: an older live job's runs for the same text go, and
- * the rest leave only with their layout (`forget`), so the cap follows `kept`.
+ * Up to `MAX_RUN_TOKENS` tokens per layout, the oldest of that text going
+ * first, and all of them leave with their layout (`forget`), so the cap
+ * follows `kept`. Never one per layout: two documents holding the same text
+ * would knock out each other's runs and re-lay each other out forever.
  */
 function keepRuns(token: string, entry: KeptRuns): void {
-  for (const [t, r] of keptRuns) if (r.key === entry.key) keptRuns.delete(t);
+  keptRuns.delete(token);
   keptRuns.set(token, entry);
+  const same = [...keptRuns].filter(([, r]) => r.key === entry.key);
+  for (const [t] of same.slice(0, Math.max(0, same.length - MAX_RUN_TOKENS))) keptRuns.delete(t);
 }
 
 export function handle(message: PagesRequest): PagesReply {
@@ -298,8 +305,11 @@ function matchRuns(want: { token: string; editor: EditorBlocks }, key: string): 
 /** Some pages of the runs kept under a token, each block whole wherever it starts a run in range. */
 function runsReply(id: number, message: Extract<PagesRequest, { kind: "runs" }>): PagesReply {
   const entry = keptRuns.get(message.token);
-  if (!entry || entry.key !== message.key || !kept.has(message.key))
-    return { id, ok: false, failure: "gone" };
+  const layout = kept.get(message.key);
+  if (!entry || entry.key !== message.key || !layout) return { id, ok: false, failure: "gone" };
+  keep(message.key, layout); // in use, as a page draw or a source read
+  keptRuns.delete(message.token);
+  keptRuns.set(message.token, entry);
   if (!entry.runs) return { id, ok: true, runs: { faces: [], blocks: [] } };
   const { from, count } = message;
   const inRange = (r: BlockRun) => r.page >= from && r.page < from + count;

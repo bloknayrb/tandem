@@ -10,7 +10,7 @@ import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../../src/server/file-io/mdast-ydoc.js";
 import { loadPmd } from "../../../src/server/file-io/pmd/file.js";
 import { editorBlocks } from "../../../src/server/file-io/pmd-block-text.js";
-import { handle } from "../../../src/server/file-io/pmd-pages-worker.js";
+import { handle, MAX_RUN_TOKENS } from "../../../src/server/file-io/pmd-pages-worker.js";
 
 describe("pmd pages worker", () => {
   it("answers an unexpected error as bad output instead of throwing out of the worker", () => {
@@ -104,7 +104,17 @@ describe("pmd pages worker", () => {
     // A disk layout of the same text leaves the token's runs as they were matched.
     ask({ id: 10, kind: "layout", key: lit.key, text: diskText });
     expect(runs(11, "t1", lit.key)).toMatchObject({ ok: true });
+    // Two documents holding the same text keep both their runs, up to
+    // MAX_RUN_TOKENS for one layout, the oldest going first.
+    live(20, { runs: { token: "u1", editor: editorBlocks(doc) } });
+    expect(runs(21, "t1", lit.key)).toMatchObject({ ok: true });
+    expect(runs(22, "u1", lit.key)).toMatchObject({ ok: true });
+    for (let i = 2; i <= MAX_RUN_TOKENS; i++)
+      live(22 + i, { runs: { token: `u${i}`, editor: editorBlocks(doc) } });
+    expect(runs(30, "t1", lit.key)).toMatchObject({ failure: "gone" });
+    expect(runs(31, "u1", lit.key)).toMatchObject({ ok: true });
     ask({ id: 12, kind: "drop", key: lit.key });
     expect(runs(13, "t1", lit.key)).toMatchObject({ failure: "gone" });
+    expect(runs(14, "u1", lit.key)).toMatchObject({ failure: "gone" });
   });
 });

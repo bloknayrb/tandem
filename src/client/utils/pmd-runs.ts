@@ -106,7 +106,10 @@ export function pairRuns(
 ): Map<number, RunBlock> {
   const byDigest = new Map<string, number[]>();
   editorDigests.forEach((d, i) => {
-    if (d !== null) byDigest.set(d, [...(byDigest.get(d) ?? []), i]);
+    if (d === null) return;
+    const same = byDigest.get(d);
+    if (same) same.push(i);
+    else byDigest.set(d, [i]);
   });
   const pairs: [number, RunBlock][] = [];
   const taken = new Set<number>();

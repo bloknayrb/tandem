@@ -128,7 +128,10 @@ export function runsOf(
 function copiesOf(texts: EditorBlocks["texts"]): Map<string, number[]> {
   const out = new Map<string, number[]>();
   texts.forEach((t, i) => {
-    if (t) out.set(t.digest, [...(out.get(t.digest) ?? []), i]);
+    if (!t) return;
+    const same = out.get(t.digest);
+    if (same) same.push(i);
+    else out.set(t.digest, [i]);
   });
   return out;
 }

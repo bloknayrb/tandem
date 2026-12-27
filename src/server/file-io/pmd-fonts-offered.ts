@@ -34,8 +34,9 @@ export function workerReadsFonts(): boolean {
 
 /**
  * Whether this server offers a layout's runs (`GET /api/pmd/runs`, plan step
- * 1): its own name, read by the route, the live merge and the worker, so the
- * runs and the faces cannot drift apart without a change here. Runs are only
+ * 1): its own name, read by the route and the live merge (the worker matches
+ * only when a live job carries the editor's blocks), so the runs and the
+ * faces cannot drift apart without a change here. Runs are only
  * of use with the rebuilt faces, so the answer is the same today.
  */
 export function runsOffered(

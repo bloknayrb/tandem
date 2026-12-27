@@ -5,6 +5,7 @@ import type { OwnWindowPolicy } from "../../models/own-window.js";
 import {
   failed,
   front,
+  isLive,
   type Live,
   layOutLiveAgain,
   layOutOnce,
@@ -19,7 +20,8 @@ import {
  * block (ADR-063 rules 1 and 3; page-editing plan step 1): `{ key, faces,
  * blocks }`, `faces` the record's asset ids by face index and `blocks` every
  * top-level paragraph or heading with a run on pages `from` to
- * `from + count - 1`, each sent whole with its digest and layout `ordinal`.
+ * `from + count - 1`, each sent whole with its digest, layout `ordinal` and
+ * `copy` of `copies` (which of the editor's blocks with that digest it is).
  *
  * Runs come only from the document's current live layout, with the file
  * unchanged since its merge: a key that is not that layout answers 409, as
@@ -50,13 +52,21 @@ function runsQuery(req: Request): { key: string; from: number; count: number } |
   return KEY.test(key) && from !== null && count !== null ? { key, from, count } : null;
 }
 
-/** The worker's runs for a live layout, laying it out again once, under its own token, if it lost them. */
-function runsOf(l: Live, token: string, key: string, from: number, count: number) {
+/**
+ * The worker's runs for a live layout, laying it out again once, under its own
+ * token, if it lost them. Not when `l` is no longer the document's live
+ * layout: an old request must not re-lay out under an old token. The shared
+ * re-layout is keyed by token too, so a request never joins another
+ * document's job for the same text and finds its own runs still missing.
+ */
+function runsOf(id: string, l: Live, token: string, key: string, from: number, count: number) {
   return layoutRuns(token, key, from, count).catch(async (err) => {
     // Pushed out of the worker by another file's layout, or the worker restarted.
     if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
       throw err;
-    if ((await layOutOnce(key, () => layOutLiveAgain(l))) !== key) throw new PmdPagesError("gone");
+    if (!isLive(id, l)) throw new PmdPagesError("gone");
+    if ((await layOutOnce(`${key}#${token}`, () => layOutLiveAgain(l))) !== key)
+      throw new PmdPagesError("gone");
     return layoutRuns(token, key, from, count);
   });
 }
@@ -89,7 +99,7 @@ export function makePmdRunsHandler(
         res.json({ key, faces: [], blocks: [] });
         return;
       }
-      const runs = await runsOf(l, l.runs.token, key, from, count);
+      const runs = await runsOf(entry.id, l, l.runs.token, key, from, count);
       // The wait (a re-layout can take seconds) may have outlived the layout:
       // answer only if it is still the document's live one, unchanged on disk.
       if ((await liveLayout(entry, key)) !== l) return stale(res);

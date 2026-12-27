@@ -217,11 +217,13 @@ function readText(st: ReadState, parts: string[]): void {
   });
 }
 
-/** `lang <tag>` starts a language and a bare `lang` ends it; a tag reaches CSS only checked. */
+/**
+ * `lang <tag>` starts a language and a bare `lang` ends it; a tag reaches CSS
+ * only checked. One the check refuses (`x-…`, `en_US`) is dropped rather than
+ * refusing the record: a language is a hint, and the record's layout is sound.
+ */
 function readLang(tag: string | undefined): string | null {
-  if (tag === undefined) return null;
-  if (!LANG.test(tag)) fail("a bad language tag");
-  return tag;
+  return tag !== undefined && LANG.test(tag) ? tag : null;
 }
 
 function readPage(st: ReadState, parts: string[]): void {

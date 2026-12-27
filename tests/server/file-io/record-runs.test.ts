@@ -150,7 +150,10 @@ describe("readRuns", () => {
       `${HEAD}font 0 11000 000000\nlang en-GB\ntext 1 1 a\nlang\ntext 2 1 b\nlang de\npage 100 100 2\ntext 3 1 c\n`,
     );
     expect(out.pages.flatMap((p) => p.runs.map((r) => r.lang))).toEqual(["en-GB", null, "de"]);
-    for (const bad of ["e", "en_GB", "en-", "en-GB;x", 'a"b', "toolongtag-x"])
-      expect(() => readRuns(`${HEAD}lang ${bad}\n`)).toThrow(RecordRunsError);
+    // A tag the check refuses is dropped, never sent and never fatal to the record.
+    for (const bad of ["e", "en_GB", "en-", "en-GB;x", 'a"b', "toolongtag-x", "x-pig-latin"]) {
+      const runs = readRuns(`${HEAD}font 0 11000 000000\nlang ${bad}\ntext 1 1 a\n`).pages[0].runs;
+      expect(runs.map((r) => r.lang)).toEqual([null]);
+    }
   });
 });

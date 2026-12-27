@@ -363,6 +363,11 @@ export async function liveLayout(entry: OpenPmd, key: string): Promise<Live | nu
   return same === true && live.get(entry.id) === l ? l : null;
 }
 
+/** Whether `l` is still document `id`'s live layout (no file read). */
+export function isLive(id: string, l: Live): boolean {
+  return live.get(id) === l;
+}
+
 /** Lay a live layout out again (the worker lost it), under its own runs token. */
 export async function layOutLiveAgain(l: Live): Promise<string> {
   return (await layOutLive(l.diskText, l.editedJson, l.hits, l.runs)).key;
