@@ -1,0 +1,264 @@
+// @vitest-environment happy-dom
+
+import { writeFileSync } from "node:fs";
+import { flushSync, mount, unmount } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import {
+  CTRL_ROOM,
+  Y_MAP_ACTIVE_DOCUMENT_ID,
+  Y_MAP_ANNOTATIONS,
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_OPEN_DOCUMENTS,
+} from "../../src/shared/constants";
+import { withInternal, withMcp } from "../../src/shared/origins";
+
+/**
+ * The whole window, `App.svelte`, mounted with no server (the tech-debt plan's
+ * step D3). It is the check for moving App's markup and effects into child
+ * components and controllers: the window still mounts without an error, with
+ * nothing open and with a document open, and still holds the same elements.
+ *
+ * What it cannot see: happy-dom lays nothing out and applies no stylesheet, so
+ * a class whose rule stayed behind in another component's scoped `<style>`
+ * looks the same here. Styles are checked in a real browser (the E2E suite).
+ *
+ * To compare a change with its base, run this file on both with
+ * `APP_SKELETON_OUT=<path>` and diff the two files: each holds every element
+ * of both states, with its test id and its classes (Svelte's per-component
+ * hash classes left out, since they change whenever markup moves).
+ */
+const net = vi.hoisted(() => ({
+  docs: new Map<string, import("yjs").Doc>(),
+  fetched: [] as string[],
+}));
+
+// The sync provider, without a socket: it reports itself connected and synced,
+// and the test writes into the Y.Doc it was handed.
+vi.mock("@hocuspocus/provider", async () => {
+  const { Awareness } = await import("y-protocols/awareness");
+  type Listener = (arg: unknown) => void;
+  return {
+    HocuspocusProvider: class {
+      private listeners = new Map<string, Set<Listener>>();
+      synced = false;
+      unsyncedChanges = 0;
+      awareness: unknown;
+      configuration: unknown;
+      constructor(config: { name: string; document: import("yjs").Doc }) {
+        net.docs.set(config.name, config.document);
+        this.awareness = new Awareness(config.document);
+        this.configuration = { ...config, websocketProvider: { status: "connected" } };
+        queueMicrotask(() => {
+          this.emit("status", { status: "connected" });
+          this.synced = true;
+          this.emit("synced", { state: true });
+        });
+      }
+      private emit(name: string, arg: unknown) {
+        for (const fn of this.listeners.get(name) ?? []) fn(arg);
+      }
+      on(name: string, fn: Listener) {
+        if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+        this.listeners.get(name)?.add(fn);
+      }
+      off(name: string, fn: Listener) {
+        this.listeners.get(name)?.delete(fn);
+      }
+      setAwarenessField() {}
+      connect() {}
+      disconnect() {}
+      destroy() {}
+    },
+  };
+});
+
+/** happy-dom has no EventSource; the notify stream opens one at mount. */
+class SilentEventSource {
+  constructor(public url: string) {}
+  addEventListener(): void {}
+  removeEventListener(): void {}
+  close(): void {}
+}
+
+let app: ReturnType<typeof mount> | null = null;
+let errors: string[] = [];
+const onError = (e: ErrorEvent) => errors.push(String(e.message));
+const onRejection = (e: PromiseRejectionEvent) => errors.push(String(e.reason));
+
+async function mountApp(): Promise<HTMLElement> {
+  // After the stubs: App's imports read the globals as they load.
+  const { default: App } = await import("../../src/client/App.svelte");
+  const target = document.createElement("div");
+  document.body.appendChild(target);
+  app = mount(App, { target });
+  flushSync();
+  await vi.waitFor(() => expect(net.docs.get(CTRL_ROOM)).toBeDefined());
+  return target;
+}
+
+const testIds = (root: Element): string[] => [
+  ...new Set(
+    [...root.querySelectorAll("[data-testid]")].map((n) => n.getAttribute("data-testid") ?? ""),
+  ),
+];
+
+/** Every element, indented by depth, with its test id and stable classes. */
+function skeleton(root: Element): string {
+  const lines: string[] = [];
+  const walk = (el: Element, depth: number) => {
+    const id = el.getAttribute("data-testid");
+    const classes = [...el.classList].filter((c) => !/^svelte-[a-z0-9]+$/.test(c)).sort();
+    lines.push(
+      `${"  ".repeat(depth)}${el.tagName.toLowerCase()}${id ? `#${id}` : ""}${classes.map((c) => `.${c}`).join("")}`,
+    );
+    for (const child of el.children) walk(child, depth + 1);
+  };
+  walk(root, 0);
+  return lines.join("\n");
+}
+
+const skeletons: string[] = [];
+function record(state: string, root: Element): void {
+  skeletons.push(`== ${state}\n${skeleton(root)}`);
+  const out = process.env.APP_SKELETON_OUT;
+  if (out) writeFileSync(out, `${skeletons.join("\n\n")}\n`);
+}
+
+beforeEach(() => {
+  errors = [];
+  net.docs.clear();
+  net.fetched.length = 0;
+  window.addEventListener("error", onError);
+  window.addEventListener("unhandledrejection", onRejection);
+  // Unmounting cancels a transition that is still running, and happy-dom then
+  // rejects that animation's `finished` promise with nobody listening.
+  const animate = Element.prototype.animate;
+  vi.spyOn(Element.prototype, "animate").mockImplementation(function (this: Element, ...args) {
+    const animation = animate.apply(this, args);
+    animation.finished.catch(() => {});
+    return animation;
+  });
+  vi.stubGlobal("EventSource", SilentEventSource);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      net.fetched.push(url);
+      if (url.endsWith("/api/info")) {
+        return { ok: true, status: 200, json: async () => ({ generationId: "gen-1" }) };
+      }
+      throw new TypeError("fetch failed: this test has no server");
+    }),
+  );
+});
+
+afterEach(async () => {
+  if (app) await unmount(app);
+  app = null;
+  document.body.innerHTML = "";
+  window.removeEventListener("error", onError);
+  window.removeEventListener("unhandledrejection", onRejection);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("App.svelte mounts whole under happy-dom", () => {
+  it("with nothing open: the shell, both rails, chat and the empty state", async () => {
+    const target = await mountApp();
+    await vi.waitFor(() => expect(testIds(target)).toContain("empty-state-open-file"));
+
+    expect(testIds(target)).toEqual(
+      expect.arrayContaining([
+        "title-bar",
+        "mode-toggle",
+        "banner-stack",
+        "formatting-bar",
+        "left-outline-rail",
+        "outline-panel",
+        "editor-scroll-container",
+        "chat-panel",
+        "chat-composer-input",
+        "annotation-list-scroll-container",
+        "activity-pill",
+      ]),
+    );
+    expect(target.querySelector(".ProseMirror")).toBeNull();
+    record("nothing open", target);
+    expect(errors).toEqual([]);
+  });
+
+  it("with a document open: its tab, the editor, the outline and a comment card", async () => {
+    const target = await mountApp();
+    const ctrl = net.docs.get(CTRL_ROOM) as Y.Doc;
+    withInternal(ctrl, () => {
+      const meta = ctrl.getMap(Y_MAP_DOCUMENT_META);
+      meta.set(Y_MAP_OPEN_DOCUMENTS, [
+        {
+          id: "doc-1",
+          filePath: "/tmp/mounted.md",
+          fileName: "mounted.md",
+          format: "md",
+          readOnly: false,
+          source: "file",
+        },
+      ]);
+      meta.set(Y_MAP_ACTIVE_DOCUMENT_ID, "doc-1");
+    });
+    await vi.waitFor(() => expect(net.docs.get("doc-1")).toBeDefined());
+    const doc = net.docs.get("doc-1") as Y.Doc;
+    withMcp(doc, () => {
+      const fragment = doc.getXmlFragment("default");
+      const heading = new Y.XmlElement("heading");
+      fragment.insert(0, [heading]);
+      // biome-ignore lint/suspicious/noExplicitAny: Tiptap's heading level is a number
+      heading.setAttribute("level", 2 as any);
+      const headingText = new Y.XmlText();
+      heading.insert(0, [headingText]);
+      headingText.insert(0, "Mounted heading");
+      const paragraph = new Y.XmlElement("paragraph");
+      fragment.insert(1, [paragraph]);
+      const paragraphText = new Y.XmlText();
+      paragraph.insert(0, [paragraphText]);
+      paragraphText.insert(0, "Text of the mounted document.");
+      doc.getMap(Y_MAP_ANNOTATIONS).set("ann-1", {
+        id: "ann-1",
+        author: "claude",
+        type: "comment",
+        range: { from: 19, to: 23 },
+        content: "A comment",
+        status: "pending",
+        timestamp: 1_700_000_000_000,
+      });
+    });
+
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelector(".ProseMirror")?.textContent).toContain(
+        "Text of the mounted document.",
+      );
+      expect(testIds(target)).toEqual(
+        expect.arrayContaining([
+          "tab-doc-1",
+          "editor-root",
+          "outline-heading-2-0",
+          "annotation-card-ann-1",
+          "accept-btn-ann-1",
+          "status-word-count",
+        ]),
+      );
+    });
+    expect(testIds(target)).not.toContain("empty-state-open-file");
+    record("one document open", target);
+    expect(errors).toEqual([]);
+  });
+
+  it("asks the server only for what it knows it asks for", async () => {
+    await mountApp();
+    await vi.waitFor(() => expect(net.fetched.length).toBeGreaterThan(0));
+    // A wrong address would show here: the test must never reach a real server.
+    for (const url of net.fetched) {
+      expect(url.startsWith("http://127.0.0.1:") || url.startsWith("/"), url).toBe(true);
+    }
+  });
+});
