@@ -145,7 +145,7 @@ describe("neutralizeSvelteGlobal", () => {
     expect(neutralizeSvelteGlobal(":global(body.x) .thumb{a:b}")).toBe("body.x .thumb{a:b}");
   });
 
-  // Live in App.svelte and ReplyThread.svelte. The original `[^()]*` regex
+  // Live in layout/RailShell.svelte and ReplyThread.svelte. The original `[^()]*` regex
   // could not match these at all and left `:global(` in the output.
   it("rewrites a form holding nested parentheses", () => {
     expect(neutralizeSvelteGlobal(":global(body:not(.x)) .rail{a:b}")).toBe(
@@ -166,7 +166,7 @@ describe("neutralizeSvelteGlobal", () => {
   });
 
   // The other side of that: a nested comma is ONE selector and flattens
-  // safely. Throwing here would be a false positive, and App.svelte's
+  // safely. Throwing here would be a false positive, and RailShell.svelte's
   // `:global(body:not(…))` is one added class from this shape.
   it("does not throw on a comma nested inside a functional pseudo-class", () => {
     expect(neutralizeSvelteGlobal(":global(:is(.a, .b)) .thumb{a:b}")).toBe(
