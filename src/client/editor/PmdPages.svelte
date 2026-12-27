@@ -6,14 +6,17 @@ import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
 import type { DocListEntry } from "../types.js";
+import { windowEngine } from "../utils/pmd-faces.js";
 import { blockAt, blockMap, pagesNotices, pathPosition, REFUSAL_TEXT } from "../utils/pmd-pages.js";
 import {
+  type PmdViewMode,
   pmdPagesMode,
   setPmdPagesBeside,
   setPmdPagesMode,
 } from "../utils/pmd-pages-mode.svelte.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf } from "../utils/pmd-pdf.js";
+import { cssZoom, editOffered, startPageEdit } from "./pmd-page-edit/mode.js";
 
 /**
  * The Pages view of an open `.pmd` (pmd-render page-layout plan): the file
@@ -124,9 +127,42 @@ $effect(() => {
   return () => a.session.need(a.viewer, null);
 });
 
-function setMode(next: "text" | "pages"): void {
+function setMode(next: PmdViewMode): void {
   setPmdPagesMode(documentId, next);
 }
+
+// "Edit on page" (plan step 4): offered only where the server offers this
+// engine and the window's scale is one the fidelity check passed. The text
+// stays in the editor; the mode draws it on its pages there. Any refusal goes
+// back to Text and says why.
+const engine = windowEngine();
+let scale = $state(1);
+$effect(() => {
+  const read = () => {
+    scale = cssZoom() * window.devicePixelRatio;
+  };
+  read();
+  const media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  media.addEventListener("change", read);
+  return () => media.removeEventListener("change", read);
+});
+const canEdit = $derived(editOffered(pages, engine, scale));
+let editNote = $state("");
+$effect(() => {
+  if (mode === "edit" && !canEdit && pages) {
+    editNote = "Editing on the page isn't available at this zoom.";
+    setMode("text");
+  }
+});
+$effect(() => {
+  if (mode !== "edit" || !editor || editor.isDestroyed) return;
+  editNote = "";
+  const stop = startPageEdit(editor, documentId, ydoc, () => {
+    editNote = "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
+    setMode("text");
+  });
+  return stop;
+});
 
 // Beside the text in a wide column, over it in a narrow one. Narrowing while
 // the pages are beside goes back to Text rather than covering the editor.
@@ -296,7 +332,19 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
       title={beside ? "See the pages beside the text" : "See the pages"}
       onclick={() => setMode("pages")}>Pages</button
     >
+    {#if canEdit || mode === "edit"}
+      <button
+        type="button"
+        data-testid="pmd-view-switch-edit"
+        aria-pressed={mode === "edit"}
+        title="Edit the text where it sits on its pages"
+        onclick={() => setMode("edit")}>Edit on page</button
+      >
+    {/if}
   </div>
+  {#if editNote}
+    <p class="pmd-edit-note" role="status" data-testid="pmd-edit-note">{editNote}</p>
+  {/if}
 
   {#if mode === "pages"}
     <!-- A scroll region the keyboard can scroll, where Escape goes back to Text. -->
@@ -447,6 +495,13 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
     margin: 0;
     color: var(--tandem-fg-muted);
     font-size: 12px;
+  }
+
+  .pmd-edit-note {
+    margin: 4px 0 0;
+    color: var(--tandem-fg-muted);
+    font-size: 12px;
+    text-align: center;
   }
 
   .pmd-pages-actions {

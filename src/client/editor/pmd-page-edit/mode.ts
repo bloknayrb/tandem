@@ -1,0 +1,94 @@
+/**
+ * The "Edit on page" mode's controller (plan step 4 §7): registers the
+ * page-editing plugin on the editor, applies the live layout, lays it out
+ * again once edits pause, and takes it all down when the mode ends or any
+ * step refuses. A refusal ends the mode: the window goes back to the Text
+ * view with the reason, never to a page it cannot draw exactly.
+ */
+import type { Editor } from "@tiptap/core";
+import type * as Y from "yjs";
+import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
+import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
+import type { PmdPages } from "../../utils/pmd-pages.js";
+import { type ApplyResult, applyPageLayout, offeredTo } from "./apply-layout.js";
+import { pmdPageEditKey, pmdPageEditPlugin } from "./plugin.js";
+
+/** Quiet time after an edit before the page is laid out again. */
+export const RELAYOUT_AFTER_MS = 1500;
+
+/** The root's CSS zoom, the scale the pass snaps lengths to (1/64 px of it). */
+export function cssZoom(): number {
+  const z = Number.parseFloat(getComputedStyle(document.documentElement).zoom || "1");
+  return Number.isFinite(z) && z > 0 ? z : 1;
+}
+
+/** Whether the mode may be offered: the server offers this engine, at a checked scale. */
+export function editOffered(
+  pages: PmdPages | null,
+  engine: PmdPagesEngine | null,
+  scale: number,
+): boolean {
+  return !!pages && engine !== null && offeredTo(pages, engine) && editScaleChecked(engine, scale);
+}
+
+export type EditEnd =
+  | { kind: "refused"; reason: Extract<ApplyResult, { kind: "refused" }>["reason"] }
+  | { kind: "failed" };
+
+/**
+ * Starts the mode on `editor`; `onEnd` is called once if it ends by itself.
+ * The returned function ends it (and does not call `onEnd`).
+ */
+export function startPageEdit(
+  editor: Editor,
+  documentId: string,
+  ydoc: Y.Doc,
+  onEnd: (why: EditEnd) => void,
+): () => void {
+  let live = true;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let running: Promise<void> | null = null;
+  let again = false;
+  const end = (why: EditEnd | null) => {
+    if (!live) return;
+    live = false;
+    if (timer) clearTimeout(timer);
+    editor.off("update", onUpdate);
+    if (!editor.isDestroyed) editor.unregisterPlugin(pmdPageEditKey);
+    // Never inside the dispatch that failed: the caller writes UI state.
+    if (why) queueMicrotask(() => onEnd(why));
+  };
+  // Prepended, so its keys come before the editor's own keymaps.
+  editor.registerPlugin(
+    pmdPageEditPlugin({
+      zoom: () => (live ? cssZoom() : null),
+      onFail: () => end({ kind: "failed" }),
+    }),
+    (plugin, plugins) => [plugin, ...plugins],
+  );
+  const apply = (): void => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = applyPageLayout(editor, documentId, ydoc, () => live)
+      .then((res) => {
+        if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
+      })
+      .catch(() => end({ kind: "failed" }))
+      .finally(() => {
+        running = null;
+        if (again && live) {
+          again = false;
+          apply();
+        }
+      });
+  };
+  function onUpdate(): void {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(apply, RELAYOUT_AFTER_MS);
+  }
+  editor.on("update", onUpdate);
+  apply();
+  return () => end(null);
+}

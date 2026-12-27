@@ -485,12 +485,14 @@ pmd-comments-later-btn
 pmd-comments-live
 pmd-comments-name
 pmd-comments-out-btn
+pmd-edit-note
 pmd-page
 pmd-pages-view
 pmd-pdf-export
 pmd-pdf-status
 pmd-thumb
 pmd-thumbs
+pmd-view-switch-edit
 pmd-view-switch-pages
 pmd-view-switch-text
 popup-annotate-btn
