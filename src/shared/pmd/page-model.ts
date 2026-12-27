@@ -99,28 +99,42 @@ export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock |
       line = { page: r.page, baseline: r.baseline * PX_PER_MILLI, words: [] };
       byLine.set(key, line);
     }
-    for (const [offset, length, x, flags] of r.words) {
-      if (!Number.isInteger(offset) || !Number.isInteger(length) || length < 1) return null;
-      if (offset < 0 || offset + length > text.length || !Number.isFinite(x)) return null;
-      if (flags & WORD_HYPHEN) return null;
-      line.words.push({ from: offset, to: offset + length, x: x * PX_PER_MILLI, run });
+    for (const word of r.words) {
+      const w = modelWord(text, word, run);
+      if (!w) return null;
+      line.words.push(w);
     }
   }
   const lines = [...byLine.values()];
   for (const l of lines) l.words.sort((a, b) => a.from - b.from);
   lines.sort((a, b) => a.words[0].from - b.words[0].from);
-  // The words of the block, in order, must not overlap, and only gap
-  // characters may stand between them.
+  return inOrder(text, lines) ? { runs, lines } : null;
+}
+
+/** One wire word checked against the block's text, or null to refuse the block. */
+function modelWord(
+  text: string,
+  [offset, length, x, flags]: WireRun["words"][number],
+  run: number,
+): ModelWord | null {
+  if (!Number.isInteger(offset) || !Number.isInteger(length) || length < 1) return null;
+  if (offset < 0 || offset + length > text.length || !Number.isFinite(x)) return null;
+  if (flags & WORD_HYPHEN) return null;
+  return { from: offset, to: offset + length, x: x * PX_PER_MILLI, run };
+}
+
+/** The block's words, in order, do not overlap, and only gap characters stand between them. */
+function inOrder(text: string, lines: readonly ModelLine[]): boolean {
   let prev: ModelWord | null = null;
   for (const l of lines)
     for (const w of l.words) {
       if (prev) {
-        if (w.from < prev.to) return null;
-        for (let i = prev.to; i < w.from; i++) if (!GAP_CHAR.test(text[i])) return null;
+        if (w.from < prev.to) return false;
+        for (let i = prev.to; i < w.from; i++) if (!GAP_CHAR.test(text[i])) return false;
       }
       prev = w;
     }
-  return { runs, lines };
+  return true;
 }
 
 /** A decoration piece: where it goes and what it is. Ids are stable for one pairing. */
