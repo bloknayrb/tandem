@@ -41,6 +41,10 @@ function markdownOf(bytes: number): string {
 
 function documentOf(bytes: number, comments: number): Y.Doc {
   const doc = new Y.Doc();
+  // Yjs picks a random client id and writes it into every item, in 1 to 5 bytes.
+  // A fixed id of the usual length (15 in 16 random ids take 5) makes the byte
+  // counts repeat from run to run.
+  doc.clientID = 0x9000_0000;
   loadMarkdown(doc, markdownOf(bytes));
   const map = doc.getMap(Y_MAP_ANNOTATIONS);
   doc.transact(() => {
@@ -95,11 +99,18 @@ async function measure(
     blocked.push(loop.max / 1e6);
   }
   const sessions = path.join(appData, "sessions");
-  const passBytes = fs
+  const sizes = fs
     .readdirSync(sessions)
     .map((name) => fs.statSync(path.join(sessions, name)))
     .filter((stat) => stat.isFile())
-    .reduce((sum, stat) => sum + stat.size, 0);
+    .map((stat) => stat.size);
+  // Every tab holds the same document, so anything but N files of one size (a byte
+  // or two apart, for the path each holds) is a miscount.
+  if (sizes.length !== tabs || Math.max(...sizes) - Math.min(...sizes) > 16)
+    throw new Error(
+      `${sizeLabel}/${comments}/${tabs}: expected ${tabs} equal session files, found ${sizes.join(", ")}`,
+    );
+  const passBytes = sizes.reduce((sum, size) => sum + size, 0);
   for (const name of fs.readdirSync(sessions))
     fs.rmSync(path.join(sessions, name), { force: true });
   for (const { doc } of docs) doc.destroy();

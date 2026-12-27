@@ -13,10 +13,9 @@
  * client, a browser with the document open, and a browser plus an MCP session
  * that polls `tandem_checkInbox` every 20 seconds.
  *
- * What it counts is every Y.Doc update the server sends for a room. That is the
- * event the skip in `session/save-skip.ts` listens to on the server's own
- * Y.Doc, so a write that changes nothing and sends nothing is not a change to
- * either of them.
+ * What it counts is every Y.Doc update the server sends for a room. The plan's
+ * step B2 keys its skip on that same `update` event of the server's own Y.Doc,
+ * so a write that changes nothing and sends nothing is a change to neither.
  *
  * It refuses to start when any of its three ports is taken, and it uses a
  * throwaway app-data directory. Set PLAYWRIGHT_CHROMIUM to a browser binary if
@@ -32,16 +31,16 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { type Browser, chromium } from "@playwright/test";
 import WebSocket from "ws";
 import * as Y from "yjs";
+import { CTRL_ROOM } from "../src/shared/constants";
+import { PREVIEW_PORT } from "../tests/perf/playwright.config";
 import { PERF_MCP_PORT, PERF_WS_PORT } from "./test-ports";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WS_PORT = PERF_WS_PORT;
 const MCP_PORT = PERF_MCP_PORT;
-const PREVIEW_PORT = 4318; // tests/perf/playwright.config.ts
 const BASE = `http://127.0.0.1:${MCP_PORT}`;
 const PAGE = `http://127.0.0.1:${PREVIEW_PORT}`;
 const TOKEN = "measure-token-0123456789abcdef0123456789abcdef";
-const CTRL_ROOM = "__tandem_ctrl__"; // src/shared/constants.ts
 const IDLE_MS = Number(process.env.IDLE_MS ?? 180_000);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -77,7 +76,11 @@ fs.writeFileSync(
 );
 const server = spawn(process.execPath, [path.join(ROOT, "dist/server/index.js")], {
   env: {
-    ...process.env,
+    // No TANDEM_* setting of the caller's shell reaches the measured server.
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("TANDEM_")),
+    ),
+    TANDEM_NO_SAMPLE: "1", // only the measured file is open
     TANDEM_APP_DATA_DIR: appData,
     TANDEM_PORT: String(WS_PORT),
     TANDEM_MCP_PORT: String(MCP_PORT),
@@ -278,8 +281,9 @@ try {
   for (const room of rooms) room.provider.destroy();
   await browser?.close().catch(() => {});
   preview.kill();
-  server.kill();
-  await sleep(500);
-  fs.rmSync(appData, { recursive: true, force: true });
+  // The server saves its sessions into appData as it stops: wait for it to be gone.
+  const gone = new Promise((resolve) => server.once("exit", resolve));
+  if (server.exitCode === null && server.kill()) await Promise.race([gone, sleep(10_000)]);
+  fs.rmSync(appData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 process.exit(0);
