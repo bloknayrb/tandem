@@ -29,6 +29,14 @@ const SAMPLES: [string, string][] = [
   ["a task list", "- [ ] open\n- [x] done"],
   ["a loose list with two paragraphs", "- one\n\n  more of one\n\n- two"],
   ["a paragraph after a nested list", "- one\n  - inner\n\nAfter"],
+  // List spacing: a blank line between items is the list's, one inside an item is the item's.
+  ["a blank line inside one item only", "- one\n\n  more\n- two"],
+  ["a code block after a blank line in an item", "- one\n\n  ```\n  x\n  ```\n- two"],
+  ["a blank line after a nested list", "- a\n  - b\n\n- c"],
+  ["a blank line inside a nested list", "- a\n  - b\n\n  - c\n- d"],
+  ["a nested list after a blank line", "1. one\n\n   - inner\n2. two"],
+  ["a loose list in a quote", "> - a\n>\n> - b"],
+  ["a loose task list", "- [ ] a\n\n- [x] b"],
   ["a quote", "> quoted\n> still quoted\n\nAfter"],
   ["a quote holding a list", "> - one\n> - two"],
   ["a fenced code block", "```js\nconst a = 1;\n\nconst b = 2;\n```"],
@@ -49,35 +57,72 @@ describe("pasted Markdown reads as the file loader reads it", () => {
   // same nesting, with the same text, whichever way it arrives. A sample that
   // differs on purpose goes in KNOWN with the reason; `math-paste.test.ts`
   // holds the same rule for formulas.
-  const KNOWN: Record<string, string> = {};
+  const KNOWN: Record<string, string> = {
+    "a wrapped paragraph":
+      "Text with no block syntax in it is ordinary lines, not a Markdown document: pasted " +
+      "into a Markdown file each line stays a line (`markdownToSlice`, the `break` line ends).",
+  };
 
-  it.each(SAMPLES.filter(([name]) => !(name in KNOWN)))("%s", (_name, md) => {
-    expect(spaced(pastedLeaves(editor, md))).toEqual(spaced(loadedLeaves(md)));
+  // Into a Markdown document, as a real paste goes (`editor-props.ts` passes
+  // the tab's format): line ends are kept, so the two are compared as read.
+  it.each(SAMPLES.filter(([name]) => !(name in KNOWN)))("%s, into a Markdown file", (_name, md) => {
+    expect(pastedLeaves(editor, md, { format: "md" })).toEqual(loadedLeaves(editor, md));
   });
 
-  it("sees blocks, nesting and marks (the comparison is not empty)", () => {
-    expect(pastedLeaves(editor, "- a **b** [c](https://c.example)\n\n> `d`")).toEqual([
+  // Into a target of no known format a wrapped line is a space.
+  it.each(SAMPLES)("%s, into a target of no known format", (_name, md) => {
+    expect(spaced(pastedLeaves(editor, md))).toEqual(spaced(loadedLeaves(editor, md)));
+  });
+
+  it("sees blocks, nesting, attributes, marks and inline nodes (the comparison is not empty)", () => {
+    expect(
+      pastedLeaves(
+        editor,
+        '4. a **b** [c](https://c.example "t")\n\n###### H\n\n`d`  \ne\n\n- [x] f',
+        { format: "md" },
+      ),
+    ).toEqual([
       {
-        path: "bulletList>listItem",
+        path: 'orderedList{"start":4}>listItem',
         type: "paragraph",
+        attrs: "",
         text: "a b c",
         language: null,
         mathFence: null,
-        marks: ["bold", "link"],
+        marks: ["bold", 'link(https://c.example "t")'],
       },
       {
-        path: "blockquote",
+        path: "",
+        type: "heading",
+        attrs: '{"level":6}',
+        text: "H",
+        language: null,
+        mathFence: null,
+        marks: [],
+      },
+      {
+        path: "",
         type: "paragraph",
-        text: "d",
+        attrs: "",
+        text: "d⟨hardBreak⟩e",
         language: null,
         mathFence: null,
         marks: ["code"],
+      },
+      {
+        path: 'bulletList>listItem{"checked":true}',
+        type: "paragraph",
+        attrs: "",
+        text: "f",
+        language: null,
+        mathFence: null,
+        marks: [],
       },
     ]);
   });
 
   it.each(SAMPLES.filter(([name]) => name in KNOWN))("%s still differs (known)", (_name, md) => {
     // When this fails the two readers agree again: delete the KNOWN entry.
-    expect(spaced(pastedLeaves(editor, md))).not.toEqual(spaced(loadedLeaves(md)));
+    expect(pastedLeaves(editor, md, { format: "md" })).not.toEqual(loadedLeaves(editor, md));
   });
 });

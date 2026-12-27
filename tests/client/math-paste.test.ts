@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 const pasted = (md: string): Leaf[] => pastedLeaves(editor, md);
-const loaded = loadedLeaves;
+const loaded = (md: string): Leaf[] => loadedLeaves(editor, md);
 
 describe("pasting math", () => {
   it.each([

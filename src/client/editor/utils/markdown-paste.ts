@@ -316,6 +316,8 @@ function mathBlock(state: StateBlock, start: number, end: number, silent: boolea
   token.content = content;
   token.meta = { shape };
   state.line = start + text.slice(0, close).split("\n").length;
+  // Its lines, as every block token has them: list spacing reads them.
+  token.map = [start, state.line];
   return true;
 }
 

@@ -33,6 +33,8 @@ export interface MdToken {
 }
 
 export interface MdCoreState {
+  /** The pasted text; a token's `map` counts its lines. */
+  src: string;
   tokens: MdToken[];
   Token: new (type: string, tag: string, nesting: 0 | 1 | -1) => MdToken;
 }
@@ -94,14 +96,19 @@ function noteItemBlock(into: OpenList, tok: MdToken): void {
       into.item.meta = { ...into.item.meta, spread: true };
     }
     into.end = tok.map[1];
-    // Tight paragraphs are hidden, so one that is not makes the list a loose one.
-    // Only the item's own: one in a quote inside it is never hidden.
-    if (tok.type === "paragraph_open" && !tok.hidden) into.list.meta = { spread: true };
   }
 }
 
-/** A list with blank lines in it keeps them, on the list and on each item, as the file loader has it. */
-export function readListSpacing({ tokens }: MdCoreState): void {
+/**
+ * A list with blank lines in it keeps them as the file loader has it: on the
+ * list for a blank line between two of its items, on an item for one between
+ * two of its own blocks. markdown-it's own looseness is neither (one blank line
+ * anywhere makes every paragraph of the list loose), so it is not read.
+ */
+export function readListSpacing({ src, tokens }: MdCoreState): void {
+  const lines = src.split("\n");
+  // Blank inside a quote too, where the line still carries its `>`.
+  const blankBefore = (line: number): boolean => line > 0 && /^[\s>]*$/.test(lines[line - 1]);
   const open: OpenList[] = [];
   for (const tok of tokens) {
     if (/^(?:bullet|ordered)_list_close$/.test(tok.type)) {
@@ -112,10 +119,8 @@ export function readListSpacing({ tokens }: MdCoreState): void {
     }
     const top = open[open.length - 1];
     if (top && tok.type === "list_item_open") {
-      // A blank line between items without a paragraph of their own.
-      if (tok.map && top.end !== null && top.end >= 0 && tok.map[0] > top.end) {
-        top.list.meta = { spread: true };
-      }
+      // A blank line between two items; the first item has none before it.
+      if (top.item && tok.map && blankBefore(tok.map[0])) top.list.meta = { spread: true };
       Object.assign(top, { item: tok, end: null });
     } else if (top) noteItemBlock(top, tok);
     if (/^(?:bullet|ordered)_list_open$/.test(tok.type)) {
