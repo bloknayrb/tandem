@@ -160,6 +160,8 @@ pub(crate) fn abandon(app: &tauri::AppHandle, window: LockedWindow, crashed: boo
     if crashed {
         sidecar::restart_sidecar_for(app.clone(), sidecar::RestartCause::PostBootCrash);
     }
+    // The window may have been hidden during the download.
+    crate::show_main_window_for_user(app);
     if crashed || unsent {
         update_dialogs::show_update_postponed_dialog(app);
     } else {

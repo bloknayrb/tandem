@@ -223,7 +223,7 @@ describe("SourceView exact-document commands", () => {
   });
 
   /** A tab whose draft is only in the window, toggled out of source view at once. */
-  function mountWithDraft(raw: Promise<Response>) {
+  function mountWithDraft(raw: Promise<Response>, ...draft: [undefined?]) {
     const commands: { current: SourceCommands | null } = { current: null };
     const onExit = vi.fn();
     const fetchMock = vi
@@ -235,7 +235,7 @@ describe("SourceView exact-document commands", () => {
       props: {
         documentId: "draft-doc",
         ydoc: new Y.Doc(),
-        initialDraft: "# Carried draft\n",
+        initialDraft: draft.length === 0 ? "# Carried draft\n" : undefined,
         onDraftChange: vi.fn(),
         onSave: vi.fn(async () => true),
         onCommandsChange: (_documentId: string, next: SourceCommands | null) => {
@@ -247,46 +247,58 @@ describe("SourceView exact-document commands", () => {
     return { ...view, commands, onExit, fetchMock };
   }
 
+  const reloadBody = (fetchMock: { mock: { calls: unknown[][] } }, call: number) =>
+    JSON.parse(String((fetchMock.mock.calls[call][1] as RequestInit).body));
+  const carried = { documentId: "draft-doc", markdown: "# Carried draft\n" };
+
   it("applies a carried draft when leaving before the source has loaded", async () => {
-    let resolveRaw!: (response: Response) => void;
-    const raw = new Promise<Response>((resolve) => {
-      resolveRaw = resolve;
-    });
-    const { commands, onExit, fetchMock } = mountWithDraft(raw);
-
-    const exiting = commands.current!.exit();
-    await Promise.resolve();
-    expect(onExit).not.toHaveBeenCalled();
-    resolveRaw(jsonResponse({ markdown: "# Original\n" }));
-    await exiting;
-
-    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
-      documentId: "draft-doc",
-      markdown: "# Carried draft\n",
-    });
-    expect(onExit).toHaveBeenCalledWith("draft-doc");
-  });
-
-  it("stays, showing the draft, when the source can't be loaded", async () => {
-    const { commands, onExit, fetchMock, findByTestId } = mountWithDraft(
-      Promise.resolve(new Response("unavailable", { status: 503 })),
-    );
+    // Never settles: leaving must not depend on it either.
+    const { commands, onExit, fetchMock } = mountWithDraft(new Promise(() => {}));
 
     await commands.current!.exit();
 
-    expect(onExit).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const textarea = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
-    expect(textarea.value).toBe("# Carried draft\n");
+    expect(reloadBody(fetchMock, 1)).toEqual(carried);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
   });
 
-  it("keeps the draft when the tab is switched away before the source has loaded", async () => {
-    const { commands, onExit, unmount } = mountWithDraft(new Promise(() => {}));
+  it("shows and applies a carried draft when the source can't be loaded", async () => {
+    const { commands, onExit, fetchMock, findByTestId } = mountWithDraft(
+      Promise.resolve(new Response("unavailable", { status: 503 })),
+    );
+    const textarea = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("# Carried draft\n");
+    expect(textarea.readOnly).toBe(false);
 
-    const exiting = commands.current!.exit();
-    unmount();
-    await exiting;
-
+    fetchMock.mockResolvedValueOnce(new Response("unavailable", { status: 503 }));
+    await commands.current!.exit();
     expect(onExit).not.toHaveBeenCalled();
+    await findByTestId("source-view-error");
+
+    await commands.current!.exit();
+    expect(reloadBody(fetchMock, 2)).toEqual(carried);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
+  it("without a draft, a source that never arrived can be left and never replaces the document", async () => {
+    const { commands, onExit, fetchMock, findByTestId } = mountWithDraft(
+      Promise.resolve(new Response("unavailable", { status: 503 })),
+      undefined,
+    );
+    const textarea = (await findByTestId("source-view-textarea")) as HTMLTextAreaElement;
+    expect(textarea.readOnly).toBe(true);
+
+    await commands.current!.exit();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
+  });
+
+  it("without a draft, leaving does not wait for a source that hangs", async () => {
+    const { commands, onExit, fetchMock } = mountWithDraft(new Promise(() => {}), undefined);
+
+    await commands.current!.exit();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith("draft-doc");
   });
 });

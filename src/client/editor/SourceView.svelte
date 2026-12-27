@@ -64,8 +64,12 @@ const sourceDocumentId = untrack(() => documentId);
 const draftAtMount = untrack(() => initialDraft);
 
 let originalMarkdown = $state("");
-let currentMarkdown = $state("");
+// Holds a carried draft from the start: it can be applied without the source it
+// began from, so a load that is slow or fails never strands or discards it.
+let currentMarkdown = $state(draftAtMount ?? "");
 let loading = $state(true);
+/** The source never arrived and there is no draft: the box is not the document. */
+let nothingToEdit = $state(false);
 let saving = $state(false);
 let lockedMarkdown: string | null = null;
 let errorMessage = $state<string | null>(null);
@@ -84,7 +88,7 @@ const initialization = new Promise<boolean>((resolve) => {
 });
 let saveCommandInFlight = false;
 
-const dirty = $derived(!loading && currentMarkdown !== originalMarkdown);
+const dirty = $derived(loading ? draftAtMount !== undefined : currentMarkdown !== originalMarkdown);
 
 // Mirror the annotation-map size into reactive $state via a Y.Map observer.
 // A plain `$derived(ydoc.getMap(...).size)` would NOT update — Yjs mutations
@@ -142,10 +146,8 @@ $effect(() => {
       loaded = true;
     } catch (err) {
       if (cancelled) return;
-      errorMessage = err instanceof Error ? err.message : "Failed to load markdown source.";
-      // Show the carried draft all the same: over an empty box, the next key
-      // typed would replace it.
-      currentMarkdown = draftAtMount ?? "";
+      errorMessage = (err instanceof Error && err.message) || "Failed to load markdown source.";
+      nothingToEdit = draftAtMount === undefined;
     } finally {
       if (!cancelled) loading = false;
       settleInitialization(!cancelled && loaded);
@@ -183,7 +185,7 @@ async function commit(): Promise<boolean> {
     onDraftChange(targetDocumentId, currentMarkdown, currentMarkdown !== submittedMarkdown);
     return true;
   } catch (err) {
-    errorMessage = err instanceof Error ? err.message : "Failed to apply markdown changes.";
+    errorMessage = (err instanceof Error && err.message) || "Failed to apply markdown changes.";
     return false;
   } finally {
     saving = false;
@@ -208,11 +210,7 @@ function handleInput(e: Event): void {
 }
 
 async function handleExit(): Promise<void> {
-  // Until the source is loaded, `dirty` is false whatever the carried draft
-  // holds, and leaving discards that draft. The same goes for a load that failed
-  // or was cut short by a tab switch: stay, so the text is not lost.
-  const loaded = await initialization;
-  if (saving || (!loaded && draftAtMount !== undefined)) return;
+  if (saving) return;
   if (dirty) {
     const ok = await commit();
     if (!ok) return; // stay in source view so edits aren't lost
@@ -224,7 +222,7 @@ async function saveWithIntent(intent: "save" | "save-as"): Promise<boolean> {
   if (saveCommandInFlight || saving) return false;
   saveCommandInFlight = true;
   try {
-    if (!(await initialization) || saving) return false;
+    if ((draftAtMount === undefined && !(await initialization)) || saving) return false;
     if (dirty && !(await commit())) return false;
     try {
       return await onSave(sourceDocumentId, intent, ydoc);
@@ -326,7 +324,7 @@ async function copyToClipboard(): Promise<void> {
       data-testid="source-view-textarea"
       bind:value={currentMarkdown}
       oninput={handleInput}
-      readonly={saving}
+      readonly={saving || nothingToEdit}
       aria-busy={saving}
       spellcheck="false"
       autocomplete="off"
