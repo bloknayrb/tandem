@@ -42,13 +42,13 @@ const BASE = `http://127.0.0.1:${MCP_PORT}`;
 const PAGE = `http://127.0.0.1:${PREVIEW_PORT}`;
 const TOKEN = "measure-token-0123456789abcdef0123456789abcdef";
 const IDLE_MS = Number(process.env.IDLE_MS ?? 180_000);
-if (!Number.isFinite(IDLE_MS) || IDLE_MS < 1000) {
+const POLL_MS = 20_000;
+if (!Number.isFinite(IDLE_MS) || IDLE_MS < 2 * POLL_MS) {
   console.error(
-    `IDLE_MS must be a number of milliseconds, 1000 or more; got "${process.env.IDLE_MS}".`,
+    `IDLE_MS must be a number of milliseconds, 40000 or more; got "${process.env.IDLE_MS}".`,
   );
   process.exit(1);
 }
-const POLL_MS = 20_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Does anything accept a connection on this loopback port? A plain socket, so no proxy is asked. */
@@ -212,7 +212,7 @@ try {
   };
   console.log("| Window | Length | Document room updates | Control room updates |");
   console.log("|---|---|---|---|");
-  await idle("watchers only", 30_000);
+  await idle("watchers only", IDLE_MS); // long enough to hold a 60-second save pass
 
   browser = await chromium.launch(
     process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {},
@@ -270,37 +270,43 @@ try {
   let cursor = "start";
   let polls = 0;
   let pollError: unknown = null;
+  const sent: Promise<void>[] = [];
   poll = setInterval(() => {
-    call("tandem_checkInbox", { cursor })
-      .then((body) => {
-        cursor = /\\?"cursor\\?"\s*:\s*\\?"([^"\\]+)/.exec(body)?.[1] ?? cursor;
-        polls++;
-      })
-      .catch((err) => {
-        pollError = err;
-      });
+    sent.push(
+      call("tandem_checkInbox", { cursor })
+        .then((body) => {
+          cursor = /\\?"cursor\\?"\s*:\s*\\?"([^"\\]+)/.exec(body)?.[1] ?? cursor;
+          polls++;
+        })
+        .catch((err) => {
+          pollError = err;
+        }),
+    );
   }, POLL_MS);
   await idle(
     `browser + an MCP session polling \`tandem_checkInbox\` every ${POLL_MS / 1000} s`,
     IDLE_MS,
   );
   clearInterval(poll);
+  await Promise.race([Promise.all(sent), sleep(15_000)]); // the last poll may still be on its way
   if (pollError) throw pollError;
-  if (polls < Math.floor(IDLE_MS / POLL_MS) - 1)
-    throw new Error(`only ${polls} poll(s) answered in the window`);
+  if (polls === 0 || polls !== sent.length)
+    throw new Error(`${polls} of ${sent.length} poll(s) answered`);
   console.log(
-    `\n${polls} polls answered in that window; the last cursor was ${cursor === "start" ? "never returned" : "passed back"}.`,
+    `\n${polls} of ${sent.length} polls answered; the last cursor was ${cursor === "start" ? "never returned" : "passed back"}.`,
   );
 
   // Controls: a real change in each room must be counted, or the zeros above mean nothing.
   for (const room of rooms) Object.assign(room.seen, { changes: 0, where: {} });
-  const edit = await rpc("tools/call", {
-    name: "tandem_edit",
-    arguments: { documentId: opened.data.documentId, from: 10, to: 10, newText: "X" },
+  await call("tandem_edit", {
+    documentId: opened.data.documentId,
+    from: 10,
+    to: 10,
+    newText: "X",
   });
   await sleep(2000);
-  if (rooms[0].seen.changes === 0)
-    throw new Error(`the document watcher missed a real edit: ${edit.slice(0, 300)}`);
+  // The text itself must have changed: an awareness write alone is not the edit.
+  if (!rooms[0].seen.where.default) throw new Error("the document watcher missed a real edit");
   console.log(
     `Control: a one-letter edit was seen as ${rooms[0].seen.changes} document room change(s) ${JSON.stringify(rooms[0].seen.where)}.`,
   );
@@ -321,10 +327,14 @@ try {
   if (poll) clearInterval(poll);
   for (const room of rooms) room.provider.destroy();
   await browser?.close().catch(() => {});
-  preview.kill();
-  // The server saves its sessions into appData as it stops: wait for it to be gone.
-  const gone = new Promise((resolve) => server.once("exit", resolve));
-  if (server.exitCode === null && server.kill()) await Promise.race([gone, sleep(10_000)]);
+  // The server saves its sessions into appData as it stops: wait for it to be gone,
+  // and end it if it is not, so nothing is left holding the perf ports.
+  for (const child of [preview, server]) {
+    const running = () => child.exitCode === null && child.signalCode === null;
+    const gone = new Promise((resolve) => child.once("exit", resolve));
+    if (running() && child.kill()) await Promise.race([gone, sleep(10_000)]);
+    if (running() && child.kill("SIGKILL")) await Promise.race([gone, sleep(5000)]);
+  }
   fs.rmSync(appData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 process.exit(0);

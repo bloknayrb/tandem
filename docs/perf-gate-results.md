@@ -521,8 +521,9 @@ container, Xeon 2.1 GHz). One run, pasted whole. Each row is the median of three
 warm-up. The byte columns repeat from run to run, because the script gives every document the
 same Yjs client id (Yjs writes its random id into every item, in 1 to 5 bytes, so a real session
 file varies by a few percent around these). Times are from one machine and will differ on others.
-The documents are freshly loaded: one with a long editing history also holds its deletions and is
-larger than its row.
+The documents are freshly loaded and the script calls `saveSession` alone: a document opened by
+the server also carries its document meta and authorship, the real pass also checks the file on
+disk, and a long editing history adds its deletions. Read each row as a lower bound.
 
 | Document | Comments | Tabs | One pass | Longest block | Written per pass | Written per idle hour |
 |---|---|---|---|---|---|---|
@@ -569,24 +570,25 @@ counts for neither.
 
 | Window | Length | Document room updates | Control room updates |
 |---|---|---|---|
-| watchers only | 30 s | 0 | 0 |
+| watchers only | 180 s | 0 | 0 |
 | browser, document open | 180 s | 0 | 0 |
 | browser + an MCP session polling `tandem_checkInbox` every 20 s | 180 s | 0 | 0 |
 
 The table is the script's output. "Watchers only" means nothing but the script's own two sync
-connections was attached. Checks in the same run, so the zeros are not a deaf counter or an
+connections was attached; each window is long enough to hold two of the server's 60-second save
+passes. Checks in the same run, so the zeros are not a deaf counter or an
 absent client:
 
 - The browser's editor showed the file's text with no dialog over it (the first-run wizard is
   switched off for the run).
-- All 8 polls in the last window answered without an error, each passing back the cursor the one
-  before returned.
+- All 8 polls sent in the last window answered without an error, each passing back the cursor
+  the one before returned.
 - The document watcher held the file's text after it synced, so it watched the right room.
 - A one-letter `tandem_edit` was counted as 5 document-room updates (text, authorship, awareness,
-  document meta).
+  document meta); the run fails unless the text itself is among them.
 - Opening a second file was counted as 2 control-room updates.
 
-Ran five times with the same result (twice with the first version of the script, which had none
+Ran six times with the same result (twice with the first version of the script, which had none
 of these checks), on the 1.3.0 build, headless Chromium, Linux.
 
 ### What this does not establish
