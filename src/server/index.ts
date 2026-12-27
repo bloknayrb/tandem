@@ -679,6 +679,7 @@ async function main() {
         ),
       );
 
+    void prepareDocBackupRoot(resolveAppDataDir()); // not after the sweep: that can take seconds
     // Age-sweep document snapshots (30 days), un-awaited and gated like the reaper above.
     sweepDocBackups(resolveAppDataDir())
       .then(({ cleaned, failed }) => {
@@ -689,8 +690,7 @@ async function main() {
         console.error(
           `[Tandem] Document-backup sweep failed: ${err instanceof Error ? err.message : err}`,
         ),
-      )
-      .then(() => prepareDocBackupRoot(resolveAppDataDir())); // after the sweep's own repairs
+      );
   }
 
   // Must await before restoreOpenDocuments: the GC unlinks stale envelopes,

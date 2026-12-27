@@ -39,15 +39,18 @@ export async function ensureBackupRootHardened(root: string): Promise<void> {
  * run waits for the DACL before it writes the user's file, and on Windows that is
  * `whoami`, `icacls` and a cold PowerShell: 3 to 5 s on a slow PC. The first save
  * is often the one at closing, which has 5 s in all. Run at start, un-awaited, so
- * that save finds it done. Windows only: elsewhere there is nothing slow to do,
- * and no reason to create the root before a backup exists. Never rejects.
+ * that save finds it done. Every start pays for it, in the background, because
+ * nothing says early enough whether a save will come. Windows only: elsewhere
+ * there is nothing slow to do, and no reason to create the root before a backup
+ * exists. Never rejects.
  */
 export async function prepareDocBackupRoot(appDataDir: string): Promise<void> {
   if (process.platform !== "win32") return;
   try {
     await ensureBackupRootHardened(docBackupsRoot(appDataDir));
   } catch (err) {
-    // The first save tries again and reports it there.
+    // Only the mkdir gets here, and the first save tries it again. A failed DACL
+    // is logged by `applyPrivateDirAcl` and not retried in this run.
     console.error("[DocBackup] Could not prepare the backup folder at start:", err);
   }
 }
