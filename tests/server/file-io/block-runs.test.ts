@@ -70,6 +70,27 @@ describe("runsOf", () => {
       [[11, 5, 1000, 0]],
     ]);
     expect(b.firstWord).toEqual([0, 2]);
+    expect([b.copies, b.copy]).toEqual([1, 0]);
+  });
+
+  it("names which copy of a repeated text each block is, from the editor's blocks", () => {
+    const { paths, editor } = setup(["same", "other", "same"]);
+    const rec = `${HEAD}block 1\ntext 1 1 same\nblock 3\ntext 2 1 other\nblock 5\ntext 3 1 same\n`;
+    const out = runsOf(rec, paths, editor)!;
+    expect(out.blocks.map((b) => [b.copies, b.copy])).toEqual([
+      [2, 0],
+      [1, 0],
+      [2, 1],
+    ]);
+  });
+
+  it("keeps a soft hyphen after a word's last letter in that word", () => {
+    const { paths, editor } = setup(["ab\u00ad cd\u00ad"]);
+    const b = runsOf(`${HEAD}block 1\ntext 1 1 ab 5 cd\n`, paths, editor)?.blocks[0];
+    expect(b?.runs[0].words.map((w) => [w[0], w[1]])).toEqual([
+      [0, 3],
+      [4, 3],
+    ]);
   });
 
   it("drops a block whose words are not where the walk expects them", () => {
@@ -136,6 +157,15 @@ describe("runsOf", () => {
     const rec = `${HEAD}block 1\ntext 1 1 Intro\n`;
     expect(runsOf(rec, paths, { top, texts: [h(2)] })?.blocks).toHaveLength(1);
     expect(runsOf(rec, paths, { top, texts: [h(1)] })?.blocks).toEqual([]);
+    // Any other trailing raw source is text no run covers: the block drops.
+    const raw = para("end ", { text: "<!-- x -->", marks: ["rawMarkdown"] });
+    const p1 = bodyPaths("end <!-- x -->");
+    expect(
+      runsOf(`${HEAD}block 1\ntext 1 1 end\n`, p1, {
+        top: [{ type: "paragraph", empty: false }],
+        texts: [raw],
+      })?.blocks,
+    ).toEqual([]);
   });
 
   it("drops a block whose runs go backwards or whose words do not move right (rule 8)", () => {

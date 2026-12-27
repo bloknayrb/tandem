@@ -96,8 +96,8 @@ describe("block digest parity", () => {
   });
 });
 
-function block(ordinal: number, digest: string): RunBlock {
-  return { ordinal, digest, align: null, runs: [] };
+function block(ordinal: number, digest: string, copy = 0, copies = 1): RunBlock {
+  return { ordinal, digest, copies, copy, align: null, runs: [] };
 }
 
 describe("pairRuns", () => {
@@ -107,13 +107,21 @@ describe("pairRuns", () => {
     expect(pairs.get(1)?.digest).toBe("b");
   });
 
-  it("pairs repeated digests in order when the counts agree, and none when they differ", () => {
-    expect([...pairRuns(["x", "x"], [block(0, "x"), block(1, "x")]).entries()]).toEqual([
-      [0, block(0, "x")],
-      [1, block(1, "x")],
+  it("pairs a repeated digest by which copy it was, even when the answer holds only some", () => {
+    const both = pairRuns(["x", "x"], [block(0, "x", 0, 2), block(1, "x", 1, 2)]);
+    expect([...both.entries()].map(([i, b]) => [i, b.copy])).toEqual([
+      [0, 0],
+      [1, 1],
     ]);
-    expect(pairRuns(["x", "x", "y"], [block(0, "x"), block(1, "y")]).has(0)).toBe(false);
-    expect(pairRuns(["x", "x", "y"], [block(0, "x"), block(1, "y")]).get(2)?.digest).toBe("y");
+    // A page range that holds only the second copy: it goes to the second block.
+    const later = pairRuns(["x", "y", "x"], [block(5, "x", 1, 2)]);
+    expect([...later.keys()]).toEqual([2]);
+  });
+
+  it("pairs none of a digest once the editor holds another number of copies", () => {
+    // The layout was of two copies; one was deleted since: the survivor gets no runs.
+    expect(pairRuns(["x", "y"], [block(9, "x", 1, 2)]).size).toBe(0);
+    expect(pairRuns(["x", "y"], [block(0, "x", 0, 2), block(1, "y")]).get(1)?.digest).toBe("y");
   });
 
   it("drops pairs that would cross (blocks swapped since the layout)", () => {
@@ -123,8 +131,9 @@ describe("pairRuns", () => {
     expect(pairs.get(2)?.digest).toBe("r");
   });
 
-  it("ignores blocks with no digest", () => {
+  it("ignores blocks with no digest, and a copy out of range", () => {
     expect(pairRuns([null, "a"], [block(0, "a")]).get(1)?.digest).toBe("a");
+    expect(pairRuns(["a"], [block(0, "a", 3, 1)]).size).toBe(0);
   });
 });
 

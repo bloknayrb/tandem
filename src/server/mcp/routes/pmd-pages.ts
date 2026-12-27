@@ -56,7 +56,7 @@ interface Current {
   laidOut: LaidOut;
 }
 
-interface Live {
+export interface Live {
   doc: Y.Doc;
   changes: number;
   path: string;

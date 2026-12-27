@@ -5,6 +5,7 @@ import type { OwnWindowPolicy } from "../../models/own-window.js";
 import {
   failed,
   front,
+  type Live,
   layOutLiveAgain,
   layOutOnce,
   liveLayout,
@@ -42,6 +43,24 @@ function pageNumber(v: unknown, least: number, most: number): number | null {
   return n >= least && n <= most ? n : null;
 }
 
+function runsQuery(req: Request): { key: string; from: number; count: number } | null {
+  const key = typeof req.query.key === "string" ? req.query.key : "";
+  const from = pageNumber(req.query.from, 0, 999_999);
+  const count = pageNumber(req.query.count, 1, MAX_RUN_PAGES);
+  return KEY.test(key) && from !== null && count !== null ? { key, from, count } : null;
+}
+
+/** The worker's runs for a live layout, laying it out again once, under its own token, if it lost them. */
+function runsOf(l: Live, token: string, key: string, from: number, count: number) {
+  return layoutRuns(token, key, from, count).catch(async (err) => {
+    // Pushed out of the worker by another file's layout, or the worker restarted.
+    if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
+      throw err;
+    if ((await layOutOnce(key, () => layOutLiveAgain(l))) !== key) throw new PmdPagesError("gone");
+    return layoutRuns(token, key, from, count);
+  });
+}
+
 export function makePmdRunsHandler(
   policy: OwnWindowPolicy | undefined,
   offered: () => boolean = () => runsOffered(),
@@ -54,16 +73,15 @@ export function makePmdRunsHandler(
     }
     const entry = front(req, res, policy);
     if (!entry) return;
-    const key = typeof req.query.key === "string" ? req.query.key : "";
-    const from = pageNumber(req.query.from, 0, 999_999);
-    const count = pageNumber(req.query.count, 1, MAX_RUN_PAGES);
-    if (!KEY.test(key) || from === null || count === null) {
+    const q = runsQuery(req);
+    if (!q) {
       res.status(400).json({
         error: "BAD_REQUEST",
         message: `key, from and count (1 to ${MAX_RUN_PAGES}) are required.`,
       });
       return;
     }
+    const { key, from, count } = q;
     try {
       const l = await liveLayout(entry, key);
       if (!l) return stale(res);
@@ -71,15 +89,14 @@ export function makePmdRunsHandler(
         res.json({ key, faces: [], blocks: [] });
         return;
       }
-      const { token } = l.runs;
-      const runs = await layoutRuns(token, key, from, count).catch(async (err) => {
-        // Pushed out of the worker by another file's layout, or the worker restarted.
-        if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
-          throw err;
-        if ((await layOutOnce(key, () => layOutLiveAgain(l))) !== key)
-          throw new PmdPagesError("gone");
-        return layoutRuns(token, key, from, count);
-      });
+      const runs = await runsOf(l, l.runs.token, key, from, count);
+      // The wait (a re-layout can take seconds) may have outlived the layout:
+      // answer only if it is still the document's live one, unchanged on disk.
+      if ((await liveLayout(entry, key)) !== l) return stale(res);
+      if (underConflict(entry.id)) {
+        res.json({ key, faces: [], blocks: [] });
+        return;
+      }
       res.json({ key, ...runs });
     } catch (err) {
       if (err instanceof PmdPagesError && err.failure === "gone") return stale(res);

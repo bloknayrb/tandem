@@ -138,7 +138,14 @@ describe("GET /api/pmd/runs", () => {
     expect(body.blocks.length).toBeGreaterThan(10);
     for (const b of body.blocks) {
       expect(b.digest).toMatch(/^[0-9a-f]{16}$/);
-      expect(Object.keys(b).sort()).toEqual(["align", "digest", "ordinal", "runs"]);
+      expect(Object.keys(b).sort()).toEqual([
+        "align",
+        "copies",
+        "copy",
+        "digest",
+        "ordinal",
+        "runs",
+      ]);
     }
     const ordinals = body.blocks.map((b) => b.ordinal as number);
     expect(ordinals).toEqual([...ordinals].sort((a, b) => a - b));

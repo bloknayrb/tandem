@@ -42,6 +42,7 @@ const WRITERS: [string, RegExp][] = [
   ["an attribute set", /\.setAttribute\s*\(/],
   ["an insert", /\.insert\s*\(/],
   ["a format", /\.format\s*\(/],
+  ["a Y.Map write", /\bget(?:Map|Array|Text|XmlFragment)\([^)]*\)\s*\.(?:set|delete|push)\s*\(/],
 ];
 
 describe("pages code writes no Y.Doc (ADR-063 rule 10)", () => {
@@ -57,6 +58,7 @@ describe("pages code writes no Y.Doc (ADR-063 rule 10)", () => {
 
   it("would notice a writer", () => {
     expect(WRITERS.some(([, re]) => re.test("doc.transact(() => {})"))).toBe(true);
+    expect(WRITERS.some(([, re]) => re.test('doc.getMap(META).set("k", 1)'))).toBe(true);
     expect(/^import (?!type\b)[^;]*from "yjs"/m.test('import * as Y from "yjs";')).toBe(true);
   });
 });

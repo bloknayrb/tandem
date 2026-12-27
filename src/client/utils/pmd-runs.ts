@@ -38,6 +38,9 @@ export interface RunLine {
 export interface RunBlock {
   ordinal: number;
   digest: string;
+  /** The editor's blocks with this digest at the merge, and which of them this is (from 0). */
+  copies: number;
+  copy: number;
   align: null;
   runs: RunLine[];
 }
@@ -88,29 +91,32 @@ export function textOfNode(node: PmNodeLike): BlockText | null {
 
 /**
  * Which answer block goes with each editor block, by editor index (rule 3).
- * For each digest, the editor's and the answer's blocks holding it are paired
- * in document order when their counts are equal, and none of them when they
- * differ. Never by index. Pairs whose answer order does not rise with the
- * editor's are then dropped (the longest rising run is kept), so the page
- * order never runs against the editor's.
+ * An answer block names how many of the editor's blocks held its digest at
+ * the merge (`copies`) and which one it was (`copy`); it is paired with the
+ * editor's `copy`-th block of that digest, in document order, only while
+ * the editor holds exactly `copies` of them, so a page range that leaves
+ * copies out, or a copy the matcher dropped, never shifts the pairing.
+ * Never by index. Pairs whose answer order does not rise with the editor's
+ * are then dropped (the longest rising run is kept), so the page order
+ * never runs against the editor's.
  */
 export function pairRuns(
   editorDigests: readonly (string | null)[],
   answer: readonly RunBlock[],
 ): Map<number, RunBlock> {
-  const ordered = [...answer].sort((a, b) => a.ordinal - b.ordinal);
-  const byDigest = new Map<string, { editor: number[]; answer: RunBlock[] }>();
+  const byDigest = new Map<string, number[]>();
   editorDigests.forEach((d, i) => {
-    if (d === null) return;
-    const e = byDigest.get(d) ?? { editor: [], answer: [] };
-    e.editor.push(i);
-    byDigest.set(d, e);
+    if (d !== null) byDigest.set(d, [...(byDigest.get(d) ?? []), i]);
   });
-  for (const b of ordered) byDigest.get(b.digest)?.answer.push(b);
   const pairs: [number, RunBlock][] = [];
-  for (const { editor, answer: blocks } of byDigest.values()) {
-    if (editor.length !== blocks.length) continue;
-    editor.forEach((index, k) => pairs.push([index, blocks[k]]));
+  const taken = new Set<number>();
+  for (const b of answer) {
+    const editor = byDigest.get(b.digest);
+    if (!editor || editor.length !== b.copies || !Number.isInteger(b.copy)) continue;
+    const index = editor[b.copy];
+    if (index === undefined || taken.has(index)) continue;
+    taken.add(index);
+    pairs.push([index, b]);
   }
   pairs.sort((a, b) => a[0] - b[0]);
   return new Map(rising(pairs));

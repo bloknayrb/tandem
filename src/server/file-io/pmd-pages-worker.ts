@@ -200,10 +200,13 @@ function forget(key: string): void {
   for (const [token, r] of keptRuns) if (r.key === key) keptRuns.delete(token);
 }
 
+/**
+ * One token per layout: an older live job's runs for the same text go, and
+ * the rest leave only with their layout (`forget`), so the cap follows `kept`.
+ */
 function keepRuns(token: string, entry: KeptRuns): void {
-  keptRuns.delete(token);
+  for (const [t, r] of keptRuns) if (r.key === entry.key) keptRuns.delete(t);
   keptRuns.set(token, entry);
-  while (keptRuns.size > MAX_KEPT) keptRuns.delete(keptRuns.keys().next().value as string);
 }
 
 export function handle(message: PagesRequest): PagesReply {
