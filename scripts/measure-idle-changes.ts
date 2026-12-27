@@ -31,7 +31,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { type Browser, chromium } from "@playwright/test";
 import WebSocket from "ws";
 import * as Y from "yjs";
-import { CTRL_ROOM } from "../src/shared/constants";
+import { CTRL_ROOM, TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV } from "../src/shared/constants";
 import { PREVIEW_PORT } from "../tests/perf/playwright.config";
 import { PERF_MCP_PORT, PERF_WS_PORT } from "./test-ports";
 
@@ -42,6 +42,13 @@ const BASE = `http://127.0.0.1:${MCP_PORT}`;
 const PAGE = `http://127.0.0.1:${PREVIEW_PORT}`;
 const TOKEN = "measure-token-0123456789abcdef0123456789abcdef";
 const IDLE_MS = Number(process.env.IDLE_MS ?? 180_000);
+if (!Number.isFinite(IDLE_MS) || IDLE_MS < 1000) {
+  console.error(
+    `IDLE_MS must be a number of milliseconds, 1000 or more; got "${process.env.IDLE_MS}".`,
+  );
+  process.exit(1);
+}
+const POLL_MS = 20_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Does anything accept a connection on this loopback port? A plain socket, so no proxy is asked. */
@@ -81,6 +88,7 @@ const server = spawn(process.execPath, [path.join(ROOT, "dist/server/index.js")]
       Object.entries(process.env).filter(([key]) => !key.startsWith("TANDEM_")),
     ),
     TANDEM_NO_SAMPLE: "1", // only the measured file is open
+    [TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV]: "1", // the editor, not the first-run wizard over it
     TANDEM_APP_DATA_DIR: appData,
     TANDEM_PORT: String(WS_PORT),
     TANDEM_MCP_PORT: String(MCP_PORT),
@@ -165,7 +173,7 @@ try {
   for (const child of children) {
     let ready = false;
     for (let i = 0; i < 120 && !ready && !child.state.exited; i++) {
-      ready = await fetch(child.url).then(
+      ready = await fetch(child.url, { signal: AbortSignal.timeout(2000) }).then(
         (r) => r.ok,
         () => false,
       );
@@ -197,21 +205,27 @@ try {
   const idle = async (label: string, ms: number) => {
     for (const room of rooms) Object.assign(room.seen, { changes: 0, where: {} });
     await sleep(ms);
-    const [docRoom, ctrlRoom] = rooms.map(
-      (room) => `${room.seen.changes} ${JSON.stringify(room.seen.where)}`,
+    const [docRoom, ctrlRoom] = rooms.map((room) =>
+      room.seen.changes ? `${room.seen.changes} ${JSON.stringify(room.seen.where)}` : "0",
     );
     console.log(`| ${label} | ${ms / 1000} s | ${docRoom} | ${ctrlRoom} |`);
   };
-  console.log("| Window | Length | Document room changes | Control room changes |");
+  console.log("| Window | Length | Document room updates | Control room updates |");
   console.log("|---|---|---|---|");
-  await idle("no client", 30_000);
+  await idle("watchers only", 30_000);
 
   browser = await chromium.launch(
     process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {},
   );
   const page = await browser.newPage();
   await page.goto(`${PAGE}/`);
-  await page.locator(".ProseMirror").first().waitFor({ timeout: 30_000 });
+  // The editor must show the measured file, or no browser is in its room.
+  await page
+    .locator(".ProseMirror", { hasText: "ordinary text" })
+    .first()
+    .waitFor({ timeout: 30_000 });
+  if (await page.locator('[role="dialog"]').count())
+    throw new Error("a dialog is open over the editor; this measures an idle editor");
   await sleep(10_000); // the page's own start-up writes (mode, tab list) are not idle time
   await idle("browser, document open", IDLE_MS);
 
@@ -243,13 +257,40 @@ try {
   if (!init.includes('"serverInfo"'))
     throw new Error(`the MCP session was refused: ${init.slice(0, 200)}`);
   await rpc("notifications/initialized", {}, true);
-  await rpc("tools/call", { name: "tandem_status", arguments: {} });
+  /** A tool call that must succeed: the body is JSON, or an event stream holding it. */
+  const call = async (name: string, args: unknown) => {
+    const body = await rpc("tools/call", { name, arguments: args });
+    if (/"error"\s*:|"isError"\s*:\s*true/.test(body))
+      throw new Error(`${name} failed: ${body.slice(0, 300)}`);
+    return body;
+  };
+  await call("tandem_status", {});
   await sleep(5000); // the session's first calls are not idle time either
+  // As a real session polls: each poll passes back the cursor the last one returned.
+  let cursor = "start";
+  let polls = 0;
+  let pollError: unknown = null;
   poll = setInterval(() => {
-    rpc("tools/call", { name: "tandem_checkInbox", arguments: {} }).catch(() => {});
-  }, 20_000);
-  await idle("browser + polling MCP session", IDLE_MS);
+    call("tandem_checkInbox", { cursor })
+      .then((body) => {
+        cursor = /\\?"cursor\\?"\s*:\s*\\?"([^"\\]+)/.exec(body)?.[1] ?? cursor;
+        polls++;
+      })
+      .catch((err) => {
+        pollError = err;
+      });
+  }, POLL_MS);
+  await idle(
+    `browser + an MCP session polling \`tandem_checkInbox\` every ${POLL_MS / 1000} s`,
+    IDLE_MS,
+  );
   clearInterval(poll);
+  if (pollError) throw pollError;
+  if (polls < Math.floor(IDLE_MS / POLL_MS) - 1)
+    throw new Error(`only ${polls} poll(s) answered in the window`);
+  console.log(
+    `\n${polls} polls answered in that window; the last cursor was ${cursor === "start" ? "never returned" : "passed back"}.`,
+  );
 
   // Controls: a real change in each room must be counted, or the zeros above mean nothing.
   for (const room of rooms) Object.assign(room.seen, { changes: 0, where: {} });

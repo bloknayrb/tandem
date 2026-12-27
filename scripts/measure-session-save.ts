@@ -18,6 +18,8 @@ import path from "node:path";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import * as Y from "yjs";
 
+// No TANDEM_* setting of the caller's shell changes what a session record holds.
+for (const key of Object.keys(process.env)) if (key.startsWith("TANDEM_")) delete process.env[key];
 const appData = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-measure-save-"));
 process.env.TANDEM_APP_DATA_DIR = appData;
 
