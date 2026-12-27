@@ -16,6 +16,7 @@ import {
 } from "../utils/pmd-pages-mode.svelte.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf } from "../utils/pmd-pdf.js";
+import { offeredTo } from "./pmd-page-edit/apply-layout.js";
 import { cssZoom, editOffered, startPageEdit } from "./pmd-page-edit/mode.js";
 
 /**
@@ -158,7 +159,9 @@ const canEdit = $derived(editOffered(pages, engine, scale));
 let editNote = $state("");
 $effect(() => {
   if (mode === "edit" && !canEdit && pages) {
-    editNote = "Editing on the page isn't available at this zoom.";
+    editNote = offeredTo(pages, engine)
+      ? "Editing on the page isn't available at this zoom."
+      : "Editing on the page isn't available for this document now.";
     setMode("text");
   }
 });

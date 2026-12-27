@@ -93,15 +93,10 @@ export async function applyPageLayout(
   alive: () => boolean = () => true,
   engine: PmdPagesEngine | null = windowEngine(),
 ): Promise<ApplyResult> {
-  const refuse = (reason: Reason): ApplyResult => {
-    // A run the caller has given up on must not clear a newer run's layout:
-    // the plugin key is the same for every run on this editor.
-    if (!editor.isDestroyed && alive())
-      editor.view.dispatch(
-        editor.state.tr.setMeta(pmdPageEditKey, { clear: true } satisfies PageEditMeta),
-      );
-    return { kind: "refused", reason };
-  };
+  // A refusal changes nothing on screen: a layout already applied stays
+  // (still exact for every block it pairs), and the caller decides whether to
+  // ask again or end the mode, which takes the plugin down with everything.
+  const refuse = (reason: Reason): ApplyResult => ({ kind: "refused", reason });
   // Nothing fetched or decoded while an input method composes: asked again later.
   if (editor.view.composing) return { kind: "busy" };
   const pages = await livePages(documentId, ydoc, alive, engine);
@@ -110,7 +105,7 @@ export async function applyPageLayout(
   if (pages.pages > MAX_UNDERLAY_PAGES) return refuse("underlay");
   const faceSet = await loadFaces(documentId, pages.key, alive);
   if (faceSet.kind === "refused") return refuse(faceSet.reason);
-  const runs = await loadRuns(documentId, pages.key, 0, pages.pages, fetch, true);
+  const runs = await loadAllRuns(documentId, pages.key, pages.pages);
   if (!runs || runs.key !== pages.key) return refuse("runs");
   if (!alive() || editor.isDestroyed) return refuse("stale");
   const families = familiesOf(documentId, runs);
@@ -134,6 +129,33 @@ export async function applyPageLayout(
   const meta: PageEditMeta = { apply: { applied, families, underlay } };
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));
   return { kind: "applied", pages, runs };
+}
+
+/** Most pages one runs request may cover (the route's `MAX_RUN_PAGES`; a test pins the two). */
+export const RUN_PAGES_PER_ASK = 16;
+
+/**
+ * Every page's runs, asked in spans the route accepts. Each block comes whole
+ * in every span it has a run on, so blocks are kept once by ordinal. Null if
+ * any span fails or names another key.
+ */
+async function loadAllRuns(
+  documentId: string,
+  key: string,
+  pageCount: number,
+): Promise<RunsReply | null> {
+  if (pageCount < 1) return null;
+  let first: RunsReply | null = null;
+  const blocks = new Map<number, RunsReply["blocks"][number]>();
+  for (let from = 0; from < pageCount; from += RUN_PAGES_PER_ASK) {
+    const count = Math.min(RUN_PAGES_PER_ASK, pageCount - from);
+    const r = await loadRuns(documentId, key, from, count, fetch, true);
+    if (!r || r.key !== key) return null;
+    first ??= r;
+    for (const b of r.blocks) if (!blocks.has(b.ordinal)) blocks.set(b.ordinal, b);
+  }
+  if (!first) return null;
+  return { ...first, blocks: [...blocks.values()].sort((a, b) => a.ordinal - b.ordinal) };
 }
 
 /** The document's faces loaded for `key`, and the set the families are read from. */

@@ -17,8 +17,18 @@ import { WholePixelAdvances } from "./probes.js";
 /** Quiet time after an edit before the page is laid out again. */
 export const RELAYOUT_AFTER_MS = 1500;
 
-/** Stale runs in a row (a race, asked again) before the mode gives up. */
+/** Refused runs in a row (each asked again) before the mode gives up. */
 const MAX_STALE = 5;
+
+/** Refusals that say nothing about whether the page can be drawn. */
+const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]> = new Set([
+  "stale",
+  "behind",
+  "no-pages",
+  "faces",
+  "runs",
+  "underlay",
+]);
 
 /** The root's CSS zoom, the scale the pass snaps lengths to (1/64 px of it). */
 export function cssZoom(): number {
@@ -86,9 +96,11 @@ export function startPageEdit(
     }
     running = applyPageLayout(editor, documentId, ydoc, () => live)
       .then((res) => {
-        // "stale" while the mode is live is a race (another face sync, an edit
-        // during the fetch), not a page that can't be drawn: asked again.
-        if (res.kind === "refused" && live && res.reason === "stale" && ++staleRuns <= MAX_STALE)
+        // A race (another face sync, an edit or a new layout during the fetch,
+        // the server still behind, one failed request) is asked again after
+        // the quiet time, keeping any layout already on screen; only the
+        // server no longer offering it, or too many in a row, ends the mode.
+        if (res.kind === "refused" && live && TRANSIENT.has(res.reason) && ++staleRuns <= MAX_STALE)
           onUpdate();
         else if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
         else if (res.kind === "busy" && live) onUpdate();
