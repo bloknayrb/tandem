@@ -563,6 +563,7 @@ const FAN_OUT = [
   // open.ts (it cannot be laundered through the annotation-wiring row:
   // mcp/annotations.ts re-exports everything EXCEPT anchoredRange).
   "server/documents/open.ts -> server/positions.ts (value) x1",
+  "server/documents/open.ts -> server/rel-pos-flat.ts (value) x1",
   "server/documents/open.ts -> server/session/manager.ts (value) x1",
   "server/documents/open.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/open.ts -> shared/constants.ts (value) x1",

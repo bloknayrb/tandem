@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import {
-  flatOffsetToRelPos,
-  populateYDoc,
-  relPosToFlatOffset,
-} from "../../src/server/mcp/document.js";
+import { flatOffsetToRelPos, populateYDoc } from "../../src/server/mcp/document.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import { off } from "../helpers/positions.js";
 
 // Tests server-side RelativePosition round-trip logic used by the client's annotation extension.

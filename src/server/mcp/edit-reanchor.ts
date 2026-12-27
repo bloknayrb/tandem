@@ -27,12 +27,8 @@ import type { DocumentRange, FlatOffset, RelativeRange } from "../../shared/posi
 import { snapshotContradicts } from "../../shared/snapshot.js";
 import type { Annotation } from "../../shared/types.js";
 import { docHash } from "../annotations/doc-hash.js";
-import {
-  anchoredRange,
-  describeRangeFailure,
-  relPosToFlatOffset,
-  remapRangeAcrossReplacement,
-} from "../positions.js";
+import { anchoredRange, describeRangeFailure, remapRangeAcrossReplacement } from "../positions.js";
+import { flatStartIndexGetter, relPosToFlatOffset } from "../rel-pos-flat.js";
 import { collectAnnotations } from "./annotations.js";
 import { extractText } from "./document-model.js";
 
@@ -54,10 +50,12 @@ export interface LiveAnchor {
  */
 export function captureLiveAnchors(doc: Y.Doc, filePath: string): LiveAnchor[] {
   const out: LiveAnchor[] = [];
+  // One body walk for the whole pass: nothing here writes.
+  const getIndex = flatStartIndexGetter(doc);
   for (const ann of collectAnnotations(doc.getMap(Y_MAP_ANNOTATIONS), docHash(filePath))) {
     if (!ann.relRange) continue;
-    const liveFrom = relPosToFlatOffset(doc, ann.relRange.fromRel);
-    const liveTo = relPosToFlatOffset(doc, ann.relRange.toRel);
+    const liveFrom = relPosToFlatOffset(doc, ann.relRange.fromRel, getIndex);
+    const liveTo = relPosToFlatOffset(doc, ann.relRange.toRel, getIndex);
     if (liveFrom === null || liveTo === null) continue;
     if (liveFrom === liveTo && ann.range.from !== ann.range.to) continue;
     out.push({ ann, relRange: ann.relRange, range: { from: liveFrom, to: liveTo } });
@@ -77,10 +75,12 @@ export function reanchorOrphaned(
   to: FlatOffset,
   newLength: number,
 ): void {
+  // Its own index: the edit ran between the capture and here.
+  const getIndex = flatStartIndexGetter(doc);
   const orphaned = captured.filter(
     (e) =>
-      relPosToFlatOffset(doc, e.relRange.fromRel) === null ||
-      relPosToFlatOffset(doc, e.relRange.toRel) === null,
+      relPosToFlatOffset(doc, e.relRange.fromRel, getIndex) === null ||
+      relPosToFlatOffset(doc, e.relRange.toRel, getIndex) === null,
   );
   if (orphaned.length === 0) return;
   withMcp(doc, () => {

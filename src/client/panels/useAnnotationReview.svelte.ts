@@ -1,5 +1,4 @@
 import type { JSONContent, Editor as TiptapEditor } from "@tiptap/core";
-import type { Node as PmNode } from "@tiptap/pm/model";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { onDestroy } from "svelte";
@@ -7,10 +6,9 @@ import * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants";
 import { withBrowser } from "../../shared/origins";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
-import type { PmRangeResult } from "../../shared/positions/index";
 import type { SanitizationEvent } from "../../shared/sanitize";
 import { sanitizeAnnotation } from "../../shared/sanitize";
-import { isSnapshotTruncated, snapshotContradicts } from "../../shared/snapshot";
+import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { isPendingReviewTarget } from "../../shared/types";
 import { SKIP_AUTO_DISMISS_META } from "../editor/extensions/annotation-auto-dismiss";
@@ -23,7 +21,7 @@ import {
   literalInlineContent,
   literalRestoreContent,
 } from "../editor/utils/literal-content";
-import { annotationToPmRange, flatTextForPmRange, pmDocFlatText } from "../positions";
+import { annotationToPmRange, pmDocFlatText } from "../positions";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { setsEqual } from "../utils/sets";
 import {
@@ -38,6 +36,7 @@ import {
   revertedToPending,
   withoutResolutionProvenance,
 } from "./resolution-provenance";
+import { checkSuggestionTarget, isTargetRefused, targetLookup } from "./suggestion-target";
 
 /** Why undo refused, permanently. See `onUndoFailed`. */
 export type UndoDeclineReason = "truncated-snapshot" | "block-structure";
@@ -302,57 +301,6 @@ function applyAsBlocks(
       .run(),
   );
 }
-
-export type SuggestionTargetCheck =
-  | { kind: "unresolvable" }
-  | { kind: "unverifiable" | "unverified" | "contradicted" | "ok"; resolved: PmRangeResult };
-
-/**
- * What a suggestion's target reads as, against the document as it is now.
- *
- * The ONE check behind both sides of #1632: `applySuggestion` refuses on it at
- * click time, and `isTargetLost` asks it at render time so the card can disable
- * Accept before the click. Two copies would be two answers to "will Accept
- * work?". {@link isTargetRefused} is the one reading of the answer.
- *
- * Deliberately blind to `suggestedText`: a reply's proposal rewrites the
- * PARENT's range against the parent's snapshot, so a parent with no
- * `suggestedText` of its own still needs a verdict. `applySuggestion` keeps its
- * own `suggestedText` guard.
- *
- * `flat` is `pmDocFlatText(pmDoc)`, passed when checking many records against
- * one document.
- *
- * **`unverifiable` (#2360)** is a USER comment whose rewrite could not be
- * checked or could not be undone: no `textSnapshot`, or a truncated one. A
- * browser-made comment never has a snapshot, and the only thing that rewrites
- * its range is a Claude reply rewrite — which then has nothing to verify the
- * target against (the probe in `reply-rewrite-user-card.test.ts` overwrote a
- * shifted span) and nothing for Undo to put back (undo restores from the
- * snapshot, and declines a truncated one permanently). Its anchor is no help:
- * the server's lazy attach mints a `relRange` over the stored flat range on
- * Claude's first read, and with no snapshot to gate on it mints over whatever
- * the stale offsets cover by then. A Claude record with no snapshot stays
- * `unverified` — legacy, applied unchecked by a recorded decision (see
- * `applySuggestion`).
- */
-export function checkSuggestionTarget(
-  ann: Annotation,
-  pmDoc: PmNode,
-  ydoc: Y.Doc | null,
-  flat?: string,
-): SuggestionTargetCheck {
-  const resolved = annotationToPmRange(ann, pmDoc, ydoc);
-  if (!resolved) return { kind: "unresolvable" };
-  if (isUnverifiableTarget(ann)) return { kind: "unverifiable", resolved };
-  if (ann.textSnapshot === undefined) return { kind: "unverified", resolved };
-  const actual = flatTextForPmRange(pmDoc, resolved.from, resolved.to, flat);
-  return { kind: snapshotContradicts(ann, actual) ? "contradicted" : "ok", resolved };
-}
-
-/** The target alone makes Accept fail. `unverified` (legacy, no snapshot) applies. */
-export const isTargetRefused = (check: SuggestionTargetCheck): boolean =>
-  check.kind === "unresolvable" || check.kind === "contradicted" || check.kind === "unverifiable";
 
 /**
  * Apply an annotation's replacement text in the editor.
@@ -1078,6 +1026,8 @@ export function useAnnotationReview({
         if (isAcceptableReplyRewrite(reply)) proposed.set(reply.annotationId, reply);
       }
       let flat: string | undefined;
+      // This runs on every document change: one lookup for the pass.
+      const lookup = targetLookup(ydoc, pmDoc);
       for (const ann of getAnnotations()) {
         // A user card's own Accept never shows, but a Claude rewrite in its
         // thread does (#2360), and that button needs the verdict too.
@@ -1092,7 +1042,8 @@ export function useAnnotationReview({
         }
         try {
           flat ??= pmDocFlatText(pmDoc);
-          if (isTargetRefused(checkSuggestionTarget(ann, pmDoc, ydoc, flat))) lost.add(ann.id);
+          if (isTargetRefused(checkSuggestionTarget(ann, pmDoc, ydoc, flat, lookup)))
+            lost.add(ann.id);
         } catch {
           // A check that throws gives no verdict, so Accept stays live and
           // `applySuggestion`, which catches the same throw, stays the gate.

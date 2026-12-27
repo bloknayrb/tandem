@@ -53,6 +53,8 @@ vi.mock("@tiptap/core", () => ({
 
 // Mock positions so ranges resolve to simple flat values
 vi.mock(import("../../src/client/positions"), () => ({
+  // The build makes one per pass and hands it to the doubled resolver, which ignores it.
+  pmAnchorLookup: () => () => null,
   relRangeToPmPositions: () => null,
   // `PmPos` is a branded number; the double hands back a plain one.
   flatOffsetToPmPos: (_doc: unknown, offset: { value: number } | number) =>

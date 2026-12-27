@@ -8,7 +8,7 @@ import { toPmPos } from "../../../shared/positions/types";
 import { anchorFlatRange } from "../../../shared/positions/ydoc";
 import type { AuthorshipRange } from "../../../shared/types";
 import { pieceId } from "../../../shared/utils";
-import { pmSelectionToFlat, relRangeToPmPositions } from "../../positions";
+import { pmAnchorLookup, pmSelectionToFlat, relRangeToPmPositions } from "../../positions";
 import type { PmRange } from "./put-back";
 
 /** One of the AI's colours inside an edit, as offsets from the edit's start. */
@@ -62,10 +62,11 @@ export function clearColors(
   if (cuts.length === 0) return taken;
   const gone: string[] = [];
   const kept = new Map<string, AuthorshipRange>();
+  const lookup = pmAnchorLookup(ydoc, doc);
   map.forEach((value, key) => {
     const entry = value as AuthorshipRange | undefined;
     if (entry?.author !== "claude" || !entry.relRange) return;
-    const at = relRangeToPmPositions(ydoc, doc, entry.relRange);
+    const at = relRangeToPmPositions(ydoc, doc, entry.relRange, lookup);
     const hit = at ? cuts.filter((cut) => cut.from < at.to && at.from < cut.to) : [];
     if (!at || hit.length === 0) return;
     gone.push(key);

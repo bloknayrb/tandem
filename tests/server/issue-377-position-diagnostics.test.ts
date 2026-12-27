@@ -67,9 +67,9 @@ import {
   anchoredRange,
   flatOffsetToRelPos,
   refreshRange,
-  relPosToFlatOffset,
   resolveToElement,
 } from "../../src/server/positions.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import { toFlatOffset } from "../../src/shared/positions/index.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { makeDoc, makeMarkdownDoc } from "../helpers/ydoc-factory.js";

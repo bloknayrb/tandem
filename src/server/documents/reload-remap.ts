@@ -120,7 +120,8 @@ import {
   anchoredRange,
   captureSnapshotFromText,
   describeRangeFailure,
-  refreshRange,
+  type RangeRead,
+  rangeReader,
   splitsSurrogatePair,
   storedRangeStillMatches,
 } from "../positions.js";
@@ -424,12 +425,9 @@ function clampRange(range: DocumentRange, length: number): DocumentRange {
   return { from, to };
 }
 
-/**
- * The old range for a record, from `refreshRange` run against the OLD fragment
- * with no map (so it writes nothing). See the module header for `trusted`.
- */
-function entryFor(raw: unknown, ann: Annotation, ydoc: Y.Doc, oldText: string): RemapEntry {
-  const result = refreshRange(ann, ydoc, undefined, () => oldText);
+/** A record's old range, read (never written) off the OLD fragment. `trusted`: module header. */
+function entryFor(raw: unknown, ann: Annotation, read: RangeRead, oldText: string): RemapEntry {
+  const result = read(ann);
   switch (result.kind) {
     case "ok":
     case "updated":
@@ -486,6 +484,7 @@ export function captureRemapInput(ydoc: Y.Doc, filePath: string): RemapInput {
   reconcileAnnotationKeys(ydoc);
   const { text: oldText, breaks: oldBreaks } = extractTextWithBreaks(ydoc);
   const entries = new Map<string, RemapEntry>();
+  const read = rangeReader(ydoc, oldText);
   const hash = docHash(filePath);
   ydoc.getMap(Y_MAP_ANNOTATIONS).forEach((raw, key) => {
     // Identity is the map key: a record stored under K with a stale `id: X` is
@@ -494,7 +493,7 @@ export function captureRemapInput(ydoc: Y.Doc, filePath: string): RemapInput {
     // value, because `applyRemap`'s `current === entry.raw` is a reference check.
     const sanitized = key === "" ? null : sanitizeFor(raw, hash);
     if (!sanitized) return;
-    entries.set(key, entryFor(raw, atMapKey(key, sanitized), ydoc, oldText));
+    entries.set(key, entryFor(raw, atMapKey(key, sanitized), read, oldText));
   });
   return { oldText, oldBreaks, entries, filePath };
 }

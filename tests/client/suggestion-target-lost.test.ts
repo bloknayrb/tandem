@@ -31,9 +31,9 @@ import {
   isAcceptBlocked,
 } from "../../src/client/panels/annotation-context-menu";
 import CommentThread from "../../src/client/panels/CommentThread.svelte";
+import { checkSuggestionTarget } from "../../src/client/panels/suggestion-target";
 import {
   applySuggestion,
-  checkSuggestionTarget,
   type UseAnnotationReviewReturn,
   useAnnotationReview,
 } from "../../src/client/panels/useAnnotationReview.svelte";

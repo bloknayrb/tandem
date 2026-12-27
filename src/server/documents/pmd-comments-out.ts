@@ -32,7 +32,7 @@ import { isClaudeFacing } from "../annotations/projection.js";
 import type { CommentsOut, OutComment } from "../file-io/pmd/comments-out.js";
 import { extractText } from "../mcp/document-model.js";
 import { hideFromAI, readModeState } from "../mode.js";
-import { refreshRange } from "../positions.js";
+import { rangeReader } from "../positions.js";
 import { placeFinder } from "./pmd-save-spot.js";
 
 /** The id a comment or answer of ours has in the file. */
@@ -146,10 +146,11 @@ export function outgoingComments(doc: Y.Doc, { answer, name, ids }: CommentChoic
 
   const text = extractText(doc);
   const finder = placeFinder(doc, text);
+  const read = rangeReader(doc, text);
   const placeOf = (a: Annotation) => {
     // A damaged record has no range to refresh. It costs the place, not the save.
     if (!a.range) return undefined;
-    const now = refreshRange(a, doc, undefined, () => text);
+    const now = read(a);
     if (now.kind === "degraded" || now.kind === "failed") return undefined;
     return finder.placeOf(now.annotation.range.from, now.annotation.range.to);
   };

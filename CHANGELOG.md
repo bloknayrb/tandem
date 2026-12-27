@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Long documents with many comments are much faster.** Tandem used to search the document from its first line once for every comment, each time Claude read the comments and each time you typed, and to measure every heading each time you scrolled. On a 5 MB document with 300 comments, Claude now reads the comments in under 0.1 seconds (was 3.7), scrolling is smooth (was two frames a second), a new comment shows in the margin in about a second (was 20), and typing is about twice as fast. Short documents were already fast and are unchanged.
+
 ### Fixed
 
+- **The outline marks the right section when one is collapsed.** With a section collapsed, the outline could mark a heading hidden inside it as the one you were reading. It now marks the collapsed heading.
 - **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.
 - **An update put off because the server stopped also mentions unapplied raw Markdown edits**, which would have held back the next try.
 

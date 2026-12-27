@@ -13,7 +13,7 @@
  * Low-level (escape hatches):
  *   - resolveToElement()     — flat offset → Y.Doc element position
  *   - flatOffsetToRelPos()   — flat offset → serialized RelativePosition
- *   - relPosToFlatOffset()   — serialized RelativePosition → flat offset
+ *   - relPosToFlatOffset()   — serialized RelativePosition → flat offset (`rel-pos-flat.ts`)
  */
 
 import * as Y from "yjs";
@@ -27,26 +27,18 @@ import type {
   RangeValidation,
   RefreshResult,
   RelativeRange,
-  SerializedRelPos,
 } from "../shared/positions/index.js";
 import { toFlatOffset } from "../shared/positions/index.js";
 import {
   anchorFlatRange,
-  childrenOf,
   flatOffsetToRelPos,
-  getElementTextLength,
-  getHeadingPrefixLength,
   rangeOverlapsHeadingPrefix,
   resolveToElement,
 } from "../shared/positions/ydoc.js";
 import { SNAPSHOT_CAP, snapshotContradicts } from "../shared/snapshot.js";
 import type { Annotation } from "../shared/types.js";
-import {
-  collectXmlTexts,
-  extractText,
-  type FlatBreak,
-  flatDocLength,
-} from "./mcp/document-model.js";
+import { extractText, type FlatBreak, flatDocLength } from "./mcp/document-model.js";
+import { type FlatStartIndex, flatStartIndexGetter, relPosToFlatOffset } from "./rel-pos-flat.js";
 
 // Moved to `src/shared/positions/ydoc.ts` — see that file's header for why the
 // move is a leaf extraction rather than a file move. Re-exported so existing
@@ -56,57 +48,6 @@ export { anchorFlatRange, flatOffsetToRelPos, resolveToElement };
 // ---------------------------------------------------------------------------
 // Low-level: element resolution
 // ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Low-level: RelativePosition conversion
-// ---------------------------------------------------------------------------
-
-/**
- * Resolve a JSON-serialized Yjs RelativePosition back to a flat text offset.
- * Returns null if the referenced content was deleted.
- */
-export function relPosToFlatOffset(doc: Y.Doc, relPosJson: SerializedRelPos): FlatOffset | null {
-  let absPos;
-  try {
-    const rpos = Y.createRelativePositionFromJSON(relPosJson);
-    absPos = Y.createAbsolutePositionFromRelativePosition(rpos, doc);
-  } catch (err) {
-    if (!(err instanceof TypeError) && !(err instanceof SyntaxError)) {
-      console.error("[positions] relPosToFlatOffset: unexpected error resolving relRange:", err);
-    }
-    return null;
-  }
-  if (!absPos) return null;
-
-  // `childrenOf`, not `fragment.get(i)`: with no search marker on the body fragment an
-  // index loop was Θ(blocks²) per annotation (#2624); now O(blocks × annotations) per reopen.
-  const children = childrenOf(doc.getXmlFragment("default"));
-  let accumulated = 0;
-
-  for (let i = 0; i < children.length; i++) {
-    const node = children[i];
-    if (!(node instanceof Y.XmlElement)) continue;
-
-    const prefixLen = getHeadingPrefixLength(node);
-
-    const xmlTexts = collectXmlTexts(node);
-    for (const { xmlText, offsetFromStart } of xmlTexts) {
-      if (xmlText === absPos.type) {
-        return toFlatOffset(accumulated + prefixLen + offsetFromStart + absPos.index);
-      }
-    }
-
-    accumulated += prefixLen + getElementTextLength(node);
-    if (i < children.length - 1) {
-      accumulated += 1;
-    }
-  }
-
-  console.error(
-    "[positions] relPosToFlatOffset: absPos resolved but no matching XmlText found in traversal",
-  );
-  return null;
-}
 
 // ---------------------------------------------------------------------------
 // High-level: range validation
@@ -916,13 +857,16 @@ function memoizedDocText(ydoc: Y.Doc): () => string {
  * range clamped into the document ({@link clampToFlatLength}, #2188).
  *
  * `getText` is internal plumbing, not a public option — omit it and each call
- * memoizes its own. `refreshAllRanges` passes one shared getter.
+ * memoizes its own. `refreshAllRanges` passes one shared getter. `getIndex` is
+ * the same kind of plumbing for the anchor lookups (`flatStartIndexGetter`):
+ * pass one only from a loop that writes no body between its calls.
  */
 export function refreshRange(
   ann: Annotation,
   ydoc: Y.Doc,
   map?: Y.Map<unknown>,
   getText?: () => string,
+  getIndex?: () => FlatStartIndex,
 ): RefreshResult {
   const docText = getText ?? memoizedDocText(ydoc);
 
@@ -942,8 +886,8 @@ export function refreshRange(
   }
 
   // Resolve relRange to current flat offsets
-  const newFrom = relPosToFlatOffset(ydoc, ann.relRange.fromRel);
-  const newTo = relPosToFlatOffset(ydoc, ann.relRange.toRel);
+  const newFrom = relPosToFlatOffset(ydoc, ann.relRange.fromRel, getIndex);
+  const newTo = relPosToFlatOffset(ydoc, ann.relRange.toRel, getIndex);
   if (newFrom === null || newTo === null) {
     if (newFrom !== null || newTo !== null) {
       console.error(
@@ -1017,6 +961,18 @@ export function refreshRange(
 }
 
 /**
+ * `refreshRange` for many records against ONE unchanged document, writing
+ * nothing: the caller's flat `text` and one body index serve every call. Sound
+ * only while nothing writes the body between calls, which is the same ground a
+ * caller already stands on to pass one hoisted `text`.
+ */
+export type RangeRead = (ann: Annotation) => RefreshResult;
+export function rangeReader(ydoc: Y.Doc, text: string): RangeRead {
+  const getIndex = flatStartIndexGetter(ydoc);
+  return (ann) => refreshRange(ann, ydoc, undefined, () => text, getIndex);
+}
+
+/**
  * Refresh all annotations in a batch, wrapping Y.Map writes in a transaction.
  *
  * When `skipTransact` is true, writes happen inline without wrapping a
@@ -1040,9 +996,12 @@ export function refreshAllRanges(
   // most once per call, and not at all when no annotation reaches a guard arm
   // (#1764). Sound because this loop writes only annotation records.
   const getText = memoizedDocText(ydoc);
+  // And ONE index of where each body text starts, for the same reason and on
+  // the same ground: without it every live anchor walked the body from the top.
+  const getIndex = flatStartIndexGetter(ydoc);
   const run = () => {
     for (const ann of annotations) {
-      results.push(refreshRange(ann, ydoc, map, getText));
+      results.push(refreshRange(ann, ydoc, map, getText, getIndex));
     }
   };
   if (opts?.skipTransact) {

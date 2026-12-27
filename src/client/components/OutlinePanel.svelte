@@ -5,10 +5,12 @@ import { untrack } from "svelte";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
+import { headingCollapseKey } from "../editor/extensions/heading-collapse";
 import { getDisplayAuthor } from "../panels/annotation-card-helpers";
 import type { FilterAuthor, FilterStatus, FilterType } from "../panels/FilterBar.svelte";
-import { annotationToPmRange } from "../positions";
+import { annotationToPmRange, pmAnchorLookup } from "../positions";
 import type { HeadingEntry } from "../utils/headings";
+import { collapsedHeadingPositions, sectionAtThreshold } from "./outline-scroll-spy";
 
 interface Props {
   editor: Editor | null;
@@ -100,15 +102,27 @@ $effect(() => {
     // except the topmost, freezing scrollSpyIndex at 0.
     const referenceTop = scrollEl?.getBoundingClientRect().top ?? 0;
     const threshold = referenceTop + 48;
-    let activeIdx = -1;
-    for (let i = 0; i < headings.length; i++) {
-      try {
-        const coords = ed.view.coordsAtPos(headings[i].pos + 1);
-        if (coords.top <= threshold) activeIdx = i;
-      } catch {
-        // pos may be stale after a concurrent edit
-      }
-    }
+    // A heading inside a collapsed section is not drawn: it measures as a zero
+    // box at the top of the screen, which used to make the LAST hidden heading
+    // the current section. The reader is in the collapsed heading above it.
+    const hidden = collapsedHeadingPositions(headingCollapseKey.getState(ed.state));
+    const view = ed.view;
+    const topOf = (i: number): number | null => {
+      const pos = headings[i].pos;
+      // Throws for a position past the end after a concurrent edit.
+      const coords = view.coordsAtPos(pos + 1);
+      if (coords.top !== 0 || coords.bottom !== 0 || coords.left !== 0) return coords.top;
+      // All zeros: the heading opens with text that is not drawn (a hidden
+      // marker or attribute block). The block's own box still says where it is.
+      const box = (view.nodeDOM(pos) as Element | null)?.getBoundingClientRect?.();
+      return box && (box.width > 0 || box.height > 0) ? box.top : null;
+    };
+    let activeIdx = sectionAtThreshold(
+      headings.length,
+      (i) => hidden.has(headings[i].pos),
+      topOf,
+      threshold,
+    );
     // The page's top margin keeps a heading that opens the document below the
     // threshold until you scroll, but there is nothing before it to be reading.
     if (activeIdx === -1 && headings[0].pos === 0) activeIdx = 0;
@@ -120,8 +134,9 @@ $effect(() => {
 
   scrollEl?.addEventListener("scroll", updateScrollSpy);
   // Text size and panel width can reflow the current section without scrolling.
-  // Typing resizes the document on every line wrap, so wait for it to settle:
-  // the sweep measures every heading.
+  // Typing resizes the document on every line wrap, so wait for it to settle.
+  // (This effect also re-runs, and measures once, whenever `headings` is a new
+  // array, which is every document-changing transaction.)
   let reflowTimer: ReturnType<typeof setTimeout> | undefined;
   const observer =
     onSectionChange && typeof ResizeObserver !== "undefined"
@@ -182,6 +197,8 @@ const headingAnnotationCounts = $derived.by(() => {
 
   // Single pass: resolve all annotation PM positions, then bucket per heading.
   const annPositions: number[] = [];
+  const pmDoc = ed.state.doc;
+  const lookup = ydoc ? pmAnchorLookup(ydoc, pmDoc) : undefined;
   for (const ann of annotations) {
     // Mirror all three active filters so counts match the side panel.
     if (activeFilterType !== "all") {
@@ -205,7 +222,7 @@ const headingAnnotationCounts = $derived.by(() => {
       // bucketed under the wrong heading after a local edit moved text.
       // Null-guarded rather than `!` (which would throw into this catch) or
       // `?.from` (which would push `undefined` into a number[]).
-      const resolved = annotationToPmRange(ann, ed.state.doc, ydoc);
+      const resolved = annotationToPmRange(ann, pmDoc, ydoc, lookup);
       if (!resolved) continue; // same skip the catch performs
       annPositions.push(resolved.from);
     } catch {

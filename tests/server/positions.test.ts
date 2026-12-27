@@ -7,12 +7,12 @@ import {
   flatOffsetToRelPos,
   refreshAllRanges,
   refreshRange,
-  relPosToFlatOffset,
   remapRangeAcrossReplacement,
   resolveToElement,
   validateFlatRange,
   validateRange,
 } from "../../src/server/positions.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import type {
   FlatOffset,
   RangeValidation,

@@ -46,7 +46,7 @@ import { decodePmd } from "../file-io/pmd-adapter.js";
 import { readRegularFile } from "../file-io/regular-file.js";
 import { extractTextWithBreaks } from "../mcp/document-model.js";
 import { pushNotification } from "../notifications.js";
-import { anchoredRange, captureSnapshotFromText, refreshRange } from "../positions.js";
+import { anchoredRange, captureSnapshotFromText, rangeReader } from "../positions.js";
 import { getDocument } from "../yjs/provider.js";
 import { mirrorCommentChoice } from "./pmd-comment-choice.js";
 import { ownCommentKeys } from "./pmd-comments-out.js";
@@ -417,6 +417,7 @@ function timeOf(date: string | undefined): number {
 function anchorMaker(doc: Y.Doc) {
   const { text, breaks } = extractTextWithBreaks(doc);
   const find = placeFinder(doc, text);
+  const read = rangeReader(doc, text);
 
   const at = (from: number, to: number): Anchor | undefined => {
     const r = anchoredRange(doc, toFlatOffset(from), toFlatOffset(to), undefined, {
@@ -451,7 +452,7 @@ function anchorMaker(doc: Y.Doc) {
     make,
     /** The note's new anchor, or undefined to leave the one it has. */
     update(note: Annotation, place: TreePlace | undefined): Anchor | undefined {
-      const now = refreshRange(note, doc, undefined, () => text);
+      const now = read(note);
       if (now.kind === "degraded" || now.kind === "failed") return make(place);
       const { from, to } = now.annotation.range;
       const found = place && find(place);

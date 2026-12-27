@@ -34,7 +34,8 @@ import { docHash } from "../annotations/doc-hash.js";
 import { isClaudeFacing } from "../annotations/projection.js";
 import { nextRev } from "../annotations/schema.js";
 import { isLocalModelRecord } from "../models/local-period.js";
-import { anchoredRange, describeRangeFailure, relPosToFlatOffset } from "../positions.js";
+import { anchoredRange, describeRangeFailure } from "../positions.js";
+import { flatStartIndexGetter, relPosToFlatOffset } from "../rel-pos-flat.js";
 import { collectAnnotations } from "./annotations.js";
 import { extractText } from "./document-model.js";
 import { YDocStore } from "./document-store.js";
@@ -57,12 +58,14 @@ export function captureDeletionCandidates(
   if (from === to) return [];
   const out: DeletionCandidate[] = [];
   let text: string | undefined;
+  // One index for the loop, which only reads: it runs before the edit is applied.
+  const getIndex = flatStartIndexGetter(doc);
   for (const ann of collectAnnotations(doc.getMap(Y_MAP_ANNOTATIONS), docHash(filePath))) {
     if (!isCandidate(ann)) continue;
     const relRange = ann.relRange;
     if (!relRange) continue;
-    const liveFrom = relPosToFlatOffset(doc, relRange.fromRel);
-    const liveTo = relPosToFlatOffset(doc, relRange.toRel);
+    const liveFrom = relPosToFlatOffset(doc, relRange.fromRel, getIndex);
+    const liveTo = relPosToFlatOffset(doc, relRange.toRel, getIndex);
     if (liveFrom === null || liveTo === null || liveFrom >= liveTo) continue;
     if (liveFrom < from || liveTo > to) continue;
     // Materialized once, and only when some record is a candidate.

@@ -9,7 +9,12 @@ import {
 } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { sliceCodeUnitsSafe } from "../notifications/notification-text";
-import { annotationToPmRange, flatTextForPmRange, pmDocFlatText } from "../positions";
+import {
+  annotationToPmRange,
+  flatTextForPmRange,
+  pmAnchorLookup,
+  pmDocFlatText,
+} from "../positions";
 import type { ExportItem } from "./comments-export";
 
 /** Longest excerpt of the document one item quotes. */
@@ -104,9 +109,10 @@ export function collectExportItems(
   ydoc: Y.Doc,
 ): ExportItem[] {
   const flat = pmDocFlatText(pmDoc);
+  const lookup = pmAnchorLookup(ydoc, pmDoc);
   const placed = annotations.map((raw) => {
     const ann = withTextFields(raw);
-    const range = annotationToPmRange(ann, pmDoc, ydoc);
+    const range = annotationToPmRange(ann, pmDoc, ydoc, lookup);
     const text = range ? flatTextForPmRange(pmDoc, range.from, range.to, flat) : "";
     return {
       at: range?.from ?? Number.POSITIVE_INFINITY,
