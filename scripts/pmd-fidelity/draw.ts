@@ -1,8 +1,12 @@
 /**
  * The browser half of the fidelity check: draws a sample's runs the way the
- * editable page will (one text node per word, each gap an empty inline-block
- * set by `src/shared/pmd/page-gaps.ts`), then measures every word's start, end
- * and baseline against the page origin with `Range`.
+ * editable page does (one text node per word; each gap its own separator
+ * text, the first character carrying the letter-spacing that brings the next
+ * word to its record start and the rest drawn with no width, as
+ * `src/shared/pmd/page-model.ts` lays it out; a word split in two runs an
+ * empty inline-block), with lengths from `src/shared/pmd/page-gaps.ts`, then
+ * measures every word's start, end and baseline against the page origin with
+ * `Range`.
  *
  * `drawAndMeasure` is serialized into the page by Playwright, so it may use
  * nothing from this module's scope: the gap functions arrive as `window.__gaps`
@@ -23,6 +27,8 @@ export interface DrawInput {
   }[];
   /** Each laid-out line's runs, by index into `runs`, in x order. */
   lines: number[][];
+  /** Per line, per gap: what stands between the two words (`Sample.separators`). */
+  separators: string[][];
   /** The grid a LayoutUnit is snapped to: the CSS zoom, or 1 under a device pixel ratio. */
   snapZoom: number;
   /** CSS zoom on the root (1 when the scale is a device pixel ratio). */
@@ -118,13 +124,18 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     /** Each text's run and word. */
     refs: [number, number][];
     gaps: HTMLSpanElement[];
+    /** Per gap: whether it is separator text (letter-spacing) rather than an empty box. */
+    textual: boolean[];
+    /** Per textual gap: its first character's own advance, read with no letter-spacing. */
+    advance: number[];
     baseline: number;
   }
   const style = (run: DrawInput["runs"][number]) => {
     const feats = run.features.map(([t, v]) => `"${t}" ${v}`).join(",") || "normal";
     return `font-family:${families[run.face]};font-size:${run.size}pt;font-feature-settings:${feats};color:#${run.colour}`;
   };
-  const lines: Line[] = input.lines.map((ids) => {
+  const lines: Line[] = input.lines.map((ids, li) => {
+    const seps = input.separators[li] ?? [];
     const first = input.runs[ids[0]];
     const div = document.createElement("div");
     div.style.cssText = `position:absolute;left:${first.words[0].x * PX}px;top:0;line-height:normal;${style(first)}`;
@@ -138,6 +149,8 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       xs: [],
       refs: [],
       gaps: [],
+      textual: [],
+      advance: [],
       baseline: first.baseline,
     };
     for (const id of ids) {
@@ -146,11 +159,28 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       span.style.cssText = style(run);
       run.words.forEach((w, k) => {
         if (line.texts.length > 0) {
+          const sep = seps[line.gaps.length] ?? " ";
           const gap = document.createElement("span");
-          gap.style.cssText = "display:inline-block;width:0;height:0";
+          const holder = k > 0 ? span : div;
+          if (sep === "") {
+            gap.style.cssText = "display:inline-block;width:0;height:0";
+            holder.append(gap);
+          } else {
+            // The first character keeps its glyph; the rest have no width.
+            gap.textContent = sep[0];
+            holder.append(gap);
+            for (const ch of sep.slice(1)) {
+              const zero = document.createElement("span");
+              zero.style.cssText =
+                "display:inline-block;width:0;overflow:clip;white-space:pre;vertical-align:baseline";
+              zero.textContent = ch;
+              holder.append(zero);
+            }
+          }
           // A gap inside a run sits in the run's span; one across two runs sits between them.
-          (k > 0 ? span : div).append(gap);
           line.gaps.push(gap);
+          line.textual.push(sep !== "");
+          line.advance.push(0);
         }
         if (k === 0) div.append(span);
         const t = document.createTextNode(w.text);
@@ -183,7 +213,12 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     const o = origin();
     return { left: (b.left - o.left) / scale, right: (b.right - o.left) / scale };
   };
-  const set = (el: HTMLElement, g: { width: number; marginStart: number }) => {
+  const set = (l: Line, k: number, g: { width: number; marginStart: number }) => {
+    const el = l.gaps[k];
+    if (l.textual[k]) {
+      el.style.letterSpacing = `${g.width + g.marginStart - l.advance[k]}px`;
+      return;
+    }
     el.style.width = `${g.width}px`;
     el.style.marginInlineStart = `${g.marginStart}px`;
   };
@@ -200,11 +235,14 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   const styles = lines.map((l, i) => {
     l.div.style.top = `${l.baseline * PX - reads[i].base}px`;
     const boxes = reads[i].boxes;
-    return l.gaps.map((gap, k) => {
+    return l.gaps.map((_, k) => {
+      // A textual gap was read at its glyph's own advance: the next word
+      // starts that far after this one ends.
+      if (l.textual[k]) l.advance[k] = boxes[k + 1].left - boxes[k].right;
       const from = k === 0 ? boxes[0].left : snap64(l.xs[k] * PX, input.snapZoom);
       const end = from + boxes[k].right - boxes[k].left;
       const g = gapStyle(l.xs[k + 1] * PX, end, input.snapZoom);
-      set(gap, g);
+      set(l, k, g);
       return g;
     });
   });
@@ -236,18 +274,18 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     const starts = lines.map((l) => l.texts.map((t) => rect(t).left));
     score(starts);
     lines.forEach((l, i) =>
-      l.gaps.forEach((gap, k) => {
+      l.gaps.forEach((_, k) => {
         const target = l.xs[k + 1] * PX;
         const before = k === 0 ? 0 : snap64(l.xs[k] * PX, input.snapZoom) - starts[i][k];
         styles[i][k] = correctGap(styles[i][k], target, starts[i][k + 1] + before, input.snapZoom);
-        set(gap, styles[i][k]);
+        set(l, k, styles[i][k]);
       }),
     );
   }
   score(lines.map((l) => l.texts.map((t) => rect(t).left)));
   lines.forEach((l, i) => {
     styles[i] = best[i].styles;
-    l.gaps.forEach((gap, k) => set(gap, styles[i][k]));
+    l.gaps.forEach((_, k) => set(l, k, styles[i][k]));
   });
   const ms = performance.now() - t0;
 

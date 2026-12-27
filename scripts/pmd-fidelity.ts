@@ -370,6 +370,7 @@ async function main(): Promise<void> {
               faces: s.faces,
               runs: s.runs,
               lines: s.lineRuns,
+              separators: s.separators,
               // Under a device pixel ratio the grid is taken to stay 1/64 CSS px
               // (ADR rule 1 leaves it to these runs): every DPR step measured the
               // same figures on the first CI run, which a device-pixel grid would not.

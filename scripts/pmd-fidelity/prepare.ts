@@ -77,6 +77,13 @@ export interface Sample {
   unmatchedLines: number;
   /** Each laid-out line's runs, by index into `runs`, in x order: drawn as one line box. */
   lineRuns: number[][];
+  /**
+   * Per line (as `lineRuns`), per gap: what stands between the two words, from
+   * the block's text: `""` for a word split in two runs, one space for
+   * collapsible white space, the no-break spaces themselves. A line whose
+   * words were not found in the text is drawn with one space per gap.
+   */
+  separators: string[][];
 }
 
 type Shaper = (face: number, text: string, size: number, features: [string, number][]) => number;
@@ -162,7 +169,7 @@ export async function prepare(
       });
     }
   });
-  const { gaps, unmatchedLines } = agreement(runs, blockTexts(text), golden, shape);
+  const { gaps, unmatchedLines, separators } = agreement(runs, blockTexts(text), golden, shape);
   const lineRuns = lines(runs).map((l) => {
     const order = [...new Set(l.map((w) => w.run))];
     // Each run is drawn whole, in order, so a line's runs must not interleave in x.
@@ -178,6 +185,7 @@ export async function prepare(
     runs,
     gaps,
     unmatchedLines,
+    separators,
     lineRuns,
   };
 }
@@ -217,14 +225,16 @@ function agreement(
   texts: Map<number, string>,
   golden: Golden,
   shape: Shaper,
-): { gaps: Gap[]; unmatchedLines: number } {
+): { gaps: Gap[]; unmatchedLines: number; separators: string[][] } {
   const gaps: Gap[] = [];
+  const separators: string[][] = [];
   let unmatchedLines = 0;
   const walked = new Map<number, number>();
   const all = lines(runs);
   const last = new Map<number, number>();
   all.forEach((l, i) => last.set(runs[l[0].run].block, i));
   all.forEach((line, i) => {
+    separators[i] = line.slice(1).map(() => " ");
     const block = runs[line[0].run].block;
     const text = texts.get(block);
     // A line outside a paragraph or heading (a running head, a list marker, a
@@ -248,6 +258,9 @@ function agreement(
       return;
     }
     walked.set(block, found.next);
+    separators[i] = found.classes.map((c) =>
+      c.kind === "none" ? "" : c.kind === "nbsp" ? "\u00a0".repeat(c.count) : " ",
+    );
     found.classes.forEach((cls, k) => {
       const left = line[k];
       const right = line[k + 1];
@@ -274,7 +287,7 @@ function agreement(
       });
     });
   });
-  return { gaps, unmatchedLines };
+  return { gaps, unmatchedLines, separators };
 }
 
 /** For debugging: the worst gaps of a sample with their words. */
