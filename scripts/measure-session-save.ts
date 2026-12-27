@@ -73,6 +73,8 @@ interface Row {
   passMs: number;
   blockedMs: number;
   passBytes: number;
+  /** One 60-second pass over the same unchanged documents, which skips them. */
+  idlePassMs: number;
 }
 
 async function measure(
@@ -100,6 +102,12 @@ async function measure(
     loop.disable();
     blocked.push(loop.max / 1e6);
   }
+  // The 60-second pass asks to skip a document whose session is current.
+  const idleStart = performance.now();
+  for (const { file, doc } of docs) {
+    await saveSession(file, "md", doc, { stillOpen: () => true, skipIfUnchanged: true });
+  }
+  const idlePassMs = performance.now() - idleStart;
   const sessions = path.join(appData, "sessions");
   const sizes = fs
     .readdirSync(sessions)
@@ -124,6 +132,7 @@ async function measure(
     passMs: median(passes),
     blockedMs: median(blocked),
     passBytes,
+    idlePassMs,
   };
 }
 
@@ -146,16 +155,18 @@ try {
   fs.rmSync(appData, { recursive: true, force: true });
 }
 
+/** An unchanged document is rewritten on every fifth pass (`session/save-skip.ts`). */
+const IDLE_WRITES_PER_HOUR = 12;
 const mb = (n: number) => (n / 1e6).toFixed(n < 1e6 ? 2 : 1);
 console.log(
   `node ${process.version}, ${os.platform()} ${os.arch()}, ${os.cpus()[0]?.model ?? "?"}`,
 );
 console.log(
-  "| Document | Comments | Tabs | One pass | Longest block | Written per pass | Written per idle hour |",
+  "| Document | Comments | Tabs | One pass | Longest block | Written per pass | Idle hour, every pass written | Idle pass, skipped | Idle hour, with the skip |",
 );
-console.log("|---|---|---|---|---|---|---|");
+console.log("|---|---|---|---|---|---|---|---|---|");
 for (const r of rows) {
   console.log(
-    `| ${r.size} | ${r.comments} | ${r.tabs} | ${r.passMs.toFixed(1)} ms | ${r.blockedMs.toFixed(1)} ms | ${mb(r.passBytes)} MB | ${mb(r.passBytes * 60)} MB |`,
+    `| ${r.size} | ${r.comments} | ${r.tabs} | ${r.passMs.toFixed(1)} ms | ${r.blockedMs.toFixed(1)} ms | ${mb(r.passBytes)} MB | ${mb(r.passBytes * 60)} MB | ${r.idlePassMs.toFixed(1)} ms | ${mb(r.passBytes * IDLE_WRITES_PER_HOUR)} MB |`,
   );
 }

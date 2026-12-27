@@ -11,11 +11,11 @@ import type { PreviousTabs } from "./tab-order.js";
  * the whole working set moves together and an absolute age test would throw all
  * of it away.
  *
- * Why the working set clusters that tightly: `ensureAutoSave` rewrites EVERY
- * open document's session on each 60s tick, dirty or not, and `saveCurrentSession`
+ * Why the working set clusters that tightly: `ensureAutoSave` rewrites every
+ * open document's session on its 60s tick, or at least every five minutes for
+ * one that has not changed (`session/save-skip.ts`), and `saveCurrentSession`
  * writes all of them again at shutdown. So documents open together are written
- * together, and 30 minutes is ~30 ticks of slack over a spread that is normally
- * one tick wide.
+ * within five minutes of each other, and 30 minutes is six times that spread.
  *
  * What this exists to stop: a session file that entered the directory from
  * somewhere other than the user's own working set. The vitest suite wrote ~40
