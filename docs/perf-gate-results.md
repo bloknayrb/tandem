@@ -553,25 +553,35 @@ What the table says:
 ### Does an idle document stay still?
 
 A skip only helps if an idle document really does not change: a same-value `map.set` is a change
-too. `npm run build && node scripts/measure-idle-changes.mjs` starts the built server, opens one
-file and counts the changes a second sync connection receives.
+too. `npx tsx scripts/perf-build.ts && npx tsx scripts/measure-idle-changes.ts` starts the built
+server on the perf harness's ports, opens one file and counts every Y.Doc update a second sync
+connection receives for the document room and the control room. That is the event B2's skip
+listens to on the server's own Y.Doc, so a write that changes nothing and sends nothing counts
+for neither.
 
-| Window | Length | Document room changes | Control room changes |
+| Window | Length | Document room updates | Control room updates |
 |---|---|---|---|
 | no client | 30 s | 0 | 0 |
 | browser, document open | 180 s | 0 | 0 |
 | browser + an MCP session polling `tandem_checkInbox` every 20 s | 180 s | 0 | 0 |
 
-Control: opening a second file was counted as one control-room change, so the zeros are not a
-deaf counter.
+Controls, in the same run, so the zeros are not a deaf counter:
 
-Ran twice with the same result, on the 1.3.0 build, headless Chromium, Linux.
+- The document watcher held the file's text after it synced, so it watched the right room.
+- A one-letter `tandem_edit` was counted as 5 document-room updates (text, authorship, awareness,
+  document meta).
+- Opening a second file was counted as 2 control-room updates.
+
+Ran three times with the same result (twice with the first version of the script, which had no
+document-room control), on the 1.3.0 build, headless Chromium, Linux.
 
 ### What this does not establish
 
 - Times on Windows or macOS, or on a spinning disk.
 - An idle document with a real Claude Code session attached through the wake watch or the channel
-  shim. The MCP session here only polled.
+  shim. The MCP session here only polled. If such a session does write to the document while
+  idle, B2's skip does not fire for that document and the save costs what it costs today: the
+  skip's safety does not rest on this measurement, only how much it saves.
 - A document with the pointer moving or a selection held. That is not idle, and B2's skip does not
   need it to be.
 - Whether the session write is noticeable to a user. Nothing here measured typing latency.
