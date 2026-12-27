@@ -6,12 +6,14 @@ import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensi
 import { PE_BLOCK } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   disturbersOf,
+  modelRuns,
   modelsFor,
   PE_FLOW,
   pairedBlocks,
   topBlocks,
 } from "../../../src/client/editor/pmd-page-edit/layout-decorations";
 import {
+  MODE_CSS,
   type PageEditMeta,
   PE_ON,
   pmdPageEditKey,
@@ -237,5 +239,31 @@ describe("pmdPageEditPlugin", () => {
     const st = pmdPageEditKey.getState(e.state)!;
     expect(st.collapsed).toEqual(before.collapsed);
     expect([...st.flowing.values()]).toEqual([...before.flowing.values()]);
+  });
+
+  it("keeps a run on its own letters while its unpaired block is typed in", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const pos = topBlocks(e.state.doc)[0].pos;
+    const run = modelRuns(
+      pmdPageEditKey.getState(e.state)!.layout!.applied.models.get(0)!,
+      "pe0",
+      pos,
+      e.state.doc.child(0).nodeSize,
+    )[0];
+    e.view.dispatch(e.state.tr.insertText("zz", pos + 3));
+    e.view.dispatch(e.state.tr.insertText("y", pos + 2));
+    const kept = pmdPageEditKey.getState(e.state)!.runs.get("pe0")!;
+    expect(kept.map((r) => [r.from, r.to])).toEqual([[run.from, run.to + 3]]);
+    // And the decoration drawn is that span.
+    const decos = pmdPageEditKey
+      .getState(e.state)!
+      .decos.find(run.from, run.to + 3)
+      .filter((d) => d.from === run.from && d.to === run.to + 3);
+    expect(decos.length).toBe(1);
+  });
+
+  it("shows a section collapsed in the Text view while the mode is on", () => {
+    expect(MODE_CSS).toContain(".tandem-heading-collapsed-hidden { display: revert !important; }");
   });
 });

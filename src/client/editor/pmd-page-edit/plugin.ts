@@ -50,7 +50,10 @@ import {
   type AppliedLayout,
   disturbersOf,
   layoutSpecs,
+  mapRuns,
+  modelRuns,
   pairedBlocks,
+  type RunSpec,
   toDecorationSet,
   unsupportedStarts,
 } from "./layout-decorations.js";
@@ -74,6 +77,8 @@ interface PageEditState {
   flowing: Map<string, number | null>;
   /** The starts of the blocks unsupported at apply time, mapped through every edit. */
   collapsed: (number | null)[];
+  /** The mapped run spans of each block that stopped pairing (see `nextRuns`). */
+  runs: Map<string, RunSpec[]>;
   decos: DecorationSet;
   /** The decorations were mapped through a composition, not built from the layout. */
   mapped: boolean;
@@ -82,6 +87,7 @@ interface PageEditState {
 const EMPTY: PageEditState = {
   layout: null,
   flowing: new Map(),
+  runs: new Map(),
   collapsed: [],
   decos: DecorationSet.empty,
   mapped: false,
@@ -109,6 +115,9 @@ export const MODE_CSS = `
   display: flow-root !important;
   box-shadow: none !important; outline: none !important;
 }
+/* A section collapsed in the Text view is shown: the page draws all of it, and
+   the chevrons that would open it are widgets, which are off here. */
+.${PE_ON} > .tandem-heading-collapsed-hidden { display: revert !important; }
 .${PE_ON} > * { border: 0 !important; box-shadow: none !important; background: none !important; }
 /* Other plugins' widgets (cursors, id tags, placeholders) are off in the mode. */
 .${PE_ON} .ProseMirror-widget:not([class*="pmd-pe-"]) { display: none !important; }
@@ -137,10 +146,12 @@ function startsOf(doc: PmNode, layout: PageEditApply): Map<string, number | null
 function build(
   doc: PmNode,
   layout: PageEditApply,
-  flowing: Map<string, number | null>,
+  flowing: ReadonlyMap<string, number | null>,
   collapsed: (number | null)[],
+  runs: ReadonlyMap<string, readonly RunSpec[]>,
+  paired = pairedBlocks(doc, layout.applied),
 ) {
-  return toDecorationSet(doc, layoutSpecs(doc, layout.applied, flowing, collapsed));
+  return toDecorationSet(doc, layoutSpecs(doc, layout.applied, flowing, collapsed, runs, paired));
 }
 
 function mapPos(tr: Transaction, pos: number | null): number | null {
@@ -149,23 +160,65 @@ function mapPos(tr: Transaction, pos: number | null): number | null {
   return r.deleted ? null : r.pos;
 }
 
-function applyTr(tr: Transaction, old: PageEditState): PageEditState {
+/**
+ * The run spans of each block that was paired at apply time and no longer
+ * is, carried through `tr`: taken from the model where the block last paired
+ * (its text then matched the model), then mapped through every edit, so a
+ * bold run stays on the bold letters while the block is typed in.
+ */
+function nextRuns(
+  tr: Transaction,
+  old: PageEditState,
+  layout: PageEditApply,
+  flowing: ReadonlyMap<string, number | null>,
+  placed: ReadonlySet<string>,
+  synced: boolean,
+): Map<string, RunSpec[]> {
+  const out = new Map<string, RunSpec[]>();
+  for (const [prefix, pos] of flowing) {
+    const was = old.flowing.get(prefix) ?? null;
+    if (pos === null || was === null || placed.has(prefix)) continue;
+    let prev: readonly RunSpec[] | undefined = old.runs.get(prefix);
+    if (!prev) {
+      const model = layout.applied.models.get(Number(prefix.slice(2)));
+      const node = tr.before.nodeAt(was);
+      if (!model || !node) continue;
+      prev = modelRuns(model, prefix, was, node.nodeSize);
+    }
+    // A y-sync replace maps every position deleted: the block moved whole.
+    out.set(
+      prefix,
+      synced
+        ? mapRuns(prev, (p) => p + pos - was)
+        : mapRuns(prev, (p, assoc) => tr.mapping.map(p, assoc)),
+    );
+  }
+  return out;
+}
+
+function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageEditState {
   const meta = tr.getMeta(pmdPageEditKey) as PageEditMeta | undefined;
   if (meta && "clear" in meta) return EMPTY;
   if (meta && "apply" in meta) {
     const flowing = startsOf(tr.doc, meta.apply);
     const collapsed = unsupportedStarts(tr.doc, meta.apply.applied);
+    const runs = new Map<string, RunSpec[]>();
     return {
       layout: meta.apply,
       flowing,
       collapsed,
-      decos: build(tr.doc, meta.apply, flowing, collapsed),
+      runs,
+      decos: build(tr.doc, meta.apply, flowing, collapsed, runs),
       mapped: false,
     };
   }
   if (!old.layout) return old;
   if (meta && "rebuild" in meta && old.mapped)
-    return { ...old, decos: build(tr.doc, old.layout, old.flowing, old.collapsed), mapped: false };
+    return {
+      ...old,
+      decos: build(tr.doc, old.layout, old.flowing, old.collapsed, old.runs),
+      mapped: false,
+    };
   if (!tr.docChanged) return old;
   // A y-sync transaction replaces the whole document in one step: its blocks
   // are matched by content instead, and a paired block it moved is found
@@ -174,18 +227,22 @@ function applyTr(tr: Transaction, old: PageEditState): PageEditState {
   const remap = synced ? blockRemap(tr.before, tr.doc) : null;
   const move = (pos: number | null) =>
     remap ? (pos === null ? null : remap(pos)) : mapPos(tr, pos);
-  const again = synced ? startsOf(tr.doc, old.layout) : null;
+  const paired = pairedBlocks(tr.doc, old.layout.applied);
+  const again = synced ? new Map(paired.map((b) => [b.prefix, b.pos])) : null;
   const flowing = new Map(
     [...old.flowing].map(([p, pos]) => [p, move(pos) ?? again?.get(p) ?? null]),
   );
   const collapsed = old.collapsed.map(move);
+  const placed = new Set(paired.map((b) => b.prefix));
+  const runs = nextRuns(tr, old, old.layout, flowing, placed, synced);
   // Mid-composition the DOM is the input method's: rebuilding decorations
-  // there would redraw the text being composed.
-  const mapped = !!tr.getMeta("composition");
+  // there would redraw the text being composed. Any transaction then (a
+  // remote one carries no composition meta) maps instead.
+  const mapped = composing || !!tr.getMeta("composition");
   const decos = mapped
     ? old.decos.map(tr.mapping, tr.doc)
-    : build(tr.doc, old.layout, flowing, collapsed);
-  return { layout: old.layout, flowing, collapsed, decos, mapped };
+    : build(tr.doc, old.layout, flowing, collapsed, runs, paired);
+  return { layout: old.layout, flowing, collapsed, runs, decos, mapped };
 }
 
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
@@ -194,7 +251,9 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     key: pmdPageEditKey,
     state: {
       init: () => EMPTY,
-      apply: applyTr,
+      // The view's own composing state: a remote transaction mid-composition
+      // carries no composition meta.
+      apply: (tr, old) => applyTr(tr, old, current?.composing ?? false),
     },
     props: {
       decorations: (s) => pmdPageEditKey.getState(s)?.decos,

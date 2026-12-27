@@ -172,6 +172,9 @@ export class UnderlayLayer {
       if (typeof ResizeObserver !== "undefined") {
         this.watch = new ResizeObserver(() => this.place(view));
         this.watch.observe(view.dom);
+        // The editor is centred in its column: a column that narrows or
+        // widens (a panel opening) moves it without resizing it.
+        this.watch.observe(parent);
       }
     }
     this.place(view);

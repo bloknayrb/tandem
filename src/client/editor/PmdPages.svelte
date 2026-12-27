@@ -137,6 +137,8 @@ $effect(() => {
   return () => a.session.need(a.viewer, null);
 });
 
+const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_UNDERLAY_PAGES} pages for now.`;
+
 function endNote(why: EditEnd): string {
   if (why.kind === "display")
     return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
@@ -144,8 +146,7 @@ function endNote(why: EditEnd): string {
     return "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
   if (why.kind === "refused" && why.reason === "not-offered")
     return "Editing on the page isn't available for this document now.";
-  if (why.kind === "refused" && why.reason === "too-long")
-    return "Editing on the page is available for documents of up to 60 pages for now.";
+  if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
   return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
 }
 
@@ -183,10 +184,14 @@ $effect(() => {
     editNote = !offeredTo(pages, engine)
       ? "Editing on the page isn't available for this document now."
       : pages.pages > MAX_UNDERLAY_PAGES
-        ? "Editing on the page is available for documents of up to 60 pages for now."
+        ? TOO_LONG_NOTE
         : pageCountOffered(pages)
           ? "Editing on the page isn't available at this zoom."
           : "Editing on the page isn't available for this document now.";
+    setMode("text");
+  } else if (mode === "edit" && !pages && refusal) {
+    // The session dropped its answer (the file can no longer be laid out).
+    editNote = "This page couldn't be laid out for editing, so it's back in the Text view.";
     setMode("text");
   }
 });

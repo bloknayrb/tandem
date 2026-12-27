@@ -148,22 +148,24 @@ export function layoutSpecs(
   applied: AppliedLayout,
   flowing: ReadonlyMap<string, number | null>,
   collapsed: readonly (number | null)[] = [],
+  runs: ReadonlyMap<string, readonly RunSpec[]> = new Map(),
+  paired: readonly PairedBlock[] = pairedBlocks(doc, applied),
 ): DecorationSpec[] {
   const top = topBlocks(doc);
   const out: DecorationSpec[] = [];
-  const paired = new Set<string>();
-  for (const b of pairedBlocks(doc, applied)) {
-    paired.add(b.prefix);
+  const placed = new Set<string>();
+  for (const b of paired) {
+    placed.add(b.prefix);
     out.push(...blockSpecs(b.model, b.prefix, b.pos, b.nodeSize));
   }
   const starts = new Map(top.map((t) => [t.pos, t.node]));
   for (const [prefix, pos] of flowing) {
-    if (paired.has(prefix) || pos === null) continue;
+    if (placed.has(prefix) || pos === null) continue;
     const node = starts.get(pos);
-    const ordinal = Number(prefix.slice(2));
-    const model = applied.models.get(ordinal);
+    const model = applied.models.get(Number(prefix.slice(2)));
     if (!node || !model) continue;
-    out.push(...flowSpecs(model, prefix, pos, node.nodeSize));
+    const kept = runs.get(prefix) ?? modelRuns(model, prefix, pos, node.nodeSize);
+    out.push(...flowSpecs(kept, pos, node.nodeSize));
   }
   for (const pos of collapsed) {
     const node = pos === null ? undefined : starts.get(pos);
@@ -179,20 +181,48 @@ export function layoutSpecs(
   return out;
 }
 
-/** A once-paired block in browser flow: its node marked, and each run's font kept over its old span. */
-function flowSpecs(
+export type RunSpec = Extract<DecorationSpec, { type: "inline" }>;
+
+/** A block's run specs as the model places them, its block starting at `pos`. */
+export function modelRuns(
   model: ModelBlock,
   prefix: string,
   pos: number,
   nodeSize: number,
-): DecorationSpec[] {
+): RunSpec[] {
+  return blockSpecs(model, prefix, pos, nodeSize).filter(
+    (s): s is RunSpec => s.type === "inline" && s.kind === "run",
+  );
+}
+
+/**
+ * Run specs carried through an edit: each end mapped as its decoration would
+ * be (text typed at a run's end joins it when the run is inclusive there).
+ */
+export function mapRuns(
+  runs: readonly RunSpec[],
+  map: (pos: number, assoc: number) => number,
+): RunSpec[] {
+  const out: RunSpec[] = [];
+  for (const r of runs) {
+    const from = map(r.from, 1);
+    const to = map(r.to, r.inclusiveEnd ? 1 : -1);
+    if (to > from) out.push({ ...r, from, to });
+  }
+  return out;
+}
+
+/**
+ * A once-paired block in browser flow: its node marked, and each run's font
+ * kept over its span, mapped through every edit since it stopped pairing.
+ */
+function flowSpecs(runs: readonly RunSpec[], pos: number, nodeSize: number): DecorationSpec[] {
   const end = pos + nodeSize - 1;
   const out: DecorationSpec[] = [
     { type: "node", from: pos, to: pos + nodeSize, classes: [PE_BLOCK, PE_FLOW], kind: "block" },
   ];
-  for (const s of blockSpecs(model, prefix, pos, nodeSize)) {
-    if (s.type !== "inline" || s.kind !== "run") continue;
-    const from = Math.min(s.from, end);
+  for (const s of runs) {
+    const from = Math.max(s.from, pos + 1);
     const to = Math.min(s.to, end);
     if (to > from) out.push({ ...s, from, to });
   }
