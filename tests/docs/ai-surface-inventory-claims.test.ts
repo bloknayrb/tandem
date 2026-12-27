@@ -400,6 +400,23 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
     expect(sites, OBLIGATION).toEqual(
       ["<top>:serializeUserTurn", "sendTurn:serializeUserTurn", "sendTurn:stdin.write"].sort(),
     );
+    // The files split out of supervisor.ts (tech-debt plan D4 step 0) hold no
+    // write and no serializer: child-streams.ts is handed the child's stdin
+    // to attach error handlers, so a write added there would be a turn writer
+    // this file's lists never see.
+    for (const name of readdirSync(join(REPO_ROOT, "src", "server", "launcher")).filter(
+      (n) => n.endsWith(".ts") && n !== "supervisor.ts",
+    )) {
+      const text = read("src", "server", "launcher", name);
+      const found = sitesIn(text, (node) => {
+        if (isReferenceTo(node, ["serializeUserTurn"])) return "serializeUserTurn";
+        if (ts.isPropertyAccessExpression(node) && node.name.text === "write") {
+          return /\bstdin\??$/.test(node.expression.getText()) ? "stdin.write" : null;
+        }
+        return null;
+      });
+      expect(found, `${name}: ${OBLIGATION}`).toEqual([]);
+    }
   });
 
   it("the writers of a wake owed across spawns", () => {
@@ -448,8 +465,6 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
     });
     expect(sites, OBLIGATION).toEqual(
       [
-        "<top>:requestWake<signature>", // the Supervisor interface
-        "<top>:startOrWake<signature>",
         "createSupervisor:requestWake<signature>", // activeTurnDelivery's type
         "createSupervisor:requestWake<returned>", // the public seam
         "createSupervisor:startOrWake<returned>",

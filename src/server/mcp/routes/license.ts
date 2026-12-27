@@ -14,7 +14,7 @@ import {
   assertLoopbackForMutation,
   assertOriginAllowlistedIfPresent,
 } from "../../integrations/api-routes.js";
-import type { Supervisor } from "../../launcher/supervisor.js";
+import type { Supervisor } from "../../launcher/supervisor-types.js";
 import { LicenseActivationError, LicenseRemovalError } from "../../license/activation.js";
 import {
   activateLicense,
