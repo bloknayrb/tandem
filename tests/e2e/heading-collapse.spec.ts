@@ -228,3 +228,38 @@ test("jumping from the outline to a heading inside a collapsed section opens the
   await expect(parentChevron).toHaveAttribute("data-collapsed", "false");
   await expect(editor.locator("p", { hasText: "Child paragraph content." })).toBeVisible();
 });
+
+test("revealing a comment that runs from a collapsed heading into its section opens the section", async ({
+  page,
+}) => {
+  // The range starts in drawn text (the heading itself), so expanding around its
+  // start alone left the rest of the commented text hidden.
+  const nestedPath = path.join(tmpDir, "nested.md");
+  fsWriteNested(nestedPath);
+  await mcp.callTool("tandem_open", { filePath: nestedPath });
+  const { data } = (await mcp.callTool("tandem_getTextContent", {})) as { data: { text: string } };
+  // After the "## " prefix, which a comment may not start inside.
+  const from = data.text.indexOf("Parent\n");
+  const to = data.text.indexOf("intro") + "intro".length;
+  expect(from).toBeGreaterThan(0);
+  expect(to).toBeGreaterThan(from);
+  await mcp.callTool("tandem_comment", { from, to, text: "Spans the heading and its first line" });
+  await page.goto("/");
+
+  const editor = page.locator(".tandem-editor");
+  await expect(editor).toBeVisible({ timeout: 10_000 });
+  const intro = editor.locator("p", { hasText: "Parent intro paragraph." });
+  await expect(intro).toBeVisible();
+
+  const parentChevron = editor
+    .locator("h2", { hasText: "Parent" })
+    .locator("[data-testid='heading-chevron']");
+  await parentChevron.click({ force: true });
+  await expect(intro).toBeHidden();
+
+  // The comment's card sits in the margin beside the heading, which is still drawn.
+  await page.getByText("Spans the heading and its first line").first().click();
+
+  await expect(intro).toBeVisible();
+  await expect(parentChevron).toHaveAttribute("data-collapsed", "false");
+});

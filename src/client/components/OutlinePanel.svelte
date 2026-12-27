@@ -257,7 +257,11 @@ function jumpTo(entry: HeadingEntry, index: number) {
   try {
     // A heading inside a collapsed section has no box to scroll to: open the
     // sections that hide it first. Each one is a dispatch, so read the state after.
-    expandSectionsAround(ed.view, entry.pos);
+    // Only while the position still opens a heading: a stale one could sit
+    // inside an unrelated collapsed section, and opening that is saved.
+    if (ed.state.doc.nodeAt(entry.pos)?.type.name === "heading") {
+      expandSectionsAround(ed.view, entry.pos);
+    }
     const { state } = ed;
     const resolved = state.doc.resolve(entry.pos + 1);
     const sel = TextSelection.near(resolved);

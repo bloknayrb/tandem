@@ -12,15 +12,16 @@ import {
  * #2014 — a chat reveal over a hover-floating rail must not land `.floating`
  * and `.float-closing` on the right shell at the same time.
  *
- * `App.svelte`'s hover-float lifecycle is `idle → floating → closing → idle`,
+ * The hover-float lifecycle (`layout/rail-float.svelte.ts`) is `idle → floating → closing → idle`,
  * "the two phases mutually exclusive", but `class:floating` is OR-ed with
  * `railContent.revealOpen` while `class:float-closing` is not. With the reveal
  * open, a focus-out still hands off to the closing phase, both classes land,
  * the later `float-closing` rule wins at equal specificity and carries
  * `forwards`, and the revealed panel is held off-screen for `FLOAT_CLOSE_MS`.
  *
- * This cannot be reached from vitest: the lifecycle lives in `App.svelte`
- * script scope with no exported seam.
+ * `tests/client/rail-float.svelte.test.ts` pins the state machine's own arm
+ * (no closing phase on the right while the reveal is open). This file is what
+ * shows the two classes never land together in a real window.
  */
 
 test.use({ contextOptions: { reducedMotion: "no-preference" } });
@@ -29,8 +30,8 @@ test.use({ contextOptions: { reducedMotion: "no-preference" } });
 // on `motionOff`, not a fix for a Playwright default — the default is already
 // `no-preference`.
 
-// Duplicated literals, deliberately: these are unexported module consts in
-// `src/client/App.svelte` (`HOVER_LEAVE_MS`, `FLOAT_CLOSE_MS`) and the
+// Duplicated literals, deliberately: these are unexported consts in
+// `src/client/layout/rail-float.svelte.ts` (`HOVER_LEAVE_MS`, `FLOAT_CLOSE_MS`) and the
 // `.rail-shell.collapsed` width in `layout/RailShell.svelte`'s stylesheet. Keep
 // them in step by hand.
 const HOVER_LEAVE_MS = 180;
@@ -55,7 +56,7 @@ let tmpDir: string;
  * shell's 360 ms width transition. A hover that lands mid-transition aims at
  * the centre of a still-wide shell: `mouseenter` fires, the shell shrinks out
  * from under the pointer, `mouseleave` follows, and `onRailShellLeave` clears
- * the 120 ms enter timer before `railFloat.right` is ever set. Measured:
+ * the 120 ms enter timer before `floating.right` is ever set. Measured:
  * `hover({ force: true })` straight after `setRailVisible` failed 5 of 5 runs
  * that way, with the enter/leave pair in an event log, and passed 20 of 20
  * with this wait in front. Inferred, not measured: the unforced `hover()`
@@ -134,8 +135,8 @@ test("an open chat reveal never co-exists with the float-closing phase (#2014)",
   // Arm the hover float BEFORE opening the reveal. Once the reveal is open,
   // `.floating`, `[data-testid='rail-float-right']` and the float chrome all
   // come from `revealOpen` alone, so nothing in the DOM can show the hover
-  // armed. A hover that never armed leaves `railFloat.right` unset and
-  // `maybeHideFloat`'s `if (!railFloat[side]) return;` fires first — green on
+  // armed. A hover that never armed leaves `floating.right` unset and
+  // `maybeHideFloat`'s `if (!floating[side]) return;` fires first — green on
   // unfixed master. With no reveal open yet, `.floating` is that witness, and
   // polling for it is safe: nothing moves the pointer until it resolves, so it
   // waits out the enter delay on its own.
@@ -190,7 +191,7 @@ test("a chat reveal opened DURING the retreat cancels it (#2014)", async ({ page
   // driver and THEN dispatching in a second round trip can land the dispatch
   // after `closeTimer` has already cleared the class on a loaded runner --
   // every later sample then reads `{closing: false, floating: true}` and the
-  // spec passes with `cancelFloatClose("right")` deleted from `focusChat`.
+  // spec passes with `railFloat.cancelClose("right")` deleted from `focusChat`.
   // So the check, the dispatch and the first sample all happen IN PAGE, in a
   // single round trip: the closing phase is asserted immediately before the
   // event, and the class re-read two frames later, after Svelte has flushed.

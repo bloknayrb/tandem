@@ -733,7 +733,7 @@ test("pinning the right panel hides both margins by default; unticking keeps the
 
 /**
  * Only the PINNED panel counts: a right panel revealed by hovering the
- * collapsed edge floats over the editor (`railFloat.right`), so the margins
+ * collapsed edge floats over the editor (`railFloat.floating.right`), so the margins
  * stay put underneath it.
  */
 test("a hover-revealed right panel does not hide the margins", async ({ page }) => {

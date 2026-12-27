@@ -3,7 +3,8 @@
  * One side rail's frame: the width-animated shell, the floating shadow, the
  * full layer with its edge-click collapse strip, and the drag strip that sits
  * between the rail and the editor. It holds no state and runs no effect: App
- * owns the pin, float and resize state and passes it in, and the panel content
+ * owns the pin and resize state, `rail-float.svelte.ts` the hover-float state,
+ * all passed in as props, and the panel content
  * and the peek layer arrive as snippets, so their elements keep App's style
  * scope. Everything here that names a class also has its rule in this file's
  * style block; that is why the shell, the full layer, the edge strip and the
