@@ -508,6 +508,7 @@ export async function quarantineSession(
 
   try {
     const quarantinePath = `${sessionPath}.corrupt.${Date.now()}`;
+    noteSessionRewritten(sessionPath);
     await fs.rename(sessionPath, quarantinePath);
     await fs.utimes(quarantinePath, new Date(), new Date());
   } catch (err: unknown) {
@@ -720,15 +721,11 @@ export async function touchSession(filePath: string, stamp: number): Promise<voi
 export async function deleteSession(filePath: string): Promise<void> {
   for (const target of [sessionPathFor(filePath), legacySessionPath(filePath)]) {
     if (target === null) continue;
-    try {
-      noteSessionRewritten(target);
-      await unlinkSerialized(target);
-    } catch (err: unknown) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT") {
+    noteSessionRewritten(target);
+    await unlinkSerialized(target).catch((err: unknown) => {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
         console.error("[Tandem] deleteSession: failed to delete", target, err);
-      }
-    }
+    });
   }
 }
 
@@ -819,6 +816,7 @@ export async function moveSessionFile(
     // JSON under both names. An older second name is left behind.
     for (const from of await sessionNamesNewestFirst(fromPath)) {
       if (from === to) continue;
+      noteSessionRewritten(to, from); // both names change hands
       await fs.link(from, to);
       if (!(await removeOldName(from))) {
         // Both names now hold the same complete session. The open reads the
@@ -852,6 +850,7 @@ async function restampMovedSession(file: string, filePath: string): Promise<void
   try {
     const parsed: unknown = JSON.parse(await fs.readFile(file, "utf-8"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
+    noteSessionRewritten(file);
     await atomicWrite(file, JSON.stringify({ ...parsed, filePath }), SESSION_FILE_WRITE);
   } catch (err) {
     console.error("[Tandem] moveSessionFile: the moved session keeps its old stored path:", err);

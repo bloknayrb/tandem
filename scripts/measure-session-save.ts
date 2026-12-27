@@ -104,11 +104,21 @@ async function measure(
     blocked.push(loop.max / 1e6);
   }
   // The 60-second pass asks to skip a document whose session is current.
+  const sessionsDir = path.join(appData, "sessions");
+  const stamps = () =>
+    fs
+      .readdirSync(sessionsDir)
+      .map((name) => fs.statSync(path.join(sessionsDir, name)).mtimeMs)
+      .join();
+  const before = stamps();
   const idleStart = performance.now();
   for (const { file, doc } of docs) {
     await saveSession(file, "md", doc, { stillOpen: () => true, skipIfUnchanged: true });
   }
   const idlePassMs = performance.now() - idleStart;
+  // The pass must have skipped every document, or the last columns describe nothing.
+  if (stamps() !== before)
+    throw new Error(`${sizeLabel}/${comments}/${tabs}: the idle pass rewrote a session`);
   const sessions = path.join(appData, "sessions");
   const sizes = fs
     .readdirSync(sessions)

@@ -42,11 +42,14 @@ import { dropPendingUpdates } from "../../src/server/events/observers/chat-clien
 import { SESSION_DIR } from "../../src/server/platform";
 import {
   deleteSession,
+  moveSessionFile,
+  quarantineSession,
   saveSession,
   sessionKey,
   touchSession,
 } from "../../src/server/session/manager.js";
 import { MAX_UNWRITTEN_MS } from "../../src/server/session/save-skip.js";
+import { cleanupSessions } from "../../src/server/session/session-sweep.js";
 import {
   Y_MAP_ANNOTATIONS,
   Y_MAP_DOCUMENT_META,
@@ -373,6 +376,32 @@ describe("the 60-second pass skips a session that is provably current", () => {
       expect(await pass()).toBe(true);
     });
 
+    // Each of these writers takes the file away. Putting the same bytes back
+    // under the same time is what the file check cannot see: only the writer's
+    // own note makes the pass write.
+    const takenAwayBy: [string, () => Promise<unknown>][] = [
+      ["quarantined", () => quarantineSession(sessionFile())],
+      ["moved to another name", () => moveSessionFile(filePath, path.join(docsRoot, "moved.md"))],
+      [
+        "swept as older than 30 days",
+        async () => {
+          const old = new Date(Date.now() - 40 * 24 * 60 * 60_000);
+          await fs.utimes(sessionFile(), old, old);
+          expect(await cleanupSessions()).toBeGreaterThan(0);
+        },
+      ],
+    ];
+    it.each(takenAwayBy)("%s, then the same bytes back at the same time", async (_name, take) => {
+      await savedAndIdle();
+      const before = await fs.stat(sessionFile());
+      const bytes = await fs.readFile(sessionFile());
+      await take();
+      await expect(fs.stat(sessionFile())).rejects.toThrow();
+      await fs.writeFile(sessionFile(), bytes);
+      pretendSessionTime(before.mtimeMs);
+      expect(await pass()).toBe(true);
+    });
+
     it("replaced between the write and the moment it is recorded", async () => {
       await pass();
       edit();
@@ -389,10 +418,15 @@ describe("the 60-second pass skips a session that is provably current", () => {
       const other = new Y.Doc();
       withInternal(other, () => text(other).insert(0, "other"));
       edit();
-      // Two overlapping saves of one path: the later call lands last.
-      const first = saveSession(filePath, "md", doc, { skipIfUnchanged: true });
-      const second = saveSession(filePath, "md", other, { skipIfUnchanged: true });
-      await Promise.all([first, second]);
+      // Two overlapping saves of one path. The second starts as the first's
+      // write is queued, so it lands last whichever call's file read is faster.
+      let second: Promise<void> | undefined;
+      writes.onWrite = () => {
+        writes.onWrite = null;
+        second = saveSession(filePath, "md", other, { skipIfUnchanged: true });
+      };
+      await saveSession(filePath, "md", doc, { skipIfUnchanged: true });
+      await second;
       expect(await pass()).toBe(true);
     });
 
@@ -414,6 +448,20 @@ describe("the 60-second pass skips a session that is provably current", () => {
       vi.setSystemTime(Date.now() + 1000);
       expect(await pass()).toBe(true);
       expect(await pass()).toBe(false);
+    });
+
+    it("counts from the stamp the session holds, not from when a slow write finished", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const stamped = Date.now();
+      writes.onWrite = () => {
+        writes.onWrite = null;
+        vi.setSystemTime(stamped + 60_000); // the write takes a minute
+      };
+      expect(await pass()).toBe(true);
+      vi.setSystemTime(stamped + MAX_UNWRITTEN_MS - 1000);
+      expect(await pass()).toBe(false);
+      vi.setSystemTime(stamped + MAX_UNWRITTEN_MS);
+      expect(await pass()).toBe(true);
     });
 
     it("is rewritten on the fifth pass at the latest", () => {

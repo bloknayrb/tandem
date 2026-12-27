@@ -9,6 +9,11 @@
  *
  * Every doubt is answered by writing. Only the 60-second pass asks; every
  * other caller of `saveSession` always writes, and every write is recorded here.
+ *
+ * What a reader of sessions sees differently: the `lastAccessed` of a document
+ * that sits open and untouched is up to `MAX_UNWRITTEN_MS` old, where it used
+ * to be under a minute. Recent sessions shows and sorts by it, and a restore
+ * with no stored tab order uses it.
  */
 
 import fs from "node:fs/promises";
@@ -44,8 +49,13 @@ interface Track {
  * and a new one has no entry, so it is written.
  */
 const tracks = new WeakMap<Y.Doc, Track>();
-/** Writes started per session path, so a record never describes another write's file. */
+/**
+ * The newest write started at each session path, so a record never describes
+ * another write's file. The numbers come from one counter and never repeat, so
+ * forgetting a path cannot make an old record match a later write.
+ */
 const started = new Map<string, number>();
+let writes = 0;
 
 /**
  * Count this Y.Doc's changes from now on.
@@ -104,14 +114,20 @@ function matches(doc: Y.Doc, path: string, meta: string, now: number): Saved | n
 }
 
 /**
- * Another writer is replacing or deleting the session at `path`: call this
- * before that write is queued. The file check below would usually see it, but
- * a rewrite of the same size inside one timestamp tick of the filesystem looks
- * identical, and a delete still in its queue has not happened yet. A session
- * moved to another path needs no call: its record names the old path.
+ * Another writer is replacing, renaming away or deleting the session at each
+ * path: call this before that write is queued. The file check below would
+ * usually see it, but a rewrite of the same size inside one timestamp tick of
+ * the filesystem looks identical, and a delete still in its queue has not
+ * happened yet. Every other writer in `session/` calls it: the delete, the
+ * stamp refresh, the move to another name and its path restamp, the
+ * quarantine, the 30-day sweep.
+ *
+ * It forgets the path, and a record that names a forgotten path matches
+ * nothing, so the next pass writes. The map therefore holds only paths whose
+ * last writer was `saveSession`.
  */
-export function noteSessionRewritten(path: string): void {
-  started.set(path, (started.get(path) ?? 0) + 1);
+export function noteSessionRewritten(...paths: string[]): void {
+  for (const path of paths) started.delete(path);
 }
 
 /** True when the session at `path` is still the one last written for this Y.Doc and `meta`. */
@@ -170,14 +186,17 @@ export async function writeSessionUnlessCurrent(
   const track = trackOf(doc);
   const updates = track.updates;
   const settled = isSettled(doc);
+  // The stamp restore reads. The cap is measured from it, not from when the
+  // write finished, so a slow write cannot let a stored stamp grow older than the cap.
+  const stamped = Date.now();
   const data: SessionData = {
     ...record,
     ydocState: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"),
-    lastAccessed: Date.now(),
+    lastAccessed: stamped,
   };
   const json = JSON.stringify(data);
   const size = Buffer.byteLength(json);
-  const seq = (started.get(path) ?? 0) + 1;
+  const seq = ++writes;
   started.set(path, seq);
 
   await write(json);
@@ -191,7 +210,7 @@ export async function writeSessionUnlessCurrent(
   if (!settled) return true;
   const onDisk = await fs.stat(path).catch(() => null);
   if (onDisk) {
-    track.saved = { updates, meta, seq, mtimeMs: onDisk.mtimeMs, size, writtenAt: Date.now() };
+    track.saved = { updates, meta, seq, mtimeMs: onDisk.mtimeMs, size, writtenAt: stamped };
   }
   return true;
 }
