@@ -596,12 +596,12 @@ of these checks), on the 1.3.0 build, headless Chromium, Linux.
 The 60-second pass now leaves a document alone when its session on disk is provably the one last
 written for the same state (`src/server/session/save-skip.ts`), and rewrites an unchanged document
 on every fifth pass anyway. Same script, same machine, with the test suite running beside it, so
-the times are noisier than above; the bytes are exact.
+the times are noisier than above; the bytes repeat, as above.
 
 | Document | Tabs | Idle hour before | Idle hour after | A skipped pass |
 |---|---|---|---|---|
 | 10 KB | 5 | 9.6 MB | 1.9 MB | 0.5 ms |
-| 10 KB, 200 comments | 20 | 111.1 MB | 22.2 MB | 2.0 ms |
+| 10 KB, 200 comments | 20 | 111.2 MB | 22.2 MB | 2.0 ms |
 | 1 MB | 1 | 195.3 MB | 39.1 MB | 0.3 ms |
 | 1 MB | 5 | 976.6 MB | 195.3 MB | 0.6 ms |
 | 1 MB | 20 | 3906.3 MB | 781.3 MB | 11.9 ms |
