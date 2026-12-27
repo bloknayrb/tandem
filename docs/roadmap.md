@@ -78,6 +78,7 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 |---|---|---|
 | monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
+| 2027-01-31 | #2886 | Keep or retire the off side of `OWNERSHIP_ENABLED` |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
 | 2027-02-01 | #2341 | Accepted: issuance Worker signature window widened |
 | 2027-02-24 | #1599 | Accepted: config-mutation lost-update race |
@@ -86,10 +87,12 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
 | 2027-03-13 | #1363 | Native theme push on Linux; sooner if tao in `src-tauri/Cargo.lock` passes 0.37.1 |
 | 2027-03-17 | #2752 | Whether to widen the audience beyond Claude users |
+| 2027-03-31 | #2887 | Keep or retire `ACP_ENABLED` / `CODEX_AGENT_ENABLED` |
 | 2027-04-22 | #2278 | Accepted: Windows DACL and ownership not kept on save |
 | 2027-04-28 | #2323 | Accepted: the signing job shares a runner with the npm build |
 | 2027-04-30 | #2797, #2687, #2373 | Node 22 ends; rotate the Linux smoke images |
 | 2027-05-24 | #2554 | Accepted: the cloud review holds the subscription token |
+| 2027-06-30 | #2888 | Keep or retire the Cowork cleanup code |
 | 2027-10-24 | #2555 | Renew the cloud review's token |
 | 2028-03-31 | #2795 | The next yearly Node move in the desktop app |
 
