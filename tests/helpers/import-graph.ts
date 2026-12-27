@@ -1,5 +1,6 @@
-import { posix } from "node:path";
-import { SRC_FILES } from "./src-tree.js";
+import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
+import { REPO_ROOT, SRC_FILES } from "./src-tree.js";
 
 /**
  * The relative-import graph of `src/`, shared by the module-seam guards
@@ -33,21 +34,54 @@ export const CODE = /\.(ts|mts|svelte|js|mjs)$/;
  * reading a commented-out import errs safe: it can only ADD an edge, or fail
  * the UNRESOLVED check loudly, never hide one.
  */
-export function specifiers(src: string): string[] {
+export function specifiers(src: string, opts: { runtimeOnly?: boolean } = {}): string[] {
   const out: string[] = [];
   const pattern =
-    /\b(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+)?from\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
-  for (const m of src.matchAll(pattern)) out.push(m[1] ?? m[2] ?? m[3]);
+    /\b(?:import|export)\s+(type\s+(?=(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?|[\w$]+(?:\s*,\s*\{[^}]*\})?)\s*from\b))?(?:[^;'"]*?\s+)?from\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  for (const m of src.matchAll(pattern)) {
+    // `runtimeOnly` drops a statement-level `import type` / `export type`, which
+    // TypeScript erases. `import { type A }` stays: the statement is a real import.
+    // The `type` group matches only a whole type clause that runs straight to
+    // `from`, so a comment saying "we import type info here" above a real import
+    // is not read as one, and neither is `import type from "…"` (a default
+    // import named `type`). Both stay edges: over-reading errs safe.
+    if (m[1] && opts.runtimeOnly) continue;
+    out.push(m[2] ?? m[3] ?? m[4]);
+  }
   return out;
 }
 
-/** Resolve a relative specifier to a known `src/` file, mapping `.js` to `.ts`; `null` if none. */
+/**
+ * The `paths` aliases of tsconfig.json (`@client/` → `src/client/`, …), read
+ * from the real table so a new alias is followed, not silently skipped.
+ */
+const ALIASES: [string, string][] = Object.entries(
+  (
+    JSON.parse(readFileSync(join(REPO_ROOT, "tsconfig.json"), "utf8")) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    }
+  ).compilerOptions.paths,
+).map(([from, [to]]) => [from.replace(/\*$/, ""), to.replace(/\*$/, "")]);
+
+/** Is `spec` a file of this repo (relative, or through a tsconfig alias) rather than a package? */
+export function isLocalSpec(spec: string): boolean {
+  return spec.startsWith(".") || ALIASES.some(([prefix]) => spec.startsWith(prefix));
+}
+
+/**
+ * Resolve a relative or aliased specifier to a known `src/` file, mapping `.js`
+ * to `.ts`; `null` if none.
+ */
 export function resolveSpec(
   fromRel: string,
   spec: string,
   files: ReadonlyMap<string, string> = SRC_FILES,
 ): string | null {
-  const base = posix.normalize(posix.join(posix.dirname(fromRel), spec.replace(/\?.*$/, "")));
+  const bare = spec.replace(/\?.*$/, "");
+  const alias = ALIASES.find(([prefix]) => bare.startsWith(prefix));
+  const base = alias
+    ? posix.normalize(alias[1] + bare.slice(alias[0].length))
+    : posix.normalize(posix.join(posix.dirname(fromRel), bare));
   const candidates = [
     base.replace(/\.js$/, ".ts"),
     base.replace(/\.mjs$/, ".mts"),
@@ -58,8 +92,14 @@ export function resolveSpec(
   return candidates.find((c) => files.has(c)) ?? null;
 }
 
-/** The graph of `files`: each code file → the files its relative specifiers resolve to. */
-export function buildImportGraph(files: ReadonlyMap<string, string>): {
+/**
+ * The graph of `files`: each code file → the files its relative specifiers
+ * resolve to. `runtimeOnly` leaves out the edges TypeScript erases.
+ */
+export function buildImportGraph(
+  files: ReadonlyMap<string, string>,
+  opts: { runtimeOnly?: boolean } = {},
+): {
   codeFiles: string[];
   imports: Map<string, string[]>;
   unresolved: string[];
@@ -69,8 +109,8 @@ export function buildImportGraph(files: ReadonlyMap<string, string>): {
   const unresolved: string[] = [];
   for (const file of codeFiles) {
     const targets: string[] = [];
-    for (const spec of specifiers(files.get(file) as string)) {
-      if (!spec.startsWith(".")) continue;
+    for (const spec of specifiers(files.get(file) as string, opts)) {
+      if (!isLocalSpec(spec)) continue;
       const resolved = resolveSpec(file, spec, files);
       if (resolved) targets.push(resolved);
       else unresolved.push(`${file} -> ${spec}`);
@@ -91,6 +131,46 @@ export function closureIn(imports: ReadonlyMap<string, string[]>, entry: string)
     for (const t of imports.get(f) ?? []) stack.push(t);
   }
   return seen;
+}
+
+/**
+ * Tarjan: every group of two or more files that can each reach the others,
+ * plus any file that imports itself. Each group sorted, the list sorted by
+ * first file.
+ */
+export function importLoops(graph: ReadonlyMap<string, string[]>): string[][] {
+  let next = 0;
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const out: string[][] = [];
+  const visit = (v: string): void => {
+    index.set(v, next);
+    low.set(v, next++);
+    stack.push(v);
+    onStack.add(v);
+    for (const w of graph.get(v) ?? []) {
+      if (!index.has(w)) {
+        visit(w);
+        low.set(v, Math.min(low.get(v) as number, low.get(w) as number));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v) as number, index.get(w) as number));
+      }
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const group: string[] = [];
+    let w: string;
+    do {
+      w = stack.pop() as string;
+      onStack.delete(w);
+      group.push(w);
+    } while (w !== v);
+    if (group.length > 1 || (graph.get(v) ?? []).includes(v)) out.push(group.sort());
+  };
+  for (const v of graph.keys()) if (!index.has(v)) visit(v);
+  // Code-unit order for both sorts: `localeCompare` depends on the machine's locale data.
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
 const SRC_GRAPH = buildImportGraph(SRC_FILES);

@@ -94,8 +94,8 @@ import {
 } from "../../shared/integrations/detect-opencode-cli.js";
 import type { TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
 import { isLoopback } from "../auth/middleware.js";
-import { isLocalhostOrigin } from "../mcp/api-routes.js";
 import { smallBody } from "../mcp/body-parsers.js";
+import { isLocalhostOrigin } from "../mcp/origin-checks.js";
 import {
   type Handler,
   isLoopbackRequest,

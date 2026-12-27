@@ -3471,7 +3471,7 @@ mod url_constants_tests {
     }
 
     // Regression guard for #477 PR 2 + #637 + #686. The server's isHostAllowed
-    // gate (api-routes.ts) rejects bare `localhost` Host headers; if these
+    // gate (mcp/origin-checks.ts) rejects bare `localhost` Host headers; if these
     // constants drift back to `http://localhost:…`, the supervisor's
     // health-poll 403's for the whole HEALTH_TIMEOUT window and
     // `npm run dev:tauri` reports "Server failed to start after 3 restart
