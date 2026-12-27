@@ -31,6 +31,22 @@ export function headingText(node: PmNode): string {
 }
 
 /**
+ * Is the heading an entry was built from still the node at its position?
+ *
+ * A list of headings is a snapshot, and the document can change between
+ * building it and someone picking from it. A jump on a stale position is
+ * harmless on its own (it lands somewhere near), but OPENING the collapsed
+ * sections around it is saved, so that only happens for the same heading: a
+ * heading node at that position, with the entry's level and text.
+ */
+export function isSameHeading(doc: PmNode, entry: HeadingEntry): boolean {
+  if (entry.pos < 0 || entry.pos >= doc.content.size) return false;
+  const node = doc.nodeAt(entry.pos);
+  if (node?.type.name !== "heading") return false;
+  return node.attrs.level === entry.level && headingText(node) === entry.text;
+}
+
+/**
  * Every heading in the document, nested ones included — for NAVIGATION.
  *
  * The command palette's `#` jump uses this: a heading inside a list item or a

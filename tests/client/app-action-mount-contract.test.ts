@@ -50,6 +50,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const APP_SVELTE = join(ROOT, "src", "client", "App.svelte");
+const APP_SHORTCUTS = join(ROOT, "src", "client", "hooks", "useAppShortcutDispatch.svelte.ts");
 
 interface ContractResult {
   ok: boolean;
@@ -380,7 +381,11 @@ describe("builtin registration shape", () => {
         "src/client/actions/builtin.svelte.ts",
         /createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/,
       ],
-      ["src/client/App.svelte", /createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/],
+      // The Ctrl+N dispatch, which left App.svelte with the shortcut table.
+      [
+        "src/client/hooks/useAppShortcutDispatch.svelte.ts",
+        /createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/,
+      ],
       ["src/client/tabs/DocumentTabs.svelte", /createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/],
     ];
     for (const [rel, pattern] of sites) {
@@ -388,8 +393,9 @@ describe("builtin registration shape", () => {
     }
     // And the debounced auto-open must NOT opt in — it has no gesture behind it.
     const app = prepare(readFileSync(join(ROOT, "src", "client", "App.svelte"), "utf-8"));
-    expect(app.match(/createScratchpad\(/g)).toHaveLength(2);
-    expect(app.match(/createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/g)).toHaveLength(1);
+    // App.svelte's one remaining call is that auto-open.
+    expect(app.match(/createScratchpad\(/g)).toHaveLength(1);
+    expect(app.match(/createScratchpad\(\{\s*announceBusy:\s*true\s*\}\)/g)).toBeNull();
   });
 
   it("keeps the activity-tray Retry announcing an in-flight save", () => {
@@ -503,7 +509,8 @@ describe("the contract matcher can actually fail", () => {
 // #1713: the wizard can stack over an open Settings modal because
 // `isAutoOpenFirstRun` is derived off an async fetch that can flip true at
 // any moment, including while Settings is up, and nothing closed Settings
-// for that path. No test in the repo mounts App.svelte (see this file's own
+// for that path. No test mounted App.svelte when this was written
+// (`app-mount.svelte.test.ts` does since 2026-12-27, with no server behind it; see this file's own
 // docblock: an App-level composition fact has no runtime signature short of
 // mounting the whole app), and a scoped harness re-mounting just the two
 // modals would pass whether or not the real effect exists — it would
@@ -542,11 +549,15 @@ describe("App.svelte closes an open Settings modal before the wizard mounts (#17
 // tests/e2e/integration-wizard.spec.ts.
 describe("App.svelte suppresses the palette open path while Settings is open (#1824 item I, cr-2)", () => {
   const source = readFileSync(APP_SVELTE, "utf-8");
+  const shortcuts = readFileSync(APP_SHORTCUTS, "utf-8");
 
   it("guards the open path inside the toggle-palette handler, before the toggle", () => {
-    expect(source).toMatch(
-      /"toggle-palette": \(e\) => \{\s*e.preventDefault\(\);\s*togglePalette\(\);/,
+    // The shortcut calls the intent, and App.svelte hands `togglePalette`
+    // itself in as that intent: by reference, so no wrapper can skip the guard.
+    expect(shortcuts).toMatch(
+      /"toggle-palette": \(e\) => \{\s*e.preventDefault\(\);\s*deps\.intents\.togglePalette\(\);/,
     );
+    expect(source).toMatch(/intents: \{[\s\S]*?\n {4}togglePalette,\n/);
     expect(source).toContain("onCommands={togglePalette}");
     const handlerIdx = source.indexOf("function togglePalette() {");
     expect(handlerIdx).toBeGreaterThan(-1);
@@ -568,9 +579,23 @@ describe("App.svelte suppresses the palette open path while Settings is open (#1
   });
 
   it("popupSuppressed reads true for all four surfaces, not just settingsModalOpen", () => {
+    // Two halves since the shortcut table left App.svelte: the handler asks
+    // about every surface, and App.svelte answers each from the right flag.
     const suppressedPattern =
-      /const popupSuppressed\s*=\s*[\s\S]*?slashCommandMenuOpen\s*\|\|\s*[\s\S]*?findBarOpen\s*\|\|\s*[\s\S]*?paletteOpen\s*\|\|\s*[\s\S]*?settingsModalOpen\s*\|\|\s*[\s\S]*?showHelp\s*\|\|\s*[\s\S]*?shouldShowWizard\s*\|\|\s*[\s\S]*?fileOpenDialogOpen;/;
-    expect(suppressedPattern.test(source)).toBe(true);
+      /const popupSuppressed\s*=\s*deps\.open\.slashMenu\(\)\s*\|\|\s*deps\.open\.findBar\(\)\s*\|\|\s*deps\.open\.palette\(\)\s*\|\|\s*deps\.open\.settings\(\)\s*\|\|\s*deps\.open\.help\(\)\s*\|\|\s*deps\.open\.wizard\(\)\s*\|\|\s*deps\.open\.fileDialog\(\);/;
+    expect(suppressedPattern.test(shortcuts)).toBe(true);
+    for (const [name, flag] of [
+      ["help", "showHelp"],
+      ["slashMenu", "slashCommandMenuOpen"],
+      ["findBar", "findBarOpen"],
+      ["palette", "paletteOpen"],
+      ["settings", "settingsModalOpen"],
+      ["wizard", "shouldShowWizard"],
+      ["fileDialog", "fileOpenDialogOpen"],
+      ["modelPicker", "modelPickerOpen"],
+    ]) {
+      expect(source, name).toContain(`    ${name}: () => ${flag},\n`);
+    }
   });
 });
 
@@ -617,15 +642,17 @@ describe("App.svelte refuses to open Settings while the wizard is already showin
 // `if (documentWorkspace.inSourceView) return;` ran AFTER `preventDefault()`:
 // no save, no message, and the browser's own Save dialog suppressed too, on
 // every press for as long as source view stayed open. Same instrument as the
-// describes above — no test in the repo mounts App.svelte — with the runtime
-// half in tests/e2e/source-view.spec.ts ("Ctrl+S from outside the source pane").
-describe("App.svelte's Ctrl+S is never a dead key in source view (#1708)", () => {
-  const source = readFileSync(APP_SVELTE, "utf-8");
+// describes above, a text pin, and it only catches the guard coming back under
+// its own name: an early return spelled some other way passes it. The runtime
+// half, tests/e2e/source-view.spec.ts ("Ctrl+S from outside the source pane"),
+// is the real guard.
+describe("Ctrl+S is never a dead key in source view (#1708)", () => {
+  const source = readFileSync(APP_SHORTCUTS, "utf-8");
 
   it("falls through to the save funnel instead of returning on inSourceView", () => {
-    const from = source.indexOf("  save: (e) => {");
+    const from = source.indexOf("\n    save: (e) => {");
     expect(from, "the save shortcut handler must exist").toBeGreaterThan(-1);
-    const to = source.indexOf('\n  "save-as": (e) => {', from);
+    const to = source.indexOf('\n    "save-as": (e) => {', from);
     expect(to, "the save handler must be followed by the save-as handler").toBeGreaterThan(from);
 
     // `prepare()` preserves offsets, so the RAW indices above address the same
@@ -637,7 +664,69 @@ describe("App.svelte's Ctrl+S is never a dead key in source view (#1708)", () =>
     // The fallthrough `save-as` has always had. Source view is not a special
     // case for it: `saveExactTarget` routes a source-view tab through its
     // registered commands, which commit the draft before anything persists.
-    expect(handler).toMatch(/documentWorkspace\.saveDocumentTarget\(\s*yjsSync\.activeTabId\s*,/);
-    expect(handler).not.toMatch(/if\s*\(\s*documentWorkspace\.inSourceView\s*\)/);
+    expect(handler).toMatch(
+      /deps\.workspace\(\)\.saveDocumentTarget\(\s*deps\.yjsSync\.activeTabId\s*,/,
+    );
+    // The word itself, anywhere in the handler: the guard could come back
+    // spelled through any accessor, and the handler has no other use for it.
+    expect(handler).not.toMatch(/inSourceView/);
+    // And the shortcut cannot learn it at all: the workspace it is handed has
+    // no such member.
+    expect(source).not.toMatch(/"inSourceView"/);
+  });
+});
+
+// Tech-debt step D3.4: the shortcut table reaches App.svelte's state through
+// the object App.svelte hands `createAppShortcutDispatch`. The table's own
+// test runs against stand-ins and `app-mount.svelte.test.ts` presses only the
+// keys whose effect shows in the rendered structure, so a getter answering
+// from the wrong value, or an intent wrapped in a lambda that does something
+// else, has no other witness for the entries below.
+describe("App.svelte wires the shortcut table to its own state", () => {
+  const source = prepare(readFileSync(APP_SVELTE, "utf-8"));
+  const from = source.indexOf("createAppShortcutDispatch({");
+  const call = source.slice(from, source.indexOf("\n});", from));
+
+  it("is called exactly once", () => {
+    expect(from).toBeGreaterThan(-1);
+    expect(source.match(/createAppShortcutDispatch\(/g)).toHaveLength(1);
+  });
+
+  it.each([
+    "  editor: () => editor,",
+    "  yjsSync,",
+    "  modeState,",
+    "  railContent,",
+    "  workspace: () => documentWorkspace,",
+    "  review: () => review,",
+    "  settings: () => settingsState.settings,",
+    "  visibleAnnotations: () => visibleAnnotations,",
+    "  shortcutOverrides: () => shortcutOverrides,",
+    "  pmdRailId: () => pmdRailId,",
+    "  leftRailVisible: () => effectiveLeftVisible,",
+    "  notify: (n) => notifications.push(n),",
+    "    docModal: () => docModals.anyOpen,",
+    // By reference: a wrapper could do anything.
+    "    focusChat,",
+    "    openSettings: openSettingsModalWithAck,",
+    "    requestOpenFile,",
+    "    setAuthorshipVisible,",
+    "    toggleFormattingBar,",
+    "    toggleLeftPanel,",
+    "    toggleRightPanel,",
+  ])("%s", (line) => {
+    expect(call).toContain(`\n${line}\n`);
+  });
+
+  it("each counter intent bumps its own counter, and the find intent sets the scope first", () => {
+    const flat = call.replace(/\s+/g, " ");
+    expect(flat).toContain("toggleHelp: () => { showHelp = untrack(() => !showHelp); },");
+    expect(flat).toContain(
+      "openFindBar: (scope) => { findBarForceScope = scope; findBarOpen = true; },",
+    );
+    expect(flat).toContain("focusOutline: () => { outlineFocusTrigger += 1; },");
+    expect(flat).toContain("focusCommentComposer: () => { commentFocusTrigger += 1; },");
+    expect(flat).toContain("openNewTabMenu: () => { newTabMenuTrigger += 1; },");
+    expect(flat).toContain("startRenameTab: () => { renameTabTrigger += 1; },");
   });
 });

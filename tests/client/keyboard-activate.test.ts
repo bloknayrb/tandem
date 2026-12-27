@@ -57,7 +57,7 @@ describe("activationKeydown", () => {
 
   // #1777 item 1b: a chorded Enter/Space is an app shortcut, not an activation.
   // Without this gate a focused annotation card preventDefault()s Ctrl+Enter in
-  // the bubble phase, and App.svelte's `if (e.defaultPrevented) return;` then
+  // the bubble phase, and the app shortcut table's `if (e.defaultPrevented) return;` then
   // kills accept/dismiss on the annotation rail — the one path fix (1) exists
   // to preserve.
   it.each([
