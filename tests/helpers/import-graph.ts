@@ -33,11 +33,16 @@ export const CODE = /\.(ts|mts|svelte|js|mjs)$/;
  * reading a commented-out import errs safe: it can only ADD an edge, or fail
  * the UNRESOLVED check loudly, never hide one.
  */
-export function specifiers(src: string): string[] {
+export function specifiers(src: string, opts: { runtimeOnly?: boolean } = {}): string[] {
   const out: string[] = [];
   const pattern =
-    /\b(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+)?from\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
-  for (const m of src.matchAll(pattern)) out.push(m[1] ?? m[2] ?? m[3]);
+    /\b(?:import|export)\s+(type\s+)?(?:[^;'"]*?\s+)?from\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  for (const m of src.matchAll(pattern)) {
+    // `runtimeOnly` drops a statement-level `import type` / `export type`, which
+    // TypeScript erases. `import { type A }` stays: the statement is a real import.
+    if (m[1] && opts.runtimeOnly) continue;
+    out.push(m[2] ?? m[3] ?? m[4]);
+  }
   return out;
 }
 
@@ -58,8 +63,14 @@ export function resolveSpec(
   return candidates.find((c) => files.has(c)) ?? null;
 }
 
-/** The graph of `files`: each code file → the files its relative specifiers resolve to. */
-export function buildImportGraph(files: ReadonlyMap<string, string>): {
+/**
+ * The graph of `files`: each code file → the files its relative specifiers
+ * resolve to. `runtimeOnly` leaves out the edges TypeScript erases.
+ */
+export function buildImportGraph(
+  files: ReadonlyMap<string, string>,
+  opts: { runtimeOnly?: boolean } = {},
+): {
   codeFiles: string[];
   imports: Map<string, string[]>;
   unresolved: string[];
@@ -69,7 +80,7 @@ export function buildImportGraph(files: ReadonlyMap<string, string>): {
   const unresolved: string[] = [];
   for (const file of codeFiles) {
     const targets: string[] = [];
-    for (const spec of specifiers(files.get(file) as string)) {
+    for (const spec of specifiers(files.get(file) as string, opts)) {
       if (!spec.startsWith(".")) continue;
       const resolved = resolveSpec(file, spec, files);
       if (resolved) targets.push(resolved);
@@ -91,6 +102,45 @@ export function closureIn(imports: ReadonlyMap<string, string[]>, entry: string)
     for (const t of imports.get(f) ?? []) stack.push(t);
   }
   return seen;
+}
+
+/**
+ * Tarjan: every group of two or more files that can each reach the others,
+ * plus any file that imports itself. Each group sorted, the list sorted by
+ * first file.
+ */
+export function importLoops(graph: ReadonlyMap<string, string[]>): string[][] {
+  let next = 0;
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const out: string[][] = [];
+  const visit = (v: string): void => {
+    index.set(v, next);
+    low.set(v, next++);
+    stack.push(v);
+    onStack.add(v);
+    for (const w of graph.get(v) ?? []) {
+      if (!index.has(w)) {
+        visit(w);
+        low.set(v, Math.min(low.get(v) as number, low.get(w) as number));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v) as number, index.get(w) as number));
+      }
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const group: string[] = [];
+    let w: string;
+    do {
+      w = stack.pop() as string;
+      onStack.delete(w);
+      group.push(w);
+    } while (w !== v);
+    if (group.length > 1 || (graph.get(v) ?? []).includes(v)) out.push(group.sort());
+  };
+  for (const v of graph.keys()) if (!index.has(v)) visit(v);
+  return out.sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 const SRC_GRAPH = buildImportGraph(SRC_FILES);

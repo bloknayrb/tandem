@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CODE, resolveSpec } from "../helpers/import-graph.js";
+import { buildImportGraph, importLoops } from "../helpers/import-graph.js";
 import { SRC_FILES } from "../helpers/src-tree.js";
 
 /**
@@ -32,69 +32,6 @@ import { SRC_FILES } from "../helpers/src-tree.js";
  * `documents-boundary.test.ts` keeps its stricter rule for `documents/` (no loop
  * contained inside that directory at all); this file is the repo-wide floor.
  */
-
-const EDGE =
-  /\b(?:import|export)\s+(type\s+)?(?:[^;'"]*?\s+)?from\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
-
-/** The specifiers of every edge in `src` that survives to run time. */
-function runtimeSpecifiers(src: string): string[] {
-  const out: string[] = [];
-  for (const m of src.matchAll(EDGE)) {
-    if (m[1]) continue; // `import type … from` / `export type … from`
-    out.push(m[2] ?? m[3] ?? m[4]);
-  }
-  return out;
-}
-
-function runtimeGraph(files: ReadonlyMap<string, string>): Map<string, string[]> {
-  const graph = new Map<string, string[]>();
-  for (const [file, text] of files) {
-    if (!CODE.test(file)) continue;
-    const targets: string[] = [];
-    for (const spec of runtimeSpecifiers(text)) {
-      if (!spec.startsWith(".")) continue;
-      const resolved = resolveSpec(file, spec, files);
-      if (resolved && CODE.test(resolved)) targets.push(resolved);
-    }
-    graph.set(file, targets);
-  }
-  return graph;
-}
-
-/** Tarjan: every group of two or more files that can each reach the others, plus self-imports. */
-function loops(graph: ReadonlyMap<string, string[]>): string[][] {
-  let next = 0;
-  const index = new Map<string, number>();
-  const low = new Map<string, number>();
-  const stack: string[] = [];
-  const onStack = new Set<string>();
-  const out: string[][] = [];
-  const visit = (v: string): void => {
-    index.set(v, next);
-    low.set(v, next++);
-    stack.push(v);
-    onStack.add(v);
-    for (const w of graph.get(v) ?? []) {
-      if (!index.has(w)) {
-        visit(w);
-        low.set(v, Math.min(low.get(v) as number, low.get(w) as number));
-      } else if (onStack.has(w)) {
-        low.set(v, Math.min(low.get(v) as number, index.get(w) as number));
-      }
-    }
-    if (low.get(v) !== index.get(v)) return;
-    const group: string[] = [];
-    let w: string;
-    do {
-      w = stack.pop() as string;
-      onStack.delete(w);
-      group.push(w);
-    } while (w !== v);
-    if (group.length > 1 || (graph.get(v) ?? []).includes(v)) out.push(group.sort());
-  };
-  for (const v of graph.keys()) if (!index.has(v)) visit(v);
-  return out.sort((a, b) => a[0].localeCompare(b[0]));
-}
 
 /**
  * Every loop in `src/`, each sorted, the list sorted by first file. Lower it
@@ -139,82 +76,74 @@ const LOOPS: string[][] = [
   ["src/shared/positions/types.ts", "src/shared/types.ts"],
 ];
 
+const RUNTIME = { runtimeOnly: true } as const;
+const SRC_RUNTIME = buildImportGraph(SRC_FILES, RUNTIME);
+
 describe("import loops in src/", () => {
   it("are exactly the pinned list", () => {
     expect(
-      loops(runtimeGraph(SRC_FILES)),
-      "a file joined or left an import loop. Joined: move the shared piece to a leaf module both sides import (see mcp/origin-checks.ts). Left: lower LOOPS to match.",
+      importLoops(SRC_RUNTIME.imports),
+      "a file joined or left an import loop. Joined: move the shared piece to a leaf module both sides import (see mcp/origin-checks.ts). Left, or a file in a loop was split or renamed: update LOOPS to match.",
     ).toEqual(LOOPS);
   });
 
+  it("resolves every relative import it walks", () => {
+    // An edge the walk cannot resolve would read as no edge, and so as no loop.
+    // The one entry is an example inside a comment (comments are not stripped).
+    expect(SRC_RUNTIME.unresolved).toEqual([
+      "src/client/svelte-harness/registry.ts -> ../path/to/Component.svelte",
+    ]);
+  });
+
   it("origin-checks.ts stays a leaf: it imports nothing under src/server", () => {
-    const targets = runtimeGraph(SRC_FILES).get("src/server/mcp/origin-checks.ts");
+    const targets = SRC_RUNTIME.imports.get("src/server/mcp/origin-checks.ts");
     expect(targets, "the file moved or was renamed; update this test").toBeDefined();
-    expect(targets).toEqual(["src/shared/constants.ts"]);
+    expect(targets?.filter((target) => target.startsWith("src/server/"))).toEqual([]);
   });
 
   describe("the detector", () => {
-    const tree = (entries: Record<string, string>) => new Map(Object.entries(entries));
+    const loopsOf = (entries: Record<string, string>) =>
+      importLoops(buildImportGraph(new Map(Object.entries(entries)), RUNTIME).imports);
 
     it("finds a loop closed by a static import", () => {
-      const found = loops(
-        runtimeGraph(
-          tree({
-            "src/a.ts": 'import { b } from "./b.js";',
-            "src/b.ts": 'export { a } from "./a.js";',
-            "src/c.ts": 'import { a } from "./a.js";',
-          }),
-        ),
-      );
+      const found = loopsOf({
+        "src/a.ts": 'import { b } from "./b.js";',
+        "src/b.ts": 'export { a } from "./a.js";',
+        "src/c.ts": 'import { a } from "./a.js";',
+      });
       expect(found).toEqual([["src/a.ts", "src/b.ts"]]);
     });
 
     it("counts a dynamic import() as an edge, so it cannot hide a loop", () => {
-      const found = loops(
-        runtimeGraph(
-          tree({
-            "src/a.ts": 'import { b } from "./b.js";',
-            "src/b.ts": 'const a = await import("./a.js");',
-          }),
-        ),
-      );
+      const found = loopsOf({
+        "src/a.ts": 'import { b } from "./b.js";',
+        "src/b.ts": 'const a = await import("./a.js");',
+      });
       expect(found).toEqual([["src/a.ts", "src/b.ts"]]);
     });
 
     it("does not count a statement-level type import or re-export", () => {
-      const found = loops(
-        runtimeGraph(
-          tree({
-            "src/a.ts": 'import { b } from "./b.js";',
-            "src/b.ts": 'import type { A } from "./a.js";\nexport type { A2 } from "./a.js";',
-          }),
-        ),
-      );
+      const found = loopsOf({
+        "src/a.ts": 'import { b } from "./b.js";',
+        "src/b.ts": 'import type { A } from "./a.js";\nexport type { A2 } from "./a.js";',
+      });
       expect(found).toEqual([]);
     });
 
     it("counts an inline `type` specifier, which stays a real import", () => {
-      const found = loops(
-        runtimeGraph(
-          tree({
-            "src/a.ts": 'import { b } from "./b.js";',
-            "src/b.ts": 'import { type A } from "./a.js";',
-          }),
-        ),
-      );
+      const found = loopsOf({
+        "src/a.ts": 'import { b } from "./b.js";',
+        "src/b.ts": 'import { type A } from "./a.js";',
+      });
       expect(found).toEqual([["src/a.ts", "src/b.ts"]]);
     });
 
     it("finds a multi-line import and a three-file loop", () => {
-      const found = loops(
-        runtimeGraph(
-          tree({
-            "src/a.ts": 'import {\n  b,\n} from "./b.js";',
-            "src/b.ts": 'import "./c.js";',
-            "src/c.ts": 'import { a } from "./a.js";',
-          }),
-        ),
-      );
+      const found = loopsOf({
+        "src/a.ts": 'import {\n  b,\n} from "./b.js";',
+        "src/b.ts": 'import "./c.js";',
+        "src/c.ts": 'import { a } from "./a.js";',
+      });
       expect(found).toEqual([["src/a.ts", "src/b.ts", "src/c.ts"]]);
     });
   });
