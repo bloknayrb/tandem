@@ -36,7 +36,7 @@ import {
  * and not an AI surface: no MCP tool or channel route reads it (rule 10).
  */
 
-const KEY = /^[0-9a-f]{64}:[0-9a-f]{16}$/;
+export const KEY = /^[0-9a-f]{64}:[0-9a-f]{16}$/;
 /** Most pages one request may cover. */
 export const MAX_RUN_PAGES = 16;
 
@@ -54,20 +54,20 @@ function runsQuery(req: Request): { key: string; from: number; count: number } |
 }
 
 /**
- * The worker's runs for a live layout, laying it out again once, under its own
- * token, if it lost them. Not when `l` is no longer the document's live
- * layout: an old request must not re-lay out under an old token. The shared
- * re-layout is `liveJob(l)`, the one the page and fonts routes use for it.
+ * `ask` for a live layout, laying it out again once, under its own token, if
+ * the worker lost it. Not when `l` is no longer the document's live layout: an
+ * old request must not re-lay out under an old token. The shared re-layout is
+ * `liveJob(l)`, the one the page and fonts routes use for it.
  */
-function runsOf(id: string, l: Live, token: string, key: string, from: number, count: number) {
-  return layoutRuns(token, key, from, count).catch(async (err) => {
+export function withLiveLayout<T>(id: string, l: Live, ask: () => Promise<T>): Promise<T> {
+  return ask().catch(async (err) => {
     // Pushed out of the worker by another file's layout, or the worker restarted.
     if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
       throw err;
     if (!isLive(id, l)) throw new PmdPagesError("gone");
-    if ((await layOutOnce(liveJob(l), () => layOutLiveAgain(l))) !== key)
+    if ((await layOutOnce(liveJob(l), () => layOutLiveAgain(l))) !== l.key)
       throw new PmdPagesError("gone");
-    return layoutRuns(token, key, from, count);
+    return ask();
   });
 }
 
@@ -99,7 +99,8 @@ export function makePmdRunsHandler(
         res.json({ key, faces: [], blocks: [] });
         return;
       }
-      const runs = await runsOf(entry.id, l, l.runs.token, key, from, count);
+      const { token } = l.runs;
+      const runs = await withLiveLayout(entry.id, l, () => layoutRuns(token, key, from, count));
       // The wait (a re-layout can take seconds) may have outlived the layout:
       // answer only if it is still the document's live one, unchanged on disk.
       if ((await liveLayout(entry, key)) !== l) return stale(res);

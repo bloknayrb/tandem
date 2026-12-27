@@ -12,7 +12,13 @@ import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@t
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
-import { loadRuns, pairRuns, type RunBlock, textOfNode } from "../../src/client/utils/pmd-runs";
+import {
+  loadRuns,
+  loadStrippedPage,
+  pairRuns,
+  type RunBlock,
+  textOfNode,
+} from "../../src/client/utils/pmd-runs";
 import { mdastToYDoc } from "../../src/server/file-io/mdast-ydoc";
 import { loadPmd } from "../../src/server/file-io/pmd/file";
 import { editorBlocks } from "../../src/server/file-io/pmd-block-text";
@@ -157,5 +163,90 @@ describe("loadRuns", () => {
       faces: [],
       blocks: [],
     });
+  });
+});
+
+describe("loadStrippedPage", () => {
+  const reply = (status: number, body: unknown) =>
+    vi.fn(async () => ({ ok: status === 200, json: async () => body }));
+  const page = (without: unknown, removed: unknown = [3]) => ({
+    svg: "<svg x/>",
+    hits: {},
+    without,
+    removed,
+  });
+
+  it("never asks while the window's engine is off, or for an empty list", async () => {
+    const f = vi.fn();
+    expect(await loadStrippedPage("d", "k", 0, [3], f as unknown as typeof fetch)).toBeNull();
+    expect(await loadStrippedPage("d", "k", 0, [], f as unknown as typeof fetch, true)).toBeNull();
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("takes the page only when the echo is the list it sent", async () => {
+    const good = reply(200, page([3, 7]));
+    expect(
+      await loadStrippedPage("d", "k", 1, [3, 7], good as unknown as typeof fetch, true),
+    ).toEqual({
+      svg: "<svg x/>",
+      hits: {},
+      removed: [3],
+    });
+    expect(String((good.mock.calls[0] as unknown[])[0])).toContain("without=3%2C7");
+    for (const echo of [[3], [3, 8], "3,7", undefined])
+      expect(
+        await loadStrippedPage(
+          "d",
+          "k",
+          1,
+          [3, 7],
+          reply(200, page(echo)) as unknown as typeof fetch,
+          true,
+        ),
+      ).toBeNull();
+    for (const removed of [[9], "3", [3, "7"], [7, 3], [3, 3]])
+      expect(
+        await loadStrippedPage(
+          "d",
+          "k",
+          1,
+          [3, 7],
+          reply(200, page([3, 7], removed)) as unknown as typeof fetch,
+          true,
+        ),
+      ).toBeNull();
+    const whole = reply(200, page([3, 7], null));
+    expect(
+      (await loadStrippedPage("d", "k", 1, [3, 7], whole as unknown as typeof fetch, true))
+        ?.removed,
+    ).toBeNull();
+  });
+
+  it("answers null on a refusal, a non-SVG body or a network failure", async () => {
+    for (const s of [400, 404, 409])
+      expect(
+        await loadStrippedPage(
+          "d",
+          "k",
+          0,
+          [3],
+          reply(s, page([3])) as unknown as typeof fetch,
+          true,
+        ),
+      ).toBeNull();
+    const badHits = reply(200, { ...page([3]), hits: "x" });
+    expect(
+      await loadStrippedPage("d", "k", 0, [3], badHits as unknown as typeof fetch, true),
+    ).toBeNull();
+    const notSvg = reply(200, { ...page([3]), svg: "<script/>" });
+    expect(
+      await loadStrippedPage("d", "k", 0, [3], notSvg as unknown as typeof fetch, true),
+    ).toBeNull();
+    const down = vi.fn(async () => {
+      throw new Error("down");
+    });
+    expect(
+      await loadStrippedPage("d", "k", 0, [3], down as unknown as typeof fetch, true),
+    ).toBeNull();
   });
 });

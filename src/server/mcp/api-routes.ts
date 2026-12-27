@@ -35,6 +35,7 @@ import {
   API_PMD_PAGES,
   API_PMD_PDF,
   API_PMD_RUNS,
+  API_PMD_RUNS_PAGE,
   API_PMD_VIEW,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
@@ -93,6 +94,7 @@ import { makePmdFontsHandler } from "./routes/pmd-fonts.js";
 import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
 import { makePmdPdfHandler } from "./routes/pmd-pdf.js";
 import { makePmdRunsHandler } from "./routes/pmd-runs.js";
+import { makePmdRunsPageHandler } from "./routes/pmd-runs-page.js";
 import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
 import { handleRemoveAnnotation } from "./routes/remove-annotation.js";
@@ -481,6 +483,7 @@ export function registerApiRoutes(
   app.get(API_PMD_PAGE, mw, makePmdPageHandler(licenseDeps?.ownWindow));
   app.get(API_PMD_FONTS, mw, makePmdFontsHandler(licenseDeps?.ownWindow));
   app.get(API_PMD_RUNS, mw, makePmdRunsHandler(licenseDeps?.ownWindow));
+  app.get(API_PMD_RUNS_PAGE, mw, makePmdRunsPageHandler(licenseDeps?.ownWindow));
   // The same document as a checked PDF, for export: loopback and own window only, in the handler.
   app.get(API_PMD_PDF, mw, makePmdPdfHandler(licenseDeps?.ownWindow));
   app.options(API_PMD_COMMENTS, mw);

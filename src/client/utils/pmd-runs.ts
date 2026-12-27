@@ -9,7 +9,7 @@
  * Dark behind `PMD_EDIT_ON_PAGES` (rule 7): `loadRuns` refuses unless the
  * window's engine is on, and the server answers 404 until one is.
  */
-import { API_PMD_RUNS } from "../../shared/api-paths.js";
+import { API_PMD_RUNS, API_PMD_RUNS_PAGE } from "../../shared/api-paths.js";
 import {
   type BlockText,
   blockText,
@@ -177,4 +177,69 @@ export async function loadRuns(
   } catch {
     return null;
   }
+}
+
+/** A page drawn without the words of the blocks the window named (`GET /api/pmd/runs/page`). */
+export interface StrippedPage {
+  svg: string;
+  hits: unknown;
+  /** The ordinals removed from this page; null when the page is drawn whole. */
+  removed: number[] | null;
+}
+
+/**
+ * Page `n` of the live layout `key` without the words of the blocks
+ * `without` names (ascending ordinals). Null when runs are not offered, on
+ * any refusal, or when the echo is not exactly the list sent: the window then
+ * draws the whole page (`/api/pmd/page`). Step 4's contract: such a page is
+ * shown only while the window still draws every block it named, and is
+ * dropped the moment it stops pairing one.
+ */
+export async function loadStrippedPage(
+  documentId: string,
+  key: string,
+  n: number,
+  without: readonly number[],
+  fetchImpl: typeof fetch = fetch,
+  offered = runsOffered(),
+): Promise<StrippedPage | null> {
+  if (!offered || without.length === 0) return null;
+  const q = new URLSearchParams({ documentId, key, n: String(n), without: without.join(",") });
+  try {
+    const res = await fetchImpl(`${API_BASE}${API_PMD_RUNS_PAGE}?${q}`);
+    if (!res.ok) return null;
+    return readStripped(await res.json(), without);
+  } catch {
+    return null;
+  }
+}
+
+/** The route's answer, only if it is the page for exactly the list sent. */
+function readStripped(data: unknown, without: readonly number[]): StrippedPage | null {
+  const body = data as Partial<StrippedPage> & { without?: unknown };
+  const echo = body.without;
+  const same =
+    Array.isArray(echo) && echo.length === without.length && echo.every((o, i) => o === without[i]);
+  if (!same || typeof body.svg !== "string" || !body.svg.startsWith("<svg ")) return null;
+  const removed = body.removed ?? null;
+  if (removed !== null && !partOf(removed, without)) return null;
+  const hits = body.hits;
+  if (hits !== undefined && (typeof hits !== "object" || hits === null)) return null;
+  return { svg: body.svg, hits, removed };
+}
+
+/**
+ * Whether `removed` is strictly ascending and a part of `without` (itself
+ * ascending): what the server promises, so anything else is not this
+ * request's page. One pass over both.
+ */
+function partOf(removed: unknown, without: readonly number[]): boolean {
+  if (!Array.isArray(removed)) return false;
+  let j = 0;
+  for (const o of removed) {
+    while (j < without.length && without[j] < o) j++;
+    if (j === without.length || without[j] !== o) return false;
+    j++;
+  }
+  return true;
 }

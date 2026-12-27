@@ -370,6 +370,15 @@ answers 404 and the window never asks. What bounds it once on:
   (rule 8), and its text is never sent: words are offsets into the editor's own block text, which
   the window already holds. Own window only, `no-store`, never written to a Y.Doc (rule 10,
   `tests/server/pmd-layout-no-ydoc-writes.test.ts`).
+- **A page without some blocks' words (`GET /api/pmd/runs/page`, plan step 2), dark the same
+  way.** Words are taken off a page only by the runs kept under the request's own live layout
+  and merge token, never another document's or an older merge's, and only where each removed
+  line matches its run's position and colour; a highlight or line goes with a block only when it
+  belongs to that block alone, otherwise the page is drawn whole. The result must pass the same
+  page-drawing check as any page, and any doubt draws the page whole (rule 8). Own window only,
+  `no-store`, never written to a Y.Doc. **Void if** a stripped page is ever served from a disk or
+  conflicted layout or from another token's runs, or the window shows a stripped page while it
+  does not draw every block it named.
 - **Void if** a face reaches the window without passing the rebuild, the window loads a face
   any other way, the route answers another origin, or a table joins the kept set without a
   check of its own.

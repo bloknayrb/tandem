@@ -71,10 +71,37 @@ export interface RecordRun {
   words: RecordWord[];
 }
 
+/** A box in thousandths of a point from the page's top left. */
+export interface RecordBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * A page's `rect` and `link` lines, in record order: what a page drawn without
+ * some blocks' words needs to tell a block's decoration from a rule.
+ */
+export type RecordMark =
+  | (RecordBox & {
+      kind: "rect";
+      colour: string;
+      /** Followed directly by a `comment` line of the same box: a file comment's highlight. */
+      comment: boolean;
+    })
+  | (RecordBox & { kind: "link" });
+
 export interface RecordPage {
   width: number;
   height: number;
   runs: RecordRun[];
+  /**
+   * The page's rects and links, or null when one could not be read: marks
+   * matter only to stripping a page (`page-strip.ts`), which then draws the
+   * page whole, so a bad mark never costs the layout its runs.
+   */
+  marks: RecordMark[] | null;
 }
 
 export interface RecordRuns {
@@ -149,6 +176,10 @@ interface ReadState {
   font: Font | null;
   block: number;
   lang: string | null;
+  /** Whether the line before was a `rect`, so a `comment` can mark it. */
+  afterRect: boolean;
+  /** A mark came before any page: no page's marks can be trusted. */
+  orphanMark: boolean;
 }
 
 /**
@@ -162,7 +193,9 @@ const FIELDS: Partial<Record<string, [number, number]>> = {
   block: [1, 2],
   marker: [1, 1],
   // Lines no run reads are checked by count only, as the engine's own reader
-  // names them (`rect <x> <y> <width> <height> <colour>` and so on).
+  // names them (`rect <x> <y> <width> <height> <colour>` and so on). `rect`,
+  // `link` and `comment` are also read as a page's marks (`readMark`), where a
+  // bad one only stops that page being stripped.
   rect: [5, 5],
   anchor: [3, 3],
   heading: [3, 3],
@@ -183,6 +216,8 @@ export function readRuns(record: string): RecordRuns {
     font: null,
     block: 0,
     lang: null,
+    afterRect: false,
+    orphanMark: false,
   };
   // One final newline is allowed; a blank line anywhere else is a format change.
   const lines = (record.endsWith("\n") ? record.slice(0, -1) : record).split("\n");
@@ -190,6 +225,7 @@ export function readRuns(record: string): RecordRuns {
   if (lines[0] !== `version ${VERSION}`) fail("a record that does not start with version 1");
   if (lines.includes("")) fail("a blank line in the record");
   for (const line of lines.slice(1)) readLine(st, line.split(" "));
+  if (st.orphanMark) for (const p of st.pages) p.marks = null;
   return { faces: st.faces, pages: st.pages };
 }
 
@@ -197,15 +233,71 @@ function readLine(st: ReadState, parts: string[]): void {
   const kind = parts[0];
   if (!KINDS.has(kind)) fail(`an unknown record line kind ${JSON.stringify(kind.slice(0, 20))}`);
   if (kind === "version") fail("a second version line");
-  const range = FIELDS[kind];
-  if (range && (parts.length - 1 < range[0] || parts.length - 1 > range[1]))
-    fail(`a ${kind} line with ${parts.length - 1} fields`);
+  checkFields(kind, parts);
   if (kind === "face") st.faces.push(readFace(parts[1]));
   else if (kind === "page") readPage(st, parts);
   else if (kind === "block" || kind === "marker") readBlock(st, kind, parts);
   else if (kind === "font") st.font = readFont(parts, st.faces.length);
   else if (kind === "lang") st.lang = readLang(parts[1]);
   else if (kind === "text") readText(st, parts);
+  else if (kind === "rect" || kind === "link" || kind === "comment") readMark(st, kind, parts);
+  st.afterRect = kind === "rect";
+}
+
+function checkFields(kind: string, parts: string[]): void {
+  const range = FIELDS[kind];
+  if (range && (parts.length - 1 < range[0] || parts.length - 1 > range[1]))
+    fail(`a ${kind} line with ${parts.length - 1} fields`);
+}
+
+function readBox(parts: string[], what: string): RecordBox {
+  const [x, y, w, h] = [1, 2, 3, 4].map((i) => int(parts[i], `${what} box`));
+  if (w < 0 || h < 0) fail(`a ${what} of negative size`);
+  return { x, y, w, h };
+}
+
+/**
+ * A `rect`, a `link`'s box, or a `comment` marking the `rect` just before it.
+ * One that cannot be read leaves its page with no marks (null), never fails
+ * the record.
+ */
+function readMark(st: ReadState, kind: "rect" | "link" | "comment", parts: string[]): void {
+  const page = st.page;
+  if (!page) {
+    st.orphanMark = true;
+    return;
+  }
+  if (!page.marks) return;
+  try {
+    readMarkOn(page.marks, st.afterRect, kind, parts);
+  } catch (err) {
+    if (!(err instanceof RecordRunsError)) throw err;
+    page.marks = null;
+  }
+}
+
+function readMarkOn(
+  marks: RecordMark[],
+  afterRect: boolean,
+  kind: "rect" | "link" | "comment",
+  parts: string[],
+): void {
+  const box = readBox(parts, kind);
+  if (kind === "link") {
+    marks.push({ kind, ...box });
+    return;
+  }
+  if (kind === "rect") {
+    if (!COLOUR.test(parts[5] ?? "")) fail("a rect colour that is not hex");
+    marks.push({ kind, ...box, colour: parts[5], comment: false });
+    return;
+  }
+  const last = marks.at(-1);
+  if (afterRect && last?.kind === "rect" && sameBox(last, box)) last.comment = true;
+}
+
+function sameBox(a: RecordBox, b: RecordBox): boolean {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 }
 
 /** A face's font asset id, checked as the file's asset ids are before it can reach the window. */
@@ -234,7 +326,12 @@ function readLang(tag: string | undefined): string | null {
 }
 
 function readPage(st: ReadState, parts: string[]): void {
-  st.page = { width: int(parts[1], "page width"), height: int(parts[2], "page height"), runs: [] };
+  st.page = {
+    width: int(parts[1], "page width"),
+    height: int(parts[2], "page height"),
+    runs: [],
+    marks: [],
+  };
   st.pages.push(st.page);
   st.block = 0;
   // The font is kept: the record's faces are the whole layout's, so a run that

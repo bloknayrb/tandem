@@ -259,6 +259,25 @@ export async function drawPage(
 }
 
 /**
+ * Page `index` of the live layout `key` without the words of the blocks
+ * `without` names, from the runs kept under `token` (plan step 2): `removed`
+ * null when the page could not be stripped and is drawn whole. `gone` when
+ * the worker no longer holds the layout or the token's runs,
+ * `unknown-block` for an ordinal those runs do not hold.
+ */
+export async function drawPageWithout(
+  key: string,
+  token: string,
+  index: number,
+  without: number[],
+): Promise<{ svg: string; hits?: PageHits; removed: number[] | null }> {
+  const reply = await ask({ kind: "page-without", key, token, index, without }, PAGE_TIME_LIMIT_MS);
+  if (typeof reply.svg !== "string" || reply.removed === undefined)
+    throw new PmdPagesError("crashed");
+  return { svg: reply.svg, removed: reply.removed, ...(reply.hits ? { hits: reply.hits } : {}) };
+}
+
+/**
  * The font assets of the layout kept under `key` (`pmd/font-assets.ts`), or
  * only their set's hash when it is `have`; `gone` when it was not kept. Plain
  * JavaScript in the worker, never the engine.

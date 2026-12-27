@@ -23,7 +23,8 @@
 import { type BlockText, LEAF_CHAR } from "../../../shared/pmd/block-digest.js";
 import { type TopBlock, topBlockMap } from "../../../shared/pmd/block-map.js";
 import { type BodyPaths, pathAt } from "./layout-hits.js";
-import { type RecordRun, type RecordRuns, readRuns } from "./record-runs.js";
+import type { StripPage } from "./page-strip.js";
+import { type RecordPage, type RecordRun, type RecordRuns, readRuns } from "./record-runs.js";
 
 /** Most words kept for one layout; past it a layout carries no runs (151 pages hold about 60,000). */
 export const MAX_RUN_WORDS = 250_000;
@@ -83,6 +84,24 @@ export interface LayoutRuns {
   /** The record's face asset ids, by face index. */
   faces: string[];
   blocks: KeptRunBlock[];
+  /**
+   * What a page drawn without some blocks' words checks each removal against:
+   * each run's place, size, colour and word starts, and the page's marks, the
+   * worker's own and never sent. No word text is kept.
+   */
+  pages: StripPage[];
+}
+
+function leanPage(p: RecordPage): StripPage {
+  return {
+    marks: p.marks,
+    runs: p.runs.map((r) => ({
+      baseline: r.baseline,
+      size: r.size,
+      colour: r.colour,
+      words: r.words.map((w) => ({ x: w.x })),
+    })),
+  };
 }
 
 interface Grouped {
@@ -121,7 +140,11 @@ export function runsOf(
     );
     if (block) blocks.push(block);
   }
-  return { faces: read.faces, blocks: blocks.sort((a, b) => a.ordinal - b.ordinal) };
+  return {
+    faces: read.faces,
+    blocks: blocks.sort((a, b) => a.ordinal - b.ordinal),
+    pages: read.pages.map(leanPage),
+  };
 }
 
 /** Each digest's editor blocks, by top-level index in document order. */
