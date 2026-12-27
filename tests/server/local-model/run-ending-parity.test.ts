@@ -224,7 +224,7 @@ describe("endings outside the removal set are as on master (R1.3)", () => {
           return () => {};
         },
       });
-      collab.__startForTests();
+      collab.start();
       collab.onEvent(userChat("u1", "d"));
       const r1 = await net.next();
       r1.stream.push({ content: ["The body says"] });

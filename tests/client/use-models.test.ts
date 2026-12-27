@@ -21,8 +21,6 @@
  *      a persistent 409 adopts the server (no lingering divergence).
  *   8. A non-409 failure rolls back to the pre-mutation snapshot.
  *   9. `getModelsSnapshot()` reflects the live `$state` synchronously.
- *  (Dark, `BYO_MODELS_ENABLED=false` → `loadFromServer` does no fetch, is in
- *  `use-models-dark.test.ts`.)
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

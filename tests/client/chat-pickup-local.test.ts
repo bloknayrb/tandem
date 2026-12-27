@@ -1,15 +1,9 @@
 /**
- * The pickup row for a message a local model handles (#1123 part B, R5.1),
- * with `BYO_MODELS_ENABLED` flipped on by mocking the constant. Every row of
- * the brief's table, in order. The Claude-side rows are `chat-pickup.test.ts`
- * (flag at its shipped value), unchanged.
+ * The pickup row for a message a local model handles (#1123 part B, R5.1).
+ * Every row of the brief's table, in order. The Claude-side rows are
+ * `chat-pickup.test.ts`.
  */
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
+import { describe, expect, it } from "vitest";
 
 const {
   chatPickup,
@@ -198,7 +192,7 @@ describe("the local rows, in order (R5.1)", () => {
     expect(chatPickup([m], T0 + PICKUP_MAX_AGE_MS + 1, inputs())).toBeNull();
   });
 
-  it("no local inputs (the flag's wiring off): today's rows, localRun or not", () => {
+  it("no local inputs (null, a caller without the store): today's rows, localRun or not", () => {
     const m = user("u", 0, { localRun: run({ status: "running" }) });
     expect(chatPickup([m], at, null)).toEqual({ kind: "waiting", waitedMs: 5_000 });
   });

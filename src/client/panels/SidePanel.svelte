@@ -2,11 +2,10 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { tick, untrack } from "svelte";
 import * as Y from "yjs";
-import { BYO_MODELS_ENABLED, Y_MAP_ANNOTATION_REPLIES } from "../../shared/constants";
+import { Y_MAP_ANNOTATION_REPLIES } from "../../shared/constants";
 import type { Annotation, AnnotationReply, TandemMode } from "../../shared/types";
 import { isPendingReviewTarget } from "../../shared/types";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
-import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { type AnnotationSortMode, sortAnnotations } from "../hooks/useAnnotationOrder.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import type { CardFocusRequest } from "../layout/comment-reveal.svelte";
@@ -322,8 +321,6 @@ $effect(() => {
   if (bulkTargets.length === 0) bulkConfirmRequested = null;
 });
 
-const agentLabel = createAgentLabel();
-
 const hasFilters = $derived(
   filterType !== "all" || filterAuthor !== "all" || filterStatus !== "all",
 );
@@ -344,9 +341,9 @@ const filterLabel = $derived.by(() => {
   if (filterAuthor !== "all") {
     const labels: Record<FilterAuthor, string> = {
       all: "Anyone",
-      // The same text as FilterBar's agent chip: "AI" while local models are
-      // on (Label decision L3 of 2026-11-17, AL-3), the family label dark.
-      claude: BYO_MODELS_ENABLED ? AI_FILTER_LABEL : agentLabel.family,
+      // The same text as FilterBar's agent chip: "AI"
+      // (Label decision L3 of 2026-11-17, AL-3).
+      claude: AI_FILTER_LABEL,
       user: "You",
       import: "Imported",
     };

@@ -9,14 +9,13 @@
  * **A file of its own, not a field in `models.json`.** That registry's schema is
  * `.strict()` with a literal version, `POST /api/models` replaces the whole file
  * from a client projection that copies fields one by one, and the reconcile
- * action posts through it even while the feature is dark — so a field there is
- * erased by any Models write. `GET /api/models` also spreads the file's
+ * action posts through it too, so a field there is erased by any Models write. `GET /api/models` also spreads the file's
  * top-level fields to a non-loopback caller. `launcher-settings.json` is the
  * wrong owner, writes only the fields it knows, and a version bump there makes
  * every older build refuse all launcher writes.
  *
  * **It lives in `models/`, not `local-model/`**, so the route can import it:
- * the dark audit in `tests/server/local-model/collaborator.test.ts` fails any
+ * the import audit in `tests/server/local-model/collaborator.test.ts` fails any
  * server file outside `local-model/` that imports the engine.
  *
  * **The read fails toward off.** Missing, unreadable, not a regular file,
@@ -56,10 +55,7 @@
  * the user choosing or being told it raises the start-up notice: a file
  * changed underneath, or restored, cannot become the silent baseline.
  *
- * Nothing here touches the disk at import. A dark build never calls
- * `primeLocalModelSettings` (the call sits inside the `BYO_MODELS_ENABLED`
- * block in `src/server/index.ts`) and its routes answer 404 before reaching
- * `setLocalModelEditing`, so it neither reads nor writes this file.
+ * Nothing here touches the disk at import.
  */
 
 import fs from "node:fs";
@@ -221,12 +217,11 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Read the file once at boot. Called only under `BYO_MODELS_ENABLED`. Never
- * throws. Applies its result only if no request has been made yet, so a prime
+ * Read the file once at boot. Never throws. Applies its result only if no request has been made yet, so a prime
  * can never overrule an Off.
  */
 export function primeLocalModelSettings(): void {
-  // Decide "is this the first start with the flag on?" before anything in
+  // Decide "is this the first start of a build with local models?" before anything in
   // this run could create either file it looks for (see the announced module).
   isFirstLitStart();
   let read = false;
@@ -245,7 +240,8 @@ export function primeLocalModelSettings(): void {
   // or was told: the file changed underneath, came from another build or a
   // restore, or the record of the user's own switch was lost. Say so now; the
   // first of Tandem's own windows to connect is sent it. Not part of the
-  // first-lit-start baseline: no dark build can write this file.
+  // first-lit-start baseline: a build from before local models were on never
+  // wrote this file.
   if (read && !editingOnWasAnnounced()) announceStartupMismatch({ editing: true });
   // Off at start-up, whatever the record says: clear a stale "told", so the
   // next On is announced (the record can outlive a failed write on Off, or a

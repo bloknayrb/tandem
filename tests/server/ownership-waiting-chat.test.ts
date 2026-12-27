@@ -75,7 +75,6 @@ import { handleOpen } from "../../src/server/mcp/routes/open.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME } from "../../src/server/mcp/transport-registry.js";
 import {
   __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
   loadLocalPeriodRecord,
 } from "../../src/server/models/local-period.js";
 import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
@@ -355,7 +354,6 @@ async function buildWorld(flag: "1" | "" = "1"): Promise<void> {
   resetInbox();
   resetOwnershipForTests();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   for (const [id, doc] of [...getOpenDocs()]) {
     unwatchFile(doc.filePath);
     removeDoc(id);
@@ -406,7 +404,6 @@ afterEach(async () => {
   resetOwnershipForTests();
   resetInbox();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   vi.unstubAllEnvs();
   fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
@@ -641,7 +638,6 @@ async function runAct(w: RowWorld, act: Act, r: Row): Promise<void> {
     case "raw-settles":
       return rawClaudeRow(w, "raw", { settles: [w.candidate] });
     case "local":
-      __setHonourLocalPeriodRecordsForTests(true);
       loadLocalPeriodRecord({ v: 1, open: false, owed: [], local: [w.candidate] });
       return;
     case "carry":
@@ -1370,7 +1366,6 @@ describe("no write, judged by behaviour", () => {
     await w.t.poll(); // handed, unacknowledged
     userChat(key("unhanded"));
     const local = userChat(key("local"));
-    __setHonourLocalPeriodRecordsForTests(true);
     loadLocalPeriodRecord({ v: 1, open: false, owed: [], local: [local] });
     userComment(w.d.ydoc, key("c"));
     return w;
@@ -1728,7 +1723,6 @@ describe("step 5 asks the chat that follows the document (3b-2b1b-chat-step5)", 
     const w = await stepWorld();
     await aTakesD(w);
     const m = userChat(key("m"), w.id);
-    __setHonourLocalPeriodRecordsForTests(true);
     loadLocalPeriodRecord({ v: 1, open: false, owed: [], local: [m] });
     expect(ownershipChatSide.message(m)?.localPeriod).toBe(true);
     lapseByGrace(A);

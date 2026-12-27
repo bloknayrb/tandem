@@ -701,8 +701,6 @@ export async function expectOnlyAllowanceNotices(
 // harness's development allowance names (`playwright.config.ts`), because the
 // settings routes answer only Tandem's own window or that allowance. Node's
 // `fetch` sends an explicit `Origin` header as given (measured on Node 22).
-// These routes answer 404 while `BYO_MODELS_ENABLED` is off, so only lit code
-// calls them (behind the specs' file-level skip and `afterEach` guard).
 
 /** The page origin the allowance names. */
 export const E2E_PAGE_ORIGIN = `http://127.0.0.1:${E2E_VITE_PORT}`;

@@ -1,4 +1,3 @@
-import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import {
   API_MODELS_CHAT_ANSWERER,
   CHAT_ANSWERER_NOTICE_KEYS,
@@ -36,8 +35,8 @@ import type { ToastAction } from "./useNotifications.svelte.js";
  * `OWN_WINDOW_ONLY`: a dev page with no allowance, a browser that sends no
  * `Sec-Fetch-Site`), `unreadable` (the page's own origin is one the server
  * never answers readably, `"foreign"`), `failed` (any other error, a malformed
- * answer or a timeout), or `unavailable` (a lit editor against a server that
- * answers 404). A re-read keeps the last known answer until it settles, so
+ * answer or a timeout), or `unavailable` (a server that
+ * answers 404, one from before local models). A re-read keeps the last known answer until it settles, so
  * every surface reads the last known answer meanwhile (R1.1).
  *
  * **One read at a time** (Ruling B-3). A trigger while a read is in flight
@@ -51,10 +50,8 @@ import type { ToastAction } from "./useNotifications.svelte.js";
  * writes `$state` synchronously, but is only ever called from a click or key
  * handler.
  *
- * **Dark.** One guard: `requestRead` and the setter return at
- * `!BYO_MODELS_ENABLED`, before any bookkeeping, and every trigger goes
- * through `requestRead`. The models-write listener is registered only under
- * the flag. Nothing here runs at import time while dark.
+ * Every trigger goes through `requestRead`. The only work at import time is
+ * registering the models-write listener.
  */
 
 export {
@@ -129,7 +126,6 @@ let _capTimers = new Set<ReturnType<typeof setTimeout>>();
 // --- The read --------------------------------------------------------------------
 
 function adopt(outcome: ReadOutcome): void {
-  if (outcome.status === "dark") return;
   if (_outcomeLine !== null && (outcome.status !== "known" || outcome.answerer !== _outcomeFor)) {
     // The line was true for the answer it came with, not for this one.
     _outcomeLine = null;
@@ -186,10 +182,9 @@ function startRead(): Promise<ReadOutcome> {
 
 /**
  * Read the switch. Resolves with the outcome of a read that STARTED after this
- * call. Never writes `$state` in the caller's frame. No-op while dark.
+ * call. Never writes `$state` in the caller's frame.
  */
 export function requestRead(): Promise<ReadOutcome> {
-  if (!BYO_MODELS_ENABLED) return Promise.resolve({ status: "dark" });
   if (_next) return _next;
   if (_inFlight) {
     const settle = () => {
@@ -238,12 +233,11 @@ export type SwitchResult =
  * click, Space or Enter on a radio, "Use connected assistant for chat", or a press of the
  * first-local-model confirmation's "Use it for chat" (Bryan's P5) — never on
  * mount, a read, a models save or a retry. Never throws. No-op (`not-sent`)
- * while dark, while a switch is already pending, and for the local model while
+ * while a switch is already pending, and for the local model while
  * the read is not known. Otherwise it returns what the POST answered, on every
  * path, including when the outcome line is no longer wanted.
  */
 export async function setChatAnswerer(value: ChatAnswerer): Promise<SwitchResult> {
-  if (!BYO_MODELS_ENABLED) return { kind: "not-sent" };
   if (_postPending) return { kind: "not-sent" };
   // A page that cannot see the switch never sends it to the local model
   // (R2.2, R2.6); "Use connected assistant for chat" is the one send allowed then.
@@ -323,7 +317,7 @@ export async function setChatAnswerer(value: ChatAnswerer): Promise<SwitchResult
   if (unconfirmed) line = outcome.status === "known" ? LINE_UNCONFIRMED : LINE_UNCONFIRMED_UNREAD;
   // R2.6: a page whose re-read still cannot show the switch says, in the past
   // tense, that the press worked — never leaving it with nothing said.
-  if (setToClaude && outcome.status !== "known" && outcome.status !== "dark") {
+  if (setToClaude && outcome.status !== "known") {
     _setToClaudeDone = true;
   }
   // The tab closed, or the user pressed again, while this was in flight: the
@@ -353,7 +347,6 @@ export function clearChatAnswererOutcome(): void {
  * the local model's state stay last-known meanwhile.
  */
 export function noteCtrlSynced(doc: object): void {
-  if (!BYO_MODELS_ENABLED) return;
   if (doc === _lastCtrlDoc) return;
   const newProcess = _lastCtrlDoc !== null;
   _lastCtrlDoc = doc;
@@ -372,13 +365,11 @@ export function noteCtrlSynced(doc: object): void {
 
 /** A notify-stream notice arrived (`useNotifications`' `onStreamNotice`). */
 export function noteNotifyNotice(dedupKey: string | undefined): void {
-  if (!BYO_MODELS_ENABLED) return;
   if (dedupKey !== undefined && CHAT_ANSWERER_NOTICE_KEYS.includes(dedupKey)) void requestRead();
 }
 
 /** A notice row arrived live (the reply detector's baseline says it is new). */
 export function noteNoticeRowArrived(): void {
-  if (!BYO_MODELS_ENABLED) return;
   void requestRead();
 }
 
@@ -387,7 +378,6 @@ export function noteNoticeRowArrived(): void {
  * running status (Ruling B-16), changed. The first value seen is a baseline.
  */
 export function noteHeld(held: boolean): void {
-  if (!BYO_MODELS_ENABLED) return;
   const before = _lastHeld;
   _lastHeld = held;
   if (before !== null && before !== held) void requestRead();
@@ -404,7 +394,7 @@ export function observeChatForAnswerer(input: {
   synced: boolean;
   messages: readonly ChatMessage[];
 }): void {
-  if (!BYO_MODELS_ENABLED || !input.synced) return;
+  if (!input.synced) return;
   const seeding = _observedDoc !== input.doc;
   if (seeding) {
     _observedDoc = input.doc;
@@ -459,7 +449,6 @@ export function observeChatForAnswerer(input: {
  * period is also a trigger, which ends a stale "known local" read.
  */
 export function noteChatSent(message: ChatMessage, opts: { aiOff: boolean; held: boolean }): void {
-  if (!BYO_MODELS_ENABLED) return;
   // The local period at the send, from the caller's `held` (Ruling S-c).
   const localPeriodAtSend = inLocalPeriod(opts.held);
   if (isKnownLocal() && !opts.aiOff) {
@@ -486,9 +475,8 @@ export interface SendReadWait {
 
 /**
  * Take the last chat send's own read (#2433 M1), clearing it. Null when that
- * send requested no read (a known-Claude send), when none was recorded, and
- * always while dark (`noteChatSent` records nothing then: its guard is the only
- * one, on purpose). The capped wait starts HERE, so it runs concurrently with
+ * send requested no read (a known-Claude send) and when none was recorded.
+ * The capped wait starts HERE, so it runs concurrently with
  * whatever the caller awaits next. Writes no `$state`.
  */
 export function takeSendRead(): SendReadWait | null {
@@ -560,7 +548,6 @@ function isKnownClaude(): boolean {
  * through the same freshness gate as the pill's running status.
  */
 export function inLocalPeriod(heldFresh: boolean): boolean {
-  if (!BYO_MODELS_ENABLED) return false;
   if (_status === "known") return _answerer === "local";
   return heldFresh;
 }
@@ -590,7 +577,7 @@ export function localChatSettingFor(
 /**
  * The decision behind a card send's raise (#1123, the send notice; ADR-039's
  * amendment of 2026-11-18). App fills `panels/card-send-raise.ts`'s seam with
- * the returned function, under `BYO_MODELS_ENABLED`. First match wins (the
+ * the returned function. First match wins (the
  * reviewing session's ruling):
  *   1. Solo: nothing (the user opted out of AI surfacing; Ruling B-7's notice
  *      is the composer's, which returns in Solo too).
@@ -602,7 +589,6 @@ export function localChatSettingFor(
  *      counts only when the read is not known): the composer's `local-comment`
  *      info toast with W, same dedupKey, so the two coalesce.
  *   4. Otherwise nothing.
- * No flag check of its own: dark, `inLocalPeriod` is false at its first line.
  * No `no-agent` parity (R3.3): every non-`ai-off` chip rests on the polled
  * `sessionLive`, which can be stale without a probe.
  *
@@ -637,7 +623,7 @@ export function createCardSendNotice(deps: {
 // --- R3: the first local model's toast, and "Use it for chat" -------------------
 //
 // Decision B4's confirmation, pushed by `onModelsWrite` (the brief "Use it for
-// chat", R2, first match wins): dark, nothing (no listener, no sink); a read
+// chat", R2, first match wins): a read
 // that is not known or is known local, or a store that already knows local
 // when the read settles, dropped; a known-Claude read in ANY local-model state
 // (CR-1), the confirmation with the "Use it for chat" action, which stays
@@ -667,14 +653,14 @@ function markToastShown(): void {
   }
 }
 
-/** Where this store's toasts go: App's `notifications`, under the flag. */
+/** Where this store's toasts go: App's `notifications`. */
 export interface ChatAnswererToastSink {
   push: (n: TandemNotification, action?: ToastAction) => void;
   dismiss: (id: string) => void;
   dismissActivity: (id: string) => void;
 }
 
-/** App hands over its notifications, under the flag. */
+/** App hands over its notifications. */
 export function setChatAnswererToastSink(sink: ChatAnswererToastSink | null): void {
   _toastSink = sink;
 }
@@ -749,7 +735,7 @@ function withdrawConfirmation(): void {
 
 /**
  * The press of "Use it for chat" (R3.2; Bryan's P5, a selection under Ruling
- * B-1). First match wins: dark, nothing; a switch pending at the click,
+ * B-1). First match wins: a switch pending at the click,
  * nothing (no read, Settings' line untouched; CR-3); then, after a fresh read
  * (CR-5): another switch began meanwhile, nothing (it is the user's later
  * choice; review round 1); from the STORE, known local, nothing (re-sending
@@ -764,7 +750,6 @@ function withdrawConfirmation(): void {
  * run regardless. Runs only from the click and the fetch continuations; writes no `$state`.
  */
 export async function pressUseItForChat(): Promise<void> {
-  if (!BYO_MODELS_ENABLED) return;
   if (_postPending) return;
   const switchesAtClick = _switchCount;
   await requestRead();
@@ -852,9 +837,7 @@ function onModelsWrite(info: { firstLocal: boolean }): void {
     .catch((err) => console.warn("[chat-answerer] the first-local-model toast failed", err));
 }
 
-let _unsubscribeModelsWrite: (() => void) | null = BYO_MODELS_ENABLED
-  ? onModelsWriteCommitted(onModelsWrite)
-  : null;
+let _unsubscribeModelsWrite: (() => void) | null = onModelsWriteCommitted(onModelsWrite);
 
 // --- The facade ------------------------------------------------------------------
 
@@ -955,5 +938,5 @@ export function _resetChatAnswererForTests(): void {
   for (const timer of _capTimers) clearTimeout(timer);
   _capTimers = new Set();
   _unsubscribeModelsWrite?.();
-  _unsubscribeModelsWrite = BYO_MODELS_ENABLED ? onModelsWriteCommitted(onModelsWrite) : null;
+  _unsubscribeModelsWrite = onModelsWriteCommitted(onModelsWrite);
 }

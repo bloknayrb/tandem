@@ -4,9 +4,6 @@
  * The editor's read of who answers chat (#1123 part B, R1, R2.4, R3): the
  * store in `hooks/useChatAnswerer.svelte.ts`, with the REAL store and only
  * `fetch` stubbed (answers held open and released by hand).
- *
- * `BYO_MODELS_ENABLED` is flipped on by mocking the constant; the dark
- * guarantee is `chat-answerer-store-dark.test.ts`.
  */
 
 import { flushSync } from "svelte";
@@ -15,11 +12,6 @@ import type { ToastAction } from "../../src/client/hooks/useNotifications.svelte
 import type { ChatMessage, TandemNotification } from "../../src/shared/types";
 import { drain, installHeldFetch } from "../helpers/held-fetch";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const store = await import("../../src/client/hooks/useChatAnswerer.svelte.js");
 const { signalModelsWriteCommitted } = await import(

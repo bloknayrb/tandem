@@ -284,7 +284,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   clicking scrolls the editor to it)
 - `chat-pickup-status` (the visible "waiting / picked up" row, `data-pickup`
   carries the kind) and `chat-pickup-live` (the persistent live region that
-  announces it and the rows below). With `BYO_MODELS_ENABLED` on (#1123 part B)
+  announces it and the rows below). For a local model's chat (#1123 part B)
   `data-pickup` can also be `local-interrupted`, `local-working`,
   `local-stopped` or `local-sent`
 - `chat-notice-{*}` — a notice row (a Tandem line, not a reply; #1123 part B,
@@ -503,8 +503,7 @@ on. Ids never change when a control moves (Critical Rule 7).
 - `settings-modal-shortcuts-list` (listed under the modal above)
 
 ### Settings — Models & chat page
-These render from v0.32.0 (`BYO_MODELS_ENABLED`, ADR-039); with the flag false
-the Models & chat page is filtered out of Settings entirely.
+These render from v0.32.0 (ADR-039).
 - `models-{empty-state,loading,load-error,reload-btn,save-error}`. The three
   `models-legacy-migration-*` / `models-legacy-migrate-btn` ids this list used
   to name no longer ship.
@@ -564,9 +563,7 @@ shipped and were removed:
   for ALL detection outcomes, unlike the empty-state-only install testids
 - More integrations: `integration-wizard-more`
 - `integration-wizard-models-setup` — the "More integrations" row for a local
-  model; rendered only when `BYO_MODELS_ENABLED` is true, so every release from
-  v0.32.0 renders it; with the flag false a disabled "coming soon" row with no
-  testid shows instead
+  model; every release from v0.32.0 renders it
 - Plugin install (#1390): `integration-wizard-plugin{,-commands,-copy,-copy-status}`
   in the push-mode block (`integration-wizard-push-mode`, which carries
   `data-push-mode` `shim` / `no-shim`). **These four now live in `PushRoutesInfo.svelte`, not

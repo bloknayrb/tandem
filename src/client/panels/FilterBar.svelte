@@ -1,6 +1,4 @@
 <script lang="ts">
-import { BYO_MODELS_ENABLED } from "../../shared/constants";
-import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { AI_FILTER_LABEL } from "../utils/agentLabel";
 import ChipGroup, { type ChipOption } from "./ChipGroup.svelte";
 
@@ -34,8 +32,6 @@ let {
   onClearFilters,
 }: Props = $props();
 
-const agentLabel = createAgentLabel();
-
 // A15 (#798): the 3 native <select>s become compact icon-chip groups (REPLACE,
 // canon decision 5). Reset chip = text; type/status = inline glyphs; author =
 // authorship pips. `with-replacement`/accepted/dismissed glyphs carry their
@@ -50,22 +46,18 @@ const typeOptions: ChipOption[] = [
 ];
 
 // The agent chip (value "claude") matches every agent-authored comment, Claude's
-// and a local model's alike. While local models are on it reads "AI" (Label
-// decision L3 of 2026-11-17); dark it reads the registry's family label, as it
-// always has. $derived as before; dark, the label's source is a one-time
-// localStorage read (`agentLabelSource()`), so nothing here re-runs on a
-// settings change — the same as master (see `agentLabelSource`'s doc).
-const authorOptions = $derived<ChipOption[]>([
+// and a local model's alike, so it reads "AI" (Label decision L3 of 2026-11-17).
+const authorOptions: ChipOption[] = [
   { value: "all", label: "Anyone", kind: "text" },
   {
     value: "claude",
-    label: BYO_MODELS_ENABLED ? AI_FILTER_LABEL : agentLabel.family,
+    label: AI_FILTER_LABEL,
     kind: "pip",
     pip: "claude",
   },
   { value: "user", label: "You", kind: "pip", pip: "user" },
   { value: "import", label: "Imported", kind: "pip", pip: "import" },
-]);
+];
 
 const statusOptions: ChipOption[] = [
   { value: "all", label: "Any status", kind: "text" },

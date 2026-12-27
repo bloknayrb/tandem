@@ -4,8 +4,7 @@
  * The first-run window, "Add a local model (optional)" (#1123; ADR-039 items
  * 21–23, Requirement 2 of the PR 4a part 1 brief).
  *
- * Exercised by a direct mount (the component has no internal
- * `BYO_MODELS_ENABLED` gate — App's mount is). `createModels` is mocked so the
+ * Exercised by a direct mount. `createModels` is mocked so the
  * add is controllable without a server round-trip. The window's model
  * becomes the Default (Bryan's pick from options, 2026-11-18): when the store
  * already marked it inside the add's own write there is no `setDefault`;

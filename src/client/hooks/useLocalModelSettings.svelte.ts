@@ -1,4 +1,3 @@
-import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import {
   API_MODELS_LOCAL_SETTINGS,
   ERROR_CODE_OWN_WINDOW_ONLY,
@@ -14,10 +13,8 @@ import { throwUnlessReadable } from "./useModelsWriteAccess.svelte.js";
  * setting (#1123, ADR-039's opt-in tier). The server owns it
  * (`local-model-settings.json`); this is what the Models & chat page shows.
  *
- * **Dark guarantee.** Both `loadLocalModelSettings` and `setLocalModelEditing`
- * return before any fetch while `BYO_MODELS_ENABLED` is false, the module has
- * no top-level side effect, and nothing calls it at boot — the only caller is
- * the Models & chat page, which is not mounted while dark.
+ * The module has no top-level side effect, and nothing calls it at boot — the
+ * only caller is the Models & chat page.
  *
  * **The checkbox must never show a state the server does not hold.** So:
  *  - a click applies optimistically, then the server's answer is adopted — every
@@ -88,9 +85,8 @@ async function fetchEditing(abort?: AbortSignal): Promise<boolean> {
   return body.editing;
 }
 
-/** Load the setting. Deduped while in flight. No-op while dark. */
+/** Load the setting. Deduped while in flight. */
 export function loadLocalModelSettings(): Promise<void> {
-  if (!BYO_MODELS_ENABLED) return Promise.resolve();
   if (_loadInFlight) return _loadInFlight;
   _loading = true;
   const abort = new AbortController();
@@ -137,10 +133,9 @@ function noticeFor(requested: boolean, answer: LocalModelSettingsPostResponse): 
 
 /**
  * Switch the setting. Resolves once the store holds the server's answer. Never
- * throws. No-op while dark.
+ * throws.
  */
 export function setLocalModelEditing(value: boolean): Promise<void> {
-  if (!BYO_MODELS_ENABLED) return Promise.resolve();
   // Optimistic, synchronously in the handler: the control does not bounce.
   const before = _editing;
   _editing = value;

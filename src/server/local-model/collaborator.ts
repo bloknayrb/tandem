@@ -4,8 +4,7 @@
  * The ONLY server importer of the `local-model/` engine. Bridges the event queue
  * to `runLocalModelTurn`: wake on a user `chat:message`, run one loop turn
  * against the active document, and STREAM the reply token-by-token back into the
- * chat sidebar. On since 0.32; `startLocalModelCollaborator()` early-returns when
- * `BYO_MODELS_ENABLED` is false (the subscriber is never registered).
+ * chat sidebar.
  *
  * The model config is resolved on EVERY chat event from the registry cache, so
  * a model saved a moment ago is used by the next chat with no restart, and a
@@ -43,7 +42,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { BYO_MODELS_ENABLED, CTRL_ROOM, Y_MAP_CHAT } from "../../shared/constants.js";
+import { CTRL_ROOM, Y_MAP_CHAT } from "../../shared/constants.js";
 import type { ChatMessagePayload, TandemEvent } from "../../shared/events/types.js";
 import { AI_REFUSAL_LOCAL_MODEL_UNLICENSED_MESSAGE } from "../../shared/license-copy.js";
 import type { ChatAnswerer, LocalModelState } from "../../shared/models/contract.js";
@@ -235,7 +234,7 @@ export interface CollaboratorDeps {
     /** An own-window write that changed nothing recorded: retry a record
      *  write that failed. */
     retry?: () => void;
-    /** Is this the first start with the flag on? Absent: never. */
+    /** Is this the first start of a build with local models? Absent: never. */
     firstLitStart?: () => boolean;
     /** Take the model found at a first lit start as the baseline. */
     baseline?: (fingerprint: string) => void;
@@ -399,7 +398,7 @@ export const CHAT_NOTICE_UNUSABLE_TEXT: Record<LocalModelUnusableReason, string>
 
 /**
  * Would a local model answer a chat now, and if not, why? The one sanctioned
- * export across the dark audit for the chat-answerer GET (#1123): `index.ts`
+ * export across the import audit for the chat-answerer GET (#1123): `index.ts`
  * imports it and hands it to the models routes, so no other `local-model/`
  * module is reached from outside. It answers only the closed
  * {@link LocalModelState} (#1123 part B, R1.3, widened from a boolean as A1's
@@ -1476,17 +1475,16 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
     );
   }
 
-  // Register the subscriber. Split from start() so tests can exercise the real
-  // subscribe/unsubscribe pairing without the compile-time dark gate (which
-  // always early-returns in test builds). Nothing is resolved here: the config
-  // is read per chat event.
+  // Register the subscriber. Nothing is resolved here: the config is read per
+  // chat event.
   function wire(): void {
     // The start-up check (#2404). The model found at start-up is NOT assumed
     // to be what the user last left: unless the record names exactly this
     // model — because the user chose it in Tandem's own window, or was told —
     // the start-up notice is raised. Otherwise a file changed underneath
     // would start as the silent baseline. The one exception is the first
-    // start with the flag on, which takes what it finds as the baseline.
+    // start of a build with local models (0.32 or later), which takes what
+    // it finds as the baseline.
     lastAnswering = deps.answering?.() ?? null;
     if (lastAnswering === null) {
       // Nothing answers at start-up: forget which model the user was told
@@ -1526,11 +1524,6 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
     deps.subscribe(subscriberCb, "internal");
   }
 
-  function start(): void {
-    if (!BYO_MODELS_ENABLED) return; // DARK: never subscribe, never read config
-    wire();
-  }
-
   async function stop(): Promise<void> {
     stopWatchingModels?.();
     stopWatchingModels = null;
@@ -1547,11 +1540,9 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
   }
 
   return {
-    start,
+    start: wire,
     stop,
     onEvent,
-    /** test seam: subscribe without the BYO flag gate. */
-    __startForTests: wire,
     /** test seam: await the in-flight run (or resolve immediately if idle). */
     __awaitCurrent: () => current?.promise ?? Promise.resolve(),
     /** test seam: inspect the in-flight run's target doc (null when idle). */
@@ -1563,7 +1554,7 @@ export function createLocalModelCollaborator(deps: CollaboratorDeps = DEFAULT_CO
 
 let singleton: ReturnType<typeof createLocalModelCollaborator> | null = null;
 
-/** Start the local-model collaborator (no-op + inert while dark). Idempotent. */
+/** Start the local-model collaborator. Idempotent. */
 export function startLocalModelCollaborator(): void {
   if (singleton) return;
   singleton = createLocalModelCollaborator();

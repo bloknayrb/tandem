@@ -19,21 +19,14 @@
  * (c) "GPT", (d) "Local model" (an enabled local model as the default — the
  * normal lit state once the first saved model becomes the default).
  *
- * `BYO_MODELS_ENABLED` is flipped on by mocking the constant (#2449). The store
- * is seeded through `loadFromServer` with a stubbed `fetch`, as
- * `use-models-loading.test.ts` does — never by mocking `agentLabelSource`, so a
- * build that reads the store when lit is caught. The dark rendering of the same
- * states is `agent-label-surfaces-dark.test.ts`.
+ * The store is seeded through `loadFromServer` with a stubbed `fetch`, as
+ * `use-models-loading.test.ts` does, so a build that reads the store for the
+ * label is caught.
  */
 
 import { render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installHeldFetch } from "../helpers/held-fetch";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const { _resetModelsStoreForTests, getModelsSnapshot, loadFromServer } = await import(
   "../../src/client/hooks/useModels.svelte.js"
@@ -190,11 +183,4 @@ describe("both chat states: the label does not follow who answers chat (R1.2)", 
       expect(cardSendLabel()).toBe("Send to Claude");
     });
   }
-});
-
-describe("anchor", () => {
-  it("the file-level mock applied, so every case in this file is lit", async () => {
-    const { BYO_MODELS_ENABLED } = await import("../../src/shared/constants.js");
-    expect(BYO_MODELS_ENABLED).toBe(true);
-  });
 });

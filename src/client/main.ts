@@ -22,9 +22,7 @@ installUpdateLock();
 void initCrashReporting();
 
 // Models registry (#1123 M2): reconcile localStorage → the server authority once,
-// settle the CRUD gate, then load the store. Un-gated reconcile runs while dark
-// exactly like the M1a seeder (R2-A); the load is `BYO_MODELS_ENABLED`-gated so a
-// dark boot fetches nothing. Fire-and-forget: only a cheap localStorage check
+// settle the CRUD gate, then load the store. Fire-and-forget: only a cheap localStorage check
 // runs synchronously; the network round-trips never block first paint.
 void initializeStore();
 

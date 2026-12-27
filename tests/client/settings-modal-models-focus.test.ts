@@ -7,7 +7,7 @@
  * it on the Models nav button. The tab must have put focus back in the list
  * before that frame, so the recovery finds it inside Settings and stands down.
  *
- * Here, not in `settings-modal-focus.test.ts`: these need the flag lit and the
+ * Here, not in `settings-modal-focus.test.ts`: these need the
  * Models store mocked file-wide, which would add a Models tab to that file's
  * own cases.
  *
@@ -26,11 +26,6 @@ import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 import { modelsPose } from "../helpers/models-pose.svelte";
 import { createStoreWrites } from "../helpers/models-store-writes";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const harness = vi.hoisted(() => ({
   writes: null as unknown as ReturnType<

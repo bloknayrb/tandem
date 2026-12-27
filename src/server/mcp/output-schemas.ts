@@ -171,15 +171,11 @@ const visibleReplyShape = {
       "Replacement proposal carried by a Claude-authored reply, over the parent annotation's range",
     ),
 };
-const VisibleReplySchema = z.object(visibleReplyShape);
 
 /**
  * `tandem_getAnnotations`' local-model mark (#1123, ADR-039 item 31, F1).
  * Declared on that tool's annotation and reply items only — never on
- * `annotationBaseShape`, which the inbox shares — and only on a registration
- * made with local-period records honoured (`honourLocalPeriodRecords()`, off
- * while `BYO_MODELS_ENABLED` is), so a dark server's `tools/list` and output
- * are unchanged. Derived per call from the record's `agentIdentity` stamp AND
+ * `annotationBaseShape`, which the inbox shares. Derived per call from the record's `agentIdentity` stamp AND
  * `author: "claude"`; the stamp itself stays undeclared (and so stripped): a
  * declared object would let a malformed stamp fail the whole call, and its
  * `displayName` is free text Claude does not need.
@@ -318,43 +314,29 @@ export const getTextContentOutputShape = {
 // tandem_getAnnotations
 // ---------------------------------------------------------------------------
 
-function annotationWithRepliesSchemaFor(localModelMark: boolean) {
-  return z.object({
-    ...annotationBaseShape,
-    ...(localModelMark ? byLocalModelShape : {}),
-    // #1764. Declared on THIS schema only — `annotationBaseShape` is shared with
-    // `tandem_checkInbox`, which surfaces a different population and must not
-    // grow the field. The enum is `ANCHOR_VERDICTS`, the two DEGRADATION
-    // verdicts (see there for why the other kinds stay out).
-    anchor: z
-      .enum(ANCHOR_VERDICTS)
-      .optional()
-      .describe(
-        'Present only when this annotation\'s CRDT anchor is untrustworthy. "degraded": the anchor no longer describes this text; the range shown is the last one the server trusted. "failed": the anchor resolved inverted, so its position cannot be trusted; the range shown is the last one stored and may be wrong. Absent on every healthy refresh.',
-      ),
-    replies: z.array(
-      localModelMark
-        ? z.object({ ...visibleReplyShape, ...byLocalModelShape })
-        : VisibleReplySchema,
+const annotationWithRepliesSchema = z.object({
+  ...annotationBaseShape,
+  ...byLocalModelShape,
+  // #1764. Declared on THIS schema only — `annotationBaseShape` is shared with
+  // `tandem_checkInbox`, which surfaces a different population and must not
+  // grow the field. The enum is `ANCHOR_VERDICTS`, the two DEGRADATION
+  // verdicts (see there for why the other kinds stay out).
+  anchor: z
+    .enum(ANCHOR_VERDICTS)
+    .optional()
+    .describe(
+      'Present only when this annotation\'s CRDT anchor is untrustworthy. "degraded": the anchor no longer describes this text; the range shown is the last one the server trusted. "failed": the anchor resolved inverted, so its position cannot be trusted; the range shown is the last one stored and may be wrong. Absent on every healthy refresh.',
     ),
-  });
-}
+  replies: z.array(z.object({ ...visibleReplyShape, ...byLocalModelShape })),
+});
 
 /**
- * `tandem_getAnnotations`' output shape for one registration: with
- * `localModelMark`, annotation and reply items also declare `byLocalModel`.
- * The registration advertises and strip-parses this same object, so the two
- * cannot differ (a mismatch would strip the lit field).
+ * `tandem_getAnnotations`' output shape. Annotation and reply items declare
+ * `byLocalModel`. The registration advertises and strip-parses this same
+ * object, so the two cannot differ (a mismatch would strip the field).
  */
-export function getAnnotationsOutputShapeFor(localModelMark: boolean) {
-  return {
-    ...getAnnotationsOutputShape,
-    annotations: z.array(annotationWithRepliesSchemaFor(localModelMark)),
-  };
-}
-
 export const getAnnotationsOutputShape = {
-  annotations: z.array(annotationWithRepliesSchemaFor(false)),
+  annotations: z.array(annotationWithRepliesSchema),
   count: z.number(),
   notesExcluded: z
     .number()
@@ -528,11 +510,9 @@ export const checkInboxOwnershipShape = {
 };
 
 /**
- * What `tandem_checkInbox` adds on a server with local models on (#1123 A2,
- * R1.2): the machine-readable twin of the local period's status line. Spread
- * into the inbox schema only when the tool is registered with
- * `BYO_MODELS_ENABLED` on, so a dark server's `tools/list` carries no such
- * field. Present (and `true`) only while a local model answers Tandem chat.
+ * `tandem_checkInbox`'s local-period field (#1123 A2, R1.2): the
+ * machine-readable twin of the local period's status line. Present (and
+ * `true`) only while a local model answers Tandem chat.
  */
 export const checkInboxLocalPeriodShape = {
   localModelAnswersChat: z

@@ -3,9 +3,7 @@
 /**
  * ChatPanel while a local model may answer chat (#1123 part B): the local
  * pickup rows (R5), notice rows (R6), the Claude Code offer in the local
- * period (R5.2) and a local reply's byline (R9.1). `BYO_MODELS_ENABLED` is
- * flipped on by mocking the constant; the flag-off rendering of the same rows
- * is the last describe in `chat-panel-local-dark.test.ts`.
+ * period (R5.2) and a local reply's byline (R9.1).
  */
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -13,11 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AcpChatControlsData } from "../../src/client/hooks/useAcpAppBridge.svelte";
 import type { LocalPickupInputs } from "../../src/client/panels/chat-pickup";
 import type { ChatMessage } from "../../src/shared/types";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const { default: ChatPanel } = await import("../../src/client/panels/ChatPanel.svelte");
 

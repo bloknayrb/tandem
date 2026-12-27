@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
-import { BYO_MODELS_ENABLED, Y_MAP_ANNOTATIONS } from "../shared/constants";
+import { Y_MAP_ANNOTATIONS } from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
 import {
   type Annotation,
@@ -411,27 +411,22 @@ const notifications = createNotifications({
 });
 // R3: the first local model's toast goes where every client toast goes, with
 // its "Use it for chat" action; the store withdraws it once chat is local.
-if (BYO_MODELS_ENABLED) {
-  setChatAnswererToastSink({
-    push: (n, action) => notifications.push(n, action),
-    dismiss: (id) => notifications.dismiss(id),
-    dismissActivity: (id) => notifications.dismissActivity(id),
-  });
-}
+setChatAnswererToastSink({
+  push: (n, action) => notifications.push(n, action),
+  dismiss: (id) => notifications.dismiss(id),
+  dismissActivity: (id) => notifications.dismissActivity(id),
+});
 // The send notice (#1123): a card send in the local period raises the
-// composer's `local-comment` toast. Its own `if`, never merged with the block
-// above; the getters are read only when a raise runs (after mount), so
-// `aiReadiness`, declared below, is safe here.
-if (BYO_MODELS_ENABLED) {
-  setCardSendRaise(
-    createCardSendNotice({
-      getHeld: () => aiReadiness.launcherHeldForLocalModel,
-      getMode: () => modeState.tandemMode,
-      getServerUnreachable: () => aiReadiness.serverUnreachable,
-      push: (n) => notifications.push(n),
-    }),
-  );
-}
+// composer's `local-comment` toast. The getters are read only when a raise
+// runs (after mount), so `aiReadiness`, declared below, is safe here.
+setCardSendRaise(
+  createCardSendNotice({
+    getHeld: () => aiReadiness.launcherHeldForLocalModel,
+    getMode: () => modeState.tandemMode,
+    getServerUnreachable: () => aiReadiness.serverUnreachable,
+    push: (n) => notifications.push(n),
+  }),
+);
 
 // #1722/#1792: a settings blob written by a NEWER Tandem makes every
 // `updateSettings` call a silent no-op — the theme picker, rail toggles,
@@ -780,7 +775,6 @@ $effect(() => {
 // server in a loop.
 let modelsReloadTriedThisConnection = false;
 $effect(() => {
-  if (!BYO_MODELS_ENABLED) return;
   if (!yjsSync.connected) {
     modelsReloadTriedThisConnection = false;
     return;
@@ -855,23 +849,16 @@ function turnOffClaude(): void {
 
 // --- Who answers chat (#1123 part B) -----------------------------------------
 // The editor's read of the switch (`useChatAnswerer`), and what every chat
-// and status surface derives from it. Every value here is null/false while
-// `BYO_MODELS_ENABLED` is off, so a session or launcher status from a
-// flag-on build changes nothing in a dark editor (R10.1).
+// and status surface derives from it.
 const chatAnswerer = createChatAnswerer();
 /** The local period, for the editor (Ruling B-16): a known read wins; the
  *  freshness-gated held flag counts only when the read is not known. */
 const localPeriodNow = $derived(
-  BYO_MODELS_ENABLED &&
-    (chatAnswerer.known
-      ? chatAnswerer.answerer === "local"
-      : aiReadiness.launcherHeldForLocalModel),
+  chatAnswerer.known ? chatAnswerer.answerer === "local" : aiReadiness.launcherHeldForLocalModel,
 );
 /** The pill's local label (Ruling B-17), or null. */
 const localChatSetting = $derived(
-  BYO_MODELS_ENABLED
-    ? localChatSettingFor(chatAnswerer, aiReadiness.launcherHeldForLocalModel)
-    : null,
+  localChatSettingFor(chatAnswerer, aiReadiness.launcherHeldForLocalModel),
 );
 /** The composer's "who answers" line (#2358 PR 5b, #2778); null while ownership is off. */
 const ownerComposerLine = $derived(
@@ -883,17 +870,13 @@ const ownerComposerLine = $derived(
     yjsSync.activeTabId !== null,
   ),
 );
-/** The pickup row's inputs (R5.5), or null while dark. */
-const localPickupInputs = $derived(
-  BYO_MODELS_ENABLED
-    ? {
-        runGeneration: chatAnswerer.runGeneration,
-        sentLocal: chatAnswerer.sentLocal,
-        readKnownLocal: chatAnswerer.known && chatAnswerer.answerer === "local",
-        aiOff: licenseStore.ui.aiOff,
-      }
-    : null,
-);
+/** The pickup row's inputs (R5.5). */
+const localPickupInputs = $derived({
+  runGeneration: chatAnswerer.runGeneration,
+  sentLocal: chatAnswerer.sentLocal,
+  readKnownLocal: chatAnswerer.known && chatAnswerer.answerer === "local",
+  aiOff: licenseStore.ui.aiOff,
+});
 /** R6.2: the latest live notice row's text, for the chat's live region. */
 let chatNoticeAnnouncement = $state("");
 let noticeAnnounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -916,15 +899,13 @@ function announceNoticeRows(rows: ChatMessage[]) {
 }
 // R1.2 triggers that come from reactive state. Each entry point writes no
 // `$state` in this frame (the store defers), and runs untracked so the store's
-// own state never becomes a dependency here. None runs while dark.
+// own state never becomes a dependency here.
 $effect(() => {
-  if (!BYO_MODELS_ENABLED) return;
   const doc = yjsSync.bootstrapYdoc;
   const synced = yjsSync.ctrlInitialSyncComplete;
   if (doc && synced) untrack(() => noteCtrlSynced(doc));
 });
 $effect(() => {
-  if (!BYO_MODELS_ENABLED) return;
   const held = aiReadiness.launcherHeldForLocalModel;
   untrack(() => noteHeld(held));
 });
@@ -1068,7 +1049,7 @@ $effect(() => {
 
     // #1123 (#2433 M1): this chat send's own chat-answerer read, taken in the
     // send's frame (its capped wait starts now, beside the probe). Null for a
-    // comment, a send that requested no read, and always while dark.
+    // comment and for a send that requested no read.
     const sendRead = viaKey === "chat" ? takeSendRead() : null;
 
     // ONE fresh /health read settles both branches. It re-confirms the session
@@ -1170,7 +1151,7 @@ let manuallyReopened = $state(false);
 let modelPickerShown = $state(false);
 /** The window's one mount condition, also read by the tutorial gate and by
  * every entry point that refuses to open over it (RW-2). */
-const modelPickerOpen = $derived(BYO_MODELS_ENABLED && modelPickerShown);
+const modelPickerOpen = $derived(modelPickerShown);
 
 /** Dismiss the first-run rule for this server version — in memory even when
  * localStorage throws, so a storage-disabled browser is not re-prompted at
@@ -1249,7 +1230,6 @@ function closeIntegrationWizard(reason: WizardCloseReason = "other"): void {
   // as an open dialog. Never writes false: a wizard opened from the tray beside
   // an open window must not unmount it.
   if (
-    BYO_MODELS_ENABLED &&
     shouldOfferModelPicker({
       reason,
       autoOpened: closeWasAutoOpen,
@@ -1466,7 +1446,7 @@ const defaultModelLabel = $derived(
     aiOff: aiReadiness.aiNotice !== null,
   }),
 );
-const modelChip = $derived(BYO_MODELS_ENABLED ? defaultModelLabel : null);
+const modelChip = $derived(defaultModelLabel);
 
 /** Open Settings at one section. */
 function openSection(section: SettingsSectionId, e?: Event) {
@@ -2676,7 +2656,6 @@ const chatState = createChatState({
 });
 // R1.2's row-based triggers: only changes seen after the chat synced count.
 $effect(() => {
-  if (!BYO_MODELS_ENABLED) return;
   const doc = yjsSync.bootstrapYdoc;
   const synced = yjsSync.ctrlInitialSyncComplete;
   const messages = chatState.messages;
@@ -2701,7 +2680,7 @@ function insertChatMessage(message: ChatMessage): boolean {
   const targetEditor = editor;
   if (!chatCanInsert || !targetEditor) return false;
   // A notice row is Tandem's, not a reply: never inserted (#1123 part B, R6.1).
-  if (BYO_MODELS_ENABLED && isChatNoticeRow(message)) return false;
+  if (isChatNoticeRow(message)) return false;
   return insertChatMarkdown(targetEditor, message.text, message.author, activeTab?.format);
 }
 
@@ -2895,11 +2874,6 @@ const tutorial = createTutorial(
 // (`dismissModelPicker`, the only place it is written false). Once shown, the
 // model list, a saved model and the default never unmount or remount it.
 // Dismissal is PERSISTED (localStorage), so it is offered once per profile.
-//
-// Dark guarantee: `modelPickerOpen` leads with `BYO_MODELS_ENABLED &&` and
-// `modelPickerShown` is written true only behind the same flag, so while dark
-// the window never mounts and the tutorial gate and the entry points that
-// refuse over it behave exactly as before.
 const MODEL_PICKER_DISMISSED_KEY = "tandem:modelPickerDismissed";
 function loadModelPickerDismissed(): boolean {
   try {
@@ -3453,8 +3427,7 @@ function dismissModelPicker() {
     {#if modelPickerOpen}
       <!-- The first-run local-model window (#1123): offered once, when the
            wizard closes after Claude was set up in it. Its own close dismisses
-           it, revealing the tutorial (gated on `!modelPickerOpen` above).
-           Never mounts while dark. -->
+           it, revealing the tutorial (gated on `!modelPickerOpen` above). -->
       <FirstRunModelPickerModal
         onComplete={dismissModelPicker}
         onNotify={(n) => notifications.push(n)}

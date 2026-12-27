@@ -19,6 +19,8 @@ _Last reconciled against the tracker: 2026-12-25 (v1.3.0 is the latest release).
 
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
+- **Local models lose their off switch** (the [tech-debt plan](plans/2026-12-27-tech-debt.md)'s step C1): the
+  code that ran with `BYO_MODELS_ENABLED` false is deleted, before cloud-key work starts in `models/`.
 
 ## 1.5: editing a .pmd on its pages, and removing the old monitor
 

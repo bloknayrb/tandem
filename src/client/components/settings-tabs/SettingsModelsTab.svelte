@@ -93,7 +93,7 @@ function refuseDefaultWhen(event: Event, refused: boolean) {
 // (#1123, ADR-039's opt-in tier). Loaded on every mount of this tab: the tab
 // body is rebuilt on each tab switch and modal open, so this is also how a
 // change made in another window is picked up (there is no live refresh). The
-// call returns at once while dark. Lit, it sets the store's `loading` flag
+// call sets the store's `loading` flag
 // during this component's initialisation, which is outside any reaction, and
 // everything else lands in promise continuations.
 //

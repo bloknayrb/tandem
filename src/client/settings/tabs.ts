@@ -1,4 +1,3 @@
-import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import AccessibilitySettings from "../components/AccessibilitySettings.svelte";
 import AppearanceSettings from "../components/AppearanceSettings.svelte";
 import EditorSettings from "../components/EditorSettings.svelte";
@@ -12,7 +11,7 @@ import SettingsModelsTab from "../components/settings-tabs/SettingsModelsTab.sve
 import SettingsNotificationsTab from "../components/settings-tabs/SettingsNotificationsTab.svelte";
 import SettingsShortcutsTab from "../components/settings-tabs/SettingsShortcutsTab.svelte";
 import { SETTINGS_PAGES } from "./destinations";
-import { SETTINGS_TAB_IDS, type SettingsTab } from "./ids";
+import type { SettingsTab } from "./ids";
 
 /**
  * The stock pages, in sidebar order. Only the dialog imports this file: it
@@ -93,7 +92,4 @@ export const DEFAULT_SETTINGS_TABS: SettingsTab[] = [
     icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v6m0 4h.01",
     component: SettingsAboutTab,
   },
-  // The Models & chat page (local models, #1123) shows only while BYO_MODELS_ENABLED
-  // is on, which it is from v0.32.0. Filtered out rather than omitted from the
-  // literal so the entry stays co-located with its siblings.
-].filter((tab) => tab.id !== SETTINGS_TAB_IDS.models || BYO_MODELS_ENABLED);
+];

@@ -26,7 +26,7 @@ export type ChatAnswererReadStatus =
  *  check threw (the field was absent): neither usable nor unusable. */
 export type LocalModelReadState = LocalModelState | "threw";
 
-/** What one read ended in. `"dark"` only while the flag is off. */
+/** What one read ended in. */
 export type ReadOutcome =
   | {
       status: "known";
@@ -36,8 +36,7 @@ export type ReadOutcome =
       /** When the local period began, or null (#2461). */
       localSince: number | null;
     }
-  | { status: Exclude<ChatAnswererReadStatus, "known" | "pending"> }
-  | { status: "dark" };
+  | { status: Exclude<ChatAnswererReadStatus, "known" | "pending"> };
 
 /** Long enough for a busy loopback server, short enough that a hung one ends
  *  in the failed state while the user is still looking. */

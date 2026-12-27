@@ -113,7 +113,7 @@ function dotClass(a: Annotation): string {
         {@const cls = dotClass(a)}
         {@const tint = agentTintColor(a.agentIdentity)}
         <!-- #1123 M4: per-agent dot color for a plain claude comment carrying an
-             agentIdentity; absent (dark / suggest / highlight) ⇒ no inline style
+             agentIdentity; absent (Claude's own / suggest / highlight) ⇒ no inline style
              ⇒ the CSS class color renders unchanged. -->
         <span
           class="peek-dot {cls}"

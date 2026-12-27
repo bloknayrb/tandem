@@ -1,10 +1,9 @@
 /**
  * Wiring for the local period (#1123 A2): the hooks `models/local-period.ts`
  * needs from layers it must not import (the inbox, the event queue, the
- * delivery join, the CTRL session), handed over once at boot. Called only
- * under `BYO_MODELS_ENABLED`, from `index.ts`, OUTSIDE the `try` that primes
- * who answers chat, so a failed prime still installs it and still records
- * the selection hold (guard 2's work).
+ * delivery join, the CTRL session), handed over once at boot. Called from
+ * `index.ts`, OUTSIDE the `try` that primes who answers chat, so a failed
+ * prime still installs it and still records the selection hold.
  */
 
 import {

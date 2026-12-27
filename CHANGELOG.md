@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Tandem writes far less to disk while your documents sit open.** Every minute it used to rewrite the recovery copy of every open document, changed or not: about 195 MB an hour for one untouched 1 MB document. It now rewrites an unchanged document every five minutes, and one you are editing every minute as before.
+- **Local models no longer have an internal off switch.** They have been on since 0.32; the code that ran with them off is removed, which does not change how Tandem behaves. For Claude's tools, `tandem_checkInbox` and `tandem_getAnnotations` now always declare the local-model fields they already returned.
 
 ### Fixed
 

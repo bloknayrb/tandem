@@ -5,8 +5,7 @@
  * from the side panel, the margin, the batch bar or the desktop context menu —
  * calls `raiseCardSend()` once after its write. The raise carries nothing about
  * the annotation (ADR-027): what it decides and shows is App's, which fills
- * the seam with `createCardSendNotice` (`hooks/useChatAnswerer.svelte.ts`)
- * only while `BYO_MODELS_ENABLED` is on.
+ * the seam with `createCardSendNotice` (`hooks/useChatAnswerer.svelte.ts`).
  *
  * Plain TypeScript with no runtime import, so the node suites that import
  * `annotation-actions.ts` never reach a rune module (the brief's R1.1).
@@ -15,7 +14,7 @@
 
 let raise: (() => void) | null = null;
 
-/** App's fill, under the flag; tests reset it to `null`. */
+/** App's fill; tests reset it to `null`. */
 export function setCardSendRaise(fn: (() => void) | null): void {
   raise = fn;
 }

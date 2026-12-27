@@ -2,8 +2,7 @@
 
 /**
  * SettingsModelsTab load/error/empty states + banner suppression (#1123 M2b
- * review fixes). The tab has no internal `BYO_MODELS_ENABLED` gate (its call-site
- * filter does), so a direct mount renders the flag-ON UI. `createModels` is
+ * review fixes). A direct mount. `createModels` is
  * mocked so the store's `loading`/`loadFailed`/`models`/`saveError` can be posed
  * without a server.
  *

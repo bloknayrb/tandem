@@ -2135,7 +2135,7 @@ function handleComposerKeyDown(e: KeyboardEvent) {
 
      The colours are LITERAL rather than agentColor(): the destination is known,
      but agentColor keys on a per-record AgentIdentity no prospective control
-     has, and the per-agent palette is inert while BYO_MODELS_ENABLED is false.
+     has.
      "Send to GPT" would therefore get a coral disc — unreachable today, #1123
      M4's problem.
 

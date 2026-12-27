@@ -44,7 +44,6 @@ import {
 } from "../../../src/server/models/local-model-settings.js";
 import {
   __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
   loadLocalPeriodRecord,
 } from "../../../src/server/models/local-period.js";
 import { LOCAL_RUN_GENERATION } from "../../../src/server/models/local-run-generation.js";
@@ -114,7 +113,7 @@ function restart(): void {
   resetNotifications();
 }
 
-/** The boot order of `index.ts`'s gate: editing prime (first-lit-start), then the switch. */
+/** The boot order of `index.ts`: editing prime (first-lit-start), then the switch. */
 function prime(): void {
   primeLocalModelSettings();
   primeChatAnswerer();
@@ -249,7 +248,7 @@ describe("the words, not only the constants (#1123 review round 2)", () => {
   });
 });
 
-describe("the dark guard (R1.4)", () => {
+describe("Claude until primed (R1.4)", () => {
   it("unprimed, a stored 'local' reads Claude and the file is never opened", () => {
     writeSwitch({ version: 1, answerer: "local" });
     const lstat = vi.spyOn(fs, "lstatSync");
@@ -1239,18 +1238,16 @@ const OWN = `http://${TAURI_HOSTNAME}`;
 const passthrough = (_req: Request, _res: Response, next: NextFunction) => next();
 const servers: Server[] = [];
 
-function makeApp(over: Partial<ModelsRoutesDeps> & { live?: boolean } = {}): Express {
+function makeApp(over: Partial<ModelsRoutesDeps> = {}): Express {
   const app = express();
   app.use(express.json());
-  const { live, ...rest } = over;
   registerModelsRoutes(app, passthrough, {
     ownWindow: desktopSidecarPolicy(),
     keychain: createKeychain({
       service: KEYCHAIN_SERVICE_MODELS,
       backend: { get: () => null, set: () => {}, delete: () => false },
     }),
-    localModelSettingsEnabled: live ?? true,
-    ...rest,
+    ...over,
   });
   return app;
 }
@@ -1344,7 +1341,6 @@ describe(`${API_MODELS_CHAT_ANSWERER} (R1.3)`, () => {
   }
 
   it("GET carries the local period's start while chat is local and it is known, else no key (#2461)", async () => {
-    __setHonourLocalPeriodRecordsForTests(true);
     try {
       const base = await listen(makeApp());
       const get = async () => (await call(base, "GET", API_MODELS_CHAT_ANSWERER)).body;
@@ -1356,7 +1352,6 @@ describe(`${API_MODELS_CHAT_ANSWERER} (R1.3)`, () => {
       expect(await get()).not.toHaveProperty("localSince");
     } finally {
       __resetLocalPeriodForTests();
-      __setHonourLocalPeriodRecordsForTests(null);
     }
   });
 
@@ -1491,15 +1486,6 @@ describe(`${API_MODELS_CHAT_ANSWERER} (R1.3)`, () => {
       status: 500,
       body: { answerer: "claude", persisted: false, code: ERROR_CODE_CHAT_ANSWERER_WRITE_FAILED },
     });
-  });
-
-  it("dark: GET and POST answer 404 and touch nothing", async () => {
-    const base = await listen(makeApp({ live: false }));
-    expect((await call(base, "GET", API_MODELS_CHAT_ANSWERER)).status).toBe(404);
-    expect(
-      (await call(base, "POST", API_MODELS_CHAT_ANSWERER, { json: { answerer: "local" } })).status,
-    ).toBe(404);
-    expect(fs.existsSync(switchFile())).toBe(false);
   });
 
   it("saving, editing, defaulting, disabling and deleting a model never changes the switch", async () => {

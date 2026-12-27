@@ -26,11 +26,9 @@
  * without a usable name (AL-7).
  *
  * The Models store holds state (a): one enabled local entry "Qwen", no default
- * (master's family there: "Local model"). `BYO_MODELS_ENABLED` is flipped on by
- * mocking the constant (#2449); the store is seeded through `loadFromServer`.
- * Expected strings are literals, never the module's constants. The dark twin is
- * `agent-label-surfaces-dark.test.ts`; the editor aria-label is
- * `agent-label-decoration-lit.test.ts`.
+ * (the registry's family there would be "Local model"). The store is seeded
+ * through `loadFromServer`. Expected strings are literals, never the module's
+ * constants. The editor aria-label is `agent-label-decoration-lit.test.ts`.
  */
 
 import { readFileSync } from "node:fs";
@@ -52,11 +50,6 @@ import {
   statusPill,
 } from "../helpers/agent-label-surfaces";
 import { stripAppComments } from "../helpers/app-source";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const STATE_A = {
   schemaVersion: 1,
@@ -228,11 +221,4 @@ describe("Toolbar's composer reads the same label (R1.5 'Toolbar')", () => {
       expect(src).toContain(site);
     });
   }
-});
-
-describe("anchor", () => {
-  it("the file-level mock applied, so every case in this file is lit", async () => {
-    const { BYO_MODELS_ENABLED } = await import("../../src/shared/constants.js");
-    expect(BYO_MODELS_ENABLED).toBe(true);
-  });
 });

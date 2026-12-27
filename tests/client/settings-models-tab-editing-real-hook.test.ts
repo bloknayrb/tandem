@@ -7,8 +7,7 @@
  * join between the two — the tab's markup driven by the store's real `$state`
  * and real request ordering, with only the network stubbed.
  *
- * Seams: `BYO_MODELS_ENABLED` is flipped on by mocking the constant (the same
- * seam as `use-models-loading.test.ts`), `useModels.svelte` is mocked as in the
+ * Seams: `useModels.svelte` is mocked as in the
  * other tab tests, and global `fetch` is a stub whose answers are held open
  * with deferreds and released by hand — no sleeps.
  */
@@ -18,12 +17,6 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TandemSettings } from "../../src/client/hooks/useTandemSettings.svelte";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  // Pinned true here so the lit path is tested whatever the production literal says.
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 // The tab's "who answers your chat" section (#1123 part B) has its own store
 // and its own real-store test (`settings-models-tab-chat-answerer.test.ts`);
@@ -43,7 +36,7 @@ vi.mock(import("../../src/client/hooks/useChatAnswerer.svelte"), async (importOr
     outcomeLine: null,
     setToClaudeDone: false,
     sentLocal: new Set<string>(),
-    load: vi.fn(async () => ({ status: "dark" as const })),
+    load: vi.fn(async () => ({ status: "unavailable" as const })),
     set: vi.fn(async () => {}),
     clearOutcome: vi.fn(),
   }),

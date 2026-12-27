@@ -17,11 +17,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TandemSettings } from "../../src/client/hooks/useTandemSettings.svelte";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
 
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
-
 // Still poses for the tab's other two stores, so this file's wire holds the
 // Models store's requests only.
 vi.mock(import("../../src/client/hooks/useChatAnswerer.svelte"), async (importOriginal) => ({
@@ -38,7 +33,7 @@ vi.mock(import("../../src/client/hooks/useChatAnswerer.svelte"), async (importOr
     outcomeLine: null,
     setToClaudeDone: false,
     sentLocal: new Set<string>(),
-    load: vi.fn(async () => ({ status: "dark" as const })),
+    load: vi.fn(async () => ({ status: "unavailable" as const })),
     set: vi.fn(async () => {}),
     clearOutcome: vi.fn(),
   }),

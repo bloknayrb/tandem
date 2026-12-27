@@ -6,13 +6,8 @@
  * to the event queue (wake on `chat:message`), streams a chat reply, and manages
  * the single-flight lifecycle.
  *
- * Dark guarantee (M1.2): merely importing this module has no side effect (no
- * write, no `createAnnotation`/`review-pending` — those fire only when the loop
- * RUNS). The load-bearing dark check is now that `collaborator.ts`'s
- * `subscribe()` call is gated behind `BYO_MODELS_ENABLED` (the subscriber is
- * never registered while dark). See PR #1160's "Stays byte-identical to today
- * when dark" section (no tracked #1123 plan doc covers M1.2 — #1160's own
- * description is the record).
+ * Merely importing this module has no side effect (no write, no
+ * `createAnnotation`/`review-pending` — those fire only when the loop RUNS).
  */
 import type * as Y from "yjs";
 

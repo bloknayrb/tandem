@@ -5,21 +5,14 @@
  * chat-answerer read (`noteChatSent`'s record), taken by App's addressed-ai
  * handler (`takeSendRead`) and settled after the probe
  * (`settleSendLocalPeriod`). The REAL store with only `fetch` stubbed (held
- * open and released by hand); `BYO_MODELS_ENABLED` is mocked on, as in
- * `chat-answerer-store.svelte.test.ts`. The dark half is
- * `chat-answerer-store-dark.test.ts`; App's call sites are pinned in
- * `app-chat-answerer-wiring.test.ts`.
+ * open and released by hand), as in `chat-answerer-store.svelte.test.ts`.
+ * App's call sites are pinned in `app-chat-answerer-wiring.test.ts`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../../src/shared/types";
 import { drain, installHeldFetch } from "../helpers/held-fetch";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const store = await import("../../src/client/hooks/useChatAnswerer.svelte.js");
 type ReadOutcome = import("../../src/client/hooks/useChatAnswerer.svelte.js").ReadOutcome;

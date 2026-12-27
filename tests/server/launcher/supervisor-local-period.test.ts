@@ -46,7 +46,6 @@ import {
 import { primeLocalModelSettings } from "../../../src/server/models/local-model-settings.js";
 import {
   __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
   inLocalPeriod,
   installLocalPeriod,
   subscribeLocalPeriod,
@@ -961,7 +960,6 @@ describe("#1123 A2 — the real queue, the real switch and the real supervisor",
     dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "tandem-sup-lp-"));
     resetQueue();
     __resetLocalPeriodForTests();
-    __setHonourLocalPeriodRecordsForTests(true);
     __resetLocalModelAnnouncedForTests(dir);
     __resetChatAnswererForTests(dir);
     fs.writeFileSync(path.join(dir, "local-model-baseline.json"), '{"version":1}\n');
@@ -984,7 +982,6 @@ describe("#1123 A2 — the real queue, the real switch and the real supervisor",
   afterEach(async () => {
     await __flushLocalModelAnnouncedForTests();
     __resetLocalPeriodForTests();
-    __setHonourLocalPeriodRecordsForTests(null);
     __resetChatAnswererForTests();
     resetQueue();
     await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });

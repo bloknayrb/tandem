@@ -46,7 +46,7 @@ export function showClaudeCodeOffer(
    * "Answers here can come from Tandem's own Claude, as you send them", which
    * is false while chat is set to the local model: never shown then, on an
    * empty chat or beside any row (a message sent before the switch can still
-   * read "still waiting"). App passes false while the flag is off.
+   * read "still waiting").
    */
   localPeriod = false,
 ): boolean {

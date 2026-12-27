@@ -5,14 +5,6 @@ import { cleanup, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Annotation, AnnotationReply } from "../../src/shared/types";
 
-const flag = vi.hoisted(() => ({ on: true }));
-vi.mock(import("../../src/shared/constants"), async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../src/shared/constants")>();
-  return Object.defineProperty({ ...real }, "BYO_MODELS_ENABLED", {
-    get: () => flag.on,
-    enumerable: true,
-  });
-});
 const chat = vi.hoisted(() => ({ localSince: null as number | null }));
 vi.mock(import("../../src/client/hooks/useChatAnswerer.svelte"), async (importOriginal) => {
   const real =
@@ -58,7 +50,6 @@ const waits = (
 ) => waitsForAssistant(a, replies, since, aiDisabled);
 
 beforeEach(() => {
-  flag.on = true;
   chat.localSince = null;
 });
 afterEach(() => cleanup());
@@ -77,11 +68,9 @@ describe("waitsForAssistant", () => {
     expect(waits(comment({ timestamp: SINCE - 1 }))).toBe(false);
   });
 
-  it("nothing waits outside a period, with its start unknown, the AI refused, or the flag off", () => {
+  it("nothing waits outside a period, with its start unknown, or with the AI refused", () => {
     expect(waits(comment(), [], null)).toBe(false);
     expect(waits(comment(), [], SINCE, true)).toBe(false);
-    flag.on = false;
-    expect(waits(comment())).toBe(false);
   });
 
   it("only the user's open comments that the assistant may see", () => {

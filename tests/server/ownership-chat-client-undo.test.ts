@@ -54,7 +54,6 @@ import {
 } from "../../src/server/mcp/output-schemas.js";
 import {
   __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
   DELETED_CLASS_CAP,
   isLocalPeriodChat,
 } from "../../src/server/models/local-period.js";
@@ -676,12 +675,10 @@ describe("flag off: client writes are untouched (master's behaviour)", () => {
 describe("R4.6 and R4.2: classing and pushes (review round 1, item 8)", () => {
   afterEach(() => {
     answerer.local = false;
-    __setHonourLocalPeriodRecordsForTests(null);
     __resetLocalPeriodForTests();
   });
 
   it("a row restored after a client delete keeps #2419's class", async () => {
-    __setHonourLocalPeriodRecordsForTests(true);
     answerer.local = true;
     await seed({ [M()]: userRow(M()) });
     answerer.local = false;
@@ -700,7 +697,6 @@ describe("R4.6 and R4.2: classing and pushes (review round 1, item 8)", () => {
    * survive. Each case fails with its guard removed.
    */
   async function fillDeletedClassLedger(): Promise<string> {
-    __setHonourLocalPeriodRecordsForTests(true);
     const oldest = key("oldest");
     answerer.local = true;
     await seed({ [oldest]: userRow(oldest) });

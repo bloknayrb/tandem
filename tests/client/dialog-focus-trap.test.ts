@@ -116,9 +116,8 @@ describe("FileOpenDialog traps Tab (#1778)", () => {
   });
 });
 
-// Both model modals render with `BYO_MODELS_ENABLED` on (since 0.32). Their trap
-// is byte-identical in shape to the two other modals', and these unit cases
-// cover it directly, flag-neutral.
+// The two model modals' trap is byte-identical in shape to the two other
+// modals', and these unit cases cover it directly.
 describe("ModelEditModal traps Tab (#1778)", () => {
   it("wraps forward, backward, and recovers stranded focus", () => {
     const { container } = render(ModelEditModal, {

@@ -5,7 +5,6 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import {
-  BYO_MODELS_ENABLED,
   DECORATION_VISIBILITY_KEY,
   HIGHLIGHT_COLOR_VARS,
   normalizeHighlightColor,
@@ -13,10 +12,9 @@ import {
 } from "../../../shared/constants";
 import { atMapKey, sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation } from "../../../shared/types";
-import { agentLabelSource } from "../../hooks/useModels.svelte";
 import { annotationToPmRange } from "../../positions";
 import { agentColor } from "../../utils/agent-color";
-import { agentBylineLabel, CLAUDE_AGENT_LABEL, resolveAgentLabel } from "../../utils/agentLabel";
+import { agentBylineLabel, CLAUDE_AGENT_LABEL } from "../../utils/agentLabel";
 
 export const annotationPluginKey = new PluginKey("tandemAnnotations");
 
@@ -84,17 +82,12 @@ export function parseStoredVisibility(): DecorationVisibility {
 /**
  * Label for Claude-side work in the agent-comment aria-label (#438). The same
  * rule as `createAgentLabel`, for code outside the Svelte tree (ADR-039
- * amendment 2026-11-17 (agent labels)):
- *  - Lit (`BYO_MODELS_ENABLED` on): "Claude", whatever the Models store holds.
- *  - Dark: the registry rule, `resolveAgentLabel` over `agentLabelSource()`
- *    (localStorage settings while dark), read on every decoration pass, so a
- *    v0.13.x cohort's configured-model label stays byte-identical. Picked up on
- *    the next rebuild after a model change.
+ * amendment 2026-11-17 (agent labels)): always "Claude", whatever the Models
+ * store holds.
  * A record a local model wrote names itself instead (`agentBylineLabel`).
  */
 function readAgentFamilyLabel(): string {
-  if (BYO_MODELS_ENABLED) return CLAUDE_AGENT_LABEL;
-  return resolveAgentLabel(agentLabelSource(), "family");
+  return CLAUDE_AGENT_LABEL;
 }
 
 /**
@@ -191,7 +184,7 @@ function buildDecorations(
             class: "tandem-comment tandem-comment--claude",
             // #1123 M4: per-agent underline color. `agentColor` returns the
             // exact `var(--tandem-author-claude)` token when no agentIdentity is
-            // present, so this string is byte-identical while dark.
+            // present, so Claude's own comments render as they always did.
             style: `border-bottom: 2px solid ${agentColor(ann.agentIdentity)}; padding-bottom: 1px;`,
             "data-annotation-id": ann.id,
             "data-annotation-type": ann.type,
@@ -199,8 +192,7 @@ function buildDecorations(
             // #1123: a record the local model wrote names it (its stamped
             // `agentIdentity`, which survives sanitize via the allowlist; an
             // identity without a usable name reads "Local model", AL-7); every other agent
-            // comment takes `readAgentFamilyLabel()`'s label. Dark builds never
-            // write `agentIdentity`, so dark is always the latter.
+            // comment takes `readAgentFamilyLabel()`'s label.
             "aria-label": `${agentBylineLabel(ann.agentIdentity, agentLabel, ann.clientAttribution)} comment annotation`,
           };
         } else {

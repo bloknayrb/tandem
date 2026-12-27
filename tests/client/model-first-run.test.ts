@@ -172,9 +172,9 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     }
   });
 
-  it("decides after all three of the handler's writes, behind the flag, from the captured values", () => {
+  it("decides after all three of the handler's writes, from the captured values", () => {
     const flat = close.replace(/\s+/g, " ");
-    const decide = flat.indexOf("if ( BYO_MODELS_ENABLED && shouldOfferModelPicker(");
+    const decide = flat.indexOf("if ( shouldOfferModelPicker(");
     expect(decide, "the offer statement").toBeGreaterThan(-1);
     // After the LAST of the three: a decision before `wizardClosedLatch.mark()`
     // or `dismissForVersion(` would read the closing wizard as still open.
@@ -241,10 +241,8 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     );
   });
 
-  it("mounts the window on the flag and the shown state alone", () => {
-    expect(app).toMatch(
-      /const modelPickerOpen = \$derived\(BYO_MODELS_ENABLED && modelPickerShown\);/,
-    );
+  it("mounts the window on the shown state alone", () => {
+    expect(app).toMatch(/const modelPickerOpen = \$derived\(modelPickerShown\);/);
     expect(app).toMatch(
       /\{#if modelPickerOpen\}\s*<FirstRunModelPickerModal\s+onComplete=\{dismissModelPicker\}\s+onNotify=\{\(n\) => notifications\.push\(n\)\}\s*\/>/,
     );
@@ -317,11 +315,10 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     );
   });
 
-  it("retries the model list on connect inside a .then, behind the flag, after a failed load, once per connection (R1.1a)", () => {
+  it("retries the model list on connect inside a .then, after a failed load, once per connection (R1.1a)", () => {
     const at = app.indexOf("modelsStore.reload()");
     expect(at).toBeGreaterThan(-1);
     const effect = app.slice(app.lastIndexOf("$effect(", at), at);
-    expect(effect).toMatch(/if \(!BYO_MODELS_ENABLED\) return;/);
     expect(effect).toMatch(/yjsSync\.connected/);
     // Only after a FAILED load, never while one runs, never once loaded: a
     // retry before the boot load would load the pre-reconcile list.

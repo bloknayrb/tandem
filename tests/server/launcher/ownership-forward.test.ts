@@ -85,7 +85,6 @@ import { handleClose } from "../../../src/server/mcp/routes/close.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME } from "../../../src/server/mcp/transport-registry.js";
 import {
   __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
   loadLocalPeriodRecord,
 } from "../../../src/server/models/local-period.js";
 import { resolveToolCaller } from "../../../src/server/sessions/caller.js";
@@ -668,7 +667,6 @@ beforeEach(() => {
   resetInbox();
   resetOwnershipForTests();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   clearChat();
   view = [];
@@ -706,7 +704,6 @@ afterEach(() => {
   resetOwnershipForTests();
   resetInbox();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   setChatRowsDeletedListener(undefined);
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   clearChat();
@@ -1728,7 +1725,6 @@ describe("the message forward (PR b)", () => {
     const h = makeSupervisor();
     const c1 = await runningIdle(h);
     const { m } = await worldB();
-    __setHonourLocalPeriodRecordsForTests(true);
     loadLocalPeriodRecord({ v: 1, open: false, owed: [], local: [m] });
     expect(ownershipChatSide.message(m)?.localPeriod).toBe(true);
     const writes = c1.stdin.writes.length;

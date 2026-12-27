@@ -1,17 +1,9 @@
 /**
  * The chat's consumers of notice rows and local replies (#1123 part B, R5.2,
- * R6.2, R6.3, R9.2), with `BYO_MODELS_ENABLED` flipped on by mocking the
- * constant. The last describe re-imports nothing: each assertion of flag-off
- * behaviour lives beside its consumer's own test file, which runs with the
- * shipped constant.
+ * R6.2, R6.3, R9.2).
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../../src/shared/types";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const { createReplyDetector } = await import("../../src/client/notifications/reply-detector");
 const { buildNotificationText } = await import("../../src/client/notifications/chat-attention");

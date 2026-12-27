@@ -4,10 +4,9 @@ import { type StubModel, startStubModel } from "../e2e/local-model-stub.js";
 
 /**
  * The E2E stub model server (`tests/e2e/local-model-stub.ts`, #1123 PR 8b)
- * against the REAL local-model client. The specs that use the stub run only
- * with `BYO_MODELS_ENABLED` on, so if the stub's frames drifted from what
- * `ollama-client.ts` parses, only the advisory lit job would notice. This file
- * is flag-neutral (`chat()` is not gated) and runs in `check`.
+ * against the REAL local-model client, so a stub whose frames drifted from
+ * what `ollama-client.ts` parses fails here, in `check`, and not only in the
+ * E2E specs that use it.
  */
 
 let stub: StubModel;

@@ -81,9 +81,9 @@ function assertNever(value: never): never {
  *
  * `agentIdentity` (#1123 M4) is REQUIRED — not optional — so a call site that
  * forgets to thread it fails typecheck rather than silently reverting the claude
- * branch to the generic token. Pass `undefined` for the (dark) no-identity case;
+ * branch to the generic token. Pass `undefined` for the no-identity case;
  * `agentColor(undefined)` returns the exact `var(--tandem-author-claude)` token,
- * keeping the claude leader byte-identical while dark.
+ * keeping Claude's own leader unchanged.
  */
 export function leaderColorForAuthor(
   author: Annotation["author"],

@@ -69,8 +69,8 @@ const changeListeners = new Set<ModelsChangedListener>();
  * Be told after every replacement of the cached registry (a boot prime or a
  * successful write). The local-model collaborator uses it to forget which
  * broken state it last told the user about, so a model that is fixed and then
- * broken again is reported again even if no chat arrived in between. Nothing
- * subscribes while `BYO_MODELS_ENABLED` is false. Returns the unsubscribe.
+ * broken again is reported again even if no chat arrived in between. Returns
+ * the unsubscribe.
  */
 export function onModelsFileChanged(cb: ModelsChangedListener): () => void {
   changeListeners.add(cb);

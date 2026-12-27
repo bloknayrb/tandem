@@ -1,9 +1,7 @@
 /**
  * Mounts for every surface that names an AI (#1123's agent-labels brief, its
- * Facts table), each returning the label text it renders. Shared by
- * `agent-label-surfaces-lit.test.ts` and `agent-label-surfaces-dark.test.ts`;
- * each of those files forces `BYO_MODELS_ENABLED` with a file-level `vi.mock`,
- * which also applies to the components imported here.
+ * Facts table), each returning the label text it renders. Used by
+ * `agent-label-surfaces-lit.test.ts`.
  *
  * Auto-cleanup never registers in this repo's client project, so every mount
  * unmounts itself before returning, and queries are scoped to its container.

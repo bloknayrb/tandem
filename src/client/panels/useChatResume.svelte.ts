@@ -45,8 +45,7 @@ export function createChatResume(
   /**
    * Chat is set to the local model (#1123 part B, R5.6). Then a send records
    * no request, and no resume row shows ("Starting Tandem's Claude… it will
-   * answer when it's ready" would be false: Claude is handed nothing). Always
-   * false while the flag is off (App's wiring).
+   * answer when it's ready" would be false: Claude is handed nothing).
    */
   localPeriod: () => boolean = () => false,
 ): {
@@ -110,7 +109,7 @@ export function createChatResume(
       // other send clears an old request, so a stale "couldn't start" never
       // swallows the next message's notice.
       const standby = r.launcherStandby;
-      // The lit editor's local period records nothing (R5.6). Outside it, a
+      // The local period records nothing (R5.6). Outside it, a
       // notice row still feeds `lastClaudeMessageAt` and clears a request, as
       // any Claude row does today.
       request =

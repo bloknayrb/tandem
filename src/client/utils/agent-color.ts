@@ -9,11 +9,9 @@
  * `index.html`, so theme adaptation is free and the token lint (which flags
  * only raw hex/rgba literals) is a non-issue.
  *
- * DARK-SAFETY: `agentIdentity` is set solely by the flag-gated collaborator
- * loop, so while `BYO_MODELS_ENABLED` is false no record carries it and every
- * caller hits the `undefined` branch, which returns the EXACT current
- * `var(--tandem-author-claude)` literal the decoration surfaces used before M4
- * — byte-identical output. `anthropic` reuses that same coral (Claude family);
+ * `agentIdentity` is set solely by the local-model collaborator loop, so a
+ * record without it hits the `undefined` branch, which returns the
+ * `var(--tandem-author-claude)` literal the decoration surfaces used before M4. `anthropic` reuses that same coral (Claude family);
  * only the `local-*` providers are exercised by the loop today (cloud BYO is
  * v1.1), but the full map is bounded and cheap.
  */
@@ -50,7 +48,7 @@ export function agentColor(identity?: AgentIdentity): string {
  * The per-agent tint for a class-driven surface (reply byline, peek dot) that
  * must add NO inline style when no identity is present — returning `undefined`
  * so the element's CSS class keeps rendering `--tandem-author-claude` unchanged
- * (byte-identical DOM while dark). Use `agentColor` directly on surfaces that
+ * (the same DOM as before local models). Use `agentColor` directly on surfaces that
  * already emit an inline color unconditionally (card dot, underline, leader).
  */
 export function agentTintColor(identity?: AgentIdentity): string | undefined {
