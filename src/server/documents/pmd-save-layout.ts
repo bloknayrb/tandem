@@ -56,6 +56,8 @@ const LOSS: Record<Failure, Loss> = {
   "bad-output": NOT_THIS_FILE,
   // Only a PDF export answers `links`; a recorded layout never does.
   links: NOT_THIS_FILE,
+  // Only a page drawn without some blocks answers `unknown-block`.
+  "unknown-block": NOT_NOW,
   busy: NOT_NOW,
   crashed: NOT_NOW,
   unavailable: NOT_NOW,

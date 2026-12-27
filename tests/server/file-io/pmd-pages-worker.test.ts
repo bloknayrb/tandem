@@ -117,6 +117,20 @@ describe("pmd pages worker", () => {
     live(32, { runs: { token: "v1", editor: editorBlocks(doc), drop: "u2" } });
     expect(runs(33, "u2", lit.key)).toMatchObject({ failure: "gone" });
     expect(runs(34, "v1", lit.key)).toMatchObject({ ok: true });
+    // A page without some blocks' words comes only from the request's own token.
+    const withoutAll = got.runs.blocks.map((b: { ordinal: number }) => b.ordinal);
+    const bare = (id: number, token: string, without: number[]) =>
+      ask({ id, kind: "page-without", key: lit.key, token, index: 0, without });
+    const page = bare(40, "v1", withoutAll);
+    expect(page.ok).toBe(true);
+    expect(page.removed.length).toBeGreaterThan(0);
+    expect(page.svg.split("\n").filter((l: string) => l.startsWith("<g ")).length).toBeLessThan(
+      ask({ id: 41, kind: "page", key: lit.key, index: 0 })
+        .svg.split("\n")
+        .filter((l: string) => l.startsWith("<g ")).length,
+    );
+    expect(bare(42, "nobody", withoutAll)).toMatchObject({ ok: false, failure: "gone" });
+    expect(bare(43, "v1", [999_999])).toMatchObject({ ok: false, failure: "unknown-block" });
     ask({ id: 12, kind: "drop", key: lit.key });
     expect(runs(13, "t1", lit.key)).toMatchObject({ failure: "gone" });
     expect(runs(14, "u1", lit.key)).toMatchObject({ failure: "gone" });

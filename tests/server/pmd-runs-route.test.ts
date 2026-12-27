@@ -189,7 +189,11 @@ describe("GET /api/pmd/runs", () => {
 
   it("is not found while no engine's flag is on", async () => {
     const res = mockRes();
-    await makePmdRunsHandler(own)(req({ documentId: "d1", key: "x", from: "0", count: "1" }), res);
+    await makePmdRunsHandler(own, () => false)(
+      req({ documentId: "d1", key: "x", from: "0", count: "1" }),
+      res,
+    );
+    expect((res._json as { message: string }).message).toBe("Not offered.");
     expect(res._status).toBe(404);
     expect(res.headers["cache-control"]).toBe("no-store");
   });

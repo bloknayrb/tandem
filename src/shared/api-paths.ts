@@ -63,6 +63,8 @@ export const API_PMD_PAGE = "/api/pmd/page";
 export const API_PMD_FONTS = "/api/pmd/fonts";
 /** A live layout's word positions, matched to the editor's blocks (ADR-063 rule 3; dark). */
 export const API_PMD_RUNS = "/api/pmd/runs";
+/** A live layout's page drawn without the words the window draws itself (dark). */
+export const API_PMD_RUNS_PAGE = "/api/pmd/runs/page";
 /** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
 export const API_PMD_COMMENTS = "/api/pmd/comments";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
