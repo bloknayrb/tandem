@@ -37,6 +37,15 @@ const SAMPLES: [string, string][] = [
   ["a nested list after a blank line", "1. one\n\n   - inner\n2. two"],
   ["a loose list in a quote", "> - a\n>\n> - b"],
   ["a loose task list", "- [ ] a\n\n- [x] b"],
+  ["an item ending in an empty quote line", "- a\n  > q\n  >\n- b"],
+  ["an item holding only an empty quote", "- a\n  >\n- b"],
+  ["a nested list ending in an empty quote line", "- a\n  - b\n    > q\n    >\n- c"],
+  ["a line of one non-breaking space between items", "- a\n\u00a0\n- b"],
+  ["a blank line inside an unclosed fence in an item", "- a\n\n  ```\n  x\n\n- b"],
+  ["a blank line after a fence in an item", "- a\n  ```\n  x\n  ```\n\n- b"],
+  ["a loose list two quotes deep", "> > - a\n> >\n> > - b"],
+  ["an empty item, then a blank line", "-\n\n- b"],
+  ["a blank line after a nested list in a quote", "> - a\n>   - b\n>\n> - c"],
   ["a quote", "> quoted\n> still quoted\n\nAfter"],
   ["a quote holding a list", "> - one\n> - two"],
   ["a fenced code block", "```js\nconst a = 1;\n\nconst b = 2;\n```"],
@@ -57,22 +66,49 @@ describe("pasted Markdown reads as the file loader reads it", () => {
   // same nesting, with the same text, whichever way it arrives. A sample that
   // differs on purpose goes in KNOWN with the reason; `math-paste.test.ts`
   // holds the same rule for formulas.
-  const KNOWN: Record<string, string> = {
-    "a wrapped paragraph":
-      "Text with no block syntax in it is ordinary lines, not a Markdown document: pasted " +
-      "into a Markdown file each line stays a line (`markdownToSlice`, the `break` line ends).",
+  // `targets` says where it differs: into a Markdown file, into a target of
+  // no known format, or both.
+  type Target = "md" | "none";
+  const KNOWN: Record<string, { why: string; targets: Target[] }> = {
+    "a wrapped paragraph": {
+      why:
+        "Text with no block syntax in it is ordinary lines, not a Markdown document: pasted " +
+        "into a Markdown file each line stays a line (`markdownToSlice`, the `break` line ends).",
+      targets: ["md"],
+    },
+    "a blank line after a nested list in a quote": {
+      why:
+        "The file loader (remark) does not count the `>` line after a nested list inside a " +
+        "quote as a blank line between the outer items, though it counts the same line " +
+        "outside a quote. The paste counts both, which is what the text says.",
+      targets: ["md", "none"],
+    },
+  };
+  const differs = (name: string, target: Target): boolean =>
+    KNOWN[name]?.targets.includes(target) ?? false;
+  const read = {
+    md: (md: string) => [pastedLeaves(editor, md, { format: "md" }), loadedLeaves(editor, md)],
+    none: (md: string) => [spaced(pastedLeaves(editor, md)), spaced(loadedLeaves(editor, md))],
   };
 
   // Into a Markdown document, as a real paste goes (`editor-props.ts` passes
   // the tab's format): line ends are kept, so the two are compared as read.
-  it.each(SAMPLES.filter(([name]) => !(name in KNOWN)))("%s, into a Markdown file", (_name, md) => {
-    expect(pastedLeaves(editor, md, { format: "md" })).toEqual(loadedLeaves(editor, md));
-  });
+  it.each(SAMPLES.filter(([name]) => !differs(name, "md")))(
+    "%s, into a Markdown file",
+    (_name, md) => {
+      const [pasted, loaded] = read.md(md);
+      expect(pasted).toEqual(loaded);
+    },
+  );
 
   // Into a target of no known format a wrapped line is a space.
-  it.each(SAMPLES)("%s, into a target of no known format", (_name, md) => {
-    expect(spaced(pastedLeaves(editor, md))).toEqual(spaced(loadedLeaves(editor, md)));
-  });
+  it.each(SAMPLES.filter(([name]) => !differs(name, "none")))(
+    "%s, into a target of no known format",
+    (_name, md) => {
+      const [pasted, loaded] = read.none(md);
+      expect(pasted).toEqual(loaded);
+    },
+  );
 
   it("sees blocks, nesting, attributes, marks and inline nodes (the comparison is not empty)", () => {
     expect(
@@ -121,8 +157,16 @@ describe("pasted Markdown reads as the file loader reads it", () => {
     ]);
   });
 
-  it.each(SAMPLES.filter(([name]) => name in KNOWN))("%s still differs (known)", (_name, md) => {
-    // When this fails the two readers agree again: delete the KNOWN entry.
-    expect(pastedLeaves(editor, md, { format: "md" })).not.toEqual(loadedLeaves(editor, md));
+  it.each(SAMPLES.filter(([name]) => name in KNOWN))("%s still differs (known)", (name, md) => {
+    // When this fails the two readers agree again: take the target out of the entry.
+    for (const target of KNOWN[name].targets) {
+      const [pasted, loaded] = read[target](md);
+      expect(pasted, target).not.toEqual(loaded);
+    }
+  });
+
+  it("every KNOWN entry names a sample", () => {
+    const names = SAMPLES.map(([name]) => name);
+    for (const name of Object.keys(KNOWN)) expect(names).toContain(name);
   });
 });

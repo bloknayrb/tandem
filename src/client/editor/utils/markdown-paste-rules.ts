@@ -86,6 +86,8 @@ interface OpenList {
   item: MdToken | null;
   /** The line the item's last block ended on; -1 after a list, null before the first block. */
   end: number | null;
+  /** How many quotes are open around the list: each puts one `>` on its lines. */
+  quotes: number;
 }
 
 /** Reads a block inside `into`'s item: is there a blank line before it? */
@@ -107,10 +109,20 @@ function noteItemBlock(into: OpenList, tok: MdToken): void {
  */
 export function readListSpacing({ src, tokens }: MdCoreState): void {
   const lines = src.split("\n");
-  // Blank inside a quote too, where the line still carries its `>`.
-  const blankBefore = (line: number): boolean => line > 0 && /^[\s>]*$/.test(lines[line - 1]);
+  // Blank as CommonMark has it (spaces and tabs only), after the `>` of each
+  // quote around the list. A `>` beyond those is a quote inside the item.
+  const blankBefore = (line: number, quotes: number): boolean =>
+    line > 0 && new RegExp(`^(?:[ \\t]*>){0,${quotes}}[ \\t]*$`).test(lines[line - 1]);
+  // Is there a blank line between `into`'s last item and the one starting at `line`?
+  const gapBefore = (into: OpenList, line: number): boolean =>
+    // The item's last block says where it ended: a code block or a quote that
+    // runs up to this line holds the blank-looking lines before it.
+    into.end !== null && into.end >= 0 ? line > into.end : blankBefore(line, into.quotes);
   const open: OpenList[] = [];
+  let quotes = 0;
   for (const tok of tokens) {
+    if (tok.type === "blockquote_open") quotes++;
+    if (tok.type === "blockquote_close") quotes--;
     if (/^(?:bullet|ordered)_list_close$/.test(tok.type)) {
       open.pop();
       // Its lines run on over the blank ones after it, and what follows needs one there.
@@ -120,11 +132,11 @@ export function readListSpacing({ src, tokens }: MdCoreState): void {
     const top = open[open.length - 1];
     if (top && tok.type === "list_item_open") {
       // A blank line between two items; the first item has none before it.
-      if (top.item && tok.map && blankBefore(tok.map[0])) top.list.meta = { spread: true };
+      if (top.item && tok.map && gapBefore(top, tok.map[0])) top.list.meta = { spread: true };
       Object.assign(top, { item: tok, end: null });
     } else if (top) noteItemBlock(top, tok);
     if (/^(?:bullet|ordered)_list_open$/.test(tok.type)) {
-      open.push({ list: tok, item: null, end: null });
+      open.push({ list: tok, item: null, end: null, quotes });
     }
   }
 }
