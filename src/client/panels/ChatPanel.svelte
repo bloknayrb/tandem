@@ -303,7 +303,7 @@ $effect(() => {
 });
 
 // Scroll the messages list itself. Not `scrollIntoView` on an end sentinel: that
-// scrolls every scrollable ancestor too, including App's `.rail-full-right`,
+// scrolls every scrollable ancestor too, including RailShell's `.rail-full-right`,
 // which is `overflow: hidden` (the user cannot scroll it back) but still
 // script-scrollable — its tabs row shifted, and every document-level scroll
 // listener saw a scroll event per frame of the smooth scroll (found in #2329).

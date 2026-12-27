@@ -46,10 +46,11 @@ import {
 } from "../../src/server/mcp/document-model.js";
 import {
   anchoredRange,
+  refreshAllRanges,
   refreshRange,
-  relPosToFlatOffset,
   validateRange,
 } from "../../src/server/positions.js";
+import { flatStartIndexGetter, relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import { Y_MAP_AUTHORSHIP } from "../../src/shared/constants.js";
 import { flattenHeadingText, headingPrefix } from "../../src/shared/offsets.js";
 import { withInternal } from "../../src/shared/origins.js";
@@ -529,6 +530,102 @@ describe("#2624 oracle: the converted walks agree with the old index loops", () 
         }
       });
 
+      it("relPosToFlatOffset through the batch index answers what the walk answers, for every anchor a document can hold", () => {
+        // Both arms log the same error for a position whose type the walk never reaches.
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const doc = docFrom(specs);
+        const body = doc.getXmlFragment("default");
+        const positions: SerializedRelPos[] = [];
+        const add = (rpos: Y.RelativePosition) =>
+          positions.push(toSerializedRelPos(Y.relativePositionToJSON(rpos)));
+        // Every anchor the product mints.
+        for (let off = 0; off <= probeEnd(doc); off++) {
+          for (const assoc of [0, -1] as const) {
+            const minted = flatOffsetToRelPos(doc, toFlatOffset(off), assoc);
+            if (minted) positions.push(minted);
+          }
+        }
+        // And the ones it does not: every type in the body at both ends and both
+        // sides, which covers a top-level text, an empty text (a type-only
+        // position), an element as the type, and the body itself.
+        const visit = (type: Y.XmlFragment | Y.XmlText) => {
+          for (const index of [0, type.length]) {
+            for (const assoc of [0, -1])
+              add(Y.createRelativePositionFromTypeIndex(type, index, assoc));
+          }
+          if (type instanceof Y.XmlText) return;
+          for (const child of type.toArray()) visit(child as Y.XmlElement | Y.XmlText);
+        };
+        visit(body);
+        // A text outside the body, and one deleted after its anchor was taken.
+        const other = doc.getXmlFragment("other");
+        const stray = new Y.XmlText();
+        other.insert(0, [stray]);
+        stray.insert(0, "elsewhere");
+        add(Y.createRelativePositionFromTypeIndex(stray, 3));
+        const doomed = new Y.XmlElement("paragraph");
+        body.insert(body.length, [doomed]);
+        const doomedText = new Y.XmlText();
+        doomed.insert(0, [doomedText]);
+        doomedText.insert(0, "going");
+        add(Y.createRelativePositionFromTypeIndex(doomedText, 2));
+        body.delete(body.length - 1, 1);
+
+        const getIndex = flatStartIndexGetter(doc);
+        let hits = 0;
+        for (const [i, rel] of positions.entries()) {
+          const walked = relPosToFlatOffset(doc, rel);
+          expect(relPosToFlatOffset(doc, rel, getIndex), `position ${i}`).toBe(walked);
+          // The copied pre-#2624 loop is the fixed point for both.
+          expect(walked, `position ${i}`).toBe(oldRelPosToFlatOffset(doc, rel));
+          if (walked !== null) hits += 1;
+        }
+        // Not vacuous: live anchors resolved, and some positions did not.
+        expect(hits).toBeGreaterThan(10);
+        expect(hits).toBeLessThan(positions.length);
+      });
+
+      it("an index describes the body it was built from, so a write needs a new one", () => {
+        // The rule every caller relies on, stated as a test: a getter is created
+        // where a read-only loop starts. Kept across a body write it answers for
+        // the old body, and the walk (and a fresh getter) for the new one.
+        const doc = docFrom(specs);
+        const body = doc.getXmlFragment("default");
+        const texts: Y.XmlText[] = [];
+        const collect = (node: Y.XmlFragment | Y.XmlElement) => {
+          for (const child of node.toArray()) {
+            if (child instanceof Y.XmlText) texts.push(child);
+            else if (child instanceof Y.XmlElement) collect(child);
+          }
+        };
+        collect(body);
+        // The last text the walk can place (a fixture may end on one it cannot).
+        const rel = texts
+          .map(
+            (text) =>
+              Y.relativePositionToJSON(
+                Y.createRelativePositionFromTypeIndex(text, 0),
+              ) as Parameters<typeof relPosToFlatOffset>[1],
+          )
+          .reverse()
+          .find((candidate) => relPosToFlatOffset(doc, candidate) !== null);
+        if (!rel) throw new Error("fixture has no text the walk can place");
+        const stale = flatStartIndexGetter(doc);
+        const before = relPosToFlatOffset(doc, rel, stale);
+        expect(before).toBe(relPosToFlatOffset(doc, rel));
+
+        const added = new Y.XmlElement("paragraph");
+        body.insert(0, [added]);
+        const addedText = new Y.XmlText();
+        added.insert(0, [addedText]);
+        addedText.insert(0, "pushed down");
+
+        const walked = relPosToFlatOffset(doc, rel);
+        expect(walked).not.toBe(before);
+        expect(relPosToFlatOffset(doc, rel, stale)).toBe(before);
+        expect(relPosToFlatOffset(doc, rel, flatStartIndexGetter(doc))).toBe(walked);
+      });
+
       it("getOutline and getSection", () => {
         const doc = docFrom(specs);
         const fragment = doc.getXmlFragment("default");
@@ -674,6 +771,48 @@ describe("#2624 scale: no indexed walk over the body or a large list", () => {
       3_000,
       "anchoredRange + refreshRange are linear per annotation (#2624)",
     );
+  });
+
+  it("refreshAllRanges walks the body once, however many annotations it refreshes", () => {
+    // Each live anchor used to walk the body from the top, twice per annotation:
+    // 3.2 s for 300 comments on a 5 MB document. The equality tests above stay
+    // green if the index is never used, so this counts the walks.
+    const doc = bigDoc(2_000);
+    const body = doc.getXmlFragment("default");
+    const text = extractText(doc);
+    const annotate = (count: number) => {
+      const map = doc.getMap<unknown>("annotations-under-test");
+      const anns = [];
+      for (let k = 1; k <= count; k++) {
+        const at = text.indexOf("para", Math.floor((text.length * k) / (count + 1)));
+        const anchored = anchoredRange(doc, toFlatOffset(at), toFlatOffset(at + 4));
+        if (!anchored.ok || !anchored.fullyAnchored) throw new Error(`no anchor at ${at}`);
+        anns.push(
+          makeAnnotation({ id: `a${k}`, range: anchored.range, relRange: anchored.relRange }),
+        );
+      }
+      return { map, anns };
+    };
+    const walksFor = (count: number) => {
+      const { map, anns } = annotate(count);
+      const proto = Y.XmlFragment.prototype as unknown as { toArray: () => unknown[] };
+      const original = proto.toArray;
+      let walks = 0;
+      proto.toArray = function (this: unknown) {
+        if (this === body) walks += 1;
+        return original.call(this);
+      };
+      try {
+        const results = refreshAllRanges(anns, doc, map);
+        expect(results.every((r) => r.kind === "ok")).toBe(true);
+      } finally {
+        proto.toArray = original;
+      }
+      return walks;
+    };
+    expect(walksFor(0)).toBe(0);
+    expect(walksFor(5)).toBe(1);
+    expect(walksFor(200)).toBe(1);
   });
 
   it("an anchor inside one large top-level list never indexes into the list", () => {

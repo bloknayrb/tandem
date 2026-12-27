@@ -12,9 +12,9 @@ import {
   anchoredRange,
   refreshAllRanges,
   refreshRange,
-  relPosToFlatOffset,
   validateRange,
 } from "../../src/server/positions.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import { MCP_ORIGIN } from "../../src/shared/origins.js";
 import { toFlatOffset } from "../../src/shared/positions/types.js";
 import type { Annotation } from "../../src/shared/types.js";

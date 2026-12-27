@@ -627,6 +627,113 @@ unchanged; it happens a fifth as often. A document being edited is written every
   need it to be.
 - Whether the session write is noticeable to a user. Nothing here measured typing latency.
 
+## Large-document cost, 2026-12-27 (tech-debt plan steps E1 and E2)
+
+Not a perf-gate run. The question, from [the tech-debt plan](plans/2026-12-27-tech-debt.md): on a
+5 MB document with 300 comments, and at client start-up, what costs at least 50 ms per action or
+10% of start-up? Change that, and record the rest here as measured and left.
+
+**Answer: three things did, all the same mistake, and they are changed.** Each resolved one
+position by walking the document from its start, and did so once per comment or per heading, on
+every action:
+
+1. The server resolved each comment's two anchors with a walk each (`relPosToFlatOffset`), on every
+   read of the comments: `tandem_getAnnotations`, `tandem_checkInbox`, each `tandem_edit`, a reload,
+   a `.pmd` save.
+2. The editor did the same per comment (`annotationToPmRange`) on every transaction, for the margin
+   cards, and again for the decorations, the outline's counts and the export.
+3. The outline measured every heading on screen (`coordsAtPos`) on every scroll event.
+
+Now a pass builds one index and reads it (`src/server/rel-pos-flat.ts`, `pmAnchorLookup` in
+`src/client/positions.ts`), and the outline finds the current heading by binary search
+(`src/client/components/outline-scroll-spy.ts`). Start-up was under the bar and is unchanged.
+
+### How it was measured
+
+A cloud container (Linux x64, Xeon 2.1 GHz, headless Chromium), the production build on the perf
+harness ports, base `02f35623`. The document is `scripts/fixtures/make-perf-doc.mjs --words 560000
+--annotations 300` (5.0 MB, 955 sections, 96,484 DOM nodes); the 1 MB one is `--words 112000`.
+Tool times are medians of five calls over MCP. Typing is 27 keys, one every second; scrolling is
+400 wheel steps. One run before and one after, so read differences under about 15% as noise: the
+unchanged rows moved by that much between the two runs.
+
+### 5 MB document, 300 comments
+
+| Action | Before | After |
+|---|---|---|
+| `tandem_getAnnotations` | 3,737 ms | 46 ms |
+| `tandem_checkInbox` | 3,348 ms | 109 ms |
+| Scrolling, median time between frames | 483 ms | 33 ms |
+| A new AI comment appears in the margin | 19.6 s | 0.9 s |
+| Accept a suggestion, click to settled | 4.4 s | 1.4 s |
+| Typing, median work per key | 1,025 ms | 580 ms |
+| Typing, median long task | 906 ms | 169 ms |
+| Open in the window until typing works | 127 s | 57 s |
+| In-process: `refreshAllRanges` over 300 comments | 3,200 ms | 23 ms |
+
+Unchanged (before, after): `tandem_open` 4.3 s, 4.8 s. `tandem_save` 1.7 s, 1.9 s.
+`tandem_getTextContent` 277 ms, 340 ms. `tandem_comment` 143 ms, 175 ms. `tandem_edit` 146 to
+163 ms, 152 to 186 ms. `tandem_search` 75 to 83 ms, 80 to 94 ms. `tandem_getContext` 72 ms, 73 ms.
+`tandem_getOutline` 17 ms, 18 ms. `tandem_status`, resolve and reply under 5 ms.
+
+### 1 MB document, 300 comments (CPU profiles)
+
+| Phase | Before | After |
+|---|---|---|
+| Typing 27 keys, CPU busy | 5.2 s | 2.5 s |
+| Scrolling 400 steps, CPU busy | 3.3 s | 0.9 s |
+| Open until typing works | 7.5 s | 6.2 s |
+
+### Start-up
+
+A small document, cold, five loads: the editor is visible after 415 ms (384 to 543), first paint at
+204 ms. The main script is 2.1 MB and a third of it runs before the editor shows. Nothing here
+reaches 10% of start-up on its own, so nothing was changed.
+
+Four more per-edit loops were given the same shared lookup after the "after" numbers above were
+taken, on review: the authorship plugin's three passes over every authorship entry on a
+document-changing transaction, and the review panel's "target lost" pass over every pending
+suggestion. They were not measured again, so the typing figures above do not include them.
+`tests/docs/anchor-lookup-callers.test.ts` now lists every call that still resolves an anchor
+without a shared lookup, with the reason each is bounded.
+
+### Measured and left
+
+- **Opening and saving a 5 MB file (4 s and 2 s), and `tandem_getTextContent`, `tandem_comment`
+  and `tandem_edit` (0.15 to 0.3 s).** Each is one pass over the text (parse, serialise, or
+  flatten it: 50 ms to flatten 5 MB), not repeated work, so there is no cheap change. They scale
+  with the size of the document and are a fifth of this at 1 MB.
+- **The annotation content hash: 10 ms at 5 MB.** Under the bar, so the plan's cache for it was not
+  built.
+- **Lazy-loading Settings and the setup wizard, and splitting server Sentry out.** Start-up is
+  0.4 s and was not shown to be held up by either, so neither was built. Not measured separately.
+- **Typing in a 5 MB document is still about 0.6 s per key.** What is left is inside the editor
+  library: the browser's own selection update (`collapse`, about 0.12 s per key), ProseMirror
+  redrawing decorations (`takeSpansForNode`), and y-prosemirror. Tandem's own remaining share is
+  the word count, about 18 ms per key at 5 MB and 4 ms at 1 MB.
+- **The word count's other modes** (characters, sentences, paragraphs, pages, reading time) recount
+  on every transaction, cursor moves included. The default mode is cached per document. Read from
+  the code, not timed.
+- **Opening a 5 MB document in the window still takes about a minute**, most of it y-prosemirror
+  building the ProseMirror document from the Y.Doc.
+- **Jumping to a heading from the outline** when that heading is inside a collapsed section scrolls
+  to the top instead of opening the section. Found while reading the outline code; not a speed
+  matter and not changed here.
+
+### Found and fixed on the way
+
+With a section collapsed, the outline marked the last heading hidden inside it as the current
+section, because a heading that is not drawn measures as a box at the top of the screen. The
+search now leaves hidden headings out, so the collapsed heading itself is current.
+
+### What this does not establish
+
+- Times on Windows or macOS, or in the desktop app's WebView.
+- A document with many AI-written ranges (authorship colours). The decoration build for them now
+  uses the same index, but the fixture had none, so that path was not timed.
+- Documents with more than 300 comments, or many comments open in threads.
+- Anything about a second run: each number is from one run.
+
 ## Related
 
 - [Releases and operations map](maps/releases-and-ops.md) — the other v1.0 gates and the release process.

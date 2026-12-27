@@ -367,8 +367,9 @@ describe("RailShell.svelte reduce-motion guard coverage (#1425): the float-slide
    * also appears inside that span), which is exactly the false pass a wider
    * slice produced during #1425 review: moving the class down still matched.
    *
-   * The tag's closing `>` cannot be found with a bare `indexOf(">")` — several
-   * attributes are arrow-function event handlers (`onmouseenter={() => ...}`),
+   * The tag's closing `>` cannot be found with a bare `indexOf(">")` — an
+   * attribute may hold an arrow function (`onmouseenter={() => ...}`; the tag
+   * had several while it lived in App.svelte, and has none in RailShell today),
    * and `=>` contains a `>` that isn't the tag's own. Depth-counting `{`/`}`
    * from the `<div` and only accepting a `>` at depth 0 skips those: every `=>`
    * in this markup lives inside a `{...}` attribute-expression, so it is never
@@ -533,11 +534,11 @@ describe.each(FILES)(
     const values = inlineStyleValues(raw);
 
     // Guarded first, matching rail-clearance-contract.test.ts's "locates the resizeHandle snippet" discipline:
-    // if the scanner ever desyncs from App.svelte's attribute-quoting style and
+    // if the scanner ever desyncs from the file's attribute-quoting style and
     // starts matching nothing, every assertion below passes VACUOUSLY. This is
     // the corpus-sweep half of that pattern (css-source.test.ts's "the extractor
     // still reads what this repo authors" describe block uses the same shape).
-    it("finds inline style attributes to scan — a count of zero means the scanner desynced from App.svelte's markup", () => {
+    it(`finds inline style attributes to scan — a count of zero means the scanner desynced from ${file.name}'s markup`, () => {
       expect(values.length).toBeGreaterThan(0);
     });
 
@@ -602,7 +603,7 @@ describe.each(FILES)(
         ].map((m) => m[1].trim());
         expect(
           offenders,
-          `\`${entry.expression}\` is written into an inline \`style\` attribute in App.svelte, and ` +
+          `\`${entry.expression}\` is written into an inline \`style\` attribute in ${file.name}, and ` +
             "an inline style is structurally unreachable by every reduce-motion guard in this file " +
             "(#1396, #1425). A motion declaration emitted from here is therefore unguardable where it " +
             "lands. Move it into a stylesheet rule and guard THAT, or — if the timing is genuinely " +

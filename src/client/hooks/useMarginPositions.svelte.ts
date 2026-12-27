@@ -1,7 +1,7 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type * as Y from "yjs";
 import type { Annotation } from "../../shared/types.js";
-import { annotationToPmRange } from "../positions.js";
+import { annotationToPmRange, pmAnchorLookup } from "../positions.js";
 
 export interface MarginPositions {
   /** Vertical offset in pixels from the positioning layer's top, keyed by annotation id. */
@@ -139,9 +139,13 @@ export function createMarginPositions(opts: CreateMarginPositionsOpts): MarginPo
     }
 
     const annotations = opts.getAnnotations();
+    // One lookup for the pass: this runs on every editor transaction, and a
+    // walk per endpoint cost seconds per keystroke on a large document.
+    const pmDoc = editor.state.doc;
+    const lookup = pmAnchorLookup(ydoc, pmDoc);
     const { positions, attempted, thrown } = _computeNextPositionsForTesting(
       annotations,
-      (ann) => annotationToPmRange(ann, editor.state.doc, ydoc),
+      (ann) => annotationToPmRange(ann, pmDoc, ydoc, lookup),
       (pos) => editor.view.coordsAtPos(pos),
       () => layer.getBoundingClientRect().top,
     );

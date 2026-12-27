@@ -5,6 +5,7 @@ import type { ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import OutlinePanel from "../../src/client/components/OutlinePanel.svelte";
 import PanelSlot from "../../src/client/components/PanelSlot.svelte";
+import { headingCollapseKey } from "../../src/client/editor/extensions/heading-collapse";
 import type { HeadingEntry } from "../../src/client/utils/headings";
 
 /**
@@ -146,5 +147,115 @@ describe("OutlinePanel current section at the top of the document", () => {
       props: baseProps({ editor, headings: [heading(1, "A", pos)], onSectionChange }),
     });
     expect(onSectionChange).toHaveBeenLastCalledWith(expected);
+  });
+});
+
+describe("OutlinePanel current section with collapsed and undrawn headings", () => {
+  const zero = { top: 0, bottom: 0, left: 0, right: 0 };
+  /** Heading positions the panel measured, in order. */
+  const measured: number[] = [];
+
+  function spyEditor(opts: {
+    coords: Record<number, { top: number; bottom: number; left: number; right: number }>;
+    boxes?: Record<number, { top: number; width: number; height: number }>;
+    collapse?: unknown;
+  }) {
+    const dom = document.createElement("div");
+    measured.length = 0;
+    return {
+      isDestroyed: false,
+      state: {
+        doc: { content: { size: 100 } },
+        ...(opts.collapse
+          ? { [(headingCollapseKey as unknown as { key: string }).key]: opts.collapse }
+          : {}),
+      },
+      view: {
+        dom,
+        coordsAtPos: (pos: number) => {
+          measured.push(pos - 1);
+          return opts.coords[pos - 1] ?? zero;
+        },
+        nodeDOM: (pos: number) =>
+          opts.boxes?.[pos] ? { getBoundingClientRect: () => opts.boxes?.[pos] } : null,
+      },
+      on() {},
+      off() {},
+    } as unknown as ComponentProps<typeof OutlinePanel>["editor"];
+  }
+
+  it("a heading hidden inside a collapsed section is never the current one", () => {
+    // B sits inside collapsed A, so it is not drawn and measures as a zero box
+    // at the top of the screen. The old sweep took it for the current section.
+    const editor = spyEditor({
+      coords: {
+        0: { top: 10, bottom: 30, left: 5, right: 50 },
+        20: { top: 500, bottom: 520, left: 5, right: 50 },
+      },
+      collapse: {
+        collapsed: new Set(["a"]),
+        headings: [
+          { pos: 0, level: 1, hash: "a" },
+          { pos: 10, level: 2, hash: "b" },
+          { pos: 20, level: 1, hash: "c" },
+        ],
+      },
+    });
+    const onSectionChange = vi.fn();
+    render(OutlinePanel, {
+      props: baseProps({
+        editor,
+        headings: [heading(1, "A", 0), heading(2, "B", 10), heading(1, "C", 20)],
+        onSectionChange,
+      }),
+    });
+    expect(onSectionChange).toHaveBeenLastCalledWith(0);
+    // Known hidden from the plugin's state, so not measured at all: a long run
+    // of hidden headings must not cost a measurement each.
+    expect(measured).not.toContain(10);
+    expect(measured.length).toBeGreaterThan(0);
+  });
+
+  it("works the current section out again when the headings change, with no scroll", async () => {
+    // Typing a new heading above the line changes the answer while the scroll
+    // position stays put. Nothing but the new `headings` array says so.
+    const editor = spyEditor({
+      coords: {
+        0: { top: -200, bottom: -180, left: 5, right: 50 },
+        10: { top: 20, bottom: 40, left: 5, right: 50 },
+        20: { top: 500, bottom: 520, left: 5, right: 50 },
+      },
+    });
+    const onSectionChange = vi.fn();
+    const props = { editor, onSectionChange };
+    const { rerender } = render(OutlinePanel, {
+      props: baseProps({ ...props, headings: [heading(1, "A", 0), heading(1, "C", 20)] }),
+    });
+    expect(onSectionChange).toHaveBeenLastCalledWith(0);
+    await rerender(
+      baseProps({
+        ...props,
+        headings: [heading(1, "A", 0), heading(2, "B", 10), heading(1, "C", 20)],
+      }),
+    );
+    expect(onSectionChange).toHaveBeenLastCalledWith(1);
+  });
+
+  it("a drawn heading whose first character has no box is placed by its block", () => {
+    // B opens with undrawn text: its position measures all zeros, but the block
+    // is on screen above the line. Without the fallback, A would be reported.
+    const editor = spyEditor({
+      coords: { 5: { top: -300, bottom: -280, left: 5, right: 50 } },
+      boxes: { 10: { top: 20, width: 400, height: 30 } },
+    });
+    const onSectionChange = vi.fn();
+    render(OutlinePanel, {
+      props: baseProps({
+        editor,
+        headings: [heading(1, "A", 5), heading(2, "B", 10)],
+        onSectionChange,
+      }),
+    });
+    expect(onSectionChange).toHaveBeenLastCalledWith(1);
   });
 });

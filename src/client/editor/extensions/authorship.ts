@@ -14,6 +14,8 @@ import { isAuthorshipAuthor } from "../../../shared/types";
 import { generateAuthorshipId, pieceId } from "../../../shared/utils";
 import {
   flatOffsetToPmPos,
+  type PmAnchorLookup,
+  pmAnchorLookup,
   pmPosToFlatOffset,
   pmSelectionToFlat,
   relRangeToPmPositions,
@@ -27,8 +29,7 @@ export const authorshipPluginKey = new PluginKey("tandemAuthorship");
  *
  * Set it on any dispatch that puts Claude's words into the document —
  * accepting a suggestion, inserting a Claude chat message — or the insertion
- * is attributed to the user, which is worse than leaving it unattributed
- * (#1388).
+ * is attributed to the user, which is worse than leaving it unattributed (#1388).
  *
  * A `PluginKey` rather than a bare string, matching every other meta key in
  * the codebase, and deliberately NOT `authorshipPluginKey`: `onTransaction`
@@ -39,8 +40,7 @@ export const authorshipPluginKey = new PluginKey("tandemAuthorship");
 export const AUTHORSHIP_ORIGIN_META = new PluginKey("tandemAuthorshipOrigin");
 
 /**
- * Read {@link AUTHORSHIP_ORIGIN_META}, narrowed to the two authors the schema
- * allows.
+ * Read {@link AUTHORSHIP_ORIGIN_META}, narrowed to the two authors the schema allows.
  *
  * `getMeta` is typed `any`, and this value reaches a Y.Map that
  * `buildAuthorshipDecorations` switches on — an unvalidated read would put an
@@ -241,9 +241,8 @@ interface InsertedSpan {
  * resolves it — the entry has already collapsed, so there is nothing left to cut.
  * `reanchorCaptured` handles it instead, from a position snapshot taken while the
  * pre-change Y.Doc was still readable (#1512). Stated here because the two run in
- * the same handler and the division between them is not obvious from either one:
- * this function cuts an entry a same-frame insertion widened, that one rebuilds an
- * entry a structural step destroyed.
+ * the same handler and the division is not obvious from either one: this cuts an
+ * entry a same-frame insertion widened, that one rebuilds one a structural step destroyed.
  */
 function splitCoveringEntries(
   ydoc: Y.Doc,
@@ -256,6 +255,7 @@ function splitCoveringEntries(
   // Sorted once for the whole map — the cut set is the same for every entry.
   const ordered = [...insertions].sort((a, b) => a.flat.from - b.flat.from);
   const pieces: AuthorshipRange[] = [];
+  const lookup = pmAnchorLookup(ydoc, pmDoc);
   authorshipMap.forEach((value) => {
     const entry = value as AuthorshipRange;
     // Both gates BEFORE any document walk — see the performance note above.
@@ -264,7 +264,7 @@ function splitCoveringEntries(
     // nested-insertion case: an insertion landing inside another insertion from
     // the same transaction is always same-author.
     if (!entry?.relRange || entry.author === author) return;
-    const at = relRangeToPmPositions(ydoc, pmDoc, entry.relRange);
+    const at = relRangeToPmPositions(ydoc, pmDoc, entry.relRange, lookup);
     if (!at || at.from >= at.to) return;
 
     // Containment is tested in PM POSITIONS, and the flat conversion happens
@@ -476,9 +476,8 @@ function changesBlockStructure(transaction: Transaction): boolean {
  * y-prosemirror writes to Y from its plugin **view**'s `update()`, which
  * `view.updateState` runs after `EditorState.apply` has finished. So a plugin's
  * own `apply` still sees the pre-change Y.Doc, while `onTransaction` — which
- * fires after `updateState` — does not. Measured: during `apply` of a split
- * round the fragment still reads one paragraph and the entry still resolves to
- * its full span; by `onTransaction` the entry has collapsed to its head.
+ * fires after `updateState` — does not. Measured: during `apply` of a split round the
+ * fragment reads one paragraph and the entry its full span; by `onTransaction` it has collapsed.
  */
 function capturePositions(
   ydoc: Y.Doc,
@@ -486,10 +485,11 @@ function capturePositions(
   oldDoc: PmNode,
 ): CapturedPosition[] {
   const positions: CapturedPosition[] = [];
+  const lookup = pmAnchorLookup(ydoc, oldDoc);
   authorshipMap.forEach((value) => {
     const entry = value as AuthorshipRange;
     if (!entry?.relRange) return;
-    const at = relRangeToPmPositions(ydoc, oldDoc, entry.relRange);
+    const at = relRangeToPmPositions(ydoc, oldDoc, entry.relRange, lookup);
     if (!at || at.from >= at.to) return;
     positions.push({ id: entry.id, from: at.from, to: at.to });
   });
@@ -525,7 +525,7 @@ function reanchorCaptured(
 ): AuthorshipRange[] {
   const repaired: AuthorshipRange[] = [];
   const ordered = [...insertions].sort((a, b) => a.flat.from - b.flat.from);
-
+  const lookup = pmAnchorLookup(ydoc, pmDoc);
   for (const position of captured) {
     // An entry this transaction already rewrote — a gap-3 split or a coalesce —
     // is not ours to touch. Two passes writing one id in one transaction would
@@ -547,7 +547,7 @@ function reanchorCaptured(
     // skips anchored entries by design (#1480). Leave the corpse recognisable.
     if (mapped.from >= mapped.to) continue;
 
-    const resolvedNow = relRangeToPmPositions(ydoc, pmDoc, entry.relRange);
+    const resolvedNow = relRangeToPmPositions(ydoc, pmDoc, entry.relRange, lookup);
     // Both ends, not just `to`. A door that kills `from` while `to` survives
     // would otherwise be skipped and never repaired — and this is the same
     // information the endpoint reuse below consumes, so the two are one test.
@@ -767,16 +767,16 @@ function warnOnMirroredMapping(mapping: Mapping): void {
  * lazy re-attachment recovery path CLAUDE.md warns about breaking. Annotations
  * survive the shape because the SERVER refreshes their flat range on every read.
  * Authorship has no `refreshRange` analogue, so nothing ever repairs a stale
- * flat offset here — which is exactly why the same shape is safe there and
- * unsafe here.
+ * flat offset here, which is why the same shape is safe there and unsafe here.
  */
 function resolveAuthorshipRange(
   entry: AuthorshipRange,
   pmDoc: PmNode,
   ydoc: Y.Doc,
+  lookup: PmAnchorLookup,
 ): { from: number; to: number } | null {
   if (entry.relRange) {
-    const resolved = relRangeToPmPositions(ydoc, pmDoc, entry.relRange);
+    const resolved = relRangeToPmPositions(ydoc, pmDoc, entry.relRange, lookup);
     return resolved && resolved.from < resolved.to ? resolved : null;
   }
   if (entry.range) {
@@ -805,12 +805,12 @@ export function buildAuthorshipDecorations(
   // Single pass: build inline spans and collect resolved ranges for the block gutter pass.
   type ResolvedEntry = { author: AuthorshipRange["author"]; from: number; to: number };
   const resolvedRanges: ResolvedEntry[] = [];
-
+  const lookup = pmAnchorLookup(ydoc, doc);
   authorshipMap.forEach((value) => {
     const entry = value as AuthorshipRange;
     if (!isAuthorshipAuthor(entry.author) || !entry.range) return;
 
-    const r = resolveAuthorshipRange(entry, doc, ydoc);
+    const r = resolveAuthorshipRange(entry, doc, ydoc, lookup);
     if (!r) return;
 
     const { from, to } = r;

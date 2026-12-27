@@ -70,7 +70,8 @@ import {
 import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
-import { anchoredRange, refreshRange, relPosToFlatOffset } from "../../src/server/positions.js";
+import { anchoredRange, refreshRange } from "../../src/server/positions.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import { deleteSession, stopAutoSave } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";

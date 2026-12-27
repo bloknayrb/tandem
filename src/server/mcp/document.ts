@@ -191,7 +191,6 @@ export {
   flatOffsetToRelPos,
   refreshAllRanges,
   refreshRange,
-  relPosToFlatOffset,
   resolveToElement,
   resolveToElement as resolveOffset,
   validateRange,

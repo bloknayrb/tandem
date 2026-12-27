@@ -134,6 +134,8 @@ function record(state: string, root: Element): void {
 }
 
 beforeEach(() => {
+  // A test that clicks a rail strip saves the new layout; start each from defaults.
+  localStorage.clear();
   errors = [];
   net.docs.clear();
   net.fetched.length = 0;
@@ -286,7 +288,7 @@ describe("App.svelte mounts whole under happy-dom", () => {
     expect(errors).toEqual([]);
   });
 
-  it("asks the server only for what it knows it asks for", async () => {
+  it("fetches only from this computer or its own origin, never a real server", async () => {
     await mountApp();
     await vi.waitFor(() => expect(net.fetched.length).toBeGreaterThan(0));
     // A wrong address would show here: the test must never reach a real server.

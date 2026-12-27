@@ -4,8 +4,8 @@ import {
   extractText,
   flatOffsetToRelPos,
   getOrCreateXmlText,
-  relPosToFlatOffset,
 } from "../../src/server/mcp/document.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import { off } from "../helpers/positions.js";
 import { getFragment, makeDoc } from "../helpers/ydoc-factory.js";
 

@@ -69,12 +69,8 @@ import {
   resetForTesting as notificationsReset,
 } from "../../src/server/notifications.js";
 import { SESSION_DIR } from "../../src/server/platform";
-import {
-  anchoredRange,
-  flatOffsetToRelPos,
-  refreshRange,
-  relPosToFlatOffset,
-} from "../../src/server/positions.js";
+import { anchoredRange, flatOffsetToRelPos, refreshRange } from "../../src/server/positions.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import {
   deleteSession,
   legacySessionKey,

@@ -104,7 +104,8 @@ import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { detectFormat, docIdFromPath, extractText } from "../mcp/document-model.js";
 import { injectTutorialSeedsIfWelcome } from "../mcp/tutorial-annotations.js";
-import { anchoredRange, relPosToFlatOffset, storedRangeStillMatches } from "../positions.js";
+import { anchoredRange, storedRangeStillMatches } from "../positions.js";
+import { relPosToFlatOffset } from "../rel-pos-flat.js";
 import {
   decodeSessionToScratchDoc,
   type LoadedSession,
@@ -1266,8 +1267,7 @@ export function cloneFallbackIntoDoc(
  *     it was mutation-measured green);
  *   - agreeing offsets, where there is nothing to overlay;
  *   - a suggestion whose snapshot differs from the clone's. Accept replaces the
- *     span verbatim, so the span must hold the text the suggestion was written
- *     for.
+ *     span verbatim, so it must hold the text the suggestion was written for.
  *
  * `textSnapshotTruncated` and `textSnapshotBreaks` travel with `textSnapshot`,
  * because both describe that snapshot: the envelope's flag or break offsets

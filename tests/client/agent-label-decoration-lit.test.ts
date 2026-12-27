@@ -78,6 +78,8 @@ vi.mock("@tiptap/core", () => ({
 
 // `PmPos` is a branded number, so a plain literal needs the cast.
 vi.mock(import("../../src/client/positions"), () => ({
+  // The build makes one per pass and hands it to the doubled resolver, which ignores it.
+  pmAnchorLookup: () => () => null,
   annotationToPmRange(_ann: unknown, _doc: unknown, _ydoc: unknown) {
     return { from: 1, to: 5, method: "flat" } as unknown as NonNullable<
       ReturnType<typeof import("../../src/client/positions").annotationToPmRange>

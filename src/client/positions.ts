@@ -350,6 +350,20 @@ export function pmPosToFlatOffset(doc: PmNode, pmPos: PmPos): FlatOffset {
 // Low-level: RelativeRange → ProseMirror positions
 // ---------------------------------------------------------------------------
 
+function warnUnexpectedInlineChild(child: unknown): void {
+  console.warn(
+    `[positions] unexpected non-text child in textblock: ${
+      child instanceof Y.XmlElement ? child.nodeName : typeof child
+    }; counting it as one position`,
+  );
+}
+
+function warnChildCountMismatch(yEl: Y.XmlElement, pmNode: PmNode): void {
+  console.warn(
+    `[positions] Y.js/PM child count mismatch: yEl(${yEl.nodeName}).length=${yEl.length} vs pmNode(${pmNode.type.name}).childCount=${pmNode.childCount}`,
+  );
+}
+
 /**
  * Recursively search a Y.XmlElement / PM node pair for the XmlText matching
  * absPos.type, and return the corresponding PM position.
@@ -391,11 +405,7 @@ function findXmlTextInParallel(
           // `directChildSpans` charges a nested element separator + its inner
           // length, so a third shape would put three conventions in play and
           // this is the one that would fail without saying anything.
-          console.warn(
-            `[positions] unexpected non-text child in textblock: ${
-              child instanceof Y.XmlElement ? child.nodeName : typeof child
-            }; counting it as one position`,
-          );
+          warnUnexpectedInlineChild(child);
         }
         charAccum += 1;
       }
@@ -403,11 +413,7 @@ function findXmlTextInParallel(
     return null;
   }
   let pmOffset = pmStart;
-  if (yEl.length !== pmNode.childCount) {
-    console.warn(
-      `[positions] Y.js/PM child count mismatch: yEl(${yEl.nodeName}).length=${yEl.length} vs pmNode(${pmNode.type.name}).childCount=${pmNode.childCount}`,
-    );
-  }
+  if (yEl.length !== pmNode.childCount) warnChildCountMismatch(yEl, pmNode);
   // `toArray` once, not `get(j)` per step: `get` walks the list from its start,
   // which made every lookup quadratic in the number of blocks.
   const yChildren = yEl.toArray();
@@ -453,14 +459,102 @@ function xmlTextIndexToPmPos(
   return null;
 }
 
+/** Where one body `Y.XmlText` sits: its textblock, that block's content start, and the flat length before it in the block. */
+interface PmTextSlot {
+  pmNode: PmNode;
+  pmStart: number;
+  before: number;
+}
+
+/**
+ * Every `Y.XmlText` `xmlTextIndexToPmPos` can reach, with what that walk holds
+ * when it reaches it. Same pairing rules as the walk (`findXmlTextInParallel`):
+ * children paired by index up to the shorter side, only elements descended
+ * into, a textblock's texts and breaks counted in order. A Yjs type has one
+ * parent, so the walk's first match is the only match and a lookup here answers
+ * what the walk answers. The walk's two warnings fire once per build here,
+ * rather than once per lookup that passes the offending node.
+ */
+function buildPmTextIndex(pmDoc: PmNode, fragment: Y.XmlFragment): Map<object, PmTextSlot> {
+  const index = new Map<object, PmTextSlot>();
+  const visit = (yEl: Y.XmlElement | Y.XmlFragment, pmNode: PmNode, pmStart: number): void => {
+    const yChildren = yEl.toArray();
+    if (pmNode.isTextblock) {
+      let before = 0;
+      for (const child of yChildren) {
+        if (child instanceof Y.XmlText) {
+          index.set(child, { pmNode, pmStart, before });
+          before += child.length;
+        } else {
+          if (!(child instanceof Y.XmlElement) || child.nodeName !== "hardBreak") {
+            warnUnexpectedInlineChild(child);
+          }
+          before += 1;
+        }
+      }
+      return;
+    }
+    if (yEl instanceof Y.XmlElement && yChildren.length !== pmNode.childCount) {
+      warnChildCountMismatch(yEl, pmNode);
+    }
+    let pmOffset = pmStart;
+    const count = Math.min(yChildren.length, pmNode.childCount);
+    for (let j = 0; j < count; j++) {
+      const yChild = yChildren[j];
+      const pmChild = pmNode.child(j);
+      if (yChild instanceof Y.XmlElement) visit(yChild, pmChild, pmOffset + 1);
+      pmOffset += pmChild.nodeSize;
+    }
+  };
+  visit(fragment, pmDoc, 0);
+  return index;
+}
+
+/**
+ * Resolves anchors for ONE pass over ONE `(ydoc, pmDoc)` pair that nothing
+ * changes meanwhile: a synchronous loop over annotations. The first two
+ * lookups walk (one annotation costs two, and a walk is cheaper than a build);
+ * the third builds the index and every later one is a map read. Measured on a
+ * 5 MB document with 300 comments, a walk is 2 to 10 ms and the build about 20.
+ *
+ * **Create it where the loop starts and drop it where the loop ends.** Nothing
+ * invalidates it: kept across a transaction it answers for the old document.
+ */
+export type PmAnchorLookup = (absPos: {
+  type: Y.AbstractType<unknown>;
+  index: number;
+}) => PmPos | null;
+export function pmAnchorLookup(ydoc: Y.Doc, pmDoc: PmNode): PmAnchorLookup {
+  const fragment = ydoc.getXmlFragment("default");
+  let walks = 0;
+  let index: Map<object, PmTextSlot> | undefined;
+  return (absPos) => {
+    if (!index) {
+      if (walks < 2) {
+        walks += 1;
+        return xmlTextIndexToPmPos(pmDoc, fragment, absPos);
+      }
+      index = buildPmTextIndex(pmDoc, fragment);
+    }
+    const slot = index.get(absPos.type);
+    if (!slot) return null;
+    // The same clamp as the walk's, with the same caveat (see `findXmlTextInParallel`).
+    return toPmPos(
+      slot.pmStart + Math.min(slot.before + absPos.index, textblockFlatLength(slot.pmNode)),
+    );
+  };
+}
+
 /**
  * Resolve a RelativeRange to ProseMirror positions via Y.Doc.
  * Returns null if either endpoint can't be resolved (e.g., deleted content).
+ * A loop over many ranges passes one `pmAnchorLookup` for the same pair.
  */
 export function relRangeToPmPositions(
   ydoc: Y.Doc,
   pmDoc: PmNode,
   relRange: RelativeRange,
+  lookup?: PmAnchorLookup,
 ): { from: PmPos; to: PmPos } | null {
   let fromAbs, toAbs;
   try {
@@ -475,8 +569,9 @@ export function relRangeToPmPositions(
   if (!fromAbs || !toAbs) return null;
 
   const fragment = ydoc.getXmlFragment("default");
-  const fromPm = xmlTextIndexToPmPos(pmDoc, fragment, fromAbs);
-  const toPm = xmlTextIndexToPmPos(pmDoc, fragment, toAbs);
+  const resolve = lookup ?? ((abs: typeof fromAbs) => xmlTextIndexToPmPos(pmDoc, fragment, abs));
+  const fromPm = resolve(fromAbs);
+  const toPm = resolve(toAbs);
   if (fromPm === null || toPm === null) return null;
 
   return { from: fromPm, to: toPm };
@@ -497,10 +592,11 @@ export function annotationToPmRange(
   ann: Annotation,
   pmDoc: PmNode,
   ydoc: Y.Doc | null,
+  lookup?: PmAnchorLookup,
 ): PmRangeResult | null {
   // Try relRange first
   if (ann.relRange && ydoc) {
-    const resolved = relRangeToPmPositions(ydoc, pmDoc, ann.relRange);
+    const resolved = relRangeToPmPositions(ydoc, pmDoc, ann.relRange, lookup);
     if (resolved && resolved.from <= resolved.to) return { ...resolved, method: "rel" };
     if (resolved) {
       console.warn(

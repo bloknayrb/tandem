@@ -19,12 +19,8 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { flattenPlaintextBreaks } from "../../src/server/file-io/plaintext-flatten.js";
 import { extractText, populateYDoc } from "../../src/server/mcp/document-model.js";
-import {
-  anchoredRange,
-  flatOffsetToRelPos,
-  refreshRange,
-  relPosToFlatOffset,
-} from "../../src/server/positions.js";
+import { anchoredRange, flatOffsetToRelPos, refreshRange } from "../../src/server/positions.js";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat.js";
 import type { Annotation, FlatOffset } from "../../src/shared/types.js";
 
 /** Build a fragment from a spec, attaching before populating throughout. */

@@ -12,7 +12,7 @@ import {
 } from "../../../shared/constants";
 import { atMapKey, sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation } from "../../../shared/types";
-import { annotationToPmRange } from "../../positions";
+import { annotationToPmRange, pmAnchorLookup } from "../../positions";
 import { agentColor } from "../../utils/agent-color";
 import { agentBylineLabel, CLAUDE_AGENT_LABEL } from "../../utils/agentLabel";
 
@@ -118,6 +118,8 @@ function buildDecorations(
 ): DecorationSet {
   const decorations: Decoration[] = [];
   const maxPos = doc.content.size;
+  // One lookup for the whole build: `doc` and `ydoc` do not change inside it.
+  const lookup = ydoc ? pmAnchorLookup(ydoc, doc) : undefined;
 
   annotationsMap.forEach((value, key) => {
     if (key === "") return;
@@ -135,7 +137,7 @@ function buildDecorations(
     if (!visible[ann.type]) return;
     if (!ann.range && !ann.relRange) return;
 
-    const resolved = annotationToPmRange(ann, doc, ydoc);
+    const resolved = annotationToPmRange(ann, doc, ydoc, lookup);
     if (!resolved) return;
 
     if (ann.relRange && resolved.method === "flat") {

@@ -34,7 +34,8 @@ import * as Y from "yjs";
 import { relRangeToPmPositions } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
 import { extractText } from "../../src/server/mcp/document-model";
-import { flatOffsetToRelPos, relPosToFlatOffset } from "../../src/server/positions";
+import { flatOffsetToRelPos } from "../../src/server/positions";
+import { relPosToFlatOffset } from "../../src/server/rel-pos-flat";
 import { toFlatOffset } from "../../src/shared/positions/types";
 import { productionSchema, yDocToPmNode } from "./editor-roundtrip-harness.js";
 
