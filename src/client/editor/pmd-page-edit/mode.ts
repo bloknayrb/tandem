@@ -65,8 +65,13 @@ export function startPageEdit(
   editor.registerPlugin(
     pmdPageEditPlugin({
       zoom: () => (live ? cssZoom() : null),
+      // Never inside the view update that failed: unregistering the plugin
+      // there rebuilds every plugin view mid-dispatch, and y-sync's rebuilt
+      // view re-renders from the Y.Doc before it has the keystroke.
       onFail: (err) =>
-        end(err instanceof WholePixelAdvances ? { kind: "display" } : { kind: "failed" }),
+        queueMicrotask(() =>
+          end(err instanceof WholePixelAdvances ? { kind: "display" } : { kind: "failed" }),
+        ),
     }),
     (plugin, plugins) => [plugin, ...plugins],
   );
@@ -78,6 +83,7 @@ export function startPageEdit(
     running = applyPageLayout(editor, documentId, ydoc, () => live)
       .then((res) => {
         if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
+        else if (res.kind === "busy" && live) onUpdate();
       })
       .catch(() => end({ kind: "failed" }))
       .finally(() => {

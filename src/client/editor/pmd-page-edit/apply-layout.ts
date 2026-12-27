@@ -24,10 +24,12 @@ import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
 import { type AppliedLayout, modelsFor, pairedBlocks } from "./layout-decorations.js";
 import { type PageEditMeta, pmdPageEditKey } from "./plugin.js";
-import { loadUnderlay, releaseUnderlay, strippedLists } from "./underlay.js";
+import { loadUnderlay, MAX_UNDERLAY_PAGES, releaseUnderlay, strippedLists } from "./underlay.js";
 
 export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
+  /** An input method was composing at the end: nothing applied, ask again later (plan §9). */
+  | { kind: "busy" }
   | {
       kind: "refused";
       reason:
@@ -92,7 +94,9 @@ export async function applyPageLayout(
   engine: PmdPagesEngine | null = windowEngine(),
 ): Promise<ApplyResult> {
   const refuse = (reason: Reason): ApplyResult => {
-    if (!editor.isDestroyed)
+    // A run the caller has given up on must not clear a newer run's layout:
+    // the plugin key is the same for every run on this editor.
+    if (!editor.isDestroyed && alive())
       editor.view.dispatch(
         editor.state.tr.setMeta(pmdPageEditKey, { clear: true } satisfies PageEditMeta),
       );
@@ -100,6 +104,8 @@ export async function applyPageLayout(
   };
   const pages = await livePages(documentId, ydoc, alive, engine);
   if (typeof pages === "string") return refuse(pages);
+  // Before anything is sized by the page count, which the reply carries.
+  if (pages.pages > MAX_UNDERLAY_PAGES) return refuse("underlay");
   const faces = await syncPmdFaces(documentId, pages.key, alive);
   if (faces !== "loaded") return refuse(faces === "stale" ? "stale" : "faces");
   const runs = await loadRuns(documentId, pages.key, 0, pages.pages, fetch, true);
@@ -116,6 +122,12 @@ export async function applyPageLayout(
   if (reason) {
     releaseUnderlay(underlay);
     return refuse(reason);
+  }
+  // Never rebuilt mid-composition: decorations rebuilt from offsets read
+  // before the composed text would land in the wrong places.
+  if (editor.view.composing) {
+    releaseUnderlay(underlay);
+    return { kind: "busy" };
   }
   const meta: PageEditMeta = { apply: { applied, families, underlay } };
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));

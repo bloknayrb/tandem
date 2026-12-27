@@ -3,11 +3,14 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import {
   deletesTail,
+  enterAtTail,
   guardSelection,
   guardTail,
   joinsHidden,
+  keepsHidden,
   lineEdge,
   onlyCollapsed,
+  tailedBlocks,
   verticalTarget,
 } from "../../../src/client/editor/pmd-page-edit/keys";
 import type { ModelBlock } from "../../../src/shared/pmd/page-model";
@@ -119,5 +122,53 @@ describe("page-editing keys", () => {
     expect(verticalTarget(two, 1 + 7, 1, 0, xAt, () => true)).toBe(21);
     expect(onlyCollapsed(doc, [5], 5, 10)).toBe(true);
     expect(onlyCollapsed(doc, [5], 0, 10)).toBe(false);
+  });
+});
+
+describe("what the reader cannot see", () => {
+  // [shown "one"] [hidden "two"] [shown "six"], and a tailed "Ab {#x}".
+  const doc = schema.node("doc", null, [p("one"), p("two"), p("six")]);
+  const st = EditorState.create({ doc });
+  const collapsed = [5];
+
+  it("refuses a change inside a collapsed block, allows one that deletes it whole", () => {
+    expect(keepsHidden(st.tr.insertText("x", 3), collapsed, [])).toBe(true);
+    expect(keepsHidden(st.tr.insertText("x", 7), collapsed, [])).toBe(false);
+    // A word delete or a join across the boundary into it.
+    expect(keepsHidden(st.tr.delete(4, 7), collapsed, [])).toBe(false);
+    expect(keepsHidden(st.tr.join(10), collapsed, [])).toBe(false);
+    // A selection across it, typed over, keeps neither end of it: deleted whole.
+    expect(keepsHidden(st.tr.insertText("x", 3, 13), collapsed, [])).toBe(true);
+    expect(keepsHidden(st.tr.delete(5, 10), collapsed, [])).toBe(true);
+  });
+
+  const tailed: ModelBlock = {
+    ...model,
+    length: 7,
+    drawn: 3,
+    text: "Ab {#x}",
+    lines: [{ page: 0, baseline: 10, words: [{ from: 0, to: 2, x: 0, run: 0 }] }],
+  };
+  const d = schema.node("doc", null, [p("Ab {#x}"), p("cd")]);
+  const ts = EditorState.create({ doc: d });
+  const tails = tailedBlocks(d, [{ pos: 0, model: tailed }]);
+
+  it("keeps a heading's hidden {#id} ending its heading", () => {
+    expect(tails).toHaveLength(1);
+    expect(tails[0].tail).toBe("{#x}");
+    expect(keepsHidden(ts.tr.insertText("Z", 4), [], tails)).toBe(true);
+    expect(keepsHidden(ts.tr.split(4), [], tails)).toBe(false);
+    expect(keepsHidden(ts.tr.delete(4, 6), [], tails)).toBe(false);
+    expect(keepsHidden(ts.tr.delete(0, 9), [], tails)).toBe(true);
+  });
+
+  it("Enter at the drawn end opens a paragraph after the heading", () => {
+    const at4 = EditorState.create({ doc: d, selection: TextSelection.create(d, 4) });
+    const tr = enterAtTail(at4, [{ pos: 0, model: tailed }]);
+    expect(tr?.doc.child(0).textContent).toBe("Ab {#x}");
+    expect(tr?.doc.child(1).content.size).toBe(0);
+    expect(tr?.selection.head).toBe(10);
+    const at3 = EditorState.create({ doc: d, selection: TextSelection.create(d, 3) });
+    expect(enterAtTail(at3, [{ pos: 0, model: tailed }])).toBeNull();
   });
 });

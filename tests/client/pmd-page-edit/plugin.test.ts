@@ -1,4 +1,6 @@
 import { Editor } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
 import { PE_BLOCK } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
@@ -128,5 +130,56 @@ describe("pmdPageEditPlugin", () => {
     const after = pmdPageEditKey.getState(e.state)!.decos;
     expect(after.find().length).toBe(before.find().length);
     expect(e.view.dom.querySelector(`.${PE_FLOW}`)).toBeNull();
+  });
+
+  it("builds the decorations again once a composition ends", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    e.view.dispatch(
+      e.state.tr.insertText("x", topBlocks(e.state.doc)[1].pos + 3).setMeta("composition", 1),
+    );
+    expect(pmdPageEditKey.getState(e.state)?.mapped).toBe(true);
+    e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, { rebuild: true } satisfies PageEditMeta));
+    expect(pmdPageEditKey.getState(e.state)?.mapped).toBe(false);
+    expect(e.view.dom.querySelector(`.${PE_FLOW}`)).not.toBeNull();
+  });
+
+  it("refuses a local edit inside a block it collapsed, never a sync one", () => {
+    const { e } = setup("<p>one two</p><p>three four</p><p>hidden</p>");
+    apply(e);
+    const hidden = topBlocks(e.state.doc)[2].pos;
+    const before = e.state.doc;
+    e.view.dispatch(e.state.tr.insertText("x", hidden + 2));
+    expect(e.state.doc.eq(before)).toBe(true);
+    // Backspace's join from a word end, or any other path, is the same edit.
+    e.view.dispatch(e.state.tr.join(hidden));
+    expect(e.state.doc.eq(before)).toBe(true);
+    e.view.dispatch(
+      e.state.tr.insertText("x", hidden + 2).setMeta(ySyncPluginKey, { isChangeOrigin: true }),
+    );
+    expect(e.state.doc.child(2).textContent).toBe("hxidden");
+  });
+
+  it("refuses an input rule's transaction, and Enter goes in without one", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const rules = e.state.plugins.find((p) => (p.spec as { isInputRules?: boolean }).isInputRules);
+    expect(rules).toBeDefined();
+    const before = e.state.doc;
+    e.view.dispatch(e.state.tr.insertText("x", 2).setMeta(rules!, { transform: null }));
+    expect(e.state.doc.eq(before)).toBe(true);
+    // "```" then Enter: a new paragraph, not a code block.
+    const end = topBlocks(e.state.doc)[1].pos + 1 + "three four".length;
+    e.view.dispatch(e.state.tr.insertText("```", end));
+    e.view.dispatch(
+      e.state.tr.setSelection(TextSelection.create(e.state.doc, end + 3)), // selection-ok: test
+    );
+    const handled = e.view.someProp("handleKeyDown", (f) =>
+      f(e.view, new KeyboardEvent("keydown", { key: "Enter" })),
+    );
+    expect(handled).toBe(true);
+    expect(e.state.doc.childCount).toBe(3);
+    expect(e.state.doc.child(1).type.name).toBe("paragraph");
+    expect(e.state.doc.child(2).type.name).toBe("paragraph");
   });
 });

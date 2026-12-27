@@ -305,7 +305,8 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
     out.push({
       kind: "margin",
       at: first.from,
-      to: charEnd(text, first.from),
+      // Never past the word: a run boundary may fall inside a character's marks.
+      to: Math.min(charEnd(text, first.from), first.to),
       id: `${prefix}-l${li}`,
     });
     // Gap characters before the block's first word ride in its first run, drawn with no width.
@@ -328,7 +329,12 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
       }
       const id = `${prefix}-g${li}-${k}`;
       if (gapEnd === w.to) {
-        out.push({ kind: "margin", at: after.from, to: charEnd(text, after.from), id });
+        out.push({
+          kind: "margin",
+          at: after.from,
+          to: Math.min(charEnd(text, after.from), after.to),
+          id,
+        });
         return;
       }
       out.push({ kind: "gap", at: w.to, id });

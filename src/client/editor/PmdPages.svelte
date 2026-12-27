@@ -138,13 +138,21 @@ function setMode(next: PmdViewMode): void {
 const engine = windowEngine();
 let scale = $state(1);
 $effect(() => {
+  // A resolution query matches one ratio only, so it is armed again for the
+  // new one each time it fires; a browser zoom also fires resize.
+  let media: MediaQueryList | null = null;
   const read = () => {
     scale = cssZoom() * window.devicePixelRatio;
+    media?.removeEventListener("change", read);
+    media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    media.addEventListener("change", read);
   };
   read();
-  const media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-  media.addEventListener("change", read);
-  return () => media.removeEventListener("change", read);
+  window.addEventListener("resize", read);
+  return () => {
+    window.removeEventListener("resize", read);
+    media?.removeEventListener("change", read);
+  };
 });
 const canEdit = $derived(editOffered(pages, engine, scale));
 let editNote = $state("");
@@ -155,16 +163,25 @@ $effect(() => {
   }
 });
 $effect(() => {
-  if (mode !== "edit" || !editor || editor.isDestroyed) return;
+  // canEdit too: a document reopened in "edit" waits for its pages answer.
+  if (mode !== "edit" || !canEdit || !editor || editor.isDestroyed) return;
   editNote = "";
-  const stop = startPageEdit(editor, documentId, ydoc, (why) => {
+  // The end is reported a microtask later: by then this effect may belong to
+  // another document, so it answers only for its own, and only while it runs.
+  const id = documentId;
+  let alive = true;
+  const stop = startPageEdit(editor, id, ydoc, (why) => {
+    if (!alive) return;
     editNote =
       why.kind === "display"
         ? "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly."
         : "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
-    setMode("text");
+    setPmdPagesMode(id, "text");
   });
-  return stop;
+  return () => {
+    alive = false;
+    stop();
+  };
 });
 
 // Beside the text in a wide column, over it in a narrow one. Narrowing while

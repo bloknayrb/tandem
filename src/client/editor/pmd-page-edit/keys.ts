@@ -18,7 +18,7 @@
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
-import type { ModelBlock } from "../../../shared/pmd/page-model.js";
+import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
 
 export interface KeyBlock {
   pos: number;
@@ -50,6 +50,23 @@ function inside(doc: PmNode, collapsed: readonly (number | null)[], pos: number)
     if (at === null) continue;
     const node = doc.nodeAt(at);
     if (node && pos > at && pos < at + node.nodeSize) return { at, end: at + node.nodeSize };
+  }
+  return null;
+}
+
+/** The first text position past every collapsed block in a row from `hit`, one way. */
+function outOf(
+  doc: PmNode,
+  collapsed: readonly (number | null)[],
+  hit: { at: number; end: number },
+  forward: boolean,
+): Selection | null {
+  for (let edge = forward ? hit.end : hit.at, k = 0; k < collapsed.length + 1; k++) {
+    if (edge < 0 || edge > doc.content.size) return null;
+    const target = Selection.findFrom(doc.resolve(edge), forward ? 1 : -1, true);
+    const again = target && inside(doc, collapsed, target.head);
+    if (!again) return target;
+    edge = forward ? again.end : again.at;
   }
   return null;
 }
@@ -87,20 +104,14 @@ export function guardSelection(
   const hit = inside(state.doc, collapsed, head);
   if (!hit) return null;
   const forward = head >= anchor;
-  // Past every collapsed block in a row: the next one may follow at once.
-  let target: Selection | null = null;
-  for (let edge = forward ? hit.end : hit.at, k = 0; k < collapsed.length + 1; k++) {
-    target = Selection.findFrom(state.doc.resolve(edge), forward ? 1 : -1, true);
-    const again = target && inside(state.doc, collapsed, target.head);
-    if (!again) break;
-    edge = forward ? again.end : again.at;
-    target = null;
-  }
+  // The way the selection went, else (at the document's edge) the other.
+  const target =
+    outOf(state.doc, collapsed, hit, forward) ?? outOf(state.doc, collapsed, hit, !forward);
   if (!target) return null;
   const sel = state.selection.empty
     ? target
-    : TextSelection.between(state.doc.resolve(anchor), target.$head);
-  return state.tr.setSelection(sel).setMeta("addToHistory", false);
+    : TextSelection.between(state.doc.resolve(anchor), target.$head); // selection-ok: the user's own selection, its head moved out of a collapsed block
+  return state.tr.setSelection(sel).setMeta("addToHistory", false); // selection-ok: the user's own selection, its head moved out of a collapsed block
 }
 
 /** The hidden tail (a heading's `{#id}`) that `pos` lies inside or at the end of, as positions. */
@@ -141,8 +152,8 @@ export function guardTail(
     h = past ? past.head : tail.from;
   }
   if (a === anchor && h === head) return null;
-  const sel = TextSelection.create(state.doc, state.selection.empty ? h : a, h);
-  return state.tr.setSelection(sel).setMeta("addToHistory", false);
+  const sel = TextSelection.create(state.doc, state.selection.empty ? h : a, h); // selection-ok: the user's own selection, its ends moved out of a hidden id
+  return state.tr.setSelection(sel).setMeta("addToHistory", false); // selection-ok: the user's own selection, its ends moved out of a hidden id
 }
 
 /** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */
@@ -188,7 +199,15 @@ export function verticalTarget(
   const start = tb.pos + 1;
   let best = start + words[0].from;
   let bestD = Number.POSITIVE_INFINITY;
-  for (let p = start + words[0].from; p <= start + words[words.length - 1].to; p++) {
+  // By whole characters (a code point and its marks): a position inside a
+  // surrogate pair or before a combining mark is no place for the caret.
+  const text = tb.model.text;
+  const last = start + words[words.length - 1].to;
+  for (
+    let p = start + words[0].from;
+    p <= last;
+    p = p < last ? start + charEnd(text, p - start) : p + 1
+  ) {
     const d = Math.abs(xAt(p) - goalX);
     if (d < bestD) {
       bestD = d;
@@ -211,4 +230,80 @@ export function onlyCollapsed(
     pos += node.nodeSize;
   }
   return true;
+}
+
+/** A paired block with a hidden tail, read before a transaction. */
+export interface TailedBlock {
+  pos: number;
+  node: PmNode;
+  /** The hidden text the block ends with. */
+  tail: string;
+}
+
+/** The paired blocks with a hidden tail, with their nodes and tail text. */
+export function tailedBlocks(doc: PmNode, blocks: readonly KeyBlock[]): TailedBlock[] {
+  const out: TailedBlock[] = [];
+  for (const b of blocks) {
+    if (b.model.drawn === b.model.length) continue;
+    const node = doc.nodeAt(b.pos);
+    if (node) out.push({ pos: b.pos, node, tail: b.model.text.slice(b.model.drawn) });
+  }
+  return out;
+}
+
+/** Whether `tr` deleted the whole of the node at `at` (size `size`) in its start document. */
+function goneWhole(tr: Transaction, at: number, size: number): boolean {
+  return (
+    tr.mapping.mapResult(at, 1).deletedAfter && tr.mapping.mapResult(at + size, -1).deletedBefore
+  );
+}
+
+/**
+ * Whether a local transaction leaves alone what the reader cannot see: every
+ * collapsed block either unchanged or deleted whole, and every paired
+ * heading's hidden `{#id}` still ending the same heading (or the heading
+ * deleted whole). The key guards cover the plain keys; this covers every
+ * other way in (a word delete, a selection across a block typed over, a
+ * paste, a drop, Enter at a heading's drawn end), which would otherwise
+ * change text nothing on the page shows.
+ */
+export function keepsHidden(
+  tr: Transaction,
+  collapsed: readonly (number | null)[],
+  tailed: readonly TailedBlock[],
+): boolean {
+  for (const at of collapsed) {
+    if (at === null) continue;
+    const node = tr.before.nodeAt(at);
+    if (!node || goneWhole(tr, at, node.nodeSize)) continue;
+    const now = tr.mapping.mapResult(at, 1);
+    if (now.deleted || !tr.doc.nodeAt(now.pos)?.eq(node)) return false;
+  }
+  for (const t of tailed) {
+    if (goneWhole(tr, t.pos, t.node.nodeSize)) continue;
+    const now = tr.mapping.mapResult(t.pos, 1);
+    const node = now.deleted ? null : tr.doc.nodeAt(now.pos);
+    if (!node || !node.hasMarkup(t.node.type, t.node.attrs) || !node.textContent.endsWith(t.tail))
+      return false;
+  }
+  return true;
+}
+
+/**
+ * Enter at a paired heading's drawn end (where the caret stops before its
+ * hidden `{#id}`): a new empty paragraph after the heading, the caret in it.
+ * Splitting there would move the id into the new block. Null elsewhere.
+ */
+export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Transaction | null {
+  const { empty, head } = state.selection;
+  if (!empty) return null;
+  const b = blocks.find(
+    (k) => k.model.drawn < k.model.length && head === k.pos + 1 + k.model.drawn,
+  );
+  const node = b && state.doc.nodeAt(b.pos);
+  const para = state.schema.nodes.paragraph;
+  if (!b || !node || !para) return null;
+  const after = b.pos + node.nodeSize;
+  const tr = state.tr.insert(after, para.create());
+  return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
 }

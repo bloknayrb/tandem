@@ -26,15 +26,19 @@ import {
   type Transaction,
 } from "@tiptap/pm/state";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import {
   deletesTail,
+  enterAtTail,
   guardSelection,
   guardTail,
   joinsHidden,
+  keepsHidden,
   lineEdge,
   onlyCollapsed,
+  tailedBlocks,
   verticalTarget,
 } from "./keys.js";
 import {
@@ -56,7 +60,8 @@ export interface PageEditApply {
   underlay: Underlay | null;
 }
 
-export type PageEditMeta = { apply: PageEditApply } | { clear: true };
+/** `rebuild`: decorations mapped through a composition are built again once it ends. */
+export type PageEditMeta = { apply: PageEditApply } | { clear: true } | { rebuild: true };
 
 interface PageEditState {
   layout: PageEditApply | null;
@@ -64,6 +69,8 @@ interface PageEditState {
   /** The starts of the blocks unsupported at apply time, mapped through every edit. */
   collapsed: (number | null)[];
   decos: DecorationSet;
+  /** The decorations were mapped through a composition, not built from the layout. */
+  mapped: boolean;
 }
 
 const EMPTY: PageEditState = {
@@ -71,9 +78,13 @@ const EMPTY: PageEditState = {
   flowing: new Map(),
   collapsed: [],
   decos: DecorationSet.empty,
+  mapped: false,
 };
 
 export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
+
+/** After compositionend, how long before mapped decorations are built again. */
+const COMPOSITION_SETTLE_MS = 40;
 
 export { PE_ON };
 
@@ -104,7 +115,7 @@ export const MODE_CSS = `
 `;
 
 export interface PageEditOptions {
-  /** The window's effective scale (zoom × device pixel ratio), or null while unknown (no pass runs). */
+  /** The root's CSS zoom, the scale lengths snap at; null once the mode has ended (no pass runs). */
   zoom: () => number | null;
   /** A pass threw: the layout is cleared, and the caller opens the Text view. */
   onFail: (err: unknown) => void;
@@ -140,15 +151,22 @@ function applyTr(tr: Transaction, old: PageEditState): PageEditState {
       flowing,
       collapsed,
       decos: build(tr.doc, meta.apply, flowing, collapsed),
+      mapped: false,
     };
   }
-  if (!old.layout || !tr.docChanged) return old;
+  if (!old.layout) return old;
+  if (meta && "rebuild" in meta && old.mapped)
+    return { ...old, decos: build(tr.doc, old.layout, old.flowing, old.collapsed), mapped: false };
+  if (!tr.docChanged) return old;
   const flowing = new Map([...old.flowing].map(([p, pos]) => [p, mapPos(tr, pos)]));
   const collapsed = old.collapsed.map((pos) => mapPos(tr, pos));
-  const decos = tr.getMeta("composition")
+  // Mid-composition the DOM is the input method's: rebuilding decorations
+  // there would redraw the text being composed.
+  const mapped = !!tr.getMeta("composition");
+  const decos = mapped
     ? old.decos.map(tr.mapping, tr.doc)
     : build(tr.doc, old.layout, flowing, collapsed);
-  return { layout: old.layout, flowing, collapsed, decos };
+  return { layout: old.layout, flowing, collapsed, decos, mapped };
 }
 
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
@@ -163,21 +181,58 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       attributes: (s): Record<string, string> =>
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
       handleKeyDown: (view, event) => pageKeyDown(view, event),
+      handleDOMEvents: {
+        // ProseMirror reads the composed text after compositionend (a
+        // microtask, then its own 20 ms end); the rebuild comes after both.
+        compositionend: (view) => {
+          setTimeout(() => {
+            if (view.isDestroyed || view.composing) return;
+            if (pmdPageEditKey.getState(view.state)?.mapped)
+              view.dispatch(
+                view.state.tr.setMeta(pmdPageEditKey, { rebuild: true } satisfies PageEditMeta),
+              );
+          }, COMPOSITION_SETTLE_MS);
+          return false;
+        },
+      },
       // No input rules while the layout is applied: a rule that turns a
       // paragraph into a heading, list or quote (or text into a mark) would
       // change the block under the page drawing as a side effect of typing.
       // Typed text goes in as typed; the formatting commands still work. The
-      // plugin is registered ahead of the editor's own, so it answers first.
+      // plugin is registered ahead of the editor's own, so it answers first,
+      // and hands the text to every other plugin but the input rules.
       handleTextInput: (view, from, to, text) => {
         if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
-        view.dispatch(view.state.tr.insertText(text, from, to));
+        const insert = () => view.state.tr.insertText(text, from, to);
+        if (
+          othersHandle(view, (p) => p.props.handleTextInput?.call(p, view, from, to, text, insert))
+        )
+          return true;
+        view.dispatch(insert().scrollIntoView());
         return true;
       },
+    },
+    // Never a sync or undo transaction (the Y.Doc has changed already; a
+    // refusal here would leave the editor out of step with it).
+    filterTransaction: (tr, state) => {
+      const st = pmdPageEditKey.getState(state);
+      if (!st?.layout || tr.getMeta(ySyncPluginKey) !== undefined) return true;
+      // Whatever path reaches the input rules (Enter, a composition's end).
+      if (state.plugins.some((p) => isInputRules(p) && tr.getMeta(p) !== undefined)) return false;
+      if (!tr.docChanged) return true;
+      const tailed = hasTail(st.layout.applied)
+        ? tailedBlocks(state.doc, pairedBlocks(state.doc, st.layout.applied))
+        : [];
+      return keepsHidden(tr, st.collapsed, tailed);
     },
     appendTransaction: (trs, old, state) => {
       const st = pmdPageEditKey.getState(state);
       if (!st?.layout || !trs.some((t) => t.selectionSet || t.docChanged)) return null;
-      const remote = trs.some((t) => t.getMeta("y-sync$") !== undefined);
+      // An undo is this window's own change, so its selection is guarded too.
+      const remote = trs.some((t) => {
+        const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
+        return m !== undefined && !m.isUndoRedoOperation;
+      });
       return (
         guardSelection(state, st.collapsed, remote) ??
         (hasTail(st.layout.applied)
@@ -192,6 +247,19 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     },
     view: (view) => new PageEditView(view, opts),
   });
+}
+
+function isInputRules(p: Plugin): boolean {
+  return (p.spec as { isInputRules?: boolean }).isInputRules === true;
+}
+
+/** Runs `call` on each plugin after this one but the input rules, until one handles it. */
+function othersHandle(view: EditorView, call: (p: Plugin) => boolean | void): boolean {
+  for (const p of view.state.plugins) {
+    if (p.spec.key === pmdPageEditKey || isInputRules(p)) continue;
+    if (call(p)) return true;
+  }
+  return false;
 }
 
 /** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
@@ -229,6 +297,16 @@ function plainKey(
   st: PageEditState & { layout: NonNullable<PageEditState["layout"]> },
 ): boolean {
   switch (event.key) {
+    case "Enter": {
+      if (event.shiftKey) return false;
+      const tr = enterAtTail(view.state, pairedBlocks(view.state.doc, st.layout.applied));
+      if (tr) {
+        view.dispatch(tr);
+        return true;
+      }
+      // The editor's own Enter, without the input rules (```, then Enter).
+      return othersHandle(view, (p) => p.props.handleKeyDown?.call(p, view, event));
+    }
     case "Backspace":
     case "Delete":
       return joinsHidden(view.state, st.collapsed, event.key === "Backspace");
@@ -254,9 +332,9 @@ function moveTo(view: EditorView, extend: boolean, to: number | null): boolean {
   if (to === null) return false;
   const { doc, selection } = view.state;
   const sel = extend
-    ? TextSelection.create(doc, selection.anchor, to)
-    : TextSelection.create(doc, to);
-  view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
+    ? TextSelection.create(doc, selection.anchor, to) // selection-ok: the user's own shift-extended selection (Home/End, ArrowUp/Down)
+    : TextSelection.create(doc, to); // selection-ok: a collapsed caret, the user's Home/End or ArrowUp/Down
+  view.dispatch(view.state.tr.setSelection(sel).scrollIntoView()); // selection-ok: the user's own key, as above
   return true;
 }
 
@@ -305,30 +383,61 @@ class PageEditView {
   private shown: Underlay | null = null;
   private readonly pages = new Map<number, CSSStyleSheet>();
   private last: DecorationSet | null = null;
+  /** The scale (CSS zoom × device pixel ratio) the kept lengths were read at. */
+  private measuredAt: number | null = null;
+  private frameAsked = 0;
+  /** The underlay of the layout last seen in the state, shown or not. */
+  private held: Underlay | null = null;
 
   constructor(
-    view: EditorView,
+    private readonly view: EditorView,
     private readonly opts: PageEditOptions,
   ) {
     this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
+    // A browser or WebView zoom changes the device pixel ratio and fires
+    // resize; the text then shapes at a new scale, so every block is read
+    // again (rule 7: lengths read at one scale say nothing about another).
+    window.addEventListener("resize", this.onResize);
     this.update(view);
   }
 
+  private readonly onResize = (): void => {
+    if (this.frameAsked) return;
+    this.frameAsked = requestAnimationFrame(() => {
+      this.frameAsked = 0;
+      if (this.view.isDestroyed) return;
+      this.last = null;
+      this.update(this.view);
+    });
+  };
+
   update(view: EditorView): void {
     const st = pmdPageEditKey.getState(view.state);
-    if (st?.layout && view.hasFocus()) caretIntoText(view);
+    this.releaseUnshown(st?.layout?.underlay ?? null);
+    if (st?.layout && view.hasFocus() && !view.composing) caretIntoText(view);
     if (!st || st.decos === this.last) return;
-    this.last = st.decos;
     if (!st.layout) {
+      this.last = st.decos;
       this.detach();
       return;
     }
-    if (view.composing) return; // measured again once the composition ends
+    // Not marked as measured: the composition's end rebuilds the decorations
+    // (see compositionend below), and this runs again with them.
+    if (view.composing) return;
+    this.last = st.decos;
     const u = st.layout.underlay;
     const snapZoom = this.opts.zoom();
     if (!u || snapZoom === null) return;
+    this.pass(view, st.layout, u, snapZoom);
+  }
+
+  /** Every paired block read back and written at the window's scale; any miss ends the mode. */
+  private pass(view: EditorView, layout: PageEditApply, u: Underlay, snapZoom: number): void {
+    const scale = snapZoom * window.devicePixelRatio;
+    if (this.measuredAt !== scale) this.known.clear();
+    this.measuredAt = scale;
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
-    const paired = pairedBlocks(view.state.doc, st.layout.applied);
+    const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
     for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
     try {
@@ -340,7 +449,7 @@ class PageEditView {
           prefix: b.prefix,
           model: b.model,
           pos: b.pos,
-          families: st.layout?.families.get(b.ordinal) ?? [],
+          families: layout.families.get(b.ordinal) ?? [],
         })),
         geo,
         (sheets) => this.writeSheets(sheets),
@@ -364,6 +473,12 @@ class PageEditView {
       });
       this.opts.onFail(err);
     }
+  }
+
+  /** A layout replaced before its drawings were ever shown still holds their blob URLs. */
+  private releaseUnshown(now: Underlay | null): void {
+    if (this.held && this.held !== now && this.held !== this.shown) releaseUnderlay(this.held);
+    this.held = now;
   }
 
   private writeSheets(sheets: Map<number, string>): void {
@@ -408,9 +523,13 @@ class PageEditView {
     this.layer.remove();
     if (this.shown) releaseUnderlay(this.shown);
     this.shown = null;
+    this.measuredAt = null;
   }
 
   destroy(): void {
+    window.removeEventListener("resize", this.onResize);
+    if (this.frameAsked) cancelAnimationFrame(this.frameAsked);
+    this.releaseUnshown(null);
     this.detach();
   }
 }
