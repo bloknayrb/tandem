@@ -8,7 +8,9 @@
  *   at the end of a block right before one, do nothing: they would join text
  *   the reader cannot see.
  * - A selection that lands inside a collapsed block is moved out of it, so
- *   typing never goes where nothing is drawn. Remote and sync remaps are left
+ *   typing never goes where nothing is drawn; one that lands in a paired
+ *   heading's hidden `{#id}` is moved to where its drawn text ends, and a
+ *   forward delete into that id does nothing. Remote and sync remaps are left
  *   alone: the guard moves only this window's own selection.
  *
  * Pure over the editor state: the plugin hands in the paired blocks and the
@@ -99,6 +101,54 @@ export function guardSelection(
     ? target
     : TextSelection.between(state.doc.resolve(anchor), target.$head);
   return state.tr.setSelection(sel).setMeta("addToHistory", false);
+}
+
+/** The hidden tail (a heading's `{#id}`) that `pos` lies inside or at the end of, as positions. */
+function inTail(blocks: readonly KeyBlock[], pos: number): { from: number; to: number } | null {
+  for (const b of blocks) {
+    if (b.model.drawn === b.model.length) continue;
+    const from = b.pos + 1 + b.model.drawn;
+    const to = b.pos + 1 + b.model.length;
+    if (pos > from && pos <= to) return { from, to };
+  }
+  return null;
+}
+
+/**
+ * A transaction moving this window's selection ends out of a paired
+ * heading's hidden `{#id}`, or null: text typed there would no longer be the
+ * id, and nothing there is drawn. An end is put where the drawn text ends,
+ * except a head stepped one place forward from there (ArrowRight at the
+ * heading's end), which goes on past the heading, so the caret is never held
+ * there. Remote and sync changes are left alone, as `guardSelection` leaves them.
+ */
+export function guardTail(
+  state: EditorState,
+  blocks: readonly KeyBlock[],
+  remote: boolean,
+  oldHead: number,
+): Transaction | null {
+  if (remote) return null;
+  const { anchor, head } = state.selection;
+  const a = inTail(blocks, anchor)?.from ?? anchor;
+  const tail = inTail(blocks, head);
+  let h = head;
+  if (tail) {
+    const past =
+      oldHead === tail.from && head === tail.from + 1 && tail.to + 1 < state.doc.content.size
+        ? Selection.findFrom(state.doc.resolve(tail.to + 1), 1, true)
+        : null;
+    h = past ? past.head : tail.from;
+  }
+  if (a === anchor && h === head) return null;
+  const sel = TextSelection.create(state.doc, state.selection.empty ? h : a, h);
+  return state.tr.setSelection(sel).setMeta("addToHistory", false);
+}
+
+/** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */
+export function deletesTail(state: EditorState, blocks: readonly KeyBlock[]): boolean {
+  const { empty, head } = state.selection;
+  return empty && inTail(blocks, head + 1) !== null;
 }
 
 /**

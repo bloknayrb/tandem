@@ -79,6 +79,8 @@ export interface ModelBlock {
   lines: ModelLine[];
   /** The block's text length: gap characters before its first word or after its last are drawn with no width. */
   length: number;
+  /** Where the drawn text ends (`blockModel`'s `drawn`); `length` without a hidden tail. */
+  drawn: number;
   /** The block's text, as `blockModel` was given it. */
   text: string;
 }
@@ -99,9 +101,18 @@ const EDGE_CHAR = GAP_CHAR;
  * the words of a line in text order. Words must not overlap, must lie in
  * `text`, and what stands between two consecutive words of the block must be
  * gap characters only.
+ *
+ * `drawn` is where the text the engine draws ends: a heading's trailing
+ * `{#id}` (`headingIdTail`) is in the editor's text but never on the page.
+ * No word may reach past it, and what lies after it is drawn with no width.
  */
-export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock | null {
-  if (wire.length === 0) return null;
+export function blockModel(
+  text: string,
+  wire: readonly WireRun[],
+  drawn = text.length,
+): ModelBlock | null {
+  if (wire.length === 0 || !Number.isInteger(drawn) || drawn < 0 || drawn > text.length)
+    return null;
   const runs: ModelRun[] = [];
   const byLine = new Map<string, ModelLine>();
   for (const r of wire) {
@@ -129,7 +140,8 @@ export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock |
   const lines = [...byLine.values()];
   for (const l of lines) l.words.sort((a, b) => a.from - b.from);
   lines.sort((a, b) => a.words[0].from - b.words[0].from);
-  return inOrder(text, lines) ? { runs, lines, length: text.length, text } : null;
+  if (lines.some((l) => l.words.some((w) => w.to > drawn))) return null;
+  return inOrder(text, lines, drawn) ? { runs, lines, length: text.length, drawn, text } : null;
 }
 
 /**
@@ -194,7 +206,7 @@ function modelWord(
  * strictly after the one before in (page, baseline). Anything else, such as
  * right-to-left text or a line drawn above its predecessor, is refused.
  */
-function inOrder(text: string, lines: readonly ModelLine[]): boolean {
+function inOrder(text: string, lines: readonly ModelLine[], drawn: number): boolean {
   const gapsOnly = (from: number, to: number, chars = GAP_CHAR) => {
     for (let i = from; i < to; i++) if (!chars.test(text[i])) return false;
     return true;
@@ -214,7 +226,7 @@ function inOrder(text: string, lines: readonly ModelLine[]): boolean {
   return (
     lines.length > 0 &&
     gapsOnly(0, lines[0].words[0].from, EDGE_CHAR) &&
-    gapsOnly(prev?.to ?? 0, text.length, EDGE_CHAR)
+    gapsOnly(prev?.to ?? 0, drawn, EDGE_CHAR)
   );
 }
 
@@ -231,6 +243,8 @@ export type Piece =
   | { kind: "gap"; at: number; id: string }
   /** A gap character drawn with no width: a gap's others, and the break space at a line's end. */
   | { kind: "zero"; at: number }
+  /** Text after `drawn` (a heading's `{#id}`), drawn with no width as one piece. */
+  | { kind: "hidden"; from: number; to: number }
   /**
    * A word's first character, `at` to `to` (`charEnd`: a whole code point and
    * its combining marks), carrying a margin: a line's x, or the `none` gap of
@@ -274,7 +288,10 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
         runStart = gapEnd;
       }
       if (!after) {
-        for (let p = w.to; p < gapEnd; p++) out.push({ kind: "zero", at: p });
+        for (let p = w.to; p < Math.min(gapEnd, block.drawn); p++)
+          out.push({ kind: "zero", at: p });
+        if (!next && block.drawn < block.length)
+          out.push({ kind: "hidden", from: block.drawn, to: block.length });
         return;
       }
       const id = `${prefix}-g${li}-${k}`;

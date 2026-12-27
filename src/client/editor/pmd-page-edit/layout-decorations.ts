@@ -12,6 +12,7 @@
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { headingIdTail } from "../../../shared/pmd/block-digest.js";
 import { blockModel, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type PmNodeLike, pairRuns, type RunBlock, textOfNode } from "../../utils/pmd-runs.js";
 import {
@@ -45,8 +46,8 @@ export function modelsFor(
   );
   const out = new Map<number, ModelBlock | null>();
   for (const [index, rb] of pairs) {
-    const text = textOfNode(top[index].node as unknown as PmNodeLike)?.text;
-    out.set(rb.ordinal, text === undefined ? null : blockModel(text, rb.runs));
+    const text = textOfNode(top[index].node as unknown as PmNodeLike);
+    out.set(rb.ordinal, text ? blockModel(text.text, rb.runs, headingIdTail(text)) : null);
   }
   return out;
 }

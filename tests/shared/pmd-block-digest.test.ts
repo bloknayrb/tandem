@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   blockText,
   digestOf,
+  headingIdTail,
   markName,
   type NeutralBlock,
 } from "../../src/shared/pmd/block-digest.js";
@@ -73,6 +74,40 @@ describe("blockText", () => {
   it("is 16 hex digits", () => {
     expect(digestOf("")).toMatch(/^[0-9a-f]{16}$/);
     expect(digestOf("a")).not.toBe(digestOf("b"));
+  });
+});
+
+describe("headingIdTail", () => {
+  const h = (parts: NeutralBlock["parts"]) =>
+    blockText({ type: "heading", attrs: { level: 2 }, parts }) as NonNullable<
+      ReturnType<typeof blockText>
+    >;
+  it("finds a heading's trailing raw {#id}, and nothing else", () => {
+    const id = h([
+      { text: "Title", marks: [] },
+      { text: " {#top}", marks: ["rawMarkdown"] },
+    ]);
+    expect(headingIdTail(id)).toBe(5);
+    // Not raw source, not last, not only an id, or not a heading: no tail.
+    const plain = h([{ text: "Title {#top}", marks: [] }]);
+    expect(headingIdTail(plain)).toBe(plain.text.length);
+    const notLast = h([
+      { text: "{#top}", marks: ["rawMarkdown"] },
+      { text: " Title", marks: [] },
+    ]);
+    expect(headingIdTail(notLast)).toBe(notLast.text.length);
+    const more = h([
+      { text: "Title", marks: [] },
+      { text: " {#top} x", marks: ["rawMarkdown"] },
+    ]);
+    expect(headingIdTail(more)).toBe(more.text.length);
+    const para = blockText(
+      p([
+        { text: "Title", marks: [] },
+        { text: " {#top}", marks: ["rawMarkdown"] },
+      ]),
+    );
+    expect(para && headingIdTail(para)).toBe(12);
   });
 });
 

@@ -29,6 +29,18 @@ describe("blockModel", () => {
     expect(blockModel("ab", [{ ...run(0, 10_000, [[0, 2, 0]]), lang: "de-CH" }])).not.toBeNull();
   });
 
+  it("draws a heading's hidden {#id} with no width, and no word may reach into it", () => {
+    const text = "Title {#top}";
+    const words = [run(0, 10_000, [[0, 5, 0]])];
+    expect(blockModel(text, words)).toBeNull(); // "{#top}" is not a gap
+    const m = blockModel(text, words, 6);
+    expect(m?.drawn).toBe(6);
+    expect(pieces(m!, "k")).toContainEqual({ kind: "hidden", from: 6, to: 12 });
+    expect(pieces(m!, "k")).toContainEqual({ kind: "zero", at: 5 });
+    expect(blockModel(text, [run(0, 10_000, [[0, 8, 0]])], 6)).toBeNull();
+    for (const bad of [-1, 13, 1.5]) expect(blockModel(text, words, bad)).toBeNull();
+  });
+
   it("checks a language tag exactly as the server's readRuns does", () => {
     const server = readFileSync("src/server/file-io/pmd/record-runs.ts", "utf8");
     expect(server).toContain(`const LANG = /${LANG_TAG.source}/;`);

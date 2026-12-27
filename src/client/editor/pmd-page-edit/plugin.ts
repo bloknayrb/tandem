@@ -18,10 +18,24 @@
  * caller can open the Text view.
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+  type EditorState,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
-import { guardSelection, joinsHidden, lineEdge, onlyCollapsed, verticalTarget } from "./keys.js";
+import {
+  deletesTail,
+  guardSelection,
+  guardTail,
+  joinsHidden,
+  lineEdge,
+  onlyCollapsed,
+  verticalTarget,
+} from "./keys.js";
 import {
   type AppliedLayout,
   layoutSpecs,
@@ -149,14 +163,35 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
       handleKeyDown: (view, event) => pageKeyDown(view, event),
     },
-    appendTransaction: (trs, _old, state) => {
+    appendTransaction: (trs, old, state) => {
       const st = pmdPageEditKey.getState(state);
       if (!st?.layout || !trs.some((t) => t.selectionSet || t.docChanged)) return null;
       const remote = trs.some((t) => t.getMeta("y-sync$") !== undefined);
-      return guardSelection(state, st.collapsed, remote);
+      return (
+        guardSelection(state, st.collapsed, remote) ??
+        (hasTail(st.layout.applied)
+          ? guardTail(
+              state,
+              pairedBlocks(state.doc, st.layout.applied),
+              remote,
+              trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+            )
+          : null)
+      );
     },
     view: (view) => new PageEditView(view, opts),
   });
+}
+
+/** Whether any block of the layout has a hidden tail (most have none, so the guards skip the walk). */
+function hasTail(applied: AppliedLayout): boolean {
+  for (const m of applied.models.values()) if (m && m.drawn < m.length) return true;
+  return false;
+}
+
+/** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */
+function forwardIntoTail(state: EditorState, applied: AppliedLayout): boolean {
+  return hasTail(applied) && deletesTail(state, pairedBlocks(state.doc, applied));
 }
 
 /** The x a run of vertical moves keeps, while the caret is where the last one put it. */
@@ -165,7 +200,23 @@ const goals = new WeakMap<EditorView, { head: number; x: number }>();
 /** Home/End and ArrowUp/Down by the engine's lines; no Backspace/Delete join into a collapsed block. */
 function pageKeyDown(view: EditorView, event: KeyboardEvent): boolean {
   const st = pmdPageEditKey.getState(view.state);
-  if (!st?.layout || event.altKey || event.ctrlKey || event.metaKey || view.composing) return false;
+  if (!st?.layout || view.composing) return false;
+  // Before the modifier test: a word delete forward would take the id too.
+  if (event.key === "Delete" && forwardIntoTail(view.state, st.layout.applied)) return true;
+  if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  return plainKey(
+    view,
+    event,
+    st as PageEditState & { layout: NonNullable<PageEditState["layout"]> },
+  );
+}
+
+/** The keys the mode takes with no modifier but shift. */
+function plainKey(
+  view: EditorView,
+  event: KeyboardEvent,
+  st: PageEditState & { layout: NonNullable<PageEditState["layout"]> },
+): boolean {
   switch (event.key) {
     case "Backspace":
     case "Delete":

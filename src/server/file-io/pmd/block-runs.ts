@@ -20,7 +20,7 @@
  * Offsets are `blockOffset`s into `BlockText.text` (an inline leaf counting
  * one), never annotation offsets.
  */
-import { type BlockText, LEAF_CHAR } from "../../../shared/pmd/block-digest.js";
+import { type BlockText, headingIdTail, LEAF_CHAR } from "../../../shared/pmd/block-digest.js";
 import { type TopBlock, topBlockMap } from "../../../shared/pmd/block-map.js";
 import { type BodyPaths, pathAt } from "./layout-hits.js";
 import type { StripPage } from "./page-strip.js";
@@ -239,8 +239,6 @@ function matchBlock(
 
 const SOFT_HYPHEN = "\u00ad";
 const SEPARATOR = /\s/;
-/** A heading's trailing `{#id}`, raw source the layout never draws. */
-const HEADING_ID = /^\s*\{#[^}\s]+\}\s*$/;
 
 /** A strict walk of a block's text, word by word. */
 class Walk {
@@ -251,15 +249,8 @@ class Walk {
   private readonly end: number;
 
   constructor(private readonly block: BlockText) {
-    let end = block.text.length;
-    block.parts.forEach((p, i) => {
-      if (p.leaf === "hardBreak") this.breaks.add(p.from);
-      const last = i === block.parts.length - 1;
-      if (last && block.type === "heading" && p.marks.includes("rawMarkdown")) {
-        if (HEADING_ID.test(block.text.slice(p.from))) end = p.from;
-      }
-    });
-    this.end = end;
+    for (const p of block.parts) if (p.leaf === "hardBreak") this.breaks.add(p.from);
+    this.end = headingIdTail(block);
   }
 
   private separator(at: number): boolean {

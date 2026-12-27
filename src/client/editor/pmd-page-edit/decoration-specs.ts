@@ -115,6 +115,8 @@ function specOf(p: Piece, prefix: string, base: number): DecorationSpec {
       return one(p.at, [p.id], "gap");
     case "zero":
       return one(p.at, [PE_ZERO], "zero");
+    case "hidden":
+      return one(p.from, [PE_ZERO], "zero", p.to);
     case "margin":
       // The whole first character (a surrogate pair, a letter and its accents).
       return one(p.at, [p.id], "margin", p.to);
