@@ -735,8 +735,11 @@ describe("importers of the shared temp-then-rename helper", () => {
           /^\{\s*publishFile(?:Sync)?(?:\s*,\s*publishFile(?:Sync)?)?\s*,?\s*\}$/,
         );
       }
-      // Passed by reference, a call would not be spelled `publishFile(`.
-      expect(src.match(/\bpublishFile(?:Sync)?\b(?!\s*[(,}])/g) ?? [], f).toEqual([]);
+      // Passed by reference, a call would not be spelled `publishFile(`. The
+      // import clauses are taken out first, so the only place a name may
+      // stand without `(` is the import itself, never an array or argument.
+      const body = clauses.reduce((rest, [whole]) => rest.replace(whole, ""), src);
+      expect(body.match(/\bpublishFile(?:Sync)?\b(?!\s*\()/g) ?? [], f).toEqual([]);
     }
   });
 });

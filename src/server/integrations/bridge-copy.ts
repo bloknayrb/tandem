@@ -109,6 +109,8 @@ async function reapStaleTemps(dir: string): Promise<void> {
 async function replaceFile(dir: string, stem: string, dest: string, content: Buffer | string) {
   const tmp = join(dir, `.${stem}-${randomUUID()}.tmp`);
   await publishFile(tmp, dest, content);
+  // The create asks for 0600, but the umask can clear owner bits; make it exact.
+  await chmod(dest, 0o600);
 }
 
 /**
