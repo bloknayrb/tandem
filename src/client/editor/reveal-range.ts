@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { type FlatOffset, toFlatOffset } from "../../shared/positions/types";
 import { flatOffsetToPmPos } from "../positions";
+import { expandSectionsAround } from "./extensions/heading-collapse";
 import { REVEAL_FLASH_CLASS, setRevealFlash } from "./extensions/reveal-flash";
 
 /**
@@ -31,6 +32,9 @@ export function revealRange(
   { focusEditor = true }: { focusEditor?: boolean } = {},
 ): void {
   const { from, to } = range;
+  // Text inside a collapsed section is not drawn, so there is nothing to tint
+  // or centre until the sections that hide it are open.
+  expandSectionsAround(editor.view, from);
   const chain = editor.chain();
   if (focusEditor) chain.focus(undefined, { scrollIntoView: false });
   chain

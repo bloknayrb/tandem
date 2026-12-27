@@ -866,7 +866,7 @@ export function refreshRange(
   ydoc: Y.Doc,
   map?: Y.Map<unknown>,
   getText?: () => string,
-  getIndex?: () => FlatStartIndex,
+  getIndex?: () => FlatStartIndex | null,
 ): RefreshResult {
   const docText = getText ?? memoizedDocText(ydoc);
 
