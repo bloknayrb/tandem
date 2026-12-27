@@ -20,6 +20,10 @@ import { withBrowser } from "../../src/shared/origins.js";
 
 type Handler = (event?: { payload?: unknown }) => void;
 const handlers = new Map<string, Handler>();
+const reported = vi.hoisted(() => ({ risk: Promise.resolve() }));
+vi.mock("../../src/client/hooks/quit-risk.svelte.js", () => ({
+  quitRiskReported: () => reported.risk,
+}));
 const ready = vi.fn(async (_answer: { attempt: number; synced: boolean }) => {});
 let uninstall = () => {};
 let ydoc: Y.Doc;
@@ -83,6 +87,25 @@ describe("update lock", () => {
     acknowledge();
     await vi.advanceTimersByTimeAsync(50);
     expect(ready.mock.calls).toEqual([[{ attempt: 7, synced: true }]]);
+  });
+
+  it("answers after the report on raw Markdown edits, but not later than the limit (#2873)", async () => {
+    let arrived = () => {};
+    reported.risk = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    stopping(8);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ready).not.toHaveBeenCalled();
+    arrived();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ready).toHaveBeenCalledWith({ attempt: 8, synced: true });
+
+    reported.risk = new Promise(() => {});
+    stopping(9);
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(ready).toHaveBeenCalledWith({ attempt: 9, synced: true });
+    reported.risk = Promise.resolve();
   });
 
   it("waits for what the editor reads just after the keys stop", async () => {

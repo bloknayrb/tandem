@@ -63,11 +63,17 @@ const {
 const sourceDocumentId = untrack(() => documentId);
 const draftAtMount = untrack(() => initialDraft);
 
-let originalMarkdown = $state("");
-let currentMarkdown = $state("");
+/** The source the edits started from. `null`: not known yet, or it could not be loaded. */
+let originalMarkdown = $state<string | null>(null);
+// Holds a carried draft from the start: it can be applied without the source it
+// began from, so a load that is slow or fails never strands or discards it.
+let currentMarkdown = $state(draftAtMount ?? "");
 let loading = $state(true);
+/** The source never arrived and there is no draft: the box is not the document. */
+let nothingToEdit = $state(false);
 let saving = $state(false);
 let lockedMarkdown: string | null = null;
+let committing: Promise<boolean> | null = null;
 let errorMessage = $state<string | null>(null);
 
 // Commands are published as soon as the component mounts, while the raw source
@@ -84,7 +90,9 @@ const initialization = new Promise<boolean>((resolve) => {
 });
 let saveCommandInFlight = false;
 
-const dirty = $derived(!loading && currentMarkdown !== originalMarkdown);
+const dirty = $derived(
+  originalMarkdown === null ? draftAtMount !== undefined : currentMarkdown !== originalMarkdown,
+);
 
 // Mirror the annotation-map size into reactive $state via a Y.Map observer.
 // A plain `$derived(ydoc.getMap(...).size)` would NOT update — Yjs mutations
@@ -134,15 +142,18 @@ $effect(() => {
       }
       const json = (await res.json()) as { markdown?: string };
       if (cancelled) return;
+      loaded = true;
+      // The carried draft was applied meanwhile: this answer is out of date.
+      if (originalMarkdown !== null) return;
       originalMarkdown = json.markdown ?? "";
       // Restore an in-progress draft (tab-switch round-trip) over the disk
       // content; otherwise start from disk. Uses the mount-captured value so
       // this effect never re-runs when App rewrites the live draft.
       currentMarkdown = draftAtMount ?? originalMarkdown;
-      loaded = true;
     } catch (err) {
       if (cancelled) return;
-      errorMessage = err instanceof Error ? err.message : "Failed to load markdown source.";
+      errorMessage = (err instanceof Error && err.message) || "Failed to load markdown source.";
+      nothingToEdit = draftAtMount === undefined;
     } finally {
       if (!cancelled) loading = false;
       settleInitialization(!cancelled && loaded);
@@ -159,7 +170,12 @@ $effect(() => {
  * annotations). Returns true on success. On failure, surfaces an inline error
  * and keeps the user in source view with their edits intact.
  */
-async function commit(): Promise<boolean> {
+function commit(): Promise<boolean> {
+  committing = sendMarkdown();
+  return committing;
+}
+
+async function sendMarkdown(): Promise<boolean> {
   const targetDocumentId = sourceDocumentId;
   const submittedMarkdown = currentMarkdown;
   lockedMarkdown = submittedMarkdown;
@@ -180,7 +196,7 @@ async function commit(): Promise<boolean> {
     onDraftChange(targetDocumentId, currentMarkdown, currentMarkdown !== submittedMarkdown);
     return true;
   } catch (err) {
-    errorMessage = err instanceof Error ? err.message : "Failed to apply markdown changes.";
+    errorMessage = (err instanceof Error && err.message) || "Failed to apply markdown changes.";
     return false;
   } finally {
     saving = false;
@@ -205,6 +221,8 @@ function handleInput(e: Event): void {
 }
 
 async function handleExit(): Promise<void> {
+  // A save may be applying the text already.
+  if (saving) await committing;
   if (dirty) {
     const ok = await commit();
     if (!ok) return; // stay in source view so edits aren't lost
@@ -216,12 +234,12 @@ async function saveWithIntent(intent: "save" | "save-as"): Promise<boolean> {
   if (saveCommandInFlight || saving) return false;
   saveCommandInFlight = true;
   try {
-    if (!(await initialization) || saving) return false;
+    if ((draftAtMount === undefined && !(await initialization)) || saving) return false;
     if (dirty && !(await commit())) return false;
     try {
       return await onSave(sourceDocumentId, intent, ydoc);
     } catch (err) {
-      errorMessage = err instanceof Error ? err.message : "Failed to save markdown source.";
+      errorMessage = (err instanceof Error && err.message) || "Failed to save markdown source.";
       return false;
     }
   } finally {
@@ -318,7 +336,7 @@ async function copyToClipboard(): Promise<void> {
       data-testid="source-view-textarea"
       bind:value={currentMarkdown}
       oninput={handleInput}
-      readonly={saving}
+      readonly={saving || nothingToEdit}
       aria-busy={saving}
       spellcheck="false"
       autocomplete="off"

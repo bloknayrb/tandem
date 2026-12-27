@@ -55,6 +55,12 @@ pub(crate) fn set_quit_risk(risk: QuitRisk) {
     *RISK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = risk;
 }
 
+/// Whether raw Markdown edits are not applied to their document yet. An update
+/// restarts the app and would lose them as Quit does (#2873).
+pub(crate) fn holds_drafts() -> bool {
+    RISK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drafts
+}
+
 #[derive(Debug, PartialEq)]
 struct Question {
     text: String,
