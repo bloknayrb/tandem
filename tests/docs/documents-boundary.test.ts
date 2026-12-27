@@ -9,8 +9,9 @@
  * **Why an edge inventory rather than "assert no cycles".** Both were tried on
  * paper first and the cycle framing loses three ways:
  *
- *   1. It is red today and stays red. `documents/open.ts` sits in a large
- *      strongly-connected component that closes through `mcp/api-routes.ts`,
+ *   1. It is red today and stays red. `documents/open.ts` sits in a
+ *      strongly-connected component of 13 files (`tests/docs/import-cycles.test.ts`
+ *      pins it; until 2026-12-27 it held 54 and closed through `mcp/api-routes.ts`),
  *      all static value imports. (The illustration used to be
  *      `open.ts -> mcp/file-opener.ts -> mcp/annotations.ts -> mcp/document.ts
  *      -> open.ts`; Unit 7c deleted the second node, so that particular path

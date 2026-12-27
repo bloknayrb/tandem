@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildImportGraph, importLoops } from "../helpers/import-graph.js";
+import { buildImportGraph, closureIn, importLoops } from "../helpers/import-graph.js";
 import { SRC_FILES } from "../helpers/src-tree.js";
 
 /**
@@ -28,6 +28,8 @@ import { SRC_FILES } from "../helpers/src-tree.js";
  *    `verbatimModuleSyntax`).
  *  - Comments are not stripped, as in `tests/helpers/import-graph.ts`: a
  *    commented-out import can only add an edge, never hide one.
+ *  - A tsconfig alias (`@client/…`, `@shared/…`, `@server/…`) is followed like
+ *    a relative path.
  *
  * `documents-boundary.test.ts` keeps its stricter rule for `documents/` (no loop
  * contained inside that directory at all); this file is the repo-wide floor.
@@ -95,10 +97,15 @@ describe("import loops in src/", () => {
     ]);
   });
 
-  it("origin-checks.ts stays a leaf: it imports nothing under src/server", () => {
-    const targets = SRC_RUNTIME.imports.get("src/server/mcp/origin-checks.ts");
-    expect(targets, "the file moved or was renamed; update this test").toBeDefined();
-    expect(targets?.filter((target) => target.startsWith("src/server/"))).toEqual([]);
+  it("origin-checks.ts stays a leaf: nothing it reaches is under src/server", () => {
+    const leaf = "src/server/mcp/origin-checks.ts";
+    expect(SRC_RUNTIME.imports.has(leaf), "the file moved or was renamed; update this test").toBe(
+      true,
+    );
+    const reached = [...closureIn(SRC_RUNTIME.imports, leaf)].filter(
+      (file) => file !== leaf && file.startsWith("src/server/"),
+    );
+    expect(reached).toEqual([]);
   });
 
   describe("the detector", () => {
@@ -128,6 +135,43 @@ describe("import loops in src/", () => {
         "src/b.ts": 'import type { A } from "./a.js";\nexport type { A2 } from "./a.js";',
       });
       expect(found).toEqual([]);
+    });
+
+    it("is not fooled by a comment that says `import type` above a real import", () => {
+      const found = loopsOf({
+        "src/a.ts": 'import { b } from "./b.js";',
+        "src/b.ts": '// we import type info here\nimport { a } from "./a.js";',
+      });
+      expect(found).toEqual([["src/a.ts", "src/b.ts"]]);
+    });
+
+    it("counts a default import that is named `type`", () => {
+      const found = loopsOf({
+        "src/a.ts": 'import { b } from "./b.js";',
+        "src/b.ts": 'import type from "./a.js";',
+      });
+      expect(found).toEqual([["src/a.ts", "src/b.ts"]]);
+    });
+
+    it("drops every shape of type-only statement", () => {
+      for (const statement of [
+        'import type A from "./a.js";',
+        'import type A, { B } from "./a.js";',
+        'import type * as A from "./a.js";',
+        'import type {\n  A,\n  B,\n} from "./a.js";',
+        'export type * from "./a.js";',
+      ]) {
+        const found = loopsOf({ "src/a.ts": 'import { b } from "./b.js";', "src/b.ts": statement });
+        expect(found, statement).toEqual([]);
+      }
+    });
+
+    it("follows a tsconfig alias, so an aliased import cannot hide a loop", () => {
+      const found = loopsOf({
+        "src/client/a.ts": 'import { b } from "./b.js";',
+        "src/client/b.ts": 'import { a } from "@client/a.js";',
+      });
+      expect(found).toEqual([["src/client/a.ts", "src/client/b.ts"]]);
     });
 
     it("counts an inline `type` specifier, which stays a real import", () => {

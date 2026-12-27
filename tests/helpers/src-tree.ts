@@ -30,8 +30,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SRC = path.join(ROOT, "src");
+/** The repository root. */
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const SRC = path.join(REPO_ROOT, "src");
 
 function walk(dir: string, out: string[] = []): string[] {
   // `withFileTypes` so the directory test costs no extra syscall per entry.
@@ -75,14 +76,14 @@ export function readTree(
   return new Map(
     walk(dir)
       .filter((f) => filter(path.basename(f)))
-      .map((f) => path.relative(ROOT, f).split(path.sep).join("/"))
+      .map((f) => path.relative(REPO_ROOT, f).split(path.sep).join("/"))
       .map((rel) => {
         // A strict decode, not a U+FFFD search: invalid bytes throw here, while
         // a file that legitimately contains U+FFFD (a test about sanitizing it)
         // reads as written.
         let contents: string;
         try {
-          contents = STRICT_UTF8.decode(readFileSync(path.join(ROOT, rel)));
+          contents = STRICT_UTF8.decode(readFileSync(path.join(REPO_ROOT, rel)));
         } catch (err) {
           if ((err as { code?: string }).code !== "ERR_ENCODING_INVALID_ENCODED_DATA") throw err;
           throw new Error(

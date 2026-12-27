@@ -1,5 +1,6 @@
-import { posix } from "node:path";
-import { SRC_FILES } from "./src-tree.js";
+import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
+import { REPO_ROOT, SRC_FILES } from "./src-tree.js";
 
 /**
  * The relative-import graph of `src/`, shared by the module-seam guards
@@ -36,23 +37,51 @@ export const CODE = /\.(ts|mts|svelte|js|mjs)$/;
 export function specifiers(src: string, opts: { runtimeOnly?: boolean } = {}): string[] {
   const out: string[] = [];
   const pattern =
-    /\b(?:import|export)\s+(type\s+)?(?:[^;'"]*?\s+)?from\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+    /\b(?:import|export)\s+(type\s+(?=(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?|[\w$]+(?:\s*,\s*\{[^}]*\})?)\s*from\b))?(?:[^;'"]*?\s+)?from\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
   for (const m of src.matchAll(pattern)) {
     // `runtimeOnly` drops a statement-level `import type` / `export type`, which
     // TypeScript erases. `import { type A }` stays: the statement is a real import.
+    // The `type` group matches only a whole type clause that runs straight to
+    // `from`, so a comment saying "we import type info here" above a real import
+    // is not read as one, and neither is `import type from "…"` (a default
+    // import named `type`). Both stay edges: over-reading errs safe.
     if (m[1] && opts.runtimeOnly) continue;
     out.push(m[2] ?? m[3] ?? m[4]);
   }
   return out;
 }
 
-/** Resolve a relative specifier to a known `src/` file, mapping `.js` to `.ts`; `null` if none. */
+/**
+ * The `paths` aliases of tsconfig.json (`@client/` → `src/client/`, …), read
+ * from the real table so a new alias is followed, not silently skipped.
+ */
+const ALIASES: [string, string][] = Object.entries(
+  (
+    JSON.parse(readFileSync(join(REPO_ROOT, "tsconfig.json"), "utf8")) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    }
+  ).compilerOptions.paths,
+).map(([from, [to]]) => [from.replace(/\*$/, ""), to.replace(/\*$/, "")]);
+
+/** Is `spec` a file of this repo (relative, or through a tsconfig alias) rather than a package? */
+export function isLocalSpec(spec: string): boolean {
+  return spec.startsWith(".") || ALIASES.some(([prefix]) => spec.startsWith(prefix));
+}
+
+/**
+ * Resolve a relative or aliased specifier to a known `src/` file, mapping `.js`
+ * to `.ts`; `null` if none.
+ */
 export function resolveSpec(
   fromRel: string,
   spec: string,
   files: ReadonlyMap<string, string> = SRC_FILES,
 ): string | null {
-  const base = posix.normalize(posix.join(posix.dirname(fromRel), spec.replace(/\?.*$/, "")));
+  const bare = spec.replace(/\?.*$/, "");
+  const alias = ALIASES.find(([prefix]) => bare.startsWith(prefix));
+  const base = alias
+    ? posix.normalize(alias[1] + bare.slice(alias[0].length))
+    : posix.normalize(posix.join(posix.dirname(fromRel), bare));
   const candidates = [
     base.replace(/\.js$/, ".ts"),
     base.replace(/\.mjs$/, ".mts"),
@@ -81,7 +110,7 @@ export function buildImportGraph(
   for (const file of codeFiles) {
     const targets: string[] = [];
     for (const spec of specifiers(files.get(file) as string, opts)) {
-      if (!spec.startsWith(".")) continue;
+      if (!isLocalSpec(spec)) continue;
       const resolved = resolveSpec(file, spec, files);
       if (resolved) targets.push(resolved);
       else unresolved.push(`${file} -> ${spec}`);
@@ -140,7 +169,8 @@ export function importLoops(graph: ReadonlyMap<string, string[]>): string[][] {
     if (group.length > 1 || (graph.get(v) ?? []).includes(v)) out.push(group.sort());
   };
   for (const v of graph.keys()) if (!index.has(v)) visit(v);
-  return out.sort((a, b) => a[0].localeCompare(b[0]));
+  // Code-unit order for both sorts: `localeCompare` depends on the machine's locale data.
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
 const SRC_GRAPH = buildImportGraph(SRC_FILES);

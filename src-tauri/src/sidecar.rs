@@ -78,7 +78,7 @@ use crate::sidecar_anchor;
 
 /// Built by `sidecar_url!` (lib.rs) from the same host and port the spawn site
 /// exports, so it cannot drift from `MCP_PORT` / `SIDECAR_BIND_HOST` (#1825).
-/// Must use 127.0.0.1, not `localhost` — `isHostAllowed` (api-routes.ts) narrowed
+/// Must use 127.0.0.1, not `localhost` — `isHostAllowed` (mcp/origin-checks.ts) narrowed
 /// out the bare `localhost` hostname in #477 PR 2, so a `Host: localhost:3479`
 /// request returns 403 Forbidden and the supervisor's health-poll times out.
 pub(crate) const HEALTH_URL: &str = sidecar_url!("/health");
