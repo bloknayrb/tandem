@@ -503,6 +503,109 @@ Like Run 3, this covers one Windows machine. It says nothing about macOS,
 Linux or the shipped WebView engines (see "What this run does NOT establish"
 above).
 
+## Session-save cost, 2026-12-27 (tech-debt plan step B1)
+
+Not a perf-gate run. Recorded here because this is where measured numbers live. The question, from
+[the tech-debt plan](plans/2026-12-27-tech-debt.md): every 60 seconds the server rewrites the
+session file of every open document, changed or not. Is that worth fixing?
+
+**Answer: yes for large documents and many tabs, so step B2 (skip unchanged documents) goes
+ahead.** The plan's rule was to stop if a pass on a normal set of tabs blocked the event loop for
+under 50 ms and wrote under 50 MB an hour. A few small documents pass that rule. One 1 MB
+document does not.
+
+### What one pass costs
+
+`npx tsx scripts/measure-session-save.ts`, on master `17fdcf14`, Node 22.24.0, Linux x64 (a cloud
+container, Xeon 2.1 GHz). One run, pasted whole. Each row is the median of three passes after one
+warm-up. The byte columns repeat from run to run, because the script gives every document the
+same Yjs client id (Yjs writes its random id into every item, in 1 to 5 bytes, so a real session
+file varies by a few percent around these). Times are from one machine and will differ on others.
+The documents are freshly loaded and the script calls `saveSession` alone: a document opened by
+the server also carries its document meta and authorship, the real pass also checks the file on
+disk, and a long editing history adds its deletions. Read each row as a lower bound.
+
+| Document | Comments | Tabs | One pass | Longest block | Written per pass | Written per idle hour |
+|---|---|---|---|---|---|---|
+| 10 KB | 0 | 1 | 4.4 ms | 1.2 ms | 0.03 MB | 1.9 MB |
+| 10 KB | 0 | 5 | 13.8 ms | 1.5 ms | 0.16 MB | 9.6 MB |
+| 10 KB | 0 | 20 | 59.1 ms | 1.7 ms | 0.64 MB | 38.3 MB |
+| 10 KB | 200 | 1 | 3.8 ms | 1.5 ms | 0.09 MB | 5.6 MB |
+| 10 KB | 200 | 5 | 19.0 ms | 2.4 ms | 0.46 MB | 27.8 MB |
+| 10 KB | 200 | 20 | 66.4 ms | 2.5 ms | 1.9 MB | 111.2 MB |
+| 1 MB | 0 | 1 | 43.6 ms | 1.8 ms | 3.3 MB | 195.3 MB |
+| 1 MB | 0 | 5 | 253.8 ms | 54.5 ms | 16.3 MB | 976.6 MB |
+| 1 MB | 0 | 20 | 1185.3 ms | 300.2 ms | 65.1 MB | 3906.3 MB |
+| 1 MB | 200 | 1 | 52.2 ms | 2.7 ms | 3.3 MB | 199.0 MB |
+| 1 MB | 200 | 5 | 253.4 ms | 53.9 ms | 16.6 MB | 994.8 MB |
+| 1 MB | 200 | 20 | 957.6 ms | 72.2 ms | 66.3 MB | 3979.2 MB |
+| 10 MB | 0 | 1 | 532.9 ms | 401.3 ms | 33.7 MB | 2019.9 MB |
+| 10 MB | 0 | 5 | 6289.2 ms | 520.9 ms | 168.3 MB | 10099.7 MB |
+| 10 MB | 200 | 1 | 470.5 ms | 356.0 ms | 33.7 MB | 2023.6 MB |
+| 10 MB | 200 | 5 | 6236.3 ms | 501.0 ms | 168.6 MB | 10117.9 MB |
+
+What the table says:
+
+- The session file of a freshly loaded document is about 3.3 times the size of its Markdown (the
+  Yjs state, base64 in JSON). 200 comments add about 60 KB.
+- Small documents are cheap: five 10 KB tabs write under 10 MB an hour without comments and
+  under 28 MB with 200 comments each, and no 10 KB row blocks for more than about 3 ms.
+- One 1 MB document left open writes about 195 MB an hour while nothing changes. A 10 MB one
+  writes about 2 GB an hour, and its pass blocks the event loop for 0.35 to 0.55 seconds in every
+  10 MB row.
+- The "longest block" column is the longest pause of the event loop during a pass, whatever
+  caused it, so it includes garbage collection and grows with the number of tabs. It moves
+  between runs of the same row, and the timer behind it adds up to about 1 ms of its own, which
+  is most of the value in the small rows. Read it as an order of magnitude, not as the time of
+  one save.
+
+### Does an idle document stay still?
+
+A skip only helps if an idle document really does not change: a same-value `map.set` is a change
+too. `npx tsx scripts/perf-build.ts && npx tsx scripts/measure-idle-changes.ts` starts the built
+server on the perf harness's ports, opens one file and counts every Y.Doc update a second sync
+connection receives for the document room and the control room. Step B2 keys its skip on that
+same `update` event of the server's own Y.Doc, so a write that changes nothing and sends nothing
+counts for neither.
+
+| Window | Length | Document room updates | Control room updates |
+|---|---|---|---|
+| watchers only | 180 s | 0 | 0 |
+| browser, document open | 180 s | 0 | 0 |
+| browser + an MCP session polling `tandem_checkInbox` every 20 s | 180 s | 0 | 0 |
+
+The table is the script's output. "Watchers only" means nothing but the script's own two sync
+connections was attached; each window is long enough to hold two of the server's 60-second save
+passes. Checks in the same run, so the zeros are not a deaf counter or an
+absent client:
+
+- The browser's editor showed the file's text with no dialog over it (the first-run wizard is
+  switched off for the run).
+- All 8 polls sent in the last window answered without an error, each passing back the cursor
+  the one before returned.
+- The document watcher held the file's text after it synced, so it watched the right room.
+- A one-letter `tandem_edit` was counted as 5 document-room updates (text, authorship, awareness,
+  document meta); the run fails unless the text itself is among them.
+- Opening a second file was counted as 2 control-room updates.
+
+Ran six times with the same result (twice with the first version of the script, which had none
+of these checks), on the 1.3.0 build, headless Chromium, Linux.
+
+### What this does not establish
+
+- Times on Windows or macOS, or on a spinning disk.
+- An idle document with a real Claude Code session attached through the wake watch or the channel
+  shim. The MCP session here only polled. If such a session does write to the document while
+  idle, B2's skip does not fire for that document and the save costs what it costs today: the
+  skip's safety does not rest on this measurement, only how much it saves.
+- The server's own writes after Claude has been active. It clears Claude's "working" mark about
+  30 seconds after the last activity and Claude's presence after 5 minutes. Each is one change,
+  after which the document is still again; the session here made no such activity before its
+  window, and the window is shorter than 5 minutes.
+- A document with the pointer moving or a selection held. That is not idle, and B2's skip does not
+  need it to be.
+- Whether the session write is noticeable to a user. Nothing here measured typing latency.
+
 ## Related
 
 - [Releases and operations map](maps/releases-and-ops.md) — the other v1.0 gates and the release process.
