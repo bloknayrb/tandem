@@ -1,11 +1,7 @@
 import type { Response } from "express";
 import { describe, expect, it, vi } from "vitest";
-import {
-  createApiMiddleware,
-  errorCodeToHttpStatus,
-  isHostAllowed,
-  isLocalhostOrigin,
-} from "../../src/server/mcp/api-routes.js";
+import { createApiMiddleware, errorCodeToHttpStatus } from "../../src/server/mcp/api-routes.js";
+import { isHostAllowed, isLocalhostOrigin } from "../../src/server/mcp/origin-checks.js";
 import { sendApiError } from "../../src/server/mcp/routes/_shared.js";
 import { jsonrpcId } from "../../src/server/mcp/server.js";
 
