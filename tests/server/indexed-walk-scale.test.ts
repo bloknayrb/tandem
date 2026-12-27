@@ -626,6 +626,40 @@ describe("#2624 oracle: the converted walks agree with the old index loops", () 
         expect(relPosToFlatOffset(doc, rel, flatStartIndexGetter(doc))).toBe(walked);
       });
 
+      it("a body that cannot be indexed falls back to the walk, once, for the whole pass", () => {
+        // Before the index a bad block failed only the anchors whose walk reached
+        // it. A failed build must not fail every record in the pass.
+        const doc = docFrom(specs);
+        const body = doc.getXmlFragment("default");
+        const first = body.toArray().find((n): n is Y.XmlElement => n instanceof Y.XmlElement);
+        const text = first && collectXmlTexts(first)[0]?.xmlText;
+        if (!text) throw new Error("fixture's first block holds no text");
+        const rel = Y.relativePositionToJSON(
+          Y.createRelativePositionFromTypeIndex(text, 0),
+        ) as Parameters<typeof relPosToFlatOffset>[1];
+        const walked = relPosToFlatOffset(doc, rel);
+
+        const real = doc.getXmlFragment.bind(doc);
+        let builds = 0;
+        const spy = vi.spyOn(doc, "getXmlFragment").mockImplementation((name?: string) => {
+          // Only the index build asks first; fail it and let the walks through.
+          if (builds++ === 0) throw new Error("block the walk helpers cannot read");
+          return real(name);
+        });
+        const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+          const getIndex = flatStartIndexGetter(doc);
+          expect(relPosToFlatOffset(doc, rel, getIndex)).toBe(walked);
+          expect(relPosToFlatOffset(doc, rel, getIndex)).toBe(walked);
+          expect(getIndex()).toBeNull();
+          // One failed build, then one fragment read per walk: never a second build.
+          expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+          spy.mockRestore();
+          logged.mockRestore();
+        }
+      });
+
       it("getOutline and getSection", () => {
         const doc = docFrom(specs);
         const fragment = doc.getXmlFragment("default");

@@ -55,11 +55,23 @@ export function buildFlatStartIndex(doc: Y.Doc): FlatStartIndex {
  * with 300 comments: 3.2 s of walks became one). **Create it where the loop
  * starts and drop it where the loop ends.** Nothing invalidates it, so holding
  * one across a body write answers with offsets from before the write.
+ *
+ * Answers `null`, for the rest of the pass, when the body cannot be indexed
+ * (a block the walk helpers throw on). The caller then walks per anchor as it
+ * did before there was an index: a walk that reaches the bad block still
+ * throws, but a pass whose anchors all sit before it succeeds, as it used to.
  */
-export function flatStartIndexGetter(doc: Y.Doc): () => FlatStartIndex {
-  let index: FlatStartIndex | undefined;
+export function flatStartIndexGetter(doc: Y.Doc): () => FlatStartIndex | null {
+  let index: FlatStartIndex | null | undefined;
   return () => {
-    index ??= buildFlatStartIndex(doc);
+    if (index === undefined) {
+      try {
+        index = buildFlatStartIndex(doc);
+      } catch (err) {
+        console.error("[positions] flat start index could not be built; walking per anchor:", err);
+        index = null;
+      }
+    }
     return index;
   };
 }
@@ -76,7 +88,7 @@ export function flatStartIndexGetter(doc: Y.Doc): () => FlatStartIndex {
 export function relPosToFlatOffset(
   doc: Y.Doc,
   relPosJson: SerializedRelPos,
-  getIndex?: () => FlatStartIndex,
+  getIndex?: () => FlatStartIndex | null,
 ): FlatOffset | null {
   let absPos;
   try {
@@ -90,8 +102,9 @@ export function relPosToFlatOffset(
   }
   if (!absPos) return null;
 
-  if (getIndex) {
-    const start = getIndex().get(absPos.type);
+  const index = getIndex?.();
+  if (index) {
+    const start = index.get(absPos.type);
     if (start !== undefined) return toFlatOffset(start + absPos.index);
     console.error(
       "[positions] relPosToFlatOffset: absPos resolved but no matching XmlText found in traversal",
