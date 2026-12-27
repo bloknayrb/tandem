@@ -23,11 +23,20 @@ import { countComments } from "./pmd/comments.js";
 import {
   bodyText,
   getSection,
+  type PmdContainer,
   parseContainer,
   serializeContainer,
   withSection,
 } from "./pmd/container.js";
 import { PmdFileError, savePmd } from "./pmd/file.js";
+import {
+  type FontAsset,
+  type FontSource,
+  type FontsOutcome,
+  fontAssetSignature,
+  fontSourceOf,
+  rebuildFonts,
+} from "./pmd/font-assets.js";
 import {
   PmdEngineError,
   PmdLayout,
@@ -52,7 +61,8 @@ import { PmdSaveError } from "./pmd/save-error.js";
 export const MAX_KEPT = 2;
 
 export type PagesRequest =
-  | { id: number; kind: "init"; module: WasmModule }
+  /** `fonts`: whether to read each layout's font assets (ADR-063 rule 7: off while dark). */
+  | { id: number; kind: "init"; module: WasmModule; fonts?: boolean }
   | { id: number; kind: "layout"; key: string; text: string }
   | {
       id: number;
@@ -69,6 +79,10 @@ export type PagesRequest =
     }
   | { id: number; kind: "page"; key: string; index: number }
   | { id: number; kind: "drop"; key: string }
+  /** A kept layout's font assets (`pmd/font-assets.ts`); only the set's hash if it is `have`. */
+  | { id: number; kind: "fonts-source"; key: string; have: string }
+  /** Those assets rebuilt for the window, in a worker of its own (`pmd-fonts.ts`). */
+  | { id: number; kind: "fonts"; assets: FontAsset[] }
   /** Record a saved file's layout (`pmd-record.ts`), in a worker of its own. */
   | { id: number; kind: "record"; module: WasmModule; text: string; maxBytes: number }
   /** The text a save would write now, as a PDF, checked (`pmd-pdf.ts`), in a worker of its own. */
@@ -125,16 +139,21 @@ export type PagesReply =
       hits?: PageHits;
       text?: string;
       pdf?: Uint8Array;
+      source?: FontSource;
+      fonts?: FontsOutcome;
     }
   | { id: number; ok: false; failure: PagesFailure; links?: string[] };
 
 interface Kept {
   layout: PmdLayout;
+  /** Its font assets, read with the layout's own parse; absent while fonts are not offered. */
+  fonts?: FontSource;
   hits: HitRow[][] | null;
   paths: BodyPaths;
 }
 
 let engine: WasmModule | null = null;
+let fontsWanted = false;
 const kept = new Map<string, Kept>();
 
 function keep(key: string, layout: Kept): void {
@@ -156,6 +175,7 @@ function dispatch(message: PagesRequest): PagesReply {
   switch (message.kind) {
     case "init":
       engine = message.module;
+      fontsWanted = message.fonts === true;
       return { id, ok: true };
     case "layout":
       if (!engine) return { id, ok: false, failure: "gone" };
@@ -171,6 +191,10 @@ function dispatch(message: PagesRequest): PagesReply {
       return recordReply(id, message);
     case "pdf":
       return pdfReply(id, message);
+    case "fonts-source":
+      return sourceReply(id, message.key, message.have);
+    case "fonts":
+      return { id, ok: true, fonts: rebuildFonts(message.assets) };
   }
 }
 
@@ -233,6 +257,48 @@ function pdfReply(id: number, message: Extract<PagesRequest, { kind: "pdf" }>): 
   return { id, ok: false, failure: "bad-output" };
 }
 
+/** A kept layout's font assets, read when it was laid out: no parse here, so nothing to time out. */
+function sourceReply(id: number, key: string, have: string): PagesReply {
+  const entry = kept.get(key);
+  if (!entry) return { id, ok: false, failure: "gone" };
+  keep(key, entry); // in use: kept ahead of a layout no one has asked for since
+  const read = entry.fonts ?? { ok: false, reason: "font-asset" };
+  const same = read.ok && read.faceSet === have;
+  return { id, ok: true, source: same ? { ok: true, faceSet: read.faceSet, same: true } : read };
+}
+
+/**
+ * Plain JavaScript over the container the layout already parsed, no wasm: an
+ * error here is the file's fonts refused, and never costs the layout.
+ */
+function readFonts(parsed: ReturnType<typeof parseContainer>): FontSource {
+  if (!parsed.ok) return { ok: false, reason: "not-pmd" };
+  // A live layout's fonts rarely change between edits: a text match skips the scan and hash.
+  const sig = fontAssetSignature(parsed.container);
+  const hit = fontsRead.get(sig);
+  if (hit) {
+    fontsRead.delete(sig);
+    fontsRead.set(sig, hit);
+    return hit;
+  }
+  const read = readFontsNow(parsed.container);
+  fontsRead.set(sig, read);
+  while (fontsRead.size > MAX_KEPT) fontsRead.delete(fontsRead.keys().next().value as string);
+  return read;
+}
+
+/** The last few reads of a file's font assets, by the asset sections' text. */
+const fontsRead = new Map<string, FontSource>();
+
+function readFontsNow(container: PmdContainer): FontSource {
+  try {
+    return fontSourceOf(container);
+  } catch (err) {
+    console.error("[pmd-pages] fonts source failed:", err instanceof Error ? err.name : "unknown");
+    return { ok: false, reason: "font-asset" };
+  }
+}
+
 function pageReply(id: number, key: string, index: number): PagesReply {
   const entry = kept.get(key);
   if (!entry) return { id, ok: false, failure: "gone" };
@@ -265,7 +331,7 @@ function layOutText(
       if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;
     }
   }
-  keep(key, { layout, hits, paths });
+  keep(key, { layout, hits, paths, ...(fontsWanted ? { fonts: readFonts(parsed) } : {}) });
   const { hadLayout, replacedImages } = prepared;
   const laidOut = {
     info: layout.info,

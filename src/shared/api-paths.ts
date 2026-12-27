@@ -59,6 +59,8 @@ export const API_PMD_ASSET = "/api/pmd/asset";
 export const API_PMD_PAGES = "/api/pmd/pages";
 export const API_PMD_PDF = "/api/pmd/pdf";
 export const API_PMD_PAGE = "/api/pmd/page";
+/** A `.pmd` layout's faces, rebuilt for the window (`routes/pmd-fonts.ts`). */
+export const API_PMD_FONTS = "/api/pmd/fonts";
 /** Whether comments go into a `.pmd` (`routes/pmd-comments.ts`). */
 export const API_PMD_COMMENTS = "/api/pmd/comments";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";

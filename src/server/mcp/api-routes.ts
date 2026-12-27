@@ -30,6 +30,7 @@ import {
   API_OWNERSHIP_OWNERS,
   API_PMD_ASSET,
   API_PMD_COMMENTS,
+  API_PMD_FONTS,
   API_PMD_PAGE,
   API_PMD_PAGES,
   API_PMD_PDF,
@@ -87,6 +88,7 @@ import {
   ownershipRouteGate,
 } from "./routes/ownership.js";
 import { makePmdCommentsHandler, PMD_COMMENTS_OWN_WINDOW_MESSAGE } from "./routes/pmd-comments.js";
+import { makePmdFontsHandler } from "./routes/pmd-fonts.js";
 import { makePmdPageHandler, makePmdPagesHandler } from "./routes/pmd-pages.js";
 import { makePmdPdfHandler } from "./routes/pmd-pdf.js";
 import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
@@ -543,6 +545,7 @@ export function registerApiRoutes(
   // Its real pages, laid out by the layout engine: loopback and own window only, in the handler.
   app.get(API_PMD_PAGES, mw, makePmdPagesHandler(licenseDeps?.ownWindow));
   app.get(API_PMD_PAGE, mw, makePmdPageHandler(licenseDeps?.ownWindow));
+  app.get(API_PMD_FONTS, mw, makePmdFontsHandler(licenseDeps?.ownWindow));
   // The same document as a checked PDF, for export: loopback and own window only, in the handler.
   app.get(API_PMD_PDF, mw, makePmdPdfHandler(licenseDeps?.ownWindow));
   app.options(API_PMD_COMMENTS, mw);

@@ -144,6 +144,11 @@ export default defineConfig([
       mkdirSync("dist/server/pmd-web", { recursive: true });
       for (const f of ["pmd.wasm", "pin.json"])
         copyFileSync(`vendor/pmd-web/${f}`, `dist/server/pmd-web/${f}`);
+      // The font rebuild's HarfBuzz (ADR-063 rule 5), read by the pages worker
+      // bundle beside it (`fonts/hb-subset.ts` resolves `./harfbuzz-subset/`).
+      mkdirSync("dist/server/file-io/harfbuzz-subset", { recursive: true });
+      for (const f of ["harfbuzz-subset.wasm", "pin.json", "LICENSE"])
+        copyFileSync(`vendor/harfbuzz-subset/${f}`, `dist/server/file-io/harfbuzz-subset/${f}`);
     },
   },
   sidecarBundle("channel"),

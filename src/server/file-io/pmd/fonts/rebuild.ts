@@ -14,7 +14,7 @@ import { type Box, type Outline, outlinesOf, readGlyphs, readLoca, writeGlyphs }
 import { freshInstance } from "./hb-subset.js";
 import { readKern, writeKern } from "./kern.js";
 import { rebuildLayout } from "./layout.js";
-import { FontRefusal, readDirectory, writeFace } from "./sfnt.js";
+import { FontRefusal, readDirectory, refuse, writeFace } from "./sfnt.js";
 import {
   readHead,
   readHhea,
@@ -57,6 +57,8 @@ export function rebuildBase(face: Uint8Array, family: string): Rebuilt {
 export function rebuildFace(
   face: Uint8Array,
   family: string,
+  deadline = Number.POSITIVE_INFINITY,
+  clock: () => number = Date.now,
 ): { ok: true; face: Uint8Array } | { ok: false; reason: string } {
   // Each face gets a fresh HarfBuzz, dropped again after it, so a face that
   // corrupts HarfBuzz's heap without trapping reaches no other face, and no
@@ -67,7 +69,9 @@ export function rebuildFace(
     const result = refusalAsValue(face, () => {
       const source = readDirectory(face);
       const base = build(source, family);
+      inTime(deadline, clock);
       const layout = rebuildLayout(face, source, base.numGlyphs);
+      inTime(deadline, clock);
       // HarfBuzz's layout tables join the base ones; `kern` is Tandem's own.
       for (const [tag, bytes] of layout) base.tables.set(tag, bytes);
       // Written inside the refusal boundary: a writer refusal is a value too.
@@ -85,23 +89,53 @@ export type RebuiltFile =
   | { ok: true; faces: Uint8Array[] }
   | { ok: false; face: number; reason: string };
 
+/** At most this many faces a file: each costs a HarfBuzz instance and a walk. */
+export const FILE_FACES_MAX = 32;
+/** Wall-clock budgets, checked between a face's stages and between faces. */
+export const FACE_TIME_LIMIT_MS = 2000;
+export const FILE_TIME_LIMIT_MS = 8000;
+
 /**
  * Every face of one file rebuilt, in order, or the first refusal: one bad face
  * refuses the file, so its pages stay a picture rather than mixing rebuilt and
- * missing faces. `families[i]` names face `i`.
+ * missing faces. `families[i]` names face `i`. The caps on a face and a file
+ * hold for the rebuilt bytes too, and the time budgets are checked between
+ * stages: a single HarfBuzz call that hangs is ended only by the caller's
+ * timer on the worker.
  */
-export function rebuildFile(faces: Uint8Array[], families: string[]): RebuiltFile {
+export function rebuildFile(
+  faces: Uint8Array[],
+  families: string[],
+  clock: () => number = Date.now,
+): RebuiltFile {
   if (families.length !== faces.length || new Set(families).size !== families.length)
     return { ok: false, face: -1, reason: "file-families" };
+  if (faces.length > FILE_FACES_MAX) return { ok: false, face: -1, reason: "file-faces" };
   const total = faces.reduce((n, f) => n + f.length, 0);
   if (total > FILE_FONTS_MAX_BYTES) return { ok: false, face: -1, reason: "file-fonts-too-large" };
+  const fileDeadline = clock() + FILE_TIME_LIMIT_MS;
   const out: Uint8Array[] = [];
+  let written = 0;
   for (let i = 0; i < faces.length; i++) {
-    const r = rebuildFace(faces[i], families[i]);
+    const start = clock();
+    if (start > fileDeadline) return { ok: false, face: i, reason: "file-time" };
+    const r = rebuildFace(
+      faces[i],
+      families[i],
+      Math.min(start + FACE_TIME_LIMIT_MS, fileDeadline),
+      clock,
+    );
     if (!r.ok) return { ok: false, face: i, reason: r.reason };
+    written += r.face.length;
+    if (r.face.length > FACE_MAX_BYTES || written > FILE_FONTS_MAX_BYTES)
+      return { ok: false, face: i, reason: "rebuilt-too-large" };
     out.push(r.face);
   }
   return { ok: true, faces: out };
+}
+
+function inTime(deadline: number, clock: () => number): void {
+  if (clock() > deadline) refuse("face-time");
 }
 
 function refusalAsValue(
