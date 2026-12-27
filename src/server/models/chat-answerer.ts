@@ -97,7 +97,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { ANSWERER_LOCAL_NOTICE_KEY, type ChatAnswerer } from "../../shared/models/contract.js";
-import { tolerateFlushUnsupportedSync } from "../file-io/flush-unsupported.js";
+import { publishFileSync } from "../file-io/publish-file.js";
 import { atomicWriteConfigFile, readBoundedJsonFileSync } from "../integrations/storage.js";
 import { resolveAppDataDir } from "../platform.js";
 import {
@@ -440,15 +440,9 @@ function writeClaudeSync(file: string, own: boolean): boolean {
     null,
     2,
   )}\n`;
-  let fd: number | null = null;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fd = fs.openSync(tmp, "wx", 0o600);
-    fs.writeSync(fd, body);
-    tolerateFlushUnsupportedSync(fs.fsyncSync.bind(fs, fd));
-    fs.closeSync(fd);
-    fd = null;
-    fs.renameSync(tmp, file);
+    publishFileSync(tmp, file, body);
     return true;
   } catch (err) {
     console.error(
@@ -456,16 +450,6 @@ function writeClaudeSync(file: string, own: boolean): boolean {
         err instanceof Error ? err.name : "error"
       }).`,
     );
-    try {
-      if (fd !== null) fs.closeSync(fd);
-    } catch {
-      // Already failing; the temp file is removed below.
-    }
-    try {
-      fs.rmSync(tmp, { force: true });
-    } catch {
-      // Best effort: an orphaned temp file reads as nothing.
-    }
     return false;
   }
 }

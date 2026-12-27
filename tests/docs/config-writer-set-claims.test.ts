@@ -119,10 +119,13 @@ const IGNORED_EXTENSIONS = [".md", ".css", ".json"] as const;
  * forms are here because a file-handle write (`(await fs.promises.open(p,
  * "w")).write(…)`) reaches disk without naming any of the others; matching the
  * open rather than the write avoids the 60-odd `process.stdout.write` calls that
- * a bare `.write(` would drag in.
+ * a bare `.write(` would drag in. `publishFile` and `publishFileSync`
+ * (`file-io/publish-file.ts`) are the shared temp-then-rename helper: a call to
+ * one is a durable write, and counting it here is what keeps a writer from
+ * hiding behind the helper.
  */
 const DURABLE_WRITE =
-  /\b(atomicWrite\w*|rename|renameSync|writeFile|writeFileSync|appendFile|appendFileSync|copyFile|copyFileSync|cp|cpSync|createWriteStream)\s*\(|\b(?:fs|promises)\.open\s*\(|\bopenSync\s*\(/g;
+  /\b(atomicWrite\w*|publishFile\w*|rename|renameSync|writeFile|writeFileSync|appendFile|appendFileSync|copyFile|copyFileSync|cp|cpSync|createWriteStream)\s*\(|\b(?:fs|promises)\.open\s*\(|\bopenSync\s*\(/g;
 
 /**
  * Every durable-write call site in the scan roots, keyed `file` -> total count,
@@ -184,12 +187,12 @@ const WRITER_SITES: Record<
       "caller, that is a new finding.",
   },
   "src/server/integrations/bridge-copy.ts": {
-    sites: 2,
+    sites: 1,
     disposition: "out-of-scope",
     why:
       "#2358 PR 2b: the Linux AppImage's copy of the stdio bridge, under Tandem's " +
-      "own app-data root (bin/<version>/), written through one `wx` temp file and " +
-      "its `rename` (the script and its package.json marker share the helper). No " +
+      "own app-data root (bin/<version>/), written through `publishFile` (one `wx` " +
+      "temp file and its `rename`; the script and its package.json marker share the call). No " +
       "read-modify-write cycle and never a Claude config file — named in the #1599 " +
       "entry in docs/security.md so the accepted scope is unchanged.",
   },
@@ -221,10 +224,11 @@ const WRITER_SITES: Record<
       "#1599 entry in docs/security.md so the accepted scope is unchanged.",
   },
   "src/cli/rotate-token.ts": {
-    sites: 4,
+    sites: 2,
     disposition: "out-of-scope",
     why:
-      "Writes the auth token FILE (write plus restore-on-failure), never a config " +
+      "Writes the auth token FILE (write plus restore-on-failure, each one " +
+      "`publishFile` call), never a config " +
       "file. This separation is the invariant the acceptance rests on — see " +
       "TOKEN_FILE_REFERENCES below.",
   },
@@ -296,7 +300,7 @@ const CONFIG_API_REFERENCES = [
  * deliberate widening in `docs/security.md`'s accepted entry.
  */
 const DURABLE_WRITER_FILES: Record<string, number> = {
-  "src/cli/rotate-token.ts": 4,
+  "src/cli/rotate-token.ts": 2,
   // ADR-060: both files write Tandem's own app-data root (`acp-settings.json`
   // and `managed-agent.json`), never a Claude or OpenCode user config file.
   "src/server/acp/acp-settings.ts": 1,
@@ -340,11 +344,18 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // not been shown), a temp `writeFile` plus a `rename`, in the per-path
   // doc-backups folder. Tandem's OWN app-data root, never a Claude config
   // file, so the accepted #1599 scope is unchanged.
-  "src/server/file-io/doc-backup.ts": 4,
+  "src/server/file-io/doc-backup.ts": 3,
   // A2a: the handle `flushCopiedFile` opens to fsync a file `copyFile` just
   // made (the app-data migration, a preserved partial envelope). It writes
   // nothing, so the accepted #1599 scope is unchanged.
   "src/server/file-io/flush-copy.ts": 1,
+  // The shared temp-then-rename helper (tech-debt plan A2b): a write and a
+  // rename in each of its two forms. It writes where its caller says and holds no path of its own, so
+  // what it can reach is its callers' rows: the licence grace record, the
+  // chat-answerer setting, the kept-edits list, the bridge copy and the token
+  // file. None is a Claude config file, and a NEW caller shows up as a changed
+  // count in its own file, here or in `WRITER_SITES`.
+  "src/server/file-io/publish-file.ts": 4,
   "src/server/file-io/index.ts": 2,
   // #2266: `hardenPrivateDir`'s `O_RDONLY | O_DIRECTORY | O_NOFOLLOW` open of
   // an app-data store DIRECTORY, so it can `fchmod` the descriptor. The idiom
@@ -361,7 +372,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/integrations/opencode-plugin-file.ts": 3,
   "src/server/integrations/storage.ts": 8,
   // #2198: `v1-walkthrough.json`, same app-data root, never a Claude config.
-  "src/server/integrations/bridge-copy.ts": 2,
+  "src/server/integrations/bridge-copy.ts": 1,
   "src/server/integrations/walkthrough.ts": 1,
   // #2195: `launcher-settings.json` (start mode and lifetime of Tandem's
   // Claude), through `atomicWriteConfigFile`. Tandem's OWN app-data root, never
@@ -379,7 +390,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // #2231: `license-grace.json` (the licence grace period's first-failure
   // record), a temp-file write plus a rename, in Tandem's own app-data root —
   // never a Claude config file, so the accepted #1599 scope is unchanged.
-  "src/server/license/grace.ts": 2,
+  "src/server/license/grace.ts": 1,
   "src/server/license/license-state.ts": 2,
   "src/server/mcp/annotations.ts": 1,
   // ADR-057 PR 4: the compare view's bounded READ, an `fs.open` with
@@ -420,7 +431,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // #1123: `chat-answerer.json` (who answers chat: Claude or the local model).
   // Two `atomicWriteConfigFile` calls (the local write, and the async Claude
   // write that is the last fallback) plus the synchronous Claude write's
-  // `openSync` + `renameSync` (temp then rename, so the disk says Claude
+  // `publishFileSync` (temp then rename, so the disk says Claude
   // before the route answers), and the `renameSync` of Tandem's own removal of
   // the file to its `.removed-by-tandem` marker in the same directory, plus
   // the `openSync` that leaves an empty marker when only the delete worked
@@ -428,7 +439,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // rename to the marker fails (#1123 A2, R7.3). Its `fs.rmSync` calls name no
   // counted idiom. Tandem's OWN app-data root, never a Claude config file, so
   // the accepted #1599 scope is unchanged.
-  "src/server/models/chat-answerer.ts": 7,
+  "src/server/models/chat-answerer.ts": 6,
   "src/server/models/store.ts": 1,
   // `codex-wake.json` (whether Tandem may wake a Codex the user opened),
   // through `atomicWriteConfigFile`. Tandem's OWN app-data root, never a Claude

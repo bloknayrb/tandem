@@ -27,20 +27,10 @@
  */
 
 import { randomUUID } from "node:crypto";
-import {
-  chmod,
-  lstat,
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, rm, unlink } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { isOlderSemver } from "../../shared/semver-order.js";
-import { FLUSHED_0600_WX, tolerateFlushUnsupported } from "../file-io/flush-unsupported.js";
+import { publishFile } from "../file-io/publish-file.js";
 
 /** `bin/<version>`: a semver-shaped single path component, never a separator or `..`. */
 const VERSION_DIR_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?$/;
@@ -118,15 +108,7 @@ async function reapStaleTemps(dir: string): Promise<void> {
 /** Write `content` to `dest` through a fresh `wx` temp and a rename. */
 async function replaceFile(dir: string, stem: string, dest: string, content: Buffer | string) {
   const tmp = join(dir, `.${stem}-${randomUUID()}.tmp`);
-  try {
-    // `wx`: never through a pre-planted file or link at the temp name.
-    await tolerateFlushUnsupported(writeFile(tmp, content, FLUSHED_0600_WX));
-    await chmod(tmp, 0o600);
-    await rename(tmp, dest);
-  } catch (err) {
-    await unlink(tmp).catch(() => {});
-    throw err;
-  }
+  await publishFile(tmp, dest, content);
 }
 
 /**
