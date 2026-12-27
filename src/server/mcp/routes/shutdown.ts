@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 
 import { API_SHUTDOWN } from "../../../shared/api-paths.js";
 import { isLoopback } from "../../auth/middleware.js";
-import { isLocalhostOrigin } from "../api-routes.js";
+import { isLocalhostOrigin } from "../origin-checks.js";
 import type { Handler } from "./_shared.js";
 
 /** Dependencies injected by the entry point (`src/server/index.ts`). */

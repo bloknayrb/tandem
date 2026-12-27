@@ -61,7 +61,7 @@ import { LICENSE_REQUIRED } from "../../shared/license-copy.js";
 import { generateEventId } from "../../shared/utils.js";
 import { isLoopback } from "../auth/middleware.js";
 import { aiRefusal } from "../license/ai-refusal.js";
-import { isHostAllowed, isLocalhostOrigin } from "../mcp/api-routes.js";
+import { isHostAllowed, isLocalhostOrigin } from "../mcp/origin-checks.js";
 import {
   forgetOpencodeWatch,
   isOpencodeWatch,
