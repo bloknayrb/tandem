@@ -12,10 +12,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appendClaudeChatMessage,
-  markUserChatRead,
   onTandemReply,
   REPLY_TO_UNMATCHED_WARNING,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/chat/writes.js";
+import { markUserChatRead } from "../../src/server/mcp/awareness.js";
 import { registerChannelRoutes } from "../../src/server/mcp/channel-routes.js";
 import {
   isGreetingReply,

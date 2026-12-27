@@ -70,9 +70,10 @@ export function makeStdinGoneHandler(
   return () => {
     // A child whose stdin refuses writes can never be woken again, alive or
     // not: end it and let the exit handler run the restart ladder. Identity- and
-    // liveness-guarded like the resets at :1104-1109; try/catch because this
+    // liveness-guarded like the identity resets in `spawnOnce`'s exit handler
+    // (supervisor.ts); try/catch because this
     // runs inside a stream 'error' emit and a throw here IS an
-    // uncaughtException (the :1221-1230 hazard, measured in probe-a5-r1/p2-throw.mjs).
+    // uncaughtException (the stream-emit throw hazard, measured in probe-a5-r1/p2-throw.mjs).
     // ZERO-ARG on purpose. Root tsconfig sets `noUnusedParameters: true` and
     // tsconfig.server.json extends it, so naming an unread `err` here is a
     // day-one TS6133 (measured on the repo's own toolchain: typescript 5.9.3,

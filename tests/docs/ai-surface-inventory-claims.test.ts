@@ -65,10 +65,10 @@ describe("AI surface inventory (#1346 discovery)", () => {
    * function; the surface gate's chat check has exactly one place to live only
    * for as long as that stays true.
    */
-  it("chat has exactly one write choke point, with the three callers the doc names", () => {
+  it("chat has exactly one write choke point, with exactly four callers", () => {
     const callers = sourcesUnder("src")
       .filter(({ path, src }) => {
-        if (path.endsWith("src/server/mcp/awareness.ts")) return false; // the definition
+        if (path.endsWith("src/server/chat/writes.ts")) return false; // the definition
         return /\bappendClaudeChatMessage\s*\(/.test(stripComments(src));
       })
       .map(({ path }) => path)
@@ -86,24 +86,29 @@ describe("AI surface inventory (#1346 discovery)", () => {
       // #1123 part B, R11: Tandem's line at the user's own switch back to
       // Claude, a notice routed through the choke point (licence-refused).
       "src/server/local-period-wiring.ts",
+      // `tandem_reply`, pinned to one call below.
+      "src/server/mcp/awareness.ts",
       "src/server/mcp/channel-routes.ts",
     ]);
 
-    // The third caller is inside the defining module (`tandem_reply`). Asserting
-    // it by shape is not enough: excluding the whole module would make a FOURTH
-    // chat write added here — the likeliest place for one — invisible to the test
-    // whose job is catching exactly that. So count the call sites instead, and
-    // pin which tool the one call belongs to.
+    // A file in that list is not enough for the module that registers
+    // `tandem_reply`: a SECOND chat write added there, the likeliest place for
+    // one, would leave the list unchanged. So count its call sites, and pin
+    // which tool the one call belongs to.
     const awareness = stripComments(read("src", "server", "mcp", "awareness.ts"));
     const callSites = awareness.match(/\bappendClaudeChatMessage\s*\(/g) ?? [];
-    const definition = /export function appendClaudeChatMessage\s*\(/.test(awareness) ? 1 : 0;
     expect(
-      callSites.length - definition,
+      callSites.length,
       [
         "awareness.ts gained (or lost) an appendClaudeChatMessage call. A new one is a",
         "new AI chat write; add it to the 'AI surfaces' table in docs/licensing-explained.md.",
       ].join(" "),
     ).toBe(1);
+    // The defining module (`chat/writes.ts`, since the tech-debt plan's step
+    // D1) holds the definition and no call of its own.
+    const writes = stripComments(read("src", "server", "chat", "writes.ts"));
+    expect(writes.match(/\bappendClaudeChatMessage\s*\(/g) ?? []).toHaveLength(1);
+    expect(writes).toMatch(/export function appendClaudeChatMessage\s*\(/);
     expect(awareness).toMatch(/tandem_reply[\s\S]{0,600}appendClaudeChatMessage\s*\(/);
   });
 
@@ -151,7 +156,7 @@ describe("AI surface inventory (#1346 discovery)", () => {
       // row 1: POST + GET /mcp and stdio server mode
       "src/server/mcp/server.ts": /\baiRefusal\(\)/,
       // row 4: the chat write, and the shim's reply (the approval relay was deleted in #1885)
-      "src/server/mcp/awareness.ts": /\baiRefusal\(\)/,
+      "src/server/chat/writes.ts": /\baiRefusal\(\)/,
       "src/server/mcp/channel-routes.ts": /\baiRefusal\(\)/,
       // row 5: fan-out, SSE, wake socket, launcher spawn
       "src/server/events/queue.ts": /\baiRefusal\(\)/,

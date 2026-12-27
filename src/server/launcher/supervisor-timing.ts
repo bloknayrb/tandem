@@ -89,7 +89,7 @@ export const RESUME_CONFIRM_MS = 30_000;
  * within milliseconds of the exit.
  */
 export const EXIT_STREAM_DRAIN_MS = 1_000;
-export const RESTART_BACKOFFS_MS = [1_000, 5_000, 30_000];
+export const RESTART_BACKOFFS_MS: readonly number[] = [1_000, 5_000, 30_000];
 
 /** How long after a delivery kill (#1867/#1868) the status keeps reading
  * "restarting" while it waits for the exit that schedules the restart. Matches
