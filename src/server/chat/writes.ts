@@ -60,8 +60,9 @@ export function notifyTandemReply(sessionId: string | undefined, bound?: boolean
 }
 
 /**
- * Append an AI-authored chat message to CTRL_ROOM's chat map (single write path for
- * `tandem_reply`, local-model, and ACP replies). Tagged `withMcp` + `author:"claude"`.
+ * Append an AI-authored chat message to CTRL_ROOM's chat map. The single write path:
+ * `tandem_reply`, `/api/channel-reply`, the local-model collaborator and the
+ * local-period switch-back line. Tagged `withMcp` + `author:"claude"`.
  * Licence admission point (#1521): refused before Y.Doc access when unlicensed.
  */
 export function appendClaudeChatMessage(
