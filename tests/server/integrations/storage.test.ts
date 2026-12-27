@@ -329,6 +329,23 @@ describe("createIntegrationsStore", () => {
       expect(targetContent).toBe("");
     },
   );
+
+  it("leaves no temp file when the cross-device fallback's own write fails", async () => {
+    const store = createIntegrationsStore(tmpDir);
+    // A directory at the destination: the in-place write cannot open it.
+    await fs.promises.mkdir(store.filePath);
+    const rename = vi
+      .spyOn(fs.promises, "rename")
+      .mockRejectedValueOnce(Object.assign(new Error("cross-device"), { code: "EXDEV" }));
+    try {
+      await expect(store.write(emptyIntegrationsFile())).rejects.toThrow();
+      expect(rename).toHaveBeenCalledTimes(1);
+    } finally {
+      rename.mockRestore();
+    }
+    const left = (await fs.promises.readdir(tmpDir)).filter((name) => name.endsWith(".tmp"));
+    expect(left).toEqual([]);
+  });
 });
 
 describe("sweepBrokenIntegrationsBackupsOnStartup", () => {

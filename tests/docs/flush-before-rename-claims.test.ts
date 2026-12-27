@@ -94,26 +94,28 @@ const WRITE = /\b(?:writeFile|writeFileSync|copyFile|writeSync|writeAllThrough)\
 const FLUSH =
   /\bflush:\s*true\b|\bFLUSHED_0600_WX\b|\bflush\s*[,}]|\bflushHandle\s*\(|\bflushCopiedFile\s*\(|\.sync\s*\(\s*\)|\bfsyncSync\b/;
 
-/** `text` with every comment blanked, positions unchanged. */
+/**
+ * `text` with every comment blanked, positions unchanged.
+ *
+ * From the parsed tree, not a bare scanner: a scanner cannot tell the `}` that
+ * closes a template substitution from a block's, so after the first
+ * `${…}` it reads code as template text and keeps the comments in it.
+ */
 function stripComments(text: string): string {
-  const scanner = ts.createScanner(
-    ts.ScriptTarget.Latest,
-    false,
-    ts.LanguageVariant.Standard,
-    text,
-  );
-  let out = "";
-  let last = 0;
-  for (let tok = scanner.scan(); tok !== ts.SyntaxKind.EndOfFileToken; tok = scanner.scan()) {
-    const start = scanner.getTokenStart();
-    const end = scanner.getTokenEnd();
-    out += text.slice(last, start);
-    const comment =
-      tok === ts.SyntaxKind.SingleLineCommentTrivia || tok === ts.SyntaxKind.MultiLineCommentTrivia;
-    out += comment ? text.slice(start, end).replace(/[^\n]/g, " ") : text.slice(start, end);
-    last = end;
-  }
-  return out + text.slice(last);
+  const sf = ts.createSourceFile("x.ts", text, ts.ScriptTarget.Latest, true);
+  const out = text.split("");
+  const blank = (ranges: ts.CommentRange[] | undefined) => {
+    for (const { pos, end } of ranges ?? []) {
+      for (let i = pos; i < end; i++) if (out[i] !== "\n") out[i] = " ";
+    }
+  };
+  const visit = (node: ts.Node) => {
+    blank(ts.getLeadingCommentRanges(text, node.getFullStart()));
+    blank(ts.getTrailingCommentRanges(text, node.getEnd()));
+    for (const child of node.getChildren(sf)) visit(child);
+  };
+  visit(sf);
+  return out.join("");
 }
 
 /** A write whose own statement swallows its failure with `.catch(`: nothing relies on it. */
@@ -213,6 +215,23 @@ function judge(file: string, text: string, rows: Site[]): string[] {
   });
   return problems;
 }
+
+describe("stripComments", () => {
+  it("blanks a comment after a template substitution, and keeps a // inside a template", () => {
+    const code = [
+      "const a = `${x}-${y}`;",
+      "// await fh.sync()",
+      "const url = `https://example.com/${a}`; /* flush: true */",
+      "const b = { c: `${a}` }; // flushHandle(",
+      "",
+    ].join("\n");
+    const stripped = stripComments(code);
+    expect(stripped).toHaveLength(code.length);
+    expect(stripped).not.toMatch(/sync|flush/);
+    expect(stripped).toContain("`https://example.com/${a}`");
+    expect(stripped.split("\n")).toHaveLength(code.split("\n").length);
+  });
+});
 
 describe("temp-then-rename writers flush before the rename", () => {
   it("every rename call in src/ is classified, and every writer flushes", () => {

@@ -253,16 +253,15 @@ export async function atomicWriteConfigFile(filePath: string, content: string): 
   try {
     await fs.promises.rename(tmp, filePath);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EXDEV") {
+    // The temp file holds the full content, perhaps a secret: it goes whether
+    // the in-place write below succeeds or throws.
+    try {
+      if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
       await writeViaOpen(filePath, content);
+    } finally {
       await fs.promises.unlink(tmp).catch(() => {
         /* best-effort tmp cleanup */
       });
-    } else {
-      await fs.promises.unlink(tmp).catch(() => {
-        /* best-effort tmp cleanup */
-      });
-      throw err;
     }
   }
 
