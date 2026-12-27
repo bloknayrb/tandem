@@ -59,11 +59,22 @@ function markName(name: string, attrs: unknown): string {
 const marker = (schema: Schema, name: string, attrs: Attrs): string =>
   `⟨${name}${setAttrs(schema, name, attrs)}⟩`;
 
-/** Is this node where the walk stops: a text block, or a node with no content? */
+/** Is this node where the walk stops: a text block, or a node that takes no content? */
 function isLeafName(schema: Schema, name: string): boolean {
   const type = schema.nodes[name];
   return !type || type.isTextblock || type.isLeaf;
 }
+
+/** A container with nothing in it, so that one reader dropping it shows. */
+const emptyContainer = (path: string[], name: string): Leaf => ({
+  path: path.join(">"),
+  type: `${name} (empty)`,
+  attrs: "",
+  text: "",
+  language: null,
+  mathFence: null,
+  marks: [],
+});
 
 /** The leaves of `md` as a paste into `editor` reads it, into `target`. */
 export function pastedLeaves(editor: Editor, md: string, target: PlainPasteTarget = {}): Leaf[] {
@@ -94,6 +105,7 @@ export function pastedLeaves(editor: Editor, md: string, target: PlainPasteTarge
       });
       return;
     }
+    if (node.childCount === 0) out.push(emptyContainer(path, name));
     node.forEach((child) => walk(child, [...path, name + setAttrs(schema, name, node.attrs)]));
   };
   slice?.content.forEach((node) => walk(node, []));
@@ -111,6 +123,7 @@ export function loadedLeaves(editor: Editor, md: string): Leaf[] {
       const name = child.nodeName;
       const attrs = child.getAttributes() as Attrs;
       if (!isLeafName(schema, name)) {
+        if (child.length === 0) out.push(emptyContainer(path, name));
         walk(child, [...path, name + setAttrs(schema, name, attrs)]);
         continue;
       }

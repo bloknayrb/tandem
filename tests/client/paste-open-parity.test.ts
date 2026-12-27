@@ -52,6 +52,8 @@ const SAMPLES: [string, string][] = [
   ["a quoted list, an empty quote line, then quoted text", "- a\n  > - b\n  >\n  > text\n- c"],
   ["a nested list ending in an empty item, then a blank line", "- a\n  -\n\n  more\n- c"],
   ["a nested list ending in an empty item, then text", "- a\n  - b\n  -\n- c"],
+  ["a used definition straight after a heading in an item", "- # H\n  [x]: /u\n- b\n\n[x]"],
+  ["a used definition between two blocks of an item", "- # H\n  [x]: /u\n  para\n- b\n\n[x]"],
   ["a used definition after a blank line in an item", "- a [x]\n\n  [x]: /u\n- b"],
   ["an empty item, then a blank line", "-\n\n- b"],
   ["a blank line after a nested list in a quote", "> - a\n>   - b\n>\n> - c"],
@@ -92,13 +94,23 @@ describe("pasted Markdown reads as the file loader reads it", () => {
         "outside a quote. The paste counts both, which is what the text says.",
       targets: ["md", "none"],
     },
-    "a used definition after a blank line in an item": {
-      why:
-        "The paste parser (markdown-it) takes a link definition that is used out of the " +
-        "text without leaving a block, so the blank line before it reads as one between " +
-        "the items; the file loader keeps it as a blank line inside the item.",
-      targets: ["md", "none"],
-    },
+    ...Object.fromEntries(
+      [
+        "a used definition straight after a heading in an item",
+        "a used definition between two blocks of an item",
+        "a used definition after a blank line in an item",
+      ].map((name) => [
+        name,
+        {
+          why:
+            "A link definition that is used: the file loader keeps the definition and the " +
+            "reference as written, the paste resolves the link and the definition leaves no " +
+            "block. After a blank line in an item, the paste then reads that blank line as " +
+            "one between the items.",
+          targets: ["md", "none"] as Target[],
+        },
+      ]),
+    ),
   };
   const differs = (name: string, target: Target): boolean =>
     KNOWN[name]?.targets.includes(target) ?? false;
@@ -178,6 +190,14 @@ describe("pasted Markdown reads as the file loader reads it", () => {
     for (const target of KNOWN[name].targets) {
       const [pasted, loaded] = read[target](md);
       expect(pasted, target).not.toEqual(loaded);
+    }
+  });
+
+  it("a used definition's own line is not a blank line", () => {
+    // markdown-it leaves no block for it, so the lines it took look like a gap.
+    for (const md of ["- # H\n  [x]: /u\n- b\n\n[x]", "- # H\n  [x]: /u\n  para\n- b\n\n[x]"]) {
+      const paths = pastedLeaves(editor, md, { format: "md" }).map((leaf) => leaf.path);
+      expect(paths.join(" ")).not.toContain("spread");
     }
   });
 

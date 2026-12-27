@@ -94,17 +94,6 @@ interface OpenList {
   quotes: number;
 }
 
-/** Reads a block inside `into`'s item: is there a blank line before it? */
-function noteItemBlock(into: OpenList, tok: MdToken): void {
-  if (!into.item || !tok.map || tok.nesting === -1 || tok.type === "inline") return;
-  if (tok.level === into.item.level + 1) {
-    if (into.end !== null && tok.map[0] > into.end) {
-      into.item.meta = { ...into.item.meta, spread: true };
-    }
-    into.end = tok.map[1];
-  }
-}
-
 /**
  * Is `line` blank as CommonMark has it (spaces and tabs only), after the `>`
  * of each of the `quotes` around the list? A `>` beyond those is a quote
@@ -119,13 +108,32 @@ function isBlankLine(line: string, quotes: number): boolean {
   return true;
 }
 
+/**
+ * Is one of the lines from `from` up to `to` blank? Lines no block claims are
+ * not all blank: a link definition that is used leaves no block behind.
+ */
+function blankBetween(into: OpenList, from: number, to: number, lines: string[]): boolean {
+  for (let at = from; at < to; at++) if (isBlankLine(lines[at], into.quotes)) return true;
+  return false;
+}
+
+/** Reads a block inside `into`'s item: is there a blank line before it? */
+function noteItemBlock(into: OpenList, tok: MdToken, lines: string[]): void {
+  if (!into.item || !tok.map || tok.nesting === -1 || tok.type === "inline") return;
+  if (tok.level === into.item.level + 1) {
+    if (into.end !== null && blankBetween(into, into.end, tok.map[0], lines)) {
+      into.item.meta = { ...into.item.meta, spread: true };
+    }
+    into.end = tok.map[1];
+  }
+}
+
 /** Is there a blank line between `into`'s last item and the one starting at `line`? */
 function gapBeforeItem(into: OpenList, line: number, lines: string[]): boolean {
   // The item's last block says where it ended: a code block or a quote that
   // runs up to this line holds the blank-looking lines before it. An item
   // with no block in it has only the line itself to go by.
-  if (into.end !== null) return line > into.end;
-  return line > 0 && isBlankLine(lines[line - 1], into.quotes);
+  return blankBetween(into, into.end ?? line - 1, line, lines);
 }
 
 /**
@@ -163,7 +171,7 @@ export function readListSpacing({ src, tokens }: MdCoreState): void {
         top.list.meta = { spread: true };
       }
       Object.assign(top, { item: tok, end: null });
-    } else if (top) noteItemBlock(top, tok);
+    } else if (top) noteItemBlock(top, tok, lines);
     if (/^(?:bullet|ordered)_list_open$/.test(tok.type)) {
       open.push({ list: tok, item: null, end: null, quotes });
     }
