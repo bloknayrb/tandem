@@ -126,7 +126,9 @@ export function markCss(): Declarations {
 /** One stylesheet rule for a class, from declarations each allowed for `kind`. */
 export function cssRule(kind: CssKind, className: string, decls: Declarations): string {
   if (!/^[a-z][a-z0-9-]*$/.test(className)) throw new RangeError("bad class");
-  for (const [p] of decls)
+  for (const [p, v] of decls) {
     if (!CSS_ALLOWED[kind].includes(p)) throw new RangeError(`${p} is not allowed on ${kind}`);
+    if (/[;{}\\]/.test(v)) throw new RangeError(`bad value for ${p}`);
+  }
   return `.${className}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
 }

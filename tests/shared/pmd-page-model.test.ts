@@ -171,6 +171,8 @@ describe("pieces", () => {
   it("refuses text the words leave uncovered at either end, and draws edge gaps with no width", () => {
     expect(blockModel("xab", [run(0, 1, [[1, 2, 0]])])).toBeNull();
     expect(blockModel("abx", [run(0, 1, [[0, 2, 0]])])).toBeNull();
+    expect(blockModel("\nab", [run(0, 1, [[1, 2, 0]])])).toBeNull();
+    expect(blockModel("ab\n", [run(0, 1, [[0, 2, 0]])])).toBeNull();
     const m = blockModel(" ab ", [run(0, 1, [[1, 2, 0]])])!;
     const p = pieces(m, "k");
     expect(p).toContainEqual({ kind: "zero", at: 0 });

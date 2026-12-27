@@ -73,6 +73,8 @@ export interface ModelBlock {
 
 /** Characters that may stand between two words of one line. */
 const GAP_CHAR = /^[ \t\n\u00a0]$/;
+/** Characters that may stand before a block's first word or after its last. */
+const EDGE_CHAR = /^[ \t\u00a0]$/;
 
 /**
  * The model of one block from its runs, or null when it cannot be drawn
@@ -133,8 +135,8 @@ function modelWord(
  * right-to-left text or a line drawn above its predecessor, is refused.
  */
 function inOrder(text: string, lines: readonly ModelLine[]): boolean {
-  const gapsOnly = (from: number, to: number) => {
-    for (let i = from; i < to; i++) if (!GAP_CHAR.test(text[i])) return false;
+  const gapsOnly = (from: number, to: number, chars = GAP_CHAR) => {
+    for (let i = from; i < to; i++) if (!chars.test(text[i])) return false;
     return true;
   };
   let prev: ModelWord | null = null;
@@ -148,11 +150,15 @@ function inOrder(text: string, lines: readonly ModelLine[]): boolean {
       prev = w;
     }
   }
+  // No soft line end at either end: drawn with no width, it could still end a line.
   return (
-    lines.length > 0 && gapsOnly(0, lines[0].words[0].from) && gapsOnly(prev?.to ?? 0, text.length)
+    lines.length > 0 &&
+    gapsOnly(0, lines[0].words[0].from, EDGE_CHAR) &&
+    gapsOnly(prev?.to ?? 0, text.length, EDGE_CHAR)
   );
 }
 
+/** A line strictly after another; a second column on the same page is refused (rule 8: columns unsupported). */
 function lineAfter(a: ModelLine, b: ModelLine): boolean {
   return b.page > a.page || (b.page === a.page && b.baseline > a.baseline);
 }

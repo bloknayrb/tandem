@@ -66,6 +66,7 @@ describe("page CSS (ADR-063 rule 9)", () => {
     expect(() => cssRule("gap", "x}y", [])).toThrow();
     expect(() => cssRule("gap", "ok", [["position", "absolute"]])).toThrow();
     expect(() => cssRule("gap", "ok", marginCss(1))).toThrow();
+    expect(() => cssRule("gap", "ok", [["letter-spacing", "1px;position:absolute"]])).toThrow();
   });
 
   it("writes lengths fine enough for a 1/64 px grid", () => {

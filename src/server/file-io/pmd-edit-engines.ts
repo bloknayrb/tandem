@@ -12,9 +12,9 @@
  * The window learns the answer from the pages reply's `editOnPages`, never
  * from a build define, so the shipped client needs no harness branch.
  *
- * What it does not stop is whoever controls the server's environment and
- * command line, the residual #2410 already accepts ("a process running as the
- * user"). `tests/server/pmd-edit-engines.test.ts` and
+ * What it does not stop is whoever sets both the server's command line and
+ * its environment, that is, code already running as the user, which can do
+ * anything Tandem does (docs/security.md, "A `.pmd`'s fonts in Tandem's window"). `tests/server/pmd-edit-engines.test.ts` and
  * `tests/scripts/models-dev-allowance-wiring.test.ts` pin the readers.
  */
 import { PMD_EDIT_ON_PAGES, type PmdPagesEngine } from "../../shared/pmd/edit-on-pages.js";

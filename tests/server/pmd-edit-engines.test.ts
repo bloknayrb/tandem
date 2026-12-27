@@ -72,7 +72,7 @@ describe("pmd edit harness wiring", () => {
     // the constant, and pmd-fonts-offered.ts takes only the type and the
     // pure helper, to which it always passes the switch's answer.
     const importers = files(join("src", "server")).filter((f) =>
-      /from\s+["'][./]*shared\/pmd\/edit-on-pages\.js["']/.test(readFileSync(f, "utf8")),
+      /shared\/pmd\/edit-on-pages(\.js)?["']/.test(readFileSync(f, "utf8")),
     );
     expect(importers.sort()).toEqual([
       join("src", "server", "file-io", "pmd-edit-engines.ts"),
