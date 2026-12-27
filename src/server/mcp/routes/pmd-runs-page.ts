@@ -96,7 +96,9 @@ async function answer(res: Response, entry: OpenPmd, l: Live | null, q: Query): 
   // The wait may have outlived the layout, or a conflict may have come.
   if ((await liveLayout(entry, key)) !== l) return stale(res);
   if (page.removed !== null && underConflict(id)) {
-    res.json({ ...(await withLiveLayout(id, l, whole)), without });
+    const drawn = await withLiveLayout(id, l, whole);
+    if ((await liveLayout(entry, key)) !== l) return stale(res);
+    res.json({ ...drawn, without });
     return;
   }
   res.json({ ...page, without });

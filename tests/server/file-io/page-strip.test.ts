@@ -91,11 +91,12 @@ describe("stripPage on the samples", () => {
   it("removes a link's underline with its block, and keeps a heading's rule", () => {
     const { layout, runs } = laidOut("tests/fixtures/pmd/report.pmd");
     const svg = layout.page(0);
-    const links = runs.pages[0].marks.filter((m) => m.kind === "link");
+    const marks = runs.pages[0].marks ?? [];
+    const links = marks.filter((m) => m.kind === "link");
     expect(links.length).toBeGreaterThan(0);
     const out = stripPage(svg, runs.pages[0], leftOn(runs, 0));
     // Every rect inside a link's box went; the white sheet stays.
-    const underlines = runs.pages[0].marks.filter(
+    const underlines = marks.filter(
       (m) =>
         m.kind === "rect" &&
         links.some(
@@ -212,6 +213,52 @@ describe("stripPage fails closed", () => {
       [rect(mark.x, mark.y, mark.w, mark.h, "ffe98a")],
     );
     expect(stripPage(marked.svg, marked.page, new Map([[0, 5]])).removed).toBeNull();
+  });
+
+  it("draws whole for a box over a left-out line's text that no rule places", () => {
+    // Half a size tall, over the first line's glyphs: neither a highlight nor a line.
+    const box = { x: 70000, y: 95000, w: 20000, h: 5000 };
+    const { page, svg } = twoLines(
+      [{ kind: "rect", ...box, colour: "ffe98a", comment: true }],
+      [rect(box.x, box.y, box.w, box.h, "ffe98a")],
+    );
+    expect(stripPage(svg, page, new Map([[0, 5]])).removed).toBeNull();
+    // The same box beside the text (a quote's bar) or under it (a rule) stays.
+    for (const keep of [
+      { x: 60000, y: 90000, w: 2000, h: 12000 },
+      { x: 70000, y: 104000, w: 200000, h: 500 },
+    ]) {
+      const kept = twoLines(
+        [{ kind: "rect", ...keep, colour: "999999", comment: false }],
+        [rect(keep.x, keep.y, keep.w, keep.h, "999999")],
+      );
+      const out = stripPage(kept.svg, kept.page, new Map([[0, 5]]));
+      expect(out.removed).toEqual([5]);
+      expect(rectLines(out.svg)).toHaveLength(1);
+    }
+  });
+
+  it("draws whole for a strike-through or highlight inside a left-out block's link", () => {
+    const box = { x: 70000, y: 89000, w: 40000, h: 14000 };
+    for (const inner of [
+      { x: 70000, y: 96600, w: 15000, h: 525 },
+      { x: 70000, y: 90000, w: 15000, h: 12000 },
+    ]) {
+      const { page, svg } = twoLines(
+        [
+          { kind: "link", ...box },
+          { kind: "rect", ...inner, colour: "000000", comment: false },
+        ],
+        [rect(inner.x, inner.y, inner.w, inner.h, "000000")],
+      );
+      expect(stripPage(svg, page, new Map([[0, 5]])).removed).toBeNull();
+    }
+  });
+
+  it("draws whole when the page's marks could not be read", () => {
+    const { page, svg } = twoLines(null);
+    expect(stripPage(svg, page, new Map([[0, 5]])).removed).toBeNull();
+    expect(stripPage(svg, page, new Map()).removed).toEqual([]);
   });
 
   it("never credits a kept line's highlight to a left-out one, nested lines included", () => {

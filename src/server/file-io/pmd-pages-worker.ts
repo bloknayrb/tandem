@@ -435,8 +435,14 @@ function pageWithoutReply(
   const runs = keptRuns.get(token);
   const entry = kept.get(key);
   if (!runs || runs.key !== key || !entry) return { id, ok: false, failure: "gone" };
-  keep(key, entry);
-  const byOrdinal = new Map((runs.runs?.blocks ?? []).map((b) => [b.ordinal, b]));
+  keep(key, entry); // in use, as runsReply keeps it
+  keptRuns.delete(token);
+  keptRuns.set(token, runs);
+  const svg = entry.layout.page(index);
+  const hits = entry.hits ? { hits: pageOf(entry, index) } : {};
+  // Runs that could not be read: the page whole, never a refusal of the list.
+  if (!runs.runs) return { id, ok: true, svg, removed: null, ...hits };
+  const byOrdinal = new Map(runs.runs.blocks.map((b) => [b.ordinal, b]));
   const left = new Map<number, number>();
   for (const o of message.without) {
     const block = byOrdinal.get(o);
@@ -445,9 +451,7 @@ function pageWithoutReply(
       if (r.page === index) left.set(block.firstWord[i], o);
     });
   }
-  const page = runs.runs?.pages[index];
-  const svg = entry.layout.page(index);
-  const hits = entry.hits ? { hits: pageOf(entry, index) } : {};
+  const page = runs.runs.pages[index];
   if (!page) return { id, ok: true, svg, removed: null, ...hits };
   return { id, ok: true, ...stripPage(svg, page, left), ...hits };
 }

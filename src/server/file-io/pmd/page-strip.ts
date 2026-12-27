@@ -10,18 +10,22 @@
  * record rect's box. Any disagreement, and any error, draws the page whole.
  *
  * A rect goes with a left-out block only when that block alone owns it and it
- * is a known decoration of it: inside a `link`'s box (an underline, gap rects
- * included), or a file comment's highlight. Owners come from every text line
+ * is a known decoration of it: an underline inside a `link`'s box (gap rects
+ * included: thin, at or below the baseline), or a file comment's highlight. Owners come from every text line
  * on the page, nested and unmatched ones included, so a list item's highlight
  * next to a left-out paragraph is never taken for the paragraph's. Any other
  * rect a left-out block owns (a strike-through, a `:mark`), or
- * one it shares with another block, draws the page whole: nothing unknown is
- * removed by guesswork, and nothing is drawn twice. A block's background (a
+ * one it shares with another block, or one near a left-out line that no rule
+ * places (neither tall over a baseline nor thin beside one), draws the page
+ * whole: nothing unknown is removed by guesswork or left behind, and nothing
+ * is drawn twice. So does a page whose marks could not be read. A block's background (a
  * tall box padded left of its text) stays: the editor draws its text over it.
  */
 
 import { checkPageSvg } from "./layout-engine.js";
 import type { RecordBox, RecordMark, RecordPage, RecordRun } from "./record-runs.js";
+
+type RecordRect = Extract<RecordMark, { kind: "rect" }>;
 
 /** A run's owner when it is not a left-out block: kept, drawn by the engine. */
 const KEPT = -1;
@@ -88,6 +92,7 @@ function strip(svg: string, page: RecordPage, left: Map<number, number>): Stripp
   }
   const drop = new Set<number>();
   const owners = dropWords(lines, runLines, page.runs, left, drop);
+  if (!page.marks) whole();
   dropRects(lines, rectLines, page.marks, owners, drop);
   const out = lines.filter((_, i) => !drop.has(i)).join("\n");
   if (!checkPageSvg(out)) whole();
@@ -233,6 +238,53 @@ function linksAround(
   return out;
 }
 
+/**
+ * True when the rect stays (no left-out block owns it, or it is a
+ * background); false only for a known decoration of one left-out block
+ * alone; anything else draws the page whole.
+ */
+function keepsRect(rect: RecordRect, link: RecordBox[], index: Lines): boolean {
+  const owned = new Set<number>();
+  for (const l of link.length ? link : [rect])
+    for (const o of ownersOf(l, index.around(l))) owned.add(o);
+  const near = index.around(rect);
+  if (owned.size === 0 && near.some((l) => l.owner !== KEPT && touches(rect, l))) whole();
+  if (![...owned].some((o) => o !== KEPT) || isBackground(rect, near)) return true;
+  if (owned.size > 1) whole();
+  if (link.length && !isUnderline(rect, near, owned)) whole();
+  if (!link.length && !rect.comment) whole();
+  return false;
+}
+
+/**
+ * Whether a box reaches over a line's text: past its first word, and into the
+ * band from a size above its baseline to a quarter below. A rule under a
+ * heading and a quote's bar left of its text do not, and stay, as a
+ * background does.
+ */
+function touches(box: RecordBox, l: Line): boolean {
+  return (
+    box.x + box.w > l.firstX &&
+    box.y <= l.baseline + 0.25 * l.size &&
+    box.y + box.h >= l.baseline - l.size
+  );
+}
+
+/**
+ * A thin rect at or just below the baseline of a line of the one block that
+ * owns its link: an underline or its gap rect, never a strike-through above
+ * the baseline or a highlight.
+ */
+function isUnderline(rect: RecordBox, near: Line[], owned: Set<number>): boolean {
+  return near.some(
+    (l) =>
+      owned.has(l.owner) &&
+      rect.h <= 0.1 * l.size &&
+      rect.y >= l.baseline &&
+      rect.y <= l.baseline + 0.25 * l.size,
+  );
+}
+
 function inside(a: RecordBox, b: RecordBox): boolean {
   return a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
 }
@@ -253,12 +305,7 @@ function dropRects(
   const maxLinkH = links.reduce((m, l) => Math.max(m, l.h), 0);
   rects.forEach((rect, k) => {
     const link = linksAround(links, rect, maxLinkH, budget).filter((l) => inside(rect, l));
-    const owned = new Set<number>();
-    for (const l of link.length ? link : [rect])
-      for (const o of ownersOf(l, index.around(l))) owned.add(o);
-    if (![...owned].some((o) => o !== KEPT) || isBackground(rect, index.around(rect))) return;
-    if (owned.size > 1) whole();
-    if (!link.length && !rect.comment) whole();
+    if (keepsRect(rect, link, index)) return;
     const m = RECT_LINE.exec(lines[rectLines[k]]);
     if (
       !m ||

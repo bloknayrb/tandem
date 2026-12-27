@@ -130,6 +130,23 @@ describe("readRuns", () => {
     for (const kind of names ?? []) expect(RECORD_KINDS).toContain(kind);
   });
 
+  it("reads a page's marks, and a bad one only costs that page its marks", () => {
+    const ok = readRuns(
+      `${HEAD}rect 1 2 3 4 ffe98a\ncomment 1 2 3 4 note\nlink 5 6 7 8 https://x\npage 1 1 ii\nrect 1 2 -3 4 000000\n`,
+    );
+    expect(ok.pages[0].marks).toEqual([
+      { kind: "rect", x: 1, y: 2, w: 3, h: 4, colour: "ffe98a", comment: true },
+      { kind: "link", x: 5, y: 6, w: 7, h: 8 },
+    ]);
+    expect(ok.pages[1].marks).toBeNull();
+    // A mark before any page: no page's marks are trusted, but the runs stand.
+    const early = readRuns(
+      `version 1\nrect 1 2 3 4 000000\n${HEAD.slice("version 1\n".length)}font 0 11000 000000\ntext 1 1 a\n`,
+    );
+    expect(early.pages[0].marks).toBeNull();
+    expect(early.pages[0].runs).toHaveLength(1);
+  });
+
   it("keeps the font across a page line", () => {
     const runs = readRuns(`${HEAD}font 0 11000 000000\ntext 1 1 a\npage 1 1 ii\ntext 2 1 b\n`);
     expect(runs.pages[1].runs[0].size).toBe(runs.pages[0].runs[0].size);
