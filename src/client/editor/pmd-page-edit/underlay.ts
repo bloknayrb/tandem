@@ -173,8 +173,9 @@ export class UnderlayLayer {
         this.watch = new ResizeObserver(() => this.place(view));
         this.watch.observe(view.dom);
         // The editor is centred in its column: a column that narrows or
-        // widens (a panel opening) moves it without resizing it.
-        this.watch.observe(parent);
+        // widens (a panel opening, a page zoom that narrows the viewport)
+        // moves it without resizing it, so every box around it is watched.
+        for (let up: Element | null = parent; up; up = up.parentElement) this.watch.observe(up);
       }
     }
     this.place(view);
@@ -185,6 +186,14 @@ export class UnderlayLayer {
     if (!this.el) return;
     this.el.style.left = `${view.dom.offsetLeft}px`;
     this.el.style.top = `${view.dom.offsetTop}px`;
+    // offsetLeft/Top are whole pixels; a centred editor sits at a fraction.
+    // Rects are in viewport pixels (a page zoom scales them), styles are not.
+    const want = view.dom.getBoundingClientRect();
+    const got = this.el.getBoundingClientRect();
+    const scale = this.el.offsetWidth > 0 ? got.width / this.el.offsetWidth : 1;
+    if (!(scale > 0)) return;
+    this.el.style.left = `${view.dom.offsetLeft + (want.left - got.left) / scale}px`;
+    this.el.style.top = `${view.dom.offsetTop + (want.top - got.top) / scale}px`;
   }
 
   remove(): void {
