@@ -17,20 +17,21 @@ import {
   SIDECAR_SIGNAL_ENV_KEYS,
   TANDEM_SECRET_ENV_KEYS,
 } from "../../../src/server/launcher/child-env.js";
-import { describePermissionDenials } from "../../../src/server/launcher/cli-verdicts.js";
-import { resolveRouteCwd, resolveSafeCwd } from "../../../src/server/launcher/safe-cwd.js";
 import {
   attachChildStreamErrorHandlers,
-  buildClaudeArgs,
-  createLineFramer,
-  createSupervisor,
-  homeCwd,
   makeStdinGoneHandler,
-  RESUME_CONFIRM_MS,
+} from "../../../src/server/launcher/child-streams.js";
+import {
   saysNoConversation,
   sessionCwdMatches,
   shouldClearSession,
-} from "../../../src/server/launcher/supervisor.js";
+} from "../../../src/server/launcher/cli-results.js";
+import { describePermissionDenials } from "../../../src/server/launcher/cli-verdicts.js";
+import { createLineFramer } from "../../../src/server/launcher/line-framer.js";
+import { resolveRouteCwd, resolveSafeCwd } from "../../../src/server/launcher/safe-cwd.js";
+import { buildClaudeArgs, homeCwd } from "../../../src/server/launcher/spawn-args.js";
+import { createSupervisor } from "../../../src/server/launcher/supervisor.js";
+import { RESUME_CONFIRM_MS } from "../../../src/server/launcher/supervisor-timing.js";
 import {
   CLAUDE_STREAM_JSON_FLAGS,
   TANDEM_CLASSIFIER_GATED_TOOLS,
@@ -1506,7 +1507,7 @@ describe("attachChildStreamErrorHandlers — a child-stdin write error is a chil
         .match(/^\s*/)![0],
     );
     // NOT `src.indexOf("attachChildStreamErrorHandlers(")` — that matches the
-    // helper's own DECLARATION above spawnOnce, so the forbidden placement
+    // helper's import (its declaration is in child-streams.ts), so the forbidden placement
     // (the call moved below the bootstrap write) still measures GREEN.
     // Compare LINE INDICES of the two statements, using `line` above.
     const lines = src.split("\n");

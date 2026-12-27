@@ -1,4 +1,5 @@
-import type { StartOrWakeCause, Supervisor } from "../launcher/supervisor.js";
+import type { StartOrWakeCause } from "../launcher/supervisor-options.js";
+import type { Supervisor } from "../launcher/supervisor-types.js";
 import { requestOwnershipPublish } from "../ownership-publish.js";
 import {
   noteFailedBind,

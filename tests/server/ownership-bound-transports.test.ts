@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Supervisor } from "../../src/server/launcher/supervisor.js";
+import type { Supervisor } from "../../src/server/launcher/supervisor-types.js";
 import {
   boundTransportKinds,
   closeMcpSession,

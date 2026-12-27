@@ -21,7 +21,7 @@ import {
   setDeliveryRoundSeam,
 } from "../../src/server/events/delivery-state.js";
 import { resetForTesting, subscribe, unsubscribe } from "../../src/server/events/queue.js";
-import type { Supervisor } from "../../src/server/launcher/supervisor.js";
+import type { Supervisor } from "../../src/server/launcher/supervisor-types.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
 import { allocPort } from "../helpers/alloc-port.js";
 

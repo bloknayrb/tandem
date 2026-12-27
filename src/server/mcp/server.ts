@@ -798,7 +798,7 @@ function snapshotToolCount(server: McpServer): number | null {
 export interface LauncherWiring {
   /** Late-bound: the supervisor is created in `src/server/index.ts` *after*
    * this function returns. Routes call this getter on each request. */
-  getSupervisor: () => import("../launcher/supervisor.js").Supervisor | null;
+  getSupervisor: () => import("../launcher/supervisor-types.js").Supervisor | null;
   /** Why the supervisor is null. Surfaced in `GET /api/launcher/status`. */
   unavailableReason: () => import("../../shared/launcher/contract.js").LauncherUnavailableReason;
   /** Create + start the supervisor from null. Only reachable via

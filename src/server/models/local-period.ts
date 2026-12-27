@@ -232,7 +232,7 @@ export function selectionMayBeHanded(documentId: string, stamp: unknown): boolea
 
 // --- Switch handling ------------------------------------------------------------
 
-/** What the supervisor is told (`launcher/supervisor.ts`'s `localPeriod` seam). */
+/** What the supervisor is told (the supervisor's `localPeriod` seam, `launcher/supervisor-options.ts`). */
 export type LocalPeriodChange = { to: "local" } | { to: "claude"; asked: boolean };
 
 /** What the switch needs from layers this module must not import. */

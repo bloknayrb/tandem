@@ -39,11 +39,11 @@ import {
   _resetLauncherGateForTests,
   registerLauncherRoutes,
 } from "../../../src/server/launcher/api-routes.js";
+import { createSupervisor } from "../../../src/server/launcher/supervisor.js";
 import {
-  createSupervisor,
   LicenseRefusedError,
   type Supervisor,
-} from "../../../src/server/launcher/supervisor.js";
+} from "../../../src/server/launcher/supervisor-types.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import { TAURI_HOSTNAME } from "../../../src/shared/constants.js";
 import {

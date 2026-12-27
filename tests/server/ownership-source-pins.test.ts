@@ -6,6 +6,10 @@ import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server
 import { allocPort } from "../helpers/alloc-port.js";
 import { filesMentioning, SRC_FILES, stripComments } from "../helpers/src-tree.js";
 
+// The supervisor's options and public types (tech-debt plan D4 step 0).
+const SUPERVISOR_OPTIONS = "src/server/launcher/supervisor-options.ts";
+const SUPERVISOR_TYPES = "src/server/launcher/supervisor-types.ts";
+
 /**
  * Source and wire pins the ownership identity rests on (#2358, ADR-054).
  */
@@ -508,6 +512,8 @@ describe("no server log line prints a raw session id", () => {
     "src/server/mcp/transport-registry.ts",
     "src/server/sessions/ownership.ts",
     "src/server/launcher/supervisor.ts",
+    // Moved out of supervisor.ts with its two console.error calls (D4 step 0).
+    "src/server/launcher/child-streams.ts",
   ];
   const ID_SHAPED = /(?:^|[^A-Za-z])(?:[a-z]*[sS]essionId|clientId|ownerId|sid|id)\b/;
   const WRAPPED = /^sessionIdForLog\(/;
@@ -1014,10 +1020,14 @@ describe("Tandem's Claude's presence has one writer per field (#2358 PR 3b-1, R2
     const readers = [...SRC_FILES.entries()]
       .filter(([, text]) => text.includes("diagnosticsForTests"))
       .map(([file, text]) => [file, text.match(/diagnosticsForTests/g)?.length ?? 0] as const);
-    // Declared on `TandemPresenceSeam` and defined on the seam object: two
-    // mentions, both in supervisor.ts. A route, tool or log line reading it
+    // Declared on `TandemPresenceSeam` (supervisor-options.ts, a file of
+    // declarations only, pinned below) and defined on the seam object in
+    // supervisor.ts: one mention each. A route, tool or log line reading it
     // would add a mention here or a file below.
-    expect(readers).toEqual([["src/server/launcher/supervisor.ts", 2]]);
+    expect(readers.sort()).toEqual([
+      ["src/server/launcher/supervisor-options.ts", 1],
+      ["src/server/launcher/supervisor.ts", 1],
+    ]);
   });
 
   it("R2.8's order: noteOwnerHandleBind records the transport's bind synchronously after confirmBind", () => {
@@ -1040,7 +1050,56 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
   // reference passed on without being called, bracket access and a
   // destructuring (including in a parameter), all of which name the token.
   const SUPERVISOR = "src/server/launcher/supervisor.ts";
+  // The supervisor's options and public types, moved out of supervisor.ts
+  // (tech-debt plan D4 step 0). They name the entry points as members of
+  // interfaces, and the test below holds them to declarations only, so
+  // leaving the one that names a token out of its "who names this" list
+  // hides no caller.
   const OWNERSHIP = "src/server/sessions/ownership.ts";
+
+  it("the supervisor's two declaration files hold no code that could call anything", () => {
+    // Everything in them is an interface, a type alias, a constant set of
+    // strings, or one of the two error classes, whose only statements are a
+    // `super(...)` call and assignments to `this`.
+    for (const file of [SUPERVISOR_OPTIONS, SUPERVISOR_TYPES]) {
+      const sf = ts.createSourceFile(
+        file,
+        SRC_FILES.get(file) as string,
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const calls: string[] = [];
+      const visit = (node: ts.Node): void => {
+        if (ts.isCallExpression(node) || ts.isNewExpression(node)) calls.push(node.getText());
+        if (
+          ts.isFunctionDeclaration(node) ||
+          ts.isArrowFunction(node) ||
+          ts.isFunctionExpression(node)
+        ) {
+          calls.push(`function ${node.getText().slice(0, 40)}`);
+        }
+        if (ts.isMethodDeclaration(node) || ts.isGetAccessor(node) || ts.isSetAccessor(node)) {
+          calls.push(`member ${node.getText().slice(0, 40)}`);
+        }
+        if (ts.isTaggedTemplateExpression(node) || ts.isClassStaticBlockDeclaration(node)) {
+          calls.push(`runs ${node.getText().slice(0, 40)}`);
+        }
+        // Nothing callable comes in or is passed on: every import is of types,
+        // and nothing is re-exported from another module.
+        if (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly !== true) {
+          calls.push(`runtime ${node.getText()}`);
+        }
+        if (ts.isExportDeclaration(node)) calls.push(`re-export ${node.getText()}`);
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+      const allowed = file === SUPERVISOR_OPTIONS ? /^new Set<StartOrWakeCause>\(/ : /^super\(/;
+      expect(
+        calls.filter((c) => !allowed.test(c)),
+        file,
+      ).toEqual([]);
+    }
+  });
 
   // ADR-060: Tandem runs one of two agents, so every question ownership asks its
   // own agent goes through the agent seam, which picks the selected one per call.
@@ -1051,7 +1110,7 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
     // 3b-2b4b: the run start's wake. The supervisor's writer asks the licence
     // (`requestWakeOnSpawn`, pinned in ai-surface-inventory-claims.test.ts),
     // so a caller outside it needs none of its own (Critical Rule 9).
-    expect(filesMentioning("requestWake", [SUPERVISOR])).toEqual([SEAM]);
+    expect(filesMentioning("requestWake", [SUPERVISOR, SUPERVISOR_TYPES])).toEqual([SEAM]);
     expect(seam).toContain("  else claude?.requestWake?.();");
     expect(seam).toContain("  setRequestWakeSink(requestWake);");
     expect(filesMentioning("setRequestWakeSink", [OWNERSHIP])).toEqual([SEAM]);
@@ -1061,7 +1120,7 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
     expect(own.match(/\brequestWakeSink\(\)/g)).toHaveLength(1);
     // Covers `index.ts`'s `createSupervisor` options however they are built
     // (a literal, an object built first, a spread).
-    expect(filesMentioning("workWaiting", [SUPERVISOR])).toEqual([
+    expect(filesMentioning("workWaiting", [SUPERVISOR, SUPERVISOR_OPTIONS])).toEqual([
       "src/server/acp/server-wiring.ts",
       "src/server/acp/supervisor.ts",
       "src/server/acp/wake.ts",
@@ -1070,7 +1129,10 @@ describe("the supervisor's start-or-wake and requestWake are wired from ownershi
   });
 
   it("startOrWake outside the supervisor is the agent seam's sink and ownership.ts's own function: its definition and three bare calls", () => {
-    expect(filesMentioning("startOrWake", [SUPERVISOR])).toEqual([SEAM, OWNERSHIP]);
+    expect(filesMentioning("startOrWake", [SUPERVISOR, SUPERVISOR_TYPES])).toEqual([
+      SEAM,
+      OWNERSHIP,
+    ]);
     expect(seam).toContain("  else claude?.startOrWake?.(cause);");
     const text = stripComments(SRC_FILES.get(OWNERSHIP) as string);
     const sites = [...text.matchAll(/\bstartOrWake\b/g)].map((m) => {
@@ -1526,7 +1588,9 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
     ["noteFailedBind", OWNERSHIP, 2],
     ["onFailedBind", SUPERVISOR, 1],
   ] as const)("%s is named only by its module and the agent seam, once", (name, owner, inSeam) => {
-    expect(filesMentioning(name)).toEqual([SEAM, owner].sort());
+    // A supervisor member is also declared on its options' seam interface.
+    const declared = owner === SUPERVISOR ? [SUPERVISOR_OPTIONS] : [];
+    expect(filesMentioning(name)).toEqual([SEAM, owner, ...declared].sort());
     // The import (for the ownership names), then exactly one use.
     expect(uses(name)).toBe(inSeam);
   });
@@ -1578,11 +1642,16 @@ describe("the switch-on: the agent seam wires the own-spawn seam and presence's 
   });
 
   it("the supervisor's two seam reads are named only by the supervisor, the agent seam and one liveness check", () => {
-    expect(filesMentioning("ownSpawn")).toEqual([SEAM, SUPERVISOR]);
+    expect(filesMentioning("ownSpawn")).toEqual([SEAM, SUPERVISOR_TYPES, SUPERVISOR]);
     // server-wiring.ts reads it to leave Tandem's own Claude out of "another
     // AI is connected"; it routes nothing by it.
     const wiring = "src/server/acp/server-wiring.ts";
-    expect(filesMentioning("isOwnChildSession")).toEqual([SEAM, wiring, SUPERVISOR]);
+    expect(filesMentioning("isOwnChildSession")).toEqual([
+      SEAM,
+      wiring,
+      SUPERVISOR_TYPES,
+      SUPERVISOR,
+    ]);
     expect(stripComments(SRC_FILES.get(wiring) as string).split("isOwnChildSession")).toHaveLength(
       2,
     );

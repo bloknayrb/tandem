@@ -11,7 +11,7 @@ import {
   LAUNCHER_ERROR_SHUTTING_DOWN,
   type LauncherUnavailableReason,
 } from "../../shared/launcher/contract.js";
-import type { RespawnResult } from "./supervisor.js";
+import type { RespawnResult } from "./supervisor-types.js";
 
 /** A start that spawned nothing: no integration, or (#2199) no Claude Code
  * program to start (409, a running Claude left alone). */

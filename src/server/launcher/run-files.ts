@@ -797,7 +797,7 @@ export async function writeRunFile(
  * EBUSY, EPERM or EACCES. On exactly those three codes, from the `lstat` or
  * the read, it waits {@link RUN_FILE_READ_BACK_RETRY_MS} once and reads again;
  * a second failure refuses with whatever that attempt found. Only those three,
- * Bryan's set: `TRANSIENT_READ_CODES` (supervisor.ts, the crash restart's
+ * Bryan's set: `TRANSIENT_READ_CODES` (supervisor-timing.ts, the crash restart's
  * `integrations.json` read) adds EAGAIN, EMFILE and ENFILE, but that read
  * retries through the crash loop's backoff, and here a non-blocking read of a
  * FIFO answers EAGAIN, which must refuse at once rather than retry.

@@ -47,7 +47,7 @@ import {
   selectManagedAgent,
 } from "../../../src/server/acp/managed-agent.js";
 import type { AcpSupervisor } from "../../../src/server/acp/supervisor.js";
-import type { Supervisor } from "../../../src/server/launcher/supervisor.js";
+import type { Supervisor } from "../../../src/server/launcher/supervisor-types.js";
 import { tandemAgentName } from "../../../src/server/sessions/tandem-agent-name.js";
 import {
   markShuttingDown,
