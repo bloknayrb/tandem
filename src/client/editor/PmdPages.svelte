@@ -17,7 +17,14 @@ import {
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf } from "../utils/pmd-pdf.js";
 import { offeredTo } from "./pmd-page-edit/apply-layout.js";
-import { cssZoom, type EditEnd, editOffered, startPageEdit } from "./pmd-page-edit/mode.js";
+import {
+  cssZoom,
+  type EditEnd,
+  editOffered,
+  pageCountOffered,
+  startPageEdit,
+} from "./pmd-page-edit/mode.js";
+import { MAX_UNDERLAY_PAGES } from "./pmd-page-edit/underlay.js";
 
 /**
  * The Pages view of an open `.pmd` (pmd-render page-layout plan): the file
@@ -173,9 +180,13 @@ const canEdit = $derived(editOffered(pages, engine, scale));
 let editNote = $state("");
 $effect(() => {
   if (mode === "edit" && !canEdit && pages) {
-    editNote = offeredTo(pages, engine)
-      ? "Editing on the page isn't available at this zoom."
-      : "Editing on the page isn't available for this document now.";
+    editNote = !offeredTo(pages, engine)
+      ? "Editing on the page isn't available for this document now."
+      : pages.pages > MAX_UNDERLAY_PAGES
+        ? "Editing on the page is available for documents of up to 60 pages for now."
+        : pageCountOffered(pages)
+          ? "Editing on the page isn't available at this zoom."
+          : "Editing on the page isn't available for this document now.";
     setMode("text");
   }
 });

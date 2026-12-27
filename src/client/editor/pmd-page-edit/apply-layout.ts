@@ -11,6 +11,7 @@
  * for this, so the test-only harness lights it from the server alone.
  */
 import type { Editor } from "@tiptap/core";
+import type { Node as PmNode } from "@tiptap/pm/model";
 import * as Y from "yjs";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import {
@@ -100,10 +101,13 @@ export async function applyPageLayout(
   const refuse = (reason: Reason): ApplyResult => ({ kind: "refused", reason });
   // Nothing fetched or decoded while an input method composes: asked again later.
   if (editor.view.composing) return { kind: "busy" };
+  // The layout is of the text as it is now: a block edited before dispatch
+  // would be unpaired and collapsed, hiding what was just typed.
+  const fetchedDoc = editor.state.doc;
   const pages = await livePages(documentId, ydoc, alive, engine);
   if (typeof pages === "string") return refuse(pages);
-  // Before anything is sized by the page count, which the reply carries.
-  if (pages.pages > MAX_UNDERLAY_PAGES || pages.pages < 1) return refuse("too-long");
+  const sized = pageCountReason(pages);
+  if (sized) return refuse(sized);
   const faceSet = await loadFaces(documentId, pages.key, alive);
   if (faceSet.kind === "refused") return refuse(faceSet.reason);
   const runs = await loadAllRuns(documentId, pages.key, pages.pages);
@@ -114,9 +118,12 @@ export async function applyPageLayout(
   const applied = { key: pages.key, blocks, models: modelsFor(editor.state.doc, blocks) };
   // Each page without exactly the blocks paired on it now (plan §1).
   const before = pairedBlocks(editor.state.doc, applied);
+  // Nothing to place (runs withheld past the word cap, or no face loaded):
+  // applied, it would hide every block and leave nothing editable.
+  if (before.length === 0) return refuse("runs");
   const underlay = await loadUnderlay(documentId, pages, strippedLists(before, pages.pages), alive);
   if (!underlay) return refuse("underlay");
-  const reason = stillGood(editor, documentId, applied, before, faceSet.set, alive);
+  const reason = stillGood(editor, documentId, fetchedDoc, applied, before, faceSet.set, alive);
   if (reason) {
     releaseUnderlay(underlay);
     return refuse(reason);
@@ -130,6 +137,12 @@ export async function applyPageLayout(
   const meta: PageEditMeta = { apply: { applied, families, underlay } };
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));
   return { kind: "applied", pages, runs };
+}
+
+/** Before anything is sized by the page count, which the reply carries. */
+function pageCountReason(pages: PmdPages): Reason | null {
+  if (pages.pages < 1) return "no-pages";
+  return pages.pages > MAX_UNDERLAY_PAGES ? "too-long" : null;
 }
 
 /** Most pages one runs request may cover (the route's `MAX_RUN_PAGES`; a test pins the two). */
@@ -176,12 +189,13 @@ async function loadFaces(
 function stillGood(
   editor: Editor,
   documentId: string,
+  fetchedDoc: PmNode,
   applied: AppliedLayout,
   before: readonly { ordinal: number }[],
   faceSet: string,
   alive: () => boolean,
 ): Reason | null {
-  if (!alive() || editor.isDestroyed) return "stale";
+  if (!alive() || editor.isDestroyed || !editor.state.doc.eq(fetchedDoc)) return "stale";
   // The drawings were stripped of exactly the blocks paired before they
   // loaded. An edit meanwhile that pairs another (still drawn) or unpairs one
   // (drawn by neither layer, and collapsed at dispatch) makes them wrong.

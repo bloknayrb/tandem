@@ -220,4 +220,22 @@ describe("pmdPageEditPlugin", () => {
       { at: topBlocks(e.state.doc)[2].pos, page: 0 },
     ]);
   });
+
+  it("keeps what it hid and what flows through a y-sync whole-document replace", () => {
+    const { e } = setup("<p>one two</p><p>three four</p><ul><li><p>x</p></li></ul><p>tail</p>");
+    apply(e);
+    const before = pmdPageEditKey.getState(e.state)!;
+    // A remote edit of the last paragraph, as y-sync sends it: one replace of everything.
+    const doc = e.state.doc;
+    const last = doc.child(3);
+    const next = doc.copy(
+      doc.content.replaceChild(3, last.type.create(last.attrs, e.schema.text("tail changed"))),
+    );
+    e.view.dispatch(
+      e.state.tr.replaceWith(0, doc.content.size, next.content).setMeta(ySyncPluginKey, {}),
+    );
+    const st = pmdPageEditKey.getState(e.state)!;
+    expect(st.collapsed).toEqual(before.collapsed);
+    expect([...st.flowing.values()]).toEqual([...before.flowing.values()]);
+  });
 });

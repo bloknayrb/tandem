@@ -6,6 +6,8 @@
  * view with the reason, never to a page it cannot draw exactly.
  */
 import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
 import type { PmdPagesEngine } from "../../../shared/pmd/edit-on-pages.js";
 import { editScaleChecked } from "../../../shared/pmd/edit-scales.js";
@@ -78,6 +80,7 @@ export function startPageEdit(
   let running: Promise<void> | null = null;
   let again = false;
   let staleRuns = 0;
+  let lastStale = false;
   const end = (why: EditEnd | null) => {
     if (!live) return;
     live = false;
@@ -117,6 +120,7 @@ export function startPageEdit(
         else if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
         else if (res.kind === "busy" && live) onUpdate();
         if (res.kind === "applied") staleRuns = 0;
+        lastStale = res.kind === "refused" && res.reason === "stale";
       })
       .catch(() => end({ kind: "failed" }))
       .finally(() => {
@@ -131,10 +135,12 @@ export function startPageEdit(
     if (timer) clearTimeout(timer);
     timer = setTimeout(apply, RELAYOUT_AFTER_MS);
   }
-  // The user's own edit: runs overtaken by typing say nothing about the
-  // page, so they do not count towards giving up.
-  function onEdit(): void {
-    staleRuns = 0;
+  // The user's own edit: a run it overtook ("stale") says nothing about the
+  // page, so it does not count towards giving up. Any other refusal (faces,
+  // runs) keeps counting however much anyone types, and a remote edit never
+  // resets the count.
+  function onEdit({ transaction }: { transaction: Transaction }): void {
+    if (lastStale && transaction.getMeta(ySyncPluginKey) === undefined) staleRuns = 0;
     onUpdate();
   }
   editor.on("update", onEdit);

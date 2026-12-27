@@ -33,6 +33,7 @@ import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
+import { blockRemap } from "./block-remap.js";
 import {
   deletesTail,
   enterAtTail,
@@ -166,8 +167,18 @@ function applyTr(tr: Transaction, old: PageEditState): PageEditState {
   if (meta && "rebuild" in meta && old.mapped)
     return { ...old, decos: build(tr.doc, old.layout, old.flowing, old.collapsed), mapped: false };
   if (!tr.docChanged) return old;
-  const flowing = new Map([...old.flowing].map(([p, pos]) => [p, mapPos(tr, pos)]));
-  const collapsed = old.collapsed.map((pos) => mapPos(tr, pos));
+  // A y-sync transaction replaces the whole document in one step: its blocks
+  // are matched by content instead, and a paired block it moved is found
+  // again by its digest.
+  const synced = tr.getMeta(ySyncPluginKey) !== undefined;
+  const remap = synced ? blockRemap(tr.before, tr.doc) : null;
+  const move = (pos: number | null) =>
+    remap ? (pos === null ? null : remap(pos)) : mapPos(tr, pos);
+  const again = synced ? startsOf(tr.doc, old.layout) : null;
+  const flowing = new Map(
+    [...old.flowing].map(([p, pos]) => [p, move(pos) ?? again?.get(p) ?? null]),
+  );
+  const collapsed = old.collapsed.map(move);
   // Mid-composition the DOM is the input method's: rebuilding decorations
   // there would redraw the text being composed.
   const mapped = !!tr.getMeta("composition");
