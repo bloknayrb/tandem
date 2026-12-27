@@ -32,11 +32,15 @@ function unavailable(res: Response, reason: string): void {
 }
 
 /** The file's font assets for a held layout, laying it out again once if the worker lost it. */
-async function sourceOf(key: string, have: string, again: () => Promise<string>) {
+async function sourceOf(
+  key: string,
+  have: string,
+  held: { job: string; again: () => Promise<string> },
+) {
   return fontsSource(key, have).catch(async (err) => {
     // Pushed out of the worker by another file's layout, or the worker restarted.
     if (!(err instanceof PmdPagesError) || !["gone", "crashed"].includes(err.failure)) throw err;
-    if ((await layOutOnce(key, again)) !== key) throw new PmdPagesError("gone");
+    if ((await layOutOnce(held.job, held.again)) !== key) throw new PmdPagesError("gone");
     return fontsSource(key, have).catch((late) => {
       throw late instanceof PmdPagesError && late.failure === "gone"
         ? new PmdPagesError("unavailable")
@@ -102,7 +106,7 @@ export function makePmdFontsHandler(
     try {
       const held = await heldLayout(entry, key);
       if (!held) return stale(res);
-      await answerFaces(res, await sourceOf(key, have, held.again));
+      await answerFaces(res, await sourceOf(key, have, held));
     } catch (err) {
       if (err instanceof PmdPagesError && err.failure === "gone") return stale(res);
       if (err instanceof PmdPagesError && err.failure === "unavailable")

@@ -228,7 +228,7 @@ export async function layOutLive(
   diskText: string,
   editedJson: string,
   hits: boolean,
-  runs?: { token: string; editor: EditorBlocks },
+  runs?: { token: string; editor: EditorBlocks; drop?: string },
 ): Promise<{ key: string; laidOut: LaidOut }> {
   const { sha256 } = await engineModule();
   const reply = await ask(

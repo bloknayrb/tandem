@@ -9,6 +9,7 @@ import {
   type Live,
   layOutLiveAgain,
   layOutOnce,
+  liveJob,
   liveLayout,
   stale,
   underConflict,
@@ -56,8 +57,7 @@ function runsQuery(req: Request): { key: string; from: number; count: number } |
  * The worker's runs for a live layout, laying it out again once, under its own
  * token, if it lost them. Not when `l` is no longer the document's live
  * layout: an old request must not re-lay out under an old token. The shared
- * re-layout is keyed by token too, so a request never joins another
- * document's job for the same text and finds its own runs still missing.
+ * re-layout is `liveJob(l)`, the one the page and fonts routes use for it.
  */
 function runsOf(id: string, l: Live, token: string, key: string, from: number, count: number) {
   return layoutRuns(token, key, from, count).catch(async (err) => {
@@ -65,7 +65,7 @@ function runsOf(id: string, l: Live, token: string, key: string, from: number, c
     if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
       throw err;
     if (!isLive(id, l)) throw new PmdPagesError("gone");
-    if ((await layOutOnce(`${key}#${token}`, () => layOutLiveAgain(l))) !== key)
+    if ((await layOutOnce(liveJob(l), () => layOutLiveAgain(l))) !== key)
       throw new PmdPagesError("gone");
     return layoutRuns(token, key, from, count);
   });

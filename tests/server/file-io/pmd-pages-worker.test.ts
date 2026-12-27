@@ -113,6 +113,10 @@ describe("pmd pages worker", () => {
       live(22 + i, { runs: { token: `u${i}`, editor: editorBlocks(doc) } });
     expect(runs(30, "t1", lit.key)).toMatchObject({ failure: "gone" });
     expect(runs(31, "u1", lit.key)).toMatchObject({ ok: true });
+    // A merge names the document's previous token, which goes at once.
+    live(32, { runs: { token: "v1", editor: editorBlocks(doc), drop: "u2" } });
+    expect(runs(33, "u2", lit.key)).toMatchObject({ failure: "gone" });
+    expect(runs(34, "v1", lit.key)).toMatchObject({ ok: true });
     ask({ id: 12, kind: "drop", key: lit.key });
     expect(runs(13, "t1", lit.key)).toMatchObject({ failure: "gone" });
     expect(runs(14, "u1", lit.key)).toMatchObject({ failure: "gone" });

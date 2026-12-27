@@ -18,6 +18,8 @@
  * backslash) and is only ever set as text.
  */
 
+import { PMD_ASSET_ID } from "../../../shared/pmd/view-data.js";
+
 /** Every line kind the engine's record holds at the pinned pmd-rs commit. */
 export const RECORD_KINDS = [
   "version",
@@ -198,12 +200,17 @@ function readLine(st: ReadState, parts: string[]): void {
   const range = FIELDS[kind];
   if (range && (parts.length - 1 < range[0] || parts.length - 1 > range[1]))
     fail(`a ${kind} line with ${parts.length - 1} fields`);
-  if (kind === "face") st.faces.push(parts[1] || fail("a face without an asset"));
+  if (kind === "face") st.faces.push(readFace(parts[1]));
   else if (kind === "page") readPage(st, parts);
   else if (kind === "block" || kind === "marker") readBlock(st, kind, parts);
   else if (kind === "font") st.font = readFont(parts, st.faces.length);
   else if (kind === "lang") st.lang = readLang(parts[1]);
   else if (kind === "text") readText(st, parts);
+}
+
+/** A face's font asset id, checked as the file's asset ids are before it can reach the window. */
+function readFace(id: string | undefined): string {
+  return id && PMD_ASSET_ID.test(id) ? id : fail("a face without a valid asset id");
 }
 
 function readText(st: ReadState, parts: string[]): void {

@@ -227,6 +227,18 @@ function loadLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
 
 const noop = () => undefined;
 
+/**
+ * The editor's blocks to match a live job's runs against, under a new token
+ * per merge, while runs are offered. The worker drops this document's last
+ * token, so edits that keep the text do not pile up tokens (or evict another
+ * document's).
+ */
+function runsWanted(was: Live | undefined, doc: Y.Doc) {
+  if (!runsOffered()) return undefined;
+  const drop = was?.doc === doc ? was.runs?.token : undefined;
+  return { token: randomUUID(), editor: editorBlocks(doc), ...(drop ? { drop } : {}) };
+}
+
 async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   const changes = changesOf(doc);
   // Under a conflict the editor's text was not loaded from this file: its
@@ -253,8 +265,7 @@ async function mergeLive(entry: OpenPmd, doc: Y.Doc): Promise<LiveAnswer> {
   const mergedHits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
   const editedJson = JSON.stringify(yDocToMdast(doc));
   // Read in the same step as the tree, so the runs match the text laid out.
-  const runs =
-    mergedHits && runsOffered() ? { token: randomUUID(), editor: editorBlocks(doc) } : undefined;
+  const runs = mergedHits ? runsWanted(was, doc) : undefined;
   const diskText = decodePmd(bytes);
   let made: { key: string; laidOut: LaidOut };
   try {
@@ -321,7 +332,7 @@ export function stale(res: Response): void {
 export async function heldLayout(
   entry: OpenPmd,
   key: string,
-): Promise<{ pages: number; again: () => Promise<string> } | null> {
+): Promise<{ pages: number; job: string; again: () => Promise<string> } | null> {
   const l = live.get(entry.id);
   if (l?.key === key && l.path === entry.filePath) {
     const same = await readWithin(entry.filePath, (st) =>
@@ -330,6 +341,7 @@ export async function heldLayout(
     if (same !== true) return null;
     return {
       pages: l.laidOut.info.pages,
+      job: liveJob(l),
       again: () => layOutLiveAgain(l),
     };
   }
@@ -338,6 +350,7 @@ export async function heldLayout(
   if (c === "too-large" || c.key !== key) return null;
   return {
     pages: c.laidOut.info.pages,
+    job: key,
     again: async () => {
       const read = await readPmdBytes(entry.filePath);
       if (read === "too-large") throw new PmdPagesError("gone");
@@ -366,6 +379,15 @@ export async function liveLayout(entry: OpenPmd, key: string): Promise<Live | nu
 /** Whether `l` is still document `id`'s live layout (no file read). */
 export function isLive(id: string, l: Live): boolean {
   return live.get(id) === l;
+}
+
+/**
+ * The `layOutOnce` key for laying `l` out again: its runs token with its text
+ * key, so the page, fonts and runs routes share one job for one live layout,
+ * and never join another document's job for the same text.
+ */
+export function liveJob(l: Live): string {
+  return l.runs ? `${l.key}#${l.runs.token}` : l.key;
 }
 
 /** Lay a live layout out again (the worker lost it), under its own runs token. */
@@ -456,7 +478,7 @@ export function makePmdPageHandler(policy: OwnWindowPolicy | undefined) {
         // Pushed out of the worker by another file's layout, or the worker restarted.
         if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
           throw err;
-        if ((await layOutOnce(key, held.again)) !== key) throw new PmdPagesError("gone");
+        if ((await layOutOnce(held.job, held.again)) !== key) throw new PmdPagesError("gone");
         return drawPage(key, n);
       });
       res.json(page);

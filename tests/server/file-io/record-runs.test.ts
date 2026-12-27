@@ -89,6 +89,7 @@ describe("readRuns", () => {
     ["a face with no asset", "face\n"],
     ["a face with an empty asset", "face \n"],
     ["a face with two assets", "face a b\n"],
+    ["a face whose asset id the file could not hold", 'face Serif";x\n'],
     ["a negative block line", "block -1\n"],
     ["a marker with no line", "marker\n"],
     ["a marker with a bad line", "marker x\n"],

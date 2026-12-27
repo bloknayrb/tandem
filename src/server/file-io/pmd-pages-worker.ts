@@ -87,7 +87,8 @@ export type PagesRequest =
        * Match the words to the editor's blocks (ADR-063 rule 3), kept under
        * `token`; sent only while runs are offered, and never with hits off.
        */
-      runs?: { token: string; editor: EditorBlocks };
+      /** `drop`: the same document's previous token, whose runs are now dead. */
+      runs?: { token: string; editor: EditorBlocks; drop?: string };
     }
   /** Pages `from` to `from + count - 1` of the runs a live job kept under `token`. */
   | { id: number; kind: "runs"; token: string; key: string; from: number; count: number }
@@ -279,6 +280,7 @@ function liveReply(
   const key = pagesKey(merged.text, message.moduleTag);
   const hits = message.hits && !merged.reshaped;
   const want = hits ? message.runs : undefined;
+  if (message.runs?.drop) keptRuns.delete(message.runs.drop);
   if (want) keptRuns.delete(want.token);
   const reply = layOutText(id, engine, key, merged.text, hits, want && matchRuns(want, key));
   // The record could not be read for hits: the runs are known to be none.
