@@ -133,9 +133,7 @@ $effect(() => {
   errorMessage = null;
   (async () => {
     try {
-      const res = await fetch(
-        `${API_BASE}${API_DOCUMENT_RAW}?documentId=${encodeURIComponent(id)}`,
-      );
+      const res = await askServer(`${API_DOCUMENT_RAW}?documentId=${encodeURIComponent(id)}`);
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
         throw new Error(body.message ?? res.statusText);
@@ -151,7 +149,8 @@ $effect(() => {
       // this effect never re-runs when App rewrites the live draft.
       currentMarkdown = draftAtMount ?? originalMarkdown;
     } catch (err) {
-      if (cancelled) return;
+      // The carried draft was applied meanwhile, so the view needs no source.
+      if (cancelled || originalMarkdown !== null) return;
       errorMessage = (err instanceof Error && err.message) || "Failed to load markdown source.";
       nothingToEdit = draftAtMount === undefined;
     } finally {
@@ -164,6 +163,15 @@ $effect(() => {
     settleInitialization(false);
   };
 });
+
+/** `fetch`, saying in words that nothing answered: its own error text is "Failed to fetch". */
+async function askServer(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, init);
+  } catch {
+    throw new Error("Tandem's server isn't answering.");
+  }
+}
 
 /**
  * Persist the edited markdown back into the Y.Doc (replaces content, clears
@@ -182,7 +190,7 @@ async function sendMarkdown(): Promise<boolean> {
   saving = true;
   errorMessage = null;
   try {
-    const res = await fetch(`${API_BASE}${API_DOCUMENT_RELOAD}`, {
+    const res = await askServer(API_DOCUMENT_RELOAD, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ documentId: targetDocumentId, markdown: submittedMarkdown }),
@@ -192,6 +200,8 @@ async function sendMarkdown(): Promise<boolean> {
       throw new Error(body.message ?? res.statusText);
     }
     originalMarkdown = submittedMarkdown;
+    // The source request may have failed while this one was under way.
+    errorMessage = null;
     // Preserve any keystroke that landed while the request was in flight.
     onDraftChange(targetDocumentId, currentMarkdown, currentMarkdown !== submittedMarkdown);
     return true;
