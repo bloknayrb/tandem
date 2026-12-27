@@ -11,16 +11,14 @@ When an issue closes, remove it in the same PR or say what replaced it. A new it
 a release only by moving another one out, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
-_Last reconciled against the tracker: 2026-12-25 (v1.3.0 is the latest release)._
+_Last reconciled against the tracker: 2026-12-27 (v1.4.0 is the latest release)._
 
-## 1.4: loose ends
+## Next release, whichever comes first
 
-**In if ready, otherwise the next release:**
+**In if ready, otherwise the one after:**
 
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
-- **Local models lose their off switch** (the [tech-debt plan](plans/2026-12-27-tech-debt.md)'s step C1): the
-  code that ran with `BYO_MODELS_ENABLED` false is deleted, before cloud-key work starts in `models/`.
 
 ## 1.5: editing a .pmd on its pages, and removing the old monitor
 
@@ -78,7 +76,7 @@ Each has a tracked issue. At its date the outcome is keep, replace or retire.
 
 | Date | Issue | Checkpoint |
 |---|---|---|
-| monthly (**overdue** since 2026-10-29) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no |
+| monthly (next 2027-01-24) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-12-24: no |
 | 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
 | 2027-01-31 | #2886 | Keep or retire the off side of `OWNERSHIP_ENABLED` |
 | 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
