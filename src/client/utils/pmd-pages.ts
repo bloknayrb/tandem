@@ -98,8 +98,16 @@ function readLive(
     hits,
     kinds: Array.isArray(d.kinds) ? d.kinds.map((k) => String(k)) : [],
     ...(starts && ends ? { ranges: { starts, ends } } : {}),
+    // A string first: `Object.hasOwn` turns ["msedge"] into the key "msedge".
     editOnPages: Array.isArray(d.editOnPages)
-      ? d.editOnPages.filter((e): e is PmdPagesEngine => Object.hasOwn(PMD_EDIT_ON_PAGES, e))
+      ? [
+          ...new Set(
+            d.editOnPages.filter(
+              (e): e is PmdPagesEngine =>
+                typeof e === "string" && Object.hasOwn(PMD_EDIT_ON_PAGES, e),
+            ),
+          ),
+        ]
       : [],
   };
 }

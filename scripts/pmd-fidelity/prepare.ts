@@ -258,9 +258,11 @@ function agreement(
       return;
     }
     walked.set(block, found.next);
-    separators[i] = found.classes.map((c) =>
-      c.kind === "none" ? "" : c.kind === "nbsp" ? "\u00a0".repeat(c.count) : " ",
-    );
+    // The gap's own characters, as the editable page draws them. A tab or a
+    // soft line end between two words makes the page refuse the block
+    // (`blockModel`), so such a gap is drawn as one space, the width CSS
+    // collapses it to.
+    separators[i] = found.raw.map((r) => (/[\t\n]/.test(r) ? " " : r));
     found.classes.forEach((cls, k) => {
       const left = line[k];
       const right = line[k + 1];

@@ -174,10 +174,16 @@ describe("pmd-fidelity wiring", () => {
     const out = src.indexOf("if (r.failures.length || r.misses.length) stepOk = false;");
     expect(out).toBeGreaterThan(-1);
     expect(out).toBeLessThan(src.indexOf("if (!measure) {"));
-    // And the default zoom must pass, also outside it.
-    const one = src.indexOf('if (!passing.includes(1)) problems.push("zoom 1 did not pass");');
+    // And the default zoom must pass, also outside it, unless the probe finds
+    // whole-pixel advances (the window refuses editing there, ADR-063 rule 6);
+    // a leg with bounds fails on whole-pixel advances.
+    const one = src.indexOf(
+      'else if (!passing.includes(1) && !wholePixel) problems.push("zoom 1 did not pass");',
+    );
     expect(one).toBeGreaterThan(-1);
     expect(one).toBeLessThan(src.indexOf("if (!measure) {"));
+    expect(src).toContain("if (wholePixel && !measure)");
+    expect(src).toContain('if (mode === "css") probes.add(out.wholePixel);');
   });
 
   it("skips only what reads the bounds file when it measures", () => {

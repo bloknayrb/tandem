@@ -71,10 +71,15 @@ export interface ModelBlock {
   length: number;
 }
 
-/** Characters that may stand between two words of one line. */
-const GAP_CHAR = /^[ \t\n\u00a0]$/;
+/**
+ * Characters that may stand between two words (on one line or across a line
+ * end). Never a tab or a soft line end: the gap's first character is drawn as
+ * itself under `white-space: pre`, where a tab is a tab stop and a line end
+ * breaks the line, so a block holding one between words is refused.
+ */
+const GAP_CHAR = /^[ \u00a0]$/;
 /** Characters that may stand before a block's first word or after its last. */
-const EDGE_CHAR = /^[ \t\u00a0]$/;
+const EDGE_CHAR = GAP_CHAR;
 
 /**
  * The model of one block from its runs, or null when it cannot be drawn

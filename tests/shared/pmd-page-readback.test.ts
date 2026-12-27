@@ -14,14 +14,27 @@ import {
  * cancel to width + margin), truncated to whole LayoutUnits at `zoom` the
  * way Chromium truncates, so the quarter-unit nudge matters.
  */
-function fakePage(x0: number, widths: number[], adv: number, textual: boolean[], zoom: number) {
+function fakePage(
+  x0: number,
+  widths: number[],
+  adv: number,
+  textual: boolean[],
+  zoom: number,
+  leftover = 0,
+) {
   const unit = 1 / (64 * zoom);
   const trunc = (v: number) => Math.trunc(v / unit + 1e-9) * unit;
-  const drawn = textual.map((t) => (t ? adv : 0));
+  // `leftover`: letter-spacing an earlier read-back left on every textual gap.
+  const drawn = textual.map((t) => (t ? adv + leftover : 0));
   const writes: number[] = [];
   return {
     writes,
     io: {
+      reset() {
+        textual.forEach((t, k) => {
+          drawn[k] = t ? adv : 0;
+        });
+      },
       read() {
         const starts: number[] = [];
         const ends: number[] = [];
@@ -64,6 +77,19 @@ describe("readBack", () => {
     );
   });
 
+  it("takes each advance from the bare glyph when an earlier run left letter-spacing", () => {
+    const zoom = 1;
+    const widths = [20, 15, 9];
+    const xs = [0, 24.3, 44.9];
+    const textual = [true, true];
+    const page = fakePage(0, widths, 2.75, textual, zoom, 1.7);
+    const out = readBack([{ xs, textual }], page.io, gaps, zoom, 2);
+    expect(out.advances[0]).toEqual([expect.closeTo(2.75, 9), expect.closeTo(2.75, 9)]);
+    page.io.read().starts[0].forEach((s, k) => {
+      expect(Math.abs(s - gaps.snap64(xs[k], zoom))).toBeLessThanOrEqual(1 / 64);
+    });
+  });
+
   it("writes each gap once per pass plus the first write and the final put-back", () => {
     const page = fakePage(0, [10, 10], 2, [true], 1);
     readBack([{ xs: [0, 13], textual: [true] }], page.io, gaps, 1, 2);
@@ -76,6 +102,7 @@ describe("readBack", () => {
     const page = fakePage(0, [10, 10], 2, [true], 1);
     let first: number | null = null;
     const io = {
+      reset: page.io.reset,
       read: page.io.read,
       write(l: number, k: number, g: gaps.GapStyle, a: number | null) {
         first ??= g.width;

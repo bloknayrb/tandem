@@ -74,17 +74,23 @@ describe("page CSS (ADR-063 rule 9)", () => {
     expect(cssRule("gap", "p-g0-1", gapCss(2))).toBe(".p-g0-1{letter-spacing:2px}");
   });
 
-  it("no other shared or client pmd module writes a style property directly", () => {
+  it("no shared or client pmd module writes a style directly (rule 9: every length goes through cssRule)", () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => {
         const p = join(d, n);
         return statSync(p).isDirectory() ? walk(p) : [p];
       });
-    const writers = walk(join("src", "shared", "pmd")).filter((f) =>
-      /\.style\.(letterSpacing|marginInlineStart|width|height)\b|setProperty\(/.test(
-        readFileSync(f, "utf8"),
-      ),
-    );
+    const utils = join("src", "client", "utils");
+    const files = [
+      ...walk(join("src", "shared", "pmd")),
+      ...readdirSync(utils)
+        .filter((n) => n.startsWith("pmd-"))
+        .map((n) => join(utils, n)),
+    ];
+    // Any style property, a whole style string, a style attribute or setProperty.
+    const writes =
+      /\.style\.[a-zA-Z]+\s*=(?!=)|\.style\.cssText|setAttribute\(\s*["'`]style|setProperty\(/;
+    const writers = files.filter((f) => writes.test(readFileSync(f, "utf8")));
     expect(writers).toEqual([]);
   });
 });

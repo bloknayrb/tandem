@@ -257,6 +257,16 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
           ends: boxes.map((b) => b.map((r) => r.right)),
         };
       },
+      reset: () =>
+        lines.forEach((l) =>
+          l.gaps.forEach((el, k) => {
+            if (l.textual[k]) el.style.letterSpacing = "";
+            else {
+              el.style.width = "0px";
+              el.style.marginInlineStart = "0px";
+            }
+          }),
+        ),
       write: (i, k, g, advance) => set(lines[i], k, g, advance),
     },
     (window as unknown as { __gaps: Gaps }).__gaps,

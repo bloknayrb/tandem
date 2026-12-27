@@ -4,7 +4,7 @@
  * which loads it into the page as `window.__readback`, so this module may
  * import nothing at run time: the gap functions are passed in).
  *
- * Whole-page passes, never one read per gap: read every word with every gap
+ * Whole-page passes, never one read per gap: reset every gap, read every word with every gap
  * at its glyph's own advance (an empty box for a word split in two runs);
  * write every gap from each word's own width as if every earlier word sat at
  * its record start; then `corrections` times read again and correct each gap
@@ -26,6 +26,13 @@ export interface ReadbackLine {
 }
 
 export interface ReadbackIO {
+  /**
+   * Draw every textual gap at its glyph's own advance (no letter-spacing) and
+   * every box empty. Called first, so a read-back run again (fonts loaded, the
+   * zoom changed) takes each advance from the bare glyph, not from the glyph
+   * plus the letter-spacing an earlier run left.
+   */
+  reset(): void;
   /** Every line's word starts and ends, as drawn now. */
   read(): { starts: number[][]; ends: number[][] };
   /** Draw gap `k` of line `line`; `advance` is the glyph's own for a textual gap, else null. */
@@ -55,6 +62,7 @@ export function readBack(
   corrections: number,
 ): ReadbackResult {
   const { snap64, gapStyle, correctGap } = fns;
+  io.reset();
   const first = io.read();
   const advances = lines.map((l, i) =>
     l.textual.map((t, k) => (t ? first.starts[i][k + 1] - first.ends[i][k] : 0)),

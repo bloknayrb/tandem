@@ -56,7 +56,7 @@ describe("blockModel", () => {
     expect(blockModel("ab", [])).toBeNull();
   });
 
-  it("refuses anything but spaces, tabs, soft line ends and no-break spaces between words", () => {
+  it("refuses anything but spaces and no-break spaces between words", () => {
     expect(
       blockModel("a b", [
         run(0, 1, [
@@ -66,13 +66,27 @@ describe("blockModel", () => {
       ]),
     ).not.toBeNull();
     expect(
-      blockModel("a\u00a0\nb", [
+      blockModel("a\u00a0 b", [
         run(0, 1, [
           [0, 1, 0],
           [3, 1, 10],
         ]),
       ]),
     ).not.toBeNull();
+    // Drawn as itself under white-space: pre, a tab is a tab stop and a soft
+    // line end breaks the line, on one line or across a line end alike.
+    for (const text of ["a\tb", "a\nb"]) {
+      expect(
+        blockModel(text, [
+          run(0, 1, [
+            [0, 1, 0],
+            [2, 1, 10],
+          ]),
+        ]),
+      ).toBeNull();
+      expect(blockModel(text, [run(0, 1, [[0, 1, 0]]), run(0, 2, [[2, 1, 0]])])).toBeNull();
+    }
+    expect(blockModel("\tab", [run(0, 1, [[1, 2, 0]])])).toBeNull();
     expect(
       blockModel("a\u2009b", [
         run(0, 1, [

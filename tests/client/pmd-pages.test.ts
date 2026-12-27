@@ -33,6 +33,9 @@ describe("readPages", () => {
     const d = { ...base, editOnPages: ["msedge", "firefox", "toString", 3] };
     expect(readPages(d)?.editOnPages).toEqual(["msedge"]);
     expect(readPages({ ...base, editOnPages: "chromium" })?.editOnPages).toEqual([]);
+    // A value that only stringifies to an engine name is not one, and each engine counts once.
+    const odd = { ...base, editOnPages: [["msedge"], "webkit", "webkit"] };
+    expect(readPages(odd)?.editOnPages).toEqual(["webkit"]);
   });
 
   it("keeps a well-formed answer", () => {

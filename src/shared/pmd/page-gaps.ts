@@ -91,13 +91,14 @@ export type GapClass =
  * left out of the comparison, never guessed. Soft hyphens (U+00AD) are not
  * text: a word broken at one is two words with nothing between them, so
  * callers pass `text` and `words` with them removed (`withoutSoftHyphens`).
+ * `raw` holds each gap's characters as they stand in `text`.
  */
 export function classifyGaps(
   text: string,
   words: readonly string[],
   justified: boolean,
   from = 0,
-): { classes: GapClass[]; next: number } | null {
+): { classes: GapClass[]; raw: string[]; next: number } | null {
   // Only separators a class names are walked over; anything else between two
   // words (a thin space, a mix of space kinds) makes the line unmatched.
   // An empty word (one made only of soft hyphens) matches everywhere, and the
@@ -126,9 +127,10 @@ function walkFrom(
   words: readonly string[],
   justified: boolean,
   start: number,
-): { classes: GapClass[]; next: number } | null {
+): { classes: GapClass[]; raw: string[]; next: number } | null {
   let at = start;
   const classes: GapClass[] = [];
+  const raw: string[] = [];
   for (let k = 0; k + 1 < words.length; k++) {
     let p = at + words[k].length;
     const gapStart = p;
@@ -137,9 +139,10 @@ function walkFrom(
     const cls = gapClass(text.slice(gapStart, p), justified);
     if (!cls) return null;
     classes.push(cls);
+    raw.push(text.slice(gapStart, p));
     at = p;
   }
-  return { classes, next: at + words[words.length - 1].length };
+  return { classes, raw, next: at + words[words.length - 1].length };
 }
 
 const SEPARATOR = /[ \t\n\u00a0]/;
