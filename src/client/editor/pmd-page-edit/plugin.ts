@@ -18,9 +18,10 @@
  * caller can open the Text view.
  */
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
+import { guardSelection, joinsHidden, lineEdge, onlyCollapsed, verticalTarget } from "./keys.js";
 import {
   type AppliedLayout,
   layoutSpecs,
@@ -146,9 +147,76 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       decorations: (s) => pmdPageEditKey.getState(s)?.decos,
       attributes: (s): Record<string, string> =>
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
+      handleKeyDown: (view, event) => pageKeyDown(view, event),
+    },
+    appendTransaction: (trs, _old, state) => {
+      const st = pmdPageEditKey.getState(state);
+      if (!st?.layout || !trs.some((t) => t.selectionSet || t.docChanged)) return null;
+      const remote = trs.some((t) => t.getMeta("y-sync$") !== undefined);
+      return guardSelection(state, st.collapsed, remote);
     },
     view: (view) => new PageEditView(view, opts),
   });
+}
+
+/** The x a run of vertical moves keeps, while the caret is where the last one put it. */
+const goals = new WeakMap<EditorView, { head: number; x: number }>();
+
+/** Home/End and ArrowUp/Down by the engine's lines; no Backspace/Delete join into a collapsed block. */
+function pageKeyDown(view: EditorView, event: KeyboardEvent): boolean {
+  const st = pmdPageEditKey.getState(view.state);
+  if (!st?.layout || event.altKey || event.ctrlKey || event.metaKey || view.composing) return false;
+  if (event.key === "Backspace" || event.key === "Delete")
+    return joinsHidden(view.state, st.collapsed, event.key === "Backspace");
+  const { selection, doc } = view.state;
+  const blocks = pairedBlocks(doc, st.layout.applied);
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    const kept = goals.get(view);
+    const goalX =
+      kept && kept.head === selection.head ? kept.x : view.coordsAtPos(selection.head).left;
+    const dir = event.key === "ArrowUp" ? -1 : 1;
+    const to = verticalTarget(
+      blocks,
+      selection.head,
+      dir,
+      goalX,
+      (p) => view.coordsAtPos(p).left,
+      (a, z) => onlyCollapsed(doc, st.collapsed, a, z),
+    );
+    if (to === null) return false;
+    goals.set(view, { head: to, x: goalX });
+    const sel = event.shiftKey
+      ? TextSelection.create(doc, selection.anchor, to)
+      : TextSelection.create(doc, to);
+    view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
+    return true;
+  }
+  if (event.key !== "Home" && event.key !== "End") return false;
+  const to = lineEdge(blocks, selection.head, event.key === "End");
+  if (to === null) return false;
+  const sel = event.shiftKey
+    ? TextSelection.create(doc, selection.anchor, to)
+    : TextSelection.create(doc, to);
+  view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
+  return true;
+}
+
+/**
+ * ProseMirror writes a caret at a line's start as an offset in the block
+ * element, after the line's widgets; the browser then draws it at the line
+ * box's start, outside the first character's margin, not at the word. The
+ * same point inside that character's text node draws at the word, and maps
+ * back to the same position, so the DOM caret is moved there.
+ */
+function caretIntoText(view: EditorView): void {
+  const sel = view.dom.ownerDocument.getSelection();
+  if (!sel || !sel.isCollapsed || !sel.focusNode || sel.focusNode.nodeType !== 1) return;
+  const next = sel.focusNode.childNodes[sel.focusOffset];
+  if (!(next instanceof HTMLElement) || !view.dom.contains(next)) return;
+  let text: Node | null = next;
+  while (text && text.nodeType !== 3) text = text.firstChild;
+  if (!text || next.closest(".ProseMirror-widget")) return;
+  sel.collapse(text, 0);
 }
 
 class PageEditView {
@@ -170,6 +238,7 @@ class PageEditView {
 
   update(view: EditorView): void {
     const st = pmdPageEditKey.getState(view.state);
+    if (st?.layout && view.hasFocus()) caretIntoText(view);
     if (!st || st.decos === this.last) return;
     this.last = st.decos;
     if (!st.layout) {
