@@ -1362,7 +1362,7 @@ Run as `tandem monitor` by the `experimental.monitors[]` entry of plugins from b
 ### Shared (`src/shared/`)
 
 - `types.ts` -- TypeScript interfaces shared between server and client (includes `editedAt` on Annotation, `ConnectionStatus` enum, `NotificationPayload`)
-- `constants.ts` -- Colors, annotation types, defaults, ports, the openable extensions (`SUPPORTED_EXTENSIONS`), the ship-dark literal (`LAN_BIND_ENABLED`) and `BYO_MODELS_ENABLED` (read by nothing since 2026-12-27; its removal follows)
+- `constants.ts` -- Colors, annotation types, defaults, ports, the openable extensions (`SUPPORTED_EXTENSIONS`), the ship-dark literal (`LAN_BIND_ENABLED`)
 - `offsets.ts` -- Flat-text format contract: `headingPrefixLength`, `FLAT_SEPARATOR`
 - `positions/` -- Shared position types: `RangeValidation`, `AnchoredRangeResult`, `PmRangeResult`, `ElementPosition`
 

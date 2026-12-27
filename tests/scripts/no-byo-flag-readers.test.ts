@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BYO_MODELS_ENABLED } from "../../src/shared/constants.js";
 
 /**
  * Local models have no off switch any more (ADR-039's amendment 2026-12-27,
@@ -9,12 +8,11 @@ import { BYO_MODELS_ENABLED } from "../../src/shared/constants.js";
  * false was deleted, together with the two server seams that carried the same
  * decision (`honourLocalPeriodRecords`, `localModelSettingsEnabled`).
  *
- * A reader that came back would be a second, untested configuration: code
- * behind `if (BYO_MODELS_ENABLED)` looks switchable and is not, and a mock of
- * the literal in a test would exercise a build that cannot ship. So nothing in
- * `src/`, `tests/`, `scripts/` or the root config files may name any of the
- * three, apart from the literal's own definition (kept until the follow-up
- * removes it) and this file.
+ * The literal itself went one step later (issue #2897). If any of the three
+ * names came back it would be a second, untested configuration: code behind
+ * `if (BYO_MODELS_ENABLED)` looks switchable and is not. So nothing in `src/`,
+ * `tests/`, `scripts/` or the root config files may name any of them, apart
+ * from this file.
  */
 const ROOT = process.cwd();
 // `[hH]onour…` with no word boundary, so the old test setter
@@ -22,8 +20,6 @@ const ROOT = process.cwd();
 const NAMES = /\bBYO_MODELS_ENABLED\b|[hH]onourLocalPeriodRecords|\blocalModelSettingsEnabled\b/;
 
 const ALLOWED = new Set([
-  // The definition, and its docblock saying it is no longer read.
-  "src/shared/constants.ts",
   "tests/scripts/no-byo-flag-readers.test.ts",
   // A frozen copy of a cloud review's output, quoted text only.
   "tests/scripts/fixtures/claude-review-results.json",
@@ -52,17 +48,6 @@ function files(): string[] {
 const rel = (file: string) => relative(ROOT, file).replace(/\\/g, "/");
 
 describe("local models have no off switch (ADR-039, 2026-12-27)", () => {
-  it("the literal is true for as long as it exists", () => {
-    expect(BYO_MODELS_ENABLED).toBe(true);
-  });
-
-  it("its own file only defines it: one mention outside comments", () => {
-    const code = readFileSync(join(ROOT, "src/shared/constants.ts"), "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/(^|[^:])\/\/.*$/gm, "$1");
-    expect(code.match(/\bBYO_MODELS_ENABLED\b/g)).toHaveLength(1);
-  });
-
   it("nothing names the old switch or its two server seams", () => {
     const scanned = files();
     // The scan reaches the trees it claims to: a wrong root would pass empty.
