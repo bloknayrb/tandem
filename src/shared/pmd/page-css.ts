@@ -32,7 +32,9 @@ export type CssKind =
   /** The zero-size baseline mark widget at a line's start. */
   | "mark"
   /** A block the applied layout could not place: its text collapsed, the drawing shows it. */
-  | "collapsed";
+  | "collapsed"
+  /** The editor's own box in the mode: the pages' width and their total height. */
+  | "frame";
 
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
@@ -53,6 +55,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   break: ["display", "height"],
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
+  frame: ["width", "min-height"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -147,6 +150,14 @@ export function collapsedCss(): Declarations {
     ["height", "0"],
     ["overflow", "clip"],
     ["contain", "strict"],
+  ];
+}
+
+export function frameCss(width: number, height: number): Declarations {
+  if (!(width > 0) || !(height >= 0)) throw new RangeError("bad frame");
+  return [
+    ["width", px(width)],
+    ["min-height", px(height)],
   ];
 }
 

@@ -22,14 +22,23 @@ import {
 } from "../../utils/pmd-faces.js";
 import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
-import { modelsFor } from "./layout-decorations.js";
+import { modelsFor, pairedBlocks } from "./layout-decorations.js";
 import { type PageEditMeta, pmdPageEditKey } from "./plugin.js";
+import { loadUnderlay, releaseUnderlay, strippedLists } from "./underlay.js";
 
 export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
   | {
       kind: "refused";
-      reason: "not-offered" | "not-live" | "behind" | "no-pages" | "faces" | "runs" | "stale";
+      reason:
+        | "not-offered"
+        | "not-live"
+        | "behind"
+        | "no-pages"
+        | "faces"
+        | "runs"
+        | "underlay"
+        | "stale";
     };
 
 /** Whether the server offers editing on pages to `engine`. */
@@ -81,15 +90,25 @@ export async function applyPageLayout(
     families.set(b.ordinal, list as string[]);
   }
   const blocks = runs.blocks.filter((b) => families.has(b.ordinal));
-  const meta: PageEditMeta = {
-    apply: {
-      applied: { key: pages.key, blocks, models: modelsFor(editor.state.doc, blocks) },
-      families,
-    },
+  const applied = { key: pages.key, blocks, models: modelsFor(editor.state.doc, blocks) };
+  // Each page without exactly the blocks paired on it now (plan §1).
+  const before = pairedBlocks(editor.state.doc, applied);
+  const lists = strippedLists(before, pages.pages);
+  const underlay = await loadUnderlay(documentId, pages, lists, alive);
+  if (!underlay) return refuse("underlay");
+  const fail = (reason: "stale" | "faces"): ApplyResult => {
+    releaseUnderlay(underlay);
+    return refuse(reason);
   };
+  if (!alive() || editor.isDestroyed) return fail("stale");
+  // An edit while the drawings loaded may pair a block they still draw: refuse.
+  const asked = new Set(before.map((b) => b.ordinal));
+  if (pairedBlocks(editor.state.doc, applied).some((b) => !asked.has(b.ordinal)))
+    return fail("stale");
   // The face set must still be held: a swap meanwhile drops every decoration.
   const held = heldFaceSet(documentId);
-  if (held === null || !holdsFaceSet(documentId, held)) return refuse("faces");
+  if (held === null || !holdsFaceSet(documentId, held)) return fail("faces");
+  const meta: PageEditMeta = { apply: { applied, families, underlay } };
   editor.view.dispatch(editor.state.tr.setMeta(pmdPageEditKey, meta));
   return { kind: "applied", pages, runs };
 }

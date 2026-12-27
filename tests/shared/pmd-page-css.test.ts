@@ -10,6 +10,7 @@ import {
   collapsedCss,
   cssRule,
   type Declarations,
+  frameCss,
   gapCss,
   marginCss,
   markCss,
@@ -34,6 +35,8 @@ const built: Record<CssKind, Declarations[]> = {
   block: [blockCss(0), blockCss(13.5)],
   break: [breakCss(0), breakCss(14.2)],
   mark: [markCss()],
+  collapsed: [collapsedCss()],
+  frame: [frameCss(816, 2160)],
 };
 
 describe("page CSS (ADR-063 rule 9)", () => {
@@ -51,7 +54,7 @@ describe("page CSS (ADR-063 rule 9)", () => {
   it("only the block spacer, mark and collapsed block have height, and only zero-width boxes have width", () => {
     for (const [kind, list] of Object.entries(CSS_ALLOWED)) {
       if (list.includes("height")) expect(["break", "mark", "collapsed"]).toContain(kind);
-      if (list.includes("width")) expect(["zero", "mark"]).toContain(kind);
+      if (list.includes("width")) expect(["zero", "mark", "frame"]).toContain(kind);
     }
     expect(zeroCss()).toContainEqual(["width", "0"]);
     expect(markCss()).toContainEqual(["width", "0"]);
@@ -74,6 +77,7 @@ describe("page CSS (ADR-063 rule 9)", () => {
     expect(() => gapCss(Number.NaN)).toThrow();
     expect(() => breakCss(-1)).toThrow();
     expect(() => cssRule("gap", "x}y", [])).toThrow();
+    expect(() => frameCss(0, 10)).toThrow();
     expect(() => cssRule("gap", "ok", [["position", "absolute"]])).toThrow();
     expect(() => cssRule("gap", "ok", marginCss(1))).toThrow();
     expect(() => cssRule("gap", "ok", [["letter-spacing", "1px;position:absolute"]])).toThrow();

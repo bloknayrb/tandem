@@ -20,6 +20,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import {
   type AppliedLayout,
   layoutSpecs,
@@ -29,11 +30,14 @@ import {
 } from "./layout-decorations.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
 import { baseSheetText, PE_ON } from "./page-sheet.js";
+import { releaseUnderlay, type Underlay, UnderlayLayer } from "./underlay.js";
 
 export interface PageEditApply {
   applied: AppliedLayout;
   /** By answer ordinal: each run's face's generated family. */
   families: ReadonlyMap<number, readonly string[]>;
+  /** The page drawings under the text, decoded; null only in tests (no pass runs). */
+  underlay: Underlay | null;
 }
 
 export type PageEditMeta = { apply: PageEditApply } | { clear: true };
@@ -63,6 +67,15 @@ export { PE_ON };
  * the lines the record placed; the spike measured code padding at 3.8 pt).
  */
 export const MODE_CSS = `
+.${PE_ON} {
+  padding: 0 !important; margin-left: auto !important; margin-right: auto !important;
+  max-width: none !important; box-sizing: content-box !important;
+  position: relative; z-index: 1; background: transparent !important;
+  box-shadow: none !important; outline: none !important;
+}
+.${PE_ON} > * { border: 0 !important; box-shadow: none !important; background: none !important; }
+/* Other plugins' widgets (cursors, id tags, placeholders) are off in the mode. */
+.${PE_ON} .ProseMirror-widget:not([class*="pmd-pe-"]) { display: none !important; }
 .${PE_ON} > :not(.pmd-pe-block) { margin: 0 !important; padding: 0 !important; }
 .${PE_ON} > .pmd-pe-block {
   margin-left: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
@@ -75,8 +88,8 @@ export const MODE_CSS = `
 `;
 
 export interface PageEditOptions {
-  /** The pages' geometry, or null while it is not known (no pass runs). */
-  geometry: () => PassGeometry | null;
+  /** The window's effective scale (zoom × device pixel ratio), or null while unknown (no pass runs). */
+  zoom: () => number | null;
   /** A pass threw: the layout is cleared, and the caller opens the Text view. */
   onFail: (err: unknown) => void;
 }
@@ -141,6 +154,9 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
 class PageEditView {
   private known = new Map<string, Lengths>();
   private readonly base = new CSSStyleSheet();
+  private readonly frame = new CSSStyleSheet();
+  private readonly layer = new UnderlayLayer();
+  private shown: Underlay | null = null;
   private readonly pages = new Map<number, CSSStyleSheet>();
   private last: DecorationSet | null = null;
 
@@ -161,12 +177,15 @@ class PageEditView {
       return;
     }
     if (view.composing) return; // measured again once the composition ends
-    const geo = this.opts.geometry();
-    if (!geo) return;
+    const u = st.layout.underlay;
+    const snapZoom = this.opts.zoom();
+    if (!u || snapZoom === null) return;
+    const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     const paired = pairedBlocks(view.state.doc, st.layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
     for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
     try {
+      this.showFrame(view, u);
       this.attach();
       const res = runPass(
         view,
@@ -207,17 +226,35 @@ class PageEditView {
     this.attach();
   }
 
+  /** The editor's box sized to the pages, and the drawings placed under it. */
+  private showFrame(view: EditorView, u: Underlay): void {
+    if (this.shown !== u) {
+      if (this.shown) releaseUnderlay(this.shown);
+      this.shown = u;
+      const all = u.pages.length * (u.height + u.gap);
+      this.frame.replaceSync(cssRule("frame", PE_ON, frameCss(u.width, all)));
+    }
+    this.layer.show(view, u);
+  }
+
+  private mine(): Set<CSSStyleSheet> {
+    return new Set<CSSStyleSheet>([this.base, this.frame, ...this.pages.values()]);
+  }
+
   private attach(): void {
-    const mine = new Set<CSSStyleSheet>([this.base, ...this.pages.values()]);
+    const mine = this.mine();
     const others = document.adoptedStyleSheets.filter((s) => !mine.has(s));
-    document.adoptedStyleSheets = [...others, this.base, ...this.pages.values()];
+    document.adoptedStyleSheets = [...others, this.base, this.frame, ...this.pages.values()];
   }
 
   private detach(): void {
-    const mine = new Set<CSSStyleSheet>([this.base, ...this.pages.values()]);
+    const mine = this.mine();
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !mine.has(s));
     this.pages.clear();
     this.known.clear();
+    this.layer.remove();
+    if (this.shown) releaseUnderlay(this.shown);
+    this.shown = null;
   }
 
   destroy(): void {

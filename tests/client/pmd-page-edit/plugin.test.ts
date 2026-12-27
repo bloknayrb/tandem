@@ -26,7 +26,7 @@ function setup(html: string) {
   const e = new Editor({ element, content: html, extensions: buildSchemaExtensions() });
   editors.push(e);
   const onFail = vi.fn();
-  e.registerPlugin(pmdPageEditPlugin({ geometry: () => null, onFail }));
+  e.registerPlugin(pmdPageEditPlugin({ zoom: () => null, onFail }));
   return { e, onFail };
 }
 
@@ -66,6 +66,7 @@ function apply(e: Editor) {
         [0, [`pmd-${"a".repeat(59)}`]],
         [1, [`pmd-${"a".repeat(59)}`]],
       ]),
+      underlay: null,
     },
   };
   e.view.dispatch(e.state.tr.setMeta(pmdPageEditKey, meta));
