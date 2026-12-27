@@ -365,6 +365,11 @@ answers 404 and the window never asks. What bounds it once on:
 - **Tandem's own window only**, loopback-only, JSON with `no-store` and
   `Cross-Origin-Resource-Policy: same-origin`, never a `font/*` response; not an AI surface
   (rule 10: no MCP tool or channel route reads it).
+- **The words' positions (`GET /api/pmd/runs`, plan step 1), dark the same way.** Each run's
+  colour, features, size, face and language reach the window only after `readRuns` checked them
+  (rule 8), and its text is never sent: words are offsets into the editor's own block text, which
+  the window already holds. Own window only, `no-store`, never written to a Y.Doc (rule 10,
+  `tests/server/pmd-layout-no-ydoc-writes.test.ts`).
 - **Void if** a face reaches the window without passing the rebuild, the window loads a face
   any other way, the route answers another origin, or a table joins the kept set without a
   check of its own.

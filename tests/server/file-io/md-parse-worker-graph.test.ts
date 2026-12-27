@@ -127,6 +127,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/assets.ts",
   "src/server/file-io/pmd/block-like-runs.ts",
   "src/server/file-io/pmd/block-parse.ts",
+  "src/server/file-io/pmd/block-runs.ts",
   "src/server/file-io/pmd/blocks.ts",
   "src/server/file-io/pmd/canon.ts",
   "src/server/file-io/pmd/comments.ts",
@@ -156,6 +157,7 @@ const PAGES_REACHABLE = [
   "src/server/file-io/pmd/pdf-check.ts",
   "src/server/file-io/pmd/pdf-read.ts",
   "src/server/file-io/pmd/record-layout.ts",
+  "src/server/file-io/pmd/record-runs.ts",
   "src/server/file-io/pmd/save-error.ts",
   "src/server/file-io/pmd/save-markers.ts",
   "src/server/file-io/pmd/save.ts",
@@ -175,6 +177,8 @@ const PAGES_REACHABLE = [
   "src/shared/offsets.ts",
   "src/shared/origins.ts",
   "src/shared/pmd/attrs.ts",
+  "src/shared/pmd/block-digest.ts",
+  "src/shared/pmd/block-map.ts",
   "src/shared/pmd/block-starts.ts",
   "src/shared/pmd/columns.ts",
   "src/shared/pmd/entities.ts",
@@ -198,6 +202,7 @@ describe("pages worker import graph", () => {
     const parse = new Set(reachable(ENTRY));
     expect(reachable(PAGES_ENTRY).filter((f) => !parse.has(f))).toEqual([
       "src/server/file-io/pmd-pages-worker.ts",
+      "src/server/file-io/pmd/block-runs.ts",
       "src/server/file-io/pmd/font-assets.ts",
       "src/server/file-io/pmd/fonts/cmap.ts",
       "src/server/file-io/pmd/fonts/glyf.ts",
@@ -217,6 +222,9 @@ describe("pages worker import graph", () => {
       "src/server/file-io/pmd/pdf-check.ts",
       "src/server/file-io/pmd/pdf-read.ts",
       "src/server/file-io/pmd/record-layout.ts",
+      "src/server/file-io/pmd/record-runs.ts",
+      "src/shared/pmd/block-digest.ts",
+      "src/shared/pmd/block-map.ts",
     ]);
   });
 });

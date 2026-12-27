@@ -19,6 +19,13 @@
  */
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
+import {
+  type BlockRun,
+  type EditorBlocks,
+  type LayoutRuns,
+  type RunBlock,
+  runsOf,
+} from "./pmd/block-runs.js";
 import { countComments } from "./pmd/comments.js";
 import {
   bodyText,
@@ -76,7 +83,15 @@ export type PagesRequest =
       maxBytes: number;
       /** Find each run's block, for clicks (off when the editor may not match the file). */
       hits: boolean;
+      /**
+       * Match the words to the editor's blocks (ADR-063 rule 3), kept under
+       * `token`; sent only while runs are offered, and never with hits off.
+       */
+      /** `drop`: the same document's previous token, whose runs are now dead. */
+      runs?: { token: string; editor: EditorBlocks; drop?: string };
     }
+  /** Pages `from` to `from + count - 1` of the runs a live job kept under `token`. */
+  | { id: number; kind: "runs"; token: string; key: string; from: number; count: number }
   | { id: number; kind: "page"; key: string; index: number }
   | { id: number; kind: "drop"; key: string }
   /** A kept layout's font assets (`pmd/font-assets.ts`); only the set's hash if it is `have`. */
@@ -141,8 +156,20 @@ export type PagesReply =
       pdf?: Uint8Array;
       source?: FontSource;
       fonts?: FontsOutcome;
+      runs?: RunsAnswer;
     }
   | { id: number; ok: false; failure: PagesFailure; links?: string[] };
+
+/** A live layout's runs for some pages (`GET /api/pmd/runs`): none when they could not be given. */
+export interface RunsAnswer {
+  faces: string[];
+  blocks: RunBlock[];
+}
+
+interface KeptRuns {
+  key: string;
+  runs: LayoutRuns | null;
+}
 
 interface Kept {
   layout: PmdLayout;
@@ -155,11 +182,39 @@ interface Kept {
 let engine: WasmModule | null = null;
 let fontsWanted = false;
 const kept = new Map<string, Kept>();
+/**
+ * Live jobs' runs, by the token the route gave the job: never on `Kept`, which
+ * is keyed by text alone and shared with disk layouts of the same text, so a
+ * disk or another document's answer can never carry them (rule 1).
+ */
+const keptRuns = new Map<string, KeptRuns>();
 
 function keep(key: string, layout: Kept): void {
   kept.delete(key);
   kept.set(key, layout);
-  while (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value as string);
+  while (kept.size > MAX_KEPT) forget(kept.keys().next().value as string);
+}
+
+/** A layout dropped, with the runs matched to it. */
+function forget(key: string): void {
+  kept.delete(key);
+  for (const [token, r] of keptRuns) if (r.key === key) keptRuns.delete(token);
+}
+
+/** Most live jobs' runs kept for one layout (two documents can hold the same text). */
+export const MAX_RUN_TOKENS = 4;
+
+/**
+ * Up to `MAX_RUN_TOKENS` tokens per layout, the oldest of that text going
+ * first, and all of them leave with their layout (`forget`), so the cap
+ * follows `kept`. Never one per layout: two documents holding the same text
+ * would knock out each other's runs and re-lay each other out forever.
+ */
+function keepRuns(token: string, entry: KeptRuns): void {
+  keptRuns.delete(token);
+  keptRuns.set(token, entry);
+  const same = [...keptRuns].filter(([, r]) => r.key === entry.key);
+  for (const [t] of same.slice(0, Math.max(0, same.length - MAX_RUN_TOKENS))) keptRuns.delete(t);
 }
 
 export function handle(message: PagesRequest): PagesReply {
@@ -185,8 +240,10 @@ function dispatch(message: PagesRequest): PagesReply {
     case "page":
       return pageReply(id, message.key, message.index);
     case "drop":
-      kept.delete(message.key);
+      forget(message.key);
       return { id, ok: true };
+    case "runs":
+      return runsReply(id, message);
     case "record":
       return recordReply(id, message);
     case "pdf":
@@ -202,13 +259,13 @@ function failed(message: PagesRequest, err: unknown): PagesReply {
   const { id } = message;
   if (err instanceof PmdEngineError) {
     // A trap leaves the instance in an unknown state: never draw from it again.
-    if (err.kind === "trap" && "key" in message) kept.delete(message.key);
+    if (err.kind === "trap" && "key" in message) forget(message.key);
     return { id, ok: false, failure: err.kind };
   }
   // Anything else (a bad pointer from the module, a parse bug on a
   // stranger's file) costs this request, not the worker and every other
   // file's kept layout. The instance is in an unknown state, as after a trap.
-  if ("key" in message) kept.delete(message.key);
+  if ("key" in message) forget(message.key);
   console.error("[pmd-pages] request failed:", err instanceof Error ? err.name : "unknown");
   return { id, ok: false, failure: "bad-output" };
 }
@@ -221,8 +278,48 @@ function liveReply(
   const merged = merge(message);
   if (typeof merged !== "object") return { id, ok: false, failure: merged };
   const key = pagesKey(merged.text, message.moduleTag);
-  const reply = layOutText(id, engine, key, merged.text, message.hits && !merged.reshaped);
+  const hits = message.hits && !merged.reshaped;
+  const want = hits ? message.runs : undefined;
+  if (message.runs?.drop) keptRuns.delete(message.runs.drop);
+  if (want) keptRuns.delete(want.token);
+  const reply = layOutText(id, engine, key, merged.text, hits, want && matchRuns(want, key));
+  // The record could not be read for hits: the runs are known to be none.
+  if (want && reply.ok && !keptRuns.has(want.token)) keepRuns(want.token, { key, runs: null });
   return reply.ok ? { ...reply, key } : reply;
+}
+
+/** What `layOutText` calls with the record it read for hits, to match runs from the same read. */
+type OnRecord = (record: string, paths: BodyPaths) => void;
+
+function matchRuns(want: { token: string; editor: EditorBlocks }, key: string): OnRecord {
+  return (record, paths) => {
+    let runs: LayoutRuns | null = null;
+    try {
+      runs = runsOf(record, paths, want.editor);
+    } catch (err) {
+      // A matcher bug costs the runs, never the layout (as hits).
+      console.error("[pmd-pages] runs failed:", err instanceof Error ? err.name : "unknown");
+    }
+    keepRuns(want.token, { key, runs });
+  };
+}
+
+/** Some pages of the runs kept under a token, each block whole wherever it starts a run in range. */
+function runsReply(id: number, message: Extract<PagesRequest, { kind: "runs" }>): PagesReply {
+  const entry = keptRuns.get(message.token);
+  const layout = kept.get(message.key);
+  if (!entry || entry.key !== message.key || !layout) return { id, ok: false, failure: "gone" };
+  keep(message.key, layout); // in use, as a page draw or a source read
+  keptRuns.delete(message.token);
+  keptRuns.set(message.token, entry);
+  if (!entry.runs) return { id, ok: true, runs: { faces: [], blocks: [] } };
+  const { from, count } = message;
+  const inRange = (r: BlockRun) => r.page >= from && r.page < from + count;
+  const blocks = entry.runs.blocks
+    .filter((b) => b.runs.some(inRange))
+    // `firstWord` is the worker's own (step 2's glyph removal), never sent.
+    .map(({ firstWord: _, ...b }) => b);
+  return { id, ok: true, runs: { faces: entry.runs.faces, blocks } };
 }
 
 function recordReply(id: number, message: Extract<PagesRequest, { kind: "record" }>): PagesReply {
@@ -313,6 +410,7 @@ function layOutText(
   key: string,
   text: string,
   wantHits: boolean,
+  onRecord?: OnRecord,
 ): PagesReply {
   const prepared = prepareForLayout(text);
   if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
@@ -326,6 +424,7 @@ function layOutText(
       const record = layout.record();
       hits = pageHits(record, paths);
       ranges = pageRanges(record, paths, layout.info.pages);
+      onRecord?.(record, paths);
     } catch (err) {
       // The pages still draw: clicks on them just find nothing.
       if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;

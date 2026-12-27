@@ -1,4 +1,5 @@
 import { API_PMD_PAGE, API_PMD_PAGES } from "../../shared/api-paths.js";
+import { topBlockMap } from "../../shared/pmd/block-map.js";
 import { API_BASE } from "./fileUpload.js";
 
 /**
@@ -253,28 +254,17 @@ export interface BlockTree {
   child(index: number): BlockTree & { nodeSize: number; type: { name: string } };
 }
 
-/** An empty paragraph: what Enter leaves before anything is typed, and what a save drops. */
-function isEmptyParagraph(node: { childCount: number; type: { name: string } }): boolean {
-  return node.type.name === "paragraph" && node.childCount === 0;
-}
-
-function sameKinds(doc: BlockTree, at: readonly number[], kinds: readonly string[]): boolean {
-  if (at.length !== kinds.length) return false;
-  return kinds.every((k, i) => k === "?" || doc.child(at[i]).type.name === k);
-}
-
 /**
  * Each laid-out top-level block's index in the editor, or null when the
- * editor's blocks are no longer the ones the pages were laid out from. The
- * editor may hold empty paragraphs the layout lacks (a save writes none), so
- * when the blocks don't line up one for one they are matched with those
- * left out.
+ * editor's blocks are no longer the ones the pages were laid out from
+ * (`topBlockMap`, shared with the pages worker's run matcher).
  */
 export function blockMap(doc: BlockTree, kinds: readonly string[]): number[] | null {
-  const all = Array.from({ length: doc.childCount }, (_, i) => i);
-  if (sameKinds(doc, all, kinds)) return all;
-  const kept = all.filter((i) => !isEmptyParagraph(doc.child(i)));
-  return kept.length < all.length && sameKinds(doc, kept, kinds) ? kept : null;
+  const top = Array.from({ length: doc.childCount }, (_, i) => {
+    const node = doc.child(i);
+    return { type: node.type.name, empty: node.childCount === 0 };
+  });
+  return topBlockMap(top, kinds);
 }
 
 /**

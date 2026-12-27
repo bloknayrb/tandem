@@ -6,7 +6,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { handle } from "../../../src/server/file-io/pmd-pages-worker.js";
+import * as Y from "yjs";
+import { mdastToYDoc, yDocToMdast } from "../../../src/server/file-io/mdast-ydoc.js";
+import { loadPmd } from "../../../src/server/file-io/pmd/file.js";
+import { editorBlocks } from "../../../src/server/file-io/pmd-block-text.js";
+import { handle, MAX_RUN_TOKENS } from "../../../src/server/file-io/pmd-pages-worker.js";
 
 describe("pmd pages worker", () => {
   it("answers an unexpected error as bad output instead of throwing out of the worker", () => {
@@ -57,5 +61,64 @@ describe("pmd pages worker", () => {
       ok: true,
       source: { ok: false, reason: "font-asset" },
     });
+  });
+
+  it("keeps a live job's runs under its token only, and forgets them with the layout", async () => {
+    const root = path.resolve(import.meta.dirname, "../../..");
+    const module = await WebAssembly.compile(
+      readFileSync(path.join(root, "vendor/pmd-web/pmd.wasm")),
+    );
+    const ask = (m: object) => handle(m as Parameters<typeof handle>[0]) as Record<string, any>;
+    ask({ id: 1, kind: "init", module });
+    const diskText = readFileSync(path.join(root, "tests/fixtures/pmd/article.pmd"), "utf8");
+    const doc = new Y.Doc();
+    mdastToYDoc(doc, loadPmd(diskText).tree);
+    const live = (id: number, extra: object) =>
+      ask({
+        id,
+        kind: "live",
+        diskText,
+        editedJson: JSON.stringify(yDocToMdast(doc)),
+        moduleTag: "0123456789abcdef",
+        maxComments: 1000,
+        maxBytes: 10_000_000,
+        hits: true,
+        ...extra,
+      });
+    const runs = (id: number, token: string, key: string) =>
+      ask({ id, kind: "runs", token, key, from: 0, count: 16 });
+    // Dark: a job sent without runs keeps none.
+    const dark = live(2, {});
+    expect(runs(3, "t0", dark.key)).toMatchObject({ ok: false, failure: "gone" });
+    const lit = live(4, { runs: { token: "t1", editor: editorBlocks(doc) } });
+    const got = runs(5, "t1", lit.key);
+    expect(got.ok).toBe(true);
+    expect(got.runs.blocks.length).toBeGreaterThan(10);
+    expect(got.runs.blocks[0]).not.toHaveProperty("firstWord");
+    // Another token, or the same token for another key, holds nothing.
+    expect(runs(6, "t2", lit.key)).toMatchObject({ failure: "gone" });
+    expect(runs(7, "t1", "other")).toMatchObject({ failure: "gone" });
+    // With hits off, the job keeps no runs even when asked to.
+    const off = live(8, { hits: false, runs: { token: "t3", editor: editorBlocks(doc) } });
+    expect(runs(9, "t3", off.key)).toMatchObject({ failure: "gone" });
+    // A disk layout of the same text leaves the token's runs as they were matched.
+    ask({ id: 10, kind: "layout", key: lit.key, text: diskText });
+    expect(runs(11, "t1", lit.key)).toMatchObject({ ok: true });
+    // Two documents holding the same text keep both their runs, up to
+    // MAX_RUN_TOKENS for one layout, the oldest going first.
+    live(20, { runs: { token: "u1", editor: editorBlocks(doc) } });
+    expect(runs(21, "t1", lit.key)).toMatchObject({ ok: true });
+    expect(runs(22, "u1", lit.key)).toMatchObject({ ok: true });
+    for (let i = 2; i <= MAX_RUN_TOKENS; i++)
+      live(22 + i, { runs: { token: `u${i}`, editor: editorBlocks(doc) } });
+    expect(runs(30, "t1", lit.key)).toMatchObject({ failure: "gone" });
+    expect(runs(31, "u1", lit.key)).toMatchObject({ ok: true });
+    // A merge names the document's previous token, which goes at once.
+    live(32, { runs: { token: "v1", editor: editorBlocks(doc), drop: "u2" } });
+    expect(runs(33, "u2", lit.key)).toMatchObject({ failure: "gone" });
+    expect(runs(34, "v1", lit.key)).toMatchObject({ ok: true });
+    ask({ id: 12, kind: "drop", key: lit.key });
+    expect(runs(13, "t1", lit.key)).toMatchObject({ failure: "gone" });
+    expect(runs(14, "u1", lit.key)).toMatchObject({ failure: "gone" });
   });
 });
