@@ -77,6 +77,14 @@ export interface Sample {
   unmatchedLines: number;
   /** Each laid-out line's runs, by index into `runs`, in x order: drawn as one line box. */
   lineRuns: number[][];
+  /**
+   * Per line (as `lineRuns`), per gap: what stands between the two words, from
+   * the block's text: `""` for a word split in two runs, else the gap's own
+   * characters (spaces and no-break spaces as they stand; a gap holding a tab
+   * or a soft line end, which the page refuses, as one space). A line whose
+   * words were not found in the text is drawn with one space per gap.
+   */
+  separators: string[][];
 }
 
 type Shaper = (face: number, text: string, size: number, features: [string, number][]) => number;
@@ -162,7 +170,7 @@ export async function prepare(
       });
     }
   });
-  const { gaps, unmatchedLines } = agreement(runs, blockTexts(text), golden, shape);
+  const { gaps, unmatchedLines, separators } = agreement(runs, blockTexts(text), golden, shape);
   const lineRuns = lines(runs).map((l) => {
     const order = [...new Set(l.map((w) => w.run))];
     // Each run is drawn whole, in order, so a line's runs must not interleave in x.
@@ -178,6 +186,7 @@ export async function prepare(
     runs,
     gaps,
     unmatchedLines,
+    separators,
     lineRuns,
   };
 }
@@ -217,14 +226,16 @@ function agreement(
   texts: Map<number, string>,
   golden: Golden,
   shape: Shaper,
-): { gaps: Gap[]; unmatchedLines: number } {
+): { gaps: Gap[]; unmatchedLines: number; separators: string[][] } {
   const gaps: Gap[] = [];
+  const separators: string[][] = [];
   let unmatchedLines = 0;
   const walked = new Map<number, number>();
   const all = lines(runs);
   const last = new Map<number, number>();
   all.forEach((l, i) => last.set(runs[l[0].run].block, i));
   all.forEach((line, i) => {
+    separators[i] = line.slice(1).map(() => " ");
     const block = runs[line[0].run].block;
     const text = texts.get(block);
     // A line outside a paragraph or heading (a running head, a list marker, a
@@ -248,6 +259,11 @@ function agreement(
       return;
     }
     walked.set(block, found.next);
+    // The gap's own characters, as the editable page draws them. A tab or a
+    // soft line end between two words makes the page refuse the block
+    // (`blockModel`), so such a gap is drawn as one space: drawn as itself
+    // under white-space: pre it would be a tab stop or a line break.
+    separators[i] = found.raw.map((r) => (/[\t\n]/.test(r) ? " " : r));
     found.classes.forEach((cls, k) => {
       const left = line[k];
       const right = line[k + 1];
@@ -274,7 +290,7 @@ function agreement(
       });
     });
   });
-  return { gaps, unmatchedLines };
+  return { gaps, unmatchedLines, separators };
 }
 
 /** For debugging: the worst gaps of a sample with their words. */

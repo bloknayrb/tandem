@@ -1,0 +1,149 @@
+/**
+ * The CSS an editable page's decorations may carry (ADR-063 rule 9: no
+ * decoration may move a line except through the lengths the record gives).
+ *
+ * Every declaration the page-editing plugin writes, inline or in its
+ * per-page stylesheet, is built here, so the allowlist below is the whole
+ * of it; `tests/shared/pmd-page-css.test.ts` builds every kind and checks
+ * each property against its kind's list, and that `position`, `transform`
+ * and `content` appear nowhere. Lengths are CSS px, written to 1/64 px or
+ * finer so the read-back's snapped values survive serialisation.
+ */
+import { PMD_FACE_FAMILY } from "./edit-on-pages.js";
+import type { ModelRun } from "./page-model.js";
+
+/** What a decoration is, for its allowlist. */
+export type CssKind =
+  /**
+   * A run's style over its words: face, size, colour, features. A run's
+   * language is not CSS: it goes on the decoration as a `lang` attribute.
+   */
+  | "run"
+  /** A gap's first character: its letter-spacing carries the gap. */
+  | "gap"
+  /** A gap character drawn with no width. */
+  | "zero"
+  /** A word's first character carrying a line's x or a split word's gap. */
+  | "margin"
+  /** The paired block itself (a node decoration). */
+  | "block"
+  /** A block spacer widget before a line. */
+  | "break"
+  /** The zero-size baseline mark widget at a line's start. */
+  | "mark";
+
+export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
+  run: [
+    "font-family",
+    "font-size",
+    "color",
+    "font-feature-settings",
+    "font-kerning",
+    "font-variant-ligatures",
+    "font-weight",
+    "font-style",
+    "font-synthesis",
+  ],
+  gap: ["letter-spacing"],
+  zero: ["display", "width", "overflow", "white-space"],
+  margin: ["margin-inline-start"],
+  block: ["white-space", "line-height", "margin-top"],
+  break: ["display", "height"],
+  mark: ["display", "width", "height"],
+};
+
+/** Never allowed on any kind: each moves a box without moving its line. */
+export const CSS_FORBIDDEN = ["position", "transform", "content", "float", "translate"] as const;
+
+export type Declarations = [property: string, value: string][];
+
+/** A length in px, enough digits for a 1/64 px grid at any zoom. */
+function px(v: number): string {
+  if (!Number.isFinite(v)) throw new RangeError(`not a length: ${v}`);
+  return `${Number(v.toFixed(6))}px`;
+}
+
+/** A run's colour, as `readRuns` admits it: RGB or RGBA hex. */
+const COLOUR = /^[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
+/** An OpenType feature tag. */
+const TAG = /^[a-z0-9]{4}$/;
+
+export function runCss(run: ModelRun, family: string): Declarations {
+  // The face's generated family, checked again here so no other text reaches CSS.
+  if (!PMD_FACE_FAMILY.test(family)) throw new RangeError("bad family");
+  if (!COLOUR.test(run.colour)) throw new RangeError("bad colour");
+  const features = run.features.map(([tag, value]) => {
+    if (!TAG.test(tag) || !Number.isInteger(value) || value < 0 || value > 65_535)
+      throw new RangeError("bad feature");
+    return `"${tag}" ${value}`;
+  });
+  return [
+    ["font-family", `"${family}"`],
+    ["font-size", px((run.size * 96) / 72)],
+    ["color", `#${run.colour}`],
+    ["font-feature-settings", features.length ? features.join(", ") : "normal"],
+    // The engine kerns and ligates as the file says; the editor's own
+    // `font-variant-ligatures: none` (tiptap-base.css) must not win here.
+    ["font-kerning", "normal"],
+    ["font-variant-ligatures", "normal"],
+    // Each face is loaded at weight 400 and normal style, and its own glyphs
+    // are already bold or italic where the file says so. A heading or a
+    // bold or italic mark around the run must not make the browser fake it
+    // again (thicker glyphs, and wider advances in WebKit).
+    ["font-weight", "400"],
+    ["font-style", "normal"],
+    ["font-synthesis", "none"],
+  ];
+}
+
+export function gapCss(letterSpacing: number): Declarations {
+  return [["letter-spacing", px(letterSpacing)]];
+}
+
+export function zeroCss(): Declarations {
+  return [
+    ["display", "inline-block"],
+    ["width", "0"],
+    ["overflow", "clip"],
+    ["white-space", "pre"],
+  ];
+}
+
+export function marginCss(start: number): Declarations {
+  return [["margin-inline-start", px(start)]];
+}
+
+/** The paired block: line-height below every face's own, so spacers alone set the lines' tops. */
+export function blockCss(top: number): Declarations {
+  return [
+    ["white-space", "pre"],
+    ["line-height", "0.5"],
+    ["margin-top", px(top)],
+  ];
+}
+
+export function breakCss(height: number): Declarations {
+  if (height < 0) throw new RangeError("a spacer cannot be negative");
+  return [
+    ["display", "block"],
+    ["height", px(height)],
+  ];
+}
+
+export function markCss(): Declarations {
+  return [
+    ["display", "inline-block"],
+    ["width", "0"],
+    ["height", "0"],
+  ];
+}
+
+/** One stylesheet rule for a class, from declarations each allowed for `kind`. */
+export function cssRule(kind: CssKind, className: string, decls: Declarations): string {
+  if (!/^[a-z][a-z0-9-]*$/.test(className)) throw new RangeError("bad class");
+  for (const [p, v] of decls) {
+    if (!CSS_ALLOWED[kind].includes(p)) throw new RangeError(`${p} is not allowed on ${kind}`);
+    if (/[;{}\\]/.test(v)) throw new RangeError(`bad value for ${p}`);
+  }
+  return `.${className}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
+}

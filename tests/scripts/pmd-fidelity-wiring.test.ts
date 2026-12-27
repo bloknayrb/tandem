@@ -171,13 +171,23 @@ describe("pmd-fidelity wiring", () => {
   it("fails starts and baselines on every leg, measuring or not", () => {
     const src = read("scripts/pmd-fidelity.ts");
     // The line that takes a step out, outside the measure branch.
-    const out = src.indexOf("if (r.failures.length || r.misses.length) stepOk = false;");
+    const out = src.indexOf("if (whole || r.failures.length || r.misses.length) stepOk = false;");
     expect(out).toBeGreaterThan(-1);
     expect(out).toBeLessThan(src.indexOf("if (!measure) {"));
-    // And the default zoom must pass, also outside it.
-    const one = src.indexOf('if (!passing.includes(1)) problems.push("zoom 1 did not pass");');
+    // And the default zoom must pass, also outside it, unless the probe finds
+    // whole-pixel advances (the window refuses editing there, ADR-063 rule 6);
+    // a leg with bounds fails on whole-pixel advances.
+    const one = src.indexOf(
+      'else if (!passing.includes(1) && zoomOneBad) problems.push("zoom 1 did not pass");',
+    );
     expect(one).toBeGreaterThan(-1);
     expect(one).toBeLessThan(src.indexOf("if (!measure) {"));
+    expect(src).toContain("if (wholePixel && !measure)");
+    // Judged per page: a whole-pixel page takes its step out, and zoom 1 is
+    // excused only when every zoom-1 page that is not whole-pixel passed.
+    expect(src).toContain(
+      "if (zoom === 1 && !whole && (r.failures.length || r.misses.length)) zoomOneBad = true;",
+    );
   });
 
   it("skips only what reads the bounds file when it measures", () => {
