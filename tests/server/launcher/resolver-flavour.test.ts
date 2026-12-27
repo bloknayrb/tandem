@@ -19,7 +19,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
+import { sessionCwdMatches } from "../../../src/server/launcher/cli-results.js";
 import {
   _resetHomeFailureLatchForTests,
   previewCwdDrift,
@@ -31,7 +31,6 @@ import {
   resolveSafeCwd,
   resolveSafeCwdAsync,
 } from "../../../src/server/launcher/safe-cwd.js";
-import { sessionCwdMatches } from "../../../src/server/launcher/supervisor.js";
 
 const BS = String.fromCharCode(92);
 const WIN = process.platform === "win32";

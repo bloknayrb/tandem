@@ -111,16 +111,6 @@ export const TANDEM_PURCHASE_URL = `${TANDEM_SITE_URL}/buy`;
 export const TANDEM_SUPPORT_EMAIL = "support@tandem.ink";
 
 /**
- * No longer a switch. Local models (ADR-039, #1123) are on since 0.32, and the
- * code that ran with this `false` was deleted on 2026-12-27 (ADR-039's
- * amendment of that date; the tech-debt plan's step C1), so nothing reads this
- * and setting it to `false` changes nothing. It stays for one release step so
- * branches written against it still compile; issue #2897 removes it.
- * `tests/scripts/no-byo-flag-readers.test.ts` refuses any new reader.
- */
-export const BYO_MODELS_ENABLED = true;
-
-/**
  * Listening beyond this computer ships DARK (ADR-056): a non-loopback
  * `TANDEM_BIND_HOST` is refused at the top of `main()` in HTTP mode and
  * ignored in stdio mode, where nothing listens on it. Nothing in the product

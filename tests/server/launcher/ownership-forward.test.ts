@@ -63,11 +63,9 @@ import type { IntegrationsFile } from "../../../src/server/integrations/schema.j
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import type { RunFileAcl } from "../../../src/server/launcher/run-files.js";
 import { updateLauncherSettings } from "../../../src/server/launcher/settings.js";
-import {
-  createSupervisor,
-  type Supervisor,
-  type TandemPresenceSeam,
-} from "../../../src/server/launcher/supervisor.js";
+import { createSupervisor } from "../../../src/server/launcher/supervisor.js";
+import type { TandemPresenceSeam } from "../../../src/server/launcher/supervisor-options.js";
+import type { Supervisor } from "../../../src/server/launcher/supervisor-types.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import { registerAnnotationTools } from "../../../src/server/mcp/annotations.js";
 import {

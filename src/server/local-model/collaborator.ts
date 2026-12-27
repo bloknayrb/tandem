@@ -55,16 +55,16 @@ import type {
   LocalRunStopReason,
 } from "../../shared/types.js";
 import { generateMessageId } from "../../shared/utils.js";
-import { contentGeneration } from "../documents/content-generation.js";
-import { getActiveDocId, hasDoc, requireDocument } from "../documents/registry.js";
-import { type SubscriberKind, subscribe, unsubscribe } from "../events/queue.js";
-import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import {
   appendClaudeChatMessage,
   finalizeClaudeChatMessage,
   removeClaudeChatMessage,
   updateClaudeChatMessage,
-} from "../mcp/awareness.js";
+} from "../chat/writes.js";
+import { contentGeneration } from "../documents/content-generation.js";
+import { getActiveDocId, hasDoc, requireDocument } from "../documents/registry.js";
+import { type SubscriberKind, subscribe, unsubscribe } from "../events/queue.js";
+import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import { extractText } from "../mcp/document.js";
 import { lastLeftTandemTo, leftTandemEpoch, readModeState } from "../mode.js";
 import { chatAnswerer, onChatAnswererChanged } from "../models/chat-answerer.js";

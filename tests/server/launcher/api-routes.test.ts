@@ -23,7 +23,7 @@ import {
 } from "../../../src/server/launcher/api-routes.js";
 import { ReaperNeedsDesktopAppError } from "../../../src/server/launcher/reaper-path.js";
 import { SettingsNewerError } from "../../../src/server/launcher/settings.js";
-import type { RespawnResult, Supervisor } from "../../../src/server/launcher/supervisor.js";
+import type { RespawnResult, Supervisor } from "../../../src/server/launcher/supervisor-types.js";
 import { createOwnWindowPolicy } from "../../../src/server/models/own-window.js";
 import { TAURI_HOSTNAME } from "../../../src/shared/constants.js";
 import {

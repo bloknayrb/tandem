@@ -49,12 +49,12 @@ import {
   readLauncherSettings,
   updateLauncherSettings,
 } from "../../../src/server/launcher/settings.js";
+import { createSupervisor } from "../../../src/server/launcher/supervisor.js";
+import type { TandemPresenceSeam } from "../../../src/server/launcher/supervisor-options.js";
 import {
-  createSupervisor,
   LicenseRefusedError,
   type Supervisor,
-  type TandemPresenceSeam,
-} from "../../../src/server/launcher/supervisor.js";
+} from "../../../src/server/launcher/supervisor-types.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import {
   confirmBind,

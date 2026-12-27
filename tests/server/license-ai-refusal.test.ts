@@ -5,6 +5,7 @@ import path from "node:path";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { appendClaudeChatMessage } from "../../src/server/chat/writes.js";
 import {
   _pushEventForTests,
   resetForTesting,
@@ -19,7 +20,6 @@ import {
   licenseGraceFilePath,
   trialFilePath,
 } from "../../src/server/license/paths.js";
-import { appendClaudeChatMessage } from "../../src/server/mcp/awareness.js";
 import {
   closeMcpSession,
   startMcpServerHttp,

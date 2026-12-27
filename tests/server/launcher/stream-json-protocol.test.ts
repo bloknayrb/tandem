@@ -25,11 +25,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TandemEvent } from "../../../src/server/events/types.js";
 import type { IntegrationsFile } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
-import type { Supervisor } from "../../../src/server/launcher/supervisor.js";
-import {
-  buildClaudeArgs,
-  createSupervisor as createRealSupervisor,
-} from "../../../src/server/launcher/supervisor.js";
+import { buildClaudeArgs } from "../../../src/server/launcher/spawn-args.js";
+import { createSupervisor as createRealSupervisor } from "../../../src/server/launcher/supervisor.js";
+import type { Supervisor } from "../../../src/server/launcher/supervisor-types.js";
 import {
   CLAUDE_STREAM_JSON_FLAGS,
   TANDEM_MCP_ALLOW_RULES,

@@ -24,7 +24,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import type { IntegrationsFile } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import type { RunFileAcl } from "../../../src/server/launcher/run-files.js";
-import { createSupervisor, type Supervisor } from "../../../src/server/launcher/supervisor.js";
+import { createSupervisor } from "../../../src/server/launcher/supervisor.js";
+import type { Supervisor } from "../../../src/server/launcher/supervisor-types.js";
 import { installLogRedaction } from "../../../src/server/log-redact.js";
 import {
   closeMcpSession,

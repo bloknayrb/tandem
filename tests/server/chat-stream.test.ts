@@ -14,7 +14,7 @@ import {
   appendClaudeChatMessage,
   finalizeClaudeChatMessage,
   updateClaudeChatMessage,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/chat/writes.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_CHAT, Y_MAP_CHAT_STREAM } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";

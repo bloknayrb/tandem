@@ -22,13 +22,10 @@ import { z } from "zod";
 import { showClaudeCodeOffer } from "../../src/client/panels/chat-claude-code-offer.js";
 import { chatPickup, isPickupStalled } from "../../src/client/panels/chat-pickup.js";
 import { isStoreReadOnly } from "../../src/server/annotations/store.js";
+import { appendClaudeChatMessage } from "../../src/server/chat/writes.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { resetForTesting as resetEventQueue } from "../../src/server/events/queue.js";
-import {
-  appendClaudeChatMessage,
-  registerAwarenessTools,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
+import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { getDocumentStore, YDocStore } from "../../src/server/mcp/document-store.js";

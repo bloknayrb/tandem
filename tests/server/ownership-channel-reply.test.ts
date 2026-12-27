@@ -27,6 +27,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
+import { onTandemReply } from "../../src/server/chat/writes.js";
 import { addDoc, removeDoc } from "../../src/server/documents/registry-testing.js";
 import {
   keyedDeliveryRoundsForTests,
@@ -35,7 +36,6 @@ import {
 import {
   documentWaiting,
   handOverDocumentInbox,
-  onTandemReply,
   ownershipChatSide,
   resetInbox,
 } from "../../src/server/mcp/awareness.js";
