@@ -2880,7 +2880,7 @@ async fn perform_install(
             pre_install_warnings.push(msg);
         }
         None => log::warn!(
-            "Pre-install: graceful sidecar shutdown complete — unsaved edits were flushed before the update"
+            "Pre-install: graceful sidecar shutdown complete — the server had its time to save before the update"
         ),
     }
 

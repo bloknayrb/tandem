@@ -38,6 +38,7 @@ import { attachCtrlObservers, openRoundsForOwedWork } from "./events/queue.js";
 import { requestOwnershipChangedEvent } from "./events/sse.js";
 import { requestOwnershipFrame } from "./events/wake-socket.js";
 import { sweepDocBackups } from "./file-io/doc-backup.js";
+import { prepareDocBackupRoot } from "./file-io/doc-backup-root.js";
 import { shutdownMarkdownParser } from "./file-io/md-parse.js";
 import { shutdownPmdPages } from "./file-io/pmd-pages.js";
 import { reapOrphanedTemps } from "./file-io/reaper.js";
@@ -656,9 +657,8 @@ async function main() {
       console.error("[Tandem] Failed to clean up stale sessions:", err);
     });
 
-  // Sweep atomic-write temp files (`.tandem-tmp-*`) a SIGKILL orphaned. Only the
-  // app-data dirs we own, never user document dirs, and not in read-only mode
-  // (another instance holds the lock). An escaping rejection would exit.
+  // Sweep `.tandem-tmp-*` files a SIGKILL orphaned, in app-data dirs we own only, and
+  // not in read-only mode (another instance holds the lock). An escaping rejection exits.
   if (!isStoreReadOnly()) {
     // #2266: owner-only store dirs, tightened even if an older build made them
     // wider. Not awaited, for the reason in `ensurePrivateStoreDir`.
@@ -679,8 +679,8 @@ async function main() {
         ),
       );
 
-    // Age-sweep pre-overwrite document snapshots (30 days), same fire-and-
-    // forget + read-only-gate discipline as the reaper above.
+    void prepareDocBackupRoot(resolveAppDataDir()); // not after the sweep: that can take seconds
+    // Age-sweep document snapshots (30 days), un-awaited and gated like the reaper above.
     sweepDocBackups(resolveAppDataDir())
       .then(({ cleaned, failed }) => {
         if (cleaned > 0) console.error(`[Tandem] Swept ${cleaned} expired document backup(s)`);
