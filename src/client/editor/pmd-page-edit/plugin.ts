@@ -25,9 +25,10 @@ import {
   layoutSpecs,
   pairedBlocks,
   toDecorationSet,
+  unsupportedStarts,
 } from "./layout-decorations.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
-import { baseSheetText } from "./page-sheet.js";
+import { baseSheetText, PE_ON } from "./page-sheet.js";
 
 export interface PageEditApply {
   applied: AppliedLayout;
@@ -40,13 +41,21 @@ export type PageEditMeta = { apply: PageEditApply } | { clear: true };
 interface PageEditState {
   layout: PageEditApply | null;
   flowing: Map<string, number | null>;
+  /** The starts of the blocks unsupported at apply time, mapped through every edit. */
+  collapsed: (number | null)[];
   decos: DecorationSet;
 }
 
+const EMPTY: PageEditState = {
+  layout: null,
+  flowing: new Map(),
+  collapsed: [],
+  decos: DecorationSet.empty,
+};
+
 export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
 
-/** The class on the editor's root while a layout is applied. */
-export const PE_ON = "pmd-pe-on";
+export { PE_ON };
 
 /**
  * The mode's resets, scoped to `PE_ON` (not decorations: they remove the
@@ -54,7 +63,11 @@ export const PE_ON = "pmd-pe-on";
  * the lines the record placed; the spike measured code padding at 3.8 pt).
  */
 export const MODE_CSS = `
-.${PE_ON} > * { margin: 0 !important; padding: 0 !important; }
+.${PE_ON} > :not(.pmd-pe-block) { margin: 0 !important; padding: 0 !important; }
+.${PE_ON} > .pmd-pe-block {
+  margin-left: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
+  padding: 0 !important;
+}
 .${PE_ON} .pmd-pe-block :is(code, strong, em, a, s, u, mark) {
   padding: 0 !important; margin: 0 !important; border: 0 !important;
   font: inherit; letter-spacing: inherit; background: none;
@@ -72,38 +85,48 @@ function startsOf(doc: PmNode, layout: PageEditApply): Map<string, number | null
   return new Map(pairedBlocks(doc, layout.applied).map((b) => [b.prefix, b.pos]));
 }
 
-function build(doc: PmNode, layout: PageEditApply, flowing: Map<string, number | null>) {
-  return toDecorationSet(doc, layoutSpecs(doc, layout.applied, flowing));
+function build(
+  doc: PmNode,
+  layout: PageEditApply,
+  flowing: Map<string, number | null>,
+  collapsed: (number | null)[],
+) {
+  return toDecorationSet(doc, layoutSpecs(doc, layout.applied, flowing, collapsed));
+}
+
+function mapPos(tr: Transaction, pos: number | null): number | null {
+  if (pos === null) return null;
+  const r = tr.mapping.mapResult(pos, 1);
+  return r.deleted ? null : r.pos;
 }
 
 function applyTr(tr: Transaction, old: PageEditState): PageEditState {
   const meta = tr.getMeta(pmdPageEditKey) as PageEditMeta | undefined;
-  if (meta && "clear" in meta)
-    return { layout: null, flowing: new Map(), decos: DecorationSet.empty };
+  if (meta && "clear" in meta) return EMPTY;
   if (meta && "apply" in meta) {
     const flowing = startsOf(tr.doc, meta.apply);
-    return { layout: meta.apply, flowing, decos: build(tr.doc, meta.apply, flowing) };
+    const collapsed = unsupportedStarts(tr.doc, meta.apply.applied);
+    return {
+      layout: meta.apply,
+      flowing,
+      collapsed,
+      decos: build(tr.doc, meta.apply, flowing, collapsed),
+    };
   }
   if (!old.layout || !tr.docChanged) return old;
-  const flowing = new Map<string, number | null>();
-  for (const [prefix, pos] of old.flowing) {
-    if (pos === null) flowing.set(prefix, null);
-    else {
-      const r = tr.mapping.mapResult(pos, 1);
-      flowing.set(prefix, r.deleted ? null : r.pos);
-    }
-  }
+  const flowing = new Map([...old.flowing].map(([p, pos]) => [p, mapPos(tr, pos)]));
+  const collapsed = old.collapsed.map((pos) => mapPos(tr, pos));
   const decos = tr.getMeta("composition")
     ? old.decos.map(tr.mapping, tr.doc)
-    : build(tr.doc, old.layout, flowing);
-  return { layout: old.layout, flowing, decos };
+    : build(tr.doc, old.layout, flowing, collapsed);
+  return { layout: old.layout, flowing, collapsed, decos };
 }
 
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
   return new Plugin<PageEditState>({
     key: pmdPageEditKey,
     state: {
-      init: () => ({ layout: null, flowing: new Map(), decos: DecorationSet.empty }),
+      init: () => EMPTY,
       apply: applyTr,
     },
     props: {

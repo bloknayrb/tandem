@@ -11,6 +11,7 @@
 import {
   blockCss,
   breakCss,
+  collapsedCss,
   cssRule,
   gapCss,
   marginCss,
@@ -19,11 +20,15 @@ import {
   zeroCss,
 } from "../../../shared/pmd/page-css.js";
 import type { ModelRun } from "../../../shared/pmd/page-model.js";
-import { blockClass, PE_MARK, PE_ZERO, runClass } from "./decoration-specs.js";
+import { blockClass, PE_COLLAPSED, PE_MARK, PE_ZERO, runClass } from "./decoration-specs.js";
 
 /** The rules every page shares: a gap's other characters and the baseline mark. */
 export function baseSheetText(): string {
-  return [cssRule("zero", PE_ZERO, zeroCss()), cssRule("mark", PE_MARK, markCss())].join("\n");
+  return [
+    cssRule("zero", PE_ZERO, zeroCss(), PE_ON),
+    cssRule("mark", PE_MARK, markCss(), PE_ON),
+    cssRule("collapsed", PE_COLLAPSED, collapsedCss(), PE_ON),
+  ].join("\n");
 }
 
 /** One paired block's measured lengths, in CSS px, by piece id. */
@@ -42,18 +47,21 @@ export interface BlockLengths {
   breaks: ReadonlyMap<string, number>;
 }
 
+/** The class on the editor's root in the mode (`plugin.ts` sets it), scoping every rule. */
+export const PE_ON = "pmd-pe-on";
+
 /** A page's sheet: every rule of every block on it. Throws on any unchecked value. */
 export function pageSheetText(blocks: readonly BlockLengths[]): string {
   const out: string[] = [];
   for (const b of blocks) {
     if (b.families.length !== b.runs.length) throw new RangeError("a family per run");
-    out.push(cssRule("block", blockClass(b.prefix), blockCss(b.top)));
+    out.push(cssRule("block", blockClass(b.prefix), blockCss(b.top), PE_ON));
     b.runs.forEach((r, i) => {
-      out.push(cssRule("run", runClass(b.prefix, i), runCss(r, b.families[i])));
+      out.push(cssRule("run", runClass(b.prefix, i), runCss(r, b.families[i]), PE_ON));
     });
-    for (const [id, v] of b.gaps) out.push(cssRule("gap", id, gapCss(v)));
-    for (const [id, v] of b.margins) out.push(cssRule("margin", id, marginCss(v)));
-    for (const [id, v] of b.breaks) out.push(cssRule("break", id, breakCss(v)));
+    for (const [id, v] of b.gaps) out.push(cssRule("gap", id, gapCss(v), PE_ON));
+    for (const [id, v] of b.margins) out.push(cssRule("margin", id, marginCss(v), PE_ON));
+    for (const [id, v] of b.breaks) out.push(cssRule("break", id, breakCss(v), PE_ON));
   }
   return out.join("\n");
 }

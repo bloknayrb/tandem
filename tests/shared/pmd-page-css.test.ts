@@ -7,6 +7,7 @@ import {
   CSS_ALLOWED,
   CSS_FORBIDDEN,
   type CssKind,
+  collapsedCss,
   cssRule,
   type Declarations,
   gapCss,
@@ -47,13 +48,14 @@ describe("page CSS (ADR-063 rule 9)", () => {
       for (const p of list) for (const bad of CSS_FORBIDDEN) expect(p.includes(bad)).toBe(false);
   });
 
-  it("only the block spacer and mark have height, and only zero-width boxes have width", () => {
+  it("only the block spacer, mark and collapsed block have height, and only zero-width boxes have width", () => {
     for (const [kind, list] of Object.entries(CSS_ALLOWED)) {
-      if (list.includes("height")) expect(["break", "mark"]).toContain(kind);
+      if (list.includes("height")) expect(["break", "mark", "collapsed"]).toContain(kind);
       if (list.includes("width")) expect(["zero", "mark"]).toContain(kind);
     }
     expect(zeroCss()).toContainEqual(["width", "0"]);
     expect(markCss()).toContainEqual(["width", "0"]);
+    expect(collapsedCss()).toContainEqual(["height", "0"]);
   });
 
   it("refuses values that did not come from a checked record", () => {

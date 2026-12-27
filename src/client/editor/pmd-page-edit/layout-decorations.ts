@@ -14,7 +14,13 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { blockModel, type ModelBlock } from "../../../shared/pmd/page-model.js";
 import { type PmNodeLike, pairRuns, type RunBlock, textOfNode } from "../../utils/pmd-runs.js";
-import { blockSpecs, type DecorationSpec, PE_BLOCK, pairingPrefix } from "./decoration-specs.js";
+import {
+  blockSpecs,
+  type DecorationSpec,
+  PE_BLOCK,
+  PE_COLLAPSED,
+  pairingPrefix,
+} from "./decoration-specs.js";
 
 /** Added to a once-paired block that now flows the browser's way. */
 export const PE_FLOW = "pmd-pe-flow";
@@ -83,14 +89,29 @@ export function pairedBlocks(doc: PmNode, applied: AppliedLayout): PairedBlock[]
 }
 
 /**
+ * The top-level blocks of `doc` the applied layout cannot place (not paired,
+ * or refused by the model), by start: collapsed while the layout is applied,
+ * the page drawing showing them. Only these collapse (plan §6): a block the
+ * user adds or changes later flows the browser's way, visibly.
+ */
+export function unsupportedStarts(doc: PmNode, applied: AppliedLayout): number[] {
+  const placed = new Set(pairedBlocks(doc, applied).map((b) => b.pos));
+  return topBlocks(doc)
+    .map((t) => t.pos)
+    .filter((pos) => !placed.has(pos));
+}
+
+/**
  * The specs for `doc`: `flowing` maps each prefix whose block was paired at
  * apply time to that block's start, mapped through every edit since (null
- * once its block is gone).
+ * once its block is gone); `collapsed` holds the starts of the blocks that
+ * were unsupported at apply time, mapped the same way.
  */
 export function layoutSpecs(
   doc: PmNode,
   applied: AppliedLayout,
   flowing: ReadonlyMap<string, number | null>,
+  collapsed: readonly (number | null)[] = [],
 ): DecorationSpec[] {
   const top = topBlocks(doc);
   const out: DecorationSpec[] = [];
@@ -107,6 +128,17 @@ export function layoutSpecs(
     const model = applied.models.get(ordinal);
     if (!node || !model) continue;
     out.push(...flowSpecs(model, prefix, pos, node.nodeSize));
+  }
+  for (const pos of collapsed) {
+    const node = pos === null ? undefined : starts.get(pos);
+    if (node && pos !== null)
+      out.push({
+        type: "node",
+        from: pos,
+        to: pos + node.nodeSize,
+        classes: [PE_COLLAPSED],
+        kind: "collapsed",
+      });
   }
   return out;
 }

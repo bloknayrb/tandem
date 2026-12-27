@@ -19,6 +19,7 @@ export const PE_RUN = "pmd-pe-run";
 export const PE_ZERO = "pmd-pe-z";
 export const PE_BREAK = "pmd-pe-brk";
 export const PE_MARK = "pmd-pe-mark";
+export const PE_COLLAPSED = "pmd-pe-collapsed";
 
 export type DecorationSpec =
   /** A node decoration over the whole paired block. */

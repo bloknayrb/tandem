@@ -30,7 +30,9 @@ export type CssKind =
   /** A block spacer widget before a line. */
   | "break"
   /** The zero-size baseline mark widget at a line's start. */
-  | "mark";
+  | "mark"
+  /** A block the applied layout could not place: its text collapsed, the drawing shows it. */
+  | "collapsed";
 
 export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   run: [
@@ -50,6 +52,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   block: ["white-space", "line-height", "margin-top"],
   break: ["display", "height"],
   mark: ["display", "width", "height"],
+  collapsed: ["height", "overflow", "contain"],
 };
 
 /** Never allowed on any kind: each moves a box without moving its line. */
@@ -138,12 +141,34 @@ export function markCss(): Declarations {
   ];
 }
 
-/** One stylesheet rule for a class, from declarations each allowed for `kind`. */
-export function cssRule(kind: CssKind, className: string, decls: Declarations): string {
-  if (!/^[a-z][a-z0-9-]*$/.test(className)) throw new RangeError("bad class");
+/** An unsupported block's text, kept in the accessibility tree but drawn nowhere. */
+export function collapsedCss(): Declarations {
+  return [
+    ["height", "0"],
+    ["overflow", "clip"],
+    ["contain", "strict"],
+  ];
+}
+
+const CLASS = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * One stylesheet rule for a class, from declarations each allowed for `kind`.
+ * `scope`, a class on an ancestor (the editor's root in the mode), lifts the
+ * rule above the editor's own element rules, such as a paragraph's margin.
+ */
+export function cssRule(
+  kind: CssKind,
+  className: string,
+  decls: Declarations,
+  scope?: string,
+): string {
+  if (!CLASS.test(className) || (scope !== undefined && !CLASS.test(scope)))
+    throw new RangeError("bad class");
   for (const [p, v] of decls) {
     if (!CSS_ALLOWED[kind].includes(p)) throw new RangeError(`${p} is not allowed on ${kind}`);
     if (/[;{}\\]/.test(v)) throw new RangeError(`bad value for ${p}`);
   }
-  return `.${className}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
+  const sel = scope === undefined ? `.${className}` : `.${scope} .${className}`;
+  return `${sel}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
 }
