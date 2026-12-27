@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.
+- **An update put off because the server stopped also mentions unapplied raw Markdown edits**, which would have held back the next try.
+
 ## [1.4.0] - 2026-12-27
 
 ### What's New

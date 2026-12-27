@@ -108,19 +108,32 @@ pub(crate) fn install_failure_text(error: &str, server_stopped: bool, warnings: 
     text
 }
 
+/// `drafts`: raw Markdown edits would hold the next attempt back as well, so say it now.
+fn update_postponed_text(drafts: bool) -> String {
+    let mut text = String::from(
+        "This window lost contact with Tandem's server, and installing the update now could \
+         lose changes that aren't saved yet.\n\n\
+         Once the window is connected again, you can install the update. If it stays \
+         disconnected, choose Settings, then Server, then Restart server.",
+    );
+    if drafts {
+        text.push_str(
+            "\n\nA document also has raw Markdown changes that aren't applied yet. When the window \
+             is connected again, save it or switch back to the formatted editor before you install \
+             the update.",
+        );
+    }
+    text
+}
+
 /// The update was given up because only the window has some of the text (#2868):
 /// the server crashed, or is out of reach. It may not come back by itself.
-pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle) {
+pub(crate) fn show_update_postponed_dialog(app: &tauri::AppHandle, drafts: bool) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
     let mut builder = app
         .dialog()
-        .message(
-            "This window lost contact with Tandem's server, and installing the update now could \
-             lose changes that aren't saved yet.\n\n\
-             Once the window is connected again, you can install the update. If it stays \
-             disconnected, choose Settings, then Server, then Restart server.",
-        )
+        .message(update_postponed_text(drafts))
         .title("Update Not Installed")
         .kind(MessageDialogKind::Warning);
     builder = attach_main_window_or_warn(app, builder, "show_update_postponed_dialog");
@@ -265,6 +278,12 @@ mod tests {
         assert!(install_failure_text("disk full", true, &[]).ends_with(SERVER_STOPPED_HINT));
         let running = install_failure_text("disk full", false, &warnings);
         assert!(!running.contains(SERVER_STOPPED_HINT) && running.contains(&warnings[0]));
+    }
+
+    #[test]
+    fn a_postponed_update_names_raw_markdown_edits_only_when_there_are_some() {
+        assert!(update_postponed_text(true).contains("raw Markdown"));
+        assert!(!update_postponed_text(false).contains("raw Markdown"));
     }
 
     /// The ended-window copy must not be the up-to-date copy (#1819). A
