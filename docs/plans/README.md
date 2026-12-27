@@ -48,6 +48,8 @@ One line per file, taken from its title.
   an orchestrated sweep of every open issue.
 - [2026-09-06-open-issues-sweep.md](2026-09-06-open-issues-sweep.md): that sweep's ledger. Its
   workflow script, `2026-09-06-open-issues-sweep.workflow.js`, sits beside it.
+- [2026-12-27-tech-debt.md](2026-12-27-tech-debt.md): the tech debt programme: findings, fix
+  plan and status table.
 
 ## Archived
 
