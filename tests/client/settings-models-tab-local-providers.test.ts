@@ -26,11 +26,6 @@ import { isLocalProvider, VALID_MODEL_PROVIDERS } from "../../src/shared/models/
 import { installHeldFetch } from "../helpers/held-fetch";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
 
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
-
 interface ModelsPose {
   models?: ModelRegistryEntry[];
   defaultModelId?: string | null;

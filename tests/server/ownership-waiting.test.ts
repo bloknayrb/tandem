@@ -64,10 +64,7 @@ import {
   checkInboxOwnershipShape,
 } from "../../src/server/mcp/output-schemas.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
-import {
-  __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
-} from "../../src/server/models/local-period.js";
+import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
 import {
   DEFAULT_GRACE_MS,
   forgetChatMessageOwners,
@@ -311,7 +308,6 @@ async function buildWorld(flag: "1" | "" = "1"): Promise<void> {
   resetInbox();
   resetOwnershipForTests();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   for (const [id, doc] of [...getOpenDocs()]) {
     unwatchFile(doc.filePath);
     removeDoc(id);
@@ -360,7 +356,6 @@ afterEach(async () => {
   resetOwnershipForTests();
   resetInbox();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   vi.unstubAllEnvs();
   fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
@@ -718,7 +713,6 @@ async function runAct(w: RowWorld, act: Act, row: Row): Promise<void> {
       });
       return;
     case "honour-local":
-      __setHonourLocalPeriodRecordsForTests(true);
       return;
     case "reply-text-edit": {
       // Not `edit:`, which patches the annotations map: a reply lives in the

@@ -202,7 +202,7 @@ describe("switching editing through the real route reaches a run in flight (#112
       chatAnswerer: () => "local",
       ...over,
     });
-    collab.__startForTests();
+    collab.start();
     if (!registered) throw new Error("the collaborator did not subscribe");
     deliver = registered;
   }
@@ -274,7 +274,6 @@ describe("switching editing through the real route reaches a run in flight (#112
         // The "own window" in this file is the desktop WebView.
         desktop: true,
       }),
-      localModelSettingsEnabled: true,
     });
     await new Promise<void>((resolve, reject) => {
       server = app.listen(0, "127.0.0.1", () => resolve());

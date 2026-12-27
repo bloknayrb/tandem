@@ -23,20 +23,13 @@
  *  - An identity without a usable name reads "Local model": this PR's own
  *    ruling AL-7, unconfirmed until the review session confirms it.
  *
- * `BYO_MODELS_ENABLED` is flipped on by mocking the constant (#2449); the store
- * is seeded through `loadFromServer` with a stubbed `fetch`. The dark twin is
- * `agent-label-decoration-dark.test.ts`.
+ * The store is seeded through `loadFromServer` with a stubbed `fetch`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants";
 import { installHeldFetch } from "../helpers/held-fetch";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 // --- ProseMirror mocks (as annotation-decoration.test.ts) ---
 
@@ -244,12 +237,5 @@ describe("editor aria-label, lit: a local-model comment names its own stamp", ()
     expect(ariaLabelFor({ provider: "local-ollama", displayName: { name: "x" } })).toBe(
       "Local model comment annotation",
     );
-  });
-});
-
-describe("anchor", () => {
-  it("the file-level mock applied, so every case in this file is lit", async () => {
-    const { BYO_MODELS_ENABLED } = await import("../../src/shared/constants.js");
-    expect(BYO_MODELS_ENABLED).toBe(true);
   });
 });

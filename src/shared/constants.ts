@@ -111,15 +111,12 @@ export const TANDEM_PURCHASE_URL = `${TANDEM_SITE_URL}/buy`;
 export const TANDEM_SUPPORT_EMAIL = "support@tandem.ink";
 
 /**
- * The switch for the local-model collaborator and its UI (ADR-039, #1123): the
- * Settings → Models & chat, the first-run window, the chat-answerer control and the
- * server-side loop that lets a model on this computer or the local network
- * answer chat and, if the user allows it, comment and suggest changes. On since 0.32. Cloud providers
- * stay hidden in the UI (ADR-039 P4). Turning it back off is its own reviewed
- * release, not a one-line revert: a dark build after a lit one misreads what the
- * lit build left behind (chat sent during a local period is handed to Claude,
- * and the local model's stamped comments reach Claude as Claude's own), so
- * ADR-039's flip amendment (R-a) must be read first.
+ * No longer a switch. Local models (ADR-039, #1123) are on since 0.32, and the
+ * code that ran with this `false` was deleted on 2026-12-27 (ADR-039's
+ * amendment of that date; the tech-debt plan's step C1), so nothing reads this
+ * and setting it to `false` changes nothing. It stays for one release step so
+ * branches written against it still compile; the follow-up removes it.
+ * `tests/scripts/no-byo-flag-readers.test.ts` refuses any new reader.
  */
 export const BYO_MODELS_ENABLED = true;
 

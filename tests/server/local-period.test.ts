@@ -8,8 +8,8 @@
  * the real wiring (`local-period-wiring.ts`), with ownership off and on. Each
  * "nothing" has a positive-control twin (the switch at Claude, or Claude's
  * own annotation). Each test names the guard it pins: guard 1 ("in the local
- * period now", `chatAnswerer()`), guard 2 ("honour local-period records", the
- * flag — turned on here through the test seam, since the flag is a literal).
+ * period now", `chatAnswerer()`), guard 2 (what is recorded: classes, marks, the
+ * selection hold; it never depends on the primed state).
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -91,10 +91,8 @@ import { primeLocalModelSettings } from "../../src/server/models/local-model-set
 import {
   __localPeriodOpenForTests,
   __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
   bootLocalPeriod,
   DELETED_CLASS_CAP,
-  honourLocalPeriodRecords,
   isLocalPeriodChat,
   loadLocalPeriodRecord,
   localPeriodRecordFor,
@@ -120,7 +118,6 @@ import {
 } from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
-  BYO_MODELS_ENABLED,
   CTRL_ROOM,
   SELECTION_DWELL_MIN_MS,
   Y_MAP_ANNOTATION_REPLIES,
@@ -402,7 +399,6 @@ for (const ownership of ["", "1"] as const) {
       });
       resetWakeAdvisoryForTests();
       __resetLocalPeriodForTests();
-      __setHonourLocalPeriodRecordsForTests(true);
       __resetLocalModelAnnouncedForTests(dir);
       __resetChatAnswererForTests(dir);
       fs.writeFileSync(path.join(dir, "local-model-baseline.json"), '{"version":1}\n');
@@ -442,7 +438,6 @@ for (const ownership of ["", "1"] as const) {
       for (const [id] of [...getOpenDocs()]) removeDoc(id);
       await __flushLocalModelAnnouncedForTests();
       __resetLocalPeriodForTests();
-      __setHonourLocalPeriodRecordsForTests(null);
       __resetChatAnswererForTests();
       resetForTesting();
       resetOwnershipForTests();
@@ -1049,7 +1044,7 @@ for (const ownership of ["", "1"] as const) {
         expect(pushedSelection("d")).toBeUndefined();
       });
 
-      it("with the flag on and no local period ever, a selection restored at boot is not handed until the user changes it", async () => {
+      it("with no local period ever, a selection restored at boot is not handed until the user changes it", async () => {
         select(111);
         await dwell();
         bootLocalPeriod();
@@ -1140,7 +1135,7 @@ for (const ownership of ["", "1"] as const) {
     });
 
     describe("review round 1: what the tests reviewer found unpinned", () => {
-      it("the flag-on output schema carries localModelAnswersChat (R1.2)", async () => {
+      it("the output schema carries localModelAnswersChat (R1.2)", async () => {
         const tools = await client.listTools();
         const inbox = tools.tools.find((t) => t.name === "tandem_checkInbox");
         expect(
@@ -1312,7 +1307,6 @@ for (const ownership of ["", "1"] as const) {
         resetDeliveryStateForTests();
         resetInbox();
         __resetLocalPeriodForTests();
-        __setHonourLocalPeriodRecordsForTests(true);
         removeDocument(CTRL_ROOM);
         if (answererOnDisk) {
           fs.writeFileSync(
@@ -1466,9 +1460,9 @@ for (const ownership of ["", "1"] as const) {
   });
 }
 
-describe("the dark guard", () => {
+describe("before the answerer is primed", () => {
   beforeEach(async () => {
-    dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "tandem-local-period-dark-"));
+    dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "tandem-local-period-unprimed-"));
     resetForTesting();
     __resetLocalPeriodForTests();
     __resetChatAnswererForTests(dir);
@@ -1476,15 +1470,13 @@ describe("the dark guard", () => {
   });
   afterEach(async () => {
     __resetLocalPeriodForTests();
-    __setHonourLocalPeriodRecordsForTests(null);
     __resetChatAnswererForTests();
     resetForTesting();
     vi.restoreAllMocks();
     await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
-  it("flag off (guard 2) with a stored 'local model' (never primed, guard 1): Claude answers and nothing is withheld", () => {
-    __setHonourLocalPeriodRecordsForTests(false);
+  it("never primed, with a stored 'local model': Claude answers and nothing is withheld", () => {
     fs.writeFileSync(path.join(dir, "chat-answerer.json"), '{"version":1,"answerer":"local"}');
     expect(chatAnswerer()).toBe("claude");
     setCtrlMode("tandem");
@@ -1499,7 +1491,6 @@ describe("the dark guard", () => {
   });
 
   it("unwired (the wiring failed at boot): the supervisor is still told of each switch, and whether it was the user's", async () => {
-    __setHonourLocalPeriodRecordsForTests(true);
     __resetLocalModelAnnouncedForTests(dir);
     __resetChatAnswererForTests(dir);
     fs.writeFileSync(path.join(dir, "local-model-baseline.json"), '{"version":1}\n');
@@ -1515,32 +1506,7 @@ describe("the dark guard", () => {
     expect(__localPeriodOpenForTests()).toBe(false);
   });
 
-  it("flag off (#1123 part B, R11): the answerer is never primed, a chat classes nothing, and no line is written", async () => {
-    __setHonourLocalPeriodRecordsForTests(false);
-    fs.writeFileSync(path.join(dir, "chat-answerer.json"), '{"version":1,"answerer":"local"}');
-    setCtrlMode("tandem");
-    attachCtrlObservers();
-    wireLocalPeriod();
-    userChat("x");
-    expect(chatAnswerer()).toBe("claude");
-    expect(localPeriodRecordFor(new Set(["x"]))).toBeUndefined();
-    expect(
-      [...ctrlChat().values()].some(
-        (m) => (m as { chatNotice?: string }).chatNotice === "claude-again",
-      ),
-    ).toBe(false);
-  });
-
-  it("guard 2 reads the literal flag when no test overrides it", () => {
-    __setHonourLocalPeriodRecordsForTests(null);
-    expect(honourLocalPeriodRecords()).toBe(BYO_MODELS_ENABLED);
-  });
-
-  it("dark tools/list: tandem_checkInbox's output schema has no local-period field and is master's shape", async () => {
-    // Forced dark for this case alone (#1123: the suite holds in both states):
-    // the schema carries the field exactly when the honour seam is on
-    // (`awareness.ts`'s `localPeriodField`), and this case is about its absence.
-    __setHonourLocalPeriodRecordsForTests(false);
+  it("tools/list: tandem_checkInbox's output schema is the frozen shape plus the local-period field", async () => {
     const { client: c, close: done } = await setupMcpServer([registerAwarenessTools], {
       dispatch: (fn) => asTestCaller(fn),
     });
@@ -1548,9 +1514,12 @@ describe("the dark guard", () => {
       const tools = await c.listTools();
       const inbox = tools.tools.find((t) => t.name === "tandem_checkInbox");
       const schema = inbox?.outputSchema as { properties?: Record<string, unknown> };
-      expect(Object.keys(schema.properties ?? {})).not.toContain("localModelAnswersChat");
-      // Master's bytes, frozen (round-2 item 11): the schema origin/master
-      // served at ed035a8 (master after #2423), dumped once with ownership off and once on. Which
+      // The one field local models add, shown to be there and then set aside
+      // so the rest is compared with the frozen bytes.
+      expect(Object.keys(schema.properties ?? {})).toContain("localModelAnswersChat");
+      delete schema.properties?.localModelAnswersChat;
+      // Frozen bytes (round-2 item 11): the schema origin/master served at
+      // ed035a8 (master after #2423), before the local-period field, dumped once with ownership off and once on. Which
       // one applies is read from the schema itself, never from the flag (only
       // ownership-anchor.test.ts may key on it). Flag off it must equal master's
       // bytes; flag on it is master's bytes with exactly #2358's chat owners PR's
@@ -1582,13 +1551,12 @@ describe("the dark guard", () => {
     }
   });
 
-  it("flag off (#1123 part B, R11; review round 1 item 10): switches attempted unprimed write no line, and the CTRL file is master's shape", async () => {
-    __setHonourLocalPeriodRecordsForTests(false);
+  it("never primed (#1123 part B, R11; review round 1 item 10): switches attempted unprimed are refused and write no line", async () => {
     setCtrlMode("tandem");
     attachCtrlObservers();
     wireLocalPeriod();
-    // Never primed, as in a dark build: whatever is attempted, the answerer
-    // reads Claude and nothing reaches onSwitch.
+    // Never primed: whatever is attempted, the answerer reads Claude and
+    // nothing reaches onSwitch.
     await expect(setChatAnswerer("local", "own-window")).resolves.toEqual({
       answerer: "claude",
       persisted: false,
@@ -1605,26 +1573,11 @@ describe("the dark guard", () => {
         (m) => (m as { chatNotice?: string }).chatNotice === "claude-again",
       ),
     ).toBe(false);
-    expect(localPeriodRecordFor(new Set(["during"]))).toBeUndefined();
-    const file = path.join(SESSION_DIR, `${CTRL_ROOM}.json`);
-    fs.rmSync(file, { force: true });
-    await saveCtrlSession(getOrCreateDocument(CTRL_ROOM));
-    // Master writes exactly these two fields (`saveCtrlSession`), in this order.
-    expect(Object.keys(JSON.parse(fs.readFileSync(file, "utf8")))).toEqual([
-      "ydocState",
-      "lastAccessed",
-    ]);
+    expect(isLocalPeriodChat("during")).toBe(false);
+    expect(__localPeriodOpenForTests()).toBe(false);
   });
 
-  it("flag off (guard 2): the CTRL session file gains no field, and a stored record is ignored", () => {
-    __setHonourLocalPeriodRecordsForTests(false);
-    expect(localPeriodRecordFor(new Set(["a"]))).toBeUndefined();
-    loadLocalPeriodRecord({ v: 1, open: true, owed: [], local: ["a"] });
-    expect(isLocalPeriodChat("a")).toBe(false);
-  });
-
-  it("flag on with priming failed (guard 1 reads Claude): guard 2 still excludes local-period chat and local-model activity", () => {
-    __setHonourLocalPeriodRecordsForTests(true);
+  it("priming failed (the answerer reads Claude): local-period chat and local-model activity are still excluded", () => {
     expect(chatAnswerer()).toBe("claude");
     loadLocalPeriodRecord({ v: 1, open: true, owed: [], local: ["held-row"] });
     setCtrlMode("tandem");

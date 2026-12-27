@@ -36,8 +36,7 @@ let { access, announceReady }: Props = $props();
 // chat to Claude must always be possible.
 const chatAnswerer = createChatAnswerer();
 // R1.2: the tab opening is a trigger. Component init, outside any reaction;
-// the store starts its read on a microtask. No-op while dark (the tab is not
-// mounted then anyway).
+// the store starts its read on a microtask.
 void chatAnswerer.load();
 // An outcome line belongs to the press that produced it (R2.4); it is not
 // shown again the next time the tab opens.

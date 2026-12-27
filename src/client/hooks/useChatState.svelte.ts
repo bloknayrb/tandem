@@ -52,8 +52,7 @@ export function createChatState(options: {
   /**
    * Called with the notice rows (`isChatNoticeRow`) that arrived live, by the
    * same baseline rules as `onClaudeReplies` (#1123 part B, R6.2): for the
-   * chat panel's live region and the chat-answerer store's trigger. Never
-   * called while `BYO_MODELS_ENABLED` is off.
+   * chat panel's live region and the chat-answerer store's trigger.
    */
   onNoticeRows?: (notices: ChatMessage[]) => void;
   /**

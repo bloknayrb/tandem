@@ -39,11 +39,7 @@ import {
 } from "../../../src/server/notifications.js";
 import { isTauriSidecar, TAURI_SIDECAR_ARGV_FLAG } from "../../../src/server/platform.js";
 import { clearStartupNotices, getStartupNotices } from "../../../src/server/startup-notices.js";
-import {
-  BYO_MODELS_ENABLED,
-  TAURI_HOSTNAME,
-  TAURI_LINUX_ORIGIN,
-} from "../../../src/shared/constants.js";
+import { TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../../src/shared/constants.js";
 import {
   API_MODELS,
   API_MODELS_CHAT_ANSWERER,
@@ -66,12 +62,10 @@ import { allocPort } from "../../helpers/alloc-port.js";
  * sentence) and the BYTES of the files, not only a status.
  *
  * Two harnesses:
- *  - the real server (`startMcpServerHttp`), which follows the shipped flag:
- *    the whole chain including the gate ahead of the parser, the Host checks and the
- *    development allowance read from the environment (its dark-only cases are
- *    in `own-window-routes-dark.test.ts`);
- *  - `registerModelsRoutes` with the real `apiMiddleware`, where the settings
- *    route can be lit.
+ *  - the real server (`startMcpServerHttp`): the whole chain including the
+ *    gate ahead of the parser, the Host checks and the development allowance
+ *    read from the environment;
+ *  - `registerModelsRoutes` with the real `apiMiddleware`.
  *
  * Requests go through `node:http`, so `Host`, `Origin` and `Content-Type` are
  * exactly what the case says and nothing more.
@@ -250,27 +244,17 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
 
   /**
    * An accepted `{ editing: true }` POST to the settings route on the real
-   * server, which follows the shipped flag (it takes no
-   * `localModelSettingsEnabled`). Lit, the answer is a
-   * `LocalModelSettingsPostResponse`, whose doc comment in
+   * server. The answer is a `LocalModelSettingsPostResponse`, whose doc comment in
    * `src/shared/models/contract.ts` fixes the values: "`editing` is what the
    * server is acting on now; `persisted` says whether the disk agrees, i.e.
    * whether it will still hold after a restart." — so a successful On is
    * `{ editing: true, persisted: true }` with the file on disk saying so (the
-   * 200 status is cited from `api-routes.ts` only). Dark, the route is 404 and
-   * no file is written. The dark-only cases live in
-   * `own-window-routes-dark.test.ts`.
+   * 200 status is cited from `api-routes.ts` only).
    */
   function expectSettingsPostAccepted(res: Answer): void {
-    if (BYO_MODELS_ENABLED) {
-      expect(res.status, res.text).toBe(200);
-      expect(res.json).toEqual({ editing: true, persisted: true });
-      expect(JSON.parse(bytes(settingsFile) as string)).toMatchObject({ editing: true });
-    } else {
-      expect(res.status).toBe(404);
-      expect(res.json).toEqual({ error: "NOT_FOUND" });
-      expect(bytes(settingsFile)).toBeNull();
-    }
+    expect(res.status, res.text).toBe(200);
+    expect(res.json).toEqual({ editing: true, persisted: true });
+    expect(JSON.parse(bytes(settingsFile) as string)).toMatchObject({ editing: true });
   }
 
   beforeEach(async () => {
@@ -305,7 +289,7 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
       expect(JSON.parse(bytes(modelsFile) as string).models).toEqual([localModel]);
     });
 
-    it("POST /api/models/local-settings from the page this server serves passes the origin test (recorded when lit, 404 when dark)", async () => {
+    it("POST /api/models/local-settings from the page this server serves passes the origin test and is recorded", async () => {
       await boot();
       const res = await send(port, API_MODELS_LOCAL_SETTINGS, {
         origin: own,
@@ -390,7 +374,7 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
       });
 
       it.each(DESKTOP_FORMS)(
-        "POST /api/models/local-settings from %s passes the origin test (recorded when lit, 404 when dark)",
+        "POST /api/models/local-settings from %s passes the origin test and is recorded",
         async (_label, origin) => {
           await boot(undefined, { sidecar: true });
           const res = await send(port, API_MODELS_LOCAL_SETTINGS, {
@@ -651,14 +635,13 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
       });
       expect(mine.status).toBe(200);
       // The settings route passes the origin test for the allowance origin too:
-      // the write is made when lit (#2404 item 4: "a write it admits is
-      // announced"), and the route is 404 when dark.
+      // the write is made (#2404 item 4: "a write it admits is announced").
       const settings = await send(port, API_MODELS_LOCAL_SETTINGS, {
         origin: VITE_DEV_ORIGIN,
         contentType: JSON_CT,
         body: '{"editing":true}',
       });
-      expect(settings.status).toBe(BYO_MODELS_ENABLED ? 200 : 404);
+      expect(settings.status).toBe(200);
     });
 
     it("logs one line at boot when the allowance is active", async () => {
@@ -733,16 +716,14 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
     );
   });
 
-  // The POST /api/models handler alone, in either state (#1123). Kept here
-  // unforced as well as in `own-window-routes-dark.test.ts`: this harness
-  // starts no local-model collaborator, so nothing here is subscribed to the
-  // registry's change listeners, and the claim is narrowed to the handler.
-  // Its doc comment in `src/server/models/api-routes.ts`
-  // (`makePostModelsHandler`): "The handler itself never touches the record of
-  // what the user was told: it runs dark, and that record must not." In
-  // production a lit server's collaborator writes that record from its
-  // listener; this case does not speak for that.
-  describe("the POST /api/models handler alone (no collaborator in this harness), in either state", () => {
+  // The POST /api/models handler alone (#1123). This harness starts no
+  // local-model collaborator, so nothing here is subscribed to the registry's
+  // change listeners, and the claim is narrowed to the handler. Its doc
+  // comment in `src/server/models/api-routes.ts` (`makePostModelsHandler`):
+  // "The handler itself never touches the record of what the user was told."
+  // In production the collaborator writes that record from its listener; this
+  // case does not speak for that.
+  describe("the POST /api/models handler alone (no collaborator in this harness)", () => {
     it("POST /api/models: written from an accepted origin (the reconcile), refused from any other; the handler itself writes only models.json", async () => {
       await boot();
       expectOwnWindowRefusal(
@@ -768,33 +749,23 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
     });
   });
 
-  // #1123 item 31 (R2.2): once local models are on, the models read answers
-  // only Tandem's own window, by the switch's read test. This server follows
-  // the shipped flag, so the expectation does too: dark, the read is exactly
-  // as before (the dark-only cases are in `own-window-routes-dark.test.ts`).
-  describe("GET /api/models from elsewhere: refused lit, unchanged dark (#1123 item 31)", () => {
+  // #1123 item 31 (R2.2): the models read answers only Tandem's own window,
+  // by the switch's read test.
+  describe("GET /api/models from elsewhere is refused (#1123 item 31)", () => {
     it.each([
       ["a foreign loopback port", "http://127.0.0.1:8080"],
       ["no Origin and no Sec-Fetch-Site", undefined],
-    ])(
-      "GET /api/models from %s: lit 403 with no file in the body, dark the file and its etag",
-      async (_label, origin) => {
-        await boot();
-        await send(port, API_MODELS, {
-          origin: own,
-          contentType: JSON_CT,
-          body: modelsBody(fileWith(localModel)),
-        });
-        const res = await send(port, API_MODELS, { method: "GET", origin });
-        if (BYO_MODELS_ENABLED) {
-          expectOwnWindowRefusal(res);
-          expect(res.text).not.toContain(localModel.endpoint);
-        } else {
-          expect(res.status).toBe(200);
-          expect(res.json).toEqual({ file: getCachedModelsFile(), etag: getModelsEtag() });
-        }
-      },
-    );
+    ])("GET /api/models from %s: 403 with no file in the body", async (_label, origin) => {
+      await boot();
+      await send(port, API_MODELS, {
+        origin: own,
+        contentType: JSON_CT,
+        body: modelsBody(fileWith(localModel)),
+      });
+      const res = await send(port, API_MODELS, { method: "GET", origin });
+      expectOwnWindowRefusal(res);
+      expect(res.text).not.toContain(localModel.endpoint);
+    });
 
     it("GET /api/models from the page this server serves, or a same-origin request with no Origin, answers the file", async () => {
       await boot();
@@ -812,9 +783,9 @@ describe("the real server: the two settings POSTs accept Tandem's own window onl
   });
 });
 
-// ── registerModelsRoutes with the real middleware (the settings route lit) ────
+// ── registerModelsRoutes with the real middleware ────────────────────────────
 
-describe("registerModelsRoutes, lit, with the real apiMiddleware (#2404 R1)", () => {
+describe("registerModelsRoutes with the real apiMiddleware (#2404 R1)", () => {
   let dir: string;
   let modelsFile: string;
   let settingsFile: string;
@@ -823,9 +794,7 @@ describe("registerModelsRoutes, lit, with the real apiMiddleware (#2404 R1)", ()
   let own: string;
   let backend: KeychainBackend;
 
-  async function boot(
-    opts: { live?: boolean; allowance?: string; desktop?: boolean } = {},
-  ): Promise<void> {
+  async function boot(opts: { allowance?: string; desktop?: boolean } = {}): Promise<void> {
     let bound: BoundAddress | null = null;
     const app: Express = express();
     app.use(express.json());
@@ -837,9 +806,6 @@ describe("registerModelsRoutes, lit, with the real apiMiddleware (#2404 R1)", ()
         allowance: opts.allowance ?? null,
         desktop: opts.desktop === true,
       }),
-      // Explicit either way, so `live: false` is dark whatever the shipped
-      // flag says.
-      localModelSettingsEnabled: opts.live !== false,
     });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -1032,16 +998,6 @@ describe("registerModelsRoutes, lit, with the real apiMiddleware (#2404 R1)", ()
       expectOwnWindowRefusal(res);
       expect(res.headers["access-control-allow-origin"]).toBeUndefined();
     }
-  });
-
-  it("dark through the registrar: 404 from an accepted origin, 403 from another, nothing read or written", async () => {
-    await boot({ live: false });
-    fs.writeFileSync(settingsFile, '{"version":1,"editing":true}\n', "utf8");
-    const before = bytes(settingsFile);
-    expect((await postSetting(own, false)).status).toBe(404);
-    expectOwnWindowRefusal(await postSetting("http://127.0.0.1:8080", false));
-    expect(bytes(settingsFile)).toBe(before);
-    expect(isLocalModelEditingEnabled()).toBe(false);
   });
 
   it("reads are own-window only (#1123 item 31): both GETs refuse a foreign allowlisted origin, and one with no Origin and no Sec-Fetch-Site", async () => {

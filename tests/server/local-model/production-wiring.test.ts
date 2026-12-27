@@ -24,7 +24,7 @@ import {
  * Every seam here fails CLOSED when it is not wired — editing reads off, the
  * answering-changed notice is never raised — so a dropped line turns a feature
  * off without failing any test that injects its own dependencies. And the one
- * boot call must stay inside the dark gate: `src/server/index.ts` cannot be
+ * boot call must stay where it is: `src/server/index.ts` cannot be
  * imported by a test (it binds ports), so its shape is read from source.
  */
 
@@ -73,67 +73,56 @@ describe("blockAfter (the parser these pins stand on)", () => {
 });
 
 describe("local-model production wiring (#1123, #2404)", () => {
-  it("index.ts primes the editing setting INSIDE the BYO_MODELS_ENABLED block, beside the registry prime", async () => {
+  // The start-up order (#1123, #2404). The registry cache is primed first,
+  // then the editing setting (which makes the first-lit-start decision before
+  // anything could write the record), then who answers chat, each call made
+  // once and loaded lazily; the answerer and the local period each sit in a
+  // `try` of their own, so a failed prime cannot leave the switch unprimed or
+  // the period unwired; and all of it comes before the collaborator is wired,
+  // so its first run reads the saved settings.
+  it("index.ts primes the registry, the editing setting, then who answers chat, wires the local period, and only then starts the collaborator", async () => {
     const src = stripComments(await read("index.ts"));
-    const gated = blockAfter(src, "if (BYO_MODELS_ENABLED) {");
+    const once = (needle: string): number => {
+      expect(count(src, needle), needle).toBe(1);
+      return src.indexOf(needle);
+    };
+    const registry = once("await primeModelStoreCache(isStoreReadOnly(), transportMode)");
+    const editing = once("primeLocalModelSettings()");
+    const answerer = once("primeChatAnswerer()");
+    const period = once("wireLocalPeriod()");
+    const collaborator = once("startLocalModelCollaborator()");
+    expect([registry, editing, answerer, period, collaborator]).toEqual(
+      [registry, editing, answerer, period, collaborator].sort((a, b) => a - b),
+    );
 
-    // Both primes are called inside the gate…
-    expect(gated).toMatch(/await\s+primeModelStoreCache\(isStoreReadOnly\(\), transportMode\)/);
-    expect(count(gated, "primeLocalModelSettings()")).toBe(1);
-    // …and the module is imported there too, lazily: a static import at the
-    // top of index.ts is harmless today (the module touches no disk at import)
-    // but the call must have nowhere else to come from.
-    expect(gated).toMatch(
+    // Each name is the lazy import's binding plus its one call: the call has
+    // nowhere else to come from.
+    expect(count(src, "primeLocalModelSettings")).toBe(2);
+    expect(count(src, "primeChatAnswerer")).toBe(2);
+    expect(src).toMatch(
       /const\s*\{\s*primeLocalModelSettings\s*\}\s*=\s*await\s+import\(\s*"\.\/models\/local-model-settings\.js"\s*\)/,
     );
-
-    // Why each mutation of index.ts fails here:
-    //  - the call DELETED: it is no longer in `gated` → the count above is 0;
-    //  - the call HOISTED out of the block (above or below it): the same count
-    //    is 0, and were a copy left behind, the whole-file count below is 2;
-    //  - the gate itself removed or renamed: `blockAfter` throws "not found".
-    // A dark build must never open local-model-settings.json, so "called
-    // somewhere in the file" is not the property — "called only in here" is.
-    expect(count(src, "primeLocalModelSettings()")).toBe(1);
-    expect(count(src, "primeLocalModelSettings")).toBe(2); // the import binding + the call
-
-    // Primed before the collaborator is wired, so its first run reads the
-    // saved setting rather than the module's initial "off".
-    const gateAt = src.indexOf("if (BYO_MODELS_ENABLED) {");
-    const startAt = src.indexOf("startLocalModelCollaborator()");
-    expect(startAt).toBeGreaterThan(gateAt + gated.length);
-  });
-
-  // #1123 R1.4: the dark guard for who answers chat. `chatAnswerer()` reads
-  // Claude until `primeChatAnswerer()` has run, and that call is the only disk
-  // read of `chat-answerer.json` — so it must sit inside the flag's block, and
-  // after the editing prime (which makes the first-lit-start decision before
-  // anything could write the record). Its own `try`, so a failed registry
-  // prime cannot leave the switch unprimed.
-  it("index.ts primes who answers chat INSIDE the BYO_MODELS_ENABLED block, after the editing prime", async () => {
-    const src = stripComments(await read("index.ts"));
-    const gated = blockAfter(src, "if (BYO_MODELS_ENABLED) {");
-    expect(count(gated, "primeChatAnswerer()")).toBe(1);
-    expect(gated).toMatch(
+    expect(src).toMatch(
       /const\s*\{\s*primeChatAnswerer\s*\}\s*=\s*await\s+import\(\s*"\.\/models\/chat-answerer\.js"\s*\)/,
     );
-    expect(count(src, "primeChatAnswerer()")).toBe(1);
-    expect(count(src, "primeChatAnswerer")).toBe(2);
-    expect(gated.indexOf("primeChatAnswerer()")).toBeGreaterThan(
-      gated.indexOf("primeLocalModelSettings()"),
-    );
-    // Not in the registry prime's `try`: a `catch` lies between the two.
-    const between = gated.slice(
-      gated.indexOf("primeModelStoreCache(isStoreReadOnly(), transportMode)"),
-      gated.indexOf("primeChatAnswerer()"),
-    );
-    expect(between).toMatch(/\}\s*catch\s*\(/);
+
+    // Separate `try` blocks: a `catch` lies between each neighbouring pair
+    // from the editing prime on, and one more before the collaborator starts.
+    const hasCatch = (from: number, to: number) => /\}\s*catch\s*\(/.test(src.slice(from, to));
+    expect(hasCatch(registry, editing), "registry and editing share one try").toBe(false);
+    expect(hasCatch(editing, answerer)).toBe(true);
+    expect(hasCatch(answerer, period)).toBe(true);
+    expect(hasCatch(period, collaborator)).toBe(true);
+
+    // After the CTRL observers are attached (the CTRL and document restores
+    // come before them).
+    expect(registry).toBeGreaterThan(once("attachCtrlObservers()"));
   });
 
-  // Repo-wide: the prime is the switch's only disk read, so a call anywhere
-  // else in src/ — even one that looks harmless — would read the file in a
-  // dark build. The definition is the one other mention.
-  it("primeChatAnswerer is called nowhere in src/ but index.ts's flag block", async () => {
+  // Repo-wide: the prime is the switch's only disk read, and its place in the
+  // start-up order is the property above, so it is called nowhere else in
+  // src/. The definition is the one other mention.
+  it("primeChatAnswerer is called nowhere in src/ but index.ts", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
     const root = path.join(SRC, "..");
     const walk = (dir: string): string[] =>

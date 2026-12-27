@@ -230,7 +230,7 @@ describe("local-model notices under the own-window rule (#2404 R3)", () => {
             }
           : null,
     });
-    collab.__startForTests();
+    collab.start();
   }
 
   function closeStreams(): void {
@@ -387,7 +387,6 @@ describe("local-model notices under the own-window rule (#2404 R3)", () => {
         // The "own window" in this file is the desktop WebView.
         desktop: true,
       }),
-      localModelSettingsEnabled: true,
     });
     await new Promise<void>((resolve, reject) => {
       server = app.listen(0, "127.0.0.1", () => resolve());
@@ -958,12 +957,12 @@ describe("local-model notices under the own-window rule (#2404 R3)", () => {
     });
   });
 
-  // ── R3.2a: the first start with the flag on ─────────────────────────────────
+  // ── R3.2a: the first start of a build with local models ─────────────────────────────────
 
-  describe("the first start with the flag on takes what it finds as the baseline (R3.2a)", () => {
-    it("a models.json written while dark, then the first lit start: no settings-changed and no answering-changed notice — exactly one adopted-model notice, neutral in wording and raised at warning severity", async () => {
-      // Dark: the route answers (the reconcile posts through it) but nothing
-      // is wired, so nothing records the write.
+  describe("the first start of a build with local models takes what it finds as the baseline (R3.2a)", () => {
+    it("a models.json written by a build from before local models, then the first start with them: no settings-changed and no answering-changed notice — exactly one adopted-model notice, neutral in wording and raised at warning severity", async () => {
+      // Before `boot()`: the route answers (the reconcile posts through it)
+      // but nothing is wired, so nothing records the write.
       await save(file([A]), OWN_WINDOW_ORIGIN, { reconcile: true });
       expect(fs.readdirSync(dir)).toEqual([MODELS_FILE_NAME]);
 
@@ -1210,62 +1209,12 @@ describe("local-model notices under the own-window rule (#2404 R3)", () => {
       await restart();
       expectSilent();
     });
-
-    it("a dark build creates no marker and no record: dark route calls, no prime, no wiring", async () => {
-      const app = express();
-      app.use(express.json());
-      registerModelsRoutes(app, passthrough, {
-        keychain: createKeychain({
-          service: KEYCHAIN_SERVICE_MODELS,
-          backend: { get: () => null, set: () => {}, delete: () => false },
-        }),
-        ownWindow: createOwnWindowPolicy({
-          getBound: () => null,
-          allowance: ALLOWANCE_ORIGIN,
-          // The "own window" in this file is the desktop WebView.
-          desktop: true,
-        }),
-        // Forced dark for this case alone (the file's other cases are lit), so
-        // it holds whatever the shipped literal says.
-        localModelSettingsEnabled: false,
-      });
-      const dark = await new Promise<Server>((resolve) => {
-        const s = app.listen(0, "127.0.0.1", () => resolve(s));
-      });
-      try {
-        const addr = dark.address();
-        if (typeof addr !== "object" || addr === null) throw new Error("no address");
-        const url = `http://127.0.0.1:${addr.port}`;
-        for (const origin of [OWN_WINDOW_ORIGIN, ALLOWANCE_ORIGIN]) {
-          const models = await fetch(`${url}${API_MODELS}`, {
-            method: "POST",
-            headers: { Origin: origin, "content-type": "application/json" },
-            body: JSON.stringify({ file: file([A, B], A.id), ifMatch: getModelsEtag() }),
-          });
-          expect(models.status).toBe(200);
-          const settings = await fetch(`${url}${API_MODELS_LOCAL_SETTINGS}`, {
-            method: "POST",
-            headers: { Origin: origin, "content-type": "application/json" },
-            body: JSON.stringify({ editing: true }),
-          });
-          expect(settings.status).toBe(404);
-        }
-        await __flushLocalModelAnnouncedForTests();
-        expect(fs.readdirSync(dir)).toEqual([MODELS_FILE_NAME]);
-        expectSilent("a dark write is never announced");
-      } finally {
-        await new Promise<void>((resolve) => {
-          dark.close(() => resolve());
-          dark.closeAllConnections();
-        });
-      }
-    });
   });
 
   // ── The first lit start says what it adopted (review of PR #2413, item 2) ───
 
   describe("the first lit start says which model it adopted, once, in Tandem's own window", () => {
-    /** A dark build saved `models`; this is the first start with the flag on. */
+    /** An older build saved `models`; this is the first start of a build with local models on. */
     async function firstLitStart(models: ModelsFile): Promise<void> {
       await writeModelsUnderneath(models);
       await shutdown();
@@ -1838,7 +1787,7 @@ describe("the record modules consult neither the mode nor the licence (#2404 R3.
   it("the collaborator's wire() raises the start-up check before it subscribes, with no mode or licence read in it", () => {
     const src = read("local-model/collaborator.ts");
     const start = src.indexOf("function wire(): void {");
-    const end = src.indexOf("function start(): void {");
+    const end = src.indexOf("async function stop(): Promise<void> {");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const wire = src.slice(start, end);
@@ -1848,7 +1797,7 @@ describe("the record modules consult neither the mode nor the licence (#2404 R3.
     expect(wire.indexOf("startupMismatch")).toBeLessThan(wire.indexOf("deps.subscribe("));
   });
 
-  it("the route handlers never touch the record: POST /api/models runs while dark", () => {
+  it("the route handlers never touch the record", () => {
     const routes = read("models/api-routes.ts");
     expect(routes).not.toMatch(/local-model-announced/);
   });

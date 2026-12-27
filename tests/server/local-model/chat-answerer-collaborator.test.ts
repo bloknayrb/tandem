@@ -254,7 +254,7 @@ describe("Claude chosen: the local model runs nothing and posts nothing (R2.1)",
     const collab = createLocalModelCollaborator(
       deps({ runTurn: p.runTurn, chatAnswerer: sw.read, onChatAnswererChanged: sw.on }),
     );
-    collab.__startForTests();
+    collab.start();
     collab.onEvent(userChat("u1", "doc-sw"));
     const opts = await p.entered;
     sw.set("claude");

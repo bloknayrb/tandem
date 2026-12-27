@@ -60,9 +60,7 @@ export function getDisplayAuthor(ann: Annotation): Annotation["author"] {
  * `agentBylineLabel`: a record the local-model collaborator stamped names its
  * model (#1123 M3; "Local model" when the stamped name is empty, AL-7), and
  * every other agent record takes `agentLabel` — `createAgentLabel().family`,
- * which is "Claude" while local models are on and the registry's family while
- * dark (#438) — then a neutral "Assistant" when no label is passed. Dark builds
- * never write `agentIdentity`, so dark is byte-identical to the pre-M3 label.
+ * which is "Claude" — then a neutral "Assistant" when no label is passed.
  * `import` and `user` are author roles, not the agent, and are unaffected.
  *
  * Callers pass `getDisplayAuthor(ann)`, not `ann.author` — see #1714. The

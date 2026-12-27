@@ -155,8 +155,7 @@ const subscribers = new Set<EventCallback>();
  * (channel shim or plugin monitor). A subset of `subscribers`.
  *
  * The distinction is load-bearing, not bookkeeping. `src/server/local-model/
- * collaborator.ts` subscribes to the same fan-out; with `BYO_MODELS_ENABLED` on
- * (since 0.32) an enabled collaborator holds
+ * collaborator.ts` subscribes to the same fan-out; an enabled collaborator holds
  * a permanent subscription with no external consumer attached. Counting it would
  * make `subscribers.size >= 1` always true, which (a) stamps every user comment
  * `alreadyPushed` on the strength of an in-process listener and (b) makes
@@ -648,7 +647,7 @@ function heldLifecycleEvent(event: TandemEvent): boolean {
  *
  * "Subscribed consumer" is deliberately not "SSE consumer": `subscribe` is also
  * how the in-process local-model collaborator attaches (local-model/collaborator.ts;
- * BYO_MODELS_ENABLED is on since 0.32). An enabled collaborator holds a permanent subscription with no external consumer attached,
+ * on since 0.32). An enabled collaborator holds a permanent subscription with no external consumer attached,
  * and `pushEvent`'s gate above would stamp every comment if it counted
  * `subscribers.size` — so it counts external subscribers only.
  *

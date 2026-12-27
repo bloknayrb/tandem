@@ -75,7 +75,7 @@ describe("answering-changed notice across restarts, production wiring (#2404)", 
 
   const start = () => {
     collab = createLocalModelCollaborator(deps());
-    collab.__startForTests();
+    collab.start();
   };
   const change = (next: AnsweringLocalModel | null) => {
     cell.now = next;

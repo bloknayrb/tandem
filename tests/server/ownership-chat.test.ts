@@ -63,7 +63,6 @@ import { handleClose } from "../../src/server/mcp/routes/close.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
 import {
   __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
   loadLocalPeriodRecord,
 } from "../../src/server/models/local-period.js";
 import {
@@ -376,7 +375,6 @@ async function buildWorld(flag: "1" | "" = "1"): Promise<void> {
   resetInbox();
   resetOwnershipForTests();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   clearChat();
   view = [];
@@ -428,7 +426,6 @@ afterEach(async () => {
   resetOwnershipForTests();
   resetInbox();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   vi.unstubAllEnvs();
   fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
@@ -499,7 +496,6 @@ describe("R3/R4: who is handed a message", () => {
   });
 
   it("local-period chat: handed to nobody, owned by nobody, and a reply to it is refused", async () => {
-    __setHonourLocalPeriodRecordsForTests(true);
     const m = userChat(key("local"));
     loadLocalPeriodRecord({ v: 1, open: false, owed: [], local: [m] });
     await notHanded(A, m, { fresh: true });
@@ -1776,7 +1772,6 @@ describe("review round 2 (the reviewing session's round 1)", () => {
   });
 
   it("items 6 and 7: every refusal, final reply and acknowledgement alike, leaves no trace", async () => {
-    __setHonourLocalPeriodRecordsForTests(true);
     const local = userChat(key("local"));
     loadLocalPeriodRecord({ v: 1, open: false, owed: [], local: [local] });
     const docless = userChat(key("docless"));
@@ -1946,7 +1941,6 @@ describe("review round 2 (the reviewing session's round 1)", () => {
   });
 
   it("item 12: local-period rows are unchanged by a take, a lapse and a close", async () => {
-    __setHonourLocalPeriodRecordsForTests(true);
     const file = realFile("lp-rows.md");
     const id = await userOpen(file);
     await writeAs(A, id);

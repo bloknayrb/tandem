@@ -81,8 +81,7 @@ export function lanEndpointNotice(endpoint: string): string | null {
  *  ADR-039 item 21: reworded to say it is optional). */
 export const PICKER_TITLE = "Add a local model (optional)";
 
-/** The first-run window's subtitle (#1123 item 21; the name is S6's, kept so
- *  the dark test still finds it absent). Two sentences; no step count. */
+/** The first-run window's subtitle (#1123 item 21; the name is S6's). Two sentences; no step count. */
 export const PICKER_LOCAL_SUBTITLE =
   "Chat stays set to Connected assistant. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models & chat.";
 

@@ -1,4 +1,3 @@
-import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import { autoDefaultFor } from "../../shared/models/auto-default.js";
 import {
   API_MODELS,
@@ -25,11 +24,7 @@ import type { AgentLabelSource } from "../utils/agentLabel.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { sleep } from "../utils/sleep.js";
 import { throwUnlessReadable } from "./useModelsWriteAccess.svelte.js";
-import {
-  loadSettings,
-  type ModelRegistryEntry,
-  VALID_MODEL_PROVIDERS,
-} from "./useTandemSettings.js";
+import { type ModelRegistryEntry, VALID_MODEL_PROVIDERS } from "./useTandemSettings.js";
 
 /**
  * Server-authoritative Models registry store (#1123 M2).
@@ -43,20 +38,13 @@ import {
  *
  * **Three access shapes over ONE `$state`**:
  *  - reactive getters (`createModels()` facade) for Svelte consumers;
- *  - `getModelsSnapshot()` — a synchronous, subscription-free accessor for the
- *    non-Svelte ProseMirror decoration path (`annotation.ts`);
+ *  - `getModelsSnapshot()` — a synchronous, subscription-free accessor for
+ *    non-Svelte callers;
  *  - mutators, all optimistic-then-reconcile.
  *
- * **Dark guarantee (with `BYO_MODELS_ENABLED` false; on since 0.32).** `loadFromServer` is
- * flag-gated → a dark boot fetches nothing and `_models` stays `[]`. But the
- * agent LABEL must NOT read the empty store while dark: users who configured a
- * model under v0.13.x (before `BYO_MODELS_ENABLED` existed) carry it in
- * localStorage, and pre-M2 the label resolved from there. `agentLabelSource()`
- * therefore reads localStorage settings while dark (byte-identical to pre-M2) and
- * the store only when lit — that is the real dark invariant, NOT "store is empty
- * → Assistant" (which regressed the v0.13.x cohort's "GPT"/"Claude" byline to
- * "Assistant"). The localStorage→server *reconcile* runs un-gated (it does NOT
- * touch this store's `$state`); see `actions/reconcile-models-registry.ts`.
+ * The localStorage→server *reconcile* (a registry a pre-0.32 build left in
+ * localStorage) does NOT touch this store's `$state`; see
+ * `actions/reconcile-models-registry.ts`.
  *
  * Plaintext keys travel through `addModel`/`updateModel` as `plaintextApiKey` and
  * are saved by the server (`models/local-model-keys.ts`); only the opaque `apiKeyRef` is
@@ -72,7 +60,7 @@ export interface ModelsState {
   readonly loading: boolean;
   /**
    * True once a server load has succeeded in this page; never false again
-   * (#1123, the first-run window waits for it). Never set while dark.
+   * (#1123, the first-run window waits for it).
    */
   readonly loaded: boolean;
   /**
@@ -107,7 +95,7 @@ export interface ModelsState {
   toggleEnabled: (id: string) => Promise<void>;
   /** Set (or clear) the default model. Returns `true` when the write committed. */
   setDefault: (id: string | null) => Promise<boolean>;
-  /** Re-fetch the registry from the server (user-triggered after a 409 notice). Flag-gated. */
+  /** Re-fetch the registry from the server (user-triggered after a 409 notice). */
   reload: () => Promise<void>;
   /** Clear a sticky `saveError` without a write (called on modal-open / mutation-start). */
   clearError: () => void;
@@ -453,10 +441,8 @@ async function writeThrough(
 
 /**
  * Fetch `GET /api/models` and adopt the result into `$state` (models + default +
- * etag). The UNGATED core: it is only reached from `loadFromServer` (which adds
- * the flag gate) and from `writeThrough`'s 409-reload — and the latter only runs
- * inside a mutator, which is only reachable when the Models UI is mounted (flag
- * on). Throws on a non-OK response so callers can decide (loadFromServer swallows;
+ * etag). Reached from `loadFromServer` and from `writeThrough`'s 409-reload.
+ * Throws on a non-OK response so callers can decide (loadFromServer swallows;
  * writeThrough rolls back).
  */
 async function fetchAndApply(): Promise<void> {
@@ -471,12 +457,11 @@ async function fetchAndApply(): Promise<void> {
 
 /**
  * Load the registry from the server at boot. Deduped via `_loadInFlight`.
- * `BYO_MODELS_ENABLED`-gated → a dark boot does zero fetch. Driven by
+ * Driven by
  * `initializeStore` (not an `$effect`/`onMount`). The `$state` writes land in a
  * promise microtask (no active reaction → not a `state_unsafe_mutation`).
  */
 export function loadFromServer(): Promise<void> {
-  if (!BYO_MODELS_ENABLED) return Promise.resolve();
   if (_loadInFlight) return _loadInFlight;
   _loading = true;
   _loadInFlight = (async () => {
@@ -503,8 +488,7 @@ export function loadFromServer(): Promise<void> {
 
 /**
  * User-triggered re-fetch (e.g. after a "changed elsewhere — reloaded" notice).
- * Clears the in-flight dedup so it always hits the server. Flag-gated via
- * `loadFromServer`, so it is a no-op while dark.
+ * Clears the in-flight dedup so it always hits the server.
  */
 export function reload(): Promise<void> {
   _loadInFlight = null;
@@ -513,10 +497,10 @@ export function reload(): Promise<void> {
 
 /**
  * Boot orchestration (owns the reconcile→gate→load ordering in ONE place). Runs
- * the localStorage→server reconcile (un-gated — see the reconcile action),
+ * the localStorage→server reconcile (see the reconcile action),
  * settles the CRUD gate in a `finally` so it opens whenever reconcile COMPLETES
  * (any outcome, or even a throw) — never a permanent CRUD deadlock — then loads
- * the store (BYO-gated, no-op while dark). Fire-and-forget from `main.ts`.
+ * the store. Fire-and-forget from `main.ts`.
  */
 export async function initializeStore(): Promise<void> {
   try {
@@ -528,35 +512,10 @@ export async function initializeStore(): Promise<void> {
 }
 
 /**
- * Synchronous snapshot of the store `$state` for non-Svelte callers (the
- * ProseMirror decoration path in `annotation.ts`). Subscription-free read.
+ * Synchronous snapshot of the store `$state` for non-Svelte callers.
+ * Subscription-free read.
  */
 export function getModelsSnapshot(): AgentLabelSource {
-  return { models: _models, defaultModelId: _defaultModelId };
-}
-
-/**
- * The registry the agent LABEL resolves against. While dark the store is never
- * loaded, but v0.13.x users (before `BYO_MODELS_ENABLED` existed) may carry a
- * configured model in localStorage that pre-M2 drove the label — so read
- * localStorage settings while dark (byte-identical to pre-M2) and the
- * server-authoritative store only when lit. This is the load-bearing dark
- * invariant: an empty store must NOT blank a v0.13.x cohort's "GPT"/"Claude"
- * byline to "Assistant".
- *
- * The dark branch reads `loadSettings()` (a plain, NON-reactive localStorage
- * read), so a `$derived` over `agentLabelSource()` does not track settings
- * changes while dark — a deliberate reactivity downgrade from pre-M2. It is
- * unobservable ONLY because every Models edit surface is unmounted while dark
- * (nothing mutates `settings.models` in-session). If a future dark surface writes
- * `settings.models` live, the byline would go stale until remount — surface it
- * through a reactive read then, don't reintroduce a silent staleness.
- */
-export function agentLabelSource(): AgentLabelSource {
-  if (!BYO_MODELS_ENABLED) {
-    const s = loadSettings();
-    return { models: s.models, defaultModelId: s.defaultModelId };
-  }
   return { models: _models, defaultModelId: _defaultModelId };
 }
 

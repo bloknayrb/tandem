@@ -59,7 +59,7 @@ const authorLabel = $derived(
 // 6px authorship dot before the author label. `user` carries the fixed user
 // token; `claude` carries the per-agent color (#1123 M4) — `agentColor` falls
 // back to the exact --tandem-author-claude token when no agentIdentity is
-// present, so this is byte-identical while dark. Imports show the byline
+// present, so Claude's own cards are unchanged. Imports show the byline
 // instead, so the dot is omitted for them in the markup below.
 const dotColor = $derived(
   annotation.author === "claude"

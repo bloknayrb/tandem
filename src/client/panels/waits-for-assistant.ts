@@ -1,4 +1,3 @@
-import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { isHeldInSoloMarker, isInProgressMarker } from "../../shared/sanitize";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 
@@ -19,7 +18,7 @@ export function waitsForAssistant(
   /** The licence refuses the AI: nothing is waiting for one. */
   aiDisabled: boolean,
 ): boolean {
-  if (!BYO_MODELS_ENABLED || localSince === null || aiDisabled) return false;
+  if (localSince === null || aiDisabled) return false;
   if (annotation.author !== "user" || annotation.type !== "comment") return false;
   if (annotation.status !== "pending" || annotation.audience !== "outbound") return false;
   // The Held pill already says why, and Solo is the nearer reason.

@@ -4,9 +4,7 @@
  * Per-provider gating in the add/edit model modal (#1123; cloud providers
  * hidden, ADR-039 P4 and its "Shown as unavailable" pick).
  *
- * `ModelEditModal` has no internal `BYO_MODELS_ENABLED` gate — only its
- * call-site (`SettingsModelsTab`, mounted only when the flag is on) does — so a
- * direct mount renders the full flag-ON UI without any constant mock. The
+ * A direct mount. The
  * contract under test: only local providers are offered (no cloud option, not
  * even a disabled one), a new entry defaults to a local provider, and an
  * existing cloud entry opens as unavailable — its name, its provider, "This

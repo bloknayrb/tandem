@@ -92,7 +92,7 @@ function changesFor(reply: AnnotationReply): DiffSegment[] | null {
       {@const kind =
         reply.author === "claude" ? "claude" : reply.author === "import" ? "import" : "user"}
       <!-- #1123 M4: per-agent color override, applied ONLY when a local-model
-           reply carries an agentIdentity. Absent (dark / real-Claude) ⇒ no inline
+           reply carries an agentIdentity. Absent (Claude's own reply) ⇒ no inline
            style ⇒ the CSS class's --tandem-author-claude renders unchanged. -->
       {@const agentTint = agentTintColor(reply.agentIdentity)}
       <div class="ct-reply" data-testid="reply-{reply.id}">
@@ -113,8 +113,7 @@ function changesFor(reply: AnnotationReply): DiffSegment[] | null {
               <!-- #1123: a reply the local model wrote names it (its stamped
                    agentIdentity; "Local model" when it has no usable name),
                    matching the card + chat surfaces; every other agent reply
-                   takes the label for Claude-side work. Dark builds never
-                   write agentIdentity. -->
+                   takes the label for Claude-side work. -->
               {agentBylineLabel(reply.agentIdentity, agentLabel.family, reply.clientAttribution)}
             {:else if kind === "import"}
               <span data-testid="reply-import-byline-{reply.id}">

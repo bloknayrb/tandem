@@ -109,15 +109,8 @@ vi.mock(import("../../src/client/hooks/useClaudeCliStatus.svelte"), () => ({
   }),
 }));
 
-// The "AI models: Set up" button renders only with the flag on, on the
-// connect step AND on Done; one case below presses it on Done. Every other
-// case here is independent of the flag. Lit as the other mock-true files do
-// (#1123, the flag-neutral tests).
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
-
+// The "AI models: Set up" button renders on the connect step AND on Done; one
+// case below presses it on Done.
 import IntegrationWizardModal from "../../src/client/components/IntegrationWizardModal.svelte";
 
 function pick(id: string, kind: "claude-code" | "claude-desktop" | "other-mcp"): PickedIntegration {

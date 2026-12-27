@@ -338,7 +338,7 @@ describe("collaborator — dispatch", () => {
     const collab = createLocalModelCollaborator(makeDeps({ runTurn, resolveConfig }));
     // Nothing is resolved at creation or at wire time: the config is read per
     // chat event, so there is no stored answer to go stale.
-    collab.__startForTests();
+    collab.start();
     expect(resolveConfig).not.toHaveBeenCalled();
 
     collab.onEvent(chatEvent("hi", { documentId: "doc-noconf", messageId: "a" }));
@@ -1054,7 +1054,7 @@ describe("collaborator — failure + robustness", () => {
           }),
       }),
     );
-    collab.__startForTests(); // real subscribe/unsubscribe pairing (no flag gate)
+    collab.start(); // real subscribe/unsubscribe pairing (no flag gate)
     collab.onEvent(chatEvent("go", { documentId: "doc-stop" }));
     await Promise.resolve();
     await collab.stop();
@@ -1225,16 +1225,16 @@ describe("update + finalize — shape preservation across the streamed lifecycle
     expect(after.agentIdentity).toEqual(identity);
   });
 
-  it("#1123 M3: omits agentIdentity when none is passed (tandem_reply / dark byte-identical)", () => {
+  it("#1123 M3: omits agentIdentity when none is passed (tandem_reply, byte-identical)", () => {
     const id = appendedId(appendClaudeChatMessage("plain", { documentId: "d4" }));
     expect((chatMap().get(id) as ChatMessage).agentIdentity).toBeUndefined();
   });
 });
 
-describe("dark audit — engine reachability", () => {
-  // The load-bearing dark guarantee (M1.2): collaborator.ts is the ONLY bridge
+describe("import audit — engine reachability", () => {
+  // The load-bearing guarantee (M1.2): collaborator.ts is the ONLY bridge
   // from the running server into the local-model engine. A second importer could
-  // run the loop (→ createAnnotation → review-pending toast) outside the flag gate.
+  // run the loop (→ createAnnotation → review-pending toast) outside the collaborator's own gates.
   it("no server file outside local-model/ imports the engine except via collaborator", () => {
     const serverDir = join(process.cwd(), "src", "server");
     const walk = (dir: string): string[] => {
@@ -1891,7 +1891,7 @@ describe("collaborator — unusable-model notice, once per state (#1123 R1.3–R
         ...over,
       }),
     );
-    collab.__startForTests();
+    collab.start();
     let n = 0;
     return {
       state,
@@ -2369,7 +2369,7 @@ describe("collaborator — answering-changed notice (#2404)", () => {
         ...over,
       }),
     );
-    collab.__startForTests();
+    collab.start();
     const fire = () => {
       if (!listener) throw new Error("onModelsChanged listener was never registered");
       listener();
@@ -2544,7 +2544,7 @@ describe("collaborator — answering-changed notice (#2404)", () => {
         },
       }),
     );
-    collab.__startForTests();
+    collab.start();
     const fire = listener as (() => void) | null;
     if (!fire) throw new Error("onModelsChanged listener was never registered");
     fire();
@@ -2562,7 +2562,7 @@ describe("collaborator — answering-changed notice (#2404)", () => {
     expect(answering).not.toHaveBeenCalled();
     expect(resolveConfig).not.toHaveBeenCalled();
 
-    collab.__startForTests();
+    collab.start();
     expect(answering).toHaveBeenCalledTimes(1);
     expect(resolveConfig).not.toHaveBeenCalled();
     expect(getBuffer()).toEqual([]);
@@ -2887,7 +2887,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
 
   it("forgets the announced model when none answers any more, so the same one answering again is announced", async () => {
     const h = harness(A, [answeringFingerprint(A)]);
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.announce).not.toHaveBeenCalled(); // already told: silent at wire
     h.change(null);
     expect(h.none).toHaveBeenCalledTimes(1);
@@ -2906,7 +2906,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
   it("none at wire clears the record once, and a later still-none write does not repeat it", async () => {
     const h = harness(null, [answeringFingerprint(A)]);
     expect(h.none).not.toHaveBeenCalled(); // creation touches nothing
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.none).toHaveBeenCalledTimes(1);
     h.change(null);
     expect(h.none).toHaveBeenCalledTimes(1);
@@ -2915,7 +2915,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
 
   it("a model at wire does not clear the record", async () => {
     const h = harness(A, [answeringFingerprint(A)]);
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.none).not.toHaveBeenCalled();
     await h.collab.stop();
   });
@@ -2926,7 +2926,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
     expect(h.wasAnnounced).not.toHaveBeenCalled();
     expect(h.announce).not.toHaveBeenCalled();
 
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.wasAnnounced).toHaveBeenCalledTimes(1);
     expect(h.wasAnnounced).toHaveBeenCalledWith(answeringFingerprint(A));
     expect(h.announce).toHaveBeenCalledTimes(1);
@@ -2949,7 +2949,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
 
   it("a model a browser was already told about is silent at wire", async () => {
     const h = harness(A, [answeringFingerprint(A)]);
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.wasAnnounced).toHaveBeenCalledWith(answeringFingerprint(A));
     expect(h.announce).not.toHaveBeenCalled();
     expect(getBuffer()).toEqual([]);
@@ -2959,7 +2959,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
 
   it("being told about a DIFFERENT model does not silence this one", async () => {
     const h = harness(A, [answeringFingerprint(B)]);
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.announce).toHaveBeenCalledTimes(1);
     expect(h.announce.mock.calls[0]?.[2]).toBe(answeringFingerprint(A));
     await h.collab.stop();
@@ -2967,7 +2967,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
 
   it("no model at wire: nothing is asked and nothing is announced", async () => {
     const h = harness(null);
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.wasAnnounced).not.toHaveBeenCalled();
     expect(h.announce).not.toHaveBeenCalled();
     await h.collab.stop();
@@ -2975,7 +2975,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
 
   it("a later change is announced with the new model's fingerprint", async () => {
     const h = harness(A, [answeringFingerprint(A)]);
-    h.collab.__startForTests();
+    h.collab.start();
     expect(h.announce).not.toHaveBeenCalled();
 
     h.change(B);
@@ -3002,7 +3002,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
     // The record answers "was the START-UP model told?". A change while the
     // server runs is compared with what was answering a moment ago instead.
     const h = harness(A, [answeringFingerprint(A), answeringFingerprint(B)]);
-    h.collab.__startForTests();
+    h.collab.start();
     h.change(B);
     expect(h.announce).toHaveBeenCalledTimes(1);
     expect(h.announce.mock.calls[0]?.[2]).toBe(answeringFingerprint(B));
@@ -3013,7 +3013,7 @@ describe("collaborator — the model found at start-up is announced unless a bro
 
   it("none at wire → the first model saved is announced through the record", async () => {
     const h = harness(null);
-    h.collab.__startForTests();
+    h.collab.start();
     h.change(A);
     expect(h.announce).toHaveBeenCalledTimes(1);
     expect(h.announce).toHaveBeenCalledWith(

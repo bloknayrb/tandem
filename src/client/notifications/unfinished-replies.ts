@@ -1,4 +1,3 @@
-import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { effectiveLocalRun } from "../../shared/local-run";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
 
@@ -23,7 +22,6 @@ export function unfinishedReplies(
   runGeneration: string | null,
 ): ReadonlyMap<string, Unfinished> {
   const phases = new Map<string, Unfinished>();
-  if (!BYO_MODELS_ENABLED) return phases;
   const asked = new Map<string, ChatMessage>();
   let newestAsked = Number.NEGATIVE_INFINITY;
   for (const message of messages) {

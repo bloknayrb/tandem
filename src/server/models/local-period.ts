@@ -12,19 +12,17 @@
  * reads the local model until it reads Claude again. A restart in the middle
  * does not start a new one: whether one is open is persisted.
  *
- * **Two guards, and only this module reads either** (the brief's dark
- * requirement):
- *  - {@link inLocalPeriod} — "in the local period now" — reads `chatAnswerer()`,
- *    which answers Claude until it is primed, and it is primed only under
- *    `BYO_MODELS_ENABLED`. It gates what is decided live: the inbox blanking,
- *    the live push gate and refusing every replay, the wake advisory, the
- *    supervisor's holds and the round suspension.
- *  - {@link honourLocalPeriodRecords} — "honour local-period records" — reads
- *    the flag, never A1's primed state (priming sits in its own `try` and can
- *    fail). It gates everything recorded: classing chat, the per-event replay
- *    verdict, excluding local-period chat and local-model activity on every
- *    path, and the selection hold. It keeps working while `chatAnswerer()`
- *    reads Claude.
+ * **What is decided live and what is recorded.**
+ *  - **Guard 1.** {@link inLocalPeriod}, "in the local period now", reads `chatAnswerer()`,
+ *    which answers Claude until it is primed. It gates what is decided live:
+ *    the inbox blanking, the live push gate and refusing every replay, the
+ *    wake advisory, the supervisor's holds and the round suspension.
+ *  - **Guard 2.** Everything recorded never depends on A1's primed state (priming sits in
+ *    its own `try` and can fail): classing chat, the per-event replay verdict,
+ *    excluding local-period chat and local-model activity on every path, and
+ *    the selection hold. They keep working while `chatAnswerer()` reads
+ *    Claude. Never move one of them behind `inLocalPeriod()` or the primed
+ *    state: a failed prime would then hand Claude chat that was held.
  *
  * **What is kept, and where.** Each chat row is classed ONCE, by the server,
  * when it first sees the row's `add` (before any origin skip, whatever its
@@ -47,7 +45,6 @@
  * disk: only rows still in the pruned (200-row) snapshot.
  */
 
-import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import type { TandemEvent } from "../events/types.js";
 import {
   type ChatAnswererSwitchSource,
@@ -56,16 +53,9 @@ import {
   onChatAnswererChanged,
 } from "./chat-answerer.js";
 
-// --- The two guards ---------------------------------------------------------
+// --- In the local period now -------------------------------------------------
 
-let honourOverrideForTests: boolean | null = null;
-
-/** Guard 2: honour local-period records. The flag, never the primed state. */
-export function honourLocalPeriodRecords(): boolean {
-  return honourOverrideForTests ?? BYO_MODELS_ENABLED;
-}
-
-/** Guard 1: in the local period now. Claude until primed (the dark guard). */
+/** In the local period now. Claude until primed. */
 export function inLocalPeriod(): boolean {
   return chatAnswerer() === "local";
 }
@@ -87,7 +77,6 @@ const deletedKeys = new Set<string>();
  * dropped since the row exists again.
  */
 export function classChatRowAdded(key: string): boolean {
-  if (!honourLocalPeriodRecords()) return false;
   if (classes.has(key)) {
     deletedKeys.delete(key);
     return false;
@@ -111,7 +100,7 @@ let periodHadChat = false;
 
 /** The CTRL chat observer classed a user row as local-period chat just now. */
 export function noteLocalPeriodUserChat(): void {
-  if (!honourLocalPeriodRecords() || !inLocalPeriod()) return;
+  if (!inLocalPeriod()) return;
   periodHadChat = true;
 }
 
@@ -149,7 +138,7 @@ export function forgetChatRows(keys: Iterable<string>): void {
 
 /** Is this row local-period chat? Guard 2. A row with no class is not. */
 export function isLocalPeriodChat(key: string): boolean {
-  return honourLocalPeriodRecords() && classes.get(key) === true;
+  return classes.get(key) === true;
 }
 
 // --- Events withheld for the local period ------------------------------------
@@ -163,7 +152,7 @@ let markedEvents = new WeakSet<TandemEvent>();
 
 /** Mark an event that must never reach an external consumer (guard 2). */
 export function markWithheldForLocalPeriod(event: TandemEvent): void {
-  if (honourLocalPeriodRecords()) markedEvents.add(event);
+  markedEvents.add(event);
 }
 
 /**
@@ -173,14 +162,12 @@ export function markWithheldForLocalPeriod(event: TandemEvent): void {
  * it never replaces or reorders.
  */
 export function withheldForLocalPeriod(event: TandemEvent): boolean {
-  if (!honourLocalPeriodRecords()) return false;
   return inLocalPeriod() || markedEvents.has(event);
 }
 
 /** Is a record local-model activity? Its `agentIdentity` stamp is the only
  *  mark (every production local-model write carries it). */
 export function isLocalModelRecord(record: unknown): boolean {
-  if (!honourLocalPeriodRecords()) return false;
   return (
     typeof record === "object" &&
     record !== null &&
@@ -207,7 +194,7 @@ export function localPeriodSince(): number | null {
 /** Was this chat row owed to Claude when the last local period began? The
  *  R2.4 sentence goes with such a row whenever it is handed afterwards. */
 export function wasOwedAtSwitch(key: string): boolean {
-  return honourLocalPeriodRecords() && owedAtSwitch.has(key);
+  return owedAtSwitch.has(key);
 }
 
 // --- Decision 11's selection hold --------------------------------------------
@@ -239,7 +226,6 @@ export function selectionMayBeHanded(documentId: string, stamp: unknown): boolea
   // per-event verdict, so a selection reaches only in-process subscribers —
   // the local model, which answers that chat and should see it. The switch
   // back drops the buffer (review item 26).
-  if (!honourLocalPeriodRecords()) return true;
   const held = heldSelections.get(documentId);
   return held === undefined || held !== stampOf(stamp);
 }
@@ -382,12 +368,12 @@ export function installLocalPeriod(h: LocalPeriodHooks): void {
  * A boot that reads the local model sets up the same holds as a switch to it;
  * one that reads Claude with a period still open closes it (an unasked switch
  * back while Tandem was down: nothing is woken, and the supervisor boots as
- * its start mode says, decision 10). With the flag on, every open document's
+ * its start mode says, decision 10). Every open document's
  * selection stamp is recorded, whether or not a local period ever happened.
  */
 export function bootLocalPeriod(): void {
   const h = hooks;
-  if (!h || !honourLocalPeriodRecords()) return;
+  if (!h) return;
   // Every row restored from the CTRL file and not recorded as local-period
   // chat is classed now as not local-period chat, so a same-key re-add of
   // one keeps that class rather than being classed afresh.
@@ -432,7 +418,7 @@ export function bootLocalPeriod(): void {
  */
 export function recordBootSelections(): void {
   const h = hooks;
-  if (!h || !honourLocalPeriodRecords()) return;
+  if (!h) return;
   step("selection hold", () => recordAllSelections(h));
 }
 
@@ -452,10 +438,8 @@ export interface LocalPeriodRecord {
   since?: number;
 }
 
-/** Read the field from a CTRL session file, before its rows are restored. A
- *  dark build never calls this, and ignores the field. */
+/** Read the field from a CTRL session file, before its rows are restored. */
 export function loadLocalPeriodRecord(raw: unknown): void {
-  if (!honourLocalPeriodRecords()) return;
   if (typeof raw !== "object" || raw === null) return;
   const r = raw as Partial<LocalPeriodRecord>;
   if (r.v !== 1) return;
@@ -471,11 +455,9 @@ export function loadLocalPeriodRecord(raw: unknown): void {
 
 /**
  * The field to write beside a snapshot whose chat map retains `retained`.
- * Undefined (nothing written) with the flag off, so a dark build's CTRL file
- * is byte-identical to master's. Captured inside the queued snapshot step.
+ * Captured inside the queued snapshot step.
  */
-export function localPeriodRecordFor(retained: ReadonlySet<string>): LocalPeriodRecord | undefined {
-  if (!honourLocalPeriodRecords()) return undefined;
+export function localPeriodRecordFor(retained: ReadonlySet<string>): LocalPeriodRecord {
   const local: string[] = [];
   for (const [key, isLocal] of classes) if (isLocal && retained.has(key)) local.push(key);
   return {
@@ -489,11 +471,6 @@ export function localPeriodRecordFor(retained: ReadonlySet<string>): LocalPeriod
 }
 
 // --- Test seams -----------------------------------------------------------------
-
-/** Turn guard 2 on or off for a test (production reads the literal flag). */
-export function __setHonourLocalPeriodRecordsForTests(on: boolean | null): void {
-  honourOverrideForTests = on;
-}
 
 /** Forget everything, the switch listener included. */
 export function __resetLocalPeriodForTests(): void {

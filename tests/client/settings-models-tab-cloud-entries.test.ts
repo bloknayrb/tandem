@@ -2,8 +2,7 @@
 
 /**
  * An old cloud entry in Settings → Models & chat (#1123, cloud providers hidden;
- * ADR-039 P4 and its "Shown as unavailable" pick). With `BYO_MODELS_ENABLED`
- * on, an entry whose provider fails `isLocalProvider` (anthropic, openai,
+ * ADR-039 P4 and its "Shown as unavailable" pick). An entry whose provider fails `isLocalProvider` (anthropic, openai,
  * gemini) is listed under "<name> (API key)" with "This provider can't be used
  * in Tandem."; its Default and On/Off keep their checked state but are
  * unavailable (`aria-disabled`, described by that sentence) and refuse a
@@ -21,11 +20,6 @@ import type { TandemSettings } from "../../src/client/hooks/useTandemSettings.sv
 import { drain, installHeldFetch } from "../helpers/held-fetch";
 import { modelsPose } from "../helpers/models-pose.svelte";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const mutators = vi.hoisted(() => ({
   addModel: vi.fn(async (): Promise<string | null> => "id"),

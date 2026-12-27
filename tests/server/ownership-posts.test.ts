@@ -54,10 +54,7 @@ import {
 } from "../../src/server/mcp/output-schemas.js";
 import { handleClose } from "../../src/server/mcp/routes/close.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
-import {
-  __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
-} from "../../src/server/models/local-period.js";
+import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
 import { saveCtrlSession } from "../../src/server/session/manager.js";
 import { getMcpContext, runWithMcpContext } from "../../src/server/sessions/context.js";
 import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
@@ -373,7 +370,6 @@ async function buildWorld(flag: "1" | "" = "1"): Promise<void> {
   resetInbox();
   resetOwnershipForTests();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   clearChat();
   view = [];
@@ -443,7 +439,6 @@ afterEach(async () => {
   resetOwnershipForTests();
   resetInbox();
   __resetLocalPeriodForTests();
-  __setHonourLocalPeriodRecordsForTests(null);
   vi.unstubAllEnvs();
   fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });

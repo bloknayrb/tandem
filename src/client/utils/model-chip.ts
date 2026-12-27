@@ -6,8 +6,7 @@
  * status pill's own input) is `"local"`, the licence does not refuse AI, the
  * saved list has loaded, and the saved Default is an enabled local model; it
  * then names that model, and its hover and accessible text say chat is set to
- * it. Flag-free and pure: App passes `null` to the title bar while
- * `BYO_MODELS_ENABLED` is off, and the chat setting is itself `null` there.
+ * it. Pure.
  * Extracted from `App.svelte` so every row is unit-testable.
  */
 

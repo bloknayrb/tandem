@@ -4,18 +4,12 @@
  * `useChatState`'s part B hooks (#1123 part B, R1.2, R6.2, R6.3): `onSent`
  * from the send handler, `onNoticeRows` for notice rows arriving live (never
  * history, never `onClaudeReplies`), and notice rows counting as unread.
- * `BYO_MODELS_ENABLED` is flipped on by mocking the constant.
  */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import type { ChatMessage, LocalRunState } from "../../src/shared/types";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 // The store's read of the server's run id, settable (#2499).
 const { default: runId } = await import("./fixtures/run-id.svelte");

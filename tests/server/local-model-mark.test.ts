@@ -2,13 +2,7 @@
  * The local model's records are marked for Claude (#1123, ADR-039 item 31,
  * F1): `tandem_getAnnotations` and `tandem_exportAnnotations` carry
  * `byLocalModel: true` on a `claude`-authored record or reply that carries the
- * local model's `agentIdentity` stamp, and only once local-period records are
- * honoured (never while `BYO_MODELS_ENABLED` is off).
- *
- * The output schema is fixed at registration and the field is derived per
- * call, so every case sets the honour seam BEFORE `setupMcpServer` (`start`)
- * and resets it after. A seam flipped after the server was built would derive
- * the field and then strip it, or the reverse.
+ * local model's `agentIdentity` stamp.
  *
  * Everything is read through the real MCP output — `structuredContent` and the
  * text part both — with a validating client (`listTools()` first).
@@ -33,11 +27,7 @@ import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { ownershipOn } from "../../src/server/mcp/owned-op.js";
-import {
-  __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
-} from "../../src/server/models/local-period.js";
+import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
 import { resetOwnershipForTests } from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
@@ -88,16 +78,13 @@ afterEach(async () => {
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   removeDocument(docId);
   setActiveDocId(null);
-  __setHonourLocalPeriodRecordsForTests(null);
   __resetLocalPeriodForTests();
   resetOwnershipForTests();
   setCtrlMode(null);
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-/** Set the honour seam, THEN build the server, so the registration sees it. */
-async function start(lit: boolean): Promise<void> {
-  __setHonourLocalPeriodRecordsForTests(lit);
+async function start(): Promise<void> {
   ({ client, close } = await setupMcpServer([registerAwarenessTools, registerAnnotationTools], {
     dispatch: ownershipTestDispatch,
   }));
@@ -215,9 +202,9 @@ async function getAnnotationsTool() {
   return tool;
 }
 
-describe("tandem_getAnnotations: the local-model mark (lit)", () => {
+describe("tandem_getAnnotations: the local-model mark", () => {
   it("marks only the stamped claude records and replies; none carries agentIdentity", async () => {
-    await start(true);
+    await start();
     markedFixture();
 
     const got = marks(await getAnnotations());
@@ -233,7 +220,7 @@ describe("tandem_getAnnotations: the local-model mark (lit)", () => {
   });
 
   it("advertises byLocalModel (const true) on annotation and reply items", async () => {
-    await start(true);
+    await start();
     const tool = await getAnnotationsTool();
     type Obj = { properties: Record<string, Item> };
     const schema = tool.outputSchema as unknown as {
@@ -245,8 +232,36 @@ describe("tandem_getAnnotations: the local-model mark (lit)", () => {
     expect(item.properties.agentIdentity, "the stamp itself is never declared").toBeUndefined();
   });
 
+  it("apart from byLocalModel, the tool's schema is the frozen one from before the mark", async () => {
+    await start();
+    const tool = await getAnnotationsTool();
+    type Obj = { properties: Record<string, unknown> };
+    const schema = structuredClone(tool.outputSchema) as unknown as Obj & {
+      properties: { annotations: { items: Obj & { properties: { replies: { items: Obj } } } } };
+    };
+    // The two additions since the frozen copy, each shown to be there and then
+    // taken out: the mark (two places) and ownership's top-level `owner` label.
+    const item = schema.properties.annotations.items;
+    for (const holder of [
+      item.properties,
+      item.properties.replies.items.properties,
+      schema.properties,
+    ]) {
+      const key = holder === schema.properties ? "owner" : "byLocalModel";
+      expect(key in holder, key).toBe(true);
+      delete holder[key];
+    }
+    const frozen = JSON.parse(
+      fs.readFileSync(
+        path.join(process.cwd(), "tests/fixtures/local-period/master-getannotations-tool.json"),
+        "utf8",
+      ),
+    ) as { description: string; outputSchema: unknown };
+    expect(schema).toEqual(frozen.outputSchema);
+  });
+
   it("a forged stamp on a user comment or user reply marks nothing", async () => {
-    await start(true);
+    await start();
     forgedFixture();
 
     const got = marks(await getAnnotations());
@@ -259,7 +274,7 @@ describe("tandem_getAnnotations: the local-model mark (lit)", () => {
   });
 
   it("a claude record with a malformed stamp (bad provider, 500-char displayName) still succeeds and is marked", async () => {
-    await start(true);
+    await start();
     writeAnnotation(
       record("bad-stamp", "claude", {
         agentIdentity: { provider: "not-a-provider", displayName: "x".repeat(500) },
@@ -273,9 +288,9 @@ describe("tandem_getAnnotations: the local-model mark (lit)", () => {
   });
 });
 
-describe("tandem_getAnnotations: a byLocalModel key stored on a record is never the mark (lit)", () => {
+describe("tandem_getAnnotations: a byLocalModel key stored on a record is never the mark", () => {
   it("a stored true on a user comment or user reply marks nothing; a stored false fails nothing", async () => {
-    await start(true);
+    await start();
     writeAnnotation(record("user-stored", "user", { byLocalModel: true }));
     writeAnnotation(record("claude-parent-3", "claude", { byLocalModel: false }));
     writeReply("user-reply-stored", "claude-parent-3", "user", { byLocalModel: true });
@@ -296,8 +311,8 @@ describe("tandem_getAnnotations: a byLocalModel key stored on a record is never 
     });
   });
 
-  it("export: a stored key neither marks nor labels a user record or reply, lit", async () => {
-    await start(true);
+  it("export: a stored key neither marks nor labels a user record or reply", async () => {
+    await start();
     writeAnnotation(record("claude-parent-4", "claude"));
     writeReply("user-reply-stored-2", "claude-parent-4", "user", { byLocalModel: true });
     writeAnnotation(record("user-stored-2", "user", { byLocalModel: true }));
@@ -311,45 +326,9 @@ describe("tandem_getAnnotations: a byLocalModel key stored on a record is never 
   });
 });
 
-describe("tandem_getAnnotations: dark (honour seam off)", () => {
-  it("no item carries byLocalModel, and the tool's schema and description are master's", async () => {
-    await start(false);
-    markedFixture();
-    forgedFixture();
-
-    const annotations = await getAnnotations();
-
-    expect(Object.values(marks(annotations)).some(Boolean)).toBe(false);
-    expect(JSON.stringify(annotations)).not.toContain("byLocalModel");
-
-    // Master's bytes, frozen: `tools/list`'s tandem_getAnnotations as
-    // origin/master 3da09da8 served it. Identical with ownership off; with it
-    // on (the default since the flip) the one difference is the top-level
-    // optional `owner` label (#2358 PR 5c, ownership design §5.7), removed
-    // here after it is shown to be there, so the rest still equals master's.
-    const tool = await getAnnotationsTool();
-    const schema = tool.outputSchema as { properties: Record<string, unknown> };
-    expect("owner" in schema.properties, "the owner label is declared exactly flag on").toBe(
-      ownershipOn(),
-    );
-    if (ownershipOn()) {
-      const { owner: _owner, ...rest } = schema.properties;
-      tool.outputSchema = { ...schema, properties: rest } as typeof tool.outputSchema;
-    }
-    const frozen = JSON.parse(
-      fs.readFileSync(
-        path.join(process.cwd(), "tests/fixtures/local-period/master-getannotations-tool.json"),
-        "utf8",
-      ),
-    ) as { description: string; outputSchema: unknown };
-    expect(tool.description).toBe(frozen.description);
-    expect(tool.outputSchema).toEqual(frozen.outputSchema);
-  });
-});
-
-describe("tandem_checkInbox: no item is marked (lit)", () => {
+describe("tandem_checkInbox: no item is marked", () => {
   it("no inbox item carries byLocalModel or agentIdentity", async () => {
-    await start(true);
+    await start();
     markedFixture();
     forgedFixture();
     // A user reply on Claude's own comment and an accepted Claude comment, so
@@ -373,8 +352,8 @@ describe("tandem_exportAnnotations: the mark (#1123 item 31, R1.3)", () => {
     return callTool("tandem_exportAnnotations", { documentId: docId, format, writeToDisk });
   }
 
-  it("lit, JSON: stamped claude records and replies carry byLocalModel; stamped user ones do not", async () => {
-    await start(true);
+  it("JSON: stamped claude records and replies carry byLocalModel; stamped user ones do not", async () => {
+    await start();
     markedFixture();
     forgedFixture();
 
@@ -398,8 +377,8 @@ describe("tandem_exportAnnotations: the mark (#1123 item 31, R1.3)", () => {
     });
   });
 
-  it('lit, markdown: "Local model" for stamped claude records and replies only; never the display name', async () => {
-    await start(true);
+  it('markdown: "Local model" for stamped claude records and replies only; never the display name', async () => {
+    await start();
     markedFixture();
     forgedFixture();
 
@@ -422,43 +401,5 @@ describe("tandem_exportAnnotations: the mark (#1123 item 31, R1.3)", () => {
     expect(replyLine("lm-reply-on-user")).toMatch(/^\s+- Local model: /);
     expect(replyLine("user-stamped-reply")).toMatch(/^\s+- You: /);
     expect(md).not.toContain(STAMP.displayName);
-  });
-
-  it("dark: neither format nor the sidecar carries byLocalModel or 'Local model'", async () => {
-    await start(false);
-    markedFixture();
-    forgedFixture();
-
-    const json = await exportAs("json", true);
-    const md = await exportAs("markdown", true);
-
-    for (const out of [JSON.stringify(json), JSON.stringify(md)]) {
-      expect(out).not.toContain("byLocalModel");
-      expect(out).not.toContain("Local model");
-    }
-    for (const ext of ["json", "md"]) {
-      const sidecar = fs.readFileSync(`${filePath}.annotations.${ext}`, "utf8");
-      expect(sidecar).not.toContain("byLocalModel");
-      expect(sidecar).not.toContain("Local model");
-    }
-    // What the local model wrote is not credited to Claude either.
-    const lines = (md.markdown as string).split("\n");
-    const line = (text: string) => lines.findIndex((l) => l.includes(text));
-    expect(lines[line("content of lm-comment") - 2]).toMatch(/\(Assistant\)$/);
-    expect(lines[line("content of claude-parent") - 2]).toMatch(/\(Claude\)$/);
-    expect(lines[line("text of lm-reply")]).toMatch(/^\s+- Assistant: /);
-    expect(lines[line("text of claude-reply")]).toMatch(/^\s+- Claude: /);
-  });
-
-  it("dark: a byLocalModel key stored on a claude record or reply does not change the markdown", async () => {
-    await start(false);
-    writeAnnotation(record("claude-stored", "claude", { byLocalModel: true }));
-    writeReply("claude-reply-stored", "claude-stored", "claude", { byLocalModel: true });
-
-    const md = (await exportAs("markdown")).markdown as string;
-
-    expect(md).not.toContain("Local model");
-    expect(md).toMatch(/\(Claude\)/);
-    expect(md).toMatch(/- Claude: text of claude-reply-stored/);
   });
 });

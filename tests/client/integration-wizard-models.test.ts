@@ -2,10 +2,9 @@
 
 /**
  * "AI models" row in the unified onboarding wizard's "More integrations"
- * section (#1123 M2b §3.6), FLAG-ON path.
+ * section (#1123 M2b §3.6).
  *
- * While dark the row renders a disabled "coming soon" line. This file mocks the constant ON to exercise the
- * `{:else}` enabled row: a "Set up" button that closes the wizard and invokes
+ * The row is a "Set up" button that closes the wizard and invokes
  * the `onSetupModels` callback (App opens Settings → Models & chat → Local models). This is
  * the thin gate-wiring seam from #1123's plan §3.8 — the constant stays a literal
  * `false` in production; only this test flips it.
@@ -16,12 +15,6 @@
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock(import("../../src/shared/constants"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants")>()),
-  // Pinned true here so the lit path is tested whatever the production literal says.
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants").BYO_MODELS_ENABLED,
-}));
 
 // isTauriRuntime → false: the AI-models row is not Tauri-gated, so it still renders.
 vi.mock(import("../../src/client/tauri/runtime"), async (importOriginal) => {
@@ -82,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("integration wizard — AI models row (§3.6, flag ON)", () => {
+describe("integration wizard — AI models row", () => {
   it("renders the enabled 'Set up' models row (not the coming-soon line)", async () => {
     const { container } = render(IntegrationWizardModal, {
       props: { open: true, onClose: vi.fn() },

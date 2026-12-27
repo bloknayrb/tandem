@@ -48,10 +48,12 @@
  * made before their window's stream connected, would be overwritten by the
  * older value and announced, falsely, at the next start.
  *
- * **The first start with the flag on** takes the answering model it finds as
- * the baseline, so nobody is warned at the flip for something they did not do:
- * a dark build's one-time reconcile writes `models.json` from the browser's
- * stored models, and nothing records it, because nothing here runs while dark.
+ * **The first start of a build with local models on** (the "first lit start";
+ * they are on in every build since v0.32.0) takes the answering model it finds
+ * as the baseline, so nobody is warned on upgrading for something they did not
+ * do: an older build's one-time reconcile wrote `models.json` from the
+ * browser's stored models, and nothing recorded it, because nothing here ran
+ * in that build.
  * "First" is a durable marker of its own (`local-model-baseline.json`), never
  * inferred from a missing record alone: the baseline is taken only when the
  * marker does not exist AND no record exists (both absent is the upgrading
@@ -59,9 +61,9 @@
  * a directory, a link, an unreadable entry — counts as present, so a lost
  * record or a lost marker fails toward announcing. The baseline covers the
  * answering model only: commenting found switched on at a first lit start is
- * still announced, because no dark build can write that file. **And the
+ * still announced, because no older build wrote that file. **And the
  * baseline says what it adopted**: every release through v0.31.0 let a page on
- * any `127.0.0.1` port save a model while dark, so a silent baseline could
+ * any `127.0.0.1` port save a model, so a silent baseline could
  * adopt a planted one. When a model is adopted, one neutral notice names it
  * (`announceBaselineAdopted`), held for the first of Tandem's own windows like
  * the start-up notice. Until such a window was sent it, the record keeps the
@@ -84,11 +86,9 @@
  * matters if something else is writing the model file meanwhile.
  *
  * It lives in `models/` so that both the settings module and the collaborator
- * can use it (a file outside `local-model/` may not import the engine). A dark
- * build never reaches it: its callers are the settings setter and prime, and
- * the collaborator's wiring, all behind `BYO_MODELS_ENABLED`. The route
- * handlers never call it — `POST /api/models` runs while dark. Nothing here
- * touches the disk at import.
+ * can use it (a file outside `local-model/` may not import the engine). Its
+ * callers are the settings setter and prime, and the collaborator's wiring.
+ * The route handlers never call it. Nothing here touches the disk at import.
  */
 
 import fs from "node:fs";
@@ -111,7 +111,7 @@ import {
 } from "../startup-notices.js";
 
 export const LOCAL_MODEL_ANNOUNCED_FILE_NAME = "local-model-announced.json";
-/** Written once, at the first start with the flag on. See the module header. */
+/** Written once, at the first start of a build with local models. See the module header. */
 export const LOCAL_MODEL_BASELINE_FILE_NAME = "local-model-baseline.json";
 const VERSION = 1;
 const MAX_BYTES = 4096;
@@ -352,7 +352,7 @@ function exists(p: string): boolean {
 }
 
 /**
- * Is this the first start with the flag on? Decided once per process, from
+ * Is this the first start of a build with local models? Decided once per process, from
  * `lstat` alone: true only when neither the marker nor the record exists.
  * Called at the top of `primeLocalModelSettings`, before anything could write
  * either file, and consulted by the collaborator's wiring.

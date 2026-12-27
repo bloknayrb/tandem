@@ -38,7 +38,6 @@ import {
 } from "../../../src/server/models/registry.js";
 import { MODELS_FILE_NAME } from "../../../src/server/models/store.js";
 import {
-  BYO_MODELS_ENABLED,
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
   TANDEM_SETTINGS_KEY,
   TAURI_HOSTNAME,
@@ -95,8 +94,6 @@ const deps = (over: Partial<ModelsRoutesDeps> = {}): ModelsRoutesDeps => ({
 });
 
 interface AppOpts {
-  /** Omitted → the registrar's own default (the shipped flag, in either state). */
-  live?: boolean;
   mw?: typeof passthrough;
   /** Present → every request appears to come from this socket address. */
   remoteAddress?: string;
@@ -112,11 +109,7 @@ function makeApp(opts: AppOpts = {}): Express {
       next();
     });
   }
-  registerModelsRoutes(
-    app,
-    opts.mw ?? passthrough,
-    deps(opts.live === undefined ? {} : { localModelSettingsEnabled: opts.live }),
-  );
+  registerModelsRoutes(app, opts.mw ?? passthrough, deps());
   return app;
 }
 
@@ -222,9 +215,9 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
       await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
-  describe("GET and POST, lit", () => {
+  describe("GET and POST", () => {
     it("GET answers { editing: false }, then { editing: true } after a POST", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
 
       const first = await getSetting(base);
       expect(first.status).toBe(200);
@@ -244,7 +237,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("POST { editing: false } switches it back off and bumps offEpoch", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       const epoch = localModelEditingState().offEpoch;
 
@@ -256,7 +249,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("GET with no Origin is answered only as a same-origin request (#1123 item 31), and writes nothing", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       // Neither an Origin nor `Sec-Fetch-Site: same-origin`: not provably
       // Tandem's own window, so refused, as the chat-answerer read is.
       const bare = await call(base, "GET", API_MODELS_LOCAL_SETTINGS, { origin: null });
@@ -272,13 +265,13 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("the setting survives a restart of the server process", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
 
       await __flushLocalModelAnnouncedForTests();
       __resetLocalModelSettingsForTests(dir);
       primeLocalModelSettings();
-      const again = await listen(makeApp({ live: true }));
+      const again = await listen(makeApp());
       expect((await getSetting(again)).body).toEqual({ editing: true });
     });
   });
@@ -289,7 +282,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
       attempt: (base: string) => Promise<Answer>,
       expectStatus: number,
     ): Promise<Answer[]> {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       const answers: Answer[] = [];
 
       // From off: no file may appear.
@@ -406,11 +399,11 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
 
   describe("non-loopback callers", () => {
     it("a non-loopback GET is refused with 403 and does not disclose the value", async () => {
-      const lit = await listen(makeApp({ live: true }));
+      const lit = await listen(makeApp());
       await postSetting(lit, { editing: true });
 
       await withEnvOverride(TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV, "1", async () => {
-        const lan = await listen(makeApp({ live: true, remoteAddress: "10.0.0.5" }));
+        const lan = await listen(makeApp({ remoteAddress: "10.0.0.5" }));
         const res = await getSetting(lan);
         expect(res.status).toBe(403);
         expect(res.body).not.toHaveProperty("editing");
@@ -419,7 +412,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
 
     it("a non-loopback POST is refused with 403 and changes nothing", async () => {
       await withEnvOverride(TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV, "1", async () => {
-        const lan = await listen(makeApp({ live: true, remoteAddress: "10.0.0.5" }));
+        const lan = await listen(makeApp({ remoteAddress: "10.0.0.5" }));
         const res = await postSetting(lan, { editing: true });
         expect(res.status).toBe(403);
         expect(isLocalModelEditingEnabled()).toBe(false);
@@ -432,7 +425,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     // The rewrite failed, but the earlier write still says on, so the disk
     // agrees with the effective value: nothing to warn about.
     it("a failed redundant ON → 200, still on and still persisted by the earlier write", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       writeControl.failSettingsWrites = true;
 
@@ -443,7 +436,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("a failed ON from off → 500 carrying the effective editing: false and persisted: false", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       writeControl.failSettingsWrites = true;
 
       const res = await postSetting(base, { editing: true });
@@ -458,7 +451,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("a failed OFF is still off: the file is removed and the answer says editing: false", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       writeControl.failSettingsWrites = true;
 
@@ -471,7 +464,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     it("the 500 body names no path", async () => {
       // From off, so the answer really is the 500 (a failed redundant On is a
       // 200, which is what this case used to send).
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       writeControl.failSettingsWrites = true;
       const res = await postSetting(base, { editing: true });
       expect(res.status).toBe(500);
@@ -486,7 +479,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     it("GET reads it as off", async () => {
       fs.writeFileSync(settingsFile, V2, "utf8");
       primeLocalModelSettings();
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       expect((await getSetting(base)).body).toEqual({ editing: false });
     });
 
@@ -494,7 +487,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
       fs.writeFileSync(settingsFile, V2, "utf8");
       primeLocalModelSettings();
       const before = fs.readFileSync(settingsFile);
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
 
       const res = await postSetting(base, { editing: true });
       expect(res.status).toBe(500);
@@ -521,13 +514,13 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
       await __flushLocalModelAnnouncedForTests();
       __resetLocalModelSettingsForTests(dir);
       primeLocalModelSettings();
-      const again = await listen(makeApp({ live: true }));
+      const again = await listen(makeApp());
       expect((await getSetting(again)).body).toEqual({ editing: false });
     });
 
     it("POST Off → 200, written into the file with its version and unknown keys kept", async () => {
       fs.writeFileSync(settingsFile, V2, "utf8");
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
 
       const res = await postSetting(base, { editing: false });
@@ -542,67 +535,6 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
   });
 
-  // Production passes no `localModelSettingsEnabled` (no file under `src/`
-  // does), so the registrar's default — the shipped flag — is what decides.
-  // This is the one case that follows the literal, in either state. Lit, the
-  // route answers its `LocalModelSettingsResponse` (`contract.ts`: "`GET
-  // /api/models/local-settings`" → `{ editing: boolean }`), with 200
-  // (`api-routes.ts`, cited for the status code only).
-  it("with localModelSettingsEnabled omitted (production's shape), GET follows the shipped flag", async () => {
-    const base = await listen(makeApp());
-    const res = await getSetting(base);
-    expect(res.status).toBe(BYO_MODELS_ENABLED ? 200 : 404);
-  });
-
-  describe("dark (localModelSettingsEnabled: false)", () => {
-    it("GET answers 404", async () => {
-      const base = await listen(makeApp({ live: false }));
-      const res = await getSetting(base);
-      expect(res.status).toBe(404);
-      expect(res.body).not.toHaveProperty("editing");
-      expect(fs.readdirSync(dir)).toEqual([]);
-    });
-
-    it.each([true, false])(
-      "POST { editing: %s } answers 404, changes nothing and creates no file",
-      async (editing) => {
-        const base = await listen(makeApp({ live: false }));
-        const before = localModelEditingState();
-        const res = await postSetting(base, { editing });
-        expect(res.status).toBe(404);
-        expect(res.body).not.toHaveProperty("editing");
-        expect(localModelEditingState()).toEqual(before);
-        expect(fs.readdirSync(dir)).toEqual([]);
-      },
-    );
-
-    it("a dark POST does not read or overwrite a file left by a lit build", async () => {
-      fs.writeFileSync(settingsFile, JSON.stringify({ version: 1, editing: true }), "utf8");
-      const bytes = fs.readFileSync(settingsFile);
-      const base = await listen(makeApp({ live: false }));
-      expect((await postSetting(base, { editing: false })).status).toBe(404);
-      expect((await getSetting(base)).status).toBe(404);
-      expect(fs.readFileSync(settingsFile).equals(bytes)).toBe(true);
-      expect(isLocalModelEditingEnabled()).toBe(false);
-    });
-
-    it("localModelSettingsEnabled: false is dark too", async () => {
-      const base = await listen(makeApp({ live: false }));
-      expect((await getSetting(base)).status).toBe(404);
-      expect((await postSetting(base, { editing: true })).status).toBe(404);
-      expect(fs.readdirSync(dir)).toEqual([]);
-    });
-
-    it("a dark POST still refuses a foreign Origin before answering 404", async () => {
-      const base = await listen(makeApp({ live: false }));
-      const res = await call(base, "POST", API_MODELS_LOCAL_SETTINGS, {
-        json: { editing: true },
-        origin: "https://evil.example",
-      });
-      expect(res.status).toBe(403);
-    });
-  });
-
   describe("the setting and the Models registry do not touch each other", () => {
     const fileOf = (models: ModelsEntry[], defaultModelId: string | null): ModelsFile => ({
       schemaVersion: 1,
@@ -611,7 +543,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("Models writes (add, edit, default change, empty registry) leave the setting on and its file byte-identical", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       const bytes = fs.readFileSync(settingsFile);
       const state = localModelEditingState();
@@ -637,7 +569,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("a refused Models write leaves the setting alone too", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       const bytes = fs.readFileSync(settingsFile);
 
@@ -655,7 +587,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("a settings POST leaves models.json byte-identical and the registry etag unchanged", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       expect((await postModels(base, fileOf([localModel], "m-1"))).status).toBe(200);
       const bytes = fs.readFileSync(modelsFile);
       const etag = getModelsEtag();
@@ -669,7 +601,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("a settings POST with no models.json creates none", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       // Besides the setting itself, only the record that the user switched it
       // on in Tandem's own window (#2404, the test origin). No models.json.
@@ -680,7 +612,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("GET /api/models does not carry the setting", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       await postModels(base, fileOf([localModel], "m-1"));
       const res = await call(base, "GET", API_MODELS);
@@ -690,7 +622,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
 
   describe("reconcile round-trip", () => {
     it("the real client reconcile action, run against this app, leaves the setting on and its file unchanged", async () => {
-      const base = await listen(makeApp({ live: true }));
+      const base = await listen(makeApp());
       await postSetting(base, { editing: true });
       const bytes = fs.readFileSync(settingsFile);
 
@@ -772,7 +704,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("OPTIONS through the REAL apiMiddleware answers 204 and echoes an allowlisted Origin", async () => {
-      const base = await listen(makeApp({ live: true, mw: apiMiddleware }));
+      const base = await listen(makeApp({ mw: apiMiddleware }));
       for (const origin of [ALLOWED_ORIGIN, "http://127.0.0.1:5173"]) {
         const res = await call(base, "OPTIONS", API_MODELS_LOCAL_SETTINGS, {
           origin,
@@ -790,7 +722,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
       expect(fs.readdirSync(dir)).toEqual([]);
     });
 
-    it("the preflight is answered with localModelSettingsEnabled omitted (OPTIONS is registered in either state)", async () => {
+    it("the preflight is answered", async () => {
       const base = await listen(makeApp({ mw: apiMiddleware }));
       const res = await call(base, "OPTIONS", API_MODELS_LOCAL_SETTINGS, {
         headers: { "Access-Control-Request-Method": "POST" },
@@ -800,7 +732,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("a foreign Origin's preflight gets no Access-Control-Allow-Origin at all", async () => {
-      const base = await listen(makeApp({ live: true, mw: apiMiddleware }));
+      const base = await listen(makeApp({ mw: apiMiddleware }));
       for (const origin of ["https://evil.example", "null"]) {
         const res = await call(base, "OPTIONS", API_MODELS_LOCAL_SETTINGS, {
           origin,
@@ -811,7 +743,7 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     });
 
     it("the JSON POST the preflight allows then works through the real middleware", async () => {
-      const base = await listen(makeApp({ live: true, mw: apiMiddleware }));
+      const base = await listen(makeApp({ mw: apiMiddleware }));
       const post = await postSetting(base, { editing: true });
       expect(post.status).toBe(200);
       expect(post.body).toEqual({ editing: true, persisted: true });

@@ -5,7 +5,7 @@
  * The MCP connect machine driven by `createIntegrationWizard()`
  * (detection → card selection → optional Advanced token → applying → done /
  * error), then a "More integrations" section whose "AI models" row opens
- * Settings → Models & chat (a "coming soon" line with `BYO_MODELS_ENABLED` false).
+ * Settings → Models & chat.
  *
  * App.svelte mounts via `{#if shouldShowWizard}` so closing unmounts the
  * component — that unmount (not `reset()`) is what restores freshness on
@@ -20,7 +20,6 @@
  */
 
 import { tick, untrack } from "svelte";
-import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import type { ApplyItemResult, ExistingMcpInstall } from "../../shared/integrations/contract.js";
 import { isSelectableInstall } from "../../shared/integrations/record-match.js";
 import { picksSomethingNew } from "../hooks/integration-wizard-merge.js";
@@ -75,9 +74,7 @@ interface Props {
   onClose: (reason?: WizardCloseReason) => void;
   /**
    * Close the wizard and open the Models settings path. Wired by App.svelte to
-   * `openModelsSettings`. Only invoked from the "AI models" row, which renders
-   * only while `BYO_MODELS_ENABLED` is true (on since 0.32) — so with the flag
-   * false this stays unused (and undefined-safe via `?.`).
+   * `openModelsSettings`. Only invoked from the "AI models" row.
    */
   onSetupModels?: () => void;
   /**
@@ -1312,33 +1309,24 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
           {#if wizard.step === "connect" || wizard.step === "done"}
             <section class="iw-more" data-testid="integration-wizard-more">
               <div class="iw-more-label">More integrations</div>
-              {#if !BYO_MODELS_ENABLED}
-                <div class="iw-more-row iw-more-row-disabled">
-                  <div class="iw-more-row-text">
-                    <span class="iw-more-row-name">AI models</span>
-                    <span class="iw-more-row-detail">Bring your own model — coming soon</span>
-                  </div>
+              <div class="iw-more-row">
+                <div class="iw-more-row-text">
+                  <span class="iw-more-row-name">AI models</span>
+                  <span class="iw-more-row-detail">Set up a local AI model, such as Ollama, LM Studio or llama.cpp</span>
                 </div>
-              {:else}
-                <div class="iw-more-row">
-                  <div class="iw-more-row-text">
-                    <span class="iw-more-row-name">AI models</span>
-                    <span class="iw-more-row-detail">Set up a local AI model, such as Ollama, LM Studio or llama.cpp</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="iw-btn iw-btn-secondary iw-more-btn"
-                    onclick={() => {
-                      onClose("other");
-                      onSetupModels?.();
-                    }}
-                    aria-label="Set up a local AI model"
-                    data-testid="integration-wizard-models-setup"
-                  >
-                    Set up
-                  </button>
-                </div>
-              {/if}
+                <button
+                  type="button"
+                  class="iw-btn iw-btn-secondary iw-more-btn"
+                  onclick={() => {
+                    onClose("other");
+                    onSetupModels?.();
+                  }}
+                  aria-label="Set up a local AI model"
+                  data-testid="integration-wizard-models-setup"
+                >
+                  Set up
+                </button>
+              </div>
             </section>
           {/if}
       </div>
@@ -2035,9 +2023,6 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
     padding: var(--tandem-space-3);
     border: 1px solid var(--tandem-border);
     border-radius: var(--tandem-r-3);
-  }
-  .iw-more-row-disabled {
-    opacity: 0.6;
   }
   .iw-more-row-text {
     display: flex;

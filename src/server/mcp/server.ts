@@ -838,7 +838,7 @@ export async function startMcpServerHttp(
   clientDir: string = CLIENT_DIST,
   /**
    * Models-route wiring (#1123). `localModelResolvesNow` is the local-model
-   * collaborator's one sanctioned export across the dark audit, handed in by
+   * collaborator's one sanctioned export across the import audit, handed in by
    * `index.ts` so this module never imports `local-model/`. It answers the
    * closed `LocalModelState` (#1123 part B, R1.3). Omitted in tests: the
    * chat-answerer GET then answers `none`.

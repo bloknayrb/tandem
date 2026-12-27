@@ -4,7 +4,7 @@
  * "Who answers your chat" in Settings → Models & chat (#1123 part B, R2), mounted
  * with the REAL chat-answerer store (`hooks/useChatAnswerer.svelte.ts`) and
  * only `fetch` stubbed; the models list and the editing setting are still
- * poses. `BYO_MODELS_ENABLED` is flipped on by mocking the constant.
+ * poses.
  */
 
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
@@ -14,11 +14,6 @@ import type { TandemSettings } from "../../src/client/hooks/useTandemSettings.sv
 import { drain, installHeldFetch } from "../helpers/held-fetch";
 import { modelsPose } from "../helpers/models-pose.svelte";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 // The store's mutators, one set shared by every `createModels()` (#1123
 // R0.2): per-instance `vi.fn()`s would hide a write made through another
@@ -277,7 +272,7 @@ describe("keys and sends (R2.2, R2.3)", () => {
   // Review round 1, item 5. Each radio is a real <button type="button">, so a
   // browser turns Space and Enter on it into a click (happy-dom does not, so
   // the keys themselves are driven in `tests/e2e/chat-answerer.spec.ts`, which
-  // presses Space in a real browser — unrun while the flag is off). Here the
+  // presses Space in a real browser). Here the
   // element's own activation behaviour (`HTMLElement.click()`, what that
   // keypress invokes) selects, and a keydown alone sends nothing, so one
   // keypress cannot send twice.

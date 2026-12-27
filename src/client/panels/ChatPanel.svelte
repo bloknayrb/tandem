@@ -1,7 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { untrack } from "svelte";
-import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import type { OwnershipSummary, PublishedChatMessageOwner } from "../../shared/ownership-published";
 import type { FlatOffset } from "../../shared/positions/types";
 import { type CapturedAnchor, type ChatMessage, isChatNoticeRow } from "../../shared/types";
@@ -108,8 +107,7 @@ interface Props {
   aiDisabled: boolean;
   /**
    * What the pickup row needs for a message a local model handles (#1123
-   * part B, R5.5): the chat-answerer store's read, or null while the flag is
-   * off. Required, with no default, for the same PanelSlot reason as
+   * part B, R5.5): the chat-answerer store's read. Required, with no default, for the same PanelSlot reason as
    * `tandemClaudeControl`.
    */
   localPickup: LocalPickupInputs | null;
@@ -195,9 +193,8 @@ let {
   acpControls = null,
 }: Props = $props();
 
-/** Render a row as a notice (#1123 part B, R6.1). Flag-gated: a dark editor
- *  renders a restored notice row exactly as before. */
-const isNotice = (msg: ChatMessage) => BYO_MODELS_ENABLED && isChatNoticeRow(msg);
+/** Render a row as a notice (#1123 part B, R6.1). */
+const isNotice = (msg: ChatMessage) => isChatNoticeRow(msg);
 
 // Keyed like the prop. A double click needs no guard here: both actions take the
 // launcher claim first, so a second click in flight is refused with a notice.
@@ -850,9 +847,7 @@ async function exportChat() {
     />
     <!-- A notice row arriving live (#1123 part B, R6.2): its own announcer,
          one host per message (LiveRegion's rule), never the reply chime. -->
-    {#if BYO_MODELS_ENABLED}
-      <LiveRegion srOnly message={noticeAnnouncement} data-testid="chat-notice-live" />
-    {/if}
+    <LiveRegion srOnly message={noticeAnnouncement} data-testid="chat-notice-live" />
     {#if messageOwnerAnnouncerMounted}
       <div role="alert" aria-live="assertive" style={SR_ONLY_STYLE} data-testid="chat-message-owner-announcer">{messageOwnerAnnouncement}</div>
     {/if}

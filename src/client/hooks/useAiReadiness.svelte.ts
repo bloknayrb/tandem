@@ -88,7 +88,6 @@
  */
 import { onDestroy, untrack } from "svelte";
 import { API_HEALTH, API_LAUNCHER_STATUS } from "../../shared/api-paths.js";
-import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import {
   type ActionsUnchecked,
   isTransientlyUnavailable,
@@ -407,8 +406,7 @@ export interface AiReadiness {
    * The launcher status carries `heldForLocalModel` (#1123 A2, R4.5), read
    * through the same freshness gate as `launcherRunning` (`launcherFresh &&
    * !serverUnreachable`), so one failed poll ends it (#1123 part B, Ruling
-   * B-16). Always false while `BYO_MODELS_ENABLED` is off, so a status from a
-   * flag-on server changes nothing in a dark editor.
+   * B-16).
    */
   readonly launcherHeldForLocalModel: boolean;
   /**
@@ -1103,8 +1101,7 @@ export function createAiReadiness(deps: {
   const launcherActionsUnchecked = $derived(uncheckedIn(runningStatus));
   const launcherRestarting = $derived(restartPending && launcherFresh && !serverUnreachable);
   const launcherHeldForLocalModel = $derived(
-    BYO_MODELS_ENABLED &&
-      status !== null &&
+    status !== null &&
       status.available &&
       status.heldForLocalModel === true &&
       launcherFresh &&

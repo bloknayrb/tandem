@@ -39,7 +39,7 @@ import { isClaudeFacing, narrowForChannel, replyPrivacyAllows } from "../annotat
 import { visibleThreadEntries } from "../annotations/thread-handled.js";
 import { atomicWrite, derivedFileModeCeiling } from "../file-io/index.js";
 import { hideFromAI, readModeState } from "../mode.js";
-import { honourLocalPeriodRecords, isLocalModelRecord } from "../models/local-period.js";
+import { isLocalModelRecord } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
 import { captureSnapshotFromText } from "../positions.js";
 import { forgetThreadAnswerers } from "../sessions/ownership.js";
@@ -53,7 +53,10 @@ import {
   type YDocStore,
 } from "./document-store.js";
 import { acknowledgedAtOrAbove } from "./inbox-cursor.js";
-import { getAnnotationsOutputShapeFor, getAnnotationsOwnershipShape } from "./output-schemas.js";
+import {
+  getAnnotationsOutputShape as getAnnotationsBaseShape,
+  getAnnotationsOwnershipShape,
+} from "./output-schemas.js";
 import {
   callerHoldMark,
   heldAmong,
@@ -79,19 +82,6 @@ import {
 import { IDEMPOTENT_OVERWRITE_TOOL, IDEMPOTENT_WRITE_TOOL } from "./tool-annotations.js";
 import type { ToolHost } from "./tool-host.js";
 import { sanitizeAnnotationIdForPresence, withTypingPresence } from "./typing-presence.js";
-
-/**
- * A record (and its replies) without any `byLocalModel` key it carries as
- * stored. The export's markdown reads that key for its "Local model" byline,
- * so while dark it is handed records cleared of it: a key a client stored can
- * then never change the markdown (#1123 item 31).
- */
-function withoutStoredLocalModelMark<T extends object>(rec: T): T {
-  type Marked = { byLocalModel?: unknown; replies?: readonly Record<string, unknown>[] };
-  const { byLocalModel: _stored, ...rest } = rec as Marked;
-  const replies = (rec as Marked).replies?.map(({ byLocalModel: _r, ...reply }) => reply);
-  return { ...rest, ...(replies ? { replies } : {}) } as T;
-}
 
 /**
  * A reply without its server-only thread fields (#2360): `answers` and
@@ -551,33 +541,29 @@ function unhandledOutcome(verb: "resolve" | "remove" | "edit", result: never): M
 
 export function registerAnnotationTools(server: ToolHost): void {
   // `tandem_getAnnotations`' output shape, decided once per registration
-  // (#2465; the local-model mark, #1123 item 31 F1): with local-period records
-  // honoured (never while dark) annotation and reply items also declare
-  // `byLocalModel`. The SAME object is advertised and strip-parsed, so the
-  // lit field is never stripped by a schema that does not declare it.
-  const localModelMark = honourLocalPeriodRecords();
+  // (#2465; the local-model mark, #1123 item 31 F1): annotation and reply
+  // items also declare `byLocalModel`. The SAME object is advertised and
+  // strip-parsed, so the field is never stripped by a schema that does not
+  // declare it.
   // The owner label (#2358 PR 5c; ownership design §5.7), decided once per
   // registration like the mark: a dark registration neither declares nor
   // sends `owner`, so its `tools/list` and every output stay as before. The
   // label is declared on the same object the strip parses, so it survives.
   const ownerLabels = ownershipOn();
   const getAnnotationsOutputShape = {
-    ...getAnnotationsOutputShapeFor(localModelMark),
+    ...getAnnotationsBaseShape,
     ...(ownerLabels ? getAnnotationsOwnershipShape : {}),
   };
   const getAnnotationsOutputSchema = z.object(getAnnotationsOutputShape);
   // Mark a record or reply written by the local model. The author term is
   // required: a stamp on a user's or imported record must never mark it.
-  // Lit, any `byLocalModel` key already stored on the record is dropped first
+  // Any `byLocalModel` key already stored on the record is dropped first
   // (records and replies live in client-writable maps and keep unknown keys),
   // so the mark is only ever the derived one: a stored `true` cannot mark a
   // user's record, and a stored `false` cannot fail the whole call against the
-  // declared `const: true`. Dark the record is returned as is, so every output
-  // stays as before (`tandem_getAnnotations`' strip removes the undeclared key;
-  // the export's markdown input is cleared separately). Runs after every
+  // declared `const: true`. Runs after every
   // filter and gate; `agentIdentity` itself stays undeclared and is stripped.
   const withLocalModelMark = <T extends { author?: unknown }>(rec: T): T => {
-    if (!localModelMark) return rec;
     const { byLocalModel: _stored, ...rest } = rec as T & { byLocalModel?: unknown };
     return (
       rec.author === "claude" && isLocalModelRecord(rec) ? { ...rest, byLocalModel: true } : rest
@@ -1073,10 +1059,7 @@ export function registerAnnotationTools(server: ToolHost): void {
         // `tandem_getAnnotations` derives it (author `claude` AND the stamp;
         // never the stamp alone, or a stamped user comment would be labelled
         // "Local model" in a sidecar the user shares), once, here. The JSON
-        // carries it and the markdown reads it. Dark, `withLocalModelMark`
-        // returns each record as is, so the JSON is byte-identical, and the
-        // markdown is handed copies without any stored `byLocalModel` key, so
-        // it labels nothing "Local model".
+        // carries it and the markdown reads it.
         const reconciled = store.reconciled();
         const enriched = exportable.map((ann) => ({
           ...withLocalModelMark(ann),
@@ -1104,11 +1087,7 @@ export function registerAnnotationTools(server: ToolHost): void {
         // response and (when requested) the sidecar — no double work.
         // #2113: markdown reads the same `enriched` list, so its replies pass
         // the same two gates (ADR-027 + Solo) as the JSON `replies`.
-        const markdown = isJson
-          ? undefined
-          : store.exportAnnotationsMarkdown(
-              localModelMark ? enriched : enriched.map(withoutStoredLocalModelMark),
-            );
+        const markdown = isJson ? undefined : store.exportAnnotationsMarkdown(enriched);
 
         // Sidecar write (#314): persist a sharable export next to the document.
         let writtenPath: string | undefined;
@@ -1353,7 +1332,6 @@ export function registerAnnotationTools(server: ToolHost): void {
         },
         caller,
       ) => {
-        // Dark, the input is not declared, so nothing can set it.
         const inProgress = threadReplies && inProgressArg === true;
         if (inProgress && suggestedText !== undefined) {
           // Decided by the arguments: answered before the queue, never claims.

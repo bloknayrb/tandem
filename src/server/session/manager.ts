@@ -987,13 +987,12 @@ async function persistCtrlSnapshot(doc: Y.Doc): Promise<void> {
   // #1123 A2: the local period's server-written record (chat classes, the
   // owed-at-switch set, whether a period is open), captured HERE — inside the
   // queued step, against the rows this snapshot keeps — so a row and its
-  // class are saved and lost together. Undefined with the flag off, so a dark
-  // build writes exactly what master writes.
+  // class are saved and lost together.
   const localPeriod = localPeriodRecordFor(new Set(chatMap.keys()));
   const data = {
     ydocState,
     lastAccessed: Date.now(),
-    ...(localPeriod ? { localPeriod } : {}),
+    localPeriod,
     // #2360 (ownership on): the chat side of the load sweep. Only a lit build
     // marks the file, and only a lit build's CTRL doc undoes client writes, so
     // a marked file's `settles` / `superseded` were written by the server.
@@ -1077,8 +1076,7 @@ export async function loadCtrlSession(): Promise<string | null> {
     const content = await fs.readFile(sessionPath, "utf-8");
     const data = JSON.parse(content);
     // #1123 A2: the local period's record is loaded BEFORE the caller restores
-    // the rows, so a restored row is never classed afresh. Ignored with the
-    // flag off (a dark build rewrites the file without it, R2.5).
+    // the rows, so a restored row is never classed afresh.
     loadLocalPeriodRecord(data?.localPeriod);
     // #2360: read before the caller restores the rows (`restoreCtrlDoc`).
     ctrlChatSettlesTrustedOnDisk = data?.chatSettlesTrusted === true;

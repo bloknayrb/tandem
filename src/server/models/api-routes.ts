@@ -54,7 +54,6 @@
  */
 
 import type { Express, Request, Response } from "express";
-import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import { ERROR_CODE_INVALID_SECRET } from "../../shared/integrations/contract.js";
 import {
   API_MODELS,
@@ -119,15 +118,9 @@ export interface ModelsRoutesDeps {
    */
   ownWindow: OwnWindowPolicy;
   /**
-   * Are the local-model settings routes live? Defaults to `BYO_MODELS_ENABLED`
-   * (on since 0.32); with the flag false they answer 404 and neither read nor
-   * write anything. A test passes `true` to exercise them.
-   */
-  localModelSettingsEnabled?: boolean;
-  /**
    * Would a local model answer a chat now, and if not, why?
-   * `localModelResolvesNow` from `local-model/collaborator.ts` — the one
-   * sanctioned bridge across the dark audit — handed in by `index.ts` through
+   * `localModelResolvesNow` from `local-model/collaborator.ts`, handed in by
+   * `index.ts` through
    * `startMcpServerHttp`. Absent means `none`. Only the closed
    * {@link LocalModelState} is ever answered (#1123 part B, R1.3): never a
    * name, endpoint, id, path or count.
@@ -151,16 +144,12 @@ function isValidRef(ref: unknown): ref is string {
 }
 
 export function registerModelsRoutes(app: Express, mw: Handler, deps: ModelsRoutesDeps): void {
-  // Route-live: the value the local-settings and chat-answerer routes answer
-  // 404 by while dark. It also decides whether `GET /api/models` is own-window
-  // only (#1123 item 31, R2.2) — dark, that read is exactly as before.
-  const settingsLive = deps.localModelSettingsEnabled ?? BYO_MODELS_ENABLED;
   // Ahead of the parser on every POST here (#2404), so a refused request's body
   // is never read. The handlers decide again: that call is what learns how the
   // write got in, and docs/security.md relies on both.
   const gate = ownWindowGate(deps.ownWindow);
   app.options(API_MODELS, mw);
-  app.get(API_MODELS, mw, makeGetModelsHandler(settingsLive, deps.ownWindow));
+  app.get(API_MODELS, mw, makeGetModelsHandler(deps.ownWindow));
   app.post(API_MODELS, mw, gate, smallBody, makePostModelsHandler(deps.ownWindow));
   app.options(API_MODELS_SECRET, mw);
   app.post(API_MODELS_SECRET, mw, gate, smallBody, makePostSecretHandler(deps));
@@ -168,33 +157,33 @@ export function registerModelsRoutes(app: Express, mw: Handler, deps: ModelsRout
   // The OPTIONS registration is what answers the preflight: the desktop
   // WebView's JSON POST is cross-origin, and the 204 comes from `mw`.
   app.options(API_MODELS_LOCAL_SETTINGS, mw);
-  app.get(API_MODELS_LOCAL_SETTINGS, mw, makeGetLocalSettingsHandler(settingsLive, deps.ownWindow));
+  app.get(API_MODELS_LOCAL_SETTINGS, mw, makeGetLocalSettingsHandler(deps.ownWindow));
   app.post(
     API_MODELS_LOCAL_SETTINGS,
     mw,
     gate,
     smallBody,
-    makePostLocalSettingsHandler(settingsLive, deps.ownWindow),
+    makePostLocalSettingsHandler(deps.ownWindow),
   );
-  // Who answers chat (#1123). Same gating as the local settings: dark 404,
-  // own-window POST, loopback GET.
+  // Who answers chat (#1123). Same gating as the local settings: own-window
+  // POST, loopback GET.
   app.options(API_MODELS_CHAT_ANSWERER, mw);
   app.get(
     API_MODELS_CHAT_ANSWERER,
     mw,
-    makeGetChatAnswererHandler(settingsLive, deps.ownWindow, deps.localModelResolvesNow),
+    makeGetChatAnswererHandler(deps.ownWindow, deps.localModelResolvesNow),
   );
   app.post(
     API_MODELS_CHAT_ANSWERER,
     mw,
     gate,
     smallBody,
-    makePostChatAnswererHandler(settingsLive, deps.ownWindow),
+    makePostChatAnswererHandler(deps.ownWindow),
   );
 }
 
 /**
- * `GET /api/models/chat-answerer` (#1123). 404 while dark; loopback only; and
+ * `GET /api/models/chat-answerer` (#1123). Loopback only; and
  * readable only from Tandem's own window (`mayReadOwnWindowSetting`): an own
  * or allowance `Origin`, or none with `Sec-Fetch-Site: same-origin`. The
  * shared CORS middleware grants any `127.0.0.1` port, so without this a page
@@ -208,15 +197,10 @@ export function registerModelsRoutes(app: Express, mw: Handler, deps: ModelsRout
  * (#2461) is there only while chat is set to the local model.
  */
 function makeGetChatAnswererHandler(
-  live: boolean,
   ownWindow: OwnWindowPolicy,
   resolvesNow?: () => LocalModelState,
 ): Handler {
   return (req: Request, res: Response) => {
-    if (!live) {
-      res.status(404).json({ error: "NOT_FOUND" });
-      return;
-    }
     if (!isLoopback(req.socket.remoteAddress)) {
       res.status(403).json({ error: "FORBIDDEN", message: "Loopback only." });
       return;
@@ -267,7 +251,7 @@ function makeGetChatAnswererHandler(
  * itself is refused per chat event in `collaborator.ts`, and switching to
  * Claude must never be refused.
  */
-function makePostChatAnswererHandler(live: boolean, ownWindow: OwnWindowPolicy): Handler {
+function makePostChatAnswererHandler(ownWindow: OwnWindowPolicy): Handler {
   return async (req: Request, res: Response) => {
     const source = ownWindow.classify(req);
     if (source === null) {
@@ -275,10 +259,6 @@ function makePostChatAnswererHandler(live: boolean, ownWindow: OwnWindowPolicy):
       return;
     }
     if (assertLoopbackForMutation(req, res)) return;
-    if (!live) {
-      res.status(404).json({ error: "NOT_FOUND" });
-      return;
-    }
     const answerer = (req.body as { answerer?: unknown } | undefined)?.answerer;
     if (answerer !== "claude" && answerer !== "local") {
       res.status(400).json({
@@ -312,19 +292,14 @@ function makePostChatAnswererHandler(live: boolean, ownWindow: OwnWindowPolicy):
 }
 
 /**
- * `GET /api/models/local-settings` (#1123). 404 while the feature is dark (to
- * every origin). Loopback only: a non-loopback caller is refused outright
+ * `GET /api/models/local-settings` (#1123). Loopback only: a non-loopback caller is refused outright
  * rather than scrubbed, so the non-loopback bind (dark, ADR-056) would not
  * expose the setting. And readable only from Tandem's own window (#1123 item
  * 31, R2.1), by the switch's read test (`mayReadOwnWindowSetting`): an own or
  * allowance `Origin`, or none with `Sec-Fetch-Site: same-origin`.
  */
-function makeGetLocalSettingsHandler(live: boolean, ownWindow: OwnWindowPolicy): Handler {
+function makeGetLocalSettingsHandler(ownWindow: OwnWindowPolicy): Handler {
   return (req: Request, res: Response) => {
-    if (!live) {
-      res.status(404).json({ error: "NOT_FOUND" });
-      return;
-    }
     if (!isLoopback(req.socket.remoteAddress)) {
       res.status(403).json({ error: "FORBIDDEN", message: "Loopback only." });
       return;
@@ -358,7 +333,7 @@ function makeGetLocalSettingsHandler(live: boolean, ownWindow: OwnWindowPolicy):
  * Not licence-gated: it starts nothing and reaches no model. The local model
  * itself is refused per chat event in `collaborator.ts`.
  */
-function makePostLocalSettingsHandler(live: boolean, ownWindow: OwnWindowPolicy): Handler {
+function makePostLocalSettingsHandler(ownWindow: OwnWindowPolicy): Handler {
   return async (req: Request, res: Response) => {
     const source = ownWindow.classify(req);
     if (source === null) {
@@ -366,10 +341,6 @@ function makePostLocalSettingsHandler(live: boolean, ownWindow: OwnWindowPolicy)
       return;
     }
     if (assertLoopbackForMutation(req, res)) return;
-    if (!live) {
-      res.status(404).json({ error: "NOT_FOUND" });
-      return;
-    }
     const editing = (req.body as { editing?: unknown } | undefined)?.editing;
     if (typeof editing !== "boolean") {
       res.status(400).json({
@@ -410,23 +381,19 @@ function scrubEntryForLan(entry: ModelsEntry): ModelsEntry {
  * cache synchronously with a content-hash ETag the client echoes as `ifMatch`
  * on its next write. Loopback → full file; non-loopback authenticated LAN →
  * per-entry allowlist scrub (see `scrubEntryForLan`). No loopback mutation
- * gate and no license gate. The route is live-callable while dark (like
- * `POST /api/models` since M1a) — the client's one-time reconcile reads it at
- * every boot — and the registry holds no plaintext.
+ * gate and no license gate. The client's one-time reconcile reads it at
+ * every boot, and the registry holds no plaintext.
  *
- * Once local models are on (`live`, the value the local-settings and
- * chat-answerer routes answer 404 by), every caller must first pass the
- * switch's read test (`mayReadOwnWindowSetting`, #1123 item 31, R2.2): an own
+ * Every caller must first pass the switch's read test (`mayReadOwnWindowSetting`, #1123 item 31, R2.2): an own
  * or allowance `Origin`, or none with `Sec-Fetch-Site: same-origin`. The
  * shared CORS middleware grants any `127.0.0.1` port, so without it a page on
  * another loopback port could read every saved endpoint and model id. A
  * refused read is answered with the plain refusal, never a write-refused
- * notice. While dark the handler is exactly as before, so a dark response is
- * byte-identical.
+ * notice.
  */
-function makeGetModelsHandler(live: boolean, ownWindow: OwnWindowPolicy): Handler {
+function makeGetModelsHandler(ownWindow: OwnWindowPolicy): Handler {
   return (req: Request, res: Response) => {
-    if (live && !mayReadOwnWindowSetting(ownWindow, req)) {
+    if (!mayReadOwnWindowSetting(ownWindow, req)) {
       refuseNotOwnWindow(res);
       return;
     }
@@ -459,13 +426,10 @@ function makeGetModelsHandler(live: boolean, ownWindow: OwnWindowPolicy): Handle
  * an AI action (the local model itself is refused per run in
  * `collaborator.ts`, #1521).
  *
- * This route answers while `BYO_MODELS_ENABLED` is off, because the client's
- * one-time reconcile posts through it while dark; so the own-window test is a
- * live change in a dark build. How the write got in travels with it to the
- * registry's change listeners (`meta`), which is where the notices are decided
- * — the listeners run inside the persist call, before this handler regains
- * control. The handler itself never touches the record of what the user was
- * told: it runs dark, and that record must not.
+ * How the write got in travels with it to the registry's change listeners
+ * (`meta`), which is where the notices are decided — the listeners run inside
+ * the persist call, before this handler regains control. The handler itself
+ * never touches the record of what the user was told.
  *
  * `autoDefaultId` (sent by the Models store when its automatic-default rule
  * marked the default) is copied into `meta` only when it is a string, as

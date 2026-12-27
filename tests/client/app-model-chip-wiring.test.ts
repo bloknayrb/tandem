@@ -6,8 +6,7 @@ import { readAppSource } from "../helpers/app-source";
  * pinned from source because nothing mounts App in tests. The decision itself
  * is `resolveDefaultModelChip` (model-chip.test.ts); these pins hold that App
  * feeds it the chat setting the status pill reads, the licence's AI-off state
- * from `aiReadiness`, and that both the prop and the chat setting stay null
- * while `BYO_MODELS_ENABLED` is off. The first-run window's mount is pinned in
+ * from `aiReadiness`. The first-run window's mount is pinned in
  * model-first-run.test.ts, not here.
  */
 
@@ -24,17 +23,15 @@ describe("App's title-bar chip wiring (#1123 L2)", () => {
     ).toBe(1);
   });
 
-  it("passes the title bar no label while dark", () => {
-    expect(
-      count(/const modelChip = \$derived\(BYO_MODELS_ENABLED \? defaultModelLabel : null\)/),
-    ).toBe(1);
+  it("passes the title bar the resolved label", () => {
+    expect(count(/const modelChip = \$derived\(defaultModelLabel\)/)).toBe(1);
     expect(count(/defaultModelLabel=\{modelChip\}/)).toBe(2);
   });
 
-  it("the chat setting is the pill's, and null while dark", () => {
+  it("the chat setting is the pill's", () => {
     expect(
       count(
-        /const localChatSetting = \$derived\(\s*BYO_MODELS_ENABLED\s*\?\s*localChatSettingFor\(chatAnswerer, aiReadiness\.launcherHeldForLocalModel\)\s*:\s*null,?\s*\);/,
+        /const localChatSetting = \$derived\(\s*localChatSettingFor\(chatAnswerer, aiReadiness\.launcherHeldForLocalModel\),?\s*\);/,
       ),
     ).toBe(1);
   });

@@ -1,5 +1,4 @@
 import { clientAttributionLabel } from "../../shared/client-attribution";
-import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
 import type { ChatNotificationContent, ChatSound } from "../hooks/useTandemSettings";
 import {
@@ -322,7 +321,7 @@ export function createChatAttention<T extends ChatMessage = ChatMessage>(
 export function notificationSpeakerFor(
   item: Pick<ChatMessage, "agentIdentity" | "clientAttribution">,
 ): string {
-  if (BYO_MODELS_ENABLED && item.agentIdentity !== undefined) return "Your local model";
+  if (item.agentIdentity !== undefined) return "Your local model";
   return clientAttributionLabel(item.clientAttribution) ?? "Claude";
 }
 
@@ -360,11 +359,8 @@ export function buildNotificationText(
   documentName: (documentId: string) => string | null,
 ): NotificationText {
   // A notice row is never counted (#1123 part B, R6.2); the reply detector
-  // already keeps it out, so this is defence in depth, flag-gated so a dark
-  // editor counts exactly as before.
-  const answers = replies.filter(
-    (reply) => reply.greeting !== true && !(BYO_MODELS_ENABLED && isChatNoticeRow(reply)),
-  );
+  // already keeps it out, so this is defence in depth.
+  const answers = replies.filter((reply) => reply.greeting !== true && !isChatNoticeRow(reply));
   if (answers.length === 0) {
     const hello = replies[replies.length - 1];
     const body = content === "preview" && hello ? previewText(hello.text) : "";

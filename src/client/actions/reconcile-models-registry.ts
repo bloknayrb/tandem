@@ -5,11 +5,10 @@
  * *resolver* to the server, so under an M1a build the client kept editing the
  * registry in localStorage — which is therefore the *newer* authority at the M2
  * transition. This pushes localStorage → server once, then records a flag so it
- * never re-runs. Un-gated by `BYO_MODELS_ENABLED` on purpose (R2-A): it runs
- * while dark exactly like the seeder did, completing before any CRUD is
- * structurally possible (the Models UI is unmounted while dark), so
- * "localStorage ≥ server" holds by construction. It does NOT touch the client
- * store's `$state`; the store's own `loadFromServer` (BYO-gated) is the reader.
+ * never re-runs. It runs before the store loads and before the CRUD gate
+ * opens (`initializeStore`), so "localStorage ≥ server" holds by construction
+ * (R2-A). It does NOT touch the client store's `$state`; the store's own
+ * `loadFromServer` is the reader.
  *
  * Constraints (from the plan review):
  *  - `_readOnly`-gated: a downgraded client must never clobber a newer client's

@@ -54,7 +54,6 @@ import {
   reportedMode,
 } from "../mode.js";
 import {
-  honourLocalPeriodRecords,
   inLocalPeriod,
   isLocalModelRecord,
   isLocalPeriodChat,
@@ -946,7 +945,7 @@ export function appendClaudeChatMessage(
  * Called by `tandem_reply` and `/api/channel-reply` only — deliberately NOT folded
  * into `appendClaudeChatMessage`, whose third caller, the local-model collaborator,
  * replies to every chat in Tandem mode: stamping on its behalf would hide every
- * message from Claude's inbox the moment `BYO_MODELS_ENABLED` flips.
+ * message from Claude's inbox.
  *
  * Only the named message is stamped. The earlier messages of its batch that a
  * reply also answers ({@link answeredBy}) are, by that rule, ones a cursor
@@ -1389,20 +1388,6 @@ const INBOX_BUCKET_SCHEMAS = {
   userResponses: userResponseSchema,
   userReplies: inboxUserReplySchema,
 } satisfies Record<InboxBucket, z.ZodTypeAny>;
-
-/** The whole response, checked before anything is committed. Built once. */
-const checkInboxOutputSchema = z.object(checkInboxOutputShape);
-
-/**
- * The same, for a tool registered with the `ownership` field (ownership on at
- * registration; `inboxOwnership.responseField()`). Built once too; the
- * handler picks between the two by what it advertised, never by a later
- * read, so a response never carries a key its advertised schema forbids.
- */
-const checkInboxOwnershipOutputSchema = z.object({
-  ...checkInboxOutputShape,
-  ...checkInboxOwnershipShape,
-});
 
 /** A poll's ownership scope (`inboxOwnership.begin`). */
 type PollScope = ReturnType<typeof inboxOwnership.begin>;
@@ -1913,7 +1898,7 @@ function readActivity(store: DocumentStore, fullText: string): InboxActivity {
     span !== null &&
     typeof selection?.textFingerprint === "string" &&
     selection.textFingerprint === selectionFingerprint(span.text);
-  // #1123 A2 (decision 11): with the flag on, a selection whose stamp is the
+  // #1123 A2 (decision 11): a selection whose stamp is the
   // one recorded at the switch back or at boot is held, exactly as #1997's
   // check withholds — until the user makes a new one.
   const handable = holds && selectionMayBeHanded(store.documentId, selection?.timestamp);
@@ -3331,7 +3316,7 @@ const SAFE_CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
  * read (otherwise the start cursor, master's answer). The ownership field is
  * left out: no scope was computed (R1.3).
  */
-function localPeriodInbox(cursor: string | undefined, withField: boolean) {
+function localPeriodInbox(cursor: string | undefined) {
   const decoded = cursor ? decodeCursor(cursor) : null;
   const response = {
     summary: LOCAL_PERIOD_STATUS_LINE,
@@ -3345,7 +3330,7 @@ function localPeriodInbox(cursor: string | undefined, withField: boolean) {
     chatMessages: [],
     activity: emptyActivity(),
     cursor: cursor && decoded?.recognised ? cursor : START_CURSOR,
-    ...(withField ? { localModelAnswersChat: true as const } : {}),
+    localModelAnswersChat: true as const,
   };
   return mcpStructured(response);
 }
@@ -3451,20 +3436,13 @@ export function registerAwarenessTools(server: ToolHost): void {
   // `ownership` field, decided once here and kept for every call, so the
   // response and the backstop schema always match what `tools/list` said.
   const ownershipField = inboxOwnership.responseField();
-  // The local period's field (#1123 A2, R1.2), decided the same way: once,
-  // here, by the flag (guard 2), so a dark server's `tools/list` is unchanged.
-  const localPeriodField = honourLocalPeriodRecords();
+  // The local period's field (#1123 A2, R1.2) is always declared.
   const inboxOutputShape = {
     ...checkInboxOutputShape,
     ...(ownershipField ? checkInboxOwnershipShape : {}),
-    ...(localPeriodField ? checkInboxLocalPeriodShape : {}),
+    ...checkInboxLocalPeriodShape,
   };
-  const inboxBackstopSchema =
-    ownershipField && !localPeriodField
-      ? checkInboxOwnershipOutputSchema
-      : localPeriodField
-        ? z.object(inboxOutputShape)
-        : checkInboxOutputSchema;
+  const inboxBackstopSchema = z.object(inboxOutputShape);
   server.registerTool(
     "tandem_checkInbox",
     {
@@ -3507,7 +3485,7 @@ export function registerAwarenessTools(server: ToolHost): void {
         // every collector: nothing is stamped, acknowledged, assigned a
         // sequence, scoped or claimed, and no delivery round is resolved, so
         // everything owed before this poll is still owed after it.
-        if (inLocalPeriod()) return localPeriodInbox(cursor, localPeriodField);
+        if (inLocalPeriod()) return localPeriodInbox(cursor);
         // `""` is treated as omitted: `getCurrentDoc("")` would otherwise
         // resolve to no document even with one active.
         const requestedId = documentId || undefined;

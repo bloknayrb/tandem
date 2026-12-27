@@ -13,8 +13,7 @@
  * one `onNotify` notice follows the close, saying so.
  *
  * Mounted by `App.svelte` behind `modelPickerOpen` (offered once, when the
- * integration wizard closes after Claude was set up in it), which is gated on
- * `BYO_MODELS_ENABLED` (on since 0.32; with the flag false it never mounts).
+ * integration wizard closes after Claude was set up in it).
  *
  * Only local providers are listed (P4); the cloud branch below stays in source
  * (its `data-testid`s are a contract) but is unreachable.

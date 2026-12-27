@@ -211,7 +211,7 @@ describe("collaborator — a model saved through POST /api/models reaches the lo
       aiRefusal: () => null,
       ...extra,
     });
-    collab.__startForTests();
+    collab.start();
     if (!registered) throw new Error("the collaborator did not subscribe");
     deliver = registered;
   }

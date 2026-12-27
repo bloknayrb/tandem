@@ -160,7 +160,7 @@ async function referenceRun(
     subscribe,
     unsubscribe,
   });
-  collab.__startForTests();
+  collab.start();
   try {
     if (s.selectedText !== undefined) {
       const hit = findOccurrence(extractText(ydoc), s.selectedText, 1);

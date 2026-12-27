@@ -7,11 +7,12 @@ import { describe, expect, it } from "vitest";
  * (#1123, ADR-039's amendment 2026-11-20 on the flip). While local models were
  * dark they were skipped at file level and run only by the temporary
  * `byo-flag-on` job, whose anchor refused a skipped file. The flip deleted that
- * job, its anchor and the skips, so without this pin a `test.skip` or a flag
- * guard could return to one of these files and `check` would stay green while
- * the spec ran nothing.
+ * job, its anchor and the skips, so without this pin a `test.skip` could
+ * return to one of these files and `check` would stay green while the spec ran
+ * nothing. (A read of the old switch is refused everywhere by
+ * `no-byo-flag-readers.test.ts`.)
  *
- * Text checks on the source, flag-neutral. A positive anchor (each file exists
+ * Text checks on the source. A positive anchor (each file exists
  * and declares at least one `test(`) keeps an emptied or renamed file from
  * passing by having nothing to object to.
  */
@@ -45,16 +46,11 @@ describe("the formerly gated local-model E2E specs run in check (#1123)", () => 
     expect(src).not.toMatch(/\.only\s*\(/);
   });
 
-  it.each(SPECS)("%s does not import BYO_MODELS_ENABLED", (file) => {
-    expect(code(file)).not.toMatch(/\bBYO_MODELS_ENABLED\b/);
-  });
-
-  it("the checks see a skip, a fixme, an only and the flag (positive control)", () => {
+  it("the checks see a skip, a fixme and an only (positive control)", () => {
     const planted = [
       'test.skip(!X, "y");',
       "test.describe.fixme('x', () => {});",
       "test.only('x', async () => {});",
-      'import { BYO_MODELS_ENABLED } from "../../src/shared/constants";',
     ];
     expect(planted[0]).toMatch(SKIP_OR_FIXME);
     expect(planted[1]).toMatch(SKIP_OR_FIXME);
@@ -62,6 +58,5 @@ describe("the formerly gated local-model E2E specs run in check (#1123)", () => 
       expect(call).toMatch(SKIP_OR_FIXME);
     }
     expect(planted[2]).toMatch(/\.only\(/);
-    expect(planted[3]).toMatch(/\bBYO_MODELS_ENABLED\b/);
   });
 });

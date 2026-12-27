@@ -13,9 +13,6 @@
  * (#2453, Bryan's pick of 2026-12-09, "Yes, offer it once"): the walkthrough
  * opens for everyone, so the wizard's own record of whether anything was set
  * up when it opened is what tells a new install from an upgrade.
- *
- * DARK: the caller leads with `BYO_MODELS_ENABLED &&`, so nothing here runs
- * while the flag is off.
  */
 import type { ApplyItemResult } from "../../shared/integrations/contract.js";
 

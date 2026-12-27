@@ -1,5 +1,5 @@
 import type { AcpSupervisorState } from "../../shared/acp/contract";
-import { BYO_MODELS_ENABLED, DELIVERY_STALL_MS } from "../../shared/constants";
+import { DELIVERY_STALL_MS } from "../../shared/constants";
 import { DEFAULT_RUN_DEADLINE_MS, effectiveLocalRun } from "../../shared/local-run";
 import { isInProgressMarker, isSupersededMarker } from "../../shared/sanitize";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
@@ -8,9 +8,8 @@ import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
  * What has happened to the user's latest chat message, derived from the chat map
  * and — for a message a local model handles (#1123 part B, R5) — the editor's
  * read of who answers chat (`hooks/useChatAnswerer.svelte.ts`), passed in as
- * {@link LocalPickupInputs}. Without those inputs (or while
- * `BYO_MODELS_ENABLED` is off) it is derived from the chat map alone, exactly
- * as before part B.
+ * {@link LocalPickupInputs}. Without those inputs it is derived from the chat
+ * map alone, exactly as before part B.
  *
  * Every Claude-side state is something the server or Claude actually recorded: `received`
  * is `read` (a cursor-less `tandem_checkInbox`'s stamp, a cursor poll's
@@ -51,8 +50,8 @@ export interface AcpPickupInputs {
 
 /**
  * What the pickup row needs beyond the chat map for a message a local model
- * handles (#1123 part B, R5.5). All from the chat-answerer store; App passes
- * null while the flag is off.
+ * handles (#1123 part B, R5.5). All from the chat-answerer store. App always
+ * passes them; null (a test's shorthand) skips the local-model rules.
  */
 export interface LocalPickupInputs {
   /** The server process's run id from the store's read, or null (not known). */
@@ -132,8 +131,7 @@ function messagePickup(
   const since = clock.get(latest.id)?.since ?? latest.timestamp;
   if (now - since > PICKUP_MAX_AGE_MS) return null;
 
-  const lit = BYO_MODELS_ENABLED && local !== null;
-  if (lit) {
+  if (local !== null) {
     const verdict = localPickup(messages, latest, now, local);
     if (verdict !== "today") return verdict;
   }
@@ -142,8 +140,8 @@ function messagePickup(
   // one when its message changed owner) is left out of both the replies and
   // what ends "working", so a re-owed message reads "waiting" again. Only the
   // server writes it, and only with ownership on; the client reads no flag.
-  // Notice rows (#1123 part B) are the server's, not an answer: under the
-  // flag they never count as a reply or as an untagged Claude row, so the
+  // Notice rows (#1123 part B) are the server's, not an answer:
+  // they never count as a reply or as an untagged Claude row, so the
   // switch-back line (which names no message) never ends the row of a
   // message owed to Claude.
   const after = messages.filter(
@@ -151,7 +149,7 @@ function messagePickup(
       m.author === "claude" &&
       m.timestamp >= latest.timestamp &&
       !isSupersededMarker(m.superseded) &&
-      !(lit && isChatNoticeRow(m)),
+      !(local !== null && isChatNoticeRow(m)),
   );
   const replies = after.filter((m) => m.replyTo === latest.id);
 

@@ -1,4 +1,3 @@
-import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import type { ChatAnswerer } from "../../shared/models/contract";
 import type {
   ChatAnswererReadStatus,
@@ -68,7 +67,7 @@ export function withLocalModel(
   hasDocument: boolean,
 ): ComposerLine | null {
   // A null line is ownership off; with the licence refusing AI, no model answers.
-  if (!BYO_MODELS_ENABLED || line === null || aiOff) return line;
+  if (line === null || aiOff) return line;
   if (setting !== null) return localLine(setting, hasDocument);
   if (read.status === "pending") return null;
   if (line.kind === "to") return line;

@@ -2,20 +2,12 @@
 
 /**
  * The client mirror of the server's "let local models comment and suggest
- * changes" setting (#1123). The store is flag-gated, so this file mocks
- * `BYO_MODELS_ENABLED=true` to exercise the lit path — the same seam
- * `use-models-loading.test.ts` uses. The dark half is in
- * `use-local-model-settings-dark.test.ts`.
+ * changes" setting (#1123).
  *
  * Contract: the checkbox must never show a state the server does not hold.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const { _resetLocalModelSettingsForTests, createLocalModelSettings } = await import(
   "../../src/client/hooks/useLocalModelSettings.svelte.js"

@@ -77,11 +77,7 @@ import { extractText } from "../../src/server/mcp/document.js";
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { ownershipOn } from "../../src/server/mcp/owned-op.js";
 import { handleModeRelease } from "../../src/server/mcp/routes/mode-release.js";
-import {
-  __resetLocalPeriodForTests,
-  __setHonourLocalPeriodRecordsForTests,
-  honourLocalPeriodRecords,
-} from "../../src/server/models/local-period.js";
+import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import { anchoredRange } from "../../src/server/positions.js";
 import { resetOwnershipForTests, setDocOwner } from "../../src/server/sessions/ownership.js";
@@ -163,7 +159,6 @@ afterEach(async () => {
     await closeStore(docHash(resolved));
     if (getOpenDocs().has(documentId)) await closeDocumentById(documentId);
   }
-  __setHonourLocalPeriodRecordsForTests(null);
   resetOwnershipForTests();
   setCtrlMode(null);
   await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
@@ -551,10 +546,10 @@ describe("A2: agentIdentity is stripped from inbox items", () => {
     expect(stored(o.doc, "with-agent")).toEqual(before);
   });
 
-  it("with local-period records not honoured: a user comment and an accepted Claude annotation", async () => {
-    // `isLocalModelRecord` then answers false, so neither record is withheld
-    // as local-model activity and both reach their buckets.
-    __setHonourLocalPeriodRecordsForTests(false);
+  it("a stamped user comment is handed without it; a stamped Claude annotation is withheld, an unstamped one handed", async () => {
+    // A Claude-authored record carrying the stamp is local-model activity and
+    // never reaches Claude's inbox (`isLocalModelRecord`), so the stamp can
+    // only arrive on a user's record, where it is stripped.
     const o = await openDoc();
     browserWrite(
       o.doc,
@@ -573,11 +568,22 @@ describe("A2: agentIdentity is stripped from inbox items", () => {
         agentIdentity: AGENT_IDENTITY,
       }),
     );
+    browserWrite(
+      o.doc,
+      Y_MAP_ANNOTATIONS,
+      "claude-plain",
+      userComment(o.doc, "claude-plain", {
+        author: "claude",
+        status: "accepted",
+        resolvedBy: "user",
+      }),
+    );
     const before = [stored(o.doc, "user-agent"), stored(o.doc, "claude-agent")];
 
     const { inbox, text } = await poll();
     expect(inbox.userActions.map((a) => a.id)).toEqual(["user-agent"]);
-    expect(inbox.userResponses.map((a) => a.id)).toEqual(["claude-agent"]);
+    expect(inbox.userResponses.map((a) => a.id)).toEqual(["claude-plain"]);
+    expect(text.userResponses.map((a) => a.id)).toEqual(["claude-plain"]);
     expect(inbox.userResponses[0].status).toBe("accepted");
     for (const item of [...inbox.userActions, ...inbox.userResponses]) {
       expect("agentIdentity" in item, String(item.id)).toBe(false);
@@ -695,13 +701,14 @@ async function declaredKeys(bucket: "userActions" | "userResponses" | "userRepli
 
 describe("A3: inbox items carry only declared keys, at every depth", () => {
   it("userActions and userResponses: every key sanitize reads is declared or stripped on purpose", async () => {
-    // The userResponses fixture carries agentIdentity: with local-period
-    // records honoured it would be withheld as local-model activity.
-    __setHonourLocalPeriodRecordsForTests(false);
+    // A Claude-authored record carrying `agentIdentity` is withheld as
+    // local-model activity, so the userResponses record is stored without the
+    // stamp (`unstored`); sanitize's handling of the key is still walked on
+    // the full value, and the inbox strip is proven on userActions.
     const o = await openDoc();
     const { clean, withStrays } = fixtureValues(o.doc);
     const buckets = {
-      userActions: { id: "walk-action", overrides: {} },
+      userActions: { id: "walk-action", overrides: {}, unstored: [] },
       userResponses: {
         id: "walk-response",
         // `dismissReason` lives only on a dismissed record, so it is this
@@ -712,11 +719,12 @@ describe("A3: inbox items carry only declared keys, at every depth", () => {
           resolvedBy: "user",
           dismissReason: "text-deleted",
         },
+        unstored: ["agentIdentity"],
       },
     } as const;
 
-    for (const [bucket, { id, overrides }] of Object.entries(buckets)) {
-      const raw = { ...withStrays, ...overrides, id };
+    for (const [bucket, { id, overrides, unstored }] of Object.entries(buckets)) {
+      const raw: Record<string, unknown> = { ...withStrays, ...overrides, id };
       const reads = keysSanitizeReads(raw);
       // Only `dismissReason` may come from an override alone (see its bucket).
       const unknown = [...reads].filter((k) => !(k in clean) && k !== "dismissReason");
@@ -734,7 +742,9 @@ describe("A3: inbox items carry only declared keys, at every depth", () => {
           undefined,
         );
       }
-      browserWrite(o.doc, Y_MAP_ANNOTATIONS, id, raw);
+      const toStore = { ...raw };
+      for (const k of unstored) delete toStore[k];
+      browserWrite(o.doc, Y_MAP_ANNOTATIONS, id, toStore);
     }
     const before = {
       action: stored(o.doc, "walk-action"),
@@ -782,7 +792,6 @@ describe("A3: inbox items carry only declared keys, at every depth", () => {
   });
 
   it("userReplies (a guard): a stored reply's undeclared keys never reach the item", async () => {
-    __setHonourLocalPeriodRecordsForTests(false);
     const o = await openDoc();
     browserWrite(o.doc, Y_MAP_ANNOTATIONS, "parent", userComment(o.doc, "parent"));
     const reply = {
@@ -1012,12 +1021,9 @@ describe("G2: strays are removed at every depth, and nothing stored changes", ()
       reply: stored(o.doc, "reply-agent", Y_MAP_ANNOTATION_REPLIES),
     };
     const declared = await getAnnotationsDeclared();
-    // The local-model mark (#1123 item 31, F1): declared and derived exactly
-    // when the honour seam was on at registration (this file's server is built
-    // in `beforeEach` with no override, so it follows the shipped flag). The
-    // stamped user record `walk` is never marked; the stamped Claude reply is.
-    const markOn = honourLocalPeriodRecords();
-    expect(declared.reply.has("byLocalModel"), "the mark is declared on replies").toBe(markOn);
+    // The local-model mark (#1123 item 31, F1) is always declared and derived.
+    // The stamped user record `walk` is never marked; the stamped Claude reply is.
+    expect(declared.reply.has("byLocalModel"), "the mark is declared on replies").toBe(true);
 
     const { annotations } = await getAnnotations(o.documentId);
 
@@ -1043,7 +1049,7 @@ describe("G2: strays are removed at every depth, and nothing stored changes", ()
         text: "from the helper",
         timestamp: 1_700_000_005_000,
         rev: 1,
-        ...(markOn ? { byLocalModel: true } : {}),
+        byLocalModel: true,
       },
     ]);
 

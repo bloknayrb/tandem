@@ -1,21 +1,8 @@
 // @vitest-environment happy-dom
 
-/**
- * `loading` / `reload` are flag-gated (`loadFromServer` early-returns while dark),
- * so this file mocks `BYO_MODELS_ENABLED=true` to exercise the lit path. This is
- * the ONLY seam used for flag-on coverage — a `vi.mock` of the constant, NOT a
- * runtime env/define override (the production const is a plain literal, `true` since 0.32; a
- * build-define would crash the vite client bundle — see #1123's M2b plan §3.8).
- */
+/** The Models store's `loading` and `reload` (#1123 M2b). */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  // Pinned true here so the lit path is tested whatever the production literal
-  // says (it is `true` since 0.32), without widening the export type.
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const { _resetModelsStoreForTests, createModels, loadFromServer } = await import(
   "../../src/client/hooks/useModels.svelte.js"

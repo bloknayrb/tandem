@@ -6,9 +6,6 @@
  * store, reads planted through `fetch` held open and answered by hand
  * (`installHeldFetch`, as `chat-answerer-store.svelte.test.ts`), and a spy for
  * `push`.
- *
- * `BYO_MODELS_ENABLED` is flipped on by mocking the constant; the dark cases
- * are in `chat-answerer-store-dark.test.ts`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,11 +13,6 @@ import { setOtherAgentSource } from "../../src/client/status/tandem-agent.svelte
 import type { TandemMode, TandemNotification } from "../../src/shared/types";
 import { installHeldFetch } from "../helpers/held-fetch";
 import { asTandemOwnWindow } from "../helpers/models-write-access.svelte";
-
-vi.mock(import("../../src/shared/constants.js"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/shared/constants.js")>()),
-  BYO_MODELS_ENABLED: true as typeof import("../../src/shared/constants.js").BYO_MODELS_ENABLED,
-}));
 
 const store = await import("../../src/client/hooks/useChatAnswerer.svelte.js");
 const { setCardSendRaise } = await import("../../src/client/panels/card-send-raise.js");
@@ -91,13 +83,6 @@ function harness(init: { held: boolean; mode: TandemMode; unreachable: boolean }
   });
   return { s, push, raise };
 }
-
-describe("the anchor", () => {
-  it("the file-level mock applied, so the flag reads true here", async () => {
-    const { BYO_MODELS_ENABLED } = await import("../../src/shared/constants.js");
-    expect(BYO_MODELS_ENABLED).toBe(true);
-  });
-});
 
 describe("while Tandem runs another agent (ADR-060 D1)", () => {
   it.each([

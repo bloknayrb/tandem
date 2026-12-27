@@ -1,19 +1,6 @@
-/**
- * Which of the local model's chat rows are not a finished reply yet (#2499).
- * `BYO_MODELS_ENABLED` is mocked, so the file holds in either state of the
- * shipped literal.
- */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+/** Which of the local model's chat rows are not a finished reply yet (#2499). */
+import { describe, expect, it } from "vitest";
 import type { ChatMessage, LocalRunState } from "../../src/shared/types";
-
-const flag = vi.hoisted(() => ({ on: true }));
-vi.mock(import("../../src/shared/constants"), async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../src/shared/constants")>();
-  return Object.defineProperty({ ...real }, "BYO_MODELS_ENABLED", {
-    get: () => flag.on,
-    enumerable: true,
-  });
-});
 
 const { unfinishedReplies } = await import("../../src/client/notifications/unfinished-replies");
 
@@ -39,10 +26,6 @@ const reply = (extra: Partial<ChatMessage> = {}): ChatMessage => ({
 const running: LocalRunState = { status: "running", generation: "g" };
 const phase = (messages: ChatMessage[], generation: string | null = "g") =>
   unfinishedReplies(messages, generation).get("a") ?? "done";
-
-beforeEach(() => {
-  flag.on = true;
-});
 
 describe("unfinishedReplies", () => {
   it("running while the run is, done when it ends with or without a stop", () => {
@@ -80,10 +63,5 @@ describe("unfinishedReplies", () => {
     expect(phase([q, reply({ replyTo: undefined })])).toBe("done");
     expect(phase([user("q"), reply()])).toBe("done");
     expect(phase([reply()])).toBe("done");
-  });
-
-  it("flag off: everything is done", () => {
-    flag.on = false;
-    expect(phase([user("q", running), reply()])).toBe("done");
   });
 });

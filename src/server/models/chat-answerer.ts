@@ -73,21 +73,19 @@
  * restart cannot spend it. Any switch back to the local model withdraws it.
  * At start-up, a stored "local model" the record does not show as the user's
  * raises the start-up notice; a stored Claude clears the record silently. The
- * switch is never part of the first-lit-start baseline: no dark build can
- * write this file, so a "local" found at the flip was written by something
- * else.
+ * switch is never part of the first-lit-start baseline: a build from before
+ * local models were switched on never wrote this file, so a "local" found at
+ * the first start after it was written by something else.
  *
- * **The dark guard (R1.4).** {@link chatAnswerer} answers Claude until
+ * **Claude until primed (R1.4).** {@link chatAnswerer} answers Claude until
  * {@link primeChatAnswerer} has run, and only that function reads the disk.
- * It is called from one place, inside the `BYO_MODELS_ENABLED` block in
- * `src/server/index.ts` (pinned by `tests/server/local-model/production-wiring.test.ts`),
- * after `primeLocalModelSettings` has made the first-lit-start decision. So a
- * dark build never opens this file, even when a flag-on build left "local" in
- * it. {@link setChatAnswerer} refuses while unprimed too (the route answers
- * 404 before reaching it in a dark build). Removing the guard fails
- * `tests/server/models/chat-answerer.test.ts`'s "dark guard" cases.
+ * It is called from one place, in `src/server/index.ts` (pinned by
+ * `tests/server/local-model/production-wiring.test.ts`), after
+ * `primeLocalModelSettings` has made the first-lit-start decision.
+ * {@link setChatAnswerer} refuses while unprimed too. Removing the guard fails
+ * `tests/server/models/chat-answerer.test.ts`'s unprimed cases.
  *
- * Lives in `models/` so the route can import it (the dark audit forbids any
+ * Lives in `models/` so the route can import it (the import audit forbids any
  * server file outside `local-model/` importing the engine). Nothing here
  * touches the disk at import.
  */
@@ -553,7 +551,7 @@ function setEffective(now: ChatAnswerer, source: ChatAnswererSwitchSource): void
 }
 
 /**
- * Read the file once at boot. Called only under `BYO_MODELS_ENABLED`, after
+ * Read the file once at boot, after
  * `primeLocalModelSettings` (which decides "is this the first lit start?"
  * before anything could write the record). Never throws. Applies its result
  * only if no request has been made yet.
@@ -637,7 +635,7 @@ export function chatAnswererPrimed(): boolean {
   return primed;
 }
 
-/** Who answers chat now. Claude until primed (the dark guard). Synchronous. */
+/** Who answers chat now. Claude until primed. Synchronous. */
 export function chatAnswerer(): ChatAnswerer {
   return primed ? effective : "claude";
 }

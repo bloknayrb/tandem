@@ -78,27 +78,26 @@ function count(text: string, needle: string): number {
 }
 
 describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
-  it("each R1.2 trigger is called, behind the flag, and the store's reads are untracked", () => {
+  it("each R1.2 trigger is called, and the store's reads are untracked", () => {
     for (const call of [
       "noteCtrlSynced(doc)",
       "noteHeld(held)",
       "observeChatForAnswerer({ doc, synced, messages })",
     ]) {
       const effect = effectContaining(call);
-      expect(effect, call).toContain("if (!BYO_MODELS_ENABLED) return;");
       expect(effect, call).toMatch(/untrack\(\(\) =>\s*\w+\(/);
     }
     expect(app).toMatch(
       /createNotifications\(\{\s*onStreamNotice: \(n\) => \{\s*noteNotifyNotice\(n\.dedupKey\);/,
     );
-    // "Use it for chat", R6.2: the sink once, under its own flag check, whole:
+    // "Use it for chat", R6.2: the sink once, whole:
     // the action, `dismiss` and `dismissActivity` all reach the notifications.
     // On comment-stripped source (review round 1): a comment naming the call
     // can neither satisfy nor fail the pin.
     const appCode = stripComments(app);
     expect(appCode.split("setChatAnswererToastSink(").length - 1).toBe(1);
     expect(appCode).toMatch(
-      /if \(BYO_MODELS_ENABLED\)\s*\{?\s*setChatAnswererToastSink\(\{\s*push: \(n, action\) => notifications\.push\(n, action\),\s*dismiss: \(id\) => notifications\.dismiss\(id\),\s*dismissActivity: \(id\) => notifications\.dismissActivity\(id\),?\s*\}\);?\s*\}?/,
+      /^setChatAnswererToastSink\(\{\s*push: \(n, action\) => notifications\.push\(n, action\),\s*dismiss: \(id\) => notifications\.dismiss\(id\),\s*dismissActivity: \(id\) => notifications\.dismissActivity\(id\),?\s*\}\);/m,
     );
     expect(app).toMatch(/onNoticeRows: announceNoticeRows/);
     expect(app).toMatch(/onSent: \(message\) =>\s*noteChatSent\(message,/);
@@ -109,25 +108,22 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
     );
   });
 
-  it("the send notice: App fills the card-send seam once, under its own flag check, whole", () => {
-    // The brief "the send notice", R4: its own `if (BYO_MODELS_ENABLED)` block,
-    // the getters and the push exactly as written; nothing reshaped.
+  it("the send notice: App fills the card-send seam once, at the top level, whole", () => {
+    // The brief "the send notice", R4: the getters and the push exactly as
+    // written; nothing reshaped.
     expect(count(app, "setCardSendRaise(")).toBe(1);
     expect(app).toMatch(
-      /if \(BYO_MODELS_ENABLED\)\s*\{?\s*setCardSendRaise\(\s*createCardSendNotice\(\{\s*getHeld: \(\) => aiReadiness\.launcherHeldForLocalModel,\s*getMode: \(\) => modeState\.tandemMode,\s*getServerUnreachable: \(\) => aiReadiness\.serverUnreachable,\s*push: \(n\) => notifications\.push\(n\),?\s*\}\),?\s*\)/,
+      /^setCardSendRaise\(\s*createCardSendNotice\(\{\s*getHeld: \(\) => aiReadiness\.launcherHeldForLocalModel,\s*getMode: \(\) => modeState\.tandemMode,\s*getServerUnreachable: \(\) => aiReadiness\.serverUnreachable,\s*push: \(n\) => notifications\.push\(n\),?\s*\}\),?\s*\)/m,
     );
   });
 
-  it("the send notice's decision reads the local period through inLocalPeriod, with no flag check of its own", () => {
-    // The reviewing session's ruling "no separate flag check" (R3.1): the flag
-    // reaches the decision only through `inLocalPeriod`'s first line.
+  it("the send notice's decision reads the local period through inLocalPeriod", () => {
     const store = readFileSync(
       join(process.cwd(), "src/client/hooks/useChatAnswerer.svelte.ts"),
       "utf8",
     );
     const factory = sliceFrom(store, "export function createCardSendNotice(", "\n}\n");
     expect(factory).toContain("inLocalPeriod(deps.getHeld())");
-    expect(factory).not.toContain("BYO_MODELS_ENABLED");
   });
 
   it("each trigger is passed the live value, anchored to its own call (#2433 M2)", () => {
@@ -156,7 +152,7 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
 
   it("the local period's own derivation, whole", () => {
     expect(app).toMatch(
-      /const localPeriodNow = \$derived\(\s*BYO_MODELS_ENABLED &&\s*\(chatAnswerer\.known\s*\?\s*chatAnswerer\.answerer === "local"\s*:\s*aiReadiness\.launcherHeldForLocalModel\),?\s*\);/,
+      /const localPeriodNow = \$derived\(\s*chatAnswerer\.known\s*\?\s*chatAnswerer\.answerer === "local"\s*:\s*aiReadiness\.launcherHeldForLocalModel,?\s*\);/,
     );
   });
 
@@ -166,11 +162,10 @@ describe("App wires who answers chat (R1.2, R5.5, R7, R8)", () => {
     expect(mount).toMatch(/localPeriod=\{localPeriodNow\}/);
     expect(mount).toMatch(/noticeAnnouncement=\{chatNoticeAnnouncement\}/);
     expect(app).toMatch(/aiLocalChat=\{localChatSetting\}/);
-    // Lit, the pickup inputs are the store's, all four, inside their own
-    // `$derived`; dark, null.
-    const inputs = sliceFrom(app, "const localPickupInputs = $derived(", "\n);");
+    // The pickup inputs are the store's, all four, inside their own `$derived`.
+    const inputs = sliceFrom(app, "const localPickupInputs = $derived(", "\n});");
     expect(inputs).toMatch(
-      /^const localPickupInputs = \$derived\(\s*BYO_MODELS_ENABLED\s*\?\s*\{\s*runGeneration: chatAnswerer\.runGeneration,\s*sentLocal: chatAnswerer\.sentLocal,\s*readKnownLocal: chatAnswerer\.known && chatAnswerer\.answerer === "local",\s*aiOff: licenseStore\.ui\.aiOff,?\s*\}\s*:\s*null,?\s*\);$/,
+      /^const localPickupInputs = \$derived\(\{\s*runGeneration: chatAnswerer\.runGeneration,\s*sentLocal: chatAnswerer\.sentLocal,\s*readKnownLocal: chatAnswerer\.known && chatAnswerer\.answerer === "local",\s*aiOff: licenseStore\.ui\.aiOff,?\s*\}\);$/,
     );
     expect(app).toMatch(
       /localChatSettingFor\(chatAnswerer, aiReadiness\.launcherHeldForLocalModel\)/,

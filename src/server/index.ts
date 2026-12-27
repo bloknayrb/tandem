@@ -4,7 +4,6 @@ import { isIP } from "net";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
-  BYO_MODELS_ENABLED,
   DEFAULT_BIND_HOST,
   DEFAULT_MCP_PORT,
   DEFAULT_WS_PORT,
@@ -254,8 +253,8 @@ async function startLauncherSupervisor(): Promise<void> {
       // (#2198; Bryan, 2026-10-14) — the same predicate the wizard opens on.
       walkthroughPending: () => isWalkthroughPending(appData, APP_VERSION),
       // Who answers chat (#1123 A2): no automatic start and no wake while a
-      // local model answers it. Never held while dark (guard 1 reads Claude
-      // until primed, and priming happens only under the flag).
+      // local model answers it. Never held before the prime (it reads Claude
+      // until primed).
       localPeriod: { held: inLocalPeriod, subscribe: subscribeLocalPeriod },
       acpPeriod: acpServer.claudeHold,
       // The waiting decision (#2358 PR 3b-2b1c-a): a start-or-wake pass asks
@@ -353,7 +352,7 @@ async function shutdown(signal: string) {
   void flushAllStores(); // awaited below, after the session save
   try {
     unwatchAll();
-    // Abort any in-flight local-model run before tearing down (no-op while dark)
+    // Abort any in-flight local-model run before tearing down
     // so its loop stops issuing writes during shutdown. The run's AbortController
     // cancels the in-flight model fetch, so this unwinds promptly.
     await stopLocalModelCollaborator();
@@ -772,56 +771,47 @@ async function main() {
   // Warm the model-registry cache from disk BEFORE the collaborator is wired
   // (#1123 M1a). The collaborator resolves from this cache, synchronously, on
   // every chat event; without this a fresh boot with a valid models.json would
-  // read a cold cache and resolve nothing until the next write. Gated on the
-  // SAME flag as the collaborator, which is on since 0.32: both are live, and
-  // this preserves the "prime before wire" ordering. With the flag false,
-  // `start()` early-returns before `wire()` (collaborator.ts), so nothing would
-  // read the cache and priming would only add boot-time disk I/O to a build
-  // that must not touch models.json. Awaited (like the session/doc restores above).
-  if (BYO_MODELS_ENABLED) {
-    try {
-      const { primeModelStoreCache } = await import("./models/registry.js");
-      await primeModelStoreCache(isStoreReadOnly(), transportMode);
-      // The editing opt-in (#1123) lives beside the registry and is read under
-      // the same gate: a dark build never opens `local-model-settings.json`.
-      const { primeLocalModelSettings } = await import("./models/local-model-settings.js");
-      primeLocalModelSettings();
-    } catch (err) {
-      console.error(
-        `[Tandem] Failed to prime model-registry cache: ${err instanceof Error ? err.message : err}`,
-      );
-    }
-    // Who answers chat (#1123), under the same gate and AFTER the editing
-    // prime: that one decides "is this the first lit start?" before anything
-    // could write the record, and this one may write it. Its own `try`, so a
-    // failed registry prime cannot leave the switch unprimed (it would then
-    // read Claude and refuse every change). Until this runs the switch reads
-    // Claude and its file is never opened (the dark guard).
-    try {
-      const { primeChatAnswerer } = await import("./models/chat-answerer.js");
-      primeChatAnswerer();
-    } catch (err) {
-      console.error(
-        `[Tandem] Failed to prime who answers chat: ${err instanceof Error ? err.message : err}`,
-      );
-    }
-    // The local period (#1123 A2): Claude is handed nothing while a local
-    // model answers chat. Its own `try`, OUTSIDE the prime's, so a failed
-    // prime still installs it and still records the selection hold. After the
-    // CTRL and document restores, before Hocuspocus binds and before the
-    // supervisor starts.
-    try {
-      const { wireLocalPeriod } = await import("./local-period-wiring.js");
-      wireLocalPeriod();
-    } catch (err) {
-      console.error(
-        `[Tandem] Failed to wire the local period: ${err instanceof Error ? err.message : err}`,
-      );
-    }
+  // read a cold cache and resolve nothing until the next write. Prime before
+  // wire. Awaited (like the session/doc restores above).
+  try {
+    const { primeModelStoreCache } = await import("./models/registry.js");
+    await primeModelStoreCache(isStoreReadOnly(), transportMode);
+    // The editing opt-in (#1123) lives beside the registry.
+    const { primeLocalModelSettings } = await import("./models/local-model-settings.js");
+    primeLocalModelSettings();
+  } catch (err) {
+    console.error(
+      `[Tandem] Failed to prime model-registry cache: ${err instanceof Error ? err.message : err}`,
+    );
+  }
+  // Who answers chat (#1123), AFTER the editing prime: that one decides "is this the first lit start?" before anything
+  // could write the record, and this one may write it. Its own `try`, so a
+  // failed registry prime cannot leave the switch unprimed (it would then
+  // read Claude and refuse every change). Until this runs the switch reads
+  // Claude and its file is never opened.
+  try {
+    const { primeChatAnswerer } = await import("./models/chat-answerer.js");
+    primeChatAnswerer();
+  } catch (err) {
+    console.error(
+      `[Tandem] Failed to prime who answers chat: ${err instanceof Error ? err.message : err}`,
+    );
+  }
+  // The local period (#1123 A2): Claude is handed nothing while a local
+  // model answers chat. Its own `try`, OUTSIDE the prime's, so a failed
+  // prime still installs it and still records the selection hold. After the
+  // CTRL and document restores, before Hocuspocus binds and before the
+  // supervisor starts.
+  try {
+    const { wireLocalPeriod } = await import("./local-period-wiring.js");
+    wireLocalPeriod();
+  } catch (err) {
+    console.error(
+      `[Tandem] Failed to wire the local period: ${err instanceof Error ? err.message : err}`,
+    );
   }
 
-  // Wire the local-model collaborator (#1123 M1.2). On since 0.32; a no-op while
-  // BYO_MODELS_ENABLED is false (it never subscribes) — the gate lives inside.
+  // Wire the local-model collaborator (#1123 M1.2), after the primes above.
   startLocalModelCollaborator();
 
   // ── Bind-host checks (MCP only — Hocuspocus always stays loopback) ──────────
@@ -1046,7 +1036,7 @@ async function main() {
     // Decision 11's boot record point (#1123 A2), again now that every
     // startup document is open (a document opened here can restore a session
     // holding a selection), immediately before Hocuspocus binds. A no-op
-    // unless `wireLocalPeriod` ran, which only the flag's block above does.
+    // unless `wireLocalPeriod` ran (the local-models block above).
     {
       const { recordBootSelections } = await import("./models/local-period.js");
       recordBootSelections();
@@ -1208,7 +1198,7 @@ async function main() {
         if (held.length > 0) return exitOnHeldPorts(held);
       }
       // Decision 11's boot record point (#1123 A2), immediately before bind;
-      // a no-op unless the flag's block wired the local period.
+      // a no-op unless the local-models block wired the local period.
       {
         const { recordBootSelections } = await import("./models/local-period.js");
         recordBootSelections();
