@@ -7,9 +7,9 @@
  *
  * **`rightVisible` is the persisted half only, not "the rail is on screen".**
  * Effective on-screen visibility is
- * `rightVisible || railFloat.right || railFloatClosing.right || chatReveal`,
- * and the three float/reveal terms live in `App.svelte` (Unit 10c's
- * territory). A consumer that reads `rightVisible` as "visible to the user"
+ * `rightVisible || floating.right || closing.right || chatReveal`: the two
+ * float terms live in `rail-float.svelte.ts` and the reveal in
+ * `rail-content.svelte.ts` (Unit 10c's territory). A consumer that reads `rightVisible` as "visible to the user"
  * is wrong in exactly the states 10c exists to own.
  *
  * Returned shape uses getters so consumers see reactivity through the

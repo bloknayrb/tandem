@@ -23,7 +23,7 @@ import {
  * one this file was planned around.** There is genuinely no DOM signal that
  * distinguishes the chat reveal from the *hover* float: the shell (`layout/RailShell.svelte`) carries
  * `class:floating` and `data-testid="rail-float-right"` for
- * `railFloat.right || chatReveal` alike, the setting defaults to `true`
+ * `railFloat.floating.right || chatReveal` alike, the setting defaults to `true`
  * (`useTandemSettings.ts`), hover-float arms 120ms after `mouseenter` on a
  * collapsed rail, and Playwright's `.click()` leaves the real pointer where it
  * clicked. The plan predicted that "a click inside does not close it" and

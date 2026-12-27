@@ -14,6 +14,10 @@ import {
 } from "../../src/client/editor/extensions/annotation";
 import { AwarenessExtension } from "../../src/client/editor/extensions/awareness";
 import {
+  HeadingCollapseExtension,
+  headingCollapseKey,
+} from "../../src/client/editor/extensions/heading-collapse";
+import {
   REVEAL_FLASH_CLASS,
   REVEAL_FLASH_FADING_CLASS,
   REVEAL_FLASH_HOLD_MS,
@@ -329,5 +333,106 @@ describe("revealSpot", () => {
 
   it("does nothing without an editor", () => {
     expect(() => revealSpot(null, { from: 0, to: 3 })).not.toThrow();
+  });
+});
+
+/**
+ * Text inside a collapsed section is not drawn, so a reveal has to open what
+ * hides its range first, and nothing else: opening a section is saved.
+ */
+describe("a reveal opens the collapsed sections its range covers", () => {
+  function collapsible(markdown: string) {
+    const ydoc = new Y.Doc();
+    loadMarkdown(ydoc, markdown);
+    const editor = new Editor({
+      extensions: [
+        ...buildSchemaExtensions(),
+        Collaboration.configure({ document: ydoc }),
+        RevealFlashExtension,
+        HeadingCollapseExtension.configure({ filePath: null }),
+      ],
+    });
+    live.push(editor);
+    const state = () => headingCollapseKey.getState(editor.state)!;
+    const hashOf = (title: string) => {
+      const pos = rangeOf(editor, title).from - 1;
+      return state().headings.find((h) => h.pos === pos)!.hash;
+    };
+    const collapse = (title: string) =>
+      editor.view.dispatch(
+        editor.state.tr.setMeta(headingCollapseKey, { type: "toggle", hash: hashOf(title) }),
+      );
+    const collapsed = (title: string) => state().collapsed.has(hashOf(title));
+    return { editor, collapse, collapsed };
+  }
+  const DOC = "# One\n\nAlpha text.\n\n# Two\n\nBeta text.\n\n# Three\n\nGamma text.\n";
+
+  it("a range inside a collapsed section opens it", () => {
+    const { editor, collapse, collapsed } = collapsible(DOC);
+    collapse("Two");
+    expect(collapsed("Two")).toBe(true);
+    const r = rangeOf(editor, "Beta");
+    revealRange(editor, r, "auto");
+    expect(collapsed("Two")).toBe(false);
+  });
+
+  it("a range that starts on the collapsed heading and runs into its section opens it", () => {
+    const { editor, collapse, collapsed } = collapsible(DOC);
+    collapse("Two");
+    revealRange(
+      editor,
+      { from: rangeOf(editor, "Two").from, to: rangeOf(editor, "Beta").to },
+      "auto",
+    );
+    expect(collapsed("Two")).toBe(false);
+  });
+
+  it("a range from drawn text across a whole collapsed section opens it", () => {
+    const { editor, collapse, collapsed } = collapsible(DOC);
+    collapse("Two");
+    revealRange(
+      editor,
+      { from: rangeOf(editor, "Alpha").from, to: rangeOf(editor, "Gamma").to },
+      "auto",
+    );
+    expect(collapsed("Two")).toBe(false);
+  });
+
+  it("a range that only touches the hidden text's edge opens nothing", () => {
+    const { editor, collapse, collapsed } = collapsible(DOC);
+    collapse("Two");
+    const heading = rangeOf(editor, "Two");
+    // The heading's own text: drawn, so nothing to open.
+    revealRange(editor, { from: heading.from, to: heading.to }, "auto");
+    expect(collapsed("Two")).toBe(true);
+    // Heading text plus its line break (Shift+Down from the heading): the end
+    // sits at the first hidden paragraph's start and covers none of its text.
+    revealRange(editor, { from: heading.from, to: rangeOf(editor, "Beta").from }, "auto");
+    expect(collapsed("Two")).toBe(true);
+    // A range that ends where the collapsed section's heading begins.
+    revealRange(editor, { from: rangeOf(editor, "Alpha").from, to: heading.from - 1 }, "auto");
+    expect(collapsed("Two")).toBe(true);
+  });
+
+  it("a point inside a collapsed section opens it", () => {
+    const { editor, collapse, collapsed } = collapsible(DOC);
+    collapse("Two");
+    const at = rangeOf(editor, "Beta").from + 1;
+    revealRange(editor, { from: at, to: at }, "auto");
+    expect(collapsed("Two")).toBe(false);
+  });
+
+  it("revealSpot opens the section and still tints the range", () => {
+    const { editor, collapse, collapsed } = collapsible(DOC);
+    collapse("Two");
+    const target = rangeOf(editor, "Beta");
+    revealSpot(editor, {
+      from: pmPosToFlatOffset(editor.state.doc, toPmPos(target.from)),
+      to: pmPosToFlatOffset(editor.state.doc, toPmPos(target.to)),
+    });
+    expect(collapsed("Two")).toBe(false);
+    // The tint rides a transaction taken AFTER the expand: one built on the
+    // state from before it is refused by ProseMirror as a mismatched transaction.
+    expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
   });
 });
