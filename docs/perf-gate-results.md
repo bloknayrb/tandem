@@ -503,6 +503,79 @@ Like Run 3, this covers one Windows machine. It says nothing about macOS,
 Linux or the shipped WebView engines (see "What this run does NOT establish"
 above).
 
+## Session-save cost, 2026-12-27 (tech-debt plan step B1)
+
+Not a perf-gate run. Recorded here because this is where measured numbers live. The question, from
+[the tech-debt plan](plans/2026-12-27-tech-debt.md): every 60 seconds the server rewrites the
+session file of every open document, changed or not. Is that worth fixing?
+
+**Answer: yes for large documents and many tabs, so step B2 (skip unchanged documents) goes
+ahead.** The plan's rule was to stop if a pass on a normal set of tabs blocked the event loop for
+under 50 ms and wrote under 50 MB an hour. A few small documents pass that rule. One 1 MB
+document does not.
+
+### What one pass costs
+
+`npx tsx scripts/measure-session-save.ts`, on master `17fdcf14`, Node 22.24.0, Linux x64 (a cloud
+container, Xeon 2.1 GHz). Each row is the median of three passes after one warm-up. Bytes are
+exact; times are from one machine and will differ on others.
+
+| Document | Comments | Tabs | One pass | Longest block | Written per pass | Written per idle hour |
+|---|---|---|---|---|---|---|
+| 10 KB | 0 | 1 | 5.0 ms | 1.3 ms | 0.03 MB | 1.9 MB |
+| 10 KB | 0 | 5 | 13.4 ms | 1.3 ms | 0.16 MB | 9.6 MB |
+| 10 KB | 0 | 20 | 42.2 ms | 1.7 ms | 0.64 MB | 38.3 MB |
+| 10 KB | 200 | 1 | 3.2 ms | 1.4 ms | 0.09 MB | 5.6 MB |
+| 10 KB | 200 | 5 | 18.5 ms | 1.8 ms | 0.46 MB | 27.7 MB |
+| 10 KB | 200 | 20 | 64.5 ms | 3.1 ms | 1.9 MB | 111.0 MB |
+| 1 MB | 0 | 1 | 44.8 ms | 2.1 ms | 3.3 MB | 195.3 MB |
+| 1 MB | 0 | 5 | 310.7 ms | 65.7 ms | 16.3 MB | 976.6 MB |
+| 1 MB | 0 | 20 | 1513.4 ms | 321.1 ms | 65.1 MB | 3906.3 MB |
+| 1 MB | 200 | 1 | 40.1 ms | 1.9 ms | 3.3 MB | 199.0 MB |
+| 1 MB | 200 | 5 | 243.8 ms | 47.6 ms | 16.3 MB | 977.8 MB |
+| 1 MB | 200 | 20 | 985.6 ms | 74.0 ms | 66.2 MB | 3970.7 MB |
+| 10 MB | 0 | 1 | 541.8 ms | 342.6 ms | 33.7 MB | 2019.9 MB |
+| 10 MB | 0 | 5 | 6205.4 ms | 474.5 ms | 168.3 MB | 10099.7 MB |
+| 10 MB | 200 | 1 | 468.2 ms | 48.0 ms | 33.7 MB | 2023.6 MB |
+| 10 MB | 200 | 5 | 6082.9 ms | 491.8 ms | 167.2 MB | 10033.1 MB |
+
+What the table says:
+
+- A session file is about 3.3 times the size of the Markdown it holds (the Yjs state, base64 in
+  JSON). 200 comments add about 60 KB.
+- Small documents are cheap: five 10 KB tabs write under 10 MB an hour and never block for more
+  than 2 ms.
+- One 1 MB document left open writes about 195 MB an hour while nothing changes. A 10 MB one
+  writes about 2 GB an hour, and each pass blocks the event loop for a third of a second.
+- The "longest block" column moves between runs of the same row (2 ms to 66 ms for 1 MB). Read it
+  as an order of magnitude.
+
+### Does an idle document stay still?
+
+A skip only helps if an idle document really does not change: a same-value `map.set` is a change
+too. `npm run build && node scripts/measure-idle-changes.mjs` starts the built server, opens one
+file and counts the changes a second sync connection receives.
+
+| Window | Length | Document room changes | Control room changes |
+|---|---|---|---|
+| no client | 30 s | 0 | 0 |
+| browser, document open | 180 s | 0 | 0 |
+| browser + an MCP session polling `tandem_checkInbox` every 20 s | 180 s | 0 | 0 |
+
+Control: opening a second file was counted as one control-room change, so the zeros are not a
+deaf counter.
+
+Ran twice with the same result, on the 1.3.0 build, headless Chromium, Linux.
+
+### What this does not establish
+
+- Times on Windows or macOS, or on a spinning disk.
+- An idle document with a real Claude Code session attached through the wake watch or the channel
+  shim. The MCP session here only polled.
+- A document with the pointer moving or a selection held. That is not idle, and B2's skip does not
+  need it to be.
+- Whether the session write is noticeable to a user. Nothing here measured typing latency.
+
 ## Related
 
 - [Releases and operations map](maps/releases-and-ops.md) — the other v1.0 gates and the release process.
