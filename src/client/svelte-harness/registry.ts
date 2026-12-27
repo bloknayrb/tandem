@@ -13,7 +13,6 @@ export const registry: Record<string, () => Promise<{ default: Component<any> }>
   Editor: () => import("./EditorHarness.svelte"),
   DocumentTabs: () => import("../tabs/DocumentTabs.svelte"),
   FileOpenDialog: () => import("../components/FileOpenDialog.svelte"),
-  DocumentHealth: () => import("../panels/DocumentHealth.svelte"),
   ChipGroup: () => import("../panels/ChipGroup.svelte"),
   FilterBar: () => import("../panels/FilterBar.svelte"),
   CommentThread: () => import("../panels/CommentThread.svelte"),

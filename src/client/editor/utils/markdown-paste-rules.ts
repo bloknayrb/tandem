@@ -33,6 +33,8 @@ export interface MdToken {
 }
 
 export interface MdCoreState {
+  /** The pasted text; a token's `map` counts its lines. */
+  src: string;
   tokens: MdToken[];
   Token: new (type: string, tag: string, nesting: 0 | 1 | -1) => MdToken;
 }
@@ -82,44 +84,96 @@ export function readTaskItems({ tokens }: MdCoreState): void {
 interface OpenList {
   list: MdToken;
   item: MdToken | null;
-  /** The line the item's last block ended on; -1 after a list, null before the first block. */
+  /**
+   * The line the item's last block ended on, null before the first block. After
+   * a nested list it is where that list's last block ended, not the list's own
+   * span, which runs on over the blank lines after it.
+   */
   end: number | null;
+  /** How many quotes are open around the list: each puts one `>` on its lines. */
+  quotes: number;
+}
+
+/**
+ * Is `line` blank as CommonMark has it (spaces and tabs only), after the `>`
+ * of each of the `quotes` around the list? A `>` beyond those is a quote
+ * inside the item.
+ */
+function isBlankLine(line: string, quotes: number): boolean {
+  let left = quotes;
+  for (const ch of line) {
+    if (ch === ">" && left-- > 0) continue;
+    if (ch !== " " && ch !== "\t") return false;
+  }
+  return true;
+}
+
+/**
+ * Is one of the lines from `from` up to `to` blank? Lines no block claims are
+ * not all blank: a link definition that is used leaves no block behind.
+ */
+function blankBetween(into: OpenList, from: number, to: number, lines: string[]): boolean {
+  for (let at = from; at < to; at++) if (isBlankLine(lines[at], into.quotes)) return true;
+  return false;
 }
 
 /** Reads a block inside `into`'s item: is there a blank line before it? */
-function noteItemBlock(into: OpenList, tok: MdToken): void {
+function noteItemBlock(into: OpenList, tok: MdToken, lines: string[]): void {
   if (!into.item || !tok.map || tok.nesting === -1 || tok.type === "inline") return;
   if (tok.level === into.item.level + 1) {
-    if (into.end !== null && tok.map[0] > into.end) {
+    if (into.end !== null && blankBetween(into, into.end, tok.map[0], lines)) {
       into.item.meta = { ...into.item.meta, spread: true };
     }
     into.end = tok.map[1];
-    // Tight paragraphs are hidden, so one that is not makes the list a loose one.
-    // Only the item's own: one in a quote inside it is never hidden.
-    if (tok.type === "paragraph_open" && !tok.hidden) into.list.meta = { spread: true };
   }
 }
 
-/** A list with blank lines in it keeps them, on the list and on each item, as the file loader has it. */
-export function readListSpacing({ tokens }: MdCoreState): void {
+/** Is there a blank line between `into`'s last item and the one starting at `line`? */
+function gapBeforeItem(into: OpenList, line: number, lines: string[]): boolean {
+  // The item's last block says where it ended: a code block or a quote that
+  // runs up to this line holds the blank-looking lines before it. An item
+  // with no block in it has only the line itself to go by.
+  return blankBetween(into, into.end ?? line - 1, line, lines);
+}
+
+/**
+ * A nested list closed: what follows it in `parent`'s item is measured from
+ * the list's last block (an empty last item ends on its own line). Only for
+ * the item's own list: one inside a quote in the item ends where the quote does.
+ */
+function noteClosedList(closed: OpenList | undefined, parent: OpenList | undefined): void {
+  if (!closed || !parent?.item || closed.list.level !== parent.item.level + 1) return;
+  const emptyItemEnd = closed.item?.map ? closed.item.map[0] + 1 : null;
+  parent.end = closed.end ?? emptyItemEnd;
+}
+
+/**
+ * A list with blank lines in it keeps them as the file loader has it: on the
+ * list for a blank line between two of its items, on an item for one between
+ * two of its own blocks. markdown-it's own looseness is neither (one blank line
+ * anywhere makes every paragraph of the list loose), so it is not read.
+ */
+export function readListSpacing({ src, tokens }: MdCoreState): void {
+  const lines = src.split("\n");
   const open: OpenList[] = [];
+  let quotes = 0;
   for (const tok of tokens) {
+    if (tok.type === "blockquote_open") quotes++;
+    if (tok.type === "blockquote_close") quotes--;
     if (/^(?:bullet|ordered)_list_close$/.test(tok.type)) {
-      open.pop();
-      // Its lines run on over the blank ones after it, and what follows needs one there.
-      if (open.length > 0) open[open.length - 1].end = -1;
+      noteClosedList(open.pop(), open[open.length - 1]);
       continue;
     }
     const top = open[open.length - 1];
     if (top && tok.type === "list_item_open") {
-      // A blank line between items without a paragraph of their own.
-      if (tok.map && top.end !== null && top.end >= 0 && tok.map[0] > top.end) {
+      // A blank line between two items; the first item has none before it.
+      if (top.item && tok.map && gapBeforeItem(top, tok.map[0], lines)) {
         top.list.meta = { spread: true };
       }
       Object.assign(top, { item: tok, end: null });
-    } else if (top) noteItemBlock(top, tok);
+    } else if (top) noteItemBlock(top, tok, lines);
     if (/^(?:bullet|ordered)_list_open$/.test(tok.type)) {
-      open.push({ list: tok, item: null, end: null });
+      open.push({ list: tok, item: null, end: null, quotes });
     }
   }
 }

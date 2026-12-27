@@ -1,10 +1,8 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { looksLikeMarkdown, markdownToSlice } from "../../src/client/editor/utils/markdown-paste";
-import { xmlTextPlain } from "../../src/server/file-io/mdast-ydoc";
-import { makeMarkdownDoc } from "../helpers/ydoc-factory";
+import { type Leaf, loadedLeaves, pastedLeaves, spaced } from "./paste-parity-harness";
 
 /**
  * A pasted formula has to come out as the file loader would have read it, or
@@ -25,49 +23,8 @@ afterEach(() => {
   container.remove();
 });
 
-interface Leaf {
-  type: string;
-  text: string;
-  language: unknown;
-  mathFence: unknown;
-}
-
-function pasted(md: string): Leaf[] {
-  const out: Leaf[] = [];
-  const slice = markdownToSlice(md, editor.state.schema);
-  slice?.content.descendants((node) => {
-    if (!node.isTextblock) return true;
-    out.push({
-      type: node.type.name,
-      text: node.textContent,
-      language: node.attrs.language ?? null,
-      mathFence: node.attrs.mathFence ?? null,
-    });
-    return false;
-  });
-  return out;
-}
-
-function loaded(md: string): Leaf[] {
-  const doc = makeMarkdownDoc(md);
-  const out: Leaf[] = [];
-  const walk = (el: Y.XmlFragment | Y.XmlElement): void => {
-    for (const child of el.toArray()) {
-      if (!(child instanceof Y.XmlElement)) continue;
-      const kids = child.toArray();
-      if (kids.some((k) => k instanceof Y.XmlText) || kids.length === 0) {
-        out.push({
-          type: child.nodeName,
-          text: kids.map((k) => (k instanceof Y.XmlText ? xmlTextPlain(k) : "")).join(""),
-          language: child.getAttribute("language") ?? null,
-          mathFence: child.getAttribute("mathFence") ?? null,
-        });
-      } else walk(child);
-    }
-  };
-  walk(doc.getXmlFragment("default"));
-  return out;
-}
+const pasted = (md: string): Leaf[] => pastedLeaves(editor, md);
+const loaded = (md: string): Leaf[] => loadedLeaves(editor, md);
 
 describe("pasting math", () => {
   it.each([
@@ -87,10 +44,6 @@ describe("pasting math", () => {
     ["indented four spaces", "# Code\n\n    $$\n    x\n    $$"],
     ["inside code", "`$a\\,b$` and\n\n```\n$$\nx\n$$\n```"],
   ])("%s reads as the file loader reads it", (_name, md) => {
-    // A wrapped line pastes as a space; the loader keeps the line break. Inside
-    // a code block or a formula both keep it.
-    const spaced = (leaves: Leaf[]) =>
-      leaves.map((l) => (l.type === "codeBlock" ? l : { ...l, text: l.text.replace(/\n/g, " ") }));
     expect(spaced(pasted(md))).toEqual(spaced(loaded(md)));
   });
 
