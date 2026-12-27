@@ -1,0 +1,105 @@
+/**
+ * The read-back loop of an editable page's gaps (ADR-063 rule 1), shared by
+ * the product's plugin and the fidelity check (`scripts/pmd-fidelity/draw.ts`,
+ * which loads it into the page as `window.__readback`, so this module may
+ * import nothing at run time: the gap functions are passed in).
+ *
+ * Whole-page passes, never one read per gap: read every word with every gap
+ * at its glyph's own advance (an empty box for a word split in two runs);
+ * write every gap from each word's own width as if every earlier word sat at
+ * its record start; then `corrections` times read again and correct each gap
+ * by its own share of the miss; after a last read put each line back in the
+ * best state it was read in, so a line that swings between two states ends
+ * in the better one.
+ *
+ * Lengths are CSS px. A textual gap (separator text, written as the first
+ * character's letter-spacing) is given to `write` with its glyph's advance,
+ * so the caller sets `letter-spacing = width + marginStart - advance`.
+ */
+import type { GapStyle } from "./page-gaps.js";
+
+export interface ReadbackLine {
+  /** Each word's record start, CSS px from the page's left edge. */
+  xs: number[];
+  /** Per gap: separator text (true) or an empty box (false). */
+  textual: boolean[];
+}
+
+export interface ReadbackIO {
+  /** Every line's word starts and ends, as drawn now. */
+  read(): { starts: number[][]; ends: number[][] };
+  /** Draw gap `k` of line `line`; `advance` is the glyph's own for a textual gap, else null. */
+  write(line: number, k: number, gap: GapStyle, advance: number | null): void;
+}
+
+export interface GapFns {
+  snap64(v: number, zoom: number): number;
+  gapStyle(nextStart: number, end: number, zoom: number): GapStyle;
+  correctGap(gap: GapStyle, target: number, measured: number, zoom: number): GapStyle;
+}
+
+export interface ReadbackResult {
+  /** Per line, per gap: the style left drawn. */
+  gaps: GapStyle[][];
+  /** Per line, per gap: the textual gap's glyph advance (0 for a box). */
+  advances: number[][];
+  /** Per line: its worst start miss in the state left drawn, CSS px. */
+  worst: number[];
+}
+
+export function readBack(
+  lines: readonly ReadbackLine[],
+  io: ReadbackIO,
+  fns: GapFns,
+  snapZoom: number,
+  corrections: number,
+): ReadbackResult {
+  const { snap64, gapStyle, correctGap } = fns;
+  const first = io.read();
+  const advances = lines.map((l, i) =>
+    l.textual.map((t, k) => (t ? first.starts[i][k + 1] - first.ends[i][k] : 0)),
+  );
+  const put = (i: number, k: number, g: GapStyle) =>
+    io.write(i, k, g, lines[i].textual[k] ? advances[i][k] : null);
+  const gaps = lines.map((l, i) =>
+    l.textual.map((_, k) => {
+      const s = first.starts[i];
+      const from = k === 0 ? s[0] : snap64(l.xs[k], snapZoom);
+      const end = from + first.ends[i][k] - s[k];
+      const g = gapStyle(l.xs[k + 1], end, snapZoom);
+      put(i, k, g);
+      return g;
+    }),
+  );
+  const worstOf = (l: ReadbackLine, starts: number[]) =>
+    starts.reduce(
+      (w, x, k) => (k === 0 ? w : Math.max(w, Math.abs(x - snap64(l.xs[k], snapZoom)))),
+      0,
+    );
+  // Starts from the first write, so a line whose every read is NaN keeps it.
+  const best = lines.map((_, i) => ({ worst: Infinity, gaps: gaps[i].map((g) => ({ ...g })) }));
+  const score = (starts: number[][]) =>
+    lines.forEach((l, i) => {
+      const w = worstOf(l, starts[i]);
+      if (w < best[i].worst) best[i] = { worst: w, gaps: gaps[i].map((g) => ({ ...g })) };
+    });
+  for (let pass = 0; pass < corrections; pass++) {
+    const { starts } = io.read();
+    score(starts);
+    lines.forEach((l, i) =>
+      l.textual.forEach((_, k) => {
+        // Word k+1's miss includes the gaps before it, corrected in this same
+        // pass, so gap k takes only what word k+1 misses beyond word k.
+        const before = k === 0 ? 0 : snap64(l.xs[k], snapZoom) - starts[i][k];
+        gaps[i][k] = correctGap(gaps[i][k], l.xs[k + 1], starts[i][k + 1] + before, snapZoom);
+        put(i, k, gaps[i][k]);
+      }),
+    );
+  }
+  score(io.read().starts);
+  lines.forEach((l, i) => {
+    gaps[i] = best[i].gaps;
+    l.textual.forEach((_, k) => put(i, k, gaps[i][k]));
+  });
+  return { gaps, advances, worst: best.map((b) => b.worst) };
+}

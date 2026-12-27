@@ -50,24 +50,27 @@ export interface DrawOutput {
 }
 
 /**
- * `page-gaps.ts` as a script that sets `window.__gaps`, after a `__name`
+ * `page-gaps.ts` and `page-readback.ts` as a script that sets `window.__gaps`
+ * and `window.__readback`, after a `__name`
  * helper: tsx compiles `drawAndMeasure` with esbuild's keep-names, which calls
  * `__name` inside the function Playwright sends to the page.
  */
 export function gapsScript(): string {
-  const src = readFileSync("src/shared/pmd/page-gaps.ts", "utf8");
-  const gaps = transformSync(src, { loader: "ts", format: "iife", globalName: "__gaps" }).code;
-  return `var __name = (f) => f;\n${gaps}`;
+  const load = (file: string, globalName: string) =>
+    transformSync(readFileSync(file, "utf8"), { loader: "ts", format: "iife", globalName }).code;
+  const gaps = load("src/shared/pmd/page-gaps.ts", "__gaps");
+  const readback = load("src/shared/pmd/page-readback.ts", "__readback");
+  return `var __name = (f) => f;\n${gaps}\n${readback}`;
 }
 
 /** Read-and-correct passes after the first write (see the loop). */
 export const CORRECTIONS = 2;
 
 type Gaps = typeof import("../../src/shared/pmd/page-gaps.js");
+type Readback = typeof import("../../src/shared/pmd/page-readback.js");
 type GapStyleOf = import("../../src/shared/pmd/page-gaps.js").GapStyle;
 
 export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
-  const { gapStyle, correctGap } = (window as unknown as { __gaps: Gaps }).__gaps;
   const PX = 96 / 72;
   const failedFaces: number[] = [];
   const families: string[] = [];
@@ -126,8 +129,6 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     gaps: HTMLSpanElement[];
     /** Per gap: whether it is separator text (letter-spacing) rather than an empty box. */
     textual: boolean[];
-    /** Per textual gap: its first character's own advance, read with no letter-spacing. */
-    advance: number[];
     baseline: number;
   }
   const style = (run: DrawInput["runs"][number]) => {
@@ -150,7 +151,6 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
       refs: [],
       gaps: [],
       textual: [],
-      advance: [],
       baseline: first.baseline,
     };
     for (const id of ids) {
@@ -180,7 +180,6 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
           // A gap inside a run sits in the run's span; one across two runs sits between them.
           line.gaps.push(gap);
           line.textual.push(sep !== "");
-          line.advance.push(0);
         }
         if (k === 0) div.append(span);
         const t = document.createTextNode(w.text);
@@ -213,80 +212,39 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
     const o = origin();
     return { left: (b.left - o.left) / scale, right: (b.right - o.left) / scale };
   };
-  const set = (l: Line, k: number, g: { width: number; marginStart: number }) => {
+  const set = (l: Line, k: number, g: GapStyleOf, advance: number | null) => {
     const el = l.gaps[k];
-    if (l.textual[k]) {
-      el.style.letterSpacing = `${g.width + g.marginStart - l.advance[k]}px`;
+    if (advance !== null) {
+      el.style.letterSpacing = `${g.width + g.marginStart - advance}px`;
       return;
     }
     el.style.width = `${g.width}px`;
     el.style.marginInlineStart = `${g.marginStart}px`;
   };
 
-  // Pass 1: read every word and baseline, then write every gap and top. The
-  // reads are taken with every gap empty, so a word's end is read as its own
-  // width from wherever it will start: word 0 where its run's box put it, any
-  // later word at its record start, which the gaps before it aim for.
-  const { snap64 } = (window as unknown as { __gaps: Gaps }).__gaps;
-  const reads = lines.map((l) => ({
-    boxes: l.texts.map((t) => rect(t)),
-    base: (l.mark.getBoundingClientRect().bottom - origin().top) / scale,
-  }));
-  const styles = lines.map((l, i) => {
-    l.div.style.top = `${l.baseline * PX - reads[i].base}px`;
-    const boxes = reads[i].boxes;
-    return l.gaps.map((_, k) => {
-      // A textual gap was read at its glyph's own advance: the next word
-      // starts that far after this one ends.
-      if (l.textual[k]) l.advance[k] = boxes[k + 1].left - boxes[k].right;
-      const from = k === 0 ? boxes[0].left : snap64(l.xs[k] * PX, input.snapZoom);
-      const end = from + boxes[k].right - boxes[k].left;
-      const g = gapStyle(l.xs[k + 1] * PX, end, input.snapZoom);
-      set(l, k, g);
-      return g;
-    });
+  // Each line's top from its baseline mark, then the gaps by the shared
+  // read-back loop (`src/shared/pmd/page-readback.ts`).
+  lines.forEach((l) => {
+    const base = (l.mark.getBoundingClientRect().bottom - origin().top) / scale;
+    l.div.style.top = `${l.baseline * PX - base}px`;
   });
-  // Then twice: read every start again, and correct every gap by its own
-  // share of the miss. Word k+1's miss includes the gaps before it, and those
-  // are corrected in the same pass, so gap k takes only what word k+1 misses
-  // beyond word k (gap 0 takes all of word 1's: word 0 sits where its run's box
-  // does). Each read also scores every line by its worst start, and after a
-  // last read each line is put back in the best state it was read in, so a
-  // line that swings between two states ends in the better one. On Chromium
-  // the first write alone already lands every start (ADR rule 1).
-  const worstOf = (l: Line, starts: number[]) =>
-    starts.reduce(
-      (w, x, k) => (k === 0 ? w : Math.max(w, Math.abs(x - snap64(l.xs[k] * PX, input.snapZoom)))),
-      0,
-    );
-  // Starts from the first write, so a line whose every read is NaN keeps it
-  // (and is then judged a miss) rather than being given no styles at all.
-  const best = lines.map((_, i) => ({
-    worst: Infinity,
-    styles: styles[i].map((g) => ({ ...g })) as GapStyleOf[],
-  }));
-  const score = (starts: number[][]) =>
-    lines.forEach((l, i) => {
-      const w = worstOf(l, starts[i]);
-      if (w < best[i].worst) best[i] = { worst: w, styles: styles[i].map((g) => ({ ...g })) };
-    });
-  for (let pass = 0; pass < input.corrections; pass++) {
-    const starts = lines.map((l) => l.texts.map((t) => rect(t).left));
-    score(starts);
-    lines.forEach((l, i) =>
-      l.gaps.forEach((_, k) => {
-        const target = l.xs[k + 1] * PX;
-        const before = k === 0 ? 0 : snap64(l.xs[k] * PX, input.snapZoom) - starts[i][k];
-        styles[i][k] = correctGap(styles[i][k], target, starts[i][k + 1] + before, input.snapZoom);
-        set(l, k, styles[i][k]);
-      }),
-    );
-  }
-  score(lines.map((l) => l.texts.map((t) => rect(t).left)));
-  lines.forEach((l, i) => {
-    styles[i] = best[i].styles;
-    l.gaps.forEach((_, k) => set(l, k, styles[i][k]));
-  });
+  const { readBack } = (window as unknown as { __readback: Readback }).__readback;
+  readBack(
+    lines.map((l) => ({ xs: l.xs.map((x) => x * PX), textual: l.textual })),
+    {
+      read: () => {
+        const boxes = lines.map((l) => l.texts.map((t) => rect(t)));
+        return {
+          starts: boxes.map((b) => b.map((r) => r.left)),
+          ends: boxes.map((b) => b.map((r) => r.right)),
+        };
+      },
+      write: (i, k, g, advance) => set(lines[i], k, g, advance),
+    },
+    (window as unknown as { __gaps: Gaps }).__gaps,
+    input.snapZoom,
+    input.corrections,
+  );
   const ms = performance.now() - t0;
 
   const words = input.runs.map((r) => r.words.map(() => ({ start: 0, end: 0 })));
