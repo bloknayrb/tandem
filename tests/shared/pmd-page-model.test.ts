@@ -112,6 +112,36 @@ describe("blockModel", () => {
   it("refuses a non-finite x", () => {
     expect(blockModel("ab", [run(0, 1, [[0, 2, Number.NaN]])])).toBeNull();
   });
+
+  it("refuses a run whose page, baseline or size readRuns would not admit", () => {
+    const ok = run(0, 1, [[0, 2, 0]]);
+    expect(blockModel("ab", [ok])).not.toBeNull();
+    for (const bad of [
+      { page: -1 },
+      { page: 0.5 },
+      { baseline: Number.NaN },
+      { size: 0 },
+      { size: 2_000_000 },
+      { size: Number.POSITIVE_INFINITY },
+    ])
+      expect(blockModel("ab", [{ ...ok, ...bad }])).toBeNull();
+  });
+
+  it("refuses a word that starts inside a character, and margins cover a whole one", () => {
+    const astral = "x\u{1d466}z";
+    // Split after the surrogate pair's first half, or before a combining mark.
+    expect(blockModel(astral, [run(0, 1, [[0, 2, 0]]), run(0, 1, [[2, 2, 9_000]], 1)])).toBeNull();
+    expect(
+      blockModel("e\u0301t", [run(0, 1, [[0, 1, 0]]), run(0, 1, [[1, 2, 9_000]], 1)]),
+    ).toBeNull();
+    // A word that starts on the astral letter: its margin covers both halves.
+    const m = blockModel(astral, [run(0, 1, [[0, 1, 0]]), run(0, 1, [[1, 3, 9_000]], 1)]);
+    expect(m).not.toBeNull();
+    expect(pieces(m!, "k")).toContainEqual({ kind: "margin", at: 1, to: 3, id: "k-g0-0" });
+    // And a line that starts with a letter and its accent keeps the two together.
+    const accent = blockModel("e\u0301t", [run(0, 1, [[0, 3, 0]])]);
+    expect(pieces(accent!, "k")).toContainEqual({ kind: "margin", at: 0, to: 2, id: "k-l0" });
+  });
 });
 
 describe("pieces", () => {
@@ -126,7 +156,7 @@ describe("pieces", () => {
     const p = pieces(m, "k");
     expect(p).toContainEqual({ kind: "gap", at: 3, id: "k-g0-0" });
     expect(p.filter((x) => x.kind === "zero").map((x) => (x as { at: number }).at)).toEqual([4, 5]);
-    expect(p).toContainEqual({ kind: "margin", at: 0, id: "k-l0" });
+    expect(p).toContainEqual({ kind: "margin", at: 0, to: 1, id: "k-l0" });
     expect(p).toContainEqual({ kind: "run", from: 0, to: 9, run: 0 });
   });
 
@@ -146,7 +176,7 @@ describe("pieces", () => {
     const text = "unbolded";
     const m = blockModel(text, [run(0, 1, [[0, 2, 0]]), run(0, 1, [[2, 6, 9_000]], 1)])!;
     const p = pieces(m, "k");
-    expect(p).toContainEqual({ kind: "margin", at: 2, id: "k-g0-0" });
+    expect(p).toContainEqual({ kind: "margin", at: 2, to: 3, id: "k-g0-0" });
     expect(p).toContainEqual({ kind: "run", from: 0, to: 2, run: 0 });
     expect(p).toContainEqual({ kind: "run", from: 2, to: 8, run: 1 });
   });

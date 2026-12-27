@@ -107,7 +107,10 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
   // "n" where a face has it, else each run's first character in its own face.
   const candidates: [number, string][] = [
     ...families.map((_, i): [number, string] => [i, "n"]),
-    ...input.runs.map((r): [number, string] => [r.face, Array.from(r.words[0]?.text ?? " ")[0]]),
+    ...input.runs.map((r): [number, string] => [
+      r.face,
+      Array.from(r.words[0]?.text ?? "")[0] ?? " ",
+    ]),
   ];
   const probeGlyph = candidates.find(
     ([f, ch]) => ch.trim() !== "" && !failedFaces.includes(f) && holds(families[f], ch),
@@ -232,11 +235,14 @@ export async function drawAndMeasure(input: DrawInput): Promise<DrawOutput> {
         if (k === 0) div.append(span);
         if (splitGap) {
           const gap = splitGap;
-          const [head, ...rest] = Array.from(w.text);
+          // The first character as page-model's `charEnd` takes it: a whole
+          // code point and the combining marks after it.
+          const head = /^.\p{M}*/su.exec(w.text)?.[0] ?? w.text;
+          const rest = w.text.slice(head.length);
           const from = document.createTextNode(head);
           gap.append(from);
           span.append(gap);
-          const to = rest.length ? document.createTextNode(rest.join("")) : from;
+          const to = rest.length ? document.createTextNode(rest) : from;
           if (to !== from) span.append(to);
           line.texts.push({ from, to });
         } else {

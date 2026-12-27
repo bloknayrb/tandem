@@ -70,6 +70,8 @@ export interface ModelBlock {
   lines: ModelLine[];
   /** The block's text length: gap characters before its first word or after its last are drawn with no width. */
   length: number;
+  /** The block's text, as `blockModel` was given it. */
+  text: string;
 }
 
 /**
@@ -94,7 +96,7 @@ export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock |
   const runs: ModelRun[] = [];
   const byLine = new Map<string, ModelLine>();
   for (const r of wire) {
-    if (r.words.length === 0) return null;
+    if (r.words.length === 0 || !runInRange(r)) return null;
     const run =
       runs.push({
         face: r.face,
@@ -118,7 +120,47 @@ export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock |
   const lines = [...byLine.values()];
   for (const l of lines) l.words.sort((a, b) => a.from - b.from);
   lines.sort((a, b) => a.words[0].from - b.words[0].from);
-  return inOrder(text, lines) ? { runs, lines, length: text.length } : null;
+  return inOrder(text, lines) ? { runs, lines, length: text.length, text } : null;
+}
+
+/**
+ * The run's page, baseline and size as `readRuns` admits them (sizes 1 to
+ * 1000 pt, in thousandths): a block whose run is outside them is refused here,
+ * so no builder downstream sees a NaN or a zero size.
+ */
+function runInRange(r: WireRun): boolean {
+  return (
+    Number.isInteger(r.page) &&
+    r.page >= 0 &&
+    Number.isFinite(r.baseline) &&
+    Number.isFinite(r.size) &&
+    r.size >= 1000 &&
+    r.size <= 1_000_000
+  );
+}
+
+/**
+ * A word must start on a whole character: not on the second half of a
+ * surrogate pair, and not on a combining mark (either would mean the record
+ * split one character between two words or runs).
+ */
+function startsWhole(text: string, at: number): boolean {
+  const c = text.charCodeAt(at);
+  if (c >= 0xdc00 && c <= 0xdfff) return false;
+  return !/^\p{M}/u.test(text.slice(at, at + 1));
+}
+
+/**
+ * The end of the character starting at `at`: its whole code point and the
+ * combining marks after it, so a decoration over a word's first character
+ * neither splits a surrogate pair nor parts a letter from its accent.
+ */
+export function charEnd(text: string, at: number): number {
+  const cp = text.codePointAt(at);
+  let end = at + (cp !== undefined && cp > 0xffff ? 2 : 1);
+  while (end < text.length && /^\p{M}/u.test(String.fromCodePoint(text.codePointAt(end) ?? 0)))
+    end += (text.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
+  return end;
 }
 
 /** One wire word checked against the block's text, or null to refuse the block. */
@@ -130,6 +172,7 @@ function modelWord(
   if (!Number.isInteger(offset) || !Number.isInteger(length) || length < 1) return null;
   if (offset < 0 || offset + length > text.length || !Number.isFinite(x)) return null;
   if (flags & WORD_HYPHEN) return null;
+  if (!startsWhole(text, offset)) return null;
   return { from: offset, to: offset + length, x: x * PX_PER_MILLI, run };
 }
 
@@ -177,8 +220,12 @@ export type Piece =
   | { kind: "gap"; at: number; id: string }
   /** A gap character drawn with no width: a gap's others, and the break space at a line's end. */
   | { kind: "zero"; at: number }
-  /** A word's first character carrying a margin: a line's x, or the `none` gap of a word split in two runs. */
-  | { kind: "margin"; at: number; id: string }
+  /**
+   * A word's first character, `at` to `to` (`charEnd`: a whole code point and
+   * its combining marks), carrying a margin: a line's x, or the `none` gap of
+   * a word split in two runs.
+   */
+  | { kind: "margin"; at: number; to: number; id: string }
   /** The block spacer before a line other than the first: its height is `id`. */
   | { kind: "break"; at: number; id: string }
   /** The zero-size baseline mark at a line's start, read back for its baseline. */
@@ -192,13 +239,19 @@ export type Piece =
  * space after it.
  */
 export function pieces(block: ModelBlock, prefix: string): Piece[] {
+  const { text } = block;
   const out: Piece[] = [];
   block.lines.forEach((line, li) => {
     const first = line.words[0];
     const next = block.lines[li + 1]?.words[0];
     if (li > 0) out.push({ kind: "break", at: first.from, id: `${prefix}-s${li}` });
     out.push({ kind: "mark", at: first.from, id: `${prefix}-m${li}` });
-    out.push({ kind: "margin", at: first.from, id: `${prefix}-l${li}` });
+    out.push({
+      kind: "margin",
+      at: first.from,
+      to: charEnd(text, first.from),
+      id: `${prefix}-l${li}`,
+    });
     // Gap characters before the block's first word ride in its first run, drawn with no width.
     let runStart = li === 0 ? 0 : first.from;
     if (li === 0) for (let p = 0; p < first.from; p++) out.push({ kind: "zero", at: p });
@@ -215,7 +268,7 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
       }
       const id = `${prefix}-g${li}-${k}`;
       if (gapEnd === w.to) {
-        out.push({ kind: "margin", at: after.from, id });
+        out.push({ kind: "margin", at: after.from, to: charEnd(text, after.from), id });
         return;
       }
       out.push({ kind: "gap", at: w.to, id });

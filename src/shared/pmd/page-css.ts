@@ -63,11 +63,13 @@ function px(v: number): string {
   return `${Number(v.toFixed(6))}px`;
 }
 
-/** A face's generated family, checked again here so no other text reaches CSS. */
+/** A run's colour, as `readRuns` admits it: RGB or RGBA hex. */
 const COLOUR = /^[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
+/** An OpenType feature tag. */
 const TAG = /^[a-z0-9]{4}$/;
 
 export function runCss(run: ModelRun, family: string): Declarations {
+  // The face's generated family, checked again here so no other text reaches CSS.
   if (!PMD_FACE_FAMILY.test(family)) throw new RangeError("bad family");
   if (!COLOUR.test(run.colour)) throw new RangeError("bad colour");
   const features = run.features.map(([tag, value]) => {
