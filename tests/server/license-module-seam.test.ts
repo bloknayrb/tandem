@@ -100,11 +100,18 @@ describe("licence module seam (#1521)", () => {
         "src/server/acp/gates.ts",
         "src/server/acp/server-wiring.ts",
         "src/server/acp/supervisor.ts",
+        // The chat write choke point (`appendClaudeChatMessage`), moved here from
+        // `mcp/awareness.ts` by the tech-debt plan's step D1.
+        "src/server/chat/writes.ts",
         "src/server/codex-wake/index.ts",
         "src/server/events/queue.ts",
         "src/server/events/sse.ts",
         "src/server/events/wake-socket.ts",
         "src/server/launcher/api-routes.ts",
+        // Type-only (`AiRefusal`): the supervisor's options and its refusal
+        // error, moved out of supervisor.ts (tech-debt plan D4 step 0).
+        "src/server/launcher/supervisor-options.ts",
+        "src/server/launcher/supervisor-types.ts",
         "src/server/launcher/supervisor.ts",
         "src/server/local-model/collaborator.ts",
         "src/server/mcp/awareness.ts",

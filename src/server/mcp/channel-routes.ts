@@ -9,6 +9,11 @@ import {
 import { CLAUDE_SESSION_HEADER, normalizeSessionId } from "../../shared/cli-runtime.js";
 import { CTRL_ROOM } from "../../shared/constants.js";
 import { ChannelErrorCodeSchema } from "../../shared/types.js";
+import {
+  appendClaudeChatMessage,
+  notifyTandemReply,
+  REPLY_TO_UNMATCHED_WARNING,
+} from "../chat/writes.js";
 import { closeMessageDeliveryRound } from "../events/delivery-state.js";
 import { recordPushConsumerEvent } from "../events/push-liveness.js";
 import { sseHandler } from "../events/sse.js";
@@ -18,12 +23,7 @@ import { clearCtrlChatDurably } from "../session/manager.js";
 import { channelReplyGate, greetingTransportBound, type ReplyGate } from "../sessions/ownership.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import type { Handler } from "./api-routes.js";
-import {
-  appendClaudeChatMessage,
-  markUserChatRead,
-  notifyTandemReply,
-  REPLY_TO_UNMATCHED_WARNING,
-} from "./awareness.js";
+import { markUserChatRead } from "./awareness.js";
 import { smallBody } from "./body-parsers.js";
 import { getCurrentDoc, getOpenDocs } from "./document.js";
 import { isGreetingReply } from "./greeting-reply.js";

@@ -32,7 +32,8 @@ import {
 import type { TandemEvent } from "../../../src/server/events/types.js";
 import type { IntegrationsFile } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
-import { createSupervisor, type Supervisor } from "../../../src/server/launcher/supervisor.js";
+import { createSupervisor } from "../../../src/server/launcher/supervisor.js";
+import type { Supervisor } from "../../../src/server/launcher/supervisor-types.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import {
   __resetChatAnswererForTests,

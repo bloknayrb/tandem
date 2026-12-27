@@ -28,13 +28,13 @@ import {
   type RunFileAcl,
   TANDEM_PLUGIN_KEY_MAX_LENGTH,
 } from "../../../src/server/launcher/run-files.js";
+import { buildClaudeArgs } from "../../../src/server/launcher/spawn-args.js";
+import { createSupervisor as createRealSupervisor } from "../../../src/server/launcher/supervisor.js";
 import {
-  buildClaudeArgs,
-  createSupervisor as createRealSupervisor,
   LicenseRefusedError,
   RunFileGuardError,
   type Supervisor,
-} from "../../../src/server/launcher/supervisor.js";
+} from "../../../src/server/launcher/supervisor-types.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import {
   judgeBind,

@@ -100,7 +100,7 @@ import {
 } from "./route-responses.js";
 import { resolveRouteCwd } from "./safe-cwd.js";
 import { readLauncherSettings, SettingsNewerError, updateLauncherSettings } from "./settings.js";
-import { LicenseRefusedError, RunFileGuardError, type Supervisor } from "./supervisor.js";
+import { LicenseRefusedError, RunFileGuardError, type Supervisor } from "./supervisor-types.js";
 
 /**
  * Single-use nonce gate for mutating launcher routes.

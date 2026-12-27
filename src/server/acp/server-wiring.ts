@@ -4,7 +4,7 @@ import { type AcpAgentKind, TANDEM_ACP_HANDLE_HEADER } from "../../shared/acp/co
 import { isStoreReadOnly } from "../annotations/store.js";
 import { childEnv } from "../launcher/child-env.js";
 import { resolveLauncherReaperPath } from "../launcher/reaper-path.js";
-import { type Supervisor } from "../launcher/supervisor.js";
+import type { Supervisor } from "../launcher/supervisor-types.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import type { McpSessionEntry } from "../mcp/transport-registry.js";

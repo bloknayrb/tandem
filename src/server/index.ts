@@ -25,6 +25,7 @@ import { dropAppImageMediaEnv } from "./appimage-env.js";
 import { loadOrCreateToken, readTokenAtStartup } from "./auth/token-store.js";
 import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check.js";
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
+import { onTandemReply } from "./chat/writes.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
 import { lookForCodexWork } from "./codex-wake/index.js";
@@ -57,7 +58,6 @@ import {
   documentWaiting,
   handOverDocumentInbox,
   oldestDocumentWaiting,
-  onTandemReply,
   ownershipChatSide,
 } from "./mcp/awareness.js";
 import {
@@ -189,7 +189,7 @@ const wsPort = parseInt(process.env.TANDEM_PORT || String(DEFAULT_WS_PORT), 10);
 const mcpPort = parseInt(process.env.TANDEM_MCP_PORT || String(DEFAULT_MCP_PORT), 10);
 
 let httpServer: Server | null = null;
-let launcherSupervisor: import("./launcher/supervisor.js").Supervisor | null = null;
+let launcherSupervisor: import("./launcher/supervisor-types.js").Supervisor | null = null;
 let launcherUnavailableReason: import("../shared/launcher/contract.js").LauncherUnavailableReason =
   resolveInitialLauncherReason(process.env, transportMode);
 
