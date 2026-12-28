@@ -206,6 +206,7 @@ describe("App.svelte mounts whole under happy-dom", () => {
     // #1431), and the stack sits right after the title bar, because the action
     // that measures it reads its bottom edge.
     const stack = target.querySelector('[data-testid="banner-stack"]');
+    expect(stack).not.toBeNull();
     expect(testIds(stack as Element).filter((id) => id !== "banner-stack")).toEqual([
       "pending-update-banner-live",
       "updater-banner-live",
