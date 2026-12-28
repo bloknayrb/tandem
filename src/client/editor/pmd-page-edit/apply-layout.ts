@@ -111,7 +111,7 @@ export async function applyPageLayout(
   const sized = pageCountReason(pages);
   if (sized) return refuse(sized);
   const faceSet = await loadFaces(documentId, pages.key, alive);
-  if (faceSet.kind === "refused") return refuse(faceSet.reason);
+  if (faceSet.kind !== "loaded") return faceSet;
   const runs = await loadAllRuns(documentId, pages.key, pages.pages);
   if (!runs || runs.key !== pages.key) return refuse("runs");
   if (!alive() || editor.isDestroyed) return refuse("stale");
@@ -182,9 +182,14 @@ async function loadFaces(
   documentId: string,
   key: string,
   alive: () => boolean,
-): Promise<{ kind: "loaded"; set: string } | { kind: "refused"; reason: Reason }> {
+): Promise<
+  { kind: "loaded"; set: string } | { kind: "refused"; reason: Reason } | { kind: "busy" }
+> {
   const faces = await syncPmdFaces(documentId, key, alive);
-  if (faces !== "loaded") return { kind: "refused", reason: faces === "stale" ? "stale" : "faces" };
+  // Overtaken by another sync of the same document's faces (the pages
+  // session's, on its own new layout): asked again, not counted as a refusal.
+  if (faces === "stale") return alive() ? { kind: "busy" } : { kind: "refused", reason: "stale" };
+  if (faces !== "loaded") return { kind: "refused", reason: "faces" };
   // A swap before dispatch is caught against this.
   const set = heldFaceSet(documentId);
   return set === null ? { kind: "refused", reason: "faces" } : { kind: "loaded", set };

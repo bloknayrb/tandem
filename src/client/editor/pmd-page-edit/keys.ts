@@ -294,6 +294,10 @@ export function keepsHidden(
 
 /** Whether a paired heading's hidden `{#id}` still ends that heading after `tr`. */
 function tailKept(tr: Transaction, t: TailedBlock): boolean {
+  // Unchanged where it starts (an empty block after it joined into it, which
+  // maps its end as deleted, changes nothing of it).
+  const start = tr.mapping.mapResult(t.pos, -1);
+  if (!start.deleted && tr.doc.nodeAt(start.pos)?.eq(t.node)) return true;
   // Found by its end, where the id is: Enter at its start puts a new block
   // before it, and a split keeps the id in whichever part ends there.
   const end = tr.mapping.mapResult(t.pos + t.node.nodeSize, -1);

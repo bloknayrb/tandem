@@ -1,4 +1,5 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { StepMap } from "@tiptap/pm/transform";
 
 /**
  * Where each top-level block start of `before` went in `after`, matched by
@@ -51,4 +52,27 @@ function starts(doc: PmNode): { node: PmNode; pos: number }[] {
   const out: { node: PmNode; pos: number }[] = [];
   doc.forEach((node, pos) => out.push({ node, pos }));
   return out;
+}
+
+/**
+ * A y-sync change as one replaced range: from the end of the unchanged
+ * blocks at the start to the start of the unchanged ones at the end.
+ * Decorations in the unchanged blocks map through it; the rest are dropped.
+ */
+export function syncStepMap(before: PmNode, after: PmNode): StepMap {
+  const a = starts(before);
+  const b = starts(after);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head].node.eq(b[head].node)) head++;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail].node.eq(b[b.length - 1 - tail].node)
+  )
+    tail++;
+  const from = head < a.length ? a[head].pos : before.content.size;
+  const oldEnd = tail > 0 ? a[a.length - tail].pos : before.content.size;
+  const newEnd = tail > 0 ? b[b.length - tail].pos : after.content.size;
+  return new StepMap([from, oldEnd - from, newEnd - from]);
 }

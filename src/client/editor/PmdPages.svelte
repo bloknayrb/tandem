@@ -414,12 +414,13 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
         data-testid="pmd-view-switch-edit"
         aria-pressed={mode === "edit"}
         title="Edit the text where it sits on its pages"
+        disabled={!editor || editor.isDestroyed}
         onclick={() => pick("edit")}>Edit on page</button
       >
     {/if}
   </div>
   {#if editNote}
-    <p class="pmd-edit-note" role="status" data-testid="pmd-edit-note">{editNote}</p>
+    <p class="pmd-edit-note" class:beside role="status" data-testid="pmd-edit-note">{editNote}</p>
   {/if}
 
   {#if mode === "pages"}
@@ -574,10 +575,27 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
   }
 
   .pmd-edit-note {
-    margin: 4px 0 0;
+    /* Out of the column's flex row (the host is display: contents), just
+       above the view switch, like everything else this view places. */
+    position: absolute;
+    bottom: 100px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 3;
+    width: max-content;
+    max-width: min(480px, calc(100% - 32px));
+    margin: 0;
+    padding: 4px 10px;
+    border: 1px solid var(--tandem-border);
+    border-radius: var(--tandem-r-pill);
+    background: var(--tandem-surface);
     color: var(--tandem-fg-muted);
     font-size: 12px;
     text-align: center;
+  }
+
+  .pmd-edit-note.beside {
+    left: 25%;
   }
 
   .pmd-pages-actions {

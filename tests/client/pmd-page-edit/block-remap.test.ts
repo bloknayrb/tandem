@@ -1,7 +1,7 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
-import { blockRemap } from "../../../src/client/editor/pmd-page-edit/block-remap";
+import { blockRemap, syncStepMap } from "../../../src/client/editor/pmd-page-edit/block-remap";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -42,5 +42,15 @@ describe("blockRemap", () => {
     const m = blockRemap(a, b);
     // Two new blocks against one removed: the removed one is gone.
     expect(pa.map(m)).toEqual([pb[0], null, pb[2], pb[4]]);
+  });
+
+  it("maps a y-sync change as the changed blocks between the unchanged ones", () => {
+    const a = doc("<p>a</p><p>bb</p><p>c</p>");
+    const b = doc("<p>a</p><p>bbbbb</p><p>c</p>");
+    const m = syncStepMap(a, b);
+    const [p0, p1, p2] = starts(a);
+    expect(m.map(p0 + 1)).toBe(starts(b)[0] + 1); // inside "a": unchanged
+    expect(m.map(p2 + 1)).toBe(starts(b)[2] + 1); // inside "c": shifted
+    expect(m.mapResult(p1 + 1).deleted).toBe(true); // inside the changed block
   });
 });

@@ -27,13 +27,14 @@ import {
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
+import { Mapping } from "@tiptap/pm/transform";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
-import { blockRemap } from "./block-remap.js";
+import { blockRemap, syncStepMap } from "./block-remap.js";
 import {
   deletesTail,
   enterAtTail,
@@ -231,9 +232,11 @@ function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageE
   const move = (pos: number | null) =>
     remap ? (pos === null ? null : remap(pos)) : mapPos(tr, pos);
   const paired = pairedBlocks(tr.doc, old.layout.applied);
-  const again = synced ? new Map(paired.map((b) => [b.prefix, b.pos])) : null;
+  // A block that pairs is where it pairs now (Enter at its start moves it
+  // past the new empty block, which a mapped start would stay on).
+  const again = new Map(paired.map((b) => [b.prefix, b.pos]));
   const flowing = new Map(
-    [...old.flowing].map(([p, pos]) => [p, again?.get(p) ?? move(pos) ?? null]),
+    [...old.flowing].map(([p, pos]) => [p, again.get(p) ?? move(pos) ?? null]),
   );
   const collapsed = old.collapsed.map(move);
   const placed = new Set(paired.map((b) => b.prefix));
@@ -242,8 +245,11 @@ function applyTr(tr: Transaction, old: PageEditState, composing: boolean): PageE
   // there would redraw the text being composed. Any transaction then (a
   // remote one carries no composition meta) maps instead.
   const mapped = composing || !!tr.getMeta("composition");
+  // A y-sync replace maps every decoration deleted: it is mapped as the
+  // change of the blocks between the unchanged ones at each end instead.
+  const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
   const decos = mapped
-    ? old.decos.map(tr.mapping, tr.doc)
+    ? old.decos.map(through, tr.doc)
     : build(tr.doc, old.layout, flowing, collapsed, runs, paired);
   return { layout: old.layout, flowing, collapsed, runs, decos, mapped };
 }

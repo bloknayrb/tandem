@@ -266,4 +266,17 @@ describe("pmdPageEditPlugin", () => {
   it("shows a section collapsed in the Text view while the mode is on", () => {
     expect(MODE_CSS).toContain(".tandem-heading-collapsed-hidden { display: revert !important; }");
   });
+
+  it("follows a paired block that Enter at its start moved, so its runs stay its own", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const b = topBlocks(e.state.doc)[1].pos;
+    e.view.dispatch(e.state.tr.split(b + 1)); // Enter at the start of "three four"
+    const moved = topBlocks(e.state.doc)[2].pos;
+    expect(pmdPageEditKey.getState(e.state)!.flowing.get("pe1")).toBe(moved);
+    e.view.dispatch(e.state.tr.insertText("x", moved + 3));
+    const st = pmdPageEditKey.getState(e.state)!;
+    expect(st.flowing.get("pe1")).toBe(moved);
+    expect(st.runs.get("pe1")?.[0].from).toBe(moved + 1);
+  });
 });

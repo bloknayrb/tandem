@@ -193,6 +193,13 @@ describe("what the reader cannot see", () => {
     expect(keepsHidden(ts.tr.delete(0, 9), [], tails)).toBe(true);
   });
 
+  it("lets an empty block after a tailed heading join back into it", () => {
+    const d3 = schema.node("doc", null, [p("Ab {#x}"), p("")]);
+    const t3 = tailedBlocks(d3, [{ pos: 0, model: tailed }]);
+    const st3 = EditorState.create({ doc: d3 });
+    expect(keepsHidden(st3.tr.join(9), [], t3)).toBe(true);
+  });
+
   it("Enter at the drawn end opens a paragraph after the heading", () => {
     const at4 = EditorState.create({ doc: d, selection: TextSelection.create(d, 4) });
     const tr = enterAtTail(at4, [{ pos: 0, model: tailed }]);
