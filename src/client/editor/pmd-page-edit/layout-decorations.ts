@@ -188,14 +188,18 @@ export function layoutSpecs(
       out.push(...blockSpecs(b.model, b.prefix, b.pos));
       return;
     }
+    // A collapsed block carries nothing, even if a flowing start mapped onto it
+    // (a remote join into it): the drawing shows its text, so drawn again it
+    // would show twice (rule 4), and `disturbersOf` counts it as hidden too.
+    // The base sheet collapses every top-level block that is neither paired
+    // (it holds spacers), flowing nor free.
+    if (hidden.has(pos)) return;
     const flow = (flowsAt.get(pos) ?? []).flatMap((prefix) =>
       flowingSpecs(applied, prefix, pos, node, runs),
     );
     out.push(...flow);
-    // A collapsed block carries nothing: the base sheet collapses every
-    // top-level block that is neither paired (it holds spacers), flowing nor
-    // free. Anything else is free, so the caret can go there.
-    if (!hidden.has(pos) && flow.length === 0) out.push(freeSpec(node, pos));
+    // Anything else is free, so the caret can go there.
+    if (flow.length === 0) out.push(freeSpec(node, pos));
   });
   return out;
 }

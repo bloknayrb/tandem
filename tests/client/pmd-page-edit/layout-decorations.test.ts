@@ -95,6 +95,17 @@ describe("layoutSpecs", () => {
     );
   });
 
+  it("a collapsed block a flowing start mapped onto stays collapsed", () => {
+    // A remote join of a paired block into the unpaired block before it: the
+    // drawing shows that block's text, so drawing it again would show it twice.
+    const e = editor("<p>one two</p><p>three four</p><p>five</p>");
+    const applied = apply(e);
+    e.commands.insertContentAt(topBlocks(e.state.doc)[1].pos + 3, "x"); // pe1 no longer pairs
+    const third = topBlocks(e.state.doc)[2].pos;
+    const specs = layoutSpecs(e.state.doc, applied, new Map([["pe1", third]]), [third]);
+    expect(specs.filter((s) => (s.type === "widget" ? s.at : s.from) >= third)).toEqual([]);
+  });
+
   it("a block whose model was refused gets nothing", () => {
     const e = editor("<p>one two</p><p>three four</p>");
     const applied = apply(e);

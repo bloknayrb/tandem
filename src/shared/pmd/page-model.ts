@@ -304,7 +304,10 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
   block.lines.forEach((line, li) => {
     const first = line.words[0];
     const next = block.lines[li + 1]?.words[0];
-    out.push({ kind: "break", at: first.from, id: `${prefix}-s${li}` });
+    // Line 0's spacer comes before any gap characters ahead of the first word:
+    // after them, a block-level spacer would push them onto a line box of their
+    // own above line 0.
+    out.push({ kind: "break", at: li === 0 ? 0 : first.from, id: `${prefix}-s${li}` });
     out.push({ kind: "mark", at: first.from, id: `${prefix}-m${li}` });
     out.push({
       kind: "margin",
