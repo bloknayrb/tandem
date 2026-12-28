@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import fs from "fs";
 import path from "path";
 import { estimateHeightPx } from "../../src/client/panels/marginPressure";
 import { TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
@@ -494,6 +495,65 @@ test("PR2: Claude cannot make a note bubble expose replies (ADR-027)", async ({ 
     })
     .toBe("0");
   await expect(bubble).toBeVisible();
+});
+
+test("a .pmd file's own comments show once, in the right margin", async ({ page }) => {
+  // They are private notes AND imports, and were drawn on both sides.
+  const filePath = path.join(tmpDir, "plan.pmd");
+  fs.writeFileSync(
+    filePath,
+    [
+      "%PMD-0.1",
+      "%PMD:meta",
+      "title: Plan",
+      "%PMD:body",
+      "Then we rest.",
+      "",
+      "We ship on Friday.",
+      "%PMD:comments",
+      '::: comment {#q at=3 quote="Friday" by="Sam Quill" date=2026-10-06}',
+      "Is Friday safe?",
+      ":::",
+      "",
+      '::: comment {#all by="Sam Quill" date=2026-10-08}',
+      "Reads well.",
+      ":::",
+      "%PMD:end",
+      "",
+    ].join("\n"),
+    "utf-8",
+  );
+  await mcp.callTool("tandem_open", { filePath });
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toContainText("We ship on Friday.", { timeout: 10_000 });
+  await setMarginView(page, true);
+
+  const bubbles = page.locator("[data-testid^='margin-bubble-']");
+  const left = page.locator("[data-testid='margin-column-left']");
+  const right = page.locator("[data-testid='margin-column-right']");
+  for (const text of ["Is Friday safe?", "Reads well."]) {
+    await expect(right.locator(bubbles).filter({ hasText: text })).toHaveCount(1);
+    await expect(bubbles.filter({ hasText: text })).toHaveCount(1);
+  }
+  // Nothing belongs on the left, so its track is not reserved either.
+  await expect(left).toHaveCount(0);
+
+  // The user's own note still goes left, alone.
+  await seedNoteViaPopup(page, "my own note");
+  await expect(left.locator(bubbles)).toHaveCount(1);
+  await expect(left.locator(bubbles)).toContainText("my own note");
+  await expect(right.locator(bubbles)).toHaveCount(2);
+
+  // In the narrowest band each is a dot, not a clipped "From: Sam Quill".
+  await page.setViewportSize({ width: 750, height: 800 });
+  const card = right.locator(".is-density-stub").first();
+  await expect(card).toBeVisible();
+  await expect(right.locator("[data-testid^='annotation-import-byline-']:visible")).toHaveCount(0);
+  const dot = await card
+    .locator(".ach-author")
+    .evaluate((el) => getComputedStyle(el, "::before").width);
+  expect(dot).toBe("6px");
+  expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test("tab switch: bubbles rebind to the active doc's annotations", async ({ page }) => {

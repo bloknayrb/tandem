@@ -648,8 +648,10 @@ function onCardMouseDown(event: MouseEvent) {
      to overstate it:
        - the card root's `aria-label` prefixes "private " at every density
          (`getCardLabel`), which is the accessibility answer;
-       - in the margin, notes render in the LEFT column and comments in the
-         right (`marginSides.ts`), and that split is density-independent —
+       - in the margin, the user's own notes render in the LEFT column and
+         comments in the right (`marginSides.ts`; a file's own comments are
+         notes on the right, and carry no dot), and that split is
+         density-independent —
          so it, not this ring, is what actually carries the signal in the one
          band where `.ach-type` is hidden;
        - at full/compact/clamped there is also the Private pill and the lock
@@ -719,11 +721,23 @@ function onCardMouseDown(event: MouseEvent) {
   }
   /* font-size:0 collapses the author label + "(edited)" text to nothing; the
      6px `.ach-dot` keeps its explicit dimensions, so the dot survives as the
-     pip. (Imports never reach stub density — see cardDensity — and carry no
-     dot, so this only ever shows a user/claude dot.) */
+     pip. */
   .is-density-stub :global(.ach-author) {
     font-size: 0;
     gap: 0;
+  }
+  /* A card shown under a colleague's name has a "From:" line and no dot. The
+     line doesn't fit here, so it goes, and a grey dot stands in. */
+  .is-density-stub :global([data-testid^="annotation-import-byline-"]) {
+    display: none;
+  }
+  .is-density-stub :global(.ach-author:not(:has(.ach-dot)))::before {
+    content: "";
+    box-sizing: border-box;
+    width: 6px;
+    height: 6px;
+    border: 1.5px solid var(--tandem-fg-subtle);
+    border-radius: var(--tandem-r-circle);
   }
   /* `.ach-time` carries an explicit font-size that overrides the parent's
      `font-size: 0`, so it must be hidden directly in stub mode — otherwise
