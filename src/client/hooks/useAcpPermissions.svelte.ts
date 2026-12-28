@@ -88,6 +88,21 @@ export function createAcpPermissionsStore(opts: {
       source.close();
       source = null;
     }
+    // The agent went away, and its requests with it. Kept, the unread badge
+    // would go on counting them and name a null agent. A hidden tab keeps its
+    // list: the same agent still holds those requests.
+    if (getAgent() === null) {
+      seenIds = new Set();
+      pending = [];
+      waiting = 0;
+      announcement = "";
+      error = null;
+    }
+  }
+
+  /** An answer that failed for an agent now gone has nobody left to tell. */
+  function report(msg: string): void {
+    if (!destroyed && getAgent() !== null) error = msg;
   }
 
   async function connect(): Promise<void> {
@@ -156,7 +171,7 @@ export function createAcpPermissionsStore(opts: {
             : res.status === 404
               ? "This request was already over."
               : "Tandem could not take your answer. Try again.";
-        error = msg;
+        report(msg);
         return { ok: false, error: msg };
       }
       // Dropped here too, so a second click cannot answer it again. Anything
@@ -165,7 +180,7 @@ export function createAcpPermissionsStore(opts: {
       return { ok: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
-      if (!destroyed) error = msg;
+      report(msg);
       return { ok: false, error: msg };
     } finally {
       if (!destroyed && decidingId === requestId) decidingId = null;
