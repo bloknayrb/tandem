@@ -257,7 +257,7 @@ describe("useAnnotationReview — onApplyFailed (B2)", () => {
  *
  * `sanitizeAnnotation` carries a stored `resolvedBy` through, so both client
  * revert writes used to spread it back onto a record they were putting BACK to
- * `pending`. `awareness.ts`'s `userResponses` bucket excludes
+ * `pending`. The inbox's `userResponses` bucket excludes
  * `resolvedBy === "claude"` — so a user who then accepts that record has their
  * decision permanently misattributed to Claude and reported to nobody.
  *

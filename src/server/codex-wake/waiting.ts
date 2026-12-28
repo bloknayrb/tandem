@@ -12,7 +12,8 @@
  * already been handed.
  */
 
-import { documentWaitingInput, ownershipChatSide } from "../mcp/awareness.js";
+import { ownershipChatSide } from "../inbox/chat-settle.js";
+import { documentWaitingInput } from "../inbox/waiting.js";
 import { getOpenDocs } from "../mcp/document-service.js";
 import { documentWaitingKeys } from "../mcp/inbox-selection.js";
 import { type InboxDocumentScope, inboxOwnership } from "../sessions/ownership.js";

@@ -29,6 +29,7 @@ const SCANNED = [
   "src/server/annotations/",
   "src/server/documents/",
   "src/server/file-io/",
+  "src/server/inbox/",
   "src/server/mcp/",
   "src/server/session/",
 ];

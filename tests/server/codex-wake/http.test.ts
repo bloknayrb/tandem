@@ -17,12 +17,10 @@ import {
   getSubscriberCount,
   resetForTesting as resetQueue,
 } from "../../../src/server/events/queue.js";
+import { ownershipChatSide } from "../../../src/server/inbox/chat-settle.js";
+import { resetInbox } from "../../../src/server/inbox/state.js";
+import { documentWaiting } from "../../../src/server/inbox/waiting.js";
 import * as refusal from "../../../src/server/license/ai-refusal.js";
-import {
-  documentWaiting,
-  ownershipChatSide,
-  resetInbox,
-} from "../../../src/server/mcp/awareness.js";
 import { populateYDoc } from "../../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../../src/server/mcp/document-service.js";
 import { closeMcpSession, startMcpServerHttp } from "../../../src/server/mcp/server.js";

@@ -33,9 +33,9 @@ vi.mock(import("../../src/server/events/wake-socket.js"), () => ({
 
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { getWakeEndpoint } from "../../src/server/events/wake-socket.js";
-import { registerAwarenessTools } from "../../src/server/mcp/awareness.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { WAKE_URL_PRODUCERS } from "../../src/server/mcp/wake-url.js";
 import { type McpRequestContext, runWithMcpContext } from "../../src/server/sessions/context.js";
 import {

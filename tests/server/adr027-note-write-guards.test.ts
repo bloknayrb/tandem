@@ -26,7 +26,7 @@ import {
   dismissPending,
   removeAnnotationRecord,
 } from "../../src/server/annotations/lifecycle.js";
-import { processInboxAnnotations } from "../../src/server/mcp/awareness.js";
+import { processInboxAnnotations } from "../../src/server/inbox/annotations.js";
 import { YDocStore } from "../../src/server/mcp/document-store.js";
 import { TUTORIAL_ANNOTATIONS } from "../../src/server/mcp/tutorial-annotations.js";
 import { Y_MAP_ANNOTATION_REPLIES } from "../../src/shared/constants.js";

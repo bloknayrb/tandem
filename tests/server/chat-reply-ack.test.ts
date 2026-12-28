@@ -15,7 +15,7 @@ import {
   onTandemReply,
   REPLY_TO_UNMATCHED_WARNING,
 } from "../../src/server/chat/writes.js";
-import { markUserChatRead } from "../../src/server/mcp/awareness.js";
+import { markUserChatRead } from "../../src/server/inbox/chat.js";
 import { registerChannelRoutes } from "../../src/server/mcp/channel-routes.js";
 import {
   isGreetingReply,

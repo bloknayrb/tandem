@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { processInboxAnnotations, resetInbox } from "../../src/server/mcp/awareness.js";
+import { processInboxAnnotations } from "../../src/server/inbox/annotations.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { extractText, populateYDoc } from "../../src/server/mcp/document.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import type { Annotation } from "../../src/shared/types.js";

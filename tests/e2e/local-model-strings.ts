@@ -50,7 +50,7 @@ import { localCommentInfoText } from "../../src/client/status/addressed-ai-notic
 
 export const LOCAL_COMMENT_INFO_TEXT = localCommentInfoText("Claude");
 
-/** `LOCAL_PERIOD_STATUS_LINE`, `src/server/mcp/awareness.ts`. */
+/** `LOCAL_PERIOD_STATUS_LINE`, `src/server/inbox/response-text.ts`. */
 export const LOCAL_PERIOD_STATUS_LINE =
   "Tandem chat is set to be answered by a local model, and nothing in Tandem is handed to you while it is. Finish the step you are on and take no new work from Tandem. You do not need to wait for this; a later poll will no longer carry this line once chat is answered by Claude again. If you already have a Tandem wake watch running, leave it running.";
 

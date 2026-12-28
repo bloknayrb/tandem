@@ -47,16 +47,13 @@ import {
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
+import { handOverDocumentInbox, resetInbox } from "../../src/server/inbox/state.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
-import {
-  handOverDocumentInbox,
-  registerAwarenessTools,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { YDocStore } from "../../src/server/mcp/document-store.js";
 import { decodeCursor, deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import { handleClose } from "../../src/server/mcp/routes/close.js";
 import { DOC_OP_WAIT_MS, runDocOp } from "../../src/server/sessions/doc-op-queue.js";

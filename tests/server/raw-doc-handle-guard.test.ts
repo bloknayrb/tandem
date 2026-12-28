@@ -102,8 +102,11 @@ const ANNOTATION_MAP_FILES: readonly string[] = [
   "src/server/documents/scratchpad-saves.ts",
   "src/server/events/observers/annotations.ts",
   "src/server/events/observers/replies.ts",
+  // The inbox (three of the files `mcp/awareness.ts` was split into).
+  "src/server/inbox/chat-settle.ts",
+  "src/server/inbox/ledgers.ts",
+  "src/server/inbox/state.ts",
   "src/server/mcp/annotations.ts",
-  "src/server/mcp/awareness.ts",
   "src/server/mcp/routes/remove-annotation.ts",
 ];
 

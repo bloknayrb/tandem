@@ -27,18 +27,18 @@ import {
   resetPublished,
   setActiveDocId,
 } from "../../src/server/documents/registry-testing.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
 import {
   handOverDocumentInbox,
-  oldestDocumentWaiting,
-  ownershipChatSide,
-  registerAwarenessTools,
   resetInbox,
   setWaitingWrittenSinceForTests,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/state.js";
+import { oldestDocumentWaiting } from "../../src/server/inbox/waiting.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import {
   requestOwnershipChatPublish,
   requestOwnershipPublish,

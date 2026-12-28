@@ -12,6 +12,8 @@ import { join } from "node:path";
  */
 
 const MCP_DIR = join(import.meta.dirname, "..", "..", "src", "server", "mcp");
+/** The inbox's code, moved out of `mcp/awareness.ts`; still tool code, so read with it. */
+const INBOX_SRC_DIR = join(import.meta.dirname, "..", "..", "src", "server", "inbox");
 
 /** Concatenate every MCP source file so a tool is found regardless of its home. */
 export function allMcpSource(): string {
@@ -26,6 +28,7 @@ export function allMcpSource(): string {
     }
   };
   walk(MCP_DIR);
+  walk(INBOX_SRC_DIR);
   return parts.join("\n");
 }
 

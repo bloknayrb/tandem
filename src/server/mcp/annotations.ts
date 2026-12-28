@@ -766,7 +766,7 @@ export function registerAnnotationTools(server: ToolHost): void {
         // (an invalid DECLARED value) the payload goes out exactly as built,
         // so the SDK's own output check fails the call as it always has; no
         // error result of our own. Mirrors the inbox's `admit`
-        // (`awareness.ts`).
+        // (`inbox/annotations.ts`).
         const checked = getAnnotationsOutputSchema.safeParse(payload);
         return mcpStructured(checked.success ? checked.data : payload);
       }),

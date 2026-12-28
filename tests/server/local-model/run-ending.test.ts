@@ -20,6 +20,7 @@ import {
   updateClaudeChatMessage,
 } from "../../../src/server/chat/writes.js";
 import { bumpContentGeneration } from "../../../src/server/documents/content-generation.js";
+import { unansweredUserChatKeys } from "../../../src/server/inbox/chat.js";
 import {
   CHAT_NOTICE_TEXT,
   TRUNCATION_MARKER,
@@ -33,7 +34,6 @@ import {
   thinkFilterMaxBufferedForTests,
   thinkFilterScannedForTests,
 } from "../../../src/server/local-model/think-filter.js";
-import { unansweredUserChatKeys } from "../../../src/server/mcp/awareness.js";
 import { LOCAL_RUN_GENERATION as G } from "../../../src/server/models/local-run-generation.js";
 import { getOrCreateDocument } from "../../../src/server/yjs/provider.js";
 import { CTRL_ROOM } from "../../../src/shared/constants.js";

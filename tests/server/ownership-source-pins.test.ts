@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { docIdFromPath } from "../../src/server/mcp/document-model.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
 import { allocPort } from "../helpers/alloc-port.js";
+import { inboxFilesMatching, inboxSources } from "../helpers/inbox-source.js";
 import { filesMentioning, SRC_FILES, stripComments } from "../helpers/src-tree.js";
 
 // The supervisor's options and public types (tech-debt plan D4 step 0).
@@ -218,8 +219,8 @@ describe("the delivery-round seam is wired in a running server (the delivery-rou
     expect(callersOf("dropDocumentDeliveryRound")).toEqual(["src/server/mcp/document-service.ts"]);
     expect(callersOf("dropMessageDeliveryRounds")).toEqual(["src/server/session/manager.ts"]);
     expect(callersOf("closeMessageDeliveryRound")).toEqual([
-      "src/server/mcp/awareness.ts",
       "src/server/mcp/channel-routes.ts",
+      "src/server/mcp/inbox-tools.ts",
     ]);
   });
 });
@@ -246,8 +247,25 @@ describe("an ownership entry's sinceSeq has a real source in a running server (o
     expect(wired).toBeLessThan(stdio);
     // The registry the inbox itself assigns from, not a second instance.
     expect(src).toMatch(/import \{ deliveryRegistry \} from "\.\/mcp\/inbox-cursor\.js";/);
-    const awareness = SRC_FILES.get("src/server/mcp/awareness.ts") as string;
-    expect(awareness).toMatch(/\bdeliveryRegistry,\s[^;]*from "\.\/inbox-cursor\.js";/);
+    // Every inbox file that names the registry imports it from that one module.
+    const naming = [...inboxSources()].filter(([, text]) =>
+      /\bdeliveryRegistry\b/.test(stripComments(text)),
+    );
+    expect(naming.map(([file]) => file)).toEqual([
+      "src/server/inbox/chat-settle.ts",
+      "src/server/inbox/chat.ts",
+      "src/server/inbox/collect-document.ts",
+      "src/server/inbox/collect.ts",
+      "src/server/inbox/ledgers.ts",
+      "src/server/inbox/state.ts",
+      "src/server/inbox/waiting.ts",
+      "src/server/mcp/inbox-tools.ts",
+    ]);
+    for (const [file, text] of naming) {
+      expect(stripComments(text), file).toMatch(
+        /\bdeliveryRegistry\b[^;]*from "(?:\.\.\/mcp|\.)\/inbox-cursor\.js";/,
+      );
+    }
   });
 
   it("nothing else in src calls the seam: a second call would wire a different source", () => {
@@ -276,7 +294,9 @@ describe("the handover is wired in a running server, and reachable only through 
   // same two expressions against the real inbox.)
   const index = SRC_FILES.get("src/server/index.ts") as string;
   const ownership = SRC_FILES.get("src/server/sessions/ownership.ts") as string;
-  const awareness = SRC_FILES.get("src/server/mcp/awareness.ts") as string;
+  // The inbox's half lives in two files since `mcp/awareness.ts` was split.
+  const inboxState = SRC_FILES.get("src/server/inbox/state.ts") as string;
+  const inboxLedgers = SRC_FILES.get("src/server/inbox/ledgers.ts") as string;
   const filesNaming = (pattern: RegExp) =>
     [...SRC_FILES]
       .filter(([, text]) => pattern.test(text))
@@ -303,7 +323,7 @@ describe("the handover is wired in a running server, and reachable only through 
     expect(wired).toBeLessThan(http);
     expect(wired).toBeLessThan(stdio);
     expect(index).toMatch(
-      /import \{[^}]*\bhandOverDocumentInbox\b[^}]*\} from "\.\/mcp\/awareness\.js";/,
+      /import \{[^}]*\bhandOverDocumentInbox\b[^}]*\} from "\.\/inbox\/state\.js";/,
     );
   });
 
@@ -316,26 +336,28 @@ describe("the handover is wired in a running server, and reachable only through 
     // The inbox side: its definition, and `index.ts`'s import and wiring line.
     // (Comments in `ownership.ts` and `inbox-cursor.ts` name it in backticks.)
     expect(filesNaming(/\bhandOverDocumentInbox\b(?!`)/)).toEqual([
+      "src/server/inbox/state.ts",
       "src/server/index.ts",
-      "src/server/mcp/awareness.ts",
     ]);
     expect(index.match(/\bhandOverDocumentInbox\b/g)).toHaveLength(2);
-    expect(awareness.match(/\bhandOverDocumentInbox\b(?!`)/g)).toHaveLength(1);
+    expect(inboxState.match(/\bhandOverDocumentInbox\b(?!`)/g)).toHaveLength(1);
   });
 
   it("the inbox's handover is synchronous, and reads no flag", () => {
     // A function returning a promise would run outside the ownership module's
     // guard, and a rejection there is an unhandled one.
-    expect(awareness).toMatch(
+    expect(inboxState).toMatch(
       /^export function handOverDocumentInbox\(documentId: string\): void \{$/m,
     );
-    expect(awareness).not.toMatch(/async function handOverDocumentInbox/);
-    expect(awareness).not.toMatch(/ownership-flag|ownershipEnabled/);
-    const start = awareness.indexOf("export function handOverDocumentInbox(");
-    const body = awareness.slice(start, awareness.indexOf("\n}\n", start));
-    const keysStart = awareness.indexOf("function currentNoticeKeys(");
+    expect(inboxState).not.toMatch(/async function handOverDocumentInbox/);
+    // No inbox file reads the flag: each reaches it through `inboxOwnership`.
+    expect(inboxFilesMatching(/ownership-flag|ownershipEnabled/)).toEqual([]);
+    const start = inboxState.indexOf("export function handOverDocumentInbox(");
+    expect(start).toBeGreaterThan(-1);
+    const body = inboxState.slice(start, inboxState.indexOf("\n}\n", start));
+    const keysStart = inboxState.indexOf("function currentNoticeKeys(");
     expect(keysStart).toBeGreaterThan(-1);
-    const keys = awareness.slice(keysStart, awareness.indexOf("\n}\n", keysStart));
+    const keys = inboxState.slice(keysStart, inboxState.indexOf("\n}\n", keysStart));
     for (const text of [body, keys]) {
       expect(text).not.toMatch(
         /\bawait\b|\.then\(|withMcp|withInternal|withBrowser|transact\(|Refreshed|refreshAnnotations|getOrCreateDocument/,
@@ -356,20 +378,24 @@ describe("the handover is wired in a running server, and reachable only through 
   });
 
   // Amended by the scope PR: a second caller, `undoPassOn`, retires the
-  // entries a failed or unclaimed poll created (R1.7). Still awareness.ts only,
-  // and each call is inside its named function.
+  // entries a failed or unclaimed poll created (R1.7). Still the inbox only
+  // (`inbox/state.ts` holds the handover, `inbox/ledgers.ts` the undo), and
+  // each call is inside its named function.
   it("the registry's bulk retire has two callers, the inbox's handover and the poll's undo", () => {
     expect(filesNaming(/\bretireWhere\(/)).toEqual([
-      "src/server/mcp/awareness.ts",
+      "src/server/inbox/ledgers.ts",
+      "src/server/inbox/state.ts",
       "src/server/mcp/inbox-cursor.ts",
     ]);
-    expect(awareness.match(/\bretireWhere\(/g)).toHaveLength(2);
-    const start = awareness.indexOf("export function handOverDocumentInbox(");
-    const body = awareness.slice(start, awareness.indexOf("\n}\n", start));
+    expect(inboxState.match(/\bretireWhere\(/g)).toHaveLength(1);
+    expect(inboxLedgers.match(/\bretireWhere\(/g)).toHaveLength(1);
+    const start = inboxState.indexOf("export function handOverDocumentInbox(");
+    expect(start).toBeGreaterThan(-1);
+    const body = inboxState.slice(start, inboxState.indexOf("\n}\n", start));
     expect(body).toMatch(/deliveryRegistry\.retireWhere\(\s*documentId,/);
-    const undoStart = awareness.indexOf("function undoPassOn(");
+    const undoStart = inboxLedgers.indexOf("function undoPassOn(");
     expect(undoStart).toBeGreaterThan(-1);
-    const undo = awareness.slice(undoStart, awareness.indexOf("\n}\n", undoStart));
+    const undo = inboxLedgers.slice(undoStart, inboxLedgers.indexOf("\n}\n", undoStart));
     expect(undo).toMatch(
       /deliveryRegistry\.retireWhere\(documentId, \(entry\) => entry\.seq > before\)/,
     );
@@ -664,14 +690,17 @@ describe("the inbox's door into ownership (the scope PR)", () => {
     );
     expect(filesNaming(/\binboxOwnership\b/)).toEqual([
       "src/server/codex-wake/waiting.ts",
-      "src/server/mcp/awareness.ts",
+      "src/server/inbox/chat.ts",
+      "src/server/inbox/types.ts",
+      "src/server/inbox/waiting.ts",
+      "src/server/mcp/inbox-tools.ts",
       "src/server/sessions/ownership.ts",
     ]);
     for (const hook of [/\bsetInboxClaimCheckForTests\b/, /\bsetInboxScopeReadForTests\b/]) {
       expect(filesNaming(hook)).toEqual(["src/server/sessions/ownership.ts"]);
     }
     expect(filesNaming(/\bsetInboxResponseCorruptorForTests\b/)).toEqual([
-      "src/server/mcp/awareness.ts",
+      "src/server/inbox/state.ts",
     ]);
     expect(filesNaming(/"poll-claim"/)).toEqual(["src/server/sessions/ownership.ts"]);
   });
@@ -712,16 +741,16 @@ describe("the chat side's seams are wired in a running server (the chat owners P
     // `codex-wake/waiting.ts` reads what chat is owed; it wires nothing.
     expect(filesNaming(/\bownershipChatSide\b(?!`)/)).toEqual([
       "src/server/codex-wake/waiting.ts",
+      "src/server/inbox/chat-settle.ts",
       "src/server/index.ts",
-      "src/server/mcp/awareness.ts",
     ]);
   });
 
-  it("the chat side's members are synchronous, and its file reads no flag", () => {
-    const awareness = SRC_FILES.get("src/server/mcp/awareness.ts") as string;
-    const start = awareness.indexOf("export const ownershipChatSide = Object.freeze({");
+  it("the chat side's members are synchronous, and no inbox file reads a flag", () => {
+    const chatSettle = SRC_FILES.get("src/server/inbox/chat-settle.ts") as string;
+    const start = chatSettle.indexOf("export const ownershipChatSide = Object.freeze({");
     expect(start).toBeGreaterThan(-1);
-    const body = awareness.slice(start, awareness.indexOf("\n});\n", start));
+    const body = chatSettle.slice(start, chatSettle.indexOf("\n});\n", start));
     for (const member of [
       "handledKeys()",
       "messagesOn(documentId: string)",
@@ -732,15 +761,16 @@ describe("the chat side's seams are wired in a running server (the chat owners P
       expect(body, member).toContain(member);
     }
     expect(body).not.toMatch(/\basync\b|\bawait\b|\.then\(/);
-    const reOwe = awareness.slice(
-      awareness.indexOf("function reOweChat("),
-      awareness.indexOf("\n}\n", awareness.indexOf("function reOweChat(")),
+    expect(chatSettle.indexOf("function reOweChat(")).toBeGreaterThan(-1);
+    const reOwe = chatSettle.slice(
+      chatSettle.indexOf("function reOweChat("),
+      chatSettle.indexOf("\n}\n", chatSettle.indexOf("function reOweChat(")),
     );
     expect(reOwe).not.toMatch(/\basync\b|\bawait\b|\.then\(/);
     // One server-origin transaction (Critical Rule 2), and no push.
     expect(reOwe.match(/withInternal\(/g)).toHaveLength(1);
     expect(reOwe).not.toMatch(/withMcp|withBrowser|transact\(|pushEvent/);
-    expect(awareness).not.toMatch(/ownership-flag|ownershipEnabled/);
+    expect(inboxFilesMatching(/ownership-flag|ownershipEnabled/)).toEqual([]);
   });
 
   it("index.ts wires the deletion listener once, as a statement of main(), before either transport branch", () => {
@@ -1352,11 +1382,11 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
     expect(filesMentioning("setWaitingProbe", ["src/server/sessions/ownership.ts"])).toEqual([
       "src/server/index.ts",
     ]);
-    expect(filesMentioning("documentWaiting", ["src/server/mcp/awareness.ts"])).toEqual([
+    expect(filesMentioning("documentWaiting", ["src/server/inbox/waiting.ts"])).toEqual([
       "src/server/index.ts",
     ]);
     // OpenCode's end-of-turn check and Codex's wake ask the rule's inputs directly, for the session it would wake.
-    expect(filesMentioning("documentWaitingInput", ["src/server/mcp/awareness.ts"])).toEqual([
+    expect(filesMentioning("documentWaitingInput", ["src/server/inbox/waiting.ts"])).toEqual([
       "src/server/acp/unanswered.ts",
       "src/server/codex-wake/waiting.ts",
     ]);
@@ -1383,16 +1413,16 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
     expect(filesMentioning("tandemWorkWaiting")).toEqual([...setups, OWNERSHIP]);
   });
 
-  it("the pure chat rule is reached from awareness.ts only", () => {
+  it("the pure chat rule is reached from the inbox's chat side (inbox/chat-settle.ts) only", () => {
     expect(
       filesMentioning("chatRowsOwedToFreshReader", ["src/server/mcp/inbox-selection.ts"]),
-    ).toEqual(["src/server/mcp/awareness.ts"]);
+    ).toEqual(["src/server/inbox/chat-settle.ts"]);
   });
 
-  it("the chat side's new member is named by awareness.ts (its body) and its two readers, ownership.ts and Codex's wake, only", () => {
+  it("the chat side's new member is named by inbox/chat-settle.ts (its body) and its two readers, ownership.ts and Codex's wake, only", () => {
     expect(filesMentioning("owedToFreshReader")).toEqual([
       "src/server/codex-wake/waiting.ts",
-      "src/server/mcp/awareness.ts",
+      "src/server/inbox/chat-settle.ts",
       OWNERSHIP,
     ]);
   });
@@ -1473,9 +1503,9 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
         .replace(/\s+/g, " ")
         .trim();
     };
-    const awareness = stripComments(SRC_FILES.get("src/server/mcp/awareness.ts") as string);
+    const inboxChat = stripComments(SRC_FILES.get("src/server/inbox/chat.ts") as string);
     const selection = stripComments(SRC_FILES.get("src/server/mcp/inbox-selection.ts") as string);
-    const admit = literal(awareness, "admitChatItem", "const item = {");
+    const admit = literal(inboxChat, "admitChatItem", "const item = {");
     const waiting = literal(selection, "chatItemAdmitted", "safeParse({");
     // Both sides parse with the same schema (carried from #2474's review).
     const fnBody = (text: string, fn: string) => {
@@ -1483,7 +1513,7 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
       expect(start, fn).toBeGreaterThanOrEqual(0);
       return text.slice(start, text.indexOf("\n}\n", start));
     };
-    expect(fnBody(awareness, "admitChatItem")).toContain("inboxChatMessageSchema.safeParse(item)");
+    expect(fnBody(inboxChat, "admitChatItem")).toContain("inboxChatMessageSchema.safeParse(item)");
     expect(fnBody(selection, "chatItemAdmitted")).toContain("inboxChatMessageSchema.safeParse({");
     // The positive anchor: the literal is the one with the six fields.
     expect(admit).toContain("id: msg.id");
@@ -1491,7 +1521,7 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
     expect(waiting).toBe(admit);
   });
 
-  it("ownership.ts imports nothing from awareness (the chat side is reached only through its seam)", () => {
+  it("ownership.ts imports nothing from the inbox (the chat side is reached only through its seam)", () => {
     const text = SRC_FILES.get(OWNERSHIP) as string;
     const specifiers = [
       ...text.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/gm),
@@ -1501,7 +1531,7 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
     ].map((m) => m[1] as string);
     // The positive anchor: the scan finds the module's real imports.
     expect(specifiers).toContain("../ownership-flag.js");
-    expect(specifiers.filter((spec) => /awareness/.test(spec))).toEqual([]);
+    expect(specifiers.filter((spec) => /awareness|inbox\/|inbox-tools/.test(spec))).toEqual([]);
     // 3b-2b1c-a: the supervisor is reached only through the sink.
     expect(specifiers.filter((spec) => /launcher\//.test(spec))).toEqual([]);
     // 3b-2b1b-claimable: the open documents come through a seam, never the

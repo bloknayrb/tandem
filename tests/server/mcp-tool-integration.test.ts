@@ -25,13 +25,12 @@ import {
   INLINE_PARSE_MAX_CHARS,
   RESTORE_PARSE_BUDGET_MS,
 } from "../../src/server/file-io/md-parse.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
   CHAT_ACK_DIRECTIVE,
   CHAT_REFUSED_DIRECTIVE,
-  registerAwarenessTools,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/response-text.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
   getOrCreateXmlText,
   populateYDoc,
@@ -41,6 +40,7 @@ import { extractMarkdown, extractText } from "../../src/server/mcp/document-mode
 import { closeDocumentById, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { YDocStore } from "../../src/server/mcp/document-store.js";
 import { setGreetingReplyClassifier } from "../../src/server/mcp/greeting-reply.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import { shutdownSearchWorker } from "../../src/server/mcp/search-worker.js";

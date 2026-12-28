@@ -13,7 +13,7 @@ const { addDoc, setActiveDocId } = await import(
   "../../../../src/server/documents/registry-testing.ts"
 );
 const { registerAnnotationTools } = await import("../../../../src/server/mcp/annotations.ts");
-const { registerAwarenessTools } = await import("../../../../src/server/mcp/awareness.ts");
+const { registerAwarenessTools } = await import("../../../../src/server/mcp/inbox-tools.ts");
 const { populateYDoc, registerDocumentTools } = await import(
   "../../../../src/server/mcp/document.ts"
 );

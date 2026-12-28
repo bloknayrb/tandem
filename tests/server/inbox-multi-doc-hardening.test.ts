@@ -32,11 +32,12 @@ import {
   subscribe,
   unsubscribe,
 } from "../../src/server/events/queue.js";
-import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { getDocumentStore, YDocStore } from "../../src/server/mcp/document-store.js";
 import { describeIssues } from "../../src/server/mcp/inbox-log-format.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {

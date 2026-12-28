@@ -13,7 +13,7 @@
  * are never listed.
  *
  * PR A writes `answers` and uses {@link settledThreadKeys} to avoid listing a
- * key twice; PR B's handled filter (`mcp/awareness.ts`, `mcp/inbox-selection.ts`)
+ * key twice; PR B's handled filter (`inbox/ledgers.ts`, `mcp/inbox-selection.ts`)
  * reads {@link settledKeysByThread} so a handled entry is neither handed out
  * nor counted as waiting, and the reply observer
  * (`events/observers/replies.ts`) reads {@link threadHoldsFinalClaudeReply} to

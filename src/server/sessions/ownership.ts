@@ -511,7 +511,7 @@ const replierByRow = new Map<string, string>();
  * delivery registry's counter when it was accepted (`seqSource`). A later
  * acknowledging poll by the same record appends to its `answers` the thread
  * entries that poll confirms and the registry had handed out at or below
- * `seqAtAccept` (`awareness.ts`, `settleThreadReplyRows`).
+ * `seqAtAccept` (`inbox/chat-settle.ts`, `settleThreadReplyRows`).
  */
 export interface ThreadReplyWrite {
   readonly replyId: string;
@@ -1024,7 +1024,7 @@ export function setOwnershipInboxHandover(handover: (documentId: string) => void
  * The chat side (the chat owners PR, R2.2): how this module reads which
  * messages are handled, which messages are on a document and what a row says,
  * and how it re-owes a message, without importing the inbox. `src/server/index.ts`
- * wires `awareness.ts`'s `ownershipChatSide` at boot (pinned from source in
+ * wires `inbox/chat-settle.ts`'s `ownershipChatSide` at boot (pinned from source in
  * `tests/server/ownership-source-pins.test.ts`). Unwired it answers that
  * nothing is handled, nothing is on any document, no row exists and a re-owe
  * writes nothing, so no unit test would notice a server that forgot it.
@@ -3482,7 +3482,7 @@ export interface InboxPollScope {
    * brief rules): the document's handover mark, read live, or 0 when no
    * handover has run on it this server run. A notice whose registry entry is
    * at or below it was handed to a holder the document has since left, and is
-   * handed to nobody again (`awareness.ts`, `settleNotices`). **The one
+   * handed to nobody again (`inbox/ledgers.ts`, `settleNotices`). **The one
    * reader of `handoverSeq`.** 0 while ownership is off.
    */
   settledThrough(documentId: string): number;
@@ -3719,7 +3719,7 @@ function pollScope(callerId: string | undefined, openIds: Iterable<string>, now:
           // it, before the admit below reads the message's standing.
           const loss = lossesEndedByPoll.get(out)?.get(key);
           if (loss !== undefined && !lossByMessage.has(key)) lossByMessage.set(key, loss);
-          // Runs before the poll's chat revert (awareness.ts), so the admit
+          // Runs before the poll's chat revert (mcp/inbox-tools.ts), so the admit
           // reads the poll's stamps; inert while its caller is a terminal and
           // presence cannot flip between the take and this undo (R6).
           messageOwnerChanged({ key, caller: callerId });
@@ -4216,16 +4216,16 @@ export function channelReplyGate(
 
 /**
  * **The inbox's one door into ownership** (#2358 scope PR; design §6.2,
- * §6.6, §6.8 as amended by the scope PR's brief). `mcp/awareness.ts` imports
- * this name and nothing else from this module, passes the tool caller it was
+ * §6.6, §6.8 as amended by the scope PR's brief). The inbox (`src/server/inbox/` and
+ * `mcp/inbox-tools.ts`) imports this name and its rate-limited logger from
+ * this module and nothing else, passes the tool caller it was
  * given along without reading it, and never reads the ownership flag:
  * `responseField` answers that for it.
  */
 export const inboxOwnership = Object.freeze({
   /**
    * {@link greetingTransportBound}, for `tandem_reply` (#2358 PR 3b-2c):
-   * through this door because `awareness.ts` imports one name from this
-   * module. The caller is passed along unread.
+   * through this door because the inbox reaches this module through this one name. The caller is passed along unread.
    */
   greetingTransportBound(caller: { readonly ownerId?: string }): boolean | undefined {
     return greetingTransportBound(caller);
@@ -5341,7 +5341,7 @@ export function setLauncherFactsSource(source: () => LauncherFacts | null | unde
 /**
  * When the document's oldest waiting item was written, or null when nothing
  * waits (#2358 PR 5a-3): `documentWaiting`'s rule (`oldestDocumentWaitingAt`
- * in `mcp/awareness.ts`), wired in `index.ts` beside the waiting probe.
+ * in `inbox/waiting.ts`), wired in `index.ts` beside the waiting probe.
  */
 export function setOldestWaitingProbe(probe: (documentId: string) => number | null): void {
   oldestWaitingProbe = probe;

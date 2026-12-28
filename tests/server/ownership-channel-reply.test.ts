@@ -33,12 +33,9 @@ import {
   keyedDeliveryRoundsForTests,
   resetDeliveryStateForTests,
 } from "../../src/server/events/delivery-state.js";
-import {
-  documentWaiting,
-  handOverDocumentInbox,
-  ownershipChatSide,
-  resetInbox,
-} from "../../src/server/mcp/awareness.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
+import { handOverDocumentInbox, resetInbox } from "../../src/server/inbox/state.js";
+import { documentWaiting } from "../../src/server/inbox/waiting.js";
 import {
   CHANNEL_REPLY_GATE_FAILED,
   registerChannelRoutes,
