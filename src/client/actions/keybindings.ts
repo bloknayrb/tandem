@@ -133,10 +133,10 @@ export const DEFAULT_BINDINGS: Record<RemappableShortcutId, ShortcutChord> = {
  * just the canonical tuple). This list is only the reservations that live
  * OUTSIDE the matcher:
  *  1. Separate window listeners: tab-cycle (`useTabCycleKeyboard.svelte.ts`)
- *     and WebView zoom (`useWebViewZoom.svelte.ts`, Tauri-only). The zoom
- *     listener matches on `e.key`; we translate to `e.code`: Ctrl+0 → Digit0,
- *     zoom-in (`+`/`=`, incl. `Ctrl+Shift+=`) → Equal, zoom-out (`-`/`_`,
- *     incl. `Ctrl+Shift+-`) → Minus.
+ *     and WebView zoom (`zoom/webview-zoom.svelte.ts`, Tauri-only). Which
+ *     keys zoom is `zoomKey`'s to say (`zoom/zoom-steps.ts`), by character, so
+ *     it depends on the keyboard. The codes below are a US keyboard's; the
+ *     shortcut recorder asks `zoomKey` as well, for the others.
  *  2. Tiptap / editor keymaps. Written by hand, because the shortcut settings
  *     must not load the editor's extensions; `editor-shortcut-overlap.test.ts`
  *     reads every extension's shortcuts and fails when one is missing here. The
@@ -287,6 +287,14 @@ export function chordMatches(chord: ShortcutChord, e: KeyboardEventLikeForChord)
     chord.shift === e.shiftKey &&
     chord.code === e.code
   );
+}
+
+/** Is `e` a shortcut the user chose, rather than one of the defaults? */
+export function isCustomShortcut(
+  e: KeyboardEventLikeForChord,
+  overrides: ReadonlyMap<RemappableShortcutId, ShortcutChord>,
+): boolean {
+  return [...overrides.values()].some((chord) => chordMatches(chord, e));
 }
 
 export function chordsEqual(a: ShortcutChord, b: ShortcutChord): boolean {

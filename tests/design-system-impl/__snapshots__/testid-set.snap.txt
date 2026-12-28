@@ -193,6 +193,8 @@ display-menu
 display-menu-measure-{*}
 display-menu-text-size-{*}
 display-menu-trigger
+display-menu-zoom-level
+display-menu-zoom-{*}
 edit-btn-{*}
 edit-cancel-btn-{*}
 edit-newtext-{*}
@@ -685,6 +687,8 @@ status-held-count
 status-tandem-claude-down
 status-tandem-claude-down-dismiss
 status-word-count
+status-zoom-live
+status-zoom-reset
 store-readonly-banner
 store-readonly-dismiss
 store-readonly-reclaim

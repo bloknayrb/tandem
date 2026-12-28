@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { onDestroy, untrack } from "svelte";
+import { onDestroy, onMount, untrack } from "svelte";
 import { Y_MAP_ANNOTATIONS } from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
 import {
@@ -20,7 +20,7 @@ import {
   triggerSaveAs,
 } from "./actions/builtin.svelte.js";
 import { actionToast, mountActionExecutor } from "./actions/executor.js";
-import { effectiveBindingLabels } from "./actions/keybindings.js";
+import { effectiveBindingLabels, isCustomShortcut } from "./actions/keybindings.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
 import AiOffNotice from "./components/AiOffNotice.svelte";
@@ -107,7 +107,6 @@ import { createTutorial } from "./hooks/useTutorial.svelte";
 import { createUpdateAvailable } from "./hooks/useUpdateAvailable.svelte";
 import { createUpdaterBanner } from "./hooks/useUpdaterBanner.svelte";
 import { createViewportWidth } from "./hooks/useViewportWidth.svelte";
-import { createWebViewZoom } from "./hooks/useWebViewZoom.svelte";
 import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
 import { createWizardLifecycle } from "./hooks/useWizardLifecycle.svelte";
 import { reportWindowCopy } from "./hooks/window-copy-notice";
@@ -182,6 +181,7 @@ import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
 import { wireStartupRejection } from "./utils/startup-rejection";
 import { listenTauriEvent } from "./utils/tauri-event";
+import { startWebViewZoom } from "./zoom/webview-zoom.svelte";
 
 // `getRetryStrategy` is read lazily inside yjsSync (only after bootstrap), so it
 // safely closes over `settingsState`, which is initialized further down.
@@ -304,7 +304,7 @@ const updaterBanner = createUpdaterBanner();
 // `setup()`, so it is reachable even on a boot where the sidecar never starts —
 // which is the boot it exists for.
 const pendingUpdateBanner = createPendingUpdateBanner();
-createWebViewZoom();
+onMount(() => startWebViewZoom((e) => isCustomShortcut(e, shortcutOverrides)));
 
 const openDocs = $derived(yjsSync.tabs.map((t) => ({ id: t.id, fileName: t.fileName })));
 

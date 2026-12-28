@@ -63,6 +63,8 @@ The persistent formatting bar (Settings → Editor → **Show formatting bar**, 
 
 The bar's **Display** menu (the `Aa` button) sets the text size and line width for the formatted editor without opening Settings. It changes the same settings as Settings → Editor, so the two always agree. The Markdown source view keeps its own fixed size and width.
 
+In the desktop app the menu also zooms the whole window: **Zoom in**, **Zoom out** and **Reset zoom to 100%**. `Ctrl+=`, `Ctrl+-` and `Ctrl` with the scroll wheel do the same. Whenever the zoom isn't 100%, the status bar at the bottom left shows it, and clicking it there resets it, as does `Ctrl+0`. Tandem keeps your zoom for the next start.
+
 ### Selection Popup
 
 When text is selected, a floating popup appears with two parts:
@@ -211,7 +213,7 @@ In the desktop app, a dot on the logo means an update is ready; opening Settings
 
 ### Help Modal
 
-Press `?` (or `Ctrl+/`) at any time, or choose **Keyboard Shortcuts** from the brand menu, to open the keyboard shortcuts reference. Press `?` or `Esc` to close it. It lists most shortcuts with your current bindings, but not all of them: the command palette (`Ctrl+Shift+P`), **Comment on selection** (`Ctrl+Alt+M`) and the **New tab menu** (`Ctrl+T`) appear only in **Settings → Shortcuts**, and a few fixed keys (such as `Ctrl+Shift+V`, `Alt+Left` / `Alt+Right`, `F2` and zoom) appear only in [Keyboard Shortcuts](#keyboard-shortcuts) below.
+Press `?` (or `Ctrl+/`) at any time, or choose **Keyboard Shortcuts** from the brand menu, to open the keyboard shortcuts reference. Press `?` or `Esc` to close it. It lists most shortcuts with your current bindings, but not all of them: the command palette (`Ctrl+Shift+P`), **Comment on selection** (`Ctrl+Alt+M`) and the **New tab menu** (`Ctrl+T`) appear only in **Settings → Shortcuts**, and a few fixed keys (such as `Ctrl+Shift+V`, `Alt+Left` / `Alt+Right`, `F2` and zooming in and out) appear only in [Keyboard Shortcuts](#keyboard-shortcuts) below.
 
 ![The Keyboard Shortcuts reference, with shortcuts grouped under Editor, View, Annotations, Navigation, Document and Other; the list scrolls for more](screenshots/20-help-modal.png)
 
@@ -840,7 +842,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Ctrl+,` | Settings |
 | `Enter` | Send message (chat panel) |
 | `?` or `Ctrl+/` | Show/hide keyboard shortcuts |
-| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset (desktop app; in a browser, its own zoom keys do the same) |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0`, or `Ctrl` + scroll | Zoom in / out / reset (desktop app; in a browser, its own zoom keys do the same). On a keyboard where `-` is on a number key, such as French, use the number pad's `-`, the scroll wheel or the **Display** menu to zoom out |
 
 > **On Hungarian, Czech, Slovak, Croatian, Slovenian, Bosnian and Serbian (Latin) keyboards, `AltGr+F` types `[`.** Windows (and some Linux setups) report AltGr as `Ctrl+Alt`, so Tandem ignores `Ctrl+Alt+F` when the browser flags the press as AltGr. If `[` still toggles the formatting bar instead of typing, remap **Toggle formatting bar** in **Settings → Shortcuts**.
 

@@ -192,7 +192,7 @@ const commentChord = $derived(
     </div>
     <div class="settings-hint">
       These change how the formatted editor reads, not the file. To scale the whole window, zoom
-      it ({keys("Equal")} or {keys("Minus")}). Markdown source has its own fixed font.
+      it ({keys("Equal")} or {keys("Minus")}; {keys("Digit0")} resets it). Markdown source has its own fixed font.
     </div>
 
     <!-- #811: per-format override, nested because it only refines the font above. -->
