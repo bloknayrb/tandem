@@ -114,15 +114,66 @@ function mapPos(tr: Transaction, pos: number | null): number | null {
  */
 function mapBlock(tr: Transaction, pos: number | null): number | null {
   if (pos === null) return null;
-  const node = tr.before.nodeAt(pos);
+  const node = topAt(tr.before, pos);
   if (node && node.content.size > 0) {
     const r = tr.mapping.mapResult(pos + 1, 1);
     if (!r.deleted) {
-      const $c = tr.doc.resolve(r.pos);
-      if ($c.depth >= 1) return $c.before(1);
+      const start = topStartOf(tr.doc, r.pos);
+      if (start !== null) return start;
     }
   }
   return mapPos(tr, pos);
+}
+
+/**
+ * The top-level children of `doc` and their starts, worked out once per
+ * document: `doc.nodeAt` and `doc.resolve` scan the children from the first,
+ * which for each of a hundred flowing blocks at thousands of blocks costs
+ * milliseconds a keystroke.
+ */
+const topsMemo = new WeakMap<PmNode, { starts: number[]; nodes: PmNode[] }>();
+function tops(doc: PmNode): { starts: number[]; nodes: PmNode[] } {
+  let t = topsMemo.get(doc);
+  if (!t) {
+    const starts: number[] = [];
+    const nodes: PmNode[] = [];
+    doc.forEach((n, at) => {
+      starts.push(at);
+      nodes.push(n);
+    });
+    topsMemo.set(doc, (t = { starts, nodes }));
+  }
+  return t;
+}
+
+/** The index of the last top-level child starting at or before `pos`, or -1. */
+function topIndex(doc: PmNode, pos: number): number {
+  const { starts } = tops(doc);
+  let lo = 0;
+  let hi = starts.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] <= pos) {
+      found = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found;
+}
+
+/** The top-level child starting exactly at `pos`, or null. */
+function topAt(doc: PmNode, pos: number): PmNode | null {
+  const i = topIndex(doc, pos);
+  return i >= 0 && tops(doc).starts[i] === pos ? tops(doc).nodes[i] : null;
+}
+
+/** The start of the top-level child holding `pos` strictly inside it, or null (`$pos.before(1)`). */
+function topStartOf(doc: PmNode, pos: number): number | null {
+  const i = topIndex(doc, pos);
+  if (i < 0) return null;
+  const { starts, nodes } = tops(doc);
+  return pos > starts[i] && pos < starts[i] + nodes[i].nodeSize ? starts[i] : null;
 }
 
 /**

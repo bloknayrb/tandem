@@ -61,7 +61,7 @@ export function blockKeys(
   for (const [pos, key] of keys) {
     const b = pairedAt.get(pos);
     if (b) {
-      const pages = [...new Set(b.model.lines.map((l) => l.page))];
+      const pages = pagesOf(b.model);
       for (const at of pending.splice(0))
         out.set(at, { key: keys.get(at) ?? "", pages: [pages[0]] });
       out.set(pos, { key, pages });
@@ -71,6 +71,14 @@ export function blockKeys(
   }
   for (const at of pending) out.set(at, { key: keys.get(at) ?? "", pages: [0] });
   return out;
+}
+
+/** A model's lines' pages, in order, once per model (models never change). */
+const pagesMemo = new WeakMap<PairedBlock["model"], readonly number[]>();
+function pagesOf(model: PairedBlock["model"]): readonly number[] {
+  let pages = pagesMemo.get(model);
+  if (!pages) pagesMemo.set(model, (pages = [...new Set(model.lines.map((l) => l.page))]));
+  return pages;
 }
 
 /**
