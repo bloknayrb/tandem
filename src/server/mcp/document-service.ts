@@ -4,7 +4,6 @@ import path from "path";
 import {
   AUTO_SAVE_FORMATS,
   CTRL_ROOM,
-  DOCX_EXTENSION,
   EXPLICIT_SAVE_FORMATS,
   SAVEABLE_FORMATS,
   Y_MAP_ACTIVE_DOCUMENT_EPOCH,
@@ -41,11 +40,13 @@ import {
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
 import { warnIfTooLargeToReopen } from "../documents/file-size-notice.js";
+import { noteTrying, settle } from "../documents/just-opened.js";
 import {
   type KeptBackup,
   reportKeptBackupOnFailure,
   unsavedEditsOf,
 } from "../documents/keep-unsaved.js";
+import { dropWordSessions, isWordSession, withoutSuspects } from "../documents/not-reopened.js";
 import { openFromRestore } from "../documents/open.js";
 import { PmdSaveRefusal } from "../documents/pmd-save.js";
 import {
@@ -99,7 +100,7 @@ import {
   saveSession,
   stopAutoSave,
 } from "../session/manager.js";
-import { addStartupNotice, beginStartupRestore, endStartupRestore } from "../startup-notices.js";
+import { beginStartupRestore, endStartupRestore } from "../startup-notices.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { carriedOverCandidates } from "./chat-handled.js";
 import {
@@ -1898,47 +1899,6 @@ export function broadcastStoreReadOnly(readOnly: boolean): void {
   }
 }
 
-/**
- * Tandem no longer opens `.docx` (ADR-053, ADR-061), so a `.docx` session left
- * by an older version can never reopen. Bryan chose (2026-09-24) to drop that
- * state at upgrade rather than keep it or let it age out: every such session is
- * deleted, and the documents that would have reopened are named once. The
- * records are gone afterwards, so the notice does not repeat on the next boot —
- * except for a delete that fails, whose record survives and is honestly named
- * again.
- *
- * Only `restoreOpenDocuments`'s caller decides whether this runs: an HTTP start
- * with a writable store, the one start where a tab can be told. Annotation
- * envelopes and doc backups are left to their own mtime-based cleanups.
- */
-async function dropWordSessions(
-  wouldReopen: SessionFileEntry[],
-  outOfWindow: SessionFileEntry[],
-): Promise<void> {
-  // `deleteSession` catches and logs per unlink, so it never rejects.
-  await Promise.all([...wouldReopen, ...outOfWindow].map((s) => deleteSession(s.filePath)));
-  if (wouldReopen.length === 0) return;
-
-  const names = wouldReopen.map((s) => path.basename(s.filePath)).join(", ");
-  const count = wouldReopen.length;
-  const discarded = wouldReopen.some((s) => s.holdsUnsavedWork)
-    ? " Unsaved edits to them were discarded."
-    : "";
-  const message =
-    `Tandem doesn't support Word documents, so ${count} ` +
-    `document${count === 1 ? " wasn't" : "s weren't"} reopened: ${names}. ` +
-    `Their files on disk were not changed.${discarded}`;
-  console.error(`[Tandem] ${message}`);
-  addStartupNotice({
-    id: generateNotificationId(),
-    type: "documents-not-reopened",
-    severity: "warning",
-    message,
-    dedupKey: "docx-not-reopened",
-    timestamp: Date.now(),
-  });
-}
-
 interface RestoreOptions {
   /**
    * An HTTP start that holds the store, the one kind whose notices reach a
@@ -1970,10 +1930,6 @@ export async function restoreOpenDocuments(
   }
 }
 
-function isWordSession(s: SessionFileEntry): boolean {
-  return path.extname(s.filePath).toLowerCase() === DOCX_EXTENSION;
-}
-
 async function restoreSessions(
   sessions: SessionFileEntry[],
   previousTabs: PreviousTabs | null,
@@ -1990,6 +1946,7 @@ async function restoreSessions(
     restore = restore.filter((s) => !isWordSession(s));
     skip = skip.filter((s) => !isWordSession(s));
   }
+  restore = await withoutSuspects(restore, newest, options.canTellUser === true);
 
   for (const skipped of skip) {
     // Only reached for a `.docx` when the drop didn't run (stdio, read-only
@@ -2009,12 +1966,13 @@ async function restoreSessions(
   const stranded: Array<{ filePath: string; err: unknown }> = [];
   for (const session of inTabOrder(restore, previousTabs)) {
     const { filePath, readOnly } = session;
+    noteTrying(filePath);
     try {
-      // Carry the persisted read-only flag back through: without it every
-      // restored document takes `resolveAndValidatePath`'s hardcoded `false`,
-      // and a read-only tab (View Changelog) comes back writable.
+      // Without the persisted flag, `resolveAndValidatePath` says `false` and a
+      // read-only tab (View Changelog) comes back writable.
       const opened = await openFromRestore({ filePath, readOnly });
       restoredCount++;
+      settle(filePath);
       if (leavesEditsBehind(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
     } catch (err) {
       if (await settleFailedRestore(session, err, newest)) stranded.push({ filePath, err });
