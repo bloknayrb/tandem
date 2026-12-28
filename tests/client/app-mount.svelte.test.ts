@@ -31,6 +31,8 @@ import { withInternal, withMcp } from "../../src/shared/origins";
 const net = vi.hoisted(() => ({
   docs: new Map<string, import("yjs").Doc>(),
   fetched: [] as string[],
+  /** What `first-run-needed` answers; null = that fetch fails like the rest. */
+  firstRun: null as Record<string, unknown> | null,
 }));
 
 // The sync provider, without a socket: it reports itself connected and synced,
@@ -139,6 +141,7 @@ beforeEach(() => {
   errors = [];
   net.docs.clear();
   net.fetched.length = 0;
+  net.firstRun = null;
   window.addEventListener("error", onError);
   window.addEventListener("unhandledrejection", onRejection);
   // Unmounting cancels a transition that is still running, and happy-dom then
@@ -157,6 +160,10 @@ beforeEach(() => {
       net.fetched.push(url);
       if (url.endsWith("/api/info")) {
         return { ok: true, status: 200, json: async () => ({ generationId: "gen-1" }) };
+      }
+      if (net.firstRun && url.endsWith("/api/integrations/first-run-needed")) {
+        const body = net.firstRun;
+        return { ok: true, status: 200, json: async () => body };
       }
       throw new TypeError("fetch failed: this test has no server");
     }),
@@ -355,6 +362,39 @@ describe("App.svelte mounts whole under happy-dom", () => {
     await key({ code: "Comma", key: ",", ctrlKey: true });
     expect(ids()).toContain("settings-modal");
     expect(errors).toEqual([]);
+  });
+
+  /**
+   * The setup wizard's lifecycle lives in `hooks/useWizardLifecycle.svelte.ts`
+   * (its rules are unit-tested in `wizard-lifecycle.svelte.test.ts`). This is
+   * the one test that mounts it inside the real window: a first run opens the
+   * wizard, its close button unmounts it and it stays shut, the reopen event
+   * brings it back, and it never stands over an open Settings.
+   */
+  it("a first run opens the setup wizard, which closes, stays shut and reopens on request", async () => {
+    net.firstRun = { needed: true, serverVersion: "9.9.9", launchId: "launch-1" };
+    await mountApp();
+    const ids = () => testIds(document.body);
+    await vi.waitFor(() => expect(ids()).toContain("integration-wizard"));
+
+    (document.querySelector('[data-testid="integration-wizard-close"]') as HTMLElement).click();
+    flushSync();
+    await vi.waitFor(() => expect(ids()).not.toContain("integration-wizard"));
+    await new Promise((r) => setTimeout(r, 50));
+    flushSync();
+    expect(ids()).not.toContain("integration-wizard");
+    expect(localStorage.getItem("tandem:wizard-dismissed")).toBe("9.9.9");
+
+    // Settings open, then the reopen event: the wizard comes back and Settings goes.
+    (
+      window as unknown as { __tandemTest: { openSettingsModal: () => void } }
+    ).__tandemTest.openSettingsModal();
+    flushSync();
+    await vi.waitFor(() => expect(ids()).toContain("settings-modal"));
+    window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
+    flushSync();
+    await vi.waitFor(() => expect(ids()).toContain("integration-wizard"));
+    await vi.waitFor(() => expect(ids()).not.toContain("settings-modal"));
   });
 
   it("fetches only from this computer or its own origin, never a real server", async () => {

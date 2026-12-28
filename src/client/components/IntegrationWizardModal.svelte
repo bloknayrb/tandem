@@ -7,7 +7,7 @@
  * error), then a "More integrations" section whose "AI models" row opens
  * Settings → Models & chat.
  *
- * App.svelte mounts via `{#if shouldShowWizard}` so closing unmounts the
+ * App.svelte mounts via `{#if wizardLifecycle.show}` so closing unmounts the
  * component — that unmount (not `reset()`) is what restores freshness on
  * reopen.
  *
@@ -67,7 +67,7 @@ interface Props {
   open: boolean;
   /**
    * The wizard closed. `reason` says whether Claude was set up in it (#1123:
-   * App offers the first-run local-model window only after that); it is
+   * the first-run local-model window is offered only after that); it is
    * computed in `close()` before `wizard.reset()` clears what it reads. A call
    * with no reason reads as "other".
    */
@@ -91,7 +91,7 @@ interface Props {
    * tells the user it comes back until they keep or connect.
    */
   walkthroughVersion?: string | null;
-  /** Keep succeeded: the walkthrough is done (App also stops the first-run
+  /** Keep succeeded: the walkthrough is done (the lifecycle also stops the first-run
    * rule from reopening the wizard). Called before the wizard closes. */
   onWalkthroughKept?: () => void;
   /** Opened from the chat panel's offer (#2199): bring the Claude Code offer

@@ -21,6 +21,10 @@ import { chatMount as chatMountIn, readAppSource, stripAppComments } from "../he
 // Comment-stripped (#2433 M2), so a commented-out copy of a mount or a call
 // cannot satisfy a pin; the strip's limits are in `app-source.ts`.
 const APP = readAppSource();
+/** The setup wizard's lifecycle moved out of App.svelte (tech-debt D3 step 6). */
+const WIZARD = stripAppComments(
+  readFileSync(join(process.cwd(), "src/client/hooks/useWizardLifecycle.svelte.ts"), "utf-8"),
+);
 /** The send-time toast's handler (tech-debt step D3.5), comment-stripped too. */
 const NOTICE = stripAppComments(
   readFileSync(
@@ -142,23 +146,31 @@ describe("App greeting and done-screen wiring (#2197)", () => {
 });
 
 describe("App v1.0 walkthrough wiring (#2198)", () => {
-  /** A function body, from its declaration to the next top-level `}`. */
+  /** A function body in the wizard-lifecycle factory, from its declaration to
+   * the next `}` at the factory's own indent. Both markers must be found: a
+   * missing end marker would make the slice run to the end of the file and the
+   * pins below pass on code elsewhere. */
   function fn(name: string): string {
-    const start = APP.indexOf(`function ${name}(`);
+    const start = WIZARD.indexOf(`  function ${name}(`);
     expect(start).toBeGreaterThan(-1);
-    return APP.slice(start, APP.indexOf("\n}\n", start));
+    const end = WIZARD.indexOf("\n  }\n", start);
+    expect(end).toBeGreaterThan(start);
+    return WIZARD.slice(start, end);
   }
 
   it("auto-open goes through resolveWizardAutoOpen, fed the walkthrough and the session flag", () => {
-    const d = APP.slice(APP.indexOf("const isAutoOpenFirstRun = $derived("));
-    const body = d.slice(0, d.indexOf("}),\n);"));
+    const from = WIZARD.indexOf("const isAutoOpenFirstRun = $derived(");
+    expect(from).toBeGreaterThan(-1);
+    const to = WIZARD.indexOf("}),\n  );", from);
+    expect(to).toBeGreaterThan(from);
+    const body = WIZARD.slice(from, to);
     expect(body).toMatch(/resolveWizardAutoOpen\(\{/);
-    expect(body).toMatch(/walkthrough: firstRun\.walkthrough,/);
+    expect(body).toMatch(/walkthrough: deps\.firstRun\.walkthrough,/);
     // Keyed on the server's launch, so a tab open across a restart gets it back
     // (the latch's own rules: `launch-latch.test.ts`).
     expect(body).toMatch(/closedThisSession: wizardClosedLatch\.active,/);
-    expect(APP).toMatch(
-      /const wizardClosedLatch = createLaunchLatch\(WIZARD_CLOSED_LAUNCH_KEY, \(\) => firstRun\.launchId\);/,
+    expect(WIZARD).toMatch(
+      /const wizardClosedLatch = createLaunchLatch\(\s*WIZARD_CLOSED_LAUNCH_KEY,\s*\(\) => deps\.firstRun\.launchId,?\s*\);/,
     );
     expect(body).toMatch(/dismissedForVersion,/);
   });
@@ -166,31 +178,39 @@ describe("App v1.0 walkthrough wiring (#2198)", () => {
   it("closing the walkthrough ends it for the session only, never for the version", () => {
     const close = fn("closeIntegrationWizard");
     expect(close).toMatch(
-      /if \(!firstRun\.walkthrough\) dismissForVersion\(firstRun\.serverVersion\);/,
+      /if \(!deps\.firstRun\.walkthrough\) dismissForVersion\(deps\.firstRun\.serverVersion\);/,
     );
     expect(close).toMatch(/wizardClosedLatch\.mark\(\);/);
     // A successful Apply or Keep may have ended it on the server: re-read.
-    expect(close).toMatch(/if \(firstRun\.walkthrough\) void firstRun\.refetch\(\);/);
+    expect(close).toMatch(/if \(deps\.firstRun\.walkthrough\) void deps\.firstRun\.refetch\(\);/);
   });
 
   it("Keep also dismisses the first-run rule, and the wizard gets both walkthrough props", () => {
-    expect(fn("onWalkthroughKept")).toMatch(/dismissForVersion\(firstRun\.serverVersion\)/);
+    expect(fn("onWalkthroughKept")).toMatch(/dismissForVersion\(deps\.firstRun\.serverVersion\)/);
     const mount = APP.slice(APP.indexOf("<IntegrationWizardModal"));
     const props = mount.slice(0, mount.indexOf("/>"));
-    expect(props).toMatch(/\{walkthroughVersion\}/);
-    expect(props).toMatch(/\{onWalkthroughKept\}/);
+    expect(props).toContain("walkthroughVersion={wizardLifecycle.walkthroughVersion}");
+    expect(props).toContain("onWalkthroughKept={wizardLifecycle.onWalkthroughKept}");
+    // The factory hands out the same two things under those names.
+    expect(WIZARD).toMatch(/get walkthroughVersion\(\) \{\s*return walkthroughVersion;/);
+    expect(WIZARD).toMatch(/\n    onWalkthroughKept,\n/);
   });
 
   it("the in-memory dismissal is set even when localStorage throws", () => {
     const dismiss = fn("dismissForVersion");
+    // Found at all: a missing line reads -1, which is "less than" anything.
+    expect(dismiss.indexOf("dismissedForVersion = version;")).toBeGreaterThan(-1);
     expect(dismiss.indexOf("dismissedForVersion = version;")).toBeLessThan(
       dismiss.indexOf("localStorage.setItem"),
     );
   });
 
   it("another tab's close latches this tab's open wizard rather than unmounting it", () => {
-    const start = APP.indexOf("const onStorage = (ev: StorageEvent) => {");
-    const body = APP.slice(start, APP.indexOf("};", start));
+    const start = WIZARD.indexOf("const onStorage = (ev: StorageEvent) => {");
+    expect(start).toBeGreaterThan(-1);
+    const end = WIZARD.indexOf("\n    };", start);
+    expect(end).toBeGreaterThan(start);
+    const body = WIZARD.slice(start, end);
     expect(body).toMatch(
       /\(ev\.key === WIZARD_DISMISSED_KEY \|\| ev\.key === WIZARD_CLOSED_LAUNCH_KEY\) &&\s*isAutoOpenFirstRun\s*\) \{\s*manuallyReopened = true;/,
     );

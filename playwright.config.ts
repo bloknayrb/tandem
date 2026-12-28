@@ -71,9 +71,9 @@ export default defineConfig({
     // on a retry inside a timing gate would shift the measurement.
     trace: "on-first-retry",
     screenshot: "only-on-failure",
-    // #1123: App's first-run local-model window
-    // (`modelPickerOpen`) is offered once, when the setup wizard closes after
-    // Claude was set up in it. App reads
+    // #1123: the first-run local-model window
+    // (`modelPickerOpen` in `useWizardLifecycle`) is offered once, when the setup wizard closes after
+    // Claude was set up in it. That module reads
     // `tandem:modelPickerDismissed === "1"` (its `MODEL_PICKER_DISMISSED_KEY`)
     // to keep it closed. Built inline from E2E_VITE_PORT rather than a checked-in
     // JSON so the port is never hardcoded. scripts/screenshots and

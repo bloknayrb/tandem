@@ -12,7 +12,7 @@
  * fails and the saved model is still in the list and still not the Default,
  * one `onNotify` notice follows the close, saying so.
  *
- * Mounted by `App.svelte` behind `modelPickerOpen` (offered once, when the
+ * Mounted by `App.svelte` behind `wizardLifecycle.modelPickerOpen` (offered once, when the
  * integration wizard closes after Claude was set up in it).
  *
  * Only local providers are listed (P4); the cloud branch below stays in source

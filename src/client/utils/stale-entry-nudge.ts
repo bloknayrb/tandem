@@ -14,8 +14,8 @@
  * the user closed the wizard without one. So whether the wizard showed the
  * stale state, or changed it, never has to be inferred.
  *
- * The decision is the pure {@link planStaleEntryNudge}, because App — which
- * runs it from an `$effect` — is never mounted in tests.
+ * The decision is the pure {@link planStaleEntryNudge}, run from an `$effect`
+ * in `hooks/useWizardLifecycle.svelte.ts`.
  */
 
 import { TARGET_NAMES, type TargetKind } from "../../shared/integrations/contract";
@@ -53,7 +53,7 @@ export function planStaleEntryNudge(i: StaleEntryNudgeInput): boolean {
   );
 }
 
-/** What App passes on each run. */
+/** What the wizard lifecycle passes on each run. */
 export type NudgeUpdateInput = Omit<StaleEntryNudgeInput, "marked" | "wizardOpened"> & {
   wizardShowing: boolean;
 };

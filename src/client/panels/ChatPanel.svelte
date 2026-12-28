@@ -92,7 +92,7 @@ interface Props {
   onGreetingAction: (action: GreetingAction) => void;
   /**
    * The offer to set up Tandem's own Claude (#2199; `chat-claude-code-offer.ts`)
-   * may show — App's `claudeCodeOfferEligible`. The panel adds WHEN: an empty
+   * may show — `claudeCodeOfferOk` in `useWizardLifecycle`. The panel adds WHEN: an empty
    * chat, or a message left waiting past the stall threshold. Required, with
    * its two handlers, for the same PanelSlot reason as `tandemClaudeControl`.
    */

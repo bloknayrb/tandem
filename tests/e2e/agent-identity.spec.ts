@@ -146,7 +146,7 @@ async function finishWizard(page: Page): Promise<void> {
 
 /**
  * A settle point for "the window did not open". The wizard's close decides the
- * window synchronously (App's `closeIntegrationWizard`), and the model list
+ * window synchronously (`closeIntegrationWizard` in `useWizardLifecycle`), and the model list
  * has loaded before the wizard is driven (`modelsLoaded`), so by now the
  * decision is made; a round trip through Settings gives the page a few frames
  * more. If the window did open, it takes Escape (its own keydown handler), so

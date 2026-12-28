@@ -4,7 +4,7 @@
  * `createAddressedAiNotice` once and passes what the handler reads; nothing
  * here owns state beyond one trailing timer.
  *
- * ChatPanel (chat send) and Toolbar ("Send to Claude" comment) dispatch
+ * App.svelte's `sendChatMessage` (chat send) and Toolbar ("Send to Claude" comment) dispatch
  * `tandem:addressed-ai` AFTER persisting. Two DIFFERENT silences get a notice
  * here, and they are not the same problem:
  *

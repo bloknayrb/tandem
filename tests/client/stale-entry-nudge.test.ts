@@ -2,9 +2,9 @@
  * #1610 PR 2 — the one-time "Review setup" nudge. The rule (seventh cloud
  * review, simplified): the toast is pushed at most once per version, and only
  * on a settled, non-empty list, unmarked, unsuppressed, in a page where the
- * wizard has not been opened at all. Only a push marks the version. App is
- * never mounted in tests, so the decision is the pure `planStaleEntryNudge`,
- * and the effect's body is `createStaleEntryNudge`.
+ * wizard has not been opened at all. Only a push marks the version. The
+ * decision is the pure `planStaleEntryNudge`, and the effect's body (in
+ * `useWizardLifecycle`) is `createStaleEntryNudge`.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

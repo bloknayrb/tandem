@@ -114,7 +114,6 @@ import { createHighContrast } from "./hooks/useHighContrast.svelte";
 import { licenseStore } from "./hooks/useLicense.svelte";
 import { createMarginPositions } from "./hooks/useMarginPositions.svelte";
 import { createModels } from "./hooks/useModels.svelte";
-import { modelsPageAccess } from "./hooks/useModelsWriteAccess.svelte";
 import { createNotifications } from "./hooks/useNotifications.svelte";
 import { createPendingUpdateBanner } from "./hooks/usePendingUpdateBanner.svelte";
 import { createScratchpadPersistence } from "./hooks/useScratchpadPersistence.svelte";
@@ -136,6 +135,7 @@ import { createUpdaterBanner } from "./hooks/useUpdaterBanner.svelte";
 import { createViewportWidth } from "./hooks/useViewportWidth.svelte";
 import { createWebViewZoom } from "./hooks/useWebViewZoom.svelte";
 import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
+import { createWizardLifecycle } from "./hooks/useWizardLifecycle.svelte";
 import { reportWindowCopy } from "./hooks/window-copy-notice";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
 import { createCommentReveal } from "./layout/comment-reveal.svelte";
@@ -167,7 +167,6 @@ import {
   sendNoteToClaude as marginSendNoteToClaude,
 } from "./panels/annotation-actions";
 import { setCardSendRaise } from "./panels/card-send-raise";
-import { claudeCodeOfferEligible } from "./panels/chat-claude-code-offer";
 import { exportChatToScratchpad } from "./panels/chat-export";
 import { type GreetingAction, greetingNoteAction } from "./panels/chat-greeting";
 import { insertChatMarkdown } from "./panels/chat-insert";
@@ -208,23 +207,14 @@ import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isTauriRuntime } from "./tauri/runtime";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
-import { createLaunchLatch } from "./utils/launch-latch.svelte";
 import { aiOffSection, planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
-import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
 import * as pmdView from "./utils/pmd-pages-mode.svelte.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
-import { createStaleEntryNudge } from "./utils/stale-entry-nudge";
 import { wireStartupRejection } from "./utils/startup-rejection";
 import { listenTauriEvent } from "./utils/tauri-event";
-import { resolveWizardAutoOpen } from "./utils/wizard-auto-open";
-import {
-  readWizardDismissed,
-  WIZARD_CLOSED_LAUNCH_KEY,
-  WIZARD_DISMISSED_KEY,
-} from "./utils/wizard-dismissal";
 
 // `getRetryStrategy` is read lazily inside yjsSync (only after bootstrap), so it
 // safely closes over `settingsState`, which is initialized further down.
@@ -621,7 +611,7 @@ function dismissLauncherFailure(): void {
 // successful `GET :3479/api/info`, so `connected === true` implies `first-run-needed` (registered
 // in the same route pass) is live. Latch only on a SUCCESSFUL refetch (component-scoped,
 // non-reactive) so a transient failure lets a later reconnect retry; dismissal is still respected
-// by isAutoOpenFirstRun. Skip entirely once `needed === true`: this recheck exists to recover a
+// by the wizard's auto-open rule (`useWizardLifecycle`). Skip entirely once `needed === true`: this recheck exists to recover a
 // false NEGATIVE (the race), not to revalidate a value the wizard is already showing. Without this
 // guard, a transient failure on this second, redundant fetch would unconditionally reset
 // `needed=false` (fetchOnce's error path), yanking an already-auto-opened wizard out from under the
@@ -662,7 +652,7 @@ $effect(() => {
 
 /** Opens the Claude Code integration wizard (the "Connect AI" CTA). Reuses the
  *  existing manual-reopen event path so dismissal isn't burned (see the
- *  `tandem:open-integration-wizard` listener below). */
+ *  `tandem:open-integration-wizard` listener in `useWizardLifecycle`). */
 function connectAi(): void {
   window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
 }
@@ -877,192 +867,26 @@ createAddressedAiNotice({
   aiCtaHandler,
 });
 
-let dismissedForVersion = $state<string | null>(readWizardDismissed());
-const wizardClosedLatch = createLaunchLatch(WIZARD_CLOSED_LAUNCH_KEY, () => firstRun.launchId);
-let manuallyReopened = $state(false);
-/** #1123: the first-run local-model window is shown in this page. Written in
- * exactly two places: true in `closeIntegrationWizard`, false in
- * `dismissModelPicker` (see the "First-run local-model window" block). */
-let modelPickerShown = $state(false);
-/** The window's one mount condition, also read by the tutorial gate and by
- * every entry point that refuses to open over it (RW-2). */
-const modelPickerOpen = $derived(modelPickerShown);
-
-/** Dismiss the first-run rule for this server version — in memory even when
- * localStorage throws, so a storage-disabled browser is not re-prompted at
- * once (#2198 review). */
-function dismissForVersion(version: string): void {
-  dismissedForVersion = version;
-  try {
-    localStorage.setItem(WIZARD_DISMISSED_KEY, version);
-  } catch {
-    // localStorage unavailable — the server-side check re-prompts on next launch.
-  }
-}
-
-// Server says first-run is needed AND the user hasn't dismissed this
-// server version yet. `&&` (not `||`) so a stomped/absent localStorage
-// value still triggers when the server says it's needed.
-// `firstRun.needed` is intentionally MCP-anchored: the Node server can only
-// see MCP-client config (it has no visibility into model state, which lives
-// in client localStorage). The unified wizard surfaces models client-side
-// under "More integrations" — do NOT try to make `needed` "smart" about them.
-//
-// The v1.0 walkthrough (#2198) ignores the per-version dismissal — closing it
-// brings it back next launch — see `resolveWizardAutoOpen`.
-const isAutoOpenFirstRun = $derived(
-  resolveWizardAutoOpen({
-    needed: firstRun.needed,
-    walkthrough: firstRun.walkthrough,
-    serverVersion: firstRun.serverVersion,
-    dismissedForVersion,
-    closedThisSession: wizardClosedLatch.active,
-  }),
-);
-/** The version the walkthrough is owed on, for the wizard's Keep. */
-const walkthroughVersion = $derived(firstRun.walkthrough ? firstRun.serverVersion : null);
-const shouldShowWizard = $derived(manuallyReopened || isAutoOpenFirstRun);
-
-// #1713: `manuallyReopened`'s own trigger already clears settingsModalOpen in
-// its own handler (above), but `isAutoOpenFirstRun` is derived off an async
-// first-run fetch and can flip true at any moment — including while Settings
-// is open — with nothing to close it. Reading only `shouldShowWizard` (never
-// settingsModalOpen) keeps this one-directional: no self-dependency risk, and
-// it is a no-op on the already-safe manuallyReopened path.
-$effect(() => {
-  if (shouldShowWizard) settingsModalOpen = false;
-});
-
-// #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
-const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
-onDestroy(() => firstRun.dispose());
-$effect(() => {
-  const { staleEntryClients: clients, staleEntryCheckPending: pending, serverVersion } = firstRun;
-  const suppressed = firstRun.walkthrough || modelPickerOpen;
-  const input = { clients, pending, serverVersion, wizardShowing: shouldShowWizard, suppressed };
-  untrack(() => staleEntryNudge.update(input));
-});
-
-function closeIntegrationWizard(reason: WizardCloseReason = "other"): void {
-  // #1123: what the wizard was, read before the writes below change it.
-  const closeWasAutoOpen = isAutoOpenFirstRun;
-  const closeWasManual = manuallyReopened;
-  const closeWasWalkthrough = firstRun.walkthrough;
-  // Only persist dismissal when this close ends an auto-open session.
-  // A manual reopen → close where the server says `needed === false`
-  // would otherwise burn the dismissal slot for `serverVersion`.
-  //
-  // The walkthrough (#2198) is NOT dismissed for the version: only Keep or a
-  // successful Apply ends it, on the server. Closing it ends it for this
-  // session alone.
-  if (closeWasAutoOpen && firstRun.serverVersion !== null) {
-    if (!firstRun.walkthrough) dismissForVersion(firstRun.serverVersion);
-    wizardClosedLatch.mark();
-  }
-  manuallyReopened = false;
-  // #1123 (W1): offer the first-run local-model window once, decided here and
-  // only here — after the writes above, so the closing wizard no longer reads
-  // as an open dialog. Never writes false: a wizard opened from the tray beside
-  // an open window must not unmount it.
-  if (
-    shouldOfferModelPicker({
-      reason,
-      autoOpened: closeWasAutoOpen,
-      manuallyReopened: closeWasManual,
-      walkthrough: closeWasWalkthrough,
-      loaded: modelsStore.loaded,
-      savedModelCount: modelsStore.models.length,
-      wizardShowing: shouldShowWizard,
-      settingsOpen: settingsModalOpen,
-      helpOpen: showHelp,
-      paletteOpen,
-      fileOpenDialogOpen,
-      dismissed: modelPickerDismissed,
-      pageCannotChangeModels: modelsPageAccess() === "foreign",
-    })
-  )
-    modelPickerShown = true;
-  wizardFocusClaudeCodeOffer = false;
-  // Re-read: a successful Apply or Keep may have just ended the walkthrough on
-  // the server, and a later Settings → Reopen must not show its copy again.
-  // Only a walkthrough can change the answer this way.
-  if (firstRun.walkthrough) void firstRun.refetch();
-}
-
-// --- The chat panel's offer to set up Tandem's own Claude (#2199) -------------
-/** "Not now" holds until the next server launch, like the wizard's
- * closed-for-launch. */
-const claudeCodeOfferDismissed = createLaunchLatch(
-  "tandem:claude-code-offer-dismissed",
-  () => firstRun.launchId,
-);
-/** The wizard was opened from the offer: it brings its own offer into view. */
-let wizardFocusClaudeCodeOffer = $state(false);
-
-function openWizardAtClaudeCodeOffer(): void {
-  window.dispatchEvent(
-    new CustomEvent("tandem:open-integration-wizard", { detail: { focus: "claude-code-offer" } }),
-  );
-}
-
-const claudeCodeOfferOk = $derived(
-  claudeCodeOfferEligible({
-    launcherNotConfigured: aiReadiness.launcherNotConfigured,
-    pushAttached: aiReadiness.pushDelivery === "attached",
-    aiOff: licenseStore.ui.aiOff,
-    solo: modeState.tandemMode === "solo",
-    dismissed: claudeCodeOfferDismissed.active,
-  }),
-);
-
-/** Keep this setup succeeded (#2198). Also dismiss the first-run rule, or a
- * user with nothing set up would match it on the next launch. */
-function onWalkthroughKept(): void {
-  if (firstRun.serverVersion !== null) dismissForVersion(firstRun.serverVersion);
-}
-
-// Sync dismissal state across tabs: if one tab dismisses (writes to
-// localStorage), other open tabs see the `storage` event and update
-// their reactive view. The event only fires in OTHER tabs — the writing
-// tab updates `dismissedForVersion` synchronously above.
-$effect(() => {
-  const onStorage = (ev: StorageEvent) => {
-    // Another tab's close stops FUTURE auto-opens here; it must not unmount a
-    // wizard this tab is showing mid-flow (its own close cleans up after
-    // itself — an unmount from here would skip that). Latch it open first.
-    if (
-      (ev.key === WIZARD_DISMISSED_KEY || ev.key === WIZARD_CLOSED_LAUNCH_KEY) &&
-      isAutoOpenFirstRun
-    ) {
-      manuallyReopened = true;
-    }
-    if (ev.key === WIZARD_DISMISSED_KEY) {
-      dismissedForVersion = ev.newValue;
-    }
-    wizardClosedLatch.onStorage(ev);
-    claudeCodeOfferDismissed.onStorage(ev);
-  };
-  window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
-});
-
-// SettingsClaudeCodeTab dispatches this when the user clicks "Reopen wizard".
-// Listening here avoids threading another callback through every Settings tab.
-$effect(() => {
-  const onOpen = (ev: Event) => {
-    manuallyReopened = true;
-    // Only the chat panel's offer asks for this (#2199); any other reopen
-    // clears it.
-    wizardFocusClaudeCodeOffer =
-      (ev as CustomEvent<{ focus?: string } | null>).detail?.focus === "claude-code-offer";
+// The setup wizard's lifecycle (auto-open, close, the chat panel's offer, the
+// "Review setup" nudge, the first-run local-model window):
+// `hooks/useWizardLifecycle.svelte.ts`.
+const wizardLifecycle = createWizardLifecycle({
+  firstRun,
+  notifications,
+  connectAi,
+  models: modelsStore,
+  aiReadiness,
+  aiOff: () => licenseStore.ui.aiOff,
+  isSolo: () => modeState.tandemMode === "solo",
+  settingsOpen: () => settingsModalOpen,
+  closeSettings: () => {
     settingsModalOpen = false;
-    // Re-fetch first-run state so a reopen reflects any concurrent
-    // persist from another tab / CLI.
-    void firstRun.refetch();
-  };
-  window.addEventListener("tandem:open-integration-wizard", onOpen);
-  return () => window.removeEventListener("tandem:open-integration-wizard", onOpen);
+  },
+  helpOpen: () => showHelp,
+  paletteOpen: () => paletteOpen,
+  fileOpenDialogOpen: () => fileOpenDialogOpen,
 });
+onDestroy(() => firstRun.dispose());
 
 // #2195: the Settings section changed the start mode of Tandem's Claude.
 // Choosing Off has already stopped it by the time the save answers, so one
@@ -1109,12 +933,12 @@ function togglePalette() {
   // #1824: guard every opening path, but never prevent closing.
   if (
     !untrack(() => paletteOpen) &&
-    (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen)
+    (settingsModalOpen || showHelp || wizardLifecycle.show || fileOpenDialogOpen)
   ) {
     return;
   }
   // #1123 (RW-2, RW-8): its own guard line, so the pin above stays exact.
-  if (!untrack(() => paletteOpen) && modelPickerOpen) return;
+  if (!untrack(() => paletteOpen) && wizardLifecycle.modelPickerOpen) return;
   // Nor over a document's window (Version history, Compare, Export). Same reason.
   if (!untrack(() => paletteOpen) && docModals.anyOpen) return;
   paletteOpen = !untrack(() => paletteOpen);
@@ -1127,7 +951,7 @@ let fileOpenDialogOpen = $state(false);
 // forget safely.
 function requestOpenFile(): Promise<void> {
   // #1123 (RW-2): nothing opens over the first-run local-model window.
-  if (modelPickerOpen) return Promise.resolve();
+  if (wizardLifecycle.modelPickerOpen) return Promise.resolve();
   return openFileForRuntime({
     isTauri: isTauriRuntime(),
     openModal: () => {
@@ -1155,9 +979,9 @@ const settingsTarget = createSettingsTarget(() => settingsModalOpen);
 
 function openSettingsModalWithAck(e?: Event, target: SettingsTarget | null = null) {
   // #1713: prevent every entry point from opening over an already visible wizard.
-  if (shouldShowWizard) return;
+  if (wizardLifecycle.show) return;
   // #1123 (RW-2): nor over the first-run local-model window.
-  if (modelPickerOpen) return;
+  if (wizardLifecycle.modelPickerOpen) return;
   // Safari doesn't focus a clicked button, so prefer the click's own target.
   const active = e?.currentTarget ?? document.activeElement;
   settingsOpener =
@@ -1457,7 +1281,11 @@ const docModals = createDocumentModals({
   getTabs: () => yjsSync.tabs,
   getActiveTabId: () => yjsSync.activeTabId,
   isBlocked: () =>
-    settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen || modelPickerOpen,
+    settingsModalOpen ||
+    showHelp ||
+    wizardLifecycle.show ||
+    fileOpenDialogOpen ||
+    wizardLifecycle.modelPickerOpen,
   isInSourceView: () => documentWorkspace.inSourceView,
   captureComments: (fileName) =>
     captureCommentsExport({
@@ -1606,9 +1434,9 @@ createAppShortcutDispatch({
     findBar: () => findBarOpen,
     palette: () => paletteOpen,
     settings: () => settingsModalOpen,
-    wizard: () => shouldShowWizard,
+    wizard: () => wizardLifecycle.show,
     fileDialog: () => fileOpenDialogOpen,
-    modelPicker: () => modelPickerOpen,
+    modelPicker: () => wizardLifecycle.modelPickerOpen,
     docModal: () => docModals.anyOpen,
   },
   intents: {
@@ -2152,33 +1980,6 @@ const tutorial = createTutorial(
   () => chatState.messages,
   () => review.getRecentlyResolved(),
 );
-
-// First-run local-model window (#1123, ADR-039 item 21 as amended by W1):
-// "Add a local model (optional)". Offered at most once per page, decided once
-// when the integration wizard closes (`closeIntegrationWizard`, the only place
-// `modelPickerShown` is written true), and gone only by its own close
-// (`dismissModelPicker`, the only place it is written false). Once shown, the
-// model list, a saved model and the default never unmount or remount it.
-// Dismissal is PERSISTED (localStorage), so it is offered once per profile.
-const MODEL_PICKER_DISMISSED_KEY = "tandem:modelPickerDismissed";
-function loadModelPickerDismissed(): boolean {
-  try {
-    return localStorage.getItem(MODEL_PICKER_DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-let modelPickerDismissed = $state(loadModelPickerDismissed());
-function dismissModelPicker() {
-  modelPickerShown = false;
-  modelPickerDismissed = true;
-  try {
-    localStorage.setItem(MODEL_PICKER_DISMISSED_KEY, "1");
-  } catch {
-    // Storage-disabled (incognito) — a session-scoped dismissal is an acceptable
-    // fallback; the window still won't re-open within this session.
-  }
-}
 </script>
 
 <div
@@ -2192,7 +1993,7 @@ function dismissModelPicker() {
     theme={settingsState.settings.theme}
     onSetTheme={(t) => settingsState.updateSettings({ theme: t })}
     onOpenHelp={() => {
-      if (!modelPickerOpen) showHelp = true;
+      if (!wizardLifecycle.modelPickerOpen) showHelp = true;
     }}
     onOpenSettings={openSettingsModalWithAck}
     updateAvailable={updateAvailable.showDot}
@@ -2265,7 +2066,7 @@ function dismissModelPicker() {
            silent when the gate is dark or a license is active). -->
       <LicenseBanner />
 
-      {#if tutorial.tutorialActive && !shouldShowWizard && !modelPickerOpen}
+      {#if tutorial.tutorialActive && !wizardLifecycle.show && !wizardLifecycle.modelPickerOpen}
         <!-- #1711: the getting-started checklist. In normal flow inside the
              measured stack, so it sits above the document rather than over it.
              Waits behind the first-run wizard and the model picker (#1123 M2b),
@@ -2406,7 +2207,7 @@ function dismissModelPicker() {
               editor={documentWorkspace.inSourceView ? null : editor}
               labels={effectiveShortcutLabels}
               onCommands={togglePalette}
-              onHelp={() => { if (!modelPickerOpen) showHelp = true; }}
+              onHelp={() => { if (!wizardLifecycle.modelPickerOpen) showHelp = true; }}
               onSettings={openSettingsModalWithAck}
             />
           {/if}
@@ -2479,9 +2280,9 @@ function dismissModelPicker() {
             {onResumeRemedy}
             tandemClaudeGreetingLate={greetingAction}
             {onGreetingAction}
-            claudeCodeOfferEligible={claudeCodeOfferOk}
-            onClaudeCodeOfferSetup={openWizardAtClaudeCodeOffer}
-            onClaudeCodeOfferDismiss={claudeCodeOfferDismissed.mark}
+            claudeCodeOfferEligible={wizardLifecycle.claudeCodeOfferOk}
+            onClaudeCodeOfferSetup={wizardLifecycle.openAtClaudeCodeOffer}
+            onClaudeCodeOfferDismiss={wizardLifecycle.dismissClaudeCodeOffer}
             visible={chatVisible}
             aiDisabled={licenseStore.ui.aiOff}
             localPickup={localPickupInputs}
@@ -2659,29 +2460,29 @@ function dismissModelPicker() {
       }}
     />
 
-    {#if shouldShowWizard}
+    {#if wizardLifecycle.show}
       <IntegrationWizardModal
         open={true}
-        onClose={closeIntegrationWizard}
+        onClose={wizardLifecycle.close}
         onSetupModels={() => openSection("local-models")}
         tandemClaudeLive={{
           running: aiReadiness.launcherRunning,
           remedy: aiReadiness.launcherRemedy,
           standby: aiReadiness.launcherStandby,
         }}
-        {walkthroughVersion}
-        {onWalkthroughKept}
-        focusClaudeCodeOffer={wizardFocusClaudeCodeOffer}
+        walkthroughVersion={wizardLifecycle.walkthroughVersion}
+        onWalkthroughKept={wizardLifecycle.onWalkthroughKept}
+        focusClaudeCodeOffer={wizardLifecycle.focusClaudeCodeOffer}
         onLauncherRemedy={onResumeRemedy}
       />
     {/if}
 
-    {#if modelPickerOpen}
+    {#if wizardLifecycle.modelPickerOpen}
       <!-- The first-run local-model window (#1123): offered once, when the
            wizard closes after Claude was set up in it. Its own close dismisses
-           it, revealing the tutorial (gated on `!modelPickerOpen` above). -->
+           it, revealing the tutorial (gated on `!wizardLifecycle.modelPickerOpen` above). -->
       <FirstRunModelPickerModal
-        onComplete={dismissModelPicker}
+        onComplete={wizardLifecycle.dismissModelPicker}
         onNotify={(n) => notifications.push(n)}
       />
     {/if}
