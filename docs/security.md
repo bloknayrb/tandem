@@ -343,7 +343,7 @@ engine exactly. The pages reply names the lit engines in `editOnPages`, and the 
 reads that in place of a build switch: once it names the window's engine, the mode asks for the
 runs and loads the file's faces, so the harness lights the window's half too (the page-editing
 end-to-end suite, `tests/pmd-edit/`, runs that way and is the only thing that sets the variable;
-`tests/scripts/pmd-edit-6b-wiring.test.ts` pins where it may be set). Only the pages session's background
+`tests/scripts/pmd-edit-6b-wiring.test.ts` pins every tracked file that names it). Only the pages session's background
 face sync (`syncFacesFor`) still reads the build-time flag. `tests/server/pmd-edit-engines.test.ts`
 pins the one reader. Lighting it skips rule 7's
 required-CI-leg gate, but only for someone who sets both the server's command line and its

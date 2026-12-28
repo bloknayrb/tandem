@@ -22,7 +22,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -96,10 +96,11 @@ function main() {
     process.exit(1);
   }
   rmSync(REPORT, { force: true });
-  const run = spawnSync("npx", ["playwright", "test", "-c", CONFIG, "--trace", "off"], {
+  // Playwright's own CLI under this Node, no shell (DEP0190 on Windows).
+  const cli = path.join(ROOT, "node_modules/@playwright/test/cli.js");
+  const run = spawnSync(process.execPath, [cli, "test", "-c", CONFIG, "--trace", "off"], {
     cwd: ROOT,
     stdio: "inherit",
-    shell: process.platform === "win32",
   });
   if (!existsSync(REPORT)) {
     console.error(`pmd-edit-6b-proof: no report at ${REPORT} (playwright exit ${run.status})`);
@@ -114,4 +115,14 @@ function main() {
   console.log(`pmd-edit-6b-proof (${leg}): ${LEG_TESTS[leg].length} tests ran and passed`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Real paths on both sides: a symlinked checkout or a drive-letter case
+// mismatch must not make the proof skip main() and exit 0 having run nothing.
+const realOrNull = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+const self = realOrNull(fileURLToPath(import.meta.url));
+if (process.argv[1] && self && realOrNull(process.argv[1]) === self) main();

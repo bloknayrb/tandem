@@ -143,7 +143,7 @@ if (LEG === "chromium") {
     await expect(page.getByTestId("pmd-view-switch-edit")).toHaveCount(0);
     // Faces in, by the shipped loader (the mode's own path), then the probe the
     // page pass runs, on a generated face.
-    const probe = await page.evaluate(async (id) => {
+    const result = await page.evaluate(async (id) => {
       // biome-ignore lint/suspicious/noExplicitAny: modules Vite serves to the page
       const load = (u: string): Promise<any> => import(/* @vite-ignore */ u);
       const apply = await load("/src/client/editor/pmd-page-edit/apply-layout.ts");
@@ -157,7 +157,7 @@ if (LEG === "chromium") {
       const ydoc = ed.extensionManager.extensions.find(
         (e: { name: string }) => e.name === "collaboration",
       ).options.document;
-      await apply.applyPageLayout(ed, id, ydoc, () => true, "chromium");
+      const applied = await apply.applyPageLayout(ed, id, ydoc, () => true, "chromium");
       await document.fonts.ready;
       const families = new Set<string>();
       for (const f of document.fonts) {
@@ -165,9 +165,13 @@ if (LEG === "chromium") {
         if (edit.PMD_FACE_FAMILY.test(fam) && f.status === "loaded") families.add(fam);
       }
       const fam = [...families][0];
-      return fam ? { family: fam, whole: probes.probeWholePixel(fam, "n") } : null;
+      return {
+        applied: JSON.stringify(applied),
+        probe: fam ? { family: fam, whole: probes.probeWholePixel(fam, "n") } : null,
+      };
     }, documentId);
-    expect(probe, "no generated face loaded").not.toBeNull();
+    const probe = result.probe;
+    expect(probe, `no generated face loaded (layout: ${result.applied})`).not.toBeNull();
     // PMD_EDIT_SCALES.chromium is empty because this runner draws whole-pixel
     // advances (rule 6). A probe that reports subpixel advances means the list
     // is stale: #2864 can be measured, and this leg says so by failing.

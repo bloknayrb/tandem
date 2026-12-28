@@ -5,6 +5,7 @@
  * where the harness's engine switch may be set. This test reads files and
  * drives the proof's judge on crafted reports; it cannot see the job's results.
  */
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -242,6 +243,25 @@ describe("the harness's engine switch", () => {
   it("is forced off in the ordinary and perf suites' backends", () => {
     for (const f of ["playwright.config.ts", "tests/perf/playwright.config.ts"])
       expect(read(f), f).toContain(`${SWITCH}: "",`);
+  });
+
+  it("appears in no tracked file but these", () => {
+    // Each named here: the suite that sets it, the two that force it off, its
+    // one reader, and files that only name it. A new script or config that
+    // could set it fails until it is listed with its reason.
+    const named = execFileSync("git", ["grep", "-l", SWITCH], { cwd: ROOT, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean)
+      .sort();
+    expect(named).toEqual([
+      "docs/security.md", // describes it
+      "playwright.config.ts", // forces it off
+      "src/server/file-io/pmd-edit-engines.ts", // its one reader
+      "tests/perf/playwright.config.ts", // forces it off
+      "tests/pmd-edit/playwright.config.ts", // sets it, to the leg
+      "tests/scripts/models-dev-allowance-wiring.test.ts", // names it in a comment
+      "tests/scripts/pmd-edit-6b-wiring.test.ts", // this file
+    ]);
   });
 
   it("is never set by CI, and nor is the by-hand browser override", () => {
