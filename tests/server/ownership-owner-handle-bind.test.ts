@@ -12,6 +12,11 @@ import {
   startMcpServerHttp,
 } from "../../src/server/mcp/server.js";
 import { DEFAULT_MAX_SESSIONS } from "../../src/server/mcp/transport-registry.js";
+import { setOwnSpawnSource } from "../../src/server/ownership/lifecycle.js";
+import { getOwnerRecord, heldDocumentIds } from "../../src/server/ownership/records.js";
+import { setTandemPresenceSource } from "../../src/server/ownership/seams.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID } from "../../src/server/ownership/types.js";
 import {
   endSpawn,
   markSpawnStarted,
@@ -20,14 +25,6 @@ import {
   resetOwnerHandleBindForTests,
   type SpawnBind,
 } from "../../src/server/sessions/owner-handle-bind.js";
-import {
-  getOwnerRecord,
-  heldDocumentIds,
-  resetOwnershipForTests,
-  setOwnSpawnSource,
-  setTandemPresenceSource,
-  TANDEM_OWNER_ID,
-} from "../../src/server/sessions/ownership.js";
 import { allocPort } from "../helpers/alloc-port.js";
 
 /**

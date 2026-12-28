@@ -18,7 +18,7 @@ import {
   toWakeFrame,
 } from "../../shared/events/wake-scope.js";
 import { aiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
-import { pushStreamAdmits } from "../sessions/ownership.js";
+import { pushStreamAdmits } from "../ownership/published.js";
 import { chatMessageRowKeyOf } from "./delivery-state.js";
 import { replaySince, subscribe, unsubscribe } from "./queue.js";
 import type { TandemEvent } from "./types.js";

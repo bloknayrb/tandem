@@ -86,6 +86,8 @@ import { expandShortNames } from "../file-io/short-names.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange, unwatchFile } from "../file-watcher.js";
 import { assertPathSafe } from "../integrations/apply.js";
 import { pushNotification } from "../notifications.js";
+import { onDocumentClosed } from "../ownership/lifecycle.js";
+import { captureCarriedOverChat, undoClientChatWrites } from "../ownership/records.js";
 import { resolveAppDataDir } from "../platform.js";
 import type { SessionFileEntry } from "../session/manager.js";
 import {
@@ -98,11 +100,6 @@ import {
   saveSession,
   stopAutoSave,
 } from "../session/manager.js";
-import {
-  captureCarriedOverChat,
-  onDocumentClosed,
-  undoClientChatWrites,
-} from "../sessions/ownership.js";
 import { beginStartupRestore, endStartupRestore } from "../startup-notices.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { carriedOverCandidates } from "./chat-handled.js";

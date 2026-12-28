@@ -10,6 +10,9 @@ import type { Handler } from "../mcp/routes/_shared.js";
 import type { McpSessionEntry } from "../mcp/transport-registry.js";
 import { inLocalPeriod, subscribeLocalPeriod } from "../models/local-period.js";
 import type { OwnWindowPolicy } from "../models/own-window.js";
+import { reOweTandemWork } from "../ownership/changes.js";
+import { noteTandemRunStart, tandemWorkWaiting } from "../ownership/published.js";
+import { getDocOwner } from "../ownership/start-or-wake.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { resolveAppDataDir } from "../platform.js";
 import {
@@ -20,12 +23,6 @@ import {
   setAcpConnectionCloser,
 } from "../sessions/acp-handle-bind.js";
 import { refuseAcpRequest } from "../sessions/acp-tool-gate.js";
-import {
-  getDocOwner,
-  noteTandemRunStart,
-  reOweTandemWork,
-  tandemWorkWaiting,
-} from "../sessions/ownership.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { acpEnabled } from "./acp-flag.js";
 import { type AcpSettingsStore, createAcpSettingsStore } from "./acp-settings.js";

@@ -46,15 +46,13 @@ import { documentWaiting } from "../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { noteTandemPresence, setDocOwner } from "../../src/server/ownership/changes.js";
+import { inboxOwnership } from "../../src/server/ownership/gates.js";
 import {
-  getDocOwner,
-  inboxOwnership,
-  noteTandemPresence,
   noteTransportChanged,
   noteTransportRegistered,
-  type OwnershipChatSide,
-  resetOwnershipForTests,
-  setDocOwner,
+} from "../../src/server/ownership/lifecycle.js";
+import {
   setGraceMsForTests,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
@@ -64,9 +62,14 @@ import {
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import {
+  type OwnershipChatSide,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { OWNERSHIP_WAKE_FRAME_TYPE } from "../../src/shared/events/wake-scope.js";

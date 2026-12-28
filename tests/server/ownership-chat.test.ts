@@ -65,6 +65,45 @@ import {
   __resetLocalPeriodForTests,
   loadLocalPeriodRecord,
 } from "../../src/server/models/local-period.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import {
+  setInboxClaimCheckForTests,
+  setInboxScopeReadForTests,
+  setPollClaimAppliedForTests,
+} from "../../src/server/ownership/gates.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  forgetChatMessageOwners,
+  getOwnerRecord,
+  recordHoldsStateCallsForTests,
+} from "../../src/server/ownership/records.js";
+import {
+  setChatOwnershipFaultForTests,
+  setCompositeObserverForTests,
+  setOwnershipChatSide,
+  setOwnershipFrameSink,
+  setOwnershipInboxHandover,
+  setOwnershipSeqSource,
+  setStartOrWakeSink,
+  setTandemPresenceSource,
+  setTransportView,
+  setWakeObserverForTests,
+} from "../../src/server/ownership/seams.js";
+import { inboxScopeOf as realScopeOf } from "../../src/server/ownership/standing.js";
+import { getDocOwner, messageClocksForTests } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+  setLossForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
+  TANDEM_OWNER_ID,
+  type TransportViewEntry,
+} from "../../src/server/ownership/types.js";
 import {
   clearCtrlChatDurably,
   loadCtrlSession,
@@ -72,36 +111,6 @@ import {
   saveCtrlSession,
 } from "../../src/server/session/manager.js";
 import { DOC_OP_WAIT_MS, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
-import {
-  DEFAULT_GRACE_MS,
-  forgetChatMessageOwners,
-  getDocOwner,
-  getOwnerRecord,
-  messageClocksForTests,
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  inboxScopeOf as realScopeOf,
-  recordHoldsStateCallsForTests,
-  resetOwnershipForTests,
-  setChatOwnershipFaultForTests,
-  setCompositeObserverForTests,
-  setDocOwner,
-  setInboxClaimCheckForTests,
-  setInboxScopeReadForTests,
-  setLossForTests,
-  setOwnershipChatSide,
-  setOwnershipFrameSink,
-  setOwnershipInboxHandover,
-  setOwnershipSeqSource,
-  setPollClaimAppliedForTests,
-  setStartOrWakeSink,
-  setTandemPresenceSource,
-  setTransportView,
-  setWakeObserverForTests,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_ANNOTATIONS, Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";

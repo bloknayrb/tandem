@@ -7,7 +7,7 @@
  */
 import type { TandemEvent } from "../../shared/events/types.js";
 import type { AiRefusal } from "../license/ai-refusal.js";
-import type { LauncherFacts } from "../sessions/ownership.js";
+import type { LauncherFacts } from "../ownership/decision-types.js";
 import type { AcpPeriod } from "./acp-hold.js";
 import type { PluginListLookup, RunFileAcl } from "./run-files.js";
 import type { LauncherSettingsRead } from "./settings.js";

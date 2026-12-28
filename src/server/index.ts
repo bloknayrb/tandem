@@ -82,6 +82,27 @@ import {
 } from "./mcp/server.js";
 import { readModeState } from "./mode.js";
 import { pushNotification } from "./notifications.js";
+import { replayModeKnownAfterSupervisorStart } from "./ownership/changes.js";
+import { applyUserOpenDefaultToDocuments } from "./ownership/lifecycle.js";
+import { tandemWorkWaiting } from "./ownership/published.js";
+import {
+  forgetChatMessageOwners,
+  keyedDeliveryRounds,
+  undoClientChatWrites,
+} from "./ownership/records.js";
+import {
+  setDeliveryRoundOpener,
+  setOldestWaitingProbe,
+  setOpenDocumentIdsSource,
+  setOwnershipChatPublishSink,
+  setOwnershipChatSide,
+  setOwnershipFrameSink,
+  setOwnershipInboxHandover,
+  setOwnershipPublishSink,
+  setOwnershipSeqSource,
+  setWaitingProbe,
+} from "./ownership/seams.js";
+import { setOwnershipTransportMode } from "./ownership/state.js";
 import {
   requestOwnershipChatPublish,
   requestOwnershipPublish,
@@ -105,25 +126,6 @@ import {
   stopAutoSave,
 } from "./session/manager.js";
 import { cleanupSessions } from "./session/session-sweep.js";
-import {
-  applyUserOpenDefaultToDocuments,
-  forgetChatMessageOwners,
-  keyedDeliveryRounds,
-  replayModeKnownAfterSupervisorStart,
-  setDeliveryRoundOpener,
-  setOldestWaitingProbe,
-  setOpenDocumentIdsSource,
-  setOwnershipChatPublishSink,
-  setOwnershipChatSide,
-  setOwnershipFrameSink,
-  setOwnershipInboxHandover,
-  setOwnershipPublishSink,
-  setOwnershipSeqSource,
-  setOwnershipTransportMode,
-  setWaitingProbe,
-  tandemWorkWaiting,
-  undoClientChatWrites,
-} from "./sessions/ownership.js";
 import { settlesWithin } from "./settles-within.js";
 import {
   armShutdownDeadline,
@@ -869,10 +871,9 @@ async function main() {
   // the LAN can connect. undefined for loopback binds.
   const resolvedLanIP = bindCheck.resolvedLanIP;
 
-  // Ownership (#2358, ADR-054; ownership design §2): an ownership entry's
-  // `sinceSeq` is the inbox delivery registry's counter. Wired here, before
-  // either transport branch, so both modes have it. Only a flag-on
-  // `setDocOwner` ever calls it.
+  // Ownership (#2358, ADR-054; ownership design §2): an ownership entry's `sinceSeq` is the
+  // inbox delivery registry's counter. Wired here, before either transport branch, so both
+  // modes have it. Only a flag-on `setDocOwner` ever calls it.
   setOwnershipSeqSource(() => deliveryRegistry.counter);
   // The inbox half of a handover (ownership design §6.3), wired beside it for
   // the same reason. Only a flag-on ownership change ever calls it.
@@ -899,10 +900,9 @@ async function main() {
     requestOwnershipChangedEvent();
     lookForCodexWork();
   });
-  // The open documents, for the waiting decision's claimable work (#2358 PR
-  // 3b-2b1b-claimable): an open document nobody holds counts for Tandem's
-  // Claude while no other session is connected. Beside the probe for the same
-  // reason; only stored, and read only by a flag-on decision (the
+  // The open documents, for the waiting decision's claimable work (#2358 PR 3b-2b1b-claimable): an
+  // open document nobody holds counts for Tandem's Claude while no other session is connected.
+  // Beside the probe for the same reason; only stored, and read only by a flag-on decision (the
   // supervisor's start-or-wake pass, 3b-2b1c-a).
   setOpenDocumentIdsSource(() => getOpenDocs().keys());
   // The chat side of ownership (the chat owners PR, R2.2): which messages are

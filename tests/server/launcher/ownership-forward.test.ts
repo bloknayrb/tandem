@@ -85,44 +85,52 @@ import {
   __resetLocalPeriodForTests,
   loadLocalPeriodRecord,
 } from "../../../src/server/models/local-period.js";
-import { resolveToolCaller } from "../../../src/server/sessions/caller.js";
-import { getMcpContext, runWithMcpContext } from "../../../src/server/sessions/context.js";
-import { resetOwnerHandleBindForTests } from "../../../src/server/sessions/owner-handle-bind.js";
+import { applyUserOpenDefault, setDocOwner } from "../../../src/server/ownership/changes.js";
 import {
-  applyUserOpenDefault,
   controlDocumentOwner,
   controlMessageOwner,
-  forgetChatMessageOwners,
-  getDocOwner,
-  getOwnerRecord,
-  inboxScopeOf,
+  takeDocument,
+} from "../../../src/server/ownership/decisions.js";
+import {
   noteTransportChanged,
   noteTransportRegistered,
-  type OwnershipChangeCause,
-  ownershipSnapshotForTests,
-  type RecordKind,
-  resetOwnershipForTests,
+} from "../../../src/server/ownership/lifecycle.js";
+import { tandemWorkWaiting } from "../../../src/server/ownership/published.js";
+import {
+  forgetChatMessageOwners,
+  getOwnerRecord,
+  undoClientChatWrites,
+} from "../../../src/server/ownership/records.js";
+import {
   setCompositeObserverForTests,
-  setDocOwner,
   setGraceMsForTests,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
-  setOwnershipTransportMode,
   setStartOrWakeSink,
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
   setWakeObserverForTests,
-  startOrWake,
+} from "../../../src/server/ownership/seams.js";
+import { inboxScopeOf } from "../../../src/server/ownership/standing.js";
+import { getDocOwner, startOrWake } from "../../../src/server/ownership/start-or-wake.js";
+import { setOwnershipTransportMode } from "../../../src/server/ownership/state.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../../src/server/ownership/test-seams.js";
+import {
+  type OwnershipChangeCause,
+  type RecordKind,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-  takeDocument,
-  tandemWorkWaiting,
-  undoClientChatWrites,
   type WakeCause,
-} from "../../../src/server/sessions/ownership.js";
+} from "../../../src/server/ownership/types.js";
+import { resolveToolCaller } from "../../../src/server/sessions/caller.js";
+import { getMcpContext, runWithMcpContext } from "../../../src/server/sessions/context.js";
+import { resetOwnerHandleBindForTests } from "../../../src/server/sessions/owner-handle-bind.js";
 import { getOrCreateDocument } from "../../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

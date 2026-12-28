@@ -77,20 +77,17 @@ import {
   __resetLocalPeriodForTests,
   loadLocalPeriodRecord,
 } from "../../src/server/models/local-period.js";
-import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  captureCarriedOverChat,
-  DEFAULT_GRACE_MS,
-  forgetChatMessageOwners,
-  getDocOwner,
-  LOCAL_OWNER_ID,
   noteTransportChanged,
   noteTransportRegistered,
-  ownershipSnapshotForTests,
-  type RecordKind,
-  resetOwnershipForTests,
-  setDocOwner,
-  setLossForTests,
+} from "../../src/server/ownership/lifecycle.js";
+import { tandemWorkWaiting } from "../../src/server/ownership/published.js";
+import {
+  captureCarriedOverChat,
+  forgetChatMessageOwners,
+} from "../../src/server/ownership/records.js";
+import {
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setOwnershipInboxHandover,
@@ -99,10 +96,21 @@ import {
   setTransportView,
   setWaitingProbe,
   setWakeObserverForTests,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+  setLossForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
+  LOCAL_OWNER_ID,
+  type RecordKind,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-  tandemWorkWaiting,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
+import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import { getDocument, getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

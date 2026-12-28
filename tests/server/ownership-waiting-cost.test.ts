@@ -47,18 +47,11 @@ import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/docume
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { tandemWorkWaiting } from "../../src/server/ownership/published.js";
+import { noteRecordPoll } from "../../src/server/ownership/records.js";
 import {
-  requestOwnershipChatPublish,
-  requestOwnershipPublish,
-  runOwnershipTickForTests,
-  startOwnershipPublishing,
-  stopOwnershipPublishingForTests,
-} from "../../src/server/ownership-publish.js";
-import {
-  noteRecordPoll,
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setDocOwner,
   setOldestWaitingProbe,
   setOpenDocumentIdsSource,
   setOwnershipChatPublishSink,
@@ -69,10 +62,16 @@ import {
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-  tandemWorkWaiting,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID, type TransportViewEntry } from "../../src/server/ownership/types.js";
+import {
+  requestOwnershipChatPublish,
+  requestOwnershipPublish,
+  runOwnershipTickForTests,
+  startOwnershipPublishing,
+  stopOwnershipPublishingForTests,
+} from "../../src/server/ownership-publish.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_ANNOTATIONS, Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";

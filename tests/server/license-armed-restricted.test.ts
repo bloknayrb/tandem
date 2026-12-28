@@ -93,8 +93,8 @@ import {
   startMcpServerHttp,
   startMcpServerStdio,
 } from "../../src/server/mcp/server.js";
+import { keyedDeliveryRounds } from "../../src/server/ownership/records.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
-import { keyedDeliveryRounds } from "../../src/server/sessions/ownership.js";
 import { getDocument, getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
