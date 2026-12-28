@@ -174,11 +174,12 @@ const CENSUS: Acknowledged[] = [
     reason: "session file in SESSION_DIR",
   },
   {
-    file: "server/session/manager.ts",
-    key: "touchSession",
+    file: "server/session/session-patch.ts",
+    key: "patchSession",
     count: 1,
     rearm: "n/a",
-    reason: "session file in SESSION_DIR — rewrites one metadata field, never a user document",
+    reason:
+      "session file in SESSION_DIR — rewrites one metadata field (`touchSession`, `markSettling`), never a user document",
   },
   {
     file: "server/session/manager.ts",
@@ -455,7 +456,7 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     // 20 write CALL sites, and the arithmetic is worth keeping explicit because
     // separate changes each landed on a number from a different base: 14, plus
     // the two `app-data-owner.ts` sites from #1787 (the ownership stamp and the
-    // legacy-migration completion marker), plus `touchSession` from #1880, plus
+    // legacy-migration completion marker), plus `touchSession` from #1880 (now `patchSession`, #2900), plus
     // `restampMovedSession` from #2400 (the moved session's stored path), plus
     // `savePmdToDisk` (a .pmd's explicit save), plus `storeRecord` from #1517
     // (a closed file's colours, in app data), plus `markToldOfStrandedEdits`

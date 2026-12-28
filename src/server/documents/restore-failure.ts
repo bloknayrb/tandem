@@ -1,7 +1,9 @@
 /** What happens to a session whose document did not reopen at startup. */
 
+import { isStoreReadOnly } from "../annotations/store.js";
 import { docIdFromPath } from "../mcp/document-model.js";
-import { deleteSession, type SessionFileEntry, touchSession } from "../session/manager.js";
+import { deleteSession, type SessionFileEntry } from "../session/manager.js";
+import { markSettling, touchSession } from "../session/session-patch.js";
 
 /**
  * Reopen failures that can clear on their own, and so earn a `touchSession`
@@ -32,6 +34,24 @@ const TRANSIENT_RESTORE_ERRORS = new Set([
 ]);
 
 /**
+ * Whether a reopening of `session` is counted in its mark (#2900). Not one with
+ * unsaved work, which reopens whatever its mark. Not in a second Tandem, which
+ * must not write the files of the one that holds the store.
+ */
+const isCounted = (s: SessionFileEntry): boolean =>
+  s.settling === "first" && !s.holdsUnsavedWork && !isStoreReadOnly();
+
+/**
+ * Whether startup may open `session`'s file now. One that was open for only
+ * seconds when Tandem stopped is marked before it is opened (#2900): if opening
+ * it stops Tandem again, the next start finds the mark and leaves it closed.
+ * Without the mark on disk it stays closed this time.
+ */
+export async function mayReopen(session: SessionFileEntry): Promise<boolean> {
+  return !isCounted(session) || (await markSettling(session.filePath, "retried"));
+}
+
+/**
  * Keep, refresh or delete `session` after its document failed to reopen with
  * `err`. True when it holds unsaved edits and the failure will not clear on its
  * own: the caller then rescues them (`stranded-edits.ts`).
@@ -43,6 +63,8 @@ export async function settleFailedRestore(
 ): Promise<boolean> {
   const { filePath, holdsUnsavedWork } = session;
   const code = (err as NodeJS.ErrnoException).code ?? "";
+  // The file was refused and Tandem is still running, so the attempt doesn't count (#2900).
+  if (isCounted(session)) await markSettling(filePath, "first");
   if (TRANSIENT_RESTORE_ERRORS.has(code)) {
     console.error("[Tandem] Failed to restore %s:", filePath, err);
     // Keep the record in the next window, but ONLY for a failure that can

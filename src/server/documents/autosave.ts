@@ -21,7 +21,7 @@ import { ensureScratchpadSaves } from "./scratchpad-saves.js";
 export async function saveDocumentSession(
   docId: string,
   { filePath, format }: Pick<OpenDoc, "filePath" | "format">,
-  opts?: { skipIfUnchanged?: boolean },
+  opts?: { skipIfUnchanged?: boolean; settling?: "first" },
 ): Promise<void> {
   const doc = getOrCreateDocument(docId);
   await saveSession(filePath, format, doc, {

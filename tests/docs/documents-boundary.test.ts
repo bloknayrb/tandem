@@ -369,6 +369,7 @@ const FAN_IN = [
   // #2619: what happens to a session whose document did not reopen, and the
   // copying out of the unsaved edits that failure would strand.
   "server/mcp/document-service.ts -> server/documents/restore-failure.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/not-reopened.ts (value) x1",
   // #2618: a save that leaves the file too large to open again says so.
   "server/mcp/document-service.ts -> server/documents/file-size-notice.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/stranded-edits.ts (value) x1",
@@ -603,7 +604,14 @@ const FAN_OUT = [
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
   // #2619: a document that no longer reopens. Its session's unsaved edits are
   // read in the parse worker, kept as a backup, and the user is told once.
+  "server/documents/restore-failure.ts -> server/annotations/store.ts (value) x1",
   "server/documents/restore-failure.ts -> server/session/manager.ts (value) x1",
+  // #2900: a file open for only seconds is marked before startup reopens it.
+  "server/documents/restore-failure.ts -> server/session/session-patch.ts (value) x1",
+  "server/documents/not-reopened.ts -> server/session/manager.ts (value) x1",
+  "server/documents/not-reopened.ts -> server/startup-notices.ts (value) x1",
+  "server/documents/not-reopened.ts -> shared/constants.ts (value) x1",
+  "server/documents/not-reopened.ts -> shared/utils.ts (value) x1",
   "server/documents/restore-failure.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/file-size-notice.ts -> server/notifications.ts (value) x1",
   "server/documents/file-size-notice.ts -> shared/constants.ts (value) x1",

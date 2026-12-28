@@ -46,9 +46,9 @@ import {
   quarantineSession,
   saveSession,
   sessionKey,
-  touchSession,
 } from "../../src/server/session/manager.js";
 import { MAX_UNWRITTEN_MS } from "../../src/server/session/save-skip.js";
+import { touchSession } from "../../src/server/session/session-patch.js";
 import { cleanupSessions } from "../../src/server/session/session-sweep.js";
 import {
   Y_MAP_ANNOTATIONS,

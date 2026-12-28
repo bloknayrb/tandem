@@ -65,7 +65,7 @@ let sessionDirReady = false;
  * that is never rewritten (a quarantined `*.corrupt.*`) is covered by the
  * `0700` directory instead, because nothing chmods a file by path.
  */
-const SESSION_FILE_WRITE = { maxMode: PRIVATE_FILE_MODE } as const;
+export const SESSION_FILE_WRITE = { maxMode: PRIVATE_FILE_MODE } as const;
 
 /** Create (or tighten) `SESSION_DIR` once per run before the first write. */
 async function ensureSessionDirReady(): Promise<void> {
@@ -206,7 +206,7 @@ export async function saveSession(
   filePath: string,
   format: string,
   doc: Y.Doc,
-  opts?: { dirty?: boolean; conflict?: ExternalConflictState } & SessionWriteOptions,
+  opts?: Pick<SessionData, "dirty" | "conflict" | "settling"> & SessionWriteOptions,
 ): Promise<void> {
   let sourceFileMtime = 0;
   // Upload paths have no disk file — skip stat
@@ -229,6 +229,7 @@ export async function saveSession(
     modelRevision: DOCUMENT_MODEL_REVISION,
     ...(opts?.dirty ? { dirty: true } : {}),
     ...(opts?.conflict ? { conflict: opts.conflict } : {}),
+    ...(opts?.settling ? { settling: opts.settling } : {}),
     // Conditional spread, not `readOnly`, so a writable document's record stays
     // byte-identical to the shape it had before this field existed.
     ...(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY) === true ? { readOnly: true } : {}),
@@ -645,65 +646,6 @@ export async function mtimeOf(p: string): Promise<number | null> {
     return (await fs.stat(p)).mtimeMs;
   } catch {
     return null;
-  }
-}
-
-/**
- * Set a session's `lastAccessed` to `stamp`, leaving every other field alone.
- *
- * Exists for one caller: `restoreOpenDocuments`, when reopening a document
- * fails for a reason that could clear on its own — an antivirus lock, an
- * unmounted network drive, a file held by another process. Without this the
- * record is frozen at its old timestamp while every session that DID reopen is
- * autosaved forward, so one transient failure pushes the document outside the
- * restore window permanently and it is never retried. Moving the stamp says
- * "this was part of the working set even though it would not open", which is
- * true.
- *
- * **The caller supplies `stamp`, and passes the window anchor rather than
- * `Date.now()`.** This document did not open, so it must not become the anchor
- * the NEXT boot measures every other session against: a restored document
- * writes no session file until `ensureAutoSave`'s first 60s tick, so a crash
- * inside that first minute would otherwise leave the failed session holding the
- * newest stamp on disk and drop the genuinely-restored ones. Taking the value
- * as a parameter also keeps this function free of a clock the tests would have
- * to fake.
- *
- * Three things here are load-bearing and none is obvious:
- *
- * 1. **The path comes from `loadSessionWithPath`, never from `sessionPathFor`.**
- *    Inside the #1750 migration window a document can have a file under BOTH
- *    the hashed and the `encodeURIComponent` name, and `listSessionFilePaths`
- *    picks between them by newer MTIME (`dedupeByFilePath`). `loadSessionWithPath`
- *    applies the same MTIME criterion, so routing through it is what keeps this
- *    bump on the record the restore list actually read. Re-deriving the path
- *    would write the new-key file while the legacy file is the live one — the
- *    bump lands nowhere and the failure this function exists to prevent
- *    recurs, silently.
- * 2. **`atomicWrite`, not `fs.writeFile`.** Every other whole-record session
- *    write in this module is atomic; a torn write here would leave unparseable
- *    JSON where a recoverable document used to be.
- * 3. **It never throws.** The only call site is inside the `catch` of
- *    `restoreOpenDocuments`'s loop, whose sole outer handler is a bare
- *    `.catch` in `index.ts`. A throw escaping here would abandon every session
- *    later in the iteration — one bad file silently costing all the tabs after
- *    it, which is far worse than the single-tab loss this is fixing.
- */
-export async function touchSession(filePath: string, stamp: number): Promise<void> {
-  try {
-    const loaded = await loadSessionWithPath(filePath);
-    if (loaded === null) return;
-    // Never move a stamp BACKWARDS: `stamp` is the window anchor, and a record
-    // already newer than it is one this call has no business aging.
-    if (loaded.session.lastAccessed >= stamp) return;
-    noteSessionRewritten(loaded.path);
-    await atomicWrite(
-      loaded.path,
-      JSON.stringify({ ...loaded.session, lastAccessed: stamp }),
-      SESSION_FILE_WRITE,
-    );
-  } catch (err) {
-    console.error("[Tandem] Failed to refresh session timestamp for %s:", filePath, err);
   }
 }
 
@@ -1241,6 +1183,8 @@ export interface SessionFileEntry {
    * regardless of anything else — and two fields invite a caller to check one.
    */
   holdsUnsavedWork: boolean;
+  /** `SessionData.settling`; anything else on disk reads as absent. */
+  settling?: SessionData["settling"];
 }
 
 /**
@@ -1327,6 +1271,9 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
           // existed, and every writable document today.
           readOnly: data.readOnly === true,
           holdsUnsavedWork: holdsUnsavedWork(data),
+          ...(data.settling === "first" || data.settling === "retried"
+            ? { settling: data.settling }
+            : {}),
         });
       } catch (err) {
         // The boot sweep never reaches loadSession for an unparseable file —

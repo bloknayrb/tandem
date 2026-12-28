@@ -532,11 +532,10 @@ export interface SessionData {
    * writes out. Absent, `restoreYDoc` strips the reply rows' `answers` / `inProgress`.
    */
   threadFieldsTrusted?: true;
-  /**
-   * #2361: a scratchpad's session, from a build whose close deletes it. So it
-   * was open when Tandem stopped, and reopens however old it is.
-   */
+  /** #2361: a scratchpad's session, from a build whose close deletes it: it was open, so it reopens. */
   openAtSave?: true;
+  /** #2900: open for only seconds. Startup reopens `first`, once marked `retried`; never `retried`. */
+  settling?: "first" | "retried";
   /**
    * The external-conflict flag pending when the session was written (#1238),
    * carried across the restart so the choice is not silently laundered away.

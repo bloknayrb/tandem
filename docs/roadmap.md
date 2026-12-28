@@ -22,14 +22,13 @@ _Last reconciled against the tracker: 2026-12-28 (v1.4.0 is the latest release).
 
 ## 1.5: editing a .pmd on its pages, and handling crashes and changed files better
 
-Page editing on Windows and the lost-tabs fix hold the release. Anything else here that is not ready
+Page editing on Windows holds the release. Anything else here that is not ready
 moves to the next one. An item without an issue gets one when its work starts.
 
 - **The pages become the editor** ([ADR-063](decisions.md#adr-063-editing-a-pmd-on-its-laid-out-pages)):
   paragraphs and headings first, on Windows (#2865). Lists, quotes and tables follow, in 1.5 only if ready.
   macOS gets it only after the fidelity checks pass there (#2866). Not in 1.5: Chromium on
   Linux (#2864), and the Linux desktop app, whose WebKitGTK engine has no fidelity check yet.
-- **Tabs come back after a crash** (#2900): a file opened a few seconds before one is lost today.
 - **Text size, quickly:** a smaller/larger control beside Small, Medium and Large in the **Display** menu, with
   more sizes, a reset and shortcuts.
 - **A visible zoom level and reset** in the desktop app, which also fixes the saved zoom drifting (#2862).
