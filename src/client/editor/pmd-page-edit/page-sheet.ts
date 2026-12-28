@@ -12,7 +12,8 @@
  */
 import {
   blockCss,
-  breakCss,
+  type ChildSelector,
+  childRule,
   collapsedCss,
   cssRule,
   gapCss,
@@ -24,20 +25,46 @@ import {
 } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock, ModelRun } from "../../../shared/pmd/page-model.js";
 import {
-  blockClass,
-  PE_COLLAPSED,
+  PE_BREAK,
+  PE_FLOW,
+  PE_FREE,
   PE_MARK,
   PE_ZERO,
   pairingPrefix,
   runClass,
 } from "./decoration-specs.js";
 
-/** The rules every page shares: a gap's other characters and the baseline mark. */
+/** A paired block: the one kind of block holding spacers. */
+export const HOLDS_SPACERS: ChildSelector = { classes: [], has: [PE_BREAK] };
+/** The blocks marked by a node decoration of their own, and widgets. */
+export const MARKED: ChildSelector = { classes: [PE_FLOW, PE_FREE, "ProseMirror-widget"], has: [] };
+/** Paired or flowing: the blocks whose text the page draws. */
+export const DRAWN: { is: ChildSelector; not: ChildSelector } = {
+  is: { classes: [PE_FLOW], has: [PE_BREAK] },
+  not: { classes: [PE_FREE, "ProseMirror-widget"], has: [] },
+};
+/** Paired. */
+export const PAIRED: { is: ChildSelector; not: ChildSelector } = { is: HOLDS_SPACERS, not: MARKED };
+/**
+ * Collapsed: every top-level block that is none of paired, flowing, free or
+ * a widget. It carries no decoration, so a collapsed block costs ProseMirror
+ * nothing (a block the mode left unmarked by mistake would hide, not show).
+ */
+export const COLLAPSED: { not: ChildSelector } = {
+  not: { classes: MARKED.classes, has: [PE_BREAK] },
+};
+
+/**
+ * The rules every page shares: a gap's other characters, the baseline mark,
+ * a collapsed block, and every paired block's own rule (neither carries a
+ * class, PR 4.5).
+ */
 export function baseSheetText(): string {
   return [
     cssRule("zero", PE_ZERO, zeroCss(), PE_ON),
     cssRule("mark", PE_MARK, markCss(), PE_ON),
-    cssRule("collapsed", PE_COLLAPSED, collapsedCss(), PE_ON),
+    childRule("collapsed", PE_ON, COLLAPSED, collapsedCss()),
+    childRule("block", PE_ON, PAIRED, blockCss()),
   ].join("\n");
 }
 
@@ -47,14 +74,10 @@ export interface BlockLengths {
   runs: readonly ModelRun[];
   /** Per run, its face's generated family (`PMD_FACE_FAMILY`). */
   families: readonly string[];
-  /** The block's margin-top. */
-  top: number;
   /** Gap id → letter-spacing on the gap's first character. */
   gaps: ReadonlyMap<string, number>;
   /** Margin id → margin-inline-start (a line's x, or a split word's gap). */
   margins: ReadonlyMap<string, number>;
-  /** Break id → the spacer's height. */
-  breaks: ReadonlyMap<string, number>;
 }
 
 /** The class on the editor's root in the mode (`plugin.ts` sets it), scoping every rule. */
@@ -65,13 +88,11 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
   const out: string[] = [];
   for (const b of blocks) {
     if (b.families.length !== b.runs.length) throw new RangeError("a family per run");
-    out.push(cssRule("block", blockClass(b.prefix), blockCss(b.top), PE_ON));
     b.runs.forEach((r, i) => {
       out.push(cssRule("run", runClass(b.prefix, i), runCss(r, b.families[i]), PE_ON));
     });
     for (const [id, v] of b.gaps) out.push(cssRule("gap", id, gapCss(v), PE_ON));
     for (const [id, v] of b.margins) out.push(cssRule("margin", id, marginCss(v), PE_ON));
-    for (const [id, v] of b.breaks) out.push(cssRule("break", id, breakCss(v), PE_ON));
   }
   return out.join("\n");
 }
@@ -93,6 +114,14 @@ export function flowSheetText(
   return out.join("\n");
 }
 
+interface ColourBlock {
+  prefix: string;
+  runs: readonly ModelRun[];
+  drawn: boolean;
+  /** The block's first page: its colours go in that page's sheet. */
+  page: number;
+}
+
 /**
  * The blocks of a layout (paired, or flowing in their runs) for
  * `colourSheetText`: drawn when every page its dispatch model touches is
@@ -105,15 +134,15 @@ function colourBlocks(
   flowing: ReadonlySet<string>,
   drawn: (page: number) => boolean,
   count: number,
-): { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[] {
-  const out: { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[] = [];
+): ColourBlock[] {
+  const out: ColourBlock[] = [];
   for (const [ordinal, model] of models) {
     if (!model || !families.has(ordinal)) continue;
     const prefix = pairingPrefix(ordinal);
     const pages = model.lines.map((l) => l.page);
     const next = Math.max(...pages) + 1;
     if (flowing.has(prefix) && next < count) pages.push(next);
-    out.push({ prefix, runs: model.runs, drawn: pages.every(drawn) });
+    out.push({ prefix, runs: model.runs, drawn: pages.every(drawn), page: pages[0] ?? 0 });
   }
   return out;
 }
@@ -137,4 +166,23 @@ export function colourSheetText(
 /** The colour sheet for a layout and the pages drawn so far (`colourBlocks`). */
 export function layoutColours(...args: Parameters<typeof colourBlocks>): string {
   return colourSheetText(colourBlocks(...args));
+}
+
+/**
+ * The same rules split by each block's first page, one sheet's text per
+ * page: a drawing arriving, or a block starting to flow, rewrites only the
+ * sheets of the pages whose blocks it changes, not one sheet of every run
+ * (replacing a sheet restyles every element it may match).
+ */
+export function layoutColoursByPage(...args: Parameters<typeof colourBlocks>): Map<number, string> {
+  const byPage = new Map<number, ColourBlock[]>();
+  for (const b of colourBlocks(...args)) {
+    const list = byPage.get(b.page);
+    if (list) list.push(b);
+    else byPage.set(b.page, [b]);
+  }
+  const out = new Map<number, string>();
+  for (const [page, blocks] of [...byPage].sort(([a], [z]) => a - z))
+    out.set(page, colourSheetText(blocks));
+  return out;
 }

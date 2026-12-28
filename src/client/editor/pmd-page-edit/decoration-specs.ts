@@ -13,13 +13,21 @@
 import type { CssKind } from "../../../shared/pmd/page-css.js";
 import { type ModelBlock, type Piece, pieces } from "../../../shared/pmd/page-model.js";
 
-/** Static classes, one rule each in the plugin's base sheet. */
-export const PE_BLOCK = "pmd-pe-block";
+/**
+ * Static classes, one rule each in the plugin's base sheet. A paired block
+ * carries none (it is the block holding spacers, `PE_BREAK`), and nor does a
+ * collapsed one (any other top-level block not marked flowing or free), so
+ * neither costs ProseMirror a top-level node decoration (PR 4.5).
+ */
+/** A top-level block in browser flow that was never paired (made since the layout). */
+export const PE_FREE = "pmd-pe-free";
+/** Added to a once-paired block that now flows the browser's way. */
+export const PE_FLOW = "pmd-pe-flow";
+
 export const PE_RUN = "pmd-pe-run";
 export const PE_ZERO = "pmd-pe-z";
 export const PE_BREAK = "pmd-pe-brk";
 export const PE_MARK = "pmd-pe-mark";
-export const PE_COLLAPSED = "pmd-pe-collapsed";
 
 export type DecorationSpec =
   /** A node decoration over the whole paired block. */
@@ -61,31 +69,15 @@ export function runClass(prefix: string, run: number): string {
   return `${prefix}-r${run}`;
 }
 
-export function blockClass(prefix: string): string {
-  return `${prefix}-b`;
-}
-
 /**
  * The specs for one paired block whose node starts at document position
- * `nodePos` (its text at `nodePos + 1`, as `textOfNode` counts it) and is
- * `nodeSize` long.
+ * `nodePos` (its text at `nodePos + 1`, as `textOfNode` counts it). The
+ * block itself carries no node decoration: the base sheet's `PAIRED` child
+ * rule finds it by the spacer it holds (`PE_BREAK`, line 0's).
  */
-export function blockSpecs(
-  block: ModelBlock,
-  prefix: string,
-  nodePos: number,
-  nodeSize: number,
-): DecorationSpec[] {
+export function blockSpecs(block: ModelBlock, prefix: string, nodePos: number): DecorationSpec[] {
   const base = nodePos + 1;
-  const out: DecorationSpec[] = [
-    {
-      type: "node",
-      from: nodePos,
-      to: nodePos + nodeSize,
-      classes: [PE_BLOCK, blockClass(prefix)],
-      kind: "block",
-    },
-  ];
+  const out: DecorationSpec[] = [];
   for (const p of pieces(block, prefix)) {
     const spec = specOf(p, prefix, base);
     const lang = p.kind === "run" ? block.runs[p.run]?.lang : null;

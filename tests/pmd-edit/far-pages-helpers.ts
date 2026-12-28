@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, type Page, type Route } from "@playwright/test";
 import { readLongSample } from "../../scripts/pmd-fidelity/long-sample";
+import { DRAWN_P } from "./pmd-edit-helpers";
 
 /** A fresh copy of the long sample (built, not committed: about 500 KB). */
 export function copyLongSample(): { dir: string; file: string } {
@@ -83,22 +84,22 @@ export async function shownInstances(page: Page): Promise<string[]> {
 }
 
 /**
- * The index, among `p.pmd-pe-block`, of the first paragraph whose top lies on
+ * The index, among paired-or-flowing, of the first paragraph whose top lies on
  * page `n`'s box and that holds `text`, or -1.
  */
 export async function paragraphOnPage(page: Page, n: number, text: string): Promise<number> {
   return page.evaluate(
-    ([k, t]) => {
+    ([k, t, sel]) => {
       const box = document.querySelector(`.pmd-pe-under > [data-pmd-page="${k}"]`);
       if (!box) return -1;
       const r = box.getBoundingClientRect();
-      const all = [...document.querySelectorAll<HTMLElement>("p.pmd-pe-block")];
+      const all = [...document.querySelectorAll<HTMLElement>(sel)];
       return all.findIndex((p) => {
         const pr = p.getBoundingClientRect();
         return pr.top >= r.top && pr.bottom <= r.bottom && (p.textContent ?? "").includes(t);
       });
     },
-    [n, text] as const,
+    [n, text, DRAWN_P] as const,
   );
 }
 

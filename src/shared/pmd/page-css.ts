@@ -51,7 +51,7 @@ export const CSS_ALLOWED: Readonly<Record<CssKind, readonly string[]>> = {
   gap: ["letter-spacing"],
   zero: ["display", "width", "overflow", "white-space"],
   margin: ["margin-inline-start"],
-  block: ["white-space", "line-height", "margin-top"],
+  block: ["white-space", "line-height"],
   break: ["display", "height"],
   mark: ["display", "width", "height"],
   collapsed: ["height", "overflow", "contain"],
@@ -129,12 +129,15 @@ export function marginCss(start: number): Declarations {
   return [["margin-inline-start", px(start)]];
 }
 
-/** The paired block: line-height below every face's own, so spacers alone set the lines' tops. */
-export function blockCss(top: number): Declarations {
+/**
+ * The paired block: line-height below every face's own, so spacers alone set
+ * the lines' tops (the first line's too; the mode's CSS holds the block's own
+ * margin-top at 0).
+ */
+export function blockCss(): Declarations {
   return [
     ["white-space", "pre"],
     ["line-height", "0.5"],
-    ["margin-top", px(top)],
   ];
 }
 
@@ -174,6 +177,19 @@ export function frameCss(width: number, height: number): Declarations {
 const CLASS = /^[a-z][a-z0-9-]*$/;
 
 /**
+ * `decls` when each is allowed for `kind` and its value holds nothing that
+ * could end a declaration; throws otherwise. Both a rule and an inline style
+ * (a spacer's height, set on its own element) are built only from these.
+ */
+export function checkedDeclarations(kind: CssKind, decls: Declarations): Declarations {
+  for (const [p, v] of decls) {
+    if (!CSS_ALLOWED[kind].includes(p)) throw new RangeError(`${p} is not allowed on ${kind}`);
+    if (/[;{}\\]/.test(v)) throw new RangeError(`bad value for ${p}`);
+  }
+  return decls;
+}
+
+/**
  * One stylesheet rule for a class, from declarations each allowed for `kind`.
  * `scope`, a class on an ancestor (the editor's root in the mode), lifts the
  * rule above the editor's own element rules, such as a paragraph's margin.
@@ -186,10 +202,49 @@ export function cssRule(
 ): string {
   if (!CLASS.test(className) || (scope !== undefined && !CLASS.test(scope)))
     throw new RangeError("bad class");
-  for (const [p, v] of decls) {
-    if (!CSS_ALLOWED[kind].includes(p)) throw new RangeError(`${p} is not allowed on ${kind}`);
-    if (/[;{}\\]/.test(v)) throw new RangeError(`bad value for ${p}`);
-  }
+  checkedDeclarations(kind, decls);
   const sel = scope === undefined ? `.${className}` : `.${scope} .${className}`;
   return `${sel}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
+}
+
+const ANY_CLASS = /^[A-Za-z][A-Za-z0-9-]*$/;
+
+/** Blocks with any of these classes, or holding an element with any of `has`. */
+export interface ChildSelector {
+  classes: readonly string[];
+  has: readonly string[];
+}
+
+function selectorList(sel: ChildSelector): string {
+  const all = [...sel.classes, ...sel.has];
+  if (all.length === 0 || !all.every((c) => ANY_CLASS.test(c))) throw new RangeError("bad class");
+  return [...sel.classes.map((c) => `.${c}`), ...sel.has.map((c) => `:has(.${c})`)].join(",");
+}
+
+/**
+ * The selector for the direct children of `scope` (the mode's root) that are
+ * `is` (any of it) and not `not` (none of it). A paired or collapsed block
+ * carries no class of its own (PR 4.5), so its rules name it by what it holds
+ * and what it is not. Every class is checked.
+ */
+export function childSelector(
+  scope: string,
+  sel: { is?: ChildSelector; not?: ChildSelector },
+): string {
+  if (!CLASS.test(scope)) throw new RangeError("bad class");
+  if (!sel.is && !sel.not) throw new RangeError("a child selector names something");
+  const is = sel.is ? `:is(${selectorList(sel.is)})` : "";
+  const not = sel.not ? `:not(${selectorList(sel.not)})` : "";
+  return `.${scope}>${is}${not}`;
+}
+
+/** One rule for `childSelector`'s blocks, from declarations each allowed for `kind`. */
+export function childRule(
+  kind: CssKind,
+  scope: string,
+  sel: { is?: ChildSelector; not?: ChildSelector },
+  decls: Declarations,
+): string {
+  checkedDeclarations(kind, decls);
+  return `${childSelector(scope, sel)}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
 }

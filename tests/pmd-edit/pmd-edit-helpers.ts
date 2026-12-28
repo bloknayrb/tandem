@@ -17,6 +17,13 @@ export const FIDELITY_SAMPLE = path.resolve(
   "../fixtures/pmd-fidelity/fidelity.pmd",
 );
 
+/**
+ * A paragraph the page draws: flowing, or paired (a paired block carries no
+ * class of its own since PR 4.5: it is the block holding spacers).
+ */
+export const DRAWN_P =
+  ".pmd-pe-on > p:is(.pmd-pe-flow, :has(.pmd-pe-brk)):not(.pmd-pe-free, .ProseMirror-widget)";
+
 /** The leg this run is, from the config's `PMD_EDIT_LEG` (which throws when it is unset). */
 export const LEG = process.env.PMD_EDIT_LEG as "chromium" | "msedge" | "webkit";
 
@@ -100,7 +107,8 @@ export async function settle(page: Page, timeoutMs = 20_000): Promise<void> {
       const on = document.querySelector(".pmd-pe-on");
       if (!on) return "off";
       if (on.querySelector(".pmd-pe-flow")) return `flowing ${Date.now()}`;
-      return [...on.querySelectorAll(".pmd-pe-block")].map((e) => e.className).join("|");
+      // Each paired block's first run class names its pairing: a re-layout changes them.
+      return [...on.children].map((e) => e.querySelector(".pmd-pe-run")?.className ?? "").join("|");
     });
     if (now === "off") return;
     same = now === last ? same + 1 : 0;
@@ -392,8 +400,8 @@ export async function caretChecks(
   page: Page,
 ): Promise<{ gaps: number; worstGapPx: number; issues: string[] }> {
   const out = { gaps: 0, worstGapPx: 0, issues: [] as string[] };
-  const line = await page.evaluate(() => {
-    const block = document.querySelector<HTMLElement>(".pmd-pe-on p.pmd-pe-block");
+  const line = await page.evaluate((drawn) => {
+    const block = document.querySelector<HTMLElement>(drawn);
     if (!block) return null;
     const w = window as unknown as { __caretTexts: Text[] };
     w.__caretTexts = [];
@@ -419,7 +427,7 @@ export async function caretChecks(
       }
     });
     return starts.filter((s) => Math.abs(s.top - starts[0].top) < 1);
-  });
+  }, DRAWN_P);
   if (!line) return { ...out, issues: ["no paired paragraph"] };
   if (line.length < 4) return { ...out, issues: [`first line has ${line.length} words`] };
   const caret = () =>
