@@ -286,6 +286,7 @@ if (LEG === "chromium") {
         return { i, top: box.top, left: box.left, text: blocks[i].textContent ?? "" };
       }, DRAWN_P);
       expect(at, "a paired block with a first spacer above 0").not.toBeNull();
+      const target = `target #${at!.i} of the drawn blocks at top ${at!.top}, ${JSON.stringify(at!.text.slice(0, 16))}`;
       const block = page.locator(DRAWN_P).nth(at!.i);
       if (how === "click") {
         const box = (await block.boundingBox())!;
@@ -314,13 +315,16 @@ if (LEG === "chromium") {
         const n = s?.focusNode;
         const el = n?.nodeType === 1 ? (n as Element) : n?.parentElement;
         // Where the caret is, for the message when it is off the line.
-        const where = `${n?.nodeName}.${el?.className ?? ""}@${s?.focusOffset}`;
+        const box = el?.getBoundingClientRect();
+        const block = el?.closest(".pmd-pe-on > *");
+        const blocks = [...document.querySelectorAll(".pmd-pe-on > *")];
+        const where = `${n?.nodeName}.${el?.className ?? ""}@${s?.focusOffset} text ${JSON.stringify(n?.textContent?.slice(0, 8))} box top ${box?.top} h ${box?.height}, block #${block ? blocks.indexOf(block) : -1} ${JSON.stringify(block?.textContent?.slice(0, 16))}`;
         return r ? { top: (r.getClientRects()[0] ?? r.getBoundingClientRect()).top, where } : null;
       });
       expect(caret, `${how}: a caret`).not.toBeNull();
       expect(
         Math.abs(caret!.top - at!.top),
-        `${how}: caret on the first line (caret in ${caret!.where})`,
+        `${how}: caret on the first line (caret in ${caret!.where}; ${target})`,
       ).toBeLessThanOrEqual(1);
       if (how === "ime") {
         const cdp = await page.context().newCDPSession(page);
