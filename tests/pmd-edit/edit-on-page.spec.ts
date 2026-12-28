@@ -75,9 +75,10 @@ function expectPlaced(p: Awaited<ReturnType<typeof placement>>, words?: number):
   expect(p.on).toBe(true);
   if (words !== undefined) expect(p.words).toBe(words);
   expect(p.worstBox).toBeLessThanOrEqual(1 / 64);
-  expect(p.worstStart, `${p.startMisses} words over; worst ${p.worstStartAt}`).toBeLessThanOrEqual(
-    PMD_EDIT_START_PT,
-  );
+  expect(
+    p.worstStart,
+    `${p.startMisses} words over; worst ${p.worstStartAt}; its line: ${p.worstLine}`,
+  ).toBeLessThanOrEqual(PMD_EDIT_START_PT);
   expect(p.worstBaseline).toBeLessThanOrEqual(PMD_EDIT_START_PT);
 }
 

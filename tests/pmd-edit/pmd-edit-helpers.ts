@@ -111,6 +111,9 @@ export interface Placement {
   /** Where the worst start is (block, line, word, its text), and how many words miss the bound. */
   worstStartAt: string;
   startMisses: number;
+  /** The worst word's line, word by word: measured/record start (pt), and the
+   *  gap character before it: its drawn width (pt) and its letter-spacing. */
+  worstLine: string;
   worstBaseline: number;
   /** Every page box's size against the page's, and each page SVG's viewBox: the worst miss, CSS px. */
   worstBox: number;
@@ -134,6 +137,7 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
       worstStart: 0,
       worstStartAt: "",
       startMisses: 0,
+      worstLine: "",
       worstBaseline: 0,
       worstBox: 0,
       issues: [] as string[],
@@ -263,6 +267,13 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
         }
         return null;
       };
+      const textAt = (offset: number): Element | null => {
+        for (let i = at.length - 1; i >= 0; i--) {
+          const [t, s] = at[i];
+          if (offset >= s && offset < s + t.length) return t.parentElement;
+        }
+        return null;
+      };
       // The record's runs as lines (by page and baseline, as the model groups
       // them), in the order of their first word: one mark each, in that order.
       const lines = new Map<string, { page: number; baseline: number; words: number[][] }>();
@@ -304,6 +315,17 @@ export async function placement(page: Page, documentId: string): Promise<Placeme
             out.worstStart = miss;
             const word = (el.textContent ?? "").slice(w[0], w[0] + w[1]);
             out.worstStartAt = `block ${pb.ordinal} (${el.tagName.toLowerCase()}) line ${li} word ${wi} ${JSON.stringify(word)}: at ${x.toFixed(3)} pt, record ${(w[2] / 1000).toFixed(3)} pt`;
+            out.worstLine = line.words
+              .map((v) => {
+                const vr = rangeAt(v[0]);
+                const vx = vr ? ptOf(vr.left - box.left, img).toFixed(2) : "?";
+                const gr = rangeAt(v[0] - 1);
+                const gw = gr ? ptOf(gr.width, img).toFixed(2) : "?";
+                const gn = textAt(v[0] - 1);
+                const ls = gn ? getComputedStyle(gn).letterSpacing : "?";
+                return `${vx}/${(v[2] / 1000).toFixed(2)} gap ${gw} ls ${ls}`;
+              })
+              .join(" | ");
           }
         });
       });
