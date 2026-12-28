@@ -1493,17 +1493,20 @@ describe("attachChildStreamErrorHandlers — a child-stdin write error is a chil
     // SIGKILL-for-SIGTERM substitution (invisible here and to the POSIX-only
     // end-to-end layer, which sees code === null either way). On Windows, where
     // the end-to-end layer does not run, only reading covers these.
+    // `spawnOnce` is `launcher/supervisor/spawn.ts` since the split (tech-debt
+    // D4 step 1); its locals shared with the handlers are fields of the
+    // per-spawn state `sp`, and the supervisor's own of `sup`.
     const SUPERVISOR_SRC = fileURLToPath(
-      new URL("../../../src/server/launcher/supervisor.ts", import.meta.url),
+      new URL("../../../src/server/launcher/supervisor/spawn.ts", import.meta.url),
     );
     const src = fs.readFileSync(SUPERVISOR_SRC, "utf8");
     const line = src.split("\n").find((l) => /^\s*attachChildStreamErrorHandlers\(/.test(l));
     expect(line, "the call must be a bare statement, not nested or conditional").toBeDefined();
-    // Same indentation as `child = spawned;` — kills nesting under any if/try block.
+    // Same indentation as `sup.child = sp.spawned;` — kills nesting under any if/try block.
     expect(line!.match(/^\s*/)![0]).toBe(
       src
         .split("\n")
-        .find((l) => /^\s*child = spawned;/.test(l))!
+        .find((l) => /^\s*sup\.child = sp\.spawned;/.test(l))!
         .match(/^\s*/)![0],
     );
     // NOT `src.indexOf("attachChildStreamErrorHandlers(")` — that matches the
@@ -1515,9 +1518,13 @@ describe("attachChildStreamErrorHandlers — a child-stdin write error is a chil
     // `findIndex` takes the FIRST match and a COMMENT matches as readily as
     // the statement, so anchor on a statement shape and require uniqueness, or
     // `callIdx < bootIdx` reds against a correct implementation.
-    const bootMatches = lines.filter((l) => /^\s*sendTurn\(SUPERVISOR_INITIAL_PROMPT\)/.test(l));
+    const bootMatches = lines.filter((l) =>
+      /^\s*sendTurn\(sup, sp, SUPERVISOR_INITIAL_PROMPT\)/.test(l),
+    );
     expect(bootMatches, "the bootstrap write must be a single bare statement").toHaveLength(1);
-    const bootIdx = lines.findIndex((l) => /^\s*sendTurn\(SUPERVISOR_INITIAL_PROMPT\)/.test(l));
+    const bootIdx = lines.findIndex((l) =>
+      /^\s*sendTurn\(sup, sp, SUPERVISOR_INITIAL_PROMPT\)/.test(l),
+    );
     expect(callIdx, "the attach call statement must exist").toBeGreaterThanOrEqual(0);
     expect(bootIdx, "the bootstrap write must exist").toBeGreaterThanOrEqual(0);
     expect(callIdx).toBeLessThan(bootIdx);
@@ -1530,15 +1537,31 @@ describe("attachChildStreamErrorHandlers — a child-stdin write error is a chil
     // formatter-stable lines. Indentation is asserted separately from text:
     // the text pins compare TRIMMED lines, since a raw-line comparison against
     // an unindented literal is red against a correct 4-space implementation.
-    const bindIdx = lines.findIndex((l) => /^\s*const onStdinGone = /.test(l));
+    const bindIdx = lines.findIndex((l) => /^\s*sp\.onStdinGone = /.test(l));
     expect(bindIdx, "the handler must be bound to a const first").toBeGreaterThanOrEqual(0);
-    expect(callIdx, "the two statements must be adjacent").toBe(bindIdx + 1);
-    const childIndent = lines.find((l) => /^\s*child = spawned;/.test(l))!.match(/^\s*/)![0];
+    // Since the split the bind takes the state objects and biome wraps it over
+    // five lines, so "adjacent" is: the attach call is the very next statement,
+    // with nothing between the bind's closing line and it.
+    const bind = lines.slice(bindIdx, callIdx).map((l) => l.trim());
+    expect(bind, "the two statements must be adjacent").toEqual([
+      "sp.onStdinGone = makeStdinGoneHandler(",
+      "sp.spawned,",
+      "() => sup.child === sp.spawned,",
+      "() => markDeliveryKill(sup, sp),",
+      ");",
+    ]);
+    const childIndent = lines
+      .find((l) => /^\s*sup\.child = sp\.spawned;/.test(l))!
+      .match(/^\s*/)![0];
     expect(lines[bindIdx].match(/^\s*/)![0]).toBe(childIndent);
-    expect(lines[bindIdx].trim()).toBe(
-      "const onStdinGone = makeStdinGoneHandler(spawned, () => child === spawned, markDeliveryKill);",
+    expect(lines[callIdx].trim()).toBe(
+      "attachChildStreamErrorHandlers(sp.spawned, sp.onStdinGone);",
     );
-    expect(lines[callIdx].trim()).toBe("attachChildStreamErrorHandlers(spawned, onStdinGone);");
+    // `sp.spawned` and `sp.onStdinGone` are each assigned once, here (the
+    // layers test holds that for every once-assigned field of a spawn's state),
+    // so the names in the two statements are this spawn's child and handler.
+    expect(src.match(/\bsp\.spawned = /g)).toHaveLength(1);
+    expect(src.match(/\bsp\.onStdinGone = /g)).toHaveLength(1);
     // Even an exact text pin cannot see a thunk forged behind an alias; the
     // POSIX-only end-to-end Case 1 is what catches `() => true`.
   });
@@ -1748,11 +1771,18 @@ describe("childEnv — the launched session must not inherit the desktop's app-d
    * a later edit would restore without noticing.
    */
   it("is what spawnOnce hands the child", () => {
-    const source = fs.readFileSync(
-      fileURLToPath(new URL("../../../src/server/launcher/supervisor.ts", import.meta.url)),
-      "utf8",
-    );
+    const dir = fileURLToPath(new URL("../../../src/server/launcher/", import.meta.url));
+    const source = fs.readFileSync(path.join(dir, "supervisor", "spawn.ts"), "utf8");
     expect(source).toContain("env: launchedClaudeEnv(),");
-    expect(source).not.toContain("env: process.env,");
+    // No file of the launcher, at any depth, hands a child the server's own environment.
+    const all = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) =>
+      f.endsWith(".ts"),
+    );
+    expect(all.length).toBeGreaterThan(30);
+    for (const file of all) {
+      expect(fs.readFileSync(path.join(dir, file), "utf8"), file).not.toContain(
+        "env: process.env,",
+      );
+    }
   });
 });

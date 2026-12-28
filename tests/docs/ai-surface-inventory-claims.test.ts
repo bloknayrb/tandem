@@ -6,6 +6,13 @@ import {
   AI_REFUSAL_LOCAL_MODEL_UNLICENSED_MESSAGE,
   AI_REFUSAL_UNLICENSED_MESSAGE,
 } from "../../src/shared/license-copy.js";
+import {
+  callArguments,
+  SUPERVISOR_FILES,
+  stateField,
+  supervisorCodeNoComments,
+  supervisorSites,
+} from "../helpers/supervisor-source.js";
 
 /**
  * Guards the AI-surface inventory in `docs/licensing-explained.md` — the
@@ -142,7 +149,9 @@ describe("AI surface inventory (#1346 discovery)", () => {
     ).toEqual([
       "src/server/events/sse.ts",
       "src/server/events/wake-socket.ts",
-      "src/server/launcher/supervisor.ts",
+      // The supervisor's one subscription (tech-debt D4 step 1 moved it
+      // out of `launcher/supervisor.ts`).
+      "src/server/launcher/supervisor/events.ts",
     ]);
   });
 
@@ -162,7 +171,8 @@ describe("AI surface inventory (#1346 discovery)", () => {
       "src/server/events/queue.ts": /\baiRefusal\(\)/,
       "src/server/events/sse.ts": /\baiRefusal\(\)/,
       "src/server/events/wake-socket.ts": /\baiRefusal\(\)/,
-      "src/server/launcher/supervisor.ts": /\bdecideRefusal\(\)/,
+      // (the launcher's supervisor is several files: its callers of the decision are
+      // listed exactly in the next test)
       // row 5: each wake of a Codex the user opened (an "internal" subscriber,
       // so the scan above does not list it), right before its command
       "src/server/codex-wake/index.ts": /\baiRefusal\(\)/,
@@ -178,6 +188,36 @@ describe("AI surface inventory (#1346 discovery)", () => {
       .filter(([file, call]) => !call.test(stripComments(read(file))))
       .map(([file]) => file);
     expect(missing, "These AI choke points no longer consult the licence decision").toEqual([]);
+  });
+
+  /**
+   * Row 5's launcher half. "Some file of the supervisor calls it" would pass with the spawn
+   * admission gone, so the callers are an exact list, and the decision they call is pinned
+   * to the live one where the state object takes it.
+   */
+  it("the supervisor's callers of the licence decision are exactly the known ones", () => {
+    const callers = supervisorSites((node) =>
+      ts.isCallExpression(node) && stateField(node.expression) === "decideRefusal" ? "" : null,
+    );
+    expect(callers, "Row 5: the supervisor's licence admissions changed").toEqual(
+      [
+        "api/startAfterSetup:", // an Apply's start
+        "api/status:", // what the status reports, not an admission
+        "presence/launcherFacts:", // the same, for presence
+        "run/planAndSpawn:", // the spawn's admission
+        "run/planAndSpawn:", // and its re-check after the awaits
+        "standby/startOrWake:",
+        "stop/respawn:", // refuses before it stops the child
+        "stop/stopAndSpawnSteps:", // the re-check after the run files are written
+        "turns/requestWakeOnSpawn:",
+      ].sort(),
+    );
+    // No other spelling reaches the decision: the field is read only as `sup.decideRefusal`,
+    // and nothing in the supervisor names `aiRefusal` but the field's default.
+    const code = supervisorCodeNoComments();
+    expect(code.match(/\bdecideRefusal\b/g)).toHaveLength(callers.length + 1);
+    expect(code.match(/\baiRefusal\b/g)).toHaveLength(2);
+    expect(code).toContain("readonly decideRefusal = this.opts.aiRefusal ?? aiRefusal;");
   });
 
   /**
@@ -317,11 +357,11 @@ function isReferenceTo(node: ts.Node, names: readonly string[]): node is ts.Iden
   return !((ts.isFunctionDeclaration(p) || ts.isVariableDeclaration(p)) && p.name === node);
 }
 
-/** An assignment to `name` whose value is not the literal `false`. */
-function raisesFlag(node: ts.Node, name: string): boolean {
-  if (!ts.isBinaryExpression(node) || !ts.isIdentifier(node.left) || node.left.text !== name) {
-    return false;
-  }
+/** An assignment to the state field `name` (`sup.name` or `sp.name`) whose value is not the
+ *  literal `false`. The supervisor's flags are fields of its two state objects since the
+ *  split (tech-debt D4 step 1); a bare identifier of that name would be a local, not the flag. */
+function raisesStateFlag(node: ts.Node, name: string): boolean {
+  if (!ts.isBinaryExpression(node) || stateField(node.left) !== name) return false;
   const op = node.operatorToken.kind;
   if (op === ts.SyntaxKind.EqualsToken) return node.right.kind !== ts.SyntaxKind.FalseKeyword;
   return (
@@ -335,14 +375,15 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
   // Every turn written to Tandem's Claude's stdin is an AI surface (Critical
   // Rule 9): a new writer must consult the licence decision, as `requestWake`
   // does at its writer (`requestWakeOnSpawn`) and as a spawn does at its
-  // admission. A choke-point check that passes the file if it calls
+  // admission. A choke-point check that passes the supervisor if it calls
   // `decideRefusal()` anywhere cannot see a new site; these multisets can.
-  // Keyed by enclosing named function plus argument, and compared as sorted
-  // lists, so a second site with an existing key is a second entry, not
-  // hidden behind the first.
-  const SUPERVISOR = read("src", "server", "launcher", "supervisor.ts");
+  // Keyed `file/enclosing named function:argument` over every file of the
+  // supervisor (`supervisorSites`: `launcher/supervisor.ts` and the whole
+  // `launcher/supervisor/` directory, taken from the tree), and compared as
+  // sorted lists, so a second site with an existing key is a second entry,
+  // not hidden behind the first, and a new file cannot hold an unlisted site.
   const OBLIGATION = [
-    "A new turn writer in supervisor.ts (or a moved one). Every turn written to",
+    "A new turn writer in the supervisor (or a moved one). Every turn written to",
     "Tandem's Claude is an AI surface: it must consult the licence decision",
     "(decideRefusal(), Critical Rule 9) before it writes or owes a wake, and be",
     "listed in docs/licensing-explained.md's launcher row. Then update this list.",
@@ -350,111 +391,135 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
 
   it("sendTurn's call sites, and every other reference to it", () => {
     // Keyed `function:argument` for a call, `function:<ref>` for a reference
-    // that is not called (passed on or aliased).
-    const sites = sitesIn(SUPERVISOR, (node) => {
+    // that is not called (passed on or aliased). The argument is the turn's
+    // text: the leading state objects every supervisor function takes are
+    // dropped.
+    const sites = supervisorSites((node) => {
       if (!isReferenceTo(node, ["sendTurn"])) return null;
       const call = node.parent;
       if (ts.isCallExpression(call) && call.expression === node) {
-        return call.arguments[0]?.getText() ?? "";
+        return callArguments(call)[0] ?? "";
       }
       return "<ref>";
     });
     expect(sites, OBLIGATION).toEqual(
       [
-        "flushPendingWake:SUPERVISOR_WAKE_PROMPT",
-        "onTandemEvent:SUPERVISOR_WAKE_PROMPT",
-        "requestWakeOnSpawn:SUPERVISOR_WAKE_PROMPT",
-        "spawnOnce:SUPERVISOR_INITIAL_PROMPT",
-        "spawnOnce:SUPERVISOR_WAKE_PROMPT",
-        "writeGreeting:SUPERVISOR_GREETING_PROMPT",
+        "turns/flushPendingWake:SUPERVISOR_WAKE_PROMPT",
+        "turns/onTandemEvent:SUPERVISOR_WAKE_PROMPT",
+        "turns/requestWakeOnSpawn:SUPERVISOR_WAKE_PROMPT",
+        "spawn/spawnOnce:SUPERVISOR_INITIAL_PROMPT",
+        "spawn/spawnOnce:SUPERVISOR_WAKE_PROMPT",
+        "spawn/writeGreeting:SUPERVISOR_GREETING_PROMPT",
       ].sort(),
     );
   });
 
   it("the writers of a pending wake", () => {
-    const sites = sitesIn(SUPERVISOR, (node) => (raisesFlag(node, "pendingWake") ? "" : null));
+    const sites = supervisorSites((node) => (raisesStateFlag(node, "pendingWake") ? "" : null));
     expect(sites, OBLIGATION).toEqual(
       [
-        "onNoReceipt:",
-        "onTandemEvent:",
-        "onTandemEvent:",
-        "requestWakeOnSpawn:",
-        "requestWakeOnSpawn:",
-        "sendTurn:",
+        "turns/onNoReceipt:",
+        "turns/onTandemEvent:",
+        "turns/onTandemEvent:",
+        "turns/requestWakeOnSpawn:",
+        "turns/requestWakeOnSpawn:",
+        "turns/sendTurn:",
         // Re-owes a wake this process already admitted, when the start that was
         // handed it was refused; only the next spawn writes it, past the licence.
-        "takeBackUnreadTurn:",
+        "turns/takeBackUnreadTurn:",
       ].sort(),
     );
   });
 
+  /** A raw write to a stdin, or a use of the turn serializer. */
+  const rawTurnWrite = (node: ts.Node): string | null => {
+    if (isReferenceTo(node, ["serializeUserTurn"])) return "serializeUserTurn";
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === "write" &&
+      /\bstdin\??$/.test(node.expression.getText())
+    ) {
+      return "stdin.write";
+    }
+    return null;
+  };
+
   it("the raw writes to the child's stdin, and the turn serializer, sit only in sendTurn", () => {
     // A write that goes round `sendTurn` (`spawned.stdin.write(serializeUserTurn(…))`
     // anywhere else) would show in neither list above.
-    const sites = sitesIn(SUPERVISOR, (node) => {
-      if (isReferenceTo(node, ["serializeUserTurn"])) return "serializeUserTurn";
-      if (
-        ts.isPropertyAccessExpression(node) &&
-        node.name.text === "write" &&
-        /\bstdin\??$/.test(node.expression.getText())
-      ) {
-        return "stdin.write";
-      }
-      return null;
-    });
-    expect(sites, OBLIGATION).toEqual(
-      ["<top>:serializeUserTurn", "sendTurn:serializeUserTurn", "sendTurn:stdin.write"].sort(),
+    expect(supervisorSites(rawTurnWrite), OBLIGATION).toEqual(
+      ["turns/sendTurn:serializeUserTurn", "turns/sendTurn:stdin.write"].sort(),
     );
-    // The files split out of supervisor.ts (tech-debt plan D4 step 0) hold no
-    // write and no serializer: child-streams.ts is handed the child's stdin
-    // to attach error handlers, so a write added there would be a turn writer
-    // this file's lists never see.
-    for (const name of readdirSync(join(REPO_ROOT, "src", "server", "launcher")).filter(
-      (n) => n.endsWith(".ts") && n !== "supervisor.ts",
-    )) {
-      const text = read("src", "server", "launcher", name);
-      const found = sitesIn(text, (node) => {
-        if (isReferenceTo(node, ["serializeUserTurn"])) return "serializeUserTurn";
-        if (ts.isPropertyAccessExpression(node) && node.name.text === "write") {
-          return /\bstdin\??$/.test(node.expression.getText()) ? "stdin.write" : null;
-        }
-        return null;
-      });
-      expect(found, `${name}: ${OBLIGATION}`).toEqual([]);
+    // Only `turns.ts` imports the serializer (an import is not a site above).
+    const importers = sourcesUnder("src/server")
+      .filter(({ src }) => /import\s*\{[^}]*\bserializeUserTurn\b[^}]*\}\s*from/.test(src))
+      .map(({ path }) => path);
+    expect(importers, OBLIGATION).toEqual(["src/server/launcher/supervisor/turns.ts"]);
+    // Every other file under `launcher/`, at any depth, holds no write and no
+    // serializer: child-streams.ts is handed the child's stdin to attach error
+    // handlers, so a write added there would be a turn writer this file's
+    // lists never see. The walk is recursive and the supervisor's files are
+    // the ones scanned above, so no launcher file is outside both.
+    const others = sourcesUnder("src/server/launcher").filter(
+      ({ path }) => !SUPERVISOR_FILES.includes(path),
+    );
+    expect(others.length).toBeGreaterThan(20);
+    for (const { path, src } of others) {
+      expect(sitesIn(src, rawTurnWrite), `${path}: ${OBLIGATION}`).toEqual([]);
     }
+  });
+
+  it("the turn-writer scan reads every supervisor file, and finds a planted write", () => {
+    // The scan's file set is the directory as it is on disk plus the entry.
+    const onDisk = sourcesUnder("src/server/launcher/supervisor").map(({ path }) => path);
+    expect([...SUPERVISOR_FILES].sort()).toEqual(
+      [...onDisk, "src/server/launcher/supervisor.ts"].sort(),
+    );
+    const planted = new Map([
+      [
+        "src/server/launcher/supervisor/planted.ts",
+        "export function sneak(sup: S, sp: P): void {\n  sp.pendingWake = true;\n  sp.spawned.stdin?.write(serializeUserTurn('x'));\n  sendTurn(sup, sp, 'x');\n}\n",
+      ],
+    ]);
+    expect(supervisorSites(rawTurnWrite, planted)).toEqual(
+      ["planted/sneak:serializeUserTurn", "planted/sneak:stdin.write"].sort(),
+    );
+    expect(
+      supervisorSites((node) => (raisesStateFlag(node, "pendingWake") ? "" : null), planted),
+    ).toEqual(["planted/sneak:"]);
   });
 
   it("the writers of a wake owed across spawns", () => {
     // Not a write to the child by itself — such a wake is written only by a
     // spawn, which passes the licence admission — but a new owing site is
     // listed so its review sees it.
-    const sites = sitesIn(SUPERVISOR, (node) =>
-      raisesFlag(node, "wakeOwedAcrossSpawns") ? "" : null,
+    const sites = supervisorSites((node) =>
+      raisesStateFlag(node, "wakeOwedAcrossSpawns") ? "" : null,
     );
     expect(sites, OBLIGATION).toEqual(
       [
-        "armGapWatch:", // the gap watch's callback
-        "onLocalPeriodChange:",
-        "onLocalPeriodChange:",
-        "oweWakeAfterTeardown:", // a failed write, or a refused start's turn, after teardown
-        "setStandby:", // the standby watch's callback
-        "startForMessage:",
-        "startOrWakeStep:", // a pending restart timer is owed the wake
-        "startOrWakeStep:", // before its start
-        "teardownTurnDelivery:",
+        "holds/armGapWatch:", // the gap watch's callback
+        "standby/onLocalPeriodChange:",
+        "standby/onLocalPeriodChange:",
+        "turns/oweWakeAfterTeardown:", // a failed write, or a refused start's turn, after teardown
+        "standby/setStandby:", // the standby watch's callback
+        "standby/startForMessage:",
+        "standby/startOrWakeStep:", // a pending restart timer is owed the wake
+        "standby/startOrWakeStep:", // before its start
+        "turns/teardownTurnDelivery:",
       ].sort(),
     );
   });
 
   it("start-or-wake and requestWake are not called inside the supervisor either (3b-2a, R2.8)", () => {
-    // The R2.8 source pin excludes supervisor.ts. Within it, the only
-    // references to the two entry points (and to a spawn's `requestWake`
+    // The R2.8 source pin excludes the supervisor's files. Within them, the
+    // only references to the two entry points (and to a spawn's `requestWake`
     // member) are their declarations, the pass's own wake of a live child,
     // and the public seam. Since 3b-2b1c-a, `startOrWake` is called from
     // outside the supervisor (ownership's forward, through the sink
     // `index.ts` sets). Since 3b-2b2 it is also called inside it, once, by
     // the standby watch's widened arm.
-    const sites = sitesIn(SUPERVISOR, (node) => {
+    const sites = supervisorSites((node) => {
       if (ts.isIdentifier(node) && (node.text === "startOrWake" || node.text === "requestWake")) {
         const p = node.parent;
         if (ts.isFunctionDeclaration(p) && p.name === node) return `${node.text}<decl>`;
@@ -470,17 +535,21 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
     });
     expect(sites, OBLIGATION).toEqual(
       [
-        "createSupervisor:requestWake<signature>", // activeTurnDelivery's type
-        "createSupervisor:requestWake<returned>", // the public seam
-        "createSupervisor:startOrWake<returned>",
-        "requestWake:requestWake<decl>",
-        "requestWake:.requestWake", // activeTurnDelivery?.requestWake()
-        "spawnOnce:requestWake<member>", // requestWake: requestWakeOnSpawn
-        "startOrWake:startOrWake<decl>",
+        "state/SupervisorState:requestWake<signature>", // activeTurnDelivery's type
+        // The public seam: each member of the returned object forwards to its
+        // function with the state object (`requestWake: (...a) => requestWake(sup, ...a)`).
+        "supervisor/createSupervisor:requestWake<member>",
+        "supervisor/requestWake:requestWake",
+        "supervisor/createSupervisor:startOrWake<member>",
+        "supervisor/startOrWake:startOrWake",
+        "standby/requestWake:requestWake<decl>",
+        "standby/requestWake:.requestWake", // sup.activeTurnDelivery?.requestWake()
+        "spawn/spawnOnce:requestWake<member>", // requestWake: () => requestWakeOnSpawn(sup, sp)
+        "standby/startOrWake:startOrWake<decl>",
         // 3b-2b2: the standby watch's widened arm hands a user comment or
         // thread reply to startOrWake, which consults decideRefusal() first.
-        "setStandby:startOrWake",
-        "startOrWakeStep:requestWake", // the pass wakes a live child
+        "standby/setStandby:startOrWake",
+        "standby/startOrWakeStep:requestWake", // the pass wakes a live child
       ].sort(),
     );
   });
@@ -488,7 +557,7 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
   it("the functions that reach a turn write are referenced only where known", () => {
     // Each function's own declaration is not a reference; every call, and any
     // reference passed on, is.
-    const refs = sitesIn(SUPERVISOR, (node) =>
+    const refs = supervisorSites((node) =>
       isReferenceTo(node, [
         "onTandemEvent",
         "flushPendingWake",
@@ -500,12 +569,12 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
     );
     expect(refs, OBLIGATION).toEqual(
       [
-        "handleStdoutLine:flushPendingWake",
-        "sendTurn:flushPendingWake",
-        "spawnOnce:onTandemEvent",
-        "spawnOnce:requestWakeOnSpawn",
-        "spawnOnce:writeGreeting",
-        "spawnOnce:writeGreeting",
+        "output/handleStdoutLine:flushPendingWake",
+        "turns/sendTurn:flushPendingWake",
+        "spawn/spawnOnce:onTandemEvent",
+        "spawn/requestWake:requestWakeOnSpawn", // the turn-delivery record's member, in spawnOnce
+        "spawn/spawnOnce:writeGreeting",
+        "spawn/spawnOnce:writeGreeting",
       ].sort(),
     );
   });
@@ -515,7 +584,7 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
   // raise of `startOrWakeOwed` plus a `queueStartPass()`, or a direct
   // `startOrWakeStep()`, would reach the pass without naming either.
   const START_PASS_OBLIGATION = [
-    "A new route to a start pass in supervisor.ts (or a moved one). A start pass",
+    "A new route to a start pass in the supervisor (or a moved one). A start pass",
     "can start Tandem's Claude: it must sit behind startOrWake's checks (the flag,",
     "shutdown, the live Off, the licence decision) or be today's arm (the standby",
     "watch). Then update this list.",
@@ -524,22 +593,22 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
   it("the writers of messageStartQueued: the standby watch only (3b-2b1a, R3.2)", () => {
     // Today's arm's pending state: raised by nothing but the watch, so a
     // start-or-wake pass never reads as a chat's start.
-    const sites = sitesIn(SUPERVISOR, (node) =>
-      raisesFlag(node, "messageStartQueued") ? "" : null,
+    const sites = supervisorSites((node) =>
+      raisesStateFlag(node, "messageStartQueued") ? "" : null,
     );
-    expect(sites, START_PASS_OBLIGATION).toEqual(["setStandby:"]);
+    expect(sites, START_PASS_OBLIGATION).toEqual(["standby/setStandby:"]);
   });
 
   it("the writers of startOrWakeOwed", () => {
-    const sites = sitesIn(SUPERVISOR, (node) => (raisesFlag(node, "startOrWakeOwed") ? "" : null));
-    expect(sites, START_PASS_OBLIGATION).toEqual(["startOrWake:"]);
+    const sites = supervisorSites((node) => (raisesStateFlag(node, "startOrWakeOwed") ? "" : null));
+    expect(sites, START_PASS_OBLIGATION).toEqual(["standby/startOrWake:"]);
   });
 
   it("every reference to startOrWakeStep, queueStartPass and startForMessage", () => {
     // A call to startForMessage is keyed with its argument: `true` is the
     // authority to run today's arm, which starts from Off with no Off check
     // of its own, so only the standby watch may pass it (3b-2b1a, R3.2).
-    const refs = sitesIn(SUPERVISOR, (node) => {
+    const refs = supervisorSites((node) => {
       if (!isReferenceTo(node, ["startOrWakeStep", "queueStartPass", "startForMessage"])) {
         return null;
       }
@@ -549,17 +618,17 @@ describe("the launcher's turn writers (#2358 PR 3b-2a, R3.1)", () => {
         ts.isCallExpression(call) &&
         call.expression === node
       ) {
-        return `startForMessage(${call.arguments.map((a) => a.getText()).join(", ")})`;
+        return `startForMessage(${callArguments(call).join(", ")})`;
       }
       return node.text;
     });
     expect(refs, START_PASS_OBLIGATION).toEqual(
       [
-        "queueStartPass:startForMessage(false)", // the start-or-wake pass
-        "setStandby:startForMessage(true)", // today's arm, the standby watch
-        "startForMessage:queueStartPass", // the finally's one re-queue
-        "startForMessage:startOrWakeStep", // start-or-wake's share of a pass
-        "startOrWake:queueStartPass",
+        "standby/queueStartPass:startForMessage(false)", // the start-or-wake pass
+        "standby/setStandby:startForMessage(true)", // today's arm, the standby watch
+        "standby/startForMessage:queueStartPass", // the finally's one re-queue
+        "standby/startForMessage:startOrWakeStep", // start-or-wake's share of a pass
+        "standby/startOrWake:queueStartPass",
       ].sort(),
     );
   });

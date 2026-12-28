@@ -386,7 +386,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // own per-spawn files, not a Claude Code config: WRITER_SITES and
   // CONFIG_API_REFERENCES do not change.
   "src/server/launcher/run-files.ts": 1,
-  "src/server/launcher/supervisor.ts": 1,
+  "src/server/launcher/supervisor/saved.ts": 1,
   // #2231: `license-grace.json` (the licence grace period's first-failure
   // record), a temp-file write plus a rename, in Tandem's own app-data root —
   // never a Claude config file, so the accepted #1599 scope is unchanged.

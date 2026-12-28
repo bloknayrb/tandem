@@ -26,7 +26,7 @@ import {
   wasEmittedViaChannelInDocument,
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
-import { defaultSubscribeToEvents } from "../../src/server/launcher/supervisor.js";
+import { defaultSubscribeToEvents } from "../../src/server/launcher/supervisor/events.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { keyedDeliveryRounds } from "../../src/server/ownership/records.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";

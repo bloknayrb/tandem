@@ -163,7 +163,7 @@ global install opens the same editor in a browser. Full detail and the file map:
 **opt-in** (`--with-channel-shim`) — a shim whose host never negotiated the channel is
 attached-and-inert and suppresses every signal keyed on subscriber count. `hooks/tandem-wake.js` is the
 plugin's flagless wake: a mod sending **one fixed sentence** (2.1.333+, no Monitor;
-its limits are security). `src/monitor/` serves pre-1.3 plugins. `supervisor.ts` wakes auto-launched sessions on the child's stdin (#1266). The
+its limits are security). `src/monitor/` serves pre-1.3 plugins. `launcher/supervisor/` wakes auto-launched sessions on the child's stdin (#1266). The
 self-armed `ws` watch on `/api/wake` (ADR-049) needs no install and no flag and is what
 `SKILL.md` and `doctor` recommend first — but it is **not unconditional, and its
 preconditions are invisible from the server** (the per-account Monitor gate — which on
@@ -179,7 +179,7 @@ Entry points worth knowing without opening the map: `src/cli/index.ts` (the `tan
 `refreshRange`), `src/server/events/` (queue + SSE fan-out; `shouldForwardExternally` is the Solo
 gate), `src/server/file-watcher.ts` (the `watchFile` / `suppressNextChange` / `recordSelfWrite` /
 `rearmWatch` seam — four `src` importers, and widely `vi.mock`ed in tests), `src/server/launcher/`
-(auto-launcher + `supervisor.ts`), `src/server/integrations/`,
+(auto-launcher + `supervisor/`), `src/server/integrations/`,
 `src/client/`, `src/shared/`. `src/server/license/` is **armed since v1.0**; `src/server/local-model/` is on
 since v0.32.0. See Status.
 
