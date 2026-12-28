@@ -24,6 +24,7 @@ function pagesOf(n: number): PmdPages {
     hits: true,
     kinds: [],
     editOnPages: ["chromium"],
+    layoutMs: 40,
   };
 }
 

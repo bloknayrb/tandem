@@ -9,6 +9,7 @@ import * as Y from "yjs";
 import { mdastToYDoc } from "../../../src/server/file-io/mdast-ydoc.js";
 import {
   type EditorBlocks,
+  type RunsCause,
   runsOf,
   WORD_HYPHEN,
 } from "../../../src/server/file-io/pmd/block-runs.js";
@@ -178,7 +179,7 @@ describe("runsOf", () => {
 
   it("gives no runs at all for a record the reader refuses, past the cap, or when blocks don't line up", () => {
     const { paths, editor } = setup(["a"]);
-    const why: { cause?: string } = {};
+    const why: { cause?: RunsCause } = {};
     expect(runsOf(`${HEAD}block 1\nsparkle 1\n`, paths, editor, undefined, why)).toBeNull();
     expect(why.cause).toBe("refused");
     // Only the word cap is "words": the window tells the person the file is too long.

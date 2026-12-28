@@ -27,6 +27,7 @@ describe("editOffered", () => {
     hits: true,
     kinds: [],
     editOnPages: ["msedge"],
+    layoutMs: 40,
   };
 
   it("offers the mode for a live, merged layout with hits, at a checked scale", () => {
