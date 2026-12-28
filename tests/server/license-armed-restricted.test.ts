@@ -75,7 +75,7 @@ import {
   snapshotBeforeFirstWrite,
 } from "../../src/server/file-io/doc-backup.js";
 import { unwatchAll } from "../../src/server/file-watcher.js";
-import { defaultSubscribeDuringGap } from "../../src/server/launcher/supervisor.js";
+import { defaultSubscribeDuringGap } from "../../src/server/launcher/supervisor/events.js";
 import { aiRefusal } from "../../src/server/license/ai-refusal.js";
 import { GATE_ENABLED } from "../../src/server/license/gate-flag.js";
 import { graceKeyForBlob } from "../../src/server/license/grace.js";

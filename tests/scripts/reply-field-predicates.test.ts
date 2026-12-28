@@ -114,7 +114,7 @@ const ALLOWLIST: AllowRow[] = [
     reason: "Destructures a stale marker away before a rewrite; the value is discarded.",
   },
   {
-    file: "src/server/launcher/supervisor.ts",
+    file: "src/server/launcher/supervisor/greeting-state.ts",
     snippet: "query.inProgress === true",
     count: 1,
     reason:

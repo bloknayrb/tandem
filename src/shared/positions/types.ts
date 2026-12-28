@@ -158,7 +158,7 @@ export interface TextblockPosition {
  * Whether two resolved positions land in the very same textblock.
  *
  * Named for the block rather than the path because `samePath` is already taken
- * by an unrelated filesystem-path comparison in `launcher/supervisor.ts`, and
+ * by an unrelated filesystem-path comparison in `launcher/safe-cwd.ts`, and
  * two exported `samePath`s with different meanings is a trap.
  */
 export function sameTextblock(a: TextblockPosition, b: TextblockPosition): boolean {

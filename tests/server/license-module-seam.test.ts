@@ -112,7 +112,11 @@ describe("licence module seam (#1521)", () => {
         // error, moved out of supervisor.ts (tech-debt plan D4 step 0).
         "src/server/launcher/supervisor-options.ts",
         "src/server/launcher/supervisor-types.ts",
-        "src/server/launcher/supervisor.ts",
+        // The split supervisor (D4 step 1). `state.ts` holds the one value import, the
+        // default of the decision every admission calls; the other two are type-only.
+        "src/server/launcher/supervisor/api.ts",
+        "src/server/launcher/supervisor/flags.ts",
+        "src/server/launcher/supervisor/state.ts",
         "src/server/local-model/collaborator.ts",
         "src/server/mcp/channel-routes.ts",
         // The inbox tools (`tandem_reply`), `mcp/awareness.ts` until the
@@ -211,7 +215,10 @@ describe("licence module seam (#1521)", () => {
 });
 
 describe("licence bindings that a refactor could quietly change (#1521)", () => {
-  const supervisor = SRC_FILES.get("src/server/launcher/supervisor.ts") as string;
+  // The supervisor's default subscription and its state object's defaults, each in its own
+  // file since the split (tech-debt D4 step 1).
+  const supervisorEvents = SRC_FILES.get("src/server/launcher/supervisor/events.ts") as string;
+  const supervisorState = SRC_FILES.get("src/server/launcher/supervisor/state.ts") as string;
   const collaborator = SRC_FILES.get("src/server/local-model/collaborator.ts") as string;
 
   /**
@@ -222,7 +229,7 @@ describe("licence bindings that a refactor could quietly change (#1521)", () => 
    */
   it("the supervisor's push subscription is external with no onRevoke", () => {
     const body = /export function defaultSubscribeToEvents\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(
-      supervisor,
+      supervisorEvents,
     )?.[1];
     expect(body, "defaultSubscribeToEvents is gone").toBeDefined();
     expect(body).toMatch(/\bsubscribe\(cb, "external"\);/);
@@ -234,7 +241,13 @@ describe("licence bindings that a refactor could quietly change (#1521)", () => 
    * `() => null` would admit everything with every test still green.
    */
   it("the supervisor and the collaborator default to the live aiRefusal", () => {
-    expect(supervisor).toMatch(/opts\.aiRefusal \?\? aiRefusal;/);
+    expect(supervisorState).toMatch(
+      /readonly decideRefusal = this\.opts\.aiRefusal \?\? aiRefusal;/,
+    );
+    // And that default is what subscribes: `subscribeToEvents` falls back to the function above.
+    expect(supervisorState).toMatch(
+      /readonly subscribeToEvents = this\.opts\.subscribeToEvents \?\? defaultSubscribeToEvents;/,
+    );
     expect(collaborator).toMatch(/deps\.aiRefusal \?\? aiRefusal;/);
   });
 });
