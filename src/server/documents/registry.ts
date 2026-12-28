@@ -366,8 +366,8 @@ export async function openDocumentWhenReady(
   prepare: () => void | Promise<void>,
   { activate = true }: { activate?: boolean } = {},
 ): Promise<void> {
-  // Also for a document already open: a forced reload brings in new content.
-  noteOpened(entry.filePath);
+  // New content for one already open is `clearAndReload`'s to note.
+  if (!openDocs.has(entry.id)) noteOpened(entry.filePath);
   openDocs.set(entry.id, entry);
   if (activate) setActive(entry.id);
   try {

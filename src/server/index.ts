@@ -31,7 +31,7 @@ import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
 import { lookForCodexWork } from "./codex-wake/index.js";
 import { sweepClosed } from "./documents/closed-attribution.js";
 import { startCrashSaves } from "./documents/crash-saves.js";
-import { noteFatalError } from "./documents/just-opened.js";
+import { noteCleanExit, noteFatalError } from "./documents/just-opened.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
@@ -422,10 +422,10 @@ async function shutdown(signal: string) {
       console.error("[Tandem] Launcher stop on shutdown failed:", err);
     }
   }
-  // Release the durable-annotation store lockfile last so a crash between
-  // session save and lock release still leaves the lockfile reclaimable on
-  // next boot (the reclaim path checks liveness via PID).
+  // Release the durable-annotation store lockfile last: a crash before it
+  // leaves one the next boot can reclaim (it checks liveness via PID).
   try {
+    noteCleanExit(); // while the store, and so the list, is still ours
     await releaseStoreLock();
   } catch (err) {
     console.error("[Tandem] releaseStoreLock on shutdown failed:", err);

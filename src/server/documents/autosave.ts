@@ -14,6 +14,7 @@ import { isAutoSaveRunning, saveSession, startAutoSave } from "../session/manage
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { readPendingConflict } from "./conflict.js";
 import { isDirty } from "./dirty.js";
+import { mayBeReopened } from "./just-opened.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc } from "./registry.js";
 import { ensureScratchpadSaves } from "./scratchpad-saves.js";
 
@@ -52,6 +53,8 @@ export function ensureAutoSave(): void {
     // That is why #1750 reads as "cannot save".
     let failures = 0;
     for (const [docId, state] of getOpenDocs()) {
+      // Opened seconds ago and not recorded as such: the crash saves retry that.
+      if (!mayBeReopened(state.filePath)) continue;
       try {
         await saveDocumentSession(docId, state, { skipIfUnchanged: true });
       } catch (err) {

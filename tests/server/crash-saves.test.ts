@@ -40,7 +40,10 @@ import {
 import {
   endRunForTests,
   justOpenedFile,
+  noteCleanExit,
   noteFatalError,
+  noteReplaced,
+  REOPENED_SETTLE_MS,
   SETTLE_MS,
   startCounting,
 } from "../../src/server/documents/just-opened.js";
@@ -48,6 +51,7 @@ import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js
 import { activateDocument, openDocumentWhenReady } from "../../src/server/documents/registry.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
 import { saveChangedScratchpads } from "../../src/server/documents/scratchpad-saves.js";
+import { reloadFromDisk } from "../../src/server/documents/watcher.js";
 import { exitOnStartupFailure } from "../../src/server/listen-failure.js";
 import {
   closeDocumentById,
@@ -294,13 +298,18 @@ describe("saveForCrash", () => {
       expect(notices()).toEqual([]);
     });
 
-    it("counts as any other file once it has stayed open, before or after startup is over", async () => {
+    it("counts as any other file once it has stayed open, timed from when startup is over", async () => {
       const filePath = await openPath("new.md");
       await saveForCrash();
       expect(await justOpened()).toEqual({ [filePath]: "opened" });
       await crashAndStart();
+      // No window can load it before the server listens, however long startup takes.
+      vi.advanceTimersByTime(REOPENED_SETTLE_MS * 2);
       expect(await justOpened()).toEqual({ [filePath]: "reopening" });
-      vi.advanceTimersByTime(SETTLE_MS);
+      startCounting();
+      vi.advanceTimersByTime(REOPENED_SETTLE_MS - 1);
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+      vi.advanceTimersByTime(1);
       expect(await justOpened()).toEqual({});
       await crashAndStart();
       await crashAndStart();
@@ -468,6 +477,71 @@ describe("saveForCrash", () => {
       await fs.writeFile(filePath, "# other\n");
       await openFromDisk(filePath, { force: true });
       expect(await justOpened()).toEqual({ [filePath]: "opened" });
+    });
+
+    it("is counted again when its content is replaced, but keeps its last chance", async () => {
+      const filePath = await openPath("a.md");
+      noteReplaced(filePath);
+      await settle();
+      expect(await justOpened()).toEqual({});
+      noteReplaced(filePath);
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+      await crashAndStart();
+      startCounting();
+      noteReplaced(filePath);
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+    });
+
+    it("is counted when the reload of an external edit brings the content in", async () => {
+      const id = await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await settle();
+      expect(await justOpened()).toEqual({});
+      await fs.writeFile(filePath, "# from outside\n");
+      await reloadFromDisk(id, filePath, "md");
+      expect(getOrCreateDocument(id).getXmlFragment("default").toString()).toContain("outside");
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+    });
+
+    it("leaves the list alone once a clean quit has let go of the store", async () => {
+      await open("a.md");
+      store.readOnly = true; // a second Tandem beside the first
+      noteCleanExit();
+      store.readOnly = false; // it released the lock, and now its process ends
+      endRunForTests("exit");
+      expect(await justOpened()).toEqual({ [path.join(dir, "a.md")]: "opened" });
+    });
+
+    it("is taken off the list later when that could not be written at once", async () => {
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      const full = vi.spyOn(syncFs, "rmSync").mockImplementation(() => {
+        throw new Error("held");
+      });
+      vi.advanceTimersByTime(SETTLE_MS);
+      full.mockRestore();
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+      await saveForCrash();
+      expect(await justOpened()).toEqual({});
+    });
+
+    it("gets no session from the 60-second pass either until its open is recorded", async () => {
+      let tick: () => Promise<void> = async () => {};
+      stopAutoSave();
+      vi.spyOn(globalThis, "setInterval").mockImplementation(((
+        fn: () => Promise<void>,
+        ms: number,
+      ) => {
+        if (ms >= 60_000) tick = fn;
+        return { unref() {} };
+      }) as never);
+      const full = vi.spyOn(syncFs, "renameSync").mockImplementation(() => {
+        throw new Error("full");
+      });
+      const filePath = await openPath("a.md");
+      await tick();
+      expect(await exists(sessionFile(filePath))).toBe(false);
+      full.mockRestore();
     });
 
     it("stays closed at the next start too when its session could not be deleted", async () => {

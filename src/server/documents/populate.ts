@@ -34,6 +34,7 @@ import { deleteSession } from "../session/manager.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
+import { noteReplaced } from "./just-opened.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
 import type { ReloadRemap } from "./reload-remap.js";
@@ -373,6 +374,7 @@ export async function clearAndReload(
   const lost = reloadTargetLost(id, doc.isDestroyed);
   if (lost) throw lost;
   assertReloadFits(doc, prepared, ctx.displayName);
+  noteReplaced(existing.filePath);
   clearFileSyncContext(id);
   syncCtx?.store.cancelPendingWrite();
 

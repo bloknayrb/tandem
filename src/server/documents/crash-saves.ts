@@ -28,7 +28,7 @@ import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js"
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { saveDocumentSession } from "./autosave.js";
-import { mayBeReopened, SETTLE_MS, startCounting } from "./just-opened.js";
+import { mayBeReopened, retryUnwritten, SETTLE_MS, startCounting } from "./just-opened.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc, publishedRoomIds } from "./registry.js";
 import { saveIfChanged, TICK_MS, type Tracked } from "./scratchpad-saves.js";
 
@@ -107,6 +107,7 @@ export async function saveForCrash(): Promise<void> {
   if (isStoreReadOnly()) return;
   // Shutdown writes its own last sessions, in its own order.
   if (isShuttingDown()) return;
+  retryUnwritten();
   // Published documents only: one still being opened may have no content yet, and
   // a session of it would replace the file's text on the next start.
   const ready = new Set(publishedRoomIds());

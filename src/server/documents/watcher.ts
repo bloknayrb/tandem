@@ -46,6 +46,7 @@ import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
+import { noteReplaced } from "./just-opened.js";
 import { syncFileComments } from "./pmd-comments-in.js";
 import { notifyReloadIssues, reloadTargetLost } from "./populate.js";
 import {
@@ -181,6 +182,7 @@ export function swapContent(
   },
 ): void {
   const adapter = getAdapter(prepared.format);
+  noteReplaced(filePath);
   // Single transaction: capture annotation ranges, clear awareness,
   //    repopulate content, remap annotations. `withReload`: channel skips,
   //    durable-sync persists, the tombstone observer records — file-watcher

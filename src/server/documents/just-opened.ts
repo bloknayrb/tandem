@@ -4,7 +4,7 @@
  * from one that is known to be fine, so that a file that stops Tandem as it
  * opens can't do so at every start:
  *
- *  - a file the user opened is `opened` until it has been open for `SETTLE_MS`;
+ *  - a file just opened, or whose content was just replaced, is `opened` until it has been open for `SETTLE_MS`;
  *  - startup reopens such a file, listed as `reopening` until it has stayed open;
  *  - one the last start listed as `reopening` stays closed (`not-reopened.ts`).
  *
@@ -24,6 +24,8 @@ type Stage = "opened" | "reopening";
 
 /** How long a file must stay open to be known fine. One that stops Tandem does so at once. */
 export const SETTLE_MS = 5_000;
+/** The same for one startup reopened, from the end of the restore: the window still has to connect and load it. */
+export const REOPENED_SETTLE_MS = 15_000;
 
 export const justOpenedFile = () => path.join(resolveAppDataDir(), "just-opened.json");
 
@@ -33,7 +35,9 @@ interface Entry {
    * What a clean exit does: forget one opened in this `run`, try one `startup`
    * reopened again, and keep one it left `closed` until its session is gone.
    */
-  by: "run" | "startup" | "closed";
+  from: "run" | "startup" | "closed";
+  /** It is open, so its time counts, once startup is over. */
+  open?: boolean;
   timer?: NodeJS.Timeout;
 }
 
@@ -76,16 +80,20 @@ function forget(filePath: string): void {
   if (entries.delete(filePath)) write();
 }
 
-function add(filePath: string, stage: Stage, by: Entry["by"]): void {
+function add(filePath: string, stage: Stage, from: Entry["from"]): void {
   clearTimeout(entries.get(filePath)?.timer);
-  entries.set(filePath, { stage, by });
+  entries.set(filePath, { stage, from });
 }
 
 /** `filePath` is open: it is known fine once it has stayed open. */
 export function settle(filePath: string): void {
   const entry = entries.get(filePath);
-  clearTimeout(entry?.timer);
-  if (entry) entry.timer = setTimeout(() => forget(filePath), SETTLE_MS).unref();
+  if (!entry) return;
+  entry.open = true;
+  clearTimeout(entry.timer);
+  if (!counting) return;
+  const stay = entry.from === "startup" ? REOPENED_SETTLE_MS : SETTLE_MS;
+  entry.timer = setTimeout(() => forget(filePath), stay).unref();
 }
 
 /** The user, or an AI, is opening `filePath`. Call `settle` once it is open. */
@@ -96,11 +104,25 @@ export function noteOpened(filePath: string): void {
 }
 
 /**
+ * An open file's content is about to be replaced (a reload, a restore): the new
+ * content has not proved itself. One startup reopened keeps its last chance.
+ */
+export function noteReplaced(filePath: string): void {
+  if (!entries.has(filePath)) noteOpened(filePath);
+  settle(filePath);
+}
+
+/**
  * May `filePath` get a session, which makes the next start reopen it? Not while
  * the list can't be written, or one that stops Tandem would do so at every start.
  */
 export function mayBeReopened(filePath: string): boolean {
-  return !unwritten || !entries.has(filePath) || write();
+  return !unwritten || !entries.has(filePath);
+}
+
+/** Write again what the last write could not, so the file does not go on naming one that is fine. */
+export function retryUnwritten(): void {
+  if (unwritten) write();
 }
 
 /** What the last run left. Nothing for a second Tandem: the list is about the first one. */
@@ -128,7 +150,6 @@ export function noteReopening(filePaths: string[], closed: string[]): boolean {
   entries.clear();
   for (const filePath of filePaths) add(filePath, "reopening", "startup");
   for (const filePath of closed) add(filePath, "reopening", "closed");
-  process.off("exit", onExit).on("exit", onExit);
   if (write()) return true;
   for (const filePath of filePaths) add(filePath, "opened", "startup");
   return false;
@@ -141,9 +162,10 @@ export function noteRefused(filePath: string): void {
   write();
 }
 
-/** Startup is over. */
+/** Startup is over: the time of what it reopened starts now. */
 export function startCounting(): void {
   counting = true;
+  for (const [filePath, { open }] of entries) if (open) settle(filePath);
 }
 
 /** Tandem is ending because of an error: whatever is listed may have caused it, so it stays. */
@@ -153,21 +175,26 @@ export function noteFatalError(): void {
 
 /**
  * Any other exit, a clean quit or a port that is taken, is no file's fault. A
- * crash never gets here.
+ * crash never gets here. A clean quit calls this before it lets go of the store:
+ * after that, the list belongs to whichever Tandem takes the store next.
  */
-function onExit(): void {
-  for (const [filePath, { by }] of [...entries]) {
-    if (by === "run") entries.delete(filePath);
-    if (by === "startup") add(filePath, "opened", by);
+export function noteCleanExit(): void {
+  if (exiting) return;
+  for (const [filePath, { from }] of [...entries]) {
+    if (from === "run") entries.delete(filePath);
+    if (from === "startup") add(filePath, "opened", from);
   }
   write();
+  exiting = true;
 }
+process.on("exit", noteCleanExit);
 
 /** Tests: end this run, as a crash (the list stays) or as any other exit. */
 export function endRunForTests(how: "crash" | "exit"): void {
-  if (how === "exit") onExit();
+  if (how === "exit") noteCleanExit();
   for (const { timer } of entries.values()) clearTimeout(timer);
   entries.clear();
   counting = false;
   exiting = false;
+  unwritten = false;
 }
