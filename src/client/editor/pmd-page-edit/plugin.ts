@@ -108,6 +108,17 @@ export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
 /** After compositionend, how long before mapped decorations are built again. */
 const COMPOSITION_SETTLE_MS = 40;
 
+/** Whether `tr` is an input rule's, or changes a hidden block or a hidden heading id (rule 2). */
+function breaksHidden(tr: Transaction, st: PageEditState, doc: PmNode): boolean {
+  // Whatever path reaches the input rules (Enter, a composition's end):
+  // Tiptap marks every rule's transaction so, undoable or not.
+  if (tr.getMeta("inputRule") === true) return true;
+  if (!tr.docChanged || !st.layout) return false;
+  const applied = st.layout.applied;
+  const tailed = hasTail(applied) ? tailedBlocks(doc, pairedBlocks(doc, applied)) : [];
+  return !keepsHidden(tr, st.collapsed, tailed);
+}
+
 const sheetTexts = new WeakMap<CSSStyleSheet, string>();
 /** A sheet replaced only when its text changed: each replace restyles the whole editor. */
 function put(sheet: CSSStyleSheet, text: string): void {
@@ -333,18 +344,7 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
     filterTransaction: (tr, state) => {
       const st = pmdPageEditKey.getState(state);
       if (!st?.layout || tr.getMeta(ySyncPluginKey) !== undefined) return true;
-      // Whatever path reaches the input rules (Enter, a composition's end):
-      // Tiptap marks every rule's transaction so, undoable or not.
-      const refused =
-        tr.getMeta("inputRule") === true ||
-        (tr.docChanged &&
-          !keepsHidden(
-            tr,
-            st.collapsed,
-            hasTail(st.layout.applied)
-              ? tailedBlocks(state.doc, pairedBlocks(state.doc, st.layout.applied))
-              : [],
-          ));
+      const refused = breaksHidden(tr, st, state.doc);
       const loading =
         !refused &&
         tr.docChanged &&

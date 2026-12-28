@@ -124,8 +124,7 @@ export async function applyPageLayout(
   const faceSet = await loadFaces(documentId, pages.key, alive);
   if (faceSet.kind !== "loaded") return faceSet;
   const runs = await loadAllRuns(documentId, pages.key, pages.pages);
-  if (runs === "too-long") return refuse("too-long");
-  if (!runs || runs.key !== pages.key) return refuse("runs");
+  if (!runsFor(runs, pages.key)) return refuse(runs === "too-long" ? "too-long" : "runs");
   if (!alive() || editor.isDestroyed) return refuse("stale");
   const families = familiesOf(documentId, runs);
   const blocks = runs.blocks.filter((b) => families.has(b.ordinal));
@@ -217,6 +216,13 @@ function dispatchLayout(
   if (pmdPageEditKey.getState(editor.state)?.layout?.underlay === underlay) return null;
   releaseUnderlay(underlay);
   return { kind: "refused", reason: "stale" };
+}
+
+type RunsAnswer = Awaited<ReturnType<typeof loadAllRuns>>;
+
+/** Whether the runs answer is the runs of layout `key`. */
+function runsFor(runs: RunsAnswer, key: string): runs is Exclude<RunsAnswer, "too-long" | null> {
+  return runs !== null && runs !== "too-long" && runs.key === key;
 }
 
 /** Before anything is sized by the page count, which the reply carries. */

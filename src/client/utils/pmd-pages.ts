@@ -83,12 +83,14 @@ export function readPages(data: unknown): PmdPages | null {
     labels,
     problems: Array.isArray(d.problems) ? d.problems.filter(isProblem) : [],
     replacedImages: Number.isInteger(d.replacedImages) ? (d.replacedImages as number) : 0,
-    layoutMs:
-      typeof d.layoutMs === "number" && Number.isFinite(d.layoutMs) && d.layoutMs >= 0
-        ? d.layoutMs
-        : null,
+    layoutMs: readLayoutMs(d.layoutMs),
     ...readLive(d),
   };
+}
+
+/** How long the layout took, ms; null when missing or not a duration. */
+function readLayoutMs(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 }
 
 function readLive(
