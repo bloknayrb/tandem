@@ -24,6 +24,7 @@ import ChatPanel from "../../src/client/panels/ChatPanel.svelte";
 import { PICKUP_MAX_AGE_MS, type PickupClock } from "../../src/client/panels/chat-pickup";
 import type { PublishedChatMessageOwner } from "../../src/shared/ownership-published";
 import type { ChatMessage } from "../../src/shared/types";
+import { stripAppComments } from "../helpers/app-source";
 
 const T0 = 1_800_000_000_000;
 const MIN = 60_000;
@@ -147,7 +148,7 @@ describe("flag on: the pickup row counts from the published clock", () => {
 });
 
 /**
- * App, yjsSync and the providers mount nothing in tests, so the wiring is
+ * No test drives this wiring through a mounted App or live providers, so it is
  * pinned from source, as 5b's is.
  */
 describe("wiring, from source", () => {
@@ -167,10 +168,17 @@ describe("wiring, from source", () => {
   it("App hands the clock to the chat panel and the stale wait to the stall banner's readiness", () => {
     const app = read("src/client/App.svelte");
     expect(app).toMatch(/pickupClock=\{yjsSync\.chatOwners\}/);
-    expect(app).toMatch(/chatStaleMs: \(\) => chatStaleMs,/);
+    // The clock is `hooks/useChatStaleClock.svelte.ts` since tech-debt D3.7.
     expect(app).toMatch(
-      /chatStaleWaitMs\(yjsSync\.chatOwners, Math\.max\(chatStaleNow, Date\.now\(\)\)\)/,
+      /const chatStaleClock = createChatStaleClock\(\(\) => yjsSync\.chatOwners\);/,
     );
+    expect(app.match(/createChatStaleClock\(/g)).toHaveLength(1);
+    expect(app).toMatch(/chatStaleMs: \(\) => chatStaleClock\.ms,/);
+    const clock = stripAppComments(read("src/client/hooks/useChatStaleClock.svelte.ts"));
+    expect(clock).toMatch(
+      /chatStaleWaitMs\(chatOwners\(\), Math\.max\(chatStaleNow, Date\.now\(\)\)\)/,
+    );
+    expect(clock).toMatch(/get ms\(\) \{\s*return chatStaleMs;\s*\}/);
   });
 
   it("the client never writes the per-message facts (the server's guard reverts any write)", () => {
@@ -181,6 +189,8 @@ describe("wiring, from source", () => {
       "src/client/panels/chat-pickup.ts",
       "src/client/ownership/owner-view.ts",
       "src/client/hooks/useAiReadiness.svelte.ts",
+      "src/client/hooks/useChatStaleClock.svelte.ts",
+      "src/client/hooks/useChatAnswererView.svelte.ts",
     ];
     for (const f of files) {
       expect(read(f), f).not.toMatch(/\.set\(\s*Y_MAP_OWNERSHIP_CHAT/);
