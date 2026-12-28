@@ -382,6 +382,17 @@ test("text size steps: the shortcuts, the menu and Settings move one size, with 
   await expect(page.getByTestId("display-menu-text-px")).toHaveText("28 px");
   await expect.poll(size).toBe("28px");
   expect(await width()).toBeGreaterThan(before.width);
+  // Each kind of heading keeps its place above the text. On a copy: this file has no H3.
+  const sizes = await editor.evaluate((el) => {
+    const copy = el.cloneNode(false) as HTMLElement;
+    copy.innerHTML = "<h1>1</h1><h2>2</h2><h3>3</h3><p>text</p>";
+    el.after(copy);
+    const found = [...copy.children].map((c) => Number.parseFloat(getComputedStyle(c).fontSize));
+    copy.remove();
+    return found;
+  });
+  expect(sizes).toEqual([...sizes].sort((a, b) => b - a));
+  expect(new Set(sizes).size).toBe(4);
   await page.keyboard.press("Escape");
 
   await page.reload();

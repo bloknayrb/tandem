@@ -144,6 +144,8 @@ const PUNCTUATION_SHORTCUTS = [
 
 function punctuationShortcut(e: KeyboardEventLike): RemappableShortcutId | undefined {
   if (e.altKey) return undefined;
+  // Dvorak types V and W on these keys, and Ctrl+Shift+V pastes as plain text.
+  if (e.shiftKey && /^[a-z]$/i.test(e.key)) return undefined;
   return PUNCTUATION_SHORTCUTS.find((s) => s.code === e.code && s.shift === e.shiftKey)?.id;
 }
 

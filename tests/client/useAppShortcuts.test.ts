@@ -202,6 +202,11 @@ describe("matchShortcut — settings shortcut (Ctrl+,)", () => {
       matchShortcut(evt({ code: "Period", ctrlKey: true, shiftKey: true, altKey: true })),
     ).toBeNull();
   });
+  it("leaves Dvorak's Ctrl+Shift+V, typed on the Period key, to pasting as plain text", () => {
+    const keys = { ctrlKey: true, metaKey: false, shiftKey: true, altKey: false };
+    expect(matchShortcut({ ...keys, key: "V", code: "Period" })).toBeNull();
+    expect(matchShortcut({ ...keys, key: "W", code: "Comma" })).toBeNull();
+  });
 });
 
 describe("matchShortcut — toggle-help", () => {

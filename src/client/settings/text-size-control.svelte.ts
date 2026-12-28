@@ -50,7 +50,7 @@ export function createTextSizeControl(
     const px = textPx(store.settings);
     const { style } = document.documentElement;
     style.setProperty("--tandem-editor-font-size", `${px}px`);
-    // Lines keep their number of characters as the text grows; they never get narrower than at Medium.
+    // For the line width and the two largest headings, which have sizes of their own. Never below Medium's.
     style.setProperty("--tandem-text-scale", String(Math.max(1, px / TEXT_SIZE_PX.m)));
     return () => {
       style.removeProperty("--tandem-editor-font-size");

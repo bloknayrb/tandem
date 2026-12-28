@@ -730,7 +730,7 @@ Many sections end with a link to a related one on another page. The bottom of th
 ### Editor settings
 
 - **Text size** and **Editor font** — Small, Medium or Large, or one step at a time with **Smaller** and **Larger** (12 to 28 px), in Sans-serif, Serif or Monospace. They change how the formatted editor reads, not the file.
-- **Line width** — Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor). A fixed width keeps lines readable no matter which panels are open, and grows with text larger than Medium. The formatting bar's **Display** menu sets the text size and line width too.
+- **Line width** — Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor). A fixed width keeps lines readable no matter which panels are open, and grows with text larger than Medium where there is room (a `.pmd` file keeps its page width). The formatting bar's **Display** menu sets the text size and line width too.
 - **Font by file type** — Overrides the editor font per format (`.md`, `.html`, `.txt`). Anything you don't set falls back to the editor font; **Reset to defaults** clears every override at once.
 - **Show formatting bar** — The bar that stays above the document. `Ctrl+Alt+F` turns it on and off.
 - **Show toolbar when I select text** — The [selection popup](#selection-popup). On by default. With it off, `Ctrl+Alt+M` (comment on selection) also stops working, and Tandem tells you so when you press it.
@@ -837,7 +837,7 @@ Press `?` to open the in-app shortcuts reference at any time. It shows your curr
 | `Alt+Left` / `Alt+Right` | Reorder the focused tab |
 | `Alt+Shift+Left` / `Alt+Shift+Right` | Toggle the outline panel / the Annotations + Chat panel |
 | `Ctrl+Alt+F` | Show / hide the formatting bar |
-| `Ctrl+Shift+.` / `Ctrl+Shift+,` | Larger / smaller text in the editor |
+| `Ctrl+Shift+.` / `Ctrl+Shift+,` | Larger / smaller text in the editor. Markdown source and a `.pmd` file's laid-out pages keep their own size. On a French keyboard, these take the keys of superscript and `Ctrl+/` until you change them |
 | `Ctrl+Shift+M` | Toggle Solo / Tandem mode |
 | `Ctrl+Shift+J` | Focus chat |
 | `Ctrl+,` | Settings |
