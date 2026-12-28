@@ -1,7 +1,8 @@
 /**
- * The rows the compare view shows (ADR-057, PR 4): a unified line diff of
- * another version (a backup, or the file on disk) against the document as it
- * is now. Pure, so it is tested without a DOM.
+ * The rows the compare views show (ADR-057, PR 4): a line diff of another
+ * version (a backup, or the file on disk) against the document as it is now,
+ * as one column (`buildDiffRows`) or two (`buildSideRows`). Pure, so it is
+ * tested without a DOM.
  *
  * Bounded three times: `diffLines` gives up after `timeoutMs` (it then
  * answers `null`, "too different to compare here"); word-level highlighting
@@ -29,6 +30,21 @@ export type DiffRow =
   /** `count` unchanged lines not shown. */
   | { kind: "gap"; count: number }
   /** `count` further lines past `MAX_DIFF_ROWS` rows, not shown (a hidden gap counts its lines). */
+  | { kind: "more"; count: number };
+
+/** One side of a side-by-side row. */
+export interface SideCell {
+  text: string;
+  segments?: DiffSegment[];
+}
+
+export type SideRow =
+  /** In both versions. */
+  | { kind: "same"; text: string }
+  /** A difference: the other version's line, the document's, or both. Never neither. */
+  | { kind: "change"; other?: SideCell; current?: SideCell }
+  | { kind: "gap"; count: number }
+  /** `count` further rows past `MAX_DIFF_ROWS`, not shown. */
   | { kind: "more"; count: number };
 
 /** Unchanged lines kept around each change. */
@@ -72,18 +88,26 @@ function wordSegments(
   return [before, after];
 }
 
-/**
- * The display rows for `other` against `current`, unchanged runs collapsed
- * to `DIFF_CONTEXT_LINES` around each change. `null` when the diff gave up
- * (the versions are too different to compare within `timeoutMs`). An empty
- * array means no differences.
- */
-export function buildDiffRows(
-  other: string,
-  current: string,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS,
-  wordTimeoutMs: number = WORD_DIFF_BUDGET_MS,
-): DiffRow[] | null {
+/** The diff as both views read it: unchanged runs already collapsed, a removed run joined to the added run after it. */
+type Block =
+  | { kind: "same"; lines: string[] }
+  | { kind: "gap"; count: number }
+  | { kind: "change"; removed: string[]; added: string[] };
+
+/** An unchanged run, keeping `DIFF_CONTEXT_LINES` next to a change on each side. */
+function unchangedBlocks(lines: string[], first: boolean, last: boolean): Block[] {
+  const keepBefore = first ? 0 : DIFF_CONTEXT_LINES;
+  const keepAfter = last ? 0 : DIFF_CONTEXT_LINES;
+  if (lines.length <= keepBefore + keepAfter + 1) return [{ kind: "same", lines }];
+  return [
+    { kind: "same", lines: lines.slice(0, keepBefore) },
+    { kind: "gap", count: lines.length - keepBefore - keepAfter },
+    { kind: "same", lines: lines.slice(lines.length - keepAfter) },
+  ];
+}
+
+/** `null` when the line diff gave up within `timeoutMs`; empty when nothing differs. */
+function diffBlocks(other: string, current: string, timeoutMs: number): Block[] | null {
   // A difference only in the final newline is not shown: the rows drop the
   // newline, so it would read as a line removed and re-added unchanged.
   const changes: ChangeObject<string>[] | undefined = diffLines(other, current, {
@@ -92,63 +116,146 @@ export function buildDiffRows(
   });
   if (changes === undefined) return null;
   if (!changes.some((c) => c.added || c.removed)) return [];
-
-  // Rows past `MAX_DIFF_ROWS` are only counted, never built.
-  const rows: DiffRow[] = [];
-  let hidden = 0;
-  const emit = (row: DiffRow) => {
-    if (rows.length < MAX_DIFF_ROWS) rows.push(row);
-    else hidden += row.kind === "gap" || row.kind === "more" ? row.count : 1;
-  };
-  let wordBudget = WORD_DIFF_BUDGET_CHARS;
-  let wordDeadline = Date.now() + wordTimeoutMs;
+  const blocks: Block[] = [];
   for (let i = 0; i < changes.length; i++) {
     const c = changes[i];
     const lines = linesOf(c.value);
-    if (rows.length >= MAX_DIFF_ROWS) {
-      // Full: every line from here on is hidden, whatever its kind.
-      hidden += lines.length;
-      continue;
-    }
     if (c.removed) {
-      // An equal-sized added block right after is paired line by line for
-      // word-level highlighting.
       const next = changes[i + 1];
-      const added = next?.added ? linesOf(next.value) : null;
-      if (added && added.length === lines.length) {
-        const pairs = lines.map((line, k) => {
-          const size = line.length + added[k].length;
-          if (size > WORD_DIFF_MAX_CHARS || size > wordBudget) return undefined;
-          const left = wordDeadline - Date.now();
-          if (left <= 0) return undefined;
-          wordBudget -= size;
-          const seg = wordSegments(line, added[k], left);
-          // Out of time: no further pair is highlighted either.
-          if (seg === undefined) wordDeadline = 0;
-          return seg;
-        });
-        lines.forEach((text, k) => emit({ kind: "remove", text, segments: pairs[k]?.[0] }));
-        added.forEach((text, k) => emit({ kind: "add", text, segments: pairs[k]?.[1] }));
-        i++;
-        continue;
-      }
-      for (const text of lines) emit({ kind: "remove", text });
+      const added = next?.added ? linesOf(next.value) : [];
+      if (next?.added) i++;
+      blocks.push({ kind: "change", removed: lines, added });
     } else if (c.added) {
-      for (const text of lines) emit({ kind: "add", text });
+      blocks.push({ kind: "change", removed: [], added: lines });
     } else {
-      // An unchanged run: keep the context next to a change on each side.
-      const keepBefore = i === 0 ? 0 : DIFF_CONTEXT_LINES;
-      const keepAfter = i === changes.length - 1 ? 0 : DIFF_CONTEXT_LINES;
-      if (lines.length > keepBefore + keepAfter + 1) {
-        for (const text of lines.slice(0, keepBefore)) emit({ kind: "same", text });
-        emit({ kind: "gap", count: lines.length - keepBefore - keepAfter });
-        for (const text of lines.slice(lines.length - keepAfter)) emit({ kind: "same", text });
-      } else {
-        for (const text of lines) emit({ kind: "same", text });
-      }
+      blocks.push(...unchangedBlocks(lines, i === 0, i === changes.length - 1));
     }
   }
+  return blocks;
+}
 
-  if (hidden > 0) rows.push({ kind: "more", count: hidden });
-  return rows;
+type WordPair = [DiffSegment[], DiffSegment[]] | undefined;
+
+/**
+ * Highlights the words of an equal-sized replaced run, line by line, until the
+ * shared character budget or deadline is spent. Runs of different lengths get
+ * none: which line became which is not known.
+ */
+function wordHighlighter(
+  wordTimeoutMs: number,
+): (removed: string[], added: string[]) => WordPair[] {
+  let budget = WORD_DIFF_BUDGET_CHARS;
+  let deadline = Date.now() + wordTimeoutMs;
+  return (removed, added) => {
+    if (removed.length !== added.length) return [];
+    return removed.map((line, k) => {
+      const size = line.length + added[k].length;
+      if (size > WORD_DIFF_MAX_CHARS || size > budget) return undefined;
+      const left = deadline - Date.now();
+      if (left <= 0) return undefined;
+      budget -= size;
+      const seg = wordSegments(line, added[k], left);
+      // Out of time: no further pair is highlighted either.
+      if (seg === undefined) deadline = 0;
+      return seg;
+    });
+  };
+}
+
+/** Rows up to `MAX_DIFF_ROWS`; the rest are only counted, never built. */
+function cappedRows<Row extends { kind: string }>() {
+  const rows: (Row | { kind: "more"; count: number })[] = [];
+  let hidden = 0;
+  return {
+    get full() {
+      return rows.length >= MAX_DIFF_ROWS;
+    },
+    emit(row: Row, lines = 1) {
+      if (rows.length < MAX_DIFF_ROWS) rows.push(row);
+      else hidden += lines;
+    },
+    hide(lines: number) {
+      hidden += lines;
+    },
+    done() {
+      if (hidden > 0) rows.push({ kind: "more", count: hidden });
+      return rows;
+    },
+  };
+}
+
+/**
+ * The display rows for `other` against `current` in one column, unchanged runs
+ * collapsed to `DIFF_CONTEXT_LINES` around each change. `null` when the diff
+ * gave up (the versions are too different to compare within `timeoutMs`). An
+ * empty array means no differences.
+ */
+export function buildDiffRows(
+  other: string,
+  current: string,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  wordTimeoutMs: number = WORD_DIFF_BUDGET_MS,
+): DiffRow[] | null {
+  const blocks = diffBlocks(other, current, timeoutMs);
+  if (blocks === null) return null;
+  const words = wordHighlighter(wordTimeoutMs);
+  const out = cappedRows<DiffRow>();
+  for (const b of blocks) {
+    if (b.kind === "gap") {
+      out.emit(b, b.count);
+    } else if (b.kind === "same") {
+      for (const text of b.lines) out.emit({ kind: "same", text });
+    } else if (out.full) {
+      out.hide(b.removed.length + b.added.length);
+    } else {
+      const pairs = words(b.removed, b.added);
+      b.removed.forEach((text, k) => out.emit({ kind: "remove", text, segments: pairs[k]?.[0] }));
+      b.added.forEach((text, k) => out.emit({ kind: "add", text, segments: pairs[k]?.[1] }));
+    }
+  }
+  return out.done();
+}
+
+/**
+ * The same comparison in two columns: a replaced run's lines sit level, the
+ * shorter side running out first. Paired before the cap is applied, so a large
+ * replacement shows both sides of what fits, never one full column beside an
+ * empty one. `null` and empty mean what they do for `buildDiffRows`.
+ */
+export function buildSideRows(
+  other: string,
+  current: string,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  wordTimeoutMs: number = WORD_DIFF_BUDGET_MS,
+): SideRow[] | null {
+  const blocks = diffBlocks(other, current, timeoutMs);
+  if (blocks === null) return null;
+  const words = wordHighlighter(wordTimeoutMs);
+  const out = cappedRows<SideRow>();
+  const cell = (lines: string[], k: number, segments?: DiffSegment[]): SideCell | undefined =>
+    k < lines.length ? { text: lines[k], segments } : undefined;
+  for (const b of blocks) {
+    if (b.kind === "gap") {
+      out.emit(b, b.count);
+      continue;
+    }
+    if (b.kind === "same") {
+      for (const text of b.lines) out.emit({ kind: "same", text });
+      continue;
+    }
+    const height = Math.max(b.removed.length, b.added.length);
+    if (out.full) {
+      out.hide(height);
+      continue;
+    }
+    const pairs = words(b.removed, b.added);
+    for (let k = 0; k < height; k++) {
+      out.emit({
+        kind: "change",
+        other: cell(b.removed, k, pairs[k]?.[0]),
+        current: cell(b.added, k, pairs[k]?.[1]),
+      });
+    }
+  }
+  return out.done();
 }

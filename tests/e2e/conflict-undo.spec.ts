@@ -104,14 +104,14 @@ test("Compare shows the file on disk against the document before choosing", asyn
   await page.getByTestId("external-conflict-compare-btn").click();
   const modal = page.getByTestId("compare-modal");
   await expect(modal).toBeVisible();
-  // The disk's line is only in the other version; the typed edit only in the document now.
+  // Two columns: the disk's line on the left, the typed edit on the right.
   await expect(
-    modal.locator("[data-testid='diff-line'][data-kind='remove']").filter({
+    modal.locator("[data-testid='diff-cell'][data-kind='remove']").filter({
       hasText: "The external version.",
     }),
   ).toBeVisible({ timeout: 10_000 });
   await expect(
-    modal.locator("[data-testid='diff-line'][data-kind='add']").filter({
+    modal.locator("[data-testid='diff-cell'][data-kind='add']").filter({
       hasText: "MY COMPARE EDIT",
     }),
   ).toBeVisible();
@@ -119,4 +119,40 @@ test("Compare shows the file on disk against the document before choosing", asyn
   await expect(modal).toBeHidden();
   // Nothing was resolved by looking.
   await expect(page.getByTestId("external-conflict-banner")).toBeVisible();
+});
+
+test("Reload from inside Compare closes it, answers the question and keeps the edits", async ({
+  page,
+}) => {
+  await raiseConflict(page, "CHOSEN FROM COMPARE");
+  await page.getByTestId("external-conflict-compare-btn").click();
+  const modal = page.getByTestId("compare-modal");
+  await expect(modal.getByTestId("diff-table")).toBeVisible({ timeout: 10_000 });
+  await modal.getByTestId("compare-reload").click();
+  await expect(modal).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByTestId("external-conflict-banner")).toBeHidden();
+  await expect(page.locator(".tiptap")).toContainText("The external version.");
+  const history = await openVersionHistory(page);
+  await expect(history.getByTestId("version-history-row").first()).toContainText(
+    "Your unsaved edits",
+  );
+});
+
+test("a file that changes again while Compare is open must be refreshed before choosing", async ({
+  page,
+}) => {
+  const filePath = await raiseConflict(page, "STILL MINE");
+  await page.getByTestId("external-conflict-compare-btn").click();
+  const modal = page.getByTestId("compare-modal");
+  await expect(modal.getByTestId("diff-table")).toBeVisible({ timeout: 10_000 });
+  fs.writeFileSync(filePath, "# Replaced\n\nA second external version.\n");
+  await expect(modal.getByTestId("compare-choice-message")).toContainText("Refresh to see it", {
+    timeout: 10_000,
+  });
+  await expect(modal.getByTestId("compare-keep")).toHaveAttribute("aria-disabled", "true");
+  await modal.getByTestId("compare-refresh").click();
+  await expect(modal).toContainText("A second external version.");
+  await modal.getByTestId("compare-keep").click();
+  await expect(modal).toBeHidden({ timeout: 10_000 });
+  await expect(page.locator(".tiptap")).toContainText("STILL MINE");
 });

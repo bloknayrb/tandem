@@ -8,7 +8,13 @@
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
 import CompareModal from "../../src/client/components/CompareModal.svelte";
+import type { OpenTab } from "../../src/client/types";
+import { API_EXTERNAL_CONFLICT_RESOLVE } from "../../src/shared/api-paths";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants";
+import { withInternal } from "../../src/shared/origins";
+import type { ExternalConflictState } from "../../src/shared/types";
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -102,5 +108,170 @@ describe("CompareModal", () => {
     await settle();
     expect(container.querySelector("[data-testid='diff-view']")).toBeNull();
     expect(container.textContent).toContain("Comparing");
+  });
+});
+
+describe("CompareModal: choosing here", () => {
+  const q = (c: HTMLElement, id: string) =>
+    c.querySelector(`[data-testid='${id}']`) as HTMLElement | null;
+  const raise = (ydoc: Y.Doc, detectedAt: number | null) =>
+    withInternal(ydoc, () => {
+      const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+      if (detectedAt === null) meta.delete(Y_MAP_EXTERNAL_CONFLICT);
+      else {
+        const state: ExternalConflictState = {
+          kind: "external-edit",
+          diskChanged: true,
+          detectedAt,
+        };
+        meta.set(Y_MAP_EXTERNAL_CONFLICT, state);
+      }
+    });
+
+  /** The window open over a pending question; `onResolve` answers the choice's request. */
+  async function open(
+    onResolve: (body: Record<string, unknown>) => Response | Promise<Response> = () =>
+      json({ success: true }),
+    onCompare: () => Response | Promise<Response> = () =>
+      json({ data: { current: "a\n", other: "b\n", otherLabel: "disk", truncated: false } }),
+  ) {
+    const ydoc = new Y.Doc();
+    raise(ydoc, 1);
+    const tab = {
+      id: "doc-1",
+      fileName: "a.md",
+      format: "md",
+      source: "file",
+      readOnly: false,
+      ydoc,
+    } as unknown as OpenTab;
+    const sent: Record<string, unknown>[] = [];
+    const compared = vi.fn(onCompare);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (!url.endsWith(API_EXTERNAL_CONFLICT_RESOLVE)) return Promise.resolve(compared());
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        sent.push(body);
+        return Promise.resolve(onResolve(body));
+      }),
+    );
+    const onClose = vi.fn();
+    const props = { documentId: "doc-1", fileName: "a.md", tab, onClose };
+    const view = render(CompareModal, { props });
+    await settle();
+    return { ...view, ydoc, tab, sent, onClose, props, compared };
+  }
+
+  it("Keep sends the question the comparison was made for, and closes once it is gone", async () => {
+    const t = await open();
+    expect(q(t.container, "compare-choice-message")?.textContent).toContain(
+      "reloading keeps your unsaved edits in Version history",
+    );
+    await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
+    await settle();
+    expect(t.sent).toEqual([{ documentId: "doc-1", choice: "keep", detectedAt: 1 }]);
+    // A success that changed nothing (a stale or skipped request) must not close it.
+    expect(t.onClose).not.toHaveBeenCalled();
+    raise(t.ydoc, null);
+    await settle();
+    expect(t.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a file that changed again blocks both choices until Refresh, and never swaps the text", async () => {
+    const t = await open();
+    raise(t.ydoc, 2);
+    await settle();
+    expect(t.compared).toHaveBeenCalledTimes(1);
+    expect(q(t.container, "compare-choice-message")?.textContent).toContain("Refresh to see it");
+    expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("true");
+    await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await settle();
+    expect(t.sent).toEqual([]);
+    await fireEvent.click(q(t.container, "compare-refresh") as HTMLElement);
+    await settle();
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await settle();
+    expect(t.sent).toEqual([{ documentId: "doc-1", choice: "reload", detectedAt: 2 }]);
+  });
+
+  it("a change while the comparison is still loading makes it stale", async () => {
+    let answer: (r: Response) => void = () => {};
+    const t = await open(undefined, () => new Promise<Response>((r) => (answer = r)));
+    expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("true");
+    raise(t.ydoc, 2);
+    answer(json({ data: { current: "a\n", other: "b\n", otherLabel: "disk", truncated: false } }));
+    await settle();
+    expect(q(t.container, "compare-keep")?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a refused backup offers Reload anyway, in the window", async () => {
+    const t = await open(
+      (body) =>
+        new Response(
+          JSON.stringify(
+            body.discardUnsavedEdits
+              ? { success: true }
+              : { error: "BACKUP_FAILED", message: "Couldn't keep a backup." },
+          ),
+          { status: body.discardUnsavedEdits ? 200 : 409 },
+        ),
+    );
+    await fireEvent.click(q(t.container, "compare-reload") as HTMLElement);
+    await settle();
+    expect(t.container.textContent).toContain("Couldn't keep a backup.");
+    await fireEvent.click(q(t.container, "compare-reload-anyway") as HTMLElement);
+    await settle();
+    expect(t.sent[1]).toEqual({
+      documentId: "doc-1",
+      choice: "reload",
+      detectedAt: 1,
+      discardUnsavedEdits: true,
+    });
+  });
+
+  it("a tab object replaced for a metadata change keeps the request under way", async () => {
+    const t = await open(() => new Promise<Response>(() => {}));
+    await fireEvent.click(q(t.container, "compare-keep") as HTMLElement);
+    await settle();
+    await t.rerender({ ...t.props, tab: { ...t.tab, readOnly: false } });
+    await settle();
+    expect(q(t.container, "compare-keep")?.textContent).toContain("Keeping");
+    expect(t.onClose).not.toHaveBeenCalled();
+  });
+
+  it("with no question pending it only shows, and stays open", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          json({ data: { current: "a\n", other: "b\n", otherLabel: "disk", truncated: false } }),
+        ),
+      ),
+    );
+    const onClose = vi.fn();
+    const { container } = render(CompareModal, {
+      props: { documentId: "doc-1", fileName: "a.md", onClose },
+    });
+    await settle();
+    expect(q(container, "compare-keep")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("is two columns in a wide window and one in a narrow one", async () => {
+    const wide = window.innerWidth;
+    try {
+      Object.assign(window, { innerWidth: 1200 });
+      const t = await open();
+      expect(q(t.container, "diff-table")).toBeTruthy();
+      cleanup();
+      Object.assign(window, { innerWidth: 700 });
+      const n = await open();
+      expect(q(n.container, "diff-table")).toBeNull();
+      expect(q(n.container, "diff-line")).toBeTruthy();
+    } finally {
+      Object.assign(window, { innerWidth: wide });
+    }
   });
 });

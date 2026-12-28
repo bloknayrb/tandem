@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDiffRows,
+  buildSideRows,
   DIFF_CONTEXT_LINES,
   MAX_DIFF_ROWS,
 } from "../../src/client/utils/compare.js";
@@ -93,5 +94,50 @@ describe("buildDiffRows", () => {
     const rows = buildDiffRows("the quick fox\n", "the slow fox\n", 1500, 0) ?? [];
     expect(rows.map((r) => r.kind)).toEqual(["remove", "add"]);
     for (const r of rows) expect("segments" in r && r.segments).toBeFalsy();
+  });
+});
+
+describe("buildSideRows", () => {
+  it("puts a replaced run level, the shorter side running out first", () => {
+    const rows = buildSideRows("keep\nold\n", "keep\nnew 1\nnew 2\n");
+    expect(rows).toEqual([
+      { kind: "same", text: "keep" },
+      { kind: "change", other: { text: "old" }, current: { text: "new 1" } },
+      { kind: "change", other: undefined, current: { text: "new 2" } },
+    ]);
+  });
+
+  it("shows a line only one version has beside nothing", () => {
+    expect(buildSideRows("a\nb\n", "a\n")).toEqual([
+      { kind: "same", text: "a" },
+      { kind: "change", other: { text: "b" }, current: undefined },
+    ]);
+  });
+
+  it("marks the changed words of an equal-sized run on both sides", () => {
+    const row = buildSideRows("the quick fox\n", "the slow fox\n")?.[0];
+    expect(row?.kind === "change" && row.other?.segments).toEqual(
+      expect.arrayContaining([{ text: "quick", changed: true }]),
+    );
+    expect(row?.kind === "change" && row.current?.segments).toEqual(
+      expect.arrayContaining([{ text: "slow", changed: true }]),
+    );
+  });
+
+  it("a replacement past the cap still shows both sides of every row it has", () => {
+    const n = MAX_DIFF_ROWS + 500;
+    const lines = (p: string) => Array.from({ length: n }, (_, i) => `${p}${i}`).join("\n");
+    const rows = buildSideRows(lines("x"), lines("y"), 10_000) ?? [];
+    expect(rows).toHaveLength(MAX_DIFF_ROWS + 1);
+    for (const r of rows.slice(0, -1)) {
+      expect(r.kind === "change" && r.other !== undefined && r.current !== undefined).toBe(true);
+    }
+    expect(rows.at(-1)).toEqual({ kind: "more", count: 500 });
+  });
+
+  it("agrees with the one-column view on no differences and on giving up", () => {
+    expect(buildSideRows("a\n", "a")).toEqual([]);
+    const many = (p: string) => Array.from({ length: 3000 }, (_, i) => `${p}${i}`).join("\n");
+    expect(buildSideRows(many("a"), many("b"), 0)).toBeNull();
   });
 });

@@ -137,7 +137,7 @@ describe("AppDialogs hands each dialog its own values", () => {
     ["HelpModal", "<HelpModal open={helpOpen} onClose={onCloseHelp} {effectiveShortcutLabels} />"],
     [
       "CompareModal",
-      "<CompareModal documentId={docModals.compareDocId} fileName={docModals.fileName} onClose={docModals.close} />",
+      "<CompareModal documentId={docModals.compareDocId} fileName={docModals.fileName} tab={docModals.compareTab} onClose={docModals.close} />",
     ],
     [
       "CommentsExportModal",

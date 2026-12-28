@@ -51,7 +51,6 @@
     "src/client/status/status-ai-view.ts|Function 'baseIndicatorView'": 22,
     "src/client/status/status-ai-view.ts|Function 'localIndicatorView'": 20,
     "src/client/tabs/tab-context-menu.ts|Function 'buildTabMenuContext'": 17,
-    "src/client/utils/compare.ts|Function 'buildDiffRows'": 22,
     "src/client/utils/fuzzy-match.ts|Function 'fuzzyMatch'": 18,
     "src/client/utils/menuKeys.ts|Function 'handleMenuArrowKeys'": 16,
     "src/client/utils/word-diff.ts|Function 'diffWords'": 16,

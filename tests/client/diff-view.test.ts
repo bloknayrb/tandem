@@ -70,4 +70,25 @@ describe("DiffView", () => {
       "No differences.",
     );
   });
+
+  it("side by side: a named column each, level rows, and text that says which side differs", () => {
+    const base = props("same\nold\ngone\n", "same\nnew\n");
+    const { container } = render(DiffView, { props: { ...base.props, sideBySide: true } });
+    const heads = [...container.querySelectorAll("th[scope='col']")].map((h) => h.textContent);
+    expect(heads).toEqual(["The file on disk", "Your document now"]);
+    const rows = [...container.querySelectorAll("[data-testid='diff-row']")];
+    expect(rows.map((r) => r.getAttribute("data-kind"))).toEqual(["same", "change", "change"]);
+    const said = (r: Element) => r.textContent?.replace(/\s+/g, " ").trim();
+    expect(said(rows[1])).toBe("Changed: old Changed: new");
+    expect(said(rows[2])).toBe("Only here: gone");
+    expect(rows[2].querySelectorAll("td")).toHaveLength(2);
+    expect(container.querySelector("[data-testid='diff-line']")).toBeNull();
+  });
+
+  it("side by side renders markup as literal text", () => {
+    const base = props("<b>x</b>\n", "<img src=y>\n");
+    const { container } = render(DiffView, { props: { ...base.props, sideBySide: true } });
+    expect(container.querySelector("b, img")).toBeNull();
+    expect(container.textContent).toContain("<b>x</b>");
+  });
 });
