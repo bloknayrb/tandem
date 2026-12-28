@@ -1968,7 +1968,7 @@ async function restoreSessions(
   const stranded: Array<{ filePath: string; err: unknown }> = [];
   for (const session of inTabOrder(restore, previousTabs)) {
     const { filePath, readOnly } = session;
-    if (!(await mayReopen(session))) continue;
+    if (!(await mayReopen(session, newest, options.canTellUser === true))) continue;
     try {
       // Carry the persisted read-only flag back through: without it every
       // restored document takes `resolveAndValidatePath`'s hardcoded `false`,

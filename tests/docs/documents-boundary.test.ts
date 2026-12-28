@@ -608,6 +608,7 @@ const FAN_OUT = [
   "server/documents/restore-failure.ts -> server/session/manager.ts (value) x1",
   // #2900: a file open for only seconds is marked before startup reopens it.
   "server/documents/restore-failure.ts -> server/session/session-patch.ts (value) x1",
+  "server/documents/restore-failure.ts -> server/session/settling.ts (value) x1",
   "server/documents/not-reopened.ts -> server/session/manager.ts (value) x1",
   "server/documents/not-reopened.ts -> server/startup-notices.ts (value) x1",
   "server/documents/not-reopened.ts -> shared/constants.ts (value) x1",
@@ -793,6 +794,7 @@ const FAN_OUT = [
   "server/documents/crash-saves.ts -> server/annotations/store.ts (value) x1",
   "server/documents/crash-saves.ts -> server/platform.ts (value) x1",
   "server/documents/crash-saves.ts -> server/session/manager.ts (value) x1",
+  "server/documents/crash-saves.ts -> server/session/settling.ts (value) x1",
   "server/documents/crash-saves.ts -> server/shutdown-state.ts (value) x1",
   "server/documents/restore-window.ts -> server/session/manager.ts (type) x1",
   "server/documents/crash-saves.ts -> server/yjs/provider.ts (value) x1",

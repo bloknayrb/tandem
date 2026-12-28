@@ -4,6 +4,8 @@ import { isStoreReadOnly } from "../annotations/store.js";
 import { docIdFromPath } from "../mcp/document-model.js";
 import { deleteSession, type SessionFileEntry } from "../session/manager.js";
 import { markSettling, touchSession } from "../session/session-patch.js";
+import { beginSettling, endSettling } from "../session/settling.js";
+import { tellNotMarked } from "./not-reopened.js";
 
 /**
  * Reopen failures that can clear on their own, and so earn a `touchSession`
@@ -45,10 +47,22 @@ const isCounted = (s: SessionFileEntry): boolean =>
  * Whether startup may open `session`'s file now. One that was open for only
  * seconds when Tandem stopped is marked before it is opened (#2900): if opening
  * it stops Tandem again, the next start finds the mark and leaves it closed.
- * Without the mark on disk it stays closed this time.
+ * Without the mark on disk it stays closed this time, and the user is told.
  */
-export async function mayReopen(session: SessionFileEntry): Promise<boolean> {
-  return !isCounted(session) || (await markSettling(session.filePath, "retried"));
+export async function mayReopen(
+  session: SessionFileEntry,
+  windowAnchor: number,
+  canTellUser: boolean,
+): Promise<boolean> {
+  if (!isCounted(session)) return true;
+  const { filePath } = session;
+  if (await markSettling(filePath, "retried")) {
+    beginSettling(filePath, "retried");
+    return true;
+  }
+  if (canTellUser) tellNotMarked(filePath);
+  await touchSession(filePath, windowAnchor);
+  return false;
 }
 
 /**
@@ -64,7 +78,11 @@ export async function settleFailedRestore(
   const { filePath, holdsUnsavedWork } = session;
   const code = (err as NodeJS.ErrnoException).code ?? "";
   // The file was refused and Tandem is still running, so the attempt doesn't count (#2900).
-  if (isCounted(session)) await markSettling(filePath, "first");
+  if (isCounted(session)) {
+    endSettling(filePath);
+    // A mark that can't be undone would blame the file for stops that never happened.
+    if (!(await markSettling(filePath, "first"))) await deleteSession(filePath);
+  }
   if (TRANSIENT_RESTORE_ERRORS.has(code)) {
     console.error("[Tandem] Failed to restore %s:", filePath, err);
     // Keep the record in the next window, but ONLY for a failure that can

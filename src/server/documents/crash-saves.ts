@@ -25,18 +25,12 @@ import { isUploadPath } from "../../shared/paths.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import { SESSION_DIR } from "../platform.js";
 import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js";
+import { beginSettling, SETTLE_MS } from "../session/settling.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { saveDocumentSession } from "./autosave.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc, publishedRoomIds } from "./registry.js";
 import { saveIfChanged, TICK_MS, type Tracked } from "./scratchpad-saves.js";
-
-/**
- * How long a file must have been open before its session is written without the
- * `settling` mark (#2900). A file whose content crashes the server does so at
- * once, and must not reopen at every start: marked, it reopens only once more.
- */
-const SETTLE_MS = 5_000;
 
 /** By Y.Doc: Hocuspocus replaces it when a tab connects, and a new one counts as changed. */
 const control = new WeakMap<Y.Doc, Tracked>();
@@ -102,7 +96,8 @@ async function saveFirst(id: string, state: OpenDoc, tracked: TrackedFile): Prom
   if (!isStillOpenAs(id, filePath)) return;
   const first: Tracked = { changed: true, nextSaveAt: tracked.firstAt };
   await saveIfChanged(first, `the first session of ${id}`, async () => {
-    await saveDocumentSession(id, state, { settling: "first" });
+    beginSettling(filePath, "first");
+    await saveDocumentSession(id, state);
     tracked.changed = true;
     tracked.nextSaveAt = Date.now() + SETTLE_MS;
   });
@@ -124,11 +119,11 @@ export async function saveForCrash(): Promise<void> {
     await saveFirst(id, state, tracked);
     await saveIfChanged(tracked, `the session of ${id}`, () => saveDocumentSession(id, state));
   }
-  if (keepUnreadControl) return;
   const ctrl = getOrCreateDocument(CTRL_ROOM);
-  await saveIfChanged(trackControl(ctrl), "the open tabs, chat and mode", () =>
-    saveCtrlSession(ctrl),
-  );
+  // Tracked even when it isn't saved: a new tab is what calls for a pass right away.
+  const tracked = trackControl(ctrl);
+  if (keepUnreadControl) return;
+  await saveIfChanged(tracked, "the open tabs, chat and mode", () => saveCtrlSession(ctrl));
 }
 
 /** The last run's tabs and chat are still on disk, unread: a save would replace them. */
@@ -153,6 +148,7 @@ const SOON_MS = 50;
  */
 export async function startCrashSaves(restored: boolean): Promise<() => void> {
   await noteControlRestore(restored);
+  trackControl(getOrCreateDocument(CTRL_ROOM));
   let soon: NodeJS.Timeout | null = null;
   const pass = () => {
     if (saving) return;

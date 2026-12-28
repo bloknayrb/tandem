@@ -55,6 +55,15 @@ export async function dropWordSessions(
   tellUser("docx-not-reopened", message);
 }
 
+/** `filePath` stayed closed because its session could not be marked first (`mayReopen`). */
+export function tellNotMarked(filePath: string): void {
+  tellUser(
+    `not-marked:${filePath}`,
+    `Tandem couldn't write to its data folder, so ${path.basename(filePath)} wasn't reopened. ` +
+      "The file on disk was not changed. Open it again to continue.",
+  );
+}
+
 /** How many files the notice names before it counts the rest. */
 const NAMED = 5;
 

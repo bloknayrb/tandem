@@ -53,6 +53,7 @@ import {
   writeSessionUnlessCurrent,
 } from "./save-skip.js";
 import { quarantineNaming } from "./scratchpad-file.js";
+import { settlingMark } from "./settling.js";
 import { stripWordFootnoteMarks } from "./word-footnote-marks.js";
 
 const AUTO_SAVE_INTERVAL = 60 * 1000; // 60 seconds
@@ -206,7 +207,7 @@ export async function saveSession(
   filePath: string,
   format: string,
   doc: Y.Doc,
-  opts?: Pick<SessionData, "dirty" | "conflict" | "settling"> & SessionWriteOptions,
+  opts?: Pick<SessionData, "dirty" | "conflict"> & SessionWriteOptions,
 ): Promise<void> {
   let sourceFileMtime = 0;
   // Upload paths have no disk file — skip stat
@@ -222,6 +223,7 @@ export async function saveSession(
   await ensureSessionDirReady();
   const sessionPath = sessionPathFor(filePath);
 
+  const settling = settlingMark(filePath);
   const fields = (): SessionFields => ({
     filePath,
     format,
@@ -229,7 +231,7 @@ export async function saveSession(
     modelRevision: DOCUMENT_MODEL_REVISION,
     ...(opts?.dirty ? { dirty: true } : {}),
     ...(opts?.conflict ? { conflict: opts.conflict } : {}),
-    ...(opts?.settling ? { settling: opts.settling } : {}),
+    ...(settling ? { settling } : {}),
     // Conditional spread, not `readOnly`, so a writable document's record stays
     // byte-identical to the shape it had before this field existed.
     ...(doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY) === true ? { readOnly: true } : {}),
