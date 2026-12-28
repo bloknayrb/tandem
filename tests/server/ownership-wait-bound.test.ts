@@ -28,6 +28,19 @@ import {
   withErrorBoundary,
   withStructuredErrors,
 } from "../../src/server/mcp/response.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import { getOwnerRecord } from "../../src/server/ownership/records.js";
+import { setGraceMsForTests, setTransportView } from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import type { TransportViewEntry } from "../../src/server/ownership/types.js";
 import type { ToolCaller } from "../../src/server/sessions/caller.js";
 import {
   DOC_OP_WAIT_MS,
@@ -35,18 +48,6 @@ import {
   isDocOpQueueBusy,
   runDocOp,
 } from "../../src/server/sessions/doc-op-queue.js";
-import {
-  getDocOwner,
-  getOwnerRecord,
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
-  setGraceMsForTests,
-  setTransportView,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { STDIO_BRIDGE_REQUEST_TIMEOUT_MS, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";

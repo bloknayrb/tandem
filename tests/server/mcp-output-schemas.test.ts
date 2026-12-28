@@ -57,7 +57,7 @@ import {
 import { ownershipOn } from "../../src/server/mcp/owned-op.js";
 import { makeDiagnosticsHandler } from "../../src/server/mcp/routes/diagnostics.js";
 import { shutdownSearchWorker } from "../../src/server/mcp/search-worker.js";
-import { inboxOwnership } from "../../src/server/sessions/ownership.js";
+import { inboxOwnership } from "../../src/server/ownership/gates.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_ANNOTATIONS, Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";

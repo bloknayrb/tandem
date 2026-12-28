@@ -30,7 +30,7 @@
  * because the decision that produces them is.
  */
 
-import type { ChangeCause, HolderView } from "./ownership.js";
+import type { ChangeCause, HolderView } from "../ownership/types.js";
 import { tandemAgentName } from "./tandem-agent-name.js";
 
 /**
@@ -58,7 +58,7 @@ export type OwnershipRefusalReason =
 
 /**
  * How many change notices a record keeps, as `changed`'s description names it.
- * A copy of `ownership.ts`'s `MAX_CHANGE_NOTICES`, so this module imports only
+ * A copy of `ownership/types.ts`'s `MAX_CHANGE_NOTICES`, so this module imports only
  * types from the ownership module (#2423 review, R1.4); a test pins that the
  * two numbers agree.
  */

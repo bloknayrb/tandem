@@ -20,11 +20,11 @@ import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
 import {
-  getDocOwner,
-  resetOwnershipForTests,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { allocPort } from "../helpers/alloc-port.js";
 import {

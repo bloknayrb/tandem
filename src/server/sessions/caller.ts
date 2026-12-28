@@ -9,9 +9,10 @@
  * getter for `peerIsLoopback`).
  */
 
+import { getOwnershipTransportMode } from "../ownership/state.js";
+import { LOCAL_OWNER_ID } from "../ownership/types.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { getMcpContext } from "./context.js";
-import { getOwnershipTransportMode, LOCAL_OWNER_ID } from "./ownership.js";
 
 export interface ToolCaller {
   /**

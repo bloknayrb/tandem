@@ -16,8 +16,8 @@
  * confirmed received, so it still counts as waiting.
  *
  * **A separate pure function, not the collector.** The inbox's own collector
- * (`inbox/collect-document.ts`) writes as it selects (ledgers, range refreshes, quiet
- * records), so this restates its selection over plain inputs and is held to
+ * (`inbox/collect.ts`, with `inbox/collect-document.ts`) writes as it selects (ledgers,
+ * range refreshes, quiet records), so this restates its selection over plain inputs and is held to
  * it by `tests/server/ownership-waiting.test.ts`'s agreement table, which
  * compares this answer with a real fresh poll, world by world.
  *
@@ -37,7 +37,7 @@
  *  - **Solo:** both count only while the mode reads `"tandem"`; the push rule
  *    (`shouldForwardExternally`). Indeterminate never counts (the reviewing
  *    session's ruling; "the restart question", whose re-ask is the
- *    mode-unknown observer, `noteModeObserved` in `sessions/ownership.ts`).
+ *    mode-unknown observer, `noteModeObserved` in `ownership/changes.ts`).
  *  - **Handled (#2360 PR B, ownership on):** an item a final Claude reply's
  *    `answers` lists (`isHandled`) is never handed out, so it never waits.
  *  - **Schema:** each item is built as a poll would build it, with an empty

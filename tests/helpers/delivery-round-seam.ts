@@ -23,7 +23,7 @@ import {
   setDeliveryRoundSeam,
 } from "../../src/server/events/delivery-state.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { keyedDeliveryRounds } from "../../src/server/sessions/ownership.js";
+import { keyedDeliveryRounds } from "../../src/server/ownership/records.js";
 
 /** Install the seam exactly as `index.ts` does at boot. */
 export function wireDeliveryRoundSeam(): void {

@@ -46,20 +46,21 @@ import { deliveryRegistry, documentItemKey } from "../../src/server/mcp/inbox-cu
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import { handleModeRelease } from "../../src/server/mcp/routes/mode-release.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  DEFAULT_GRACE_MS,
-  getDocOwner,
   noteTransportChanged,
   noteTransportRegistered,
-  resetOwnershipForTests,
-  setDocOwner,
+} from "../../src/server/ownership/lifecycle.js";
+import { undoClientChatWrites } from "../../src/server/ownership/records.js";
+import {
   setGraceMsForTests,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTransportView,
-  type TransportViewEntry,
-  undoClientChatWrites,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import { DEFAULT_GRACE_MS, type TransportViewEntry } from "../../src/server/ownership/types.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { isStartWorthy } from "../../src/shared/events/wake-scope.js";

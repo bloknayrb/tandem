@@ -39,6 +39,44 @@ import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/docume
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
+import { applyUserOpenDefault, setDocOwner } from "../../src/server/ownership/changes.js";
+import type { LauncherFacts } from "../../src/server/ownership/decision-types.js";
+import { controlDocumentOwner, controlMessageOwner } from "../../src/server/ownership/decisions.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import { ownershipSummary, publishedChatOwners } from "../../src/server/ownership/published.js";
+import {
+  captureCarriedOverChat,
+  forgetChatMessageOwners,
+  getOwnerRecord,
+} from "../../src/server/ownership/records.js";
+import {
+  setLauncherFactsSource,
+  setOldestWaitingProbe,
+  setOpenDocumentIdsSource,
+  setOwnershipChatPublishSink,
+  setOwnershipChatSide,
+  setOwnershipFrameSink,
+  setOwnershipInboxHandover,
+  setOwnershipPublishSink,
+  setOwnershipSeqSource,
+  setStartOrWakeSink,
+  setTandemPresenceSource,
+  setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner, messageClocksForTests } from "../../src/server/ownership/start-or-wake.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
+  TANDEM_OWNER_ID,
+  type TransportViewEntry,
+} from "../../src/server/ownership/types.js";
 import {
   requestOwnershipChatPublish,
   requestOwnershipPublish,
@@ -51,40 +89,6 @@ import {
   restoreCtrlDoc,
   saveCtrlSession,
 } from "../../src/server/session/manager.js";
-import {
-  applyUserOpenDefault,
-  captureCarriedOverChat,
-  controlDocumentOwner,
-  controlMessageOwner,
-  DEFAULT_GRACE_MS,
-  forgetChatMessageOwners,
-  getDocOwner,
-  getOwnerRecord,
-  type LauncherFacts,
-  messageClocksForTests,
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  ownershipSummary,
-  publishedChatOwners,
-  resetOwnershipForTests,
-  setDocOwner,
-  setLauncherFactsSource,
-  setOldestWaitingProbe,
-  setOpenDocumentIdsSource,
-  setOwnershipChatPublishSink,
-  setOwnershipChatSide,
-  setOwnershipFrameSink,
-  setOwnershipInboxHandover,
-  setOwnershipPublishSink,
-  setOwnershipSeqSource,
-  setOwnershipTransportMode,
-  setStartOrWakeSink,
-  setTandemPresenceSource,
-  setTransportView,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

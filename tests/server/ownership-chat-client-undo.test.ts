@@ -55,21 +55,26 @@ import {
   DELETED_CLASS_CAP,
   isLocalPeriodChat,
 } from "../../src/server/models/local-period.js";
-import { restoreCtrlDoc, saveCtrlSession } from "../../src/server/session/manager.js";
 import {
-  DEFAULT_GRACE_MS,
-  forgetChatMessageOwners,
-  getOwnerRecord,
   noteTransportChanged,
   noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  forgetChatMessageOwners,
+  getOwnerRecord,
+  undoClientChatWrites,
+} from "../../src/server/ownership/records.js";
+import {
   setOwnershipChatSide,
   setOwnershipSeqSource,
   setTransportView,
-  type TransportViewEntry,
-  undoClientChatWrites,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import { DEFAULT_GRACE_MS, type TransportViewEntry } from "../../src/server/ownership/types.js";
+import { restoreCtrlDoc, saveCtrlSession } from "../../src/server/session/manager.js";
 import { clientConnectionOf } from "../../src/server/yjs/client-origin.js";
 import {
   getOrCreateDocument,

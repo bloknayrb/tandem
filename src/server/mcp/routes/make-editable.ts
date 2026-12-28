@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import { makeEditable } from "../../documents/make-editable.js";
 import { assertLoopbackForMutation } from "../../integrations/api-routes.js";
 import { type OwnWindowPolicy, refuseNotOwnWindow } from "../../models/own-window.js";
-import { applyUserOpenDefault } from "../../sessions/ownership.js";
+import { applyUserOpenDefault } from "../../ownership/changes.js";
 import { isValidDocumentId, sendApiError } from "./_shared.js";
 
 export const MAKE_EDITABLE_OWN_WINDOW_MESSAGE =

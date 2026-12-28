@@ -1,7 +1,8 @@
 import { documentWaitingInput } from "../inbox/waiting.js";
 import { getOpenDocs } from "../mcp/document-service.js";
 import { isDocumentWaiting } from "../mcp/inbox-selection.js";
-import { getDocOwner, TANDEM_OWNER_ID, unansweredTandemChat } from "../sessions/ownership.js";
+import { getDocOwner, unansweredTandemChat } from "../ownership/start-or-wake.js";
+import { TANDEM_OWNER_ID } from "../ownership/types.js";
 
 /**
  * Whether anything addressed to Tandem's own agent still has no answer,

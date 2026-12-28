@@ -15,7 +15,7 @@ import {
 } from "../mcp/inbox-cursor.js";
 import { inboxChatMessageSchema } from "../mcp/output-schemas.js";
 import { isLocalPeriodChat, wasOwedAtSwitch } from "../models/local-period.js";
-import { inboxOwnership } from "../sessions/ownership.js";
+import { inboxOwnership } from "../ownership/gates.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { chatCommitFaultForTests, logInboxDrop } from "./state.js";
 import type { PollScope } from "./types.js";

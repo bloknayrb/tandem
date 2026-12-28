@@ -25,17 +25,16 @@ import { handleConvert } from "../../src/server/mcp/routes/convert.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
 import { handleScratchpad } from "../../src/server/mcp/routes/scratchpad.js";
 import { handleUpload } from "../../src/server/mcp/routes/upload.js";
+import { applyUserOpenDefault, setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  applyUserOpenDefault,
   applyUserOpenDefaultToDocuments,
-  getDocOwner,
-  getOwnerRecord,
   onDocumentClosed,
-  resetOwnershipForTests,
-  setDocOwner,
-  setTandemPresenceSource,
-  TANDEM_OWNER_ID,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/lifecycle.js";
+import { getOwnerRecord } from "../../src/server/ownership/records.js";
+import { setTandemPresenceSource } from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID } from "../../src/server/ownership/types.js";
 import { TAURI_HOSTNAME } from "../../src/shared/constants.js";
 
 /**

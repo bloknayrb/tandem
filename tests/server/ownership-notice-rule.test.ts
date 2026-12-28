@@ -46,24 +46,30 @@ import {
   checkInboxOwnershipShape,
 } from "../../src/server/mcp/output-schemas.js";
 import { handleClose } from "../../src/server/mcp/routes/close.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  getDocOwner,
   inboxOwnership,
-  inboxScopeOf as inboxScopeOfReal,
-  keyedDeliveryRounds,
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
-  setHandoverSeqForTests,
   setInboxClaimCheckForTests,
   setInboxScopeReadForTests,
+} from "../../src/server/ownership/gates.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import { keyedDeliveryRounds } from "../../src/server/ownership/records.js";
+import {
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTransportView,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import { inboxScopeOf as inboxScopeOfReal } from "../../src/server/ownership/standing.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+  setHandoverSeqForTests,
+} from "../../src/server/ownership/test-seams.js";
+import type { TransportViewEntry } from "../../src/server/ownership/types.js";
 import {
   inboxExcludedAllNote,
   inboxExcludedSomeNote,

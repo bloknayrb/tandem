@@ -29,7 +29,7 @@ import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
-import { resetOwnershipForTests } from "../../src/server/sessions/ownership.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser, withMcp } from "../../src/shared/origins.js";

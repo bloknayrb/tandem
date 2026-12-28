@@ -53,31 +53,37 @@ import {
 } from "../../src/server/mcp/output-schemas.js";
 import { handleClose } from "../../src/server/mcp/routes/close.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { controlDocumentOwner } from "../../src/server/ownership/decisions.js";
+import { setInboxClaimCheckForTests } from "../../src/server/ownership/gates.js";
 import {
-  CHANGE_CAUSES,
-  controlDocumentOwner,
-  DEFAULT_GRACE_MS,
-  getDocOwner,
-  getOwnerRecord,
-  MAX_CHANGE_NOTICES,
-  noteTandemRunStart,
   noteTransportChanged,
   noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
+} from "../../src/server/ownership/lifecycle.js";
+import { noteTandemRunStart } from "../../src/server/ownership/published.js";
+import { getOwnerRecord } from "../../src/server/ownership/records.js";
+import {
   setChangeNoticeFaultForTests,
   setCompositeObserverForTests,
-  setDocOwner,
-  setInboxClaimCheckForTests,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTandemPresenceSource,
   setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  CHANGE_CAUSES,
+  DEFAULT_GRACE_MS,
+  MAX_CHANGE_NOTICES,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
 import {
   CAUSE_FIELD_DESCRIPTION,
   CHANGE_CAUSE_FACTS,

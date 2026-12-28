@@ -63,6 +63,24 @@ import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry, documentItemKey } from "../../src/server/mcp/inbox-cursor.js";
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  threadReplyWritesForTests,
+  undoClientChatWrites,
+} from "../../src/server/ownership/records.js";
+import {
+  setGraceMsForTests,
+  setOwnershipInboxHandover,
+  setOwnershipSeqSource,
+  setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import { DEFAULT_GRACE_MS, type TransportViewEntry } from "../../src/server/ownership/types.js";
 import {
   decodeSessionToScratchDoc,
   deleteSession,
@@ -73,21 +91,6 @@ import {
   saveCtrlSession,
   saveSession,
 } from "../../src/server/session/manager.js";
-import {
-  DEFAULT_GRACE_MS,
-  getDocOwner,
-  noteTransportChanged,
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setDocOwner,
-  setGraceMsForTests,
-  setOwnershipInboxHandover,
-  setOwnershipSeqSource,
-  setTransportView,
-  type TransportViewEntry,
-  threadReplyWritesForTests,
-  undoClientChatWrites,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   THREAD_ANSWER_KEY_MAX,

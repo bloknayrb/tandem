@@ -29,12 +29,10 @@ import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/re
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
-import {
-  getDocOwner,
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setTransportView,
-} from "../../src/server/sessions/ownership.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { setTransportView } from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
