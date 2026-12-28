@@ -142,7 +142,8 @@ export function disturbersOf(
  * The specs for `doc`: `flowing` maps each prefix whose block was paired at
  * apply time to that block's start, mapped through every edit since (null
  * once its block is gone); `collapsed` holds the starts of the blocks that
- * were unsupported at apply time, mapped the same way.
+ * were unsupported at apply time, mapped the same way; `only`, when given,
+ * keeps the specs of the blocks starting there (pairing stays global).
  */
 export function layoutSpecs(
   doc: PmNode,
@@ -151,26 +152,24 @@ export function layoutSpecs(
   collapsed: readonly (number | null)[] = [],
   runs: ReadonlyMap<string, readonly RunSpec[]> = new Map(),
   paired: readonly PairedBlock[] = pairedBlocks(doc, applied),
+  only?: ReadonlySet<number>,
 ): DecorationSpec[] {
   const top = topBlocks(doc);
   const out: DecorationSpec[] = [];
   const placed = new Set<string>();
+  const wanted = (pos: number) => !only || only.has(pos);
   for (const b of paired) {
     placed.add(b.prefix);
-    out.push(...blockSpecs(b.model, b.prefix, b.pos, b.nodeSize));
+    if (wanted(b.pos)) out.push(...blockSpecs(b.model, b.prefix, b.pos, b.nodeSize));
   }
   const starts = new Map(top.map((t) => [t.pos, t.node]));
   for (const [prefix, pos] of flowing) {
-    if (placed.has(prefix) || pos === null) continue;
-    const node = starts.get(pos);
-    const model = applied.models.get(Number(prefix.slice(2)));
-    if (!node || !model) continue;
-    const kept = runs.get(prefix) ?? modelRuns(model, prefix, pos, node.nodeSize);
-    out.push(...flowSpecs(kept, pos, node.nodeSize));
+    if (placed.has(prefix) || pos === null || !wanted(pos)) continue;
+    out.push(...flowingSpecs(applied, prefix, pos, starts.get(pos), runs));
   }
   for (const pos of collapsed) {
     const node = pos === null ? undefined : starts.get(pos);
-    if (node && pos !== null)
+    if (node && pos !== null && wanted(pos))
       out.push({
         type: "node",
         from: pos,
@@ -180,6 +179,20 @@ export function layoutSpecs(
       });
   }
   return out;
+}
+
+/** A once-paired block's specs while it flows (none if its node or model is gone). */
+function flowingSpecs(
+  applied: AppliedLayout,
+  prefix: string,
+  pos: number,
+  node: PmNode | undefined,
+  runs: ReadonlyMap<string, readonly RunSpec[]>,
+): DecorationSpec[] {
+  const model = applied.models.get(Number(prefix.slice(2)));
+  if (!node || !model) return [];
+  const kept = runs.get(prefix) ?? modelRuns(model, prefix, pos, node.nodeSize);
+  return flowSpecs(kept, pos, node.nodeSize);
 }
 
 export type RunSpec = Extract<DecorationSpec, { type: "inline" }>;
@@ -246,7 +259,12 @@ export function toDecorationSet(
   specs: readonly DecorationSpec[],
   spacers?: Spacers,
 ): DecorationSet {
-  const decos = specs.map((s) => {
+  return DecorationSet.create(doc, toDecorations(specs, spacers));
+}
+
+/** The specs as ProseMirror decorations (see `toDecorationSet`). */
+export function toDecorations(specs: readonly DecorationSpec[], spacers?: Spacers): Decoration[] {
+  return specs.map((s) => {
     switch (s.type) {
       case "node":
         return Decoration.node(s.from, s.to, { class: s.classes.join(" ") });
@@ -271,5 +289,4 @@ export function toDecorationSet(
         );
     }
   });
-  return DecorationSet.create(doc, decos);
 }

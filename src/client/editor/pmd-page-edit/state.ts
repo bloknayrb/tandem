@@ -7,17 +7,21 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
-import { DecorationSet } from "@tiptap/pm/view";
+import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { blockRemap, syncStepMap } from "./block-remap.js";
+import { blockKeys, changedStarts, touchedRanges } from "./changed-blocks.js";
+import type { DecorationSpec } from "./decoration-specs.js";
 import {
   type AppliedLayout,
   layoutSpecs,
   mapRuns,
   modelRuns,
+  type PairedBlock,
   pairedBlocks,
   type RunSpec,
   toDecorationSet,
+  toDecorations,
   unsupportedStarts,
 } from "./layout-decorations.js";
 import type { Spacers } from "./spacers.js";
@@ -48,6 +52,8 @@ export interface PageEditState {
   decos: DecorationSet;
   /** The decorations were mapped through a composition, not built from the layout. */
   mapped: boolean;
+  /** Each top-level block's start and decoration state (`blockKeys`), for the next update. */
+  keys: ReadonlyMap<number, string>;
 }
 
 export const EMPTY: PageEditState = {
@@ -58,6 +64,7 @@ export const EMPTY: PageEditState = {
   collapsedPages: [],
   decos: DecorationSet.empty,
   mapped: false,
+  keys: new Map(),
 };
 
 export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
@@ -150,22 +157,7 @@ export function applyTr(
 ): PageEditState {
   const meta = tr.getMeta(pmdPageEditKey) as PageEditMeta | undefined;
   if (meta && "clear" in meta) return EMPTY;
-  if (meta && "apply" in meta) {
-    const flowing = startsOf(tr.doc, meta.apply);
-    const collapsed = unsupportedStarts(tr.doc, meta.apply.applied);
-    const located = meta.apply.blockPages;
-    const collapsedPages = collapsed.map((at) => located?.get(tr.doc.resolve(at).index(0)) ?? null);
-    const runs = new Map<string, RunSpec[]>();
-    return {
-      layout: meta.apply,
-      flowing,
-      collapsed,
-      collapsedPages,
-      runs,
-      decos: build(tr.doc, meta.apply, flowing, collapsed, runs, spacers),
-      mapped: false,
-    };
-  }
+  if (meta && "apply" in meta) return applied(tr.doc, meta.apply, spacers);
   if (!old.layout) return old;
   if (meta && "rebuild" in meta && old.mapped)
     return {
@@ -178,11 +170,7 @@ export function applyTr(
   // are matched by content instead, and a block that pairs is found by its
   // digest first (a content match can guess wrong between changed blocks).
   const synced = tr.getMeta(ySyncPluginKey) !== undefined;
-  const remap = synced ? blockRemap(tr.before, tr.doc) : null;
-  const move = (pos: number | null) =>
-    remap ? (pos === null ? null : remap(pos)) : mapPos(tr, pos);
-  const moveBlock = (pos: number | null) =>
-    remap ? (pos === null ? null : remap(pos)) : mapBlock(tr, pos);
+  const { move, moveBlock } = movers(tr, synced);
   const paired = pairedBlocks(tr.doc, old.layout.applied);
   // A block that pairs is where it pairs now (Enter at its start moves it
   // past the new empty block, which a mapped start would stay on).
@@ -200,9 +188,14 @@ export function applyTr(
   // A y-sync replace maps every decoration deleted: it is mapped as the
   // change of the blocks between the unchanged ones at each end instead.
   const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
-  const decos = mapped
-    ? old.decos.map(through, tr.doc)
-    : build(tr.doc, old.layout, flowing, collapsed, runs, spacers, paired);
+  const keys = blockKeys(tr.doc, paired, flowing, collapsed);
+  let decos: DecorationSet;
+  if (mapped) decos = old.decos.map(through, tr.doc);
+  else if (old.mapped) decos = build(tr.doc, old.layout, flowing, collapsed, runs, spacers, paired);
+  else {
+    const parts = { flowing, collapsed, runs, paired, keys };
+    decos = incremental(tr, old, through, synced ? null : tr.steps, parts, spacers);
+  }
   return {
     layout: old.layout,
     flowing,
@@ -211,5 +204,88 @@ export function applyTr(
     runs,
     decos,
     mapped,
+    keys,
+  };
+}
+
+/** `set` with every decoration inside each block starting at `changed` replaced by `specs`. */
+function replaceBlocks(
+  set: DecorationSet,
+  doc: PmNode,
+  changed: ReadonlySet<number>,
+  specs: readonly DecorationSpec[],
+  spacers: Spacers,
+): DecorationSet {
+  const gone: Decoration[] = [];
+  for (const pos of changed) {
+    const node = doc.nodeAt(pos);
+    // Inside the block (its own node decoration too), nothing of a neighbour's.
+    if (node) gone.push(...set.find(pos + 1, pos + node.nodeSize - 1));
+  }
+  const kept = gone.length ? set.remove(gone) : set;
+  return specs.length ? kept.add(doc, toDecorations(specs, spacers)) : kept;
+}
+
+/** The state a newly applied layout starts: every decoration built. */
+function applied(doc: PmNode, layout: PageEditApply, spacers: Spacers): PageEditState {
+  const flowing = startsOf(doc, layout);
+  const collapsed = unsupportedStarts(doc, layout.applied);
+  const located = layout.blockPages;
+  const collapsedPages = collapsed.map((at) => located?.get(doc.resolve(at).index(0)) ?? null);
+  const runs = new Map<string, RunSpec[]>();
+  const paired = pairedBlocks(doc, layout.applied);
+  return {
+    layout,
+    flowing,
+    collapsed,
+    collapsedPages,
+    runs,
+    decos: build(doc, layout, flowing, collapsed, runs, spacers, paired),
+    mapped: false,
+    keys: blockKeys(doc, paired, flowing, collapsed),
+  };
+}
+
+/**
+ * The old set mapped, with only the blocks the edit can have changed built
+ * again (`changedStarts`); `old` has a layout.
+ */
+function incremental(
+  tr: Transaction,
+  old: PageEditState,
+  through: Mapping,
+  steps: Transaction["steps"] | null,
+  next: {
+    flowing: ReadonlyMap<string, number | null>;
+    collapsed: (number | null)[];
+    runs: ReadonlyMap<string, readonly RunSpec[]>;
+    paired: readonly PairedBlock[];
+    keys: ReadonlyMap<number, string>;
+  },
+  spacers: Spacers,
+): DecorationSet {
+  const changed = changedStarts(
+    tr.doc,
+    through,
+    touchedRanges(through, steps),
+    old.keys,
+    next.keys,
+  );
+  const applied = (old.layout as PageEditApply).applied;
+  const { flowing, collapsed, runs, paired } = next;
+  const specs = layoutSpecs(tr.doc, applied, flowing, collapsed, runs, paired, changed);
+  return replaceBlocks(old.decos.map(through, tr.doc), tr.doc, changed, specs, spacers);
+}
+
+/** How a block start (and any other kept start) moves through `tr`. */
+function movers(tr: Transaction, synced: boolean) {
+  const remap = synced ? blockRemap(tr.before, tr.doc) : null;
+  if (remap) {
+    const move = (pos: number | null) => (pos === null ? null : remap(pos));
+    return { move, moveBlock: move };
+  }
+  return {
+    move: (pos: number | null) => mapPos(tr, pos),
+    moveBlock: (pos: number | null) => mapBlock(tr, pos),
   };
 }
