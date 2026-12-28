@@ -3,7 +3,7 @@ import type { ActivityItem } from "../hooks/useNotifications.svelte";
 /** A resolved, actionable affordance for an activity row. */
 export type ActivityAction =
   | {
-      /** What App's `onAction` does: re-run the failed save, or open the Version history. */
+      /** What AppDialogs' `onAction` does: re-run the failed save, or open the Version history. */
       kind: "retry-save" | "view-backups";
       label: string;
       /** The document the action targets (the failed save's doc, or the one whose edits were kept). */
@@ -16,7 +16,7 @@ export type ActivityAction =
  * Maps an activity item to its row action, or null if it has none. Pure (no
  * runes / no `triggerSave` import) so it's trivially unit-testable and is the
  * single source of truth for both the tray (button visibility + label) and
- * App's `onAction` handler (which performs the side effect).
+ * AppDialogs' `onAction` handler (which performs the side effect).
  *
  * `save-error` re-runs the save for the failed doc. `unsaved-edits-kept`
  * (ADR-057) opens the Version history, where the kept edits are one Restore

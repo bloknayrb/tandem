@@ -46,6 +46,15 @@ export function readAppSource(): string {
   );
 }
 
+/** `shell/AppDialogs.svelte`, comment-stripped: the dialogs App.svelte mounts
+ * through one child since tech-debt step D3.9. A pin on a dialog's wiring
+ * reads this; a pin on what App hands the dialogs reads `readAppSource()`. */
+export function readDialogsSource(): string {
+  return stripAppComments(
+    readFileSync(join(import.meta.dirname, "../../src/client/shell/AppDialogs.svelte"), "utf8"),
+  );
+}
+
 /**
  * The chat panel's mount: from the `<PanelSlot` that opens it to the first
  * `/>` after `kind="chat"`. A self-closing child or an attribute containing

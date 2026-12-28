@@ -47,12 +47,14 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readAppSource, stripAppComments } from "../helpers/app-source";
+import { readAppSource, readDialogsSource, stripAppComments } from "../helpers/app-source";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const APP_SVELTE = join(ROOT, "src", "client", "App.svelte");
 const APP_SHORTCUTS = join(ROOT, "src", "client", "hooks", "useAppShortcutDispatch.svelte.ts");
 const WIZARD_LIFECYCLE = join(ROOT, "src", "client", "hooks", "useWizardLifecycle.svelte.ts");
+/** The dialogs App.svelte mounts through one child (tech-debt step D3.9). */
+const APP_DIALOGS = join(ROOT, "src", "client", "shell", "AppDialogs.svelte");
 
 interface ContractResult {
   ok: boolean;
@@ -403,8 +405,9 @@ describe("builtin registration shape", () => {
   it("keeps the activity-tray Retry announcing an in-flight save", () => {
     // Same class: `triggerSave`'s guard backs a BUTTON, and the opt-in is one
     // deletable object literal away from a click that says nothing.
-    const app = prepare(readFileSync(join(ROOT, "src", "client", "App.svelte"), "utf-8"));
-    expect(app).toMatch(
+    // The tray is mounted by AppDialogs.svelte since tech-debt step D3.9.
+    const dialogs = prepare(readFileSync(APP_DIALOGS, "utf-8"));
+    expect(dialogs).toMatch(
       /triggerSave\(\s*action\.documentId\s*,\s*\{\s*announceBusy:\s*true\s*\}\s*\)/,
     );
   });
@@ -845,25 +848,35 @@ describe("App.svelte wires the setup wizard's lifecycle", () => {
     // Created once, and never destructured (a destructured getter is a dead copy).
     expect(source.match(/createWizardLifecycle\(/g)).toHaveLength(1);
     expect(source).not.toMatch(/\}\s*=\s*wizardLifecycle\b/);
+    // AppDialogs.svelte is handed the object whole and must read it live too.
+    expect(readDialogsSource()).not.toMatch(/\}\s*=\s*wizardLifecycle\b/);
     // The same for the stale-chat clock (tech-debt D3.7); the who-answers
     // view's guard is in app-chat-answerer-wiring.test.ts.
     expect(source).not.toMatch(/\}\s*=\s*chatStaleClock\b/);
   });
 
   it("mounts the wizard and the chat offer from the lifecycle's own values", () => {
+    // The chat offer is mounted by App.svelte; the wizard and the model window
+    // by AppDialogs.svelte, which App hands the lifecycle object whole (that
+    // mount is pinned in app-dialogs-wiring.test.ts).
+    for (const line of [
+      "claudeCodeOfferEligible={wizardLifecycle.claudeCodeOfferOk}",
+      "onClaudeCodeOfferSetup={wizardLifecycle.openAtClaudeCodeOffer}",
+      "onClaudeCodeOfferDismiss={wizardLifecycle.dismissClaudeCodeOffer}",
+    ]) {
+      expect(source.split(line), line).toHaveLength(2);
+    }
+    const dialogs = readDialogsSource();
     for (const line of [
       "{#if wizardLifecycle.show}",
       "onClose={wizardLifecycle.close}",
       "walkthroughVersion={wizardLifecycle.walkthroughVersion}",
       "onWalkthroughKept={wizardLifecycle.onWalkthroughKept}",
       "focusClaudeCodeOffer={wizardLifecycle.focusClaudeCodeOffer}",
-      "claudeCodeOfferEligible={wizardLifecycle.claudeCodeOfferOk}",
-      "onClaudeCodeOfferSetup={wizardLifecycle.openAtClaudeCodeOffer}",
-      "onClaudeCodeOfferDismiss={wizardLifecycle.dismissClaudeCodeOffer}",
       "{#if wizardLifecycle.modelPickerOpen}",
       "onComplete={wizardLifecycle.dismissModelPicker}",
     ]) {
-      expect(source.split(line), line).toHaveLength(2);
+      expect(dialogs.split(line), line).toHaveLength(2);
     }
   });
 

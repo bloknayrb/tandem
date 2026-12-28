@@ -22,7 +22,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { chatMount as chatMountIn, readAppSource, stripAppComments } from "../helpers/app-source";
+import {
+  chatMount as chatMountIn,
+  readAppSource,
+  readDialogsSource,
+  stripAppComments,
+} from "../helpers/app-source";
 
 // Comment-stripped (#2433 M2), so a commented-out copy of a mount or a call
 // cannot satisfy a pin; the strip's limits are in `app-source.ts`.
@@ -43,6 +48,10 @@ const NOTICE = stripAppComments(
 const CONTROLS = stripAppComments(
   readFileSync(join(process.cwd(), "src/client/hooks/useClaudeControls.svelte.ts"), "utf-8"),
 );
+
+/** The dialogs App.svelte mounts through one child (tech-debt D3 step 9),
+ * comment-stripped too. */
+const DIALOGS = readDialogsSource();
 
 /** A slice of `src` from one marker to the next. Both markers must be found: a
  * missing end marker would make the slice run on and the pins pass on code
@@ -82,6 +91,7 @@ describe("App launcher wiring (#2195)", () => {
     expect(APP).not.toMatch(/\.action === "restart" \?/);
     expect(NOTICE).not.toMatch(/\.action === "restart" \?/);
     expect(CONTROLS).not.toMatch(/\.action === "restart" \?/);
+    expect(DIALOGS).not.toMatch(/\.action === "restart" \?/);
   });
 
   it("the chat panel's Start is hidden while the licence refuses the AI (#1521)", () => {
@@ -131,6 +141,8 @@ describe("App builds Tandem's Claude's controls once and reads them live", () =>
     expect(APP.match(/createClaudeControls\(/g)).toHaveLength(1);
     expect(APP).not.toMatch(/\}\s*=\s*claudeControls\b/);
     expect(APP).not.toMatch(/\}\s*=\s*claudeControls\.resume\b/);
+    // AppDialogs.svelte is handed the object whole and must read it live too.
+    expect(DIALOGS).not.toMatch(/\}\s*=\s*claudeControls\b/);
   });
 
   it("the factory hands out each control under its own name", () => {
@@ -188,16 +200,21 @@ describe("App builds Tandem's Claude's controls once and reads them live", () =>
     }
     // Each of these names its handler once in App, so one match is the pin.
     for (const line of [
-      "onLauncherRemedy={claudeControls.onResumeRemedy}",
       "onStartTandemClaude={claudeControls.startClaude}",
-      "actionDetails={claudeControls.paletteDetails}",
       "afterLauncherAction: claudeControls.refreshAiReadinessAfterLauncherAction,",
       "connectAi: claudeControls.connectAi,",
-      // The three callbacks that call a control rather than pass it.
+      // A callback that calls a control rather than passes it.
       "onEvent: () => claudeControls.connectAi(),",
-      'if (action.kind === "review-setup") return claudeControls.connectAi();',
     ]) {
       expect(APP.split(line), line).toHaveLength(2);
+    }
+    // The wizard, the palette and the tray are mounted by AppDialogs.svelte.
+    for (const line of [
+      "onLauncherRemedy={claudeControls.onResumeRemedy}",
+      "actionDetails={claudeControls.paletteDetails}",
+      'if (action.kind === "review-setup") return claudeControls.connectAi();',
+    ]) {
+      expect(DIALOGS.split(line), line).toHaveLength(2);
     }
     expect(chatMount()).toMatch(
       /onOwnerLineRemedy=\{\(remedy\) =>\s*remedy === "start"\s*\? claudeControls\.startClaude\(\)/,
@@ -263,8 +280,7 @@ describe("App greeting and done-screen wiring (#2197)", () => {
   });
 
   it("the wizard gets Tandem's Claude's live state for its done screen", () => {
-    const w = APP.slice(APP.indexOf("<IntegrationWizardModal"));
-    const tag = w.slice(0, w.indexOf("/>"));
+    const tag = sliceOf(DIALOGS, "<IntegrationWizardModal", "/>");
     expect(tag).toMatch(/running: aiReadiness\.launcherRunning,/);
     expect(tag).toMatch(/remedy: aiReadiness\.launcherRemedy,/);
     expect(tag).toMatch(/standby: aiReadiness\.launcherStandby,/);
@@ -299,8 +315,7 @@ describe("App v1.0 walkthrough wiring (#2198)", () => {
 
   it("Keep also dismisses the first-run rule, and the wizard gets both walkthrough props", () => {
     expect(fn("onWalkthroughKept")).toMatch(/dismissForVersion\(deps\.firstRun\.serverVersion\)/);
-    const mount = APP.slice(APP.indexOf("<IntegrationWizardModal"));
-    const props = mount.slice(0, mount.indexOf("/>"));
+    const props = sliceOf(DIALOGS, "<IntegrationWizardModal", "/>");
     expect(props).toContain("walkthroughVersion={wizardLifecycle.walkthroughVersion}");
     expect(props).toContain("onWalkthroughKept={wizardLifecycle.onWalkthroughKept}");
     // The factory hands out the same two things under those names.

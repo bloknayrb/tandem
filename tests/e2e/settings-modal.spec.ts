@@ -293,7 +293,7 @@ test("asks before leaving the page with an unsaved Claude folder", async ({ page
 test("E5: saving the working directory surfaces the success toast", async ({ page }) => {
   // Return a claude-code integration so the working-directory section renders,
   // and accept the launcher POST so the full notify chain (ctx.notify →
-  // SettingsModal → App → ToastContainer) fires.
+  // SettingsModal → AppDialogs → ToastContainer) fires.
   await page.route("**/api/integrations", async (route) => {
     if (route.request().method() === "GET") {
       await route.fulfill({
@@ -503,7 +503,7 @@ test("Escape closes the narrow drawer first, then Settings", async ({ page }) =>
 
 test("Escape in Help opened over Settings closes only Help", async ({ page }) => {
   // The help shortcut is not gated on Settings, so Help stacks over it (later
-  // in App.svelte, same z tier) and takes focus. Help listens in the window
+  // in AppDialogs.svelte, same z tier) and takes focus. Help listens in the window
   // capture phase, ahead of Settings' document listener.
   await openEditor(page);
   await openSettingsModal(page);

@@ -7,7 +7,7 @@
  * error), then a "More integrations" section whose "AI models" row opens
  * Settings → Models & chat.
  *
- * App.svelte mounts via `{#if wizardLifecycle.show}` so closing unmounts the
+ * AppDialogs mounts via `{#if wizardLifecycle.show}` so closing unmounts the
  * component — that unmount (not `reset()`) is what restores freshness on
  * reopen.
  *
@@ -73,14 +73,14 @@ interface Props {
    */
   onClose: (reason?: WizardCloseReason) => void;
   /**
-   * Close the wizard and open the Models settings path. Wired by App.svelte to
-   * `openModelsSettings`. Only invoked from the "AI models" row.
+   * Close the wizard and open the Models settings path. Wired by AppDialogs to
+   * `openSection("local-models")`. Only invoked from the "AI models" row.
    */
   onSetupModels?: () => void;
   /**
    * Tandem's own Claude as the launcher status shows it now (#2197): refines
    * the apply's `tandemClaude` answer on the done screen, so a start that has
-   * since failed or come up is reported as it is. App passes readiness; a mount
+   * since failed or come up is reported as it is. AppDialogs passes readiness; a mount
    * without it shows the apply's answer alone.
    */
   tandemClaudeLive?: TandemClaudeLive | null;

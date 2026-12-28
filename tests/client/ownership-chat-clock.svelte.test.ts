@@ -185,6 +185,7 @@ describe("wiring, from source", () => {
     const files = [
       "src/client/hooks/yjsSync.svelte.ts",
       "src/client/App.svelte",
+      "src/client/shell/AppDialogs.svelte",
       "src/client/panels/ChatPanel.svelte",
       "src/client/panels/chat-pickup.ts",
       "src/client/ownership/owner-view.ts",

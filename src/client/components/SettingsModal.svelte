@@ -66,7 +66,7 @@ interface Props {
   notify?: (severity: "info" | "warning" | "error", message: string) => void;
   /**
    * Re-arm the getting-started checklist for replay (clears the completed flag
-   * and every tick). Wired to `useTutorial().restartTutorial` in App.svelte. The
+   * and every tick). Wired to `useTutorial().restartTutorial` by App.svelte. The
    * "Replay tutorial" button calls this AFTER `POST /api/replay-tutorial` has
    * restored the welcome text and reset the seeds (#2605), passing the reset
    * seed ids, then closes the modal so the (now-active) checklist strip is visible.

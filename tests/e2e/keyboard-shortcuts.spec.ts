@@ -79,7 +79,7 @@ test("Ctrl+O opens the file dialog", async ({ page }) => {
 test("'+' button → Browse opens the file dialog", async ({ page }) => {
   // Guards the post-refactor onRequestOpenDialog plumbing: DocumentTabs no longer
   // renders FileOpenDialog directly, so the existing "+" → Browse path must still
-  // reach the lifted dialog rendering in App.svelte.
+  // reach the lifted dialog rendering in shell/AppDialogs.svelte.
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
   await page.goto("/");
   await expect(page.locator("[data-testid='open-file-btn']")).toBeVisible();

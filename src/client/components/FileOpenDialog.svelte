@@ -327,7 +327,7 @@ $effect(() => {
   return () => window.removeEventListener("keydown", handler);
 });
 
-// Focus and Escape, owned for the dialog's whole lifetime (App mounts it only
+// Focus and Escape, owned for the dialog's whole lifetime (AppDialogs mounts it only
 // while open, so mount/unmount IS open/close).
 //
 // Focus moves in on mount. The Browse button's `autofocus` alone was not
@@ -341,7 +341,7 @@ $effect(() => {
 // same press reach Settings' document listener after Svelte's flush has
 // already removed this dialog — so one press closed both (see escape-owner.ts
 // for the rule a layer over Settings must follow). This dialog is the top
-// layer whenever it is open: it renders after Settings and Help in App.svelte,
+// layer whenever it is open: it renders after Settings and Help in AppDialogs.svelte,
 // and the command palette's opener refuses to stack over it.
 onMount(() => {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;

@@ -37,7 +37,7 @@ import {
 import type { OpenTab } from "../../src/client/types";
 import type { OwnershipSummary, PublishedOwnerFields } from "../../src/shared/ownership-published";
 import type { ChatMessage } from "../../src/shared/types";
-import { stripAppComments } from "../helpers/app-source";
+import { readDialogsSource, stripAppComments } from "../helpers/app-source";
 
 function makeTab(id: string): OpenTab {
   return {
@@ -686,6 +686,7 @@ describe("wiring, from source", () => {
     const files = [
       "src/client/hooks/yjsSync.svelte.ts",
       "src/client/App.svelte",
+      "src/client/shell/AppDialogs.svelte",
       "src/client/tabs/DocumentTabs.svelte",
       "src/client/tabs/TabOwnerPopover.svelte",
       "src/client/ownership/owner-view.ts",
@@ -952,7 +953,9 @@ describe("every Start lists what it takes back: the chat rows and the palette", 
     it("App gives the sentence to launcher-start only, and only while a Start would start", () => {
       const root = join(import.meta.dirname, "../..");
       const app = readFileSync(join(root, "src/client/App.svelte"), "utf8");
-      expect(app).toMatch(/actionDetails=\{claudeControls\.paletteDetails\}/);
+      // The palette is mounted by AppDialogs.svelte, which App hands the controls whole.
+      expect(readDialogsSource()).toMatch(/actionDetails=\{claudeControls\.paletteDetails\}/);
+      expect(app).toMatch(/\n      \{claudeControls\}\n/);
       expect(app).toMatch(/\n  ownerTakeBackText: \(\) => ownerTakeBackText,\n/);
       // The map is built with the controls (tech-debt D3.8).
       const controls = stripAppComments(
