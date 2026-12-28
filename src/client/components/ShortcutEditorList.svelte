@@ -12,6 +12,7 @@ import { ACTION_GROUPS, getActionsMap } from "../actions/registry.svelte.js";
 import { buildOverrides, findConflict } from "../actions/shortcut-conflicts.js";
 import { STATIC_SHORTCUT_ROWS } from "../actions/static-shortcuts.js";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte.js";
+import { zoomKey } from "../zoom/zoom-steps";
 import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 
 interface Props {
@@ -56,7 +57,8 @@ $effect(() => {
     }
     const chord = chordFromEvent(e);
     if (!chord) return; // pure modifier / un-bindable — keep waiting
-    const conflict = findConflict(chord, overrides, id);
+    // By character as well: on a German keyboard the zoom's `+` has a code of its own.
+    const conflict = findConflict(chord, overrides, id) ?? (zoomKey(e) ? "Zoom" : null);
     if (conflict) {
       conflictError = { id, message: `Already used by ${conflict}` };
       return; // stay recording so the user can try another combo

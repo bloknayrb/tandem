@@ -31,7 +31,6 @@ moves to the next one. An item without an issue gets one when its work starts.
   Linux (#2864), and the Linux desktop app, whose WebKitGTK engine has no fidelity check yet.
 - **Text size, quickly:** a smaller/larger control beside Small, Medium and Large in the **Display** menu, with
   more sizes, a reset and shortcuts.
-- **A visible zoom level and reset** in the desktop app, which also fixes the saved zoom drifting (#2862).
 - **Side by side when a file changed on disk.** **Compare** shows one column today, for `.md` and `.txt` only, and
   you choose outside it. `.pmd` joins only if both sides can be read the same way.
 - **Telling the user when a comment's text changed on disk.** Claude is told (`anchor: "degraded"`); the
