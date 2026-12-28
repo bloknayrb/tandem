@@ -5,6 +5,7 @@
  */
 
 import type { SessionData } from "../../shared/types.js";
+import { isShuttingDown } from "../shutdown-state.js";
 
 export type Settling = NonNullable<SessionData["settling"]>;
 
@@ -25,8 +26,9 @@ export function endSettling(filePath: string): void {
   marks.delete(filePath);
 }
 
-/** The mark a session of `filePath` written now carries. */
+/** The mark a session of `filePath` written now carries. None at a clean quit, which no file caused. */
 export function settlingMark(filePath: string): Settling | undefined {
+  if (isShuttingDown()) return undefined;
   const known = marks.get(filePath);
   if (known && Date.now() < known.until) return known.mark;
   marks.delete(filePath);

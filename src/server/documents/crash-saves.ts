@@ -25,7 +25,7 @@ import { isUploadPath } from "../../shared/paths.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import { SESSION_DIR } from "../platform.js";
 import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js";
-import { beginSettling, SETTLE_MS } from "../session/settling.js";
+import { beginSettling, SETTLE_MS, settlingMark } from "../session/settling.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { saveDocumentSession } from "./autosave.js";
@@ -96,7 +96,8 @@ async function saveFirst(id: string, state: OpenDoc, tracked: TrackedFile): Prom
   if (!isStillOpenAs(id, filePath)) return;
   const first: Tracked = { changed: true, nextSaveAt: tracked.firstAt };
   await saveIfChanged(first, `the first session of ${id}`, async () => {
-    beginSettling(filePath, "first");
+    // A file startup has just reopened stays "retried", or it would get another try at every start.
+    beginSettling(filePath, settlingMark(filePath) ?? "first");
     await saveDocumentSession(id, state);
     tracked.changed = true;
     tracked.nextSaveAt = Date.now() + SETTLE_MS;

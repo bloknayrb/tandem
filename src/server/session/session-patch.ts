@@ -92,6 +92,11 @@ async function patchSession(
   noteSessionRewritten(loaded.path);
   const before = keepMtime ? await fs.stat(loaded.path) : null;
   await atomicWrite(loaded.path, JSON.stringify(next), SESSION_FILE_WRITE);
-  if (before) await fs.utimes(loaded.path, before.atime, before.mtime);
+  // The record is written; a time that can't be put back only delays the 30-day sweep.
+  if (before) {
+    await fs.utimes(loaded.path, before.atime, before.mtime).catch((err) => {
+      console.error("[Tandem] Failed to keep the time of %s:", loaded.path, err);
+    });
+  }
   return true;
 }

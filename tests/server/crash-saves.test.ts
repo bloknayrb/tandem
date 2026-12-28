@@ -46,6 +46,7 @@ import {
   getOpenDocs,
   restoreCtrlSession,
   restoreOpenDocuments,
+  saveCurrentSession,
 } from "../../src/server/mcp/document-service.js";
 import { readModeState } from "../../src/server/mode.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
@@ -344,6 +345,43 @@ describe("saveForCrash", () => {
       expect(await settlingOf(filePath)).toBe("retried");
       await settle();
       expect(await settlingOf(filePath)).toBeUndefined();
+    });
+
+    it("is not blamed for a clean quit", async () => {
+      await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await saveForCrash();
+      expect(await settlingOf(filePath)).toBe("first");
+      for (let i = 0; i < 2; i++) {
+        markShuttingDown();
+        await saveCurrentSession();
+        expect(await settlingOf(filePath)).toBeUndefined();
+        resetShutdownStateForTests();
+        await crashAndStart();
+        expect(openPaths()).toEqual(["a.md"]);
+      }
+      expect(notices()).toEqual([]);
+    });
+
+    it("gets no third try when its session is deleted just after it reopened", async () => {
+      await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await saveForCrash();
+      await crashAndStart();
+      await deleteSession(filePath);
+      await saveForCrash();
+      expect(await settlingOf(filePath)).toBe("retried");
+    });
+
+    it("reopens when only the session's old time can't be put back", async () => {
+      await open("a.md");
+      await saveForCrash();
+      const utimes = vi.spyOn(fs, "utimes").mockRejectedValue(new Error("EPERM"));
+      await crashAndStart();
+      expect(utimes).toHaveBeenCalled();
+      utimes.mockRestore();
+      expect(openPaths()).toEqual(["a.md"]);
+      expect(notices()).toEqual([]);
     });
 
     it("reopens one with unsaved work whatever its mark", async () => {
