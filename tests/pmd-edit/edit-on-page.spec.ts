@@ -18,6 +18,7 @@ import {
   caretChecks,
   closeAll,
   copySample,
+  DRAWN_P,
   engineOf,
   enterMode,
   LEG,
@@ -263,7 +264,7 @@ if (LEG === "chromium") {
     await enterMode(page);
     // A plain paragraph (a directive's marker lines are raw text: typing on one
     // changes the file's structure, and a layout of that has no click data).
-    const target = page.locator("p.pmd-pe-block", { hasText: "a no-break space keeps" });
+    const target = page.locator(DRAWN_P, { hasText: "a no-break space keeps" });
     await target.click();
     await page.keyboard.press("End");
     await page.keyboard.type(

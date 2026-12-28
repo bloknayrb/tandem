@@ -1,6 +1,7 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../../src/client/editor/editor-extensions";
+import { PE_FREE } from "../../../src/client/editor/pmd-page-edit/decoration-specs";
 import {
   type AppliedLayout,
   layoutSpecs,
@@ -60,15 +61,17 @@ function apply(e: Editor): AppliedLayout {
 }
 
 describe("layoutSpecs", () => {
-  it("decorates every paired block, and only those", () => {
+  it("marks every block but the paired ones, which the default rule draws", () => {
     const e = editor("<p>one two</p><p>three four</p><p>five</p>");
     const applied = apply(e);
     const specs = layoutSpecs(e.state.doc, applied, new Map());
     const nodes = specs.filter((s) => s.type === "node");
-    expect(nodes.map((n) => n.from)).toEqual(
-      topBlocks(e.state.doc)
-        .slice(0, 2)
-        .map((t) => t.pos),
+    expect(nodes.map((n) => [n.from, n.classes])).toEqual([
+      [topBlocks(e.state.doc)[2].pos, [PE_FREE]],
+    ]);
+    // Paired blocks still get their pieces.
+    expect(specs.some((s) => s.type === "inline" && s.from < topBlocks(e.state.doc)[1].pos)).toBe(
+      true,
     );
     expect(() => toDecorationSet(e.state.doc, specs)).not.toThrow();
   });

@@ -18,14 +18,13 @@ import { type PmNodeLike, pairRuns, type RunBlock, textOfNode } from "../../util
 import {
   blockSpecs,
   type DecorationSpec,
-  PE_BLOCK,
-  PE_COLLAPSED,
+  PE_FLOW,
+  PE_FREE,
   pairingPrefix,
 } from "./decoration-specs.js";
 import type { Spacers } from "./spacers.js";
 
-/** Added to a once-paired block that now flows the browser's way. */
-export const PE_FLOW = "pmd-pe-flow";
+export { PE_FLOW };
 
 /** A layout as applied: its answer blocks, each with its model (null: refused, flows). */
 export interface AppliedLayout {
@@ -71,8 +70,24 @@ export interface PairedBlock {
   nodeSize: number;
 }
 
-/** Every top-level block of `doc` paired with the applied layout and drawable. */
-export function pairedBlocks(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
+const pairedMemo = new WeakMap<PmNode, WeakMap<AppliedLayout, readonly PairedBlock[]>>();
+
+/**
+ * Every top-level block of `doc` paired with the applied layout and drawable.
+ * Worked out once per (document, layout): a keystroke asks for it from the
+ * state, the guards and the view, and it walks every block. Both inputs are
+ * immutable (a document node, and an applied layout that a re-layout replaces
+ * rather than changes), and the answer is frozen.
+ */
+export function pairedBlocks(doc: PmNode, applied: AppliedLayout): readonly PairedBlock[] {
+  let byLayout = pairedMemo.get(doc);
+  if (!byLayout) pairedMemo.set(doc, (byLayout = new WeakMap()));
+  let out = byLayout.get(applied);
+  if (!out) byLayout.set(applied, (out = Object.freeze(pairedAnew(doc, applied))));
+  return out;
+}
+
+function pairedAnew(doc: PmNode, applied: AppliedLayout): PairedBlock[] {
   const top = topBlocks(doc);
   const pairs = pairRuns(
     top.map((t) => textOfNode(t.node as unknown as PmNodeLike)?.digest ?? null),
@@ -83,13 +98,15 @@ export function pairedBlocks(doc: PmNode, applied: AppliedLayout): PairedBlock[]
     const model = applied.models.get(rb.ordinal);
     if (!model) continue;
     const { node, pos } = top[index];
-    out.push({
-      prefix: pairingPrefix(rb.ordinal),
-      ordinal: rb.ordinal,
-      model,
-      pos,
-      nodeSize: node.nodeSize,
-    });
+    out.push(
+      Object.freeze({
+        prefix: pairingPrefix(rb.ordinal),
+        ordinal: rb.ordinal,
+        model,
+        pos,
+        nodeSize: node.nodeSize,
+      }),
+    );
   }
   return out;
 }
@@ -154,31 +171,41 @@ export function layoutSpecs(
   paired: readonly PairedBlock[] = pairedBlocks(doc, applied),
   only?: ReadonlySet<number>,
 ): DecorationSpec[] {
-  const top = topBlocks(doc);
   const out: DecorationSpec[] = [];
-  const placed = new Set<string>();
-  const wanted = (pos: number) => !only || only.has(pos);
-  for (const b of paired) {
-    placed.add(b.prefix);
-    if (wanted(b.pos)) out.push(...blockSpecs(b.model, b.prefix, b.pos, b.nodeSize));
-  }
-  const starts = new Map(top.map((t) => [t.pos, t.node]));
+  const placed = new Set(paired.map((b) => b.prefix));
+  const pairedAt = new Map(paired.map((b) => [b.pos, b]));
+  const flowsAt = new Map<number, string[]>();
   for (const [prefix, pos] of flowing) {
-    if (placed.has(prefix) || pos === null || !wanted(pos)) continue;
-    out.push(...flowingSpecs(applied, prefix, pos, starts.get(pos), runs));
+    if (placed.has(prefix) || pos === null || pairedAt.has(pos)) continue;
+    flowsAt.set(pos, [...(flowsAt.get(pos) ?? []), prefix]);
   }
-  for (const pos of collapsed) {
-    const node = pos === null ? undefined : starts.get(pos);
-    if (node && pos !== null && wanted(pos))
-      out.push({
-        type: "node",
-        from: pos,
-        to: pos + node.nodeSize,
-        classes: [PE_COLLAPSED],
-        kind: "collapsed",
-      });
-  }
+  const hidden = new Set(collapsed);
+  doc.forEach((node, pos) => {
+    if (!wantedAt(only, pos)) return;
+    const b = pairedAt.get(pos);
+    // Paired wins: a stale flowing or collapsed start on a paired block adds nothing.
+    if (b) {
+      out.push(...blockSpecs(b.model, b.prefix, b.pos));
+      return;
+    }
+    const flow = (flowsAt.get(pos) ?? []).flatMap((prefix) =>
+      flowingSpecs(applied, prefix, pos, node, runs),
+    );
+    out.push(...flow);
+    // A collapsed block carries nothing: the base sheet collapses every
+    // top-level block that is neither paired (it holds spacers), flowing nor
+    // free. Anything else is free, so the caret can go there.
+    if (!hidden.has(pos) && flow.length === 0) out.push(freeSpec(node, pos));
+  });
   return out;
+}
+
+function wantedAt(only: ReadonlySet<number> | undefined, pos: number): boolean {
+  return !only || only.has(pos);
+}
+
+function freeSpec(node: PmNode, pos: number): DecorationSpec {
+  return { type: "node", from: pos, to: pos + node.nodeSize, classes: [PE_FREE], kind: "block" };
 }
 
 /** A once-paired block's specs while it flows (none if its node or model is gone). */
@@ -191,20 +218,15 @@ function flowingSpecs(
 ): DecorationSpec[] {
   const model = applied.models.get(Number(prefix.slice(2)));
   if (!node || !model) return [];
-  const kept = runs.get(prefix) ?? modelRuns(model, prefix, pos, node.nodeSize);
+  const kept = runs.get(prefix) ?? modelRuns(model, prefix, pos);
   return flowSpecs(kept, pos, node.nodeSize);
 }
 
 export type RunSpec = Extract<DecorationSpec, { type: "inline" }>;
 
 /** A block's run specs as the model places them, its block starting at `pos`. */
-export function modelRuns(
-  model: ModelBlock,
-  prefix: string,
-  pos: number,
-  nodeSize: number,
-): RunSpec[] {
-  return blockSpecs(model, prefix, pos, nodeSize).filter(
+export function modelRuns(model: ModelBlock, prefix: string, pos: number): RunSpec[] {
+  return blockSpecs(model, prefix, pos).filter(
     (s): s is RunSpec => s.type === "inline" && s.kind === "run",
   );
 }
@@ -239,7 +261,7 @@ export function mapRuns(
 function flowSpecs(runs: readonly RunSpec[], pos: number, nodeSize: number): DecorationSpec[] {
   const end = pos + nodeSize - 1;
   const out: DecorationSpec[] = [
-    { type: "node", from: pos, to: pos + nodeSize, classes: [PE_BLOCK, PE_FLOW], kind: "block" },
+    { type: "node", from: pos, to: pos + nodeSize, classes: [PE_FLOW], kind: "block" },
   ];
   for (const s of runs) {
     const from = Math.max(s.from, pos + 1);
@@ -265,15 +287,18 @@ export function toDecorationSet(
 /** The specs as ProseMirror decorations (see `toDecorationSet`). */
 export function toDecorations(specs: readonly DecorationSpec[], spacers?: Spacers): Decoration[] {
   return specs.map((s) => {
+    // `pe`: the spec less its place, so a rebuilt decoration can be told equal
+    // to one already in the set (`replaceBlocks`) without ProseMirror internals.
+    const pe = signature(s);
     switch (s.type) {
       case "node":
-        return Decoration.node(s.from, s.to, { class: s.classes.join(" ") });
+        return Decoration.node(s.from, s.to, { class: s.classes.join(" ") }, { pe });
       case "inline":
         return Decoration.inline(
           s.from,
           s.to,
           s.lang ? { class: s.classes.join(" "), lang: s.lang } : { class: s.classes.join(" ") },
-          { inclusiveEnd: s.inclusiveEnd, inclusiveStart: s.inclusiveStart === true },
+          { inclusiveEnd: s.inclusiveEnd, inclusiveStart: s.inclusiveStart === true, pe },
         );
       case "widget":
         return Decoration.widget(
@@ -285,8 +310,20 @@ export function toDecorations(specs: readonly DecorationSpec[], spacers?: Spacer
             if (s.kind === "break" && s.key) spacers?.adopt(s.key, el);
             return el;
           },
-          { side: s.side, key: s.key },
+          { side: s.side, key: s.key, pe },
         );
     }
   });
+}
+
+/** A spec without its position: two decorations at one place are equal when this is. */
+function signature(s: DecorationSpec): string {
+  switch (s.type) {
+    case "node":
+      return `n|${s.classes.join(" ")}`;
+    case "inline":
+      return `i|${s.classes.join(" ")}|${s.lang ?? ""}|${s.inclusiveStart === true}|${s.inclusiveEnd}`;
+    case "widget":
+      return `w|${s.key}|${s.side}|${s.element}|${s.classes.join(" ")}`;
+  }
 }

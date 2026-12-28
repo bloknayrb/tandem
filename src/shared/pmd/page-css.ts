@@ -206,3 +206,45 @@ export function cssRule(
   const sel = scope === undefined ? `.${className}` : `.${scope} .${className}`;
   return `${sel}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
 }
+
+const ANY_CLASS = /^[A-Za-z][A-Za-z0-9-]*$/;
+
+/** Blocks with any of these classes, or holding an element with any of `has`. */
+export interface ChildSelector {
+  classes: readonly string[];
+  has: readonly string[];
+}
+
+function selectorList(sel: ChildSelector): string {
+  const all = [...sel.classes, ...sel.has];
+  if (all.length === 0 || !all.every((c) => ANY_CLASS.test(c))) throw new RangeError("bad class");
+  return [...sel.classes.map((c) => `.${c}`), ...sel.has.map((c) => `:has(.${c})`)].join(",");
+}
+
+/**
+ * The selector for the direct children of `scope` (the mode's root) that are
+ * `is` (any of it) and not `not` (none of it). A paired or collapsed block
+ * carries no class of its own (PR 4.5), so its rules name it by what it holds
+ * and what it is not. Every class is checked.
+ */
+export function childSelector(
+  scope: string,
+  sel: { is?: ChildSelector; not?: ChildSelector },
+): string {
+  if (!CLASS.test(scope)) throw new RangeError("bad class");
+  if (!sel.is && !sel.not) throw new RangeError("a child selector names something");
+  const is = sel.is ? `:is(${selectorList(sel.is)})` : "";
+  const not = sel.not ? `:not(${selectorList(sel.not)})` : "";
+  return `.${scope}>${is}${not}`;
+}
+
+/** One rule for `childSelector`'s blocks, from declarations each allowed for `kind`. */
+export function childRule(
+  kind: CssKind,
+  scope: string,
+  sel: { is?: ChildSelector; not?: ChildSelector },
+  decls: Declarations,
+): string {
+  checkedDeclarations(kind, decls);
+  return `${childSelector(scope, sel)}{${decls.map(([p, v]) => `${p}:${v}`).join(";")}}`;
+}

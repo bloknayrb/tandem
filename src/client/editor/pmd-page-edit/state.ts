@@ -17,7 +17,7 @@ import {
   changedStarts,
   touchedRanges,
 } from "./changed-blocks.js";
-import type { DecorationSpec } from "./decoration-specs.js";
+import { type DecorationSpec, PE_BREAK } from "./decoration-specs.js";
 import {
   type AppliedLayout,
   layoutSpecs,
@@ -89,10 +89,10 @@ function build(
   doc: PmNode,
   layout: PageEditApply,
   flowing: ReadonlyMap<string, number | null>,
-  collapsed: (number | null)[],
+  collapsed: readonly (number | null)[],
   runs: ReadonlyMap<string, readonly RunSpec[]>,
   spacers: Spacers,
-  paired = pairedBlocks(doc, layout.applied),
+  paired: readonly PairedBlock[] = pairedBlocks(doc, layout.applied),
 ) {
   return toDecorationSet(
     doc,
@@ -148,7 +148,7 @@ function nextRuns(
       const model = layout.applied.models.get(Number(prefix.slice(2)));
       const node = tr.before.nodeAt(was);
       if (!model || !node) continue;
-      prev = modelRuns(model, prefix, was, node.nodeSize);
+      prev = modelRuns(model, prefix, was);
     }
     // A y-sync replace maps every position deleted: the block moved whole.
     out.set(
@@ -202,14 +202,16 @@ export function applyTr(
   // change of the blocks between the unchanged ones at each end instead.
   const through = synced ? new Mapping([syncStepMap(tr.before, tr.doc)]) : tr.mapping;
   const keys = blockKeys(tr.doc, paired, flowing, collapsed);
-  let decos: DecorationSet;
-  let pages: ReadonlySet<number> | null = null;
-  if (mapped) decos = old.decos.map(through, tr.doc);
-  else if (old.mapped) decos = build(tr.doc, old.layout, flowing, collapsed, runs, spacers, paired);
-  else {
-    const parts = { flowing, collapsed, runs, paired, keys };
-    ({ decos, pages } = incremental(tr, old, through, synced ? null : tr.steps, parts, spacers));
-  }
+  const parts = { flowing, collapsed, runs, paired, keys };
+  const { decos, pages } = nextDecos(
+    tr,
+    old,
+    mapped,
+    through,
+    synced ? null : tr.steps,
+    parts,
+    spacers,
+  );
   return {
     layout: old.layout,
     flowing,
@@ -224,6 +226,33 @@ export function applyTr(
   };
 }
 
+/** The decorations after `tr`, and the pages it changed (null: all). */
+function nextDecos(
+  tr: Transaction,
+  old: PageEditState,
+  mapped: boolean,
+  through: Mapping,
+  steps: Transaction["steps"] | null,
+  parts: Parameters<typeof incremental>[4],
+  spacers: Spacers,
+): { decos: DecorationSet; pages: ReadonlySet<number> | null } {
+  if (mapped) {
+    // Every changed block but the one being composed is built again: an
+    // unmarked block is drawn collapsed, so a block a remote edit made or
+    // unmarked cannot wait for the composition to end. The composed block is
+    // built too when it lost its own marks (`stillMarked`).
+    const head = tr.doc.resolve(tr.selection.head);
+    const own = head.depth > 0 ? head.before(1) : undefined;
+    return { decos: incremental(tr, old, through, steps, parts, spacers, own).decos, pages: null };
+  }
+  if (old.mapped) {
+    const { flowing, collapsed, runs, paired } = parts;
+    const layout = old.layout as PageEditApply;
+    return { decos: build(tr.doc, layout, flowing, collapsed, runs, spacers, paired), pages: null };
+  }
+  return incremental(tr, old, through, steps, parts, spacers);
+}
+
 /** The next generation after `old`'s, with the pages its edit changed logged (null: all). */
 function logged(old: PageEditState, pages: ReadonlySet<number> | null): number {
   const gen = old.gen + 1;
@@ -231,7 +260,14 @@ function logged(old: PageEditState, pages: ReadonlySet<number> | null): number {
   return gen;
 }
 
-/** `set` with every decoration inside each block starting at `changed` replaced by `specs`. */
+/**
+ * `set` with every decoration of each block starting at `changed` replaced
+ * by `specs`. Only the difference is written: steady typing in a block
+ * rebuilds decorations equal to the ones already mapped there, and
+ * `DecorationSet.remove` scans every block's child set for each decoration
+ * it removes, which at thousands of blocks costs more than the rest of the
+ * keystroke.
+ */
 function replaceBlocks(
   set: DecorationSet,
   doc: PmNode,
@@ -239,14 +275,30 @@ function replaceBlocks(
   specs: readonly DecorationSpec[],
   spacers: Spacers,
 ): DecorationSet {
-  const gone: Decoration[] = [];
+  const old: Decoration[] = [];
   for (const pos of changed) {
     const node = doc.nodeAt(pos);
     // Inside the block (its own node decoration too), nothing of a neighbour's.
-    if (node) gone.push(...set.find(pos + 1, pos + node.nodeSize - 1));
+    if (node) old.push(...set.find(pos + 1, pos + node.nodeSize - 1));
   }
-  const kept = gone.length ? set.remove(gone) : set;
-  return specs.length ? kept.add(doc, toDecorations(specs, spacers)) : kept;
+  const next = toDecorations(specs, spacers);
+  const id = (d: Decoration) => `${d.from}|${d.to}|${d.spec.pe}`;
+  const unmatched = [...old];
+  const added = next.filter((d) => {
+    const i = unmatched.findIndex((o) => id(o) === id(d));
+    if (i < 0) return true;
+    unmatched.splice(i, 1);
+    return false;
+  });
+  // `remove` drops every decoration equal to one it is given: when a spare
+  // copy of a kept one goes (two flowing pairings on one block), all go and
+  // the kept ones are added back.
+  const ids = new Set(unmatched.map(id));
+  // `remove` writes nulls into the array it is given: a copy.
+  const kept = unmatched.length ? set.remove([...unmatched]) : set;
+  const back = ids.size ? next.filter((d) => ids.has(id(d)) && !added.includes(d)) : [];
+  added.push(...back);
+  return added.length ? kept.add(doc, added) : kept;
 }
 
 /** The state a newly applied layout starts: every decoration built. */
@@ -274,7 +326,8 @@ function applied(doc: PmNode, layout: PageEditApply, spacers: Spacers): PageEdit
 
 /**
  * The old set mapped, with only the blocks the edit can have changed built
- * again (`changedStarts`); `old` has a layout.
+ * again (`changedStarts`), less `composed` (the block an input method owns
+ * mid-composition); `old` has a layout.
  */
 function incremental(
   tr: Transaction,
@@ -289,6 +342,7 @@ function incremental(
     keys: ReadonlyMap<number, BlockKey>;
   },
   spacers: Spacers,
+  composed?: number,
 ): { decos: DecorationSet; pages: ReadonlySet<number> } {
   const changed = changedStarts(
     tr.doc,
@@ -297,14 +351,40 @@ function incremental(
     old.keys,
     next.keys,
   );
+  const set = old.decos.map(through, tr.doc);
+  if (composed !== undefined && stillMarked(set, tr.doc, composed)) changed.starts.delete(composed);
   const applied = (old.layout as PageEditApply).applied;
   const { flowing, collapsed, runs, paired } = next;
   const specs = layoutSpecs(tr.doc, applied, flowing, collapsed, runs, paired, changed.starts);
-  const set = old.decos.map(through, tr.doc);
   return {
     decos: replaceBlocks(set, tr.doc, changed.starts, specs, spacers),
     pages: changed.pages,
   };
+}
+
+/**
+ * Whether the block at `pos` kept a mark through the mapping: its own node
+ * decoration (flowing, free) or a spacer (paired). An unmarked block is drawn
+ * collapsed, so a block being composed that lost its marks (a cross-block
+ * replace, a remote edit over it, both of which redrew its text already) is
+ * built again rather than hidden until the composition ends.
+ */
+function stillMarked(set: DecorationSet, doc: PmNode, pos: number): boolean {
+  const node = doc.nodeAt(pos);
+  if (!node) return true;
+  const end = pos + node.nodeSize;
+  return set
+    .find(pos + 1, end - 1)
+    .some((d) => (d.from === pos && d.to === end && isNodeMark(d)) || isSpacer(d));
+}
+
+function isNodeMark(d: Decoration): boolean {
+  return String(d.spec.pe ?? "").startsWith("n|");
+}
+
+function isSpacer(d: Decoration): boolean {
+  const pe = String(d.spec.pe ?? "");
+  return pe.startsWith("w|") && pe.split("|")[4]?.split(" ").includes(PE_BREAK) === true;
 }
 
 /** How a block start (and any other kept start) moves through `tr`. */

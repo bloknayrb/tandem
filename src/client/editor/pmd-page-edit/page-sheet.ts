@@ -12,6 +12,8 @@
  */
 import {
   blockCss,
+  type ChildSelector,
+  childRule,
   collapsedCss,
   cssRule,
   gapCss,
@@ -23,20 +25,46 @@ import {
 } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock, ModelRun } from "../../../shared/pmd/page-model.js";
 import {
-  blockClass,
-  PE_COLLAPSED,
+  PE_BREAK,
+  PE_FLOW,
+  PE_FREE,
   PE_MARK,
   PE_ZERO,
   pairingPrefix,
   runClass,
 } from "./decoration-specs.js";
 
-/** The rules every page shares: a gap's other characters and the baseline mark. */
+/** A paired block: the one kind of block holding spacers. */
+export const HOLDS_SPACERS: ChildSelector = { classes: [], has: [PE_BREAK] };
+/** The blocks marked by a node decoration of their own, and widgets. */
+export const MARKED: ChildSelector = { classes: [PE_FLOW, PE_FREE, "ProseMirror-widget"], has: [] };
+/** Paired or flowing: the blocks whose text the page draws. */
+export const DRAWN: { is: ChildSelector; not: ChildSelector } = {
+  is: { classes: [PE_FLOW], has: [PE_BREAK] },
+  not: { classes: [PE_FREE, "ProseMirror-widget"], has: [] },
+};
+/** Paired. */
+export const PAIRED: { is: ChildSelector; not: ChildSelector } = { is: HOLDS_SPACERS, not: MARKED };
+/**
+ * Collapsed: every top-level block that is none of paired, flowing, free or
+ * a widget. It carries no decoration, so a collapsed block costs ProseMirror
+ * nothing (a block the mode left unmarked by mistake would hide, not show).
+ */
+export const COLLAPSED: { not: ChildSelector } = {
+  not: { classes: MARKED.classes, has: [PE_BREAK] },
+};
+
+/**
+ * The rules every page shares: a gap's other characters, the baseline mark,
+ * a collapsed block, and every paired block's own rule (neither carries a
+ * class, PR 4.5).
+ */
 export function baseSheetText(): string {
   return [
     cssRule("zero", PE_ZERO, zeroCss(), PE_ON),
     cssRule("mark", PE_MARK, markCss(), PE_ON),
-    cssRule("collapsed", PE_COLLAPSED, collapsedCss(), PE_ON),
+    childRule("collapsed", PE_ON, COLLAPSED, collapsedCss()),
+    childRule("block", PE_ON, PAIRED, blockCss()),
   ].join("\n");
 }
 
@@ -60,7 +88,6 @@ export function pageSheetText(blocks: readonly BlockLengths[]): string {
   const out: string[] = [];
   for (const b of blocks) {
     if (b.families.length !== b.runs.length) throw new RangeError("a family per run");
-    out.push(cssRule("block", blockClass(b.prefix), blockCss(), PE_ON));
     b.runs.forEach((r, i) => {
       out.push(cssRule("run", runClass(b.prefix, i), runCss(r, b.families[i]), PE_ON));
     });

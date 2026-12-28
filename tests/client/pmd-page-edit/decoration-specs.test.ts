@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   blockSpecs,
-  PE_BLOCK,
   PE_BREAK,
   PE_MARK,
   PE_RUN,
@@ -15,7 +14,7 @@ import {
   layoutColours,
   pageSheetText,
 } from "../../../src/client/editor/pmd-page-edit/page-sheet.js";
-import { CSS_ALLOWED, CSS_FORBIDDEN } from "../../../src/shared/pmd/page-css.js";
+import { CSS_ALLOWED, CSS_FORBIDDEN, childRule } from "../../../src/shared/pmd/page-css.js";
 import { blockModel, type WireRun } from "../../../src/shared/pmd/page-model.js";
 
 const wire = (
@@ -45,7 +44,7 @@ const model = blockModel(text, [
 ])!;
 
 describe("blockSpecs", () => {
-  const specs = blockSpecs(model, pairingPrefix(3), 10, text.length + 2);
+  const specs = blockSpecs(model, pairingPrefix(3), 10);
 
   it("sets a run's language as the run decoration's lang, and nothing else does", () => {
     const fr = blockModel(text, [
@@ -58,21 +57,15 @@ describe("blockSpecs", () => {
       },
       wire(0, 22_000, [[6, 2, 0]]),
     ])!;
-    const langs = blockSpecs(fr, pairingPrefix(3), 10, text.length + 2).flatMap((s) =>
+    const langs = blockSpecs(fr, pairingPrefix(3), 10).flatMap((s) =>
       s.type === "inline" && s.lang ? [[s.kind, s.lang]] : [],
     );
     expect(langs).toEqual([["run", "fr-CA"]]);
     expect(specs.some((s) => s.type === "inline" && s.lang)).toBe(false);
   });
 
-  it("covers the block with one node decoration", () => {
-    expect(specs[0]).toEqual({
-      type: "node",
-      from: 10,
-      to: 20,
-      classes: [PE_BLOCK, "pe3-b"],
-      kind: "block",
-    });
+  it("puts no node decoration on the block (the base sheet's default rule draws it)", () => {
+    expect(specs.some((s) => s.type === "node")).toBe(false);
   });
 
   it("puts the gap on the gap's own character, one past the node start", () => {
@@ -155,7 +148,7 @@ describe("page sheets (rule 9)", () => {
   });
 
   it("names every class the specs use for a length but a spacer's (set on its element)", () => {
-    for (const cls of ["pe3-b", "pe3-r0", "pe3-r1", "pe3-g0-0", "pe3-l0"])
+    for (const cls of ["pe3-r0", "pe3-r1", "pe3-g0-0", "pe3-l0"])
       expect(sheet).toContain(`.${cls}{`);
     expect(sheet).not.toMatch(/-s\d+\{|[;{]height:|margin-top/);
   });
@@ -178,5 +171,24 @@ describe("page sheets (rule 9)", () => {
     };
     expect(() => pageSheetText([{ ...b, families: ["Arial", "Arial"] }])).toThrow();
     expect(() => pageSheetText([{ ...b, families: [] }])).toThrow();
+  });
+});
+
+describe("childRule (PR 4.5)", () => {
+  it("names paired and collapsed blocks by what they hold and are not, from checked parts", () => {
+    const base = baseSheetText();
+    expect(base).toContain(
+      ".pmd-pe-on>:is(:has(.pmd-pe-brk)):not(.pmd-pe-flow,.pmd-pe-free,.ProseMirror-widget){white-space:pre;line-height:0.5}",
+    );
+    expect(base).toContain(
+      ".pmd-pe-on>:not(.pmd-pe-flow,.pmd-pe-free,.ProseMirror-widget,:has(.pmd-pe-brk)){height:0;",
+    );
+    const decls: [string, string][] = [["line-height", "1"]];
+    const bad = { classes: ["a b"], has: [] };
+    expect(() => childRule("block", "pmd-pe-on", { not: bad }, decls)).toThrow();
+    expect(() => childRule("block", "pmd-pe-on", {}, decls)).toThrow();
+    expect(() =>
+      childRule("block", "pmd-pe-on", { not: { classes: ["x"], has: [] } }, [["color", "red"]]),
+    ).toThrow();
   });
 });

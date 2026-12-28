@@ -4,6 +4,7 @@
 import { Editor } from "@tiptap/core";
 import { splitBlock } from "@tiptap/pm/commands";
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { Selection } from "@tiptap/pm/state";
 import type { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
@@ -140,7 +141,7 @@ function step(e: Editor, rand: () => number, original: PmNode): string {
       e.view.dispatch(tr.insertText(pick(["x", " ", "Q"]), at));
       return `type at ${at}`;
     case 1: {
-      e.view.dispatch(tr.setSelection(e.state.selection.constructor.near(doc.resolve(at))));
+      e.view.dispatch(tr.setSelection(Selection.near(doc.resolve(at))));
       splitBlock(e.state, e.view.dispatch);
       return `enter at ${at}`;
     }

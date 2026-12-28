@@ -2,8 +2,19 @@
  * The page-editing mode's resets (`plugin.ts` adopts them in its base sheet),
  * scoped to `PE_ON`. A test holds them to a short named list of properties.
  */
+
+import { childSelector } from "../../../shared/pmd/page-css.js";
 import { PMD_PAGE_INK } from "../../utils/colors.js";
-import { PE_ON } from "./page-sheet.js";
+import { DRAWN as DRAWN_SEL, PAIRED as PAIRED_SEL, PE_ON } from "./page-sheet.js";
+
+/** The part after `.pmd-pe-on>` of a child selector. */
+const tail = (sel: Parameters<typeof childSelector>[1]) =>
+  childSelector(PE_ON, sel).slice(PE_ON.length + 2);
+
+/** A paired or flowing top-level block; any other (free, collapsed, a widget); a paired one. */
+export const DRAWN = tail(DRAWN_SEL);
+export const NOT_DRAWN = tail({ not: DRAWN_SEL.is });
+export const PAIRED = tail(PAIRED_SEL);
 
 /**
  * The mode's resets, scoped to `PE_ON` (not decorations: they remove the
@@ -31,8 +42,8 @@ export const MODE_CSS = `
 .${PE_ON} .ProseMirror-widget:not([class*="pmd-pe-"]) { display: none !important; }
 /* The editor's placeholder is a pseudo-element, not a widget: off too. */
 .${PE_ON} > .is-empty::before { content: none !important; }
-.${PE_ON} > :not(.pmd-pe-block) { margin: 0 !important; padding: 0 !important; }
-.${PE_ON} > .pmd-pe-block {
+.${PE_ON} > ${NOT_DRAWN} { margin: 0 !important; padding: 0 !important; }
+.${PE_ON} > ${DRAWN} {
   margin-left: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
   padding: 0 !important;
   /* The glyphs' own advances: no heading tracking from the editor or a theme
@@ -41,13 +52,13 @@ export const MODE_CSS = `
 }
 /* A paired block's first line is placed by its spacer, which cannot go below
    zero: the editor's own top margin (a heading's 1.8em) would push it down. */
-.${PE_ON} > .pmd-pe-block:not(.pmd-pe-flow) { margin-top: 0 !important; }
+.${PE_ON} > ${PAIRED} { margin-top: 0 !important; }
 /* Black ink and caret on the white pages, whatever the theme (text with no run
    class: typed at a block's start, after Enter); the colour sheet, adopted
    later, gives each run its own. Links set their colour on the <a> itself. */
 .${PE_ON}, .${PE_ON} [data-tandem-author], .${PE_ON} a[href]:not([data-tandem-link-blocked]),
 .${PE_ON} a[data-tandem-link-blocked] { color: ${PMD_PAGE_INK}; caret-color: ${PMD_PAGE_INK}; }
-.${PE_ON} .pmd-pe-block :is(code, strong, em, a, s, u, mark) {
+.${PE_ON} > ${DRAWN} :is(code, strong, em, a, s, u, mark) {
   padding: 0 !important; margin: 0 !important; border: 0 !important;
   font: inherit; letter-spacing: inherit; background: none;
 }

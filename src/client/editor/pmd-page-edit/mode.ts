@@ -60,6 +60,17 @@ export function cssZoom(): number {
   return Number.isFinite(z) && z > 0 ? z : 1;
 }
 
+/**
+ * Whether this browser reads `:has(…)`: the mode's base sheet finds a paired
+ * block by the spacers it holds, and without the selector no block would be
+ * drawn as paired (PR 4.5).
+ */
+function readsHas(): boolean {
+  return typeof CSS !== "undefined" && typeof CSS.supports === "function"
+    ? CSS.supports("selector(:has(a))")
+    : false;
+}
+
 /** Whether the mode may be offered: the server offers this engine, at a checked scale. */
 export function editOffered(
   pages: PmdPages | null,
@@ -82,7 +93,8 @@ export function editOffered(
     !!pages.hits &&
     pageCountOffered(pages) &&
     (!judgeTime || layoutTimeOffered(pages)) &&
-    editScaleChecked(engine, scale)
+    editScaleChecked(engine, scale) &&
+    readsHas()
   );
 }
 

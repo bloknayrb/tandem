@@ -38,7 +38,7 @@ const built: Record<CssKind, Declarations[]> = {
   gap: [gapCss(-1.25), gapCss(3.015625)],
   zero: [zeroCss()],
   margin: [marginCss(-0.5), marginCss(72)],
-  block: [blockCss(0), blockCss(13.5)],
+  block: [blockCss()],
   break: [breakCss(0), breakCss(14.2)],
   mark: [markCss()],
   collapsed: [collapsedCss()],
