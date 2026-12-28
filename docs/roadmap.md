@@ -11,7 +11,7 @@ When an issue closes, remove it in the same PR or say what replaced it. A new it
 a release only by moving another one out, or goes under Later. Check an issue's state on GitHub
 rather than trusting a status recorded here.
 
-_Last reconciled against the tracker: 2026-12-27 (v1.4.0 is the latest release)._
+_Last reconciled against the tracker: 2026-12-28 (v1.4.0 is the latest release)._
 
 ## Next release, whichever comes first
 
@@ -20,19 +20,29 @@ _Last reconciled against the tracker: 2026-12-27 (v1.4.0 is the latest release).
 - **Tandem's own Claude inherits every API key in the environment** (#2479).
 - **OpenCode** (#2764) stays open until the version Tandem runs has been tried again on a real desktop.
 
-## 1.5: editing a .pmd on its pages, and removing the old monitor
+## 1.5: editing a .pmd on its pages, and handling crashes and changed files better
 
-None of these has an issue yet; file one when its work starts.
+Page editing on Windows and the lost-tabs fix hold the release. Anything else here that is not ready
+moves to the next one. An item without an issue gets one when its work starts.
 
-- **The pages become the editor:** paragraphs and headings first, then lists, quotes and tables.
-  macOS gets it only after the fidelity check passes on a Mac.
+- **The pages become the editor** ([ADR-063](decisions.md#adr-063-editing-a-pmd-on-its-laid-out-pages)):
+  paragraphs and headings first, on Windows (#2865). Lists, quotes and tables follow, in 1.5 only if ready.
+  macOS gets it only after the fidelity checks pass there (#2866). Chrome (#2864) and the Linux desktop app are not in 1.5.
+- **Tabs come back after a crash** (#2900): a file opened a few seconds before one is lost today.
+- **Text size, quickly:** a smaller/larger control beside Small, Medium and Large in the **Display** menu, with
+  more sizes, a reset and shortcuts.
+- **A visible zoom level and reset** in the desktop app, which also fixes the saved zoom drifting (#2862).
+- **Side by side when a file changed on disk.** **Compare** shows one column today, for `.md` and `.txt` only, and
+  you choose outside it. `.pmd` joins only if both sides can be read the same way.
+- **Telling the user when a comment's text changed on disk.** Claude is told (`anchor: "degraded"`); the
+  user is not.
 - **Remove the old plugin monitor** (`src/monitor/`, `tandem monitor`): the Claude Code plugin stopped using
-  it in 1.3 (#2015). Until then it keeps plugins that were not updated yet waking Claude.
+  it in 1.3 (#2015), and older plugins run the copy in their own pinned npm version.
 
 ## 1.6: cloud model keys
 
-- **OpenAI, Gemini and Anthropic keys**, with the adapter behind them. Committed, and hidden in the
-  product until they work
+- **OpenAI, Gemini and Anthropic keys**, with the adapter behind them. On hold until the risks are
+  decided, and hidden in the product until they work
   ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), P4).
 
 ## Later
@@ -47,8 +57,8 @@ Not scheduled, in no order.
   subscriptions (#2781) and a skill served over MCP (#2582).
 - **The non-loopback bind** (#2141, ADR-056), with the #1906 decision behind it. Built, and switched off.
 - **Remote access for cloud-only Claude surfaces (Claude Duet, mobile without Desktop) through a sign-in relay.** Tracked in #2739. Not supported; [integrations.md](integrations.md) still lists claude.ai web chat as not supported, deliberately left as is for now (Bryan, 2026-12-11). One observation, not a support claim: on 2026-12-11 a claude.ai cloud session with Claude Desktop running on the same computer reached Tandem through Desktop's local MCP entry. Claude Duet runs on its own cloud computer and could not reach Tandem, even when opened inside Claude Desktop (Bryan's test, 2026-12-11). The shape on the table: Tandem opens an outbound connection to a Cloudflare Worker on `tandem.ink`, which serves as a remote MCP connector with its own OAuth sign-in (the per-user sign-in claude.ai offers; a connector with no sign-in is open to anyone holding its URL, so the relay must never run without one) and delivers calls to a dedicated listener or gateway on the user's computer. Sign-in need not mean user accounts: the open option is a one-time pairing code that Tandem shows. Using the licence key itself is weaker, since it is a signed document rather than a secret and carries the buyer's email ([licensing-explained.md](licensing-explained.md)). Never deliver into, tunnel to or forward to the existing `127.0.0.1` listener: a loopback caller needs no token and gets write access (the ADR-056 warning). The remote listener treats every caller as remote and offers a narrowed tool set, because `tandem_open` has no root containment (#1666) and callers can name write destinations (#1654). Shipping it is a new AI surface that joins `aiRefusal()` (Critical Rule 9 in CLAUDE.md), reopens #1952 under its stated condition and needs its own entries in [security.md](security.md#open-findings). Not scheduled.
-- **Merge and conflicts:** three-way merge and a side-by-side view. Today it is keep or reload.
-- **Flagging a comment whose text changed on disk.** Claude is told (`anchor: "degraded"`); the user is not.
+- **Merging a file that changed on disk:** picking change by change, or a three-way merge. Today it is
+  compare, then keep or reload.
 - **RANGE_MOVED auto-retry.** The caller retries with relocated coordinates today.
 - **Document groups:** named groups, cross-reference tools, split panes.
 - **Review mode:** a threshold banner and document dimming.
