@@ -50,7 +50,7 @@ describe("the long sample", () => {
     });
   }, 60_000);
 
-  it("numbers every repeat's heading and ids, so no two repeats share a digest", () => {
+  it("numbers every repeat's first heading and its ids (the other blocks repeat as copies)", () => {
     const text = readLongSample();
     for (const i of [1, 70, LONG_REPEATS]) {
       expect(text).toContain(`# Fidelity sample, part ${i} {#top-${i}}`);

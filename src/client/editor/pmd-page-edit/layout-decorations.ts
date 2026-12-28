@@ -198,7 +198,7 @@ export function modelRuns(
 /**
  * Run specs carried through an edit: each end mapped as its decoration would
  * be (text typed at a run's end joins it when the run is inclusive there, and
- * text typed at the block's start joins its first run). The first run is
+ * text typed at the block's start joins a first run that starts it). The first run is
  * kept at zero length when its text is all deleted, so text typed into the
  * emptied block grows it again.
  */
@@ -209,7 +209,8 @@ export function mapRuns(
   const out: RunSpec[] = [];
   runs.forEach((r, i) => {
     const first = i === 0;
-    const from = map(r.from, first || r.inclusiveStart ? -1 : 1);
+    // Only a run that starts the block takes text typed at its start, as in a paired block.
+    const from = map(r.from, r.inclusiveStart ? -1 : 1);
     const to = map(r.to, r.inclusiveEnd ? 1 : -1);
     if (to > from) out.push({ ...r, from, to });
     else if (first) out.push({ ...r, from, to: from });

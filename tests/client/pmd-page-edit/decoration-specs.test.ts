@@ -12,6 +12,7 @@ import {
   baseSheetText,
   colourSheetText,
   flowSheetText,
+  layoutColours,
   pageSheetText,
 } from "../../../src/client/editor/pmd-page-edit/page-sheet.js";
 import { CSS_ALLOWED, CSS_FORBIDDEN } from "../../../src/shared/pmd/page-css.js";
@@ -138,6 +139,21 @@ describe("page sheets (rule 9)", () => {
     expect(drawn).toContain(`.pmd-pe-on .pe3-r0{color:#${model.runs[0].colour}}`);
     expect(plain).toContain(`.pmd-pe-on .pe3-r0{color:#000000${model.runs[0].colour.slice(6)}}`);
     expect(plain.match(/color:/g)).toHaveLength(model.runs.length);
+  });
+
+  it("a flowing block keeps the file's colour only while the page after its lines is drawn too", () => {
+    // Its lines are on page 0; grown, it may reach page 1.
+    const red = blockModel("ab", [{ ...wire(0, 10_000, [[0, 2, 0]]), colour: "ff0000" }])!;
+    const models = new Map([[3, red]]);
+    const families = new Map([[3, []]]);
+    const colour = "color:#ff0000";
+    const page0 = (n: number) => n === 0;
+    expect(layoutColours(models, families, new Map(), page0, 4)).toContain(colour);
+    const flowing = new Map([[pairingPrefix(3), 10]]);
+    expect(layoutColours(models, families, flowing, page0, 4)).not.toContain(colour);
+    expect(layoutColours(models, families, flowing, (n) => n < 2, 4)).toContain(colour);
+    // The last page has no page after it.
+    expect(layoutColours(models, families, flowing, page0, 1)).toContain(colour);
   });
 
   it("names every class the specs use for a length", () => {

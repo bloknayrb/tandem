@@ -289,11 +289,16 @@ export class PageImages {
   }
 
   /**
-   * Resolves once every page of `pages` is shown or has failed (a first
-   * `transient` counts), or after `ms`: the first trouble among them, else
-   * null. With no `ms`, it waits until each settles.
+   * Resolves once every page of `pages` is shown or has failed, or after
+   * `ms`: the first trouble among them, else null. With no `ms`, it waits
+   * until each settles. A first `transient` counts, unless `patient`: then a
+   * page still to be retried is still waited for.
    */
-  settled(pages: readonly number[], ms?: number): Promise<PageTrouble | "timeout" | null> {
+  settled(
+    pages: readonly number[],
+    ms?: number,
+    patient = false,
+  ): Promise<PageTrouble | "timeout" | null> {
     return new Promise((resolve) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const check = () => {
@@ -301,7 +306,8 @@ export class PageImages {
         for (const n of pages) {
           const s = this.slots[n];
           if (!s || s.img) continue;
-          if (s.failed) return done(s.failed);
+          if (s.failed && !(patient && s.failed === "transient" && s.retry !== null))
+            return done(s.failed);
           if (this.stopped) return done(this.stopReason);
           open = true;
         }
@@ -399,6 +405,11 @@ export class PageImages {
     // The token first: a page released meanwhile is nobody's.
     if (token !== s.token || this.stopped) {
       if (typeof answer === "object") this.deps.revoke(answer.ok.url);
+      // Stopped, not released: the slot is still this load's to free.
+      if (token === s.token) {
+        s.ctrl = null;
+        this.inFlight--;
+      }
       this.wake();
       return;
     }

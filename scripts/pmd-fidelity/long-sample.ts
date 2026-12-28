@@ -1,8 +1,10 @@
 /**
  * The long sample for 6b's far-page tests (plan 4.4): the fidelity sample's
  * body repeated, each repeat numbered in its first heading's text and both
- * heading ids, so every repeat's blocks have their own digests. Its meta,
- * style and fonts are the fidelity sample's, once.
+ * heading ids so the repeats can be told apart. Every other block is the
+ * same in all repeats and shares one digest, so far-page pairing runs on
+ * many copies of a digest (by `copy`/`copies`). Its meta, style and fonts
+ * are the fidelity sample's, once.
  *
  * Built when a test needs it (about 500 KB, so not committed);
  * `tests/client/pmd-page-edit/long-sample.test.ts` holds its page count to `LONG_PAGES`

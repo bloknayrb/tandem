@@ -131,4 +131,13 @@ describe("mapRuns", () => {
     const again = mapRuns(out, typed(1, 3));
     expect(again.map((r) => [r.from, r.to])).toEqual([[1, 4]]);
   });
+
+  it("a first run that starts after the block's start does not take text typed before it", () => {
+    // As in a paired block, whose decoration is inclusive at its start only from offset 0.
+    const out = mapRuns([run(3, 6), run(6, 8)], typed(3, 2));
+    expect(out.map((r) => [r.from, r.to])).toEqual([
+      [5, 8],
+      [8, 10],
+    ]);
+  });
 });

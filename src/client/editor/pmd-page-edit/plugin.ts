@@ -35,7 +35,6 @@ import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
 import { blockRemap, syncStepMap } from "./block-remap.js";
-import { pairingPrefix } from "./decoration-specs.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -63,7 +62,7 @@ import {
 import { MODE_CSS } from "./mode-css.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
-import { baseSheetText, colourSheetText, flowSheetText, PE_ON } from "./page-sheet.js";
+import { baseSheetText, flowSheetText, layoutColours, PE_ON } from "./page-sheet.js";
 import { releaseUnderlay, type Underlay, UnderlayLayer } from "./underlay.js";
 
 export interface PageEditApply {
@@ -567,7 +566,7 @@ class PageEditView {
   /** Every run's colour: the file's where all its block's pages are drawn, else black (rule 4). */
   private readonly colour = new CSSStyleSheet();
   /** The layout and drawn-set version the colour sheet was written for. */
-  private colourFor: { layout: PageEditApply; drawnAt: number } | null = null;
+  private colourFor: { layout: PageEditApply; drawnAt: number; flow: string } | null = null;
   private drawnAt = 0;
   /** The layout the kept lengths belong to: a prefix names an ordinal of one layout only. */
   private measuredLayout: AppliedLayout | null = null;
@@ -693,26 +692,24 @@ class PageEditView {
   }
 
   /**
-   * The colour sheet for the shown layout and its drawn pages: a block of the
-   * layout (paired, or flowing in its runs) keeps the file's colours only
-   * while every page its dispatch model touches is drawn. Written only when
-   * the layout or the drawn set changed, in the same task as the image.
+   * The colour sheet for the shown layout and its drawn pages (`colourBlocks`),
+   * written only when the layout, drawn set or flowing set changed.
    */
   private writeColours(): void {
     const st = pmdPageEditKey.getState(this.view.state);
     const layout = st?.layout;
     const u = this.shown;
-    if (!layout || !u || layout.underlay !== u) return;
+    if (!st || !layout || !u || layout.underlay !== u) return;
     const c = this.colourFor;
-    if (c && c.layout === layout && c.drawnAt === this.drawnAt) return;
-    const blocks: { prefix: string; runs: ModelBlock["runs"]; drawn: boolean }[] = [];
-    for (const [ordinal, model] of layout.applied.models) {
-      if (!model || !layout.families.has(ordinal)) continue;
-      const drawn = model.lines.every((l) => u.images.drawn(l.page));
-      blocks.push({ prefix: pairingPrefix(ordinal), runs: model.runs, drawn });
-    }
-    put(this.colour, colourSheetText(blocks));
-    this.colourFor = { layout, drawnAt: this.drawnAt };
+    const flow = [...st.flowing.keys()].join(" ");
+    if (c && c.layout === layout && c.drawnAt === this.drawnAt && c.flow === flow) return;
+    const drawn = (n: number) => u.images.drawn(n);
+    const { count } = u.images;
+    put(
+      this.colour,
+      layoutColours(layout.applied.models, layout.families, st.flowing, drawn, count),
+    );
+    this.colourFor = { layout, drawnAt: this.drawnAt, flow };
     this.attach();
   }
 

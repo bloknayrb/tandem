@@ -44,6 +44,12 @@ import { makeUnderlay, releaseUnderlay, strippedLists, type Underlay } from "./u
 export const MAX_EDIT_PAGES = 75;
 /** How long a dispatch waits for pages that came into view while it loaded. */
 const LATE_PAGES_MS = 1000;
+/**
+ * How long a dispatch waits for its first window: past the page retries
+ * (`RETRY_MS`, 10.5 s in all), so a busy server is waited out, and never
+ * forever, so a request that never answers cannot hold the mode's layouts.
+ */
+const FIRST_WINDOW_MS = 15_000;
 
 export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
@@ -60,6 +66,7 @@ export type ApplyResult =
         | "runs"
         | "underlay"
         | "pages-busy"
+        | "not-exact"
         | "too-long"
         | "too-many-words"
         | "stale";
@@ -196,7 +203,7 @@ async function loadWindow(
   const first = inView();
   const w = first ? joinWindows(caret, first) : caret;
   images.setWindow(w);
-  const trouble = troubleReason(await images.settled(w.want));
+  const trouble = troubleReason(await images.settled(w.want, FIRST_WINDOW_MS, true));
   if (trouble) return trouble;
   const later = inView();
   if (!later) return null;
@@ -217,8 +224,10 @@ function troubleReason(trouble: PageTrouble | "timeout" | null): Reason | null {
   if (trouble === "stale") return "stale";
   // A busy server (a 503, a dropped request) is asked again by the mode,
   // and ends it as "pages aren't available" rather than "couldn't be drawn".
-  if (trouble === "transient") return "pages-busy";
-  return trouble ? "underlay" : null;
+  if (trouble === "transient" || trouble === "timeout") return "pages-busy";
+  // Not exact (rule 4's picture case): laying the same text out again gives
+  // the same page, so the mode does not ask again.
+  return trouble === "refused" ? "not-exact" : null;
 }
 
 /** Dispatches the layout to the plugin; any answer but null means it was not taken (its images released). */

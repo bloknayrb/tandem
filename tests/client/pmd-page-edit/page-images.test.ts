@@ -269,6 +269,33 @@ describe("PageImages", () => {
     expect(r.balanced()).toBe(true);
   });
 
+  it("a patient wait waits out a transient page's retries, then reports it", async () => {
+    const r = rig(4);
+    r.images.setWindow(pageWindow(0, 0, 4, 0));
+    for (const n of [...r.pending.keys()]) if (n !== 0) await r.answer(n);
+    const ok = r.images.settled([0], undefined, true);
+    let done = false;
+    void ok.then(() => {
+      done = true;
+    });
+    await r.answer(0, "transient");
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1500);
+    await r.answer(0);
+    expect(await ok).toBeNull();
+    const s = rig(4);
+    s.images.setWindow(pageWindow(0, 0, 4, 0));
+    const bad = s.images.settled([0], undefined, true);
+    await s.answer(0, "transient");
+    for (const wait of [1500, 3000, 6000]) {
+      await vi.advanceTimersByTimeAsync(wait);
+      await s.answer(0, "transient");
+    }
+    expect(await bad).toBe("transient");
+    r.images.destroy();
+    s.images.destroy();
+  });
+
   it("tells trouble seen before anyone listens once someone does", async () => {
     const r = rig(4);
     r.images.listen(null);
