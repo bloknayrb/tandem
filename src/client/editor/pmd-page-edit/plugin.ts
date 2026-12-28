@@ -392,6 +392,19 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
 }
 
 /**
+ * The node after a caret at `node`/`offset` in an element, or after the widget
+ * holding it: WebKit puts a click on a spacer's box (which the first line's
+ * glyphs overlap) inside the spacer, and the caret then draws at its top.
+ * Null for a caret in text, which is where it should be.
+ */
+function afterCaret(view: EditorView, node: Node, offset: number): Node | null {
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  const widget = el?.closest(".ProseMirror-widget");
+  if (widget && view.dom.contains(widget)) return widget.nextSibling;
+  return node.nodeType === 1 ? (node.childNodes[offset] ?? null) : null;
+}
+
+/**
  * ProseMirror writes a caret at a line's start as an offset in the block
  * element, after the line's widgets; the browser then draws it at the line
  * box's start, outside the first character's margin, not at the word. The
@@ -400,8 +413,8 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
  */
 function caretIntoText(view: EditorView): void {
   const sel = view.dom.ownerDocument.getSelection();
-  if (!sel || !sel.isCollapsed || !sel.focusNode || sel.focusNode.nodeType !== 1) return;
-  let next: Node | null = sel.focusNode.childNodes[sel.focusOffset] ?? null;
+  if (!sel || !sel.isCollapsed || !sel.focusNode) return;
+  let next = afterCaret(view, sel.focusNode, sel.focusOffset);
   // Over the line's own widgets (its spacer and mark, both before its first
   // character): a caret before them draws above the line, at the spacer's top.
   while (next instanceof HTMLElement && next.classList.contains("ProseMirror-widget"))

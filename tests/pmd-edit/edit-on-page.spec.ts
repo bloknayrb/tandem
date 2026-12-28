@@ -308,14 +308,20 @@ if (LEG === "chromium") {
         );
         await page.keyboard.press("ArrowLeft");
       }
-      const caretTop = await page.evaluate(() => {
-        const r = window.getSelection()?.getRangeAt(0);
-        return r ? (r.getClientRects()[0] ?? r.getBoundingClientRect()).top : null;
+      const caret = await page.evaluate(() => {
+        const s = window.getSelection();
+        const r = s?.rangeCount ? s.getRangeAt(0) : null;
+        const n = s?.focusNode;
+        const el = n?.nodeType === 1 ? (n as Element) : n?.parentElement;
+        // Where the caret is, for the message when it is off the line.
+        const where = `${n?.nodeName}.${el?.className ?? ""}@${s?.focusOffset}`;
+        return r ? { top: (r.getClientRects()[0] ?? r.getBoundingClientRect()).top, where } : null;
       });
-      expect(caretTop, `${how}: a caret`).not.toBeNull();
-      expect(Math.abs(caretTop! - at!.top), `${how}: caret on the first line`).toBeLessThanOrEqual(
-        1,
-      );
+      expect(caret, `${how}: a caret`).not.toBeNull();
+      expect(
+        Math.abs(caret!.top - at!.top),
+        `${how}: caret on the first line (caret in ${caret!.where})`,
+      ).toBeLessThanOrEqual(1);
       if (how === "ime") {
         const cdp = await page.context().newCDPSession(page);
         await cdp.send("Input.imeSetComposition", {
