@@ -719,7 +719,7 @@ function onCardMouseDown(event: MouseEvent) {
     justify-content: center;
     gap: 0;
   }
-  /* font-size:0 collapses the author label + "(edited)" text to nothing; the
+  /* font-size:0 collapses the author label to nothing; the
      6px `.ach-dot` keeps its explicit dimensions, so the dot survives as the
      pip. */
   .is-density-stub :global(.ach-author) {
@@ -739,10 +739,11 @@ function onCardMouseDown(event: MouseEvent) {
     border: 1.5px solid var(--tandem-fg-subtle);
     border-radius: var(--tandem-r-circle);
   }
-  /* `.ach-time` carries an explicit font-size that overrides the parent's
-     `font-size: 0`, so it must be hidden directly in stub mode — otherwise
+  /* `.ach-time` and `.ach-edited` carry an explicit font-size that overrides the
+     parent's `font-size: 0`, so they must be hidden directly in stub mode — otherwise
      the timestamp text renders at 10px and pushes scrollWidth past
      clientWidth (the C-2 E2E scrollWidth gate). */
+  .is-density-stub :global(.ach-edited),
   .is-density-stub :global(.ach-time) {
     display: none;
   }

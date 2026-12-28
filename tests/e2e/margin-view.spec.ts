@@ -1281,6 +1281,8 @@ test("C-2: stub band collapses every card to a pip that fits the column and stay
   page,
 }) => {
   const { idA, idB } = await seedTwoComments();
+  // Edited, so its header also carries "(edited)", which must not spill either.
+  await mcp.callTool("tandem_editAnnotation", { id: idA, content: "Reworded" });
   await page.setViewportSize({ width: 750, height: 900 }); // stub band
   await page.goto("/");
   await expect(page.locator(".tandem-editor")).toContainText(TITLE_TEXT, { timeout: 10_000 });
@@ -1314,6 +1316,8 @@ test("C-2: stub band collapses every card to a pip that fits the column and stay
   // track is where width is scarcest — the scrollWidth gate below is measured
   // on a pip that fits comfortably, so it will not reliably catch the spill.
   await expect(cardA.locator(".ach-type")).toBeHidden();
+  await expect(cardA.locator(".ach-edited")).toHaveCount(1);
+  await expect(cardA.locator(".ach-edited")).toBeHidden();
 
   // THE ACCEPTANCE GATE (advisor): the stub card must FIT inside its column —
   // no horizontal spill past the column edge (the clipping bug the continuum

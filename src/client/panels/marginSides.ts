@@ -16,7 +16,8 @@
  *  - RIGHT = outbound comments + imported comments
  *    (`author === "import" || type === "comment"`).
  *  - LEFT  = the user's own private notes (every other `type === "note"`).
- *  - `highlight` is inline (not margin-rendered) → neither side.
+ *  - `highlight` is inline (not margin-rendered) → neither side, unless it was
+ *    imported (only an old stored record can be), which goes RIGHT like any import.
  */
 import type { Annotation } from "../../shared/types";
 
