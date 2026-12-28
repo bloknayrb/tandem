@@ -201,14 +201,16 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       handleTextInput: (view, from, to, text) =>
         ours("text", () => {
           if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
-          // The caret goes after what was typed, as ProseMirror's own path sets it
-          // from the DOM: mapping the state's selection instead is wrong when the
-          // DOM caret moved (an arrow key) and its selectionchange was not read
-          // yet, which put the caret one character past the typed text.
+          // Typed text (an insertion) leaves the caret after it, as ProseMirror's
+          // own path reads it from the DOM: mapping the state's selection is
+          // wrong when an arrow key moved the DOM caret and its selectionchange
+          // was not read yet (one character past the typed text). A
+          // replacement (autocorrect, a spelling fix) is only the part of a
+          // word that differs, so its caret is mapped, as before.
           const insert = () => {
             const tr = view.state.tr.insertText(text, from, to);
-            const at = tr.mapping.map(to);
-            return tr.setSelection(TextSelection.create(tr.doc, at)); // selection-ok: the caret after typed text
+            if (from !== to) return tr;
+            return tr.setSelection(TextSelection.create(tr.doc, from + text.length)); // selection-ok: the caret after typed text
           };
           if (
             othersHandle(view, (p) =>
@@ -464,6 +466,9 @@ class PageEditView {
     private readonly spacers: Spacers,
   ) {
     this.base.replaceSync(`${baseSheetText()}\n${MODE_CSS}`);
+    // A plugin view made again (another plugin registered while the mode is
+    // on) finds the spacers ProseMirror kept, made before this view was.
+    spacers.readopt(view.dom);
     views.set(view, { window: () => (this.shown ? this.layer.scrollWindow() : null) });
     // A browser or WebView zoom changes the device pixel ratio and fires
     // resize; the text then shapes at a new scale, so every block is read

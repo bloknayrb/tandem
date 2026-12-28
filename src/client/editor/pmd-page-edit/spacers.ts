@@ -14,6 +14,7 @@
  * again is given its current height as it is made.
  */
 import { breakCss, checkedDeclarations } from "../../../shared/pmd/page-css.js";
+import { PE_BREAK } from "./decoration-specs.js";
 
 export class Spacers {
   private readonly heights = new Map<string, number>();
@@ -23,6 +24,18 @@ export class Spacers {
   adopt(id: string, el: HTMLElement): void {
     this.els.set(id, el);
     write(el, this.heights.get(id) ?? 0);
+  }
+
+  /**
+   * The spacer elements already in `root`, each by its id class: ProseMirror
+   * keeps keyed widgets while the decorations stay, so a plugin view made
+   * again (after `reset`) would otherwise never see them and set no height.
+   */
+  readopt(root: HTMLElement): void {
+    for (const el of root.querySelectorAll<HTMLElement>(`.${PE_BREAK}`)) {
+      const id = [...el.classList].find((c) => c !== PE_BREAK);
+      if (id && !this.els.has(id)) this.adopt(id, el);
+    }
   }
 
   /** Spacer `id`'s height, CSS px; written to its element when it changed. */

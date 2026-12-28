@@ -212,6 +212,14 @@ describe("pmdPageEditPlugin", () => {
     e.view.someProp("handleTextInput", (f) => f(e.view, start, start, "Q", () => e.state.tr));
     expect(e.state.doc.child(1).textContent).toBe("Qthree four");
     expect(e.state.selection.head).toBe(start + 1);
+    // A replacement (a spelling fix of "hr" in "Qthree") keeps the mapped caret.
+    const end = start + "Qthree four".length;
+    e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, end))); // selection-ok: test
+    e.view.someProp("handleTextInput", (f) =>
+      f(e.view, start + 2, start + 4, "rh", () => e.state.tr),
+    );
+    expect(e.state.doc.child(1).textContent).toBe("Qtrhee four");
+    expect(e.state.selection.head).toBe(end);
   });
 
   it("maps, rather than rebuilds, the block being composed", () => {

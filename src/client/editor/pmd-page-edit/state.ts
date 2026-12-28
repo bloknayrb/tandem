@@ -334,20 +334,24 @@ function replaceBlocks(
   }
   const next = toDecorations(specs, spacers);
   const id = (d: Decoration) => `${d.from}|${d.to}|${d.spec.pe}`;
-  const unmatched = [...old];
-  const added = next.filter((d) => {
-    const i = unmatched.findIndex((o) => id(o) === id(d));
-    if (i < 0) return true;
-    unmatched.splice(i, 1);
-    return false;
-  });
+  // By id, the old copies not yet matched (a multimap: one id may repeat).
+  const spare = new Map<string, Decoration[]>();
+  for (const o of old) {
+    const k = id(o);
+    const list = spare.get(k);
+    if (list) list.push(o);
+    else spare.set(k, [o]);
+  }
+  const added = next.filter((d) => !spare.get(id(d))?.pop());
+  const unmatched = [...spare.values()].flat();
   // `remove` drops every decoration equal to one it is given: when a spare
   // copy of a kept one goes (two flowing pairings on one block), all go and
   // the kept ones are added back.
   const ids = new Set(unmatched.map(id));
-  // `remove` writes nulls into the array it is given: a copy.
-  const kept = unmatched.length ? set.remove([...unmatched]) : set;
-  const back = ids.size ? next.filter((d) => ids.has(id(d)) && !added.includes(d)) : [];
+  // `remove` writes nulls into the array it is given: a fresh one here.
+  const kept = unmatched.length ? set.remove(unmatched) : set;
+  const fresh = new Set(added);
+  const back = ids.size ? next.filter((d) => ids.has(id(d)) && !fresh.has(d)) : [];
   added.push(...back);
   return added.length ? kept.add(doc, added) : kept;
 }
