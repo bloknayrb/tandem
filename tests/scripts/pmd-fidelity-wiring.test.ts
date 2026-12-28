@@ -201,8 +201,8 @@ describe("pmd-fidelity wiring", () => {
   });
 
   it("requires no leg while editing on the page is dark", () => {
-    // Rule 7: a leg joins REQUIRED_LEGS only when its 6b run passes as a required
-    // check. Editing on the page has no 6b yet, so none can.
+    // Rule 7: an engine's fidelity leg (6a) joins REQUIRED_LEGS in its flip PR,
+    // with its end-to-end leg (6b) in REQUIRED_6B_LEGS. No engine is flipped yet.
     expect(REQUIRED_LEGS).toEqual([]);
   });
 });

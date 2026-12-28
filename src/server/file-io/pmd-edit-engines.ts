@@ -8,7 +8,8 @@
  * shipped launcher passes; see `models/dev-allowance-build.ts` for why argv is
  * the fact), and `TANDEM_PMD_EDIT_HARNESS` names the engine exactly. So an
  * exported shell variable alone lights nothing in the desktop app or the npm
- * `tandem`, and the ordinary E2E run (which sets no such variable) stays dark.
+ * `tandem`, and the ordinary E2E and perf runs (which set it to "") stay dark; only
+ * tests/pmd-edit/playwright.config.ts names an engine.
  * The window learns the answer from the pages reply's `editOnPages`, never
  * from a build define, so the shipped client needs no harness branch.
  *

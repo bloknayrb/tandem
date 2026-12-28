@@ -69,9 +69,12 @@ export function isContainedIn(
  * those cases every run, including a clean one, refuses with a message naming
  * the path it got. Loud and total beats silent and partial for a guard.
  */
-export function isE2EStoragePath(storagePath: unknown): boolean {
+export function isE2EStoragePath(
+  storagePath: unknown,
+  appDataDir: string = E2E_APP_DATA_DIR,
+): boolean {
   if (typeof storagePath !== "string" || storagePath.length === 0) return false;
-  return isContainedIn(E2E_APP_DATA_DIR, storagePath);
+  return isContainedIn(appDataDir, storagePath);
 }
 
 /**
@@ -113,6 +116,7 @@ function isConnectionRefused(err: unknown): boolean {
 export async function probeForeignServer(
   port: number,
   timeoutMs: number = PROBE_TIMEOUT_MS,
+  appDataDir: string = E2E_APP_DATA_DIR,
 ): Promise<string | null> {
   let res: Response;
   try {
@@ -140,12 +144,16 @@ export async function probeForeignServer(
   }
 
   const reported = (body as { storagePath?: unknown } | null)?.storagePath;
-  if (isE2EStoragePath(reported)) return null;
+  if (isE2EStoragePath(reported, appDataDir)) return null;
   return typeof reported === "string" ? reported : "(no storagePath in /api/info)";
 }
 
 /** The refusal text. Separate so a test can assert on it without a live port. */
-export function foreignServerMessage(reported: string, port: number): string {
+export function foreignServerMessage(
+  reported: string,
+  port: number,
+  appDataDir: string = E2E_APP_DATA_DIR,
+): string {
   return [
     "Refusing to run this Playwright suite against a server it did not start.",
     "",
@@ -153,7 +161,7 @@ export function foreignServerMessage(reported: string, port: number): string {
     "not identify it as its own isolated E2E server:",
     "",
     `  reported:  ${reported}`,
-    `  expected:  a storage path inside ${E2E_APP_DATA_DIR}`,
+    `  expected:  a storage path inside ${appDataDir}`,
     "",
     "The E2E backend runs on a reserved port pair (scripts/test-ports.ts), so",
     "this is usually a Tandem started with TANDEM_MCP_PORT pointed at the",
@@ -186,10 +194,13 @@ export const BACKEND_PORTS_MODULE_PATH = "/src/client/utils/backend-ports.ts";
  * Split out of `globalSetup` so a test can exercise the refusal against a stub
  * server on an ephemeral port (`tests/scripts/e2e-guard.test.ts`).
  */
-export async function runGuard(port: number = GUARD_PROBE_PORT): Promise<void> {
-  const foreign = await probeForeignServer(port);
+export async function runGuard(
+  port: number = GUARD_PROBE_PORT,
+  appDataDir: string = E2E_APP_DATA_DIR,
+): Promise<void> {
+  const foreign = await probeForeignServer(port, PROBE_TIMEOUT_MS, appDataDir);
   if (foreign !== null) {
-    throw new Error(foreignServerMessage(foreign, port));
+    throw new Error(foreignServerMessage(foreign, port, appDataDir));
   }
 }
 
@@ -313,6 +324,37 @@ export async function fetchServedBackendPortsModule(
  * `docs/troubleshooting.md` against it).
  */
 export default async function globalSetup(): Promise<void> {
-  await runGuard(GUARD_PROBE_PORT);
-  assertServedClientTargetsHarness(await fetchServedBackendPortsModule(E2E_VITE_PORT));
+  await makeGuard({
+    vitePort: E2E_VITE_PORT,
+    wsPort: E2E_WS_PORT,
+    mcpPort: GUARD_PROBE_PORT,
+    appDataDir: E2E_APP_DATA_DIR,
+  })();
+}
+
+/** One harness's ports and app data, as its Playwright config sets them. */
+export interface GuardTarget {
+  vitePort: number;
+  wsPort: number;
+  mcpPort: number;
+  appDataDir: string;
+}
+
+/**
+ * The same two checks for any harness: the backend on `mcpPort` is clear or
+ * reports a storage path inside `appDataDir`, and the Vite on `vitePort`
+ * serves a client baked to `wsPort`/`mcpPort`. The page-editing suite's own
+ * `globalSetup` (`tests/pmd-edit/global-setup.ts`) calls it with its ports;
+ * `tests/scripts/pmd-edit-6b-wiring.test.ts` pins that it does.
+ */
+export function makeGuard(t: GuardTarget): () => Promise<void> {
+  return async () => {
+    await runGuard(t.mcpPort, t.appDataDir);
+    assertServedClientTargetsHarness(
+      await fetchServedBackendPortsModule(t.vitePort),
+      t.vitePort,
+      t.wsPort,
+      t.mcpPort,
+    );
+  };
 }
