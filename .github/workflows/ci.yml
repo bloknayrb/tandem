@@ -850,7 +850,7 @@ jobs:
   # tests/scripts/pmd-edit-6b-wiring.test.ts.
   pmd-edit-6b:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
@@ -887,13 +887,16 @@ jobs:
         run: npx playwright install ${{ matrix.browser }}
 
       - name: End-to-end check (6b)
+        # Under the job's limit, so a slow leg fails this step (and the upload
+        # below still runs) rather than cancelling the job.
+        timeout-minutes: 45
         shell: bash
         run: node scripts/ci/pmd-edit-6b-proof.mjs
         env:
           PMD_EDIT_LEG: ${{ matrix.leg }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: pmd-edit-6b-${{ matrix.leg }}
           path: |

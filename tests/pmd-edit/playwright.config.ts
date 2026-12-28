@@ -37,8 +37,9 @@ process.env.VITE_TANDEM_MCP_PORT = String(PMD_EDIT_MCP_PORT);
 
 // PMD_EDIT_BROWSER, for a run by hand only: a Chromium build to drive in place
 // of the leg's own channel (the msedge leg then keeps Edge's user agent, so the
-// window reads itself as Edge). CI never sets it, and the proof script refuses
-// a report whose engine is not the leg's.
+// window reads itself as Edge). CI never sets it: the proof script refuses to
+// run with it set. What ties a run to its engine is each leg's first test
+// ("the window is this leg's engine"), which the proof requires to pass.
 const localBrowser = process.env.PMD_EDIT_BROWSER;
 const browser =
   leg === "webkit"
@@ -66,6 +67,9 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PMD_EDIT_VITE_PORT}`,
     headless: true,
     trace: "retain-on-failure",
+    // The proof runs with --trace off (a trace costs CPU on every test), so a
+    // failing CI leg keeps a screenshot instead.
+    screenshot: "only-on-failure",
     viewport: { width: 1400, height: 1000 },
     deviceScaleFactor: 1,
     storageState: {
@@ -78,7 +82,14 @@ export default defineConfig({
       ],
     },
   },
-  projects: [{ name: leg as string, use: { ...browser, viewport: { width: 1400, height: 1000 } } }],
+  // deviceScaleFactor after the spread: Desktop Safari's is 2, which would run
+  // every default-page test (zoom 1, caret, typing) at twice the scale.
+  projects: [
+    {
+      name: leg as string,
+      use: { ...browser, viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 },
+    },
+  ],
   webServer: [
     {
       command: `npm run dev -- --port ${PMD_EDIT_VITE_PORT} --strictPort`,

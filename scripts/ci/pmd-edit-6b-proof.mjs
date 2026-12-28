@@ -62,6 +62,9 @@ export function judge(report, leg) {
   for (const suite of report.suites)
     for (const spec of specsOf(suite))
       for (const t of spec.tests ?? []) {
+        // The config names its one project after the leg, so this only guards
+        // a config that grows more projects. The engine itself is proved by
+        // the leg's first listed test, which must pass like the rest.
         if (t.projectName !== leg) problems.push(`${spec.title}: ran as ${t.projectName}`);
         seen.set(spec.title, (seen.get(spec.title) ?? []).concat([t]));
       }

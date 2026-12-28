@@ -62,7 +62,8 @@ test.beforeEach(async ({ context }) => {
 test.afterEach(async () => {
   await closeAll(mcp).catch(() => {});
   await mcp.close();
-  fs.rmSync(dir, { recursive: true, force: true });
+  // Windows can hold the directory briefly after the close (the file watcher).
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 function expectPlaced(p: Awaited<ReturnType<typeof placement>>, words?: number): void {
@@ -178,7 +179,8 @@ if (LEG === "chromium") {
   });
 
   test("places every word at every checked zoom step", async ({ page, browser }) => {
-    test.setTimeout(30 * 60_000);
+    // Well under the CI step's limit, so Playwright reports before the job dies.
+    test.setTimeout(20 * 60_000);
     const misses: string[] = [];
     if (LEG === "msedge") {
       await countResizes(page);

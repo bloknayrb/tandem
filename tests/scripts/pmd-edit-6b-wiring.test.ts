@@ -29,6 +29,7 @@ interface Step {
   with?: Record<string, unknown>;
   env?: Record<string, string>;
   if?: string;
+  "timeout-minutes"?: number;
 }
 const ciText = read(".github/workflows/ci.yml");
 const ci = parse(ciText) as {
@@ -39,6 +40,7 @@ const ci = parse(ciText) as {
       permissions?: Record<string, string>;
       strategy?: { "fail-fast"?: boolean; matrix?: { include?: { os: string; leg: string }[] } };
       "continue-on-error"?: unknown;
+      "timeout-minutes"?: number;
       steps: Step[];
     }
   >;
@@ -101,6 +103,24 @@ describe("pmd-edit-6b job", () => {
     expect(proof).toBeGreaterThan(build);
     expect(job.steps[proof].env).toEqual({ PMD_EDIT_LEG: "${{ matrix.leg }}" });
     expect(runs.join("\n")).not.toContain("playwright test");
+  });
+
+  it("a slow leg fails its step, not the job, and still uploads", () => {
+    // A cancelled job runs no failure() step, so the proof's own limit must sit
+    // under the job's, and the upload must also run on cancel.
+    const proof = job.steps.find((s) => s.run === "node scripts/ci/pmd-edit-6b-proof.mjs");
+    const jobLimit = job["timeout-minutes"] ?? 0;
+    const stepLimit = proof?.["timeout-minutes"] ?? 0;
+    expect(stepLimit).toBeGreaterThan(0);
+    expect(jobLimit - stepLimit).toBeGreaterThanOrEqual(10);
+    const upload = job.steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
+    expect(upload?.if).toBe("failure() || cancelled()");
+    // The longest test's own limit stays under the step's.
+    const spec = read(`${SUITE}/edit-on-page.spec.ts`);
+    const longest = Math.max(
+      ...[...spec.matchAll(/setTimeout\((\d+) \* 60_000\)/g)].map((m) => Number(m[1])),
+    );
+    expect(longest).toBeLessThan(stepLimit);
   });
 
   it("is advisory: no leg is required while editing on the page is dark", () => {
@@ -172,6 +192,14 @@ describe("tests/pmd-edit config", () => {
       expect(config, name).toContain(name);
     expect(new Set([PMD_EDIT_VITE_PORT, PMD_EDIT_WS_PORT, PMD_EDIT_MCP_PORT]).size).toBe(3);
     expect(path.basename(PMD_EDIT_APP_DATA_DIR)).toBe(PMD_EDIT_APP_DATA_BASENAME);
+  });
+
+  it("runs the default page at scale 1 on every leg", () => {
+    // A device preset's deviceScaleFactor (Desktop Safari's is 2) beats the
+    // top-level one, so the project's own must come after the spread.
+    expect(config).toContain(
+      "use: { ...browser, viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1 },",
+    );
   });
 
   it("sits outside the ordinary E2E suite", () => {
