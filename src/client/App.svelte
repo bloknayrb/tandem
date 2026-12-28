@@ -112,6 +112,7 @@ import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
 import { createWizardLifecycle } from "./hooks/useWizardLifecycle.svelte";
 import { reportWindowCopy } from "./hooks/window-copy-notice";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
+import ChatUnreadPeek from "./layout/ChatUnreadPeek.svelte";
 import { createCommentReveal } from "./layout/comment-reveal.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
@@ -1961,17 +1962,12 @@ const tutorial = createTutorial(
         {#snippet peek()}
         <PeekStrip side="right" collapsed={!effectiveRightVisible} kind="annotations" annotations={visibleAnnotations} onActivate={toggleRightPanel} />
         {#if !effectiveRightVisible && chatState.unreadCount + acp.pendingPermissionCount > 0}
-          {@const peekBadge = chatState.unreadCount + acp.pendingPermissionCount}
-          <button
-            type="button"
-            class="chat-unread-peek"
-            data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
-            aria-label={acp.pendingPermissionCount > 0
-              ? `${acp.pendingPermissionCount} pending ${acp.agentName} permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
-              : `${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
-            title="Focus Chat"
-            onclick={focusChat}
-          >{peekBadge > 9 ? "9+" : peekBadge}</button>
+          <ChatUnreadPeek
+            unreadCount={chatState.unreadCount}
+            pendingPermissionCount={acp.pendingPermissionCount}
+            agentName={acp.agentName}
+            onFocus={focusChat}
+          />
         {/if}
         {/snippet}
       </RailShell>
@@ -2399,28 +2395,6 @@ const tutorial = createTutorial(
 {/snippet}
 
 <style>
-  .chat-unread-peek {
-    position: absolute;
-    z-index: 2;
-    inset-inline-start: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    min-width: 20px;
-    height: 20px;
-    padding: 0 5px;
-    border: 2px solid var(--tandem-surface-muted);
-    border-radius: var(--tandem-r-pill);
-    background: var(--tandem-accent);
-    color: var(--tandem-accent-fg);
-    font: inherit;
-    font-size: var(--tandem-text-2xs);
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .chat-unread-peek:focus-visible {
-    outline: 2px solid var(--tandem-accent);
-    outline-offset: 2px;
-  }
   /* Only reachable when `editorScrollTabIndex` is 0 (a read-only document, see
      its doc comment). `:focus-visible` rather than `:focus` so a mouse click
      anywhere in the document doesn't ring the whole editor. Inset by the 2px
