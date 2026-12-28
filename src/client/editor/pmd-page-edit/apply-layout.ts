@@ -50,6 +50,8 @@ const LATE_PAGES_MS = 1000;
  * forever, so a request that never answers cannot hold the mode's layouts.
  */
 const FIRST_WINDOW_MS = 15_000;
+/** How often that wait checks the mode is still on. */
+const ALIVE_CHECK_MS = 250;
 
 export type ApplyResult =
   | { kind: "applied"; pages: PmdPages; runs: RunsReply }
@@ -152,7 +154,7 @@ export async function applyPageLayout(
   if (before.length === 0) return refuse("runs");
   const images = new PageImages(documentId, pages.key, strippedLists(before, pages.pages));
   const located = blockPages(fetchedDoc, pages);
-  const loaded = await loadWindow(editor, images, located);
+  const loaded = await watchedWindow(editor, images, located, alive);
   if (loaded) {
     images.destroy();
     return refuse(loaded);
@@ -181,6 +183,20 @@ export async function applyPageLayout(
  * view meanwhile are waited for, at most `LATE_PAGES_MS`; one still loading
  * then shows undrawn (rule 4) and loads after.
  */
+/** `loadWindow`, stopped as soon as the mode ends: its fetches end then, not at the wait's end. */
+async function watchedWindow(
+  editor: Editor,
+  images: PageImages,
+  located: ReadonlyMap<number, readonly number[]> | null,
+  alive: () => boolean,
+): Promise<Reason | null> {
+  const watch = setInterval(() => {
+    if (!alive()) images.destroy();
+  }, ALIVE_CHECK_MS);
+  const loaded = await loadWindow(editor, images, located).finally(() => clearInterval(watch));
+  return alive() ? loaded : "stale";
+}
+
 async function loadWindow(
   editor: Editor,
   images: PageImages,

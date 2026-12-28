@@ -96,12 +96,13 @@ export function flowSheetText(
 /**
  * The blocks of a layout (paired, or flowing in their runs) for
  * `colourSheetText`: drawn when every page its dispatch model touches is
- * drawn, and for a flowing block, which may have grown, the page after them.
+ * drawn, and for a block flowing now (`flowing`: unpaired since, so it may
+ * have grown), the page after them.
  */
 function colourBlocks(
   models: ReadonlyMap<number, ModelBlock | null>,
   families: ReadonlyMap<number, unknown>,
-  flowing: ReadonlyMap<string, unknown>,
+  flowing: ReadonlySet<string>,
   drawn: (page: number) => boolean,
   count: number,
 ): { prefix: string; runs: readonly ModelRun[]; drawn: boolean }[] {

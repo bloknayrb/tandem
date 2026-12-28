@@ -196,13 +196,14 @@ export function startPageEdit(
     (plugin, plugins) => [plugin, ...plugins],
   );
   const apply = (): void => {
-    // Whatever called it, no quiet-time layout is pending now.
-    if (timer) clearTimeout(timer);
-    timer = null;
+    // Behind a running layout: the quiet time of a person typing is kept.
     if (running) {
       again = true;
       return;
     }
+    // Starting now, no quiet-time layout is pending.
+    if (timer) clearTimeout(timer);
+    timer = null;
     running = applyPageLayout(editor, documentId, ydoc, () => live)
       .then((res) => {
         // A race (another face sync, an edit or a new layout during the fetch,
@@ -221,7 +222,8 @@ export function startPageEdit(
         running = null;
         if (again && live) {
           again = false;
-          apply();
+          // A quiet-time layout pending (the person is typing) is the next one.
+          if (!timer) apply();
         }
       });
   };

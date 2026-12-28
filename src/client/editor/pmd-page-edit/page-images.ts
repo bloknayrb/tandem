@@ -488,6 +488,8 @@ export class PageImages {
         s.failed = null;
         this.pump();
       }
+      // Not wanted: settled now, so a patient wait on it ends.
+      this.wake();
     }, wait);
   }
 }

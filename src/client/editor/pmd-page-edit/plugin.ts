@@ -568,6 +568,8 @@ class PageEditView {
   /** The layout and drawn-set version the colour sheet was written for. */
   private colourFor: { layout: PageEditApply; drawnAt: number; flow: string } | null = null;
   private drawnAt = 0;
+  /** The blocks of the shown layout flowing now (unpaired since it was applied). */
+  private flowsNow: ReadonlySet<string> = new Set();
   /** The layout the kept lengths belong to: a prefix names an ordinal of one layout only. */
   private measuredLayout: AppliedLayout | null = null;
   private readonly layer = new UnderlayLayer(
@@ -650,10 +652,12 @@ class PageEditView {
     const geo: PassGeometry = { pageHeight: u.height, pageGap: u.gap, snapZoom };
     const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
+    const flows = flowingRuns(layout, st.flowing, live);
+    this.flowsNow = new Set(flows.map((f) => f.prefix));
     for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
     try {
       // Inside: a run's CSS refused here clears the layout through onFail.
-      put(this.flow, flowSheetText(flowingRuns(layout, st.flowing, live)));
+      put(this.flow, flowSheetText(flows));
       this.showFrame(view, u);
       this.writeColours();
       this.attach();
@@ -696,18 +700,17 @@ class PageEditView {
    * written only when the layout, drawn set or flowing set changed.
    */
   private writeColours(): void {
-    const st = pmdPageEditKey.getState(this.view.state);
-    const layout = st?.layout;
+    const layout = pmdPageEditKey.getState(this.view.state)?.layout;
     const u = this.shown;
-    if (!st || !layout || !u || layout.underlay !== u) return;
+    if (!layout || !u || layout.underlay !== u) return;
     const c = this.colourFor;
-    const flow = [...st.flowing.keys()].join(" ");
+    const flow = [...this.flowsNow].join(" ");
     if (c && c.layout === layout && c.drawnAt === this.drawnAt && c.flow === flow) return;
     const drawn = (n: number) => u.images.drawn(n);
     const { count } = u.images;
     put(
       this.colour,
-      layoutColours(layout.applied.models, layout.families, st.flowing, drawn, count),
+      layoutColours(layout.applied.models, layout.families, this.flowsNow, drawn, count),
     );
     this.colourFor = { layout, drawnAt: this.drawnAt, flow };
     this.attach();

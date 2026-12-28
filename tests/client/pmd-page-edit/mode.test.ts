@@ -133,6 +133,27 @@ describe("the mode and its page drawings", () => {
     expect(a.ends).toEqual([]);
   });
 
+  it("a layout asked behind a running one waits for the person's quiet time", async () => {
+    const a = await started();
+    let open: () => void = () => {};
+    applied.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          open = () => res({ kind: "applied" });
+        }),
+    );
+    await a.trouble("stale"); // starts a layout, held open
+    const before = applied.mock.calls.length;
+    // The person types: a quiet-time layout is pending.
+    a.e.emit("update", { editor: a.e, transaction: a.e.state.tr, appendedTransactions: [] });
+    await a.trouble("transient", 4); // asked again behind the running one
+    open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied.mock.calls.length).toBe(before);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(applied.mock.calls.length).toBe(before + 1);
+  });
+
   it("a page that keeps failing to load lays out again, and past the limit ends the mode", async () => {
     const a = await started();
     const before = applied.mock.calls.length;

@@ -148,8 +148,8 @@ describe("page sheets (rule 9)", () => {
     const families = new Map([[3, []]]);
     const colour = "color:#ff0000";
     const page0 = (n: number) => n === 0;
-    expect(layoutColours(models, families, new Map(), page0, 4)).toContain(colour);
-    const flowing = new Map([[pairingPrefix(3), 10]]);
+    expect(layoutColours(models, families, new Set(), page0, 4)).toContain(colour);
+    const flowing = new Set([pairingPrefix(3)]);
     expect(layoutColours(models, families, flowing, page0, 4)).not.toContain(colour);
     expect(layoutColours(models, families, flowing, (n) => n < 2, 4)).toContain(colour);
     // The last page has no page after it.
