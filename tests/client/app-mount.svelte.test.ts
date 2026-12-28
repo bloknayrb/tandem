@@ -365,6 +365,74 @@ describe("App.svelte mounts whole under happy-dom", () => {
   });
 
   /**
+   * The dialogs are mounted by `shell/AppDialogs.svelte` (tech-debt step D3.9),
+   * which holds no state: App owns each open flag and the child closes it
+   * through a callback. This drives each dialog's OWN close (Escape, or its
+   * button) rather than App's toggle key, then opens it again: a close that
+   * reached the wrong flag, or none, leaves the dialog up or unable to reopen.
+   */
+  it("each dialog's own close reaches App's flag, and it opens again", async () => {
+    const target = await mountApp();
+    await vi.waitFor(() => expect(testIds(target)).toContain("empty-state-open-file"));
+    const settle = async () => {
+      flushSync();
+      await new Promise((r) => setTimeout(r, 20));
+      flushSync();
+    };
+    const key = async (init: KeyboardEventInit) => {
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+      );
+      await settle();
+    };
+    const ids = () => testIds(document.body);
+    const click = async (id: string) => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      expect(el, id).not.toBeNull();
+      el?.click();
+      await settle();
+    };
+
+    for (const [id, open] of [
+      ["help-modal", { key: "?" }],
+      ["command-palette", { code: "KeyP", key: "P", ctrlKey: true, shiftKey: true }],
+      ["settings-modal", { code: "Comma", key: ",", ctrlKey: true }],
+    ] as const) {
+      await key(open);
+      expect(ids(), `${id} opens`).toContain(id);
+      await key({ key: "Escape", code: "Escape" });
+      expect(ids(), `${id} closes on Escape`).not.toContain(id);
+      // Only this dialog closed: no other one is up.
+      for (const other of ["help-modal", "command-palette", "settings-modal", "file-open-dialog"]) {
+        expect(ids(), `${other} after closing ${id}`).not.toContain(other);
+      }
+      await key(open);
+      expect(ids(), `${id} opens again`).toContain(id);
+      await key({ key: "Escape", code: "Escape" });
+      expect(ids(), `${id} closes again`).not.toContain(id);
+    }
+
+    // The file-open dialog: opened by the empty state, closed by its own Escape.
+    await click("empty-state-open-file");
+    expect(ids()).toContain("file-open-dialog");
+    await key({ key: "Escape", code: "Escape" });
+    expect(ids()).not.toContain("file-open-dialog");
+    await click("empty-state-open-file");
+    expect(ids()).toContain("file-open-dialog");
+    await key({ key: "Escape", code: "Escape" });
+    expect(ids()).not.toContain("file-open-dialog");
+
+    // The activity tray's pill toggles App's flag both ways.
+    const pill = () => document.querySelector('[data-testid="activity-pill"]');
+    const before = pill()?.getAttribute("aria-expanded");
+    await click("activity-pill");
+    expect(pill()?.getAttribute("aria-expanded")).not.toBe(before);
+    await click("activity-pill");
+    expect(pill()?.getAttribute("aria-expanded")).toBe(before);
+    expect(errors).toEqual([]);
+  });
+
+  /**
    * The setup wizard's lifecycle lives in `hooks/useWizardLifecycle.svelte.ts`
    * (its rules are unit-tested in `wizard-lifecycle.svelte.test.ts`). This is
    * the one test that mounts it inside the real window: a first run opens the

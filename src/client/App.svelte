@@ -24,19 +24,10 @@ import { actionToast, mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
-import ActivityTray from "./components/ActivityTray.svelte";
 import AiOffNotice from "./components/AiOffNotice.svelte";
-import { resolveActivityAction } from "./components/activityActions.js";
-import CommandPalette from "./components/CommandPalette.svelte";
-import CommentsExportModal from "./components/CommentsExportModal.svelte";
-import CompareModal from "./components/CompareModal.svelte";
 import ConnectionBanner from "./components/ConnectionBanner.svelte";
 import EmptyState from "./components/EmptyState.svelte";
 import ExternalConflictBanner from "./components/ExternalConflictBanner.svelte";
-import FileOpenDialog from "./components/FileOpenDialog.svelte";
-import FirstRunModelPickerModal from "./components/FirstRunModelPickerModal.svelte";
-import HelpModal from "./components/HelpModal.svelte";
-import IntegrationWizardModal from "./components/IntegrationWizardModal.svelte";
 import KeptEditsBanner from "./components/KeptEditsBanner.svelte";
 import LicenseBanner from "./components/LicenseBanner.svelte";
 import OnboardingTutorial from "./components/OnboardingTutorial.svelte";
@@ -47,12 +38,8 @@ import PmdThumbs from "./components/PmdThumbs.svelte";
 import RailTab from "./components/RailTab.svelte";
 import RailTabs from "./components/RailTabs.svelte";
 import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
-import SettingsModal from "./components/SettingsModal.svelte";
-import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
-import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
-import ThemedContextMenu from "./context-menu/ThemedContextMenu.svelte";
 import { themedMenu } from "./context-menu/themed-menu.svelte";
 import DirectEditsBar from "./editor/direct-edits/DirectEditsBar.svelte";
 import Editor from "./editor/Editor.svelte";
@@ -149,7 +136,6 @@ import {
   routeNotificationActivation,
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
-import { reopenNotice } from "./notifications/reopen-notice";
 import { REMEDY_SECTION } from "./ownership/local-model-line";
 import { takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth } from "./panel-layout";
@@ -176,6 +162,7 @@ import {
   settingsSection,
 } from "./settings/destinations";
 import { createSettingsTarget } from "./settings/target.svelte";
+import AppDialogs from "./shell/AppDialogs.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
@@ -2122,143 +2109,35 @@ const tutorial = createTutorial(
       />
     </div>
 
-    <SettingsModal
-      open={settingsModalOpen}
-      onClose={() => (settingsModalOpen = false)}
-      settings={settingsState.settings}
-      onUpdate={settingsState.updateSettings}
-      returnFocusEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
-      triggerEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
-      connected={yjsSync.connected}
-      reconnectAttempts={yjsSync.reconnectAttempts}
-      initialTabId={settingsTarget.current?.page}
-      initialSectionId={settingsTarget.current?.section}
-      notify={(severity, message) =>
-        notifications.push({
-          id: `settings-${Date.now()}`,
-          type: "launcher",
-          severity,
-          message,
-          timestamp: Date.now(),
-        })}
-      onReplayTutorial={tutorial.restartTutorial}
-    />
-
-    <ThemedContextMenu documentId={yjsSync.activeTabId} onClosed={railFloat.menuClosed} />
-
-    <HelpModal
-      open={showHelp}
-      onClose={() => (showHelp = false)}
-      effectiveShortcutLabels={effectiveShortcutLabels}
-    />
-
-    <CompareModal
-      documentId={docModals.compareDocId}
-      fileName={docModals.fileName}
-      onClose={docModals.close}
-    />
-
-    <CommentsExportModal
-      snapshot={docModals.commentsExport}
+    <AppDialogs
+      settingsOpen={settingsModalOpen}
+      onCloseSettings={() => (settingsModalOpen = false)}
+      settingsFocusEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
+      helpOpen={showHelp}
+      onCloseHelp={() => (showHelp = false)}
+      {fileOpenDialogOpen}
+      onCloseFileOpen={() => (fileOpenDialogOpen = false)}
+      {paletteOpen}
+      onClosePalette={() => (paletteOpen = false)}
+      {activityOpen}
+      onToggleActivity={() => (activityOpen = !activityOpen)}
+      {settingsState}
+      {settingsTarget}
+      {yjsSync}
+      {notifications}
+      {docModals}
+      {wizardLifecycle}
+      {aiReadiness}
+      {claudeControls}
       aiOff={licenseStore.ui.aiOff}
-      openPaths={yjsSync.tabs.map((t) => t.filePath)}
-      onClose={docModals.close}
-    />
-
-    <!-- The server's own "Restored … from backup" notice (same dedupKey)
-         coalesces with this toast in the tray. -->
-    <VersionHistoryModal
-      documentId={docModals.versionHistoryDocId}
-      fileName={docModals.fileName}
-      canCompare={docModals.canCompare}
-      onClose={docModals.close}
-      onRestored={(editsKept) => {
-        // The server's notice also re-reads the banner, but not while the
-        // stream is down; a second read is coalesced by the banner's sequence.
-        bumpBackupsRevision();
-        const docId = docModals.versionHistoryDocId;
-        notifications.push({
-          id: generateNotificationId(),
-          type: "file-reloaded",
-          severity: "info",
-          message: editsKept
-            ? "Restored. Your unsaved edits were kept as a backup in Version history."
-            : "Restored.",
-          ...(docId ? { documentId: docId, dedupKey: `restore-backup:${docId}` } : {}),
-          timestamp: Date.now(),
-        });
-      }}
-    />
-
-    {#if wizardLifecycle.show}
-      <IntegrationWizardModal
-        open={true}
-        onClose={wizardLifecycle.close}
-        onSetupModels={() => openSection("local-models")}
-        tandemClaudeLive={{
-          running: aiReadiness.launcherRunning,
-          remedy: aiReadiness.launcherRemedy,
-          standby: aiReadiness.launcherStandby,
-        }}
-        walkthroughVersion={wizardLifecycle.walkthroughVersion}
-        onWalkthroughKept={wizardLifecycle.onWalkthroughKept}
-        focusClaudeCodeOffer={wizardLifecycle.focusClaudeCodeOffer}
-        onLauncherRemedy={claudeControls.onResumeRemedy}
-      />
-    {/if}
-
-    {#if wizardLifecycle.modelPickerOpen}
-      <!-- The first-run local-model window (#1123): offered once, when the
-           wizard closes after Claude was set up in it. Its own close dismisses
-           it, revealing the tutorial (gated on `!wizardLifecycle.modelPickerOpen` above). -->
-      <FirstRunModelPickerModal
-        onComplete={wizardLifecycle.dismissModelPicker}
-        onNotify={(n) => notifications.push(n)}
-      />
-    {/if}
-
-    {#if fileOpenDialogOpen}
-      <FileOpenDialog onClose={() => (fileOpenDialogOpen = false)} />
-    {/if}
-
-    <CommandPalette
-      open={paletteOpen}
-      onClose={() => (paletteOpen = false)}
+      {effectiveShortcutLabels}
       {editor}
       annotations={visibleAnnotations}
+      {consoleTheme}
+      {openSection}
+      onReplayTutorial={tutorial.restartTutorial}
       onFocusAnnotation={(id) => railContent.setActiveAnnotationId(id)}
-      actionDetails={claudeControls.paletteDetails} outlinePinned={consoleTheme}
-    />
-
-    <ToastContainer
-      toasts={notifications.toasts}
-      announced={notifications.announced}
-      onDismiss={notifications.dismiss}
-    />
-
-    <ActivityTray
-      items={notifications.activity}
-      open={activityOpen}
-      reduceMotion={settingsState.settings.reduceMotion}
-      onToggle={() => (activityOpen = !activityOpen)}
-      onDismiss={notifications.dismissActivity}
-      onClear={notifications.clearActivity}
-      onAction={(item) => {
-        const action = resolveActivityAction(item);
-        if (!action) return;
-        if (action.kind === "view-backups") return docModals.openVersionHistory(action.documentId);
-        if (action.kind === "review-setup") return claudeControls.connectAi();
-        // The failed doc may have been closed since the error fired; triggerSave
-        // would silently skip a closed doc, so tell the user to reopen instead.
-        if (yjsSync.tabs.some((t) => t.id === action.documentId)) {
-          // `announceBusy`: this is a BUTTON. A save already in flight would
-          // otherwise leave the click with no effect and no message, which is
-          // exactly what a broken retry looks like.
-          void triggerSave(action.documentId, { announceBusy: true });
-        } else {
-          notifications.push(reopenNotice("retry-unavailable", action.documentId));
-        }
-      }}
+      onContextMenuClosed={railFloat.menuClosed}
     />
 
   {/if}

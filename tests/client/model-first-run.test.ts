@@ -7,7 +7,7 @@ import {
   wizardCloseReason,
 } from "../../src/client/utils/model-first-run";
 import type { ApplyItemResult } from "../../src/shared/integrations/contract";
-import { readAppSource, stripAppComments } from "../helpers/app-source";
+import { readAppSource, readDialogsSource, stripAppComments } from "../helpers/app-source";
 
 /**
  * #1123, ADR-039 item 21 as amended by W1 ("Cheaper: tied to the setup
@@ -155,6 +155,9 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     readFileSync(join(process.cwd(), "src/client/hooks/useWizardLifecycle.svelte.ts"), "utf-8"),
   );
   const close = functionBody(wiz, "closeIntegrationWizard");
+  // The wizard and the window are mounted by AppDialogs.svelte since tech-debt
+  // step D3.9; App.svelte hands it the lifecycle object whole.
+  const dialogs = readDialogsSource();
 
   it("captures the wizard's state at the top of closeIntegrationWizard, before its writes", () => {
     const writes = [
@@ -244,6 +247,7 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     expect(wiz).toContain("let modelPickerShown = $state(false);");
     // App.svelte only reads the window's state, through the lifecycle object.
     expect(app).not.toContain("modelPickerShown");
+    expect(dialogs).not.toContain("modelPickerShown");
     // Every other write, in any assignment form (`=`, `||=`, `&&=`, `??=`).
     // The declaration is not a write.
     const writes = [
@@ -257,7 +261,7 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
   it("the wizard's close reason reaches closeIntegrationWizard", () => {
     // Passed by reference, so the wizard's `onClose(reason)` argument arrives.
     // A wrapper such as `() => closeIntegrationWizard()` would drop it.
-    expect(app).toMatch(
+    expect(dialogs).toMatch(
       /<IntegrationWizardModal\s+open=\{true\}\s+onClose=\{wizardLifecycle\.close\}/,
     );
     expect(wiz).toMatch(/\n {4}close: closeIntegrationWizard,\n/);
@@ -267,32 +271,41 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     expect(wiz).toMatch(/const modelPickerOpen = \$derived\(modelPickerShown\);/);
     expect(wiz).toMatch(/get modelPickerOpen\(\) \{\s*return modelPickerOpen;\s*\}/);
     expect(wiz).toMatch(/\n {4}dismissModelPicker,\n/);
-    expect(app).toMatch(
+    expect(dialogs).toMatch(
       /\{#if wizardLifecycle\.modelPickerOpen\}\s*<FirstRunModelPickerModal\s+onComplete=\{wizardLifecycle\.dismissModelPicker\}\s+onNotify=\{\(n\) => notifications\.push\(n\)\}\s*\/>/,
     );
     // Exactly one mount, and the only block around it is that `{#if}`: a mount
     // nested under another condition, or a second mount elsewhere, could
     // unmount or remount a shown window (R1.2: once shown, it stays).
-    const markup = app.slice(app.indexOf("</script>"));
-    expect(markup.match(/<FirstRunModelPickerModal\b/g)).toHaveLength(1);
-    const mountAt = markup.indexOf("<FirstRunModelPickerModal");
-    const open: string[] = [];
-    for (const m of markup
-      .slice(0, mountAt)
-      .matchAll(
-        /\{#(if|each|await|key|snippet)\b[^}]*\}|\{\/(if|each|await|key|snippet)\}|\{:(else|then|catch)\b[^}]*\}/g,
-      )) {
-      if (m[1]) open.push(m[0]);
-      else if (m[2]) open.pop();
-      // An `{:else ...}` (or an await's `{:then}` / `{:catch}`) is recorded
-      // against the block on top of the stack: a mount inside a branch is not
-      // a mount inside the block's first arm.
-      else open[open.length - 1] += m[0];
-    }
-    // The app shell's own block, in its `{:else}` (which holds the whole app,
-    // the wizard included; `yjsSync.ready` goes false only at teardown), then
-    // the window's first arm: nothing else.
-    expect(open).toEqual(["{#if !yjsSync.ready}{:else}", "{#if wizardLifecycle.modelPickerOpen}"]);
+    // The blocks open around the one mount of `tag` in a component's markup.
+    const blocksAround = (src: string, tag: string): string[] => {
+      const markup = src.slice(src.indexOf("</script>"));
+      expect(markup.match(new RegExp(`<${tag}\\b`, "g")), tag).toHaveLength(1);
+      const mountAt = markup.indexOf(`<${tag}`);
+      const open: string[] = [];
+      for (const m of markup
+        .slice(0, mountAt)
+        .matchAll(
+          /\{#(if|each|await|key|snippet)\b[^}]*\}|\{\/(if|each|await|key|snippet)\}|\{:(else|then|catch)\b[^}]*\}/g,
+        )) {
+        if (m[1]) open.push(m[0]);
+        else if (m[2]) open.pop();
+        // An `{:else ...}` (or an await's `{:then}` / `{:catch}`) is recorded
+        // against the block on top of the stack: a mount inside a branch is not
+        // a mount inside the block's first arm.
+        else open[open.length - 1] += m[0];
+      }
+      return open;
+    };
+    // App mounts the dialogs once, in the app shell's own block's `{:else}`
+    // (which holds the whole app; `yjsSync.ready` goes false only at
+    // teardown), and never mounts the window itself.
+    expect(blocksAround(app, "AppDialogs")).toEqual(["{#if !yjsSync.ready}{:else}"]);
+    expect(app).not.toContain("<FirstRunModelPickerModal");
+    // Inside the dialogs, the window's own first arm: nothing else.
+    expect(blocksAround(dialogs, "FirstRunModelPickerModal")).toEqual([
+      "{#if wizardLifecycle.modelPickerOpen}",
+    ]);
   });
 
   it("the tutorial waits behind the window (R1.5)", () => {
@@ -406,10 +419,12 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     ].map((m) => `${m[1]} ${m[2].trim()}`);
     expect(writes.sort()).toEqual(["= false", "= true"]);
     expect(app).not.toContain("modelsReloadTriedThisConnection");
+    expect(dialogs).not.toContain("modelsReloadTriedThisConnection");
   });
 
   it("no longer derives the window from the registry", () => {
     expect(app).not.toMatch(/shouldShowModelPicker|resolveModelFirstRunNeeded/);
+    expect(dialogs).not.toMatch(/shouldShowModelPicker|resolveModelFirstRunNeeded/);
   });
 });
 

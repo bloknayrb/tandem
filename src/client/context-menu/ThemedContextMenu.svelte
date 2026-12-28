@@ -14,7 +14,7 @@ import {
   themedMenu,
 } from "./themed-menu.svelte";
 
-/** Mounted once, in App; draws the open menu of `themed-menu.svelte.ts`. */
+/** Mounted once, in AppDialogs; draws the open menu of `themed-menu.svelte.ts`. */
 interface Props {
   /** The document on screen. The menu's target is in it, so leaving it closes the menu. */
   documentId?: string | null;

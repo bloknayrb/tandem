@@ -20,6 +20,7 @@ import {
 import { SETTINGS_TAB_IDS, type SettingsTabId } from "../../src/client/settings/ids";
 import { ACP_ENABLED, CODEX_AGENT_ENABLED } from "../../src/shared/acp/contract";
 import { API_CODEX_WAKE } from "../../src/shared/codex/contract";
+import { readDialogsSource } from "../helpers/app-source";
 import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
 const env = vi.hoisted(() => ({ desktop: false, startup: "ok" as "ok" | "fails" | "pending" }));
@@ -370,7 +371,7 @@ describe("the eye button's mute, seen from Settings", () => {
   });
 });
 
-// Nothing mounts App in tests, so where its buttons lead is read from source.
+// Where App's buttons lead is read from source (the mount test drives few of them).
 describe("buttons outside Settings that open it", () => {
   const app = readFileSync("src/client/App.svelte", "utf8");
 
@@ -387,10 +388,20 @@ describe("buttons outside Settings that open it", () => {
       /openSection\(remedySection\(aiReadiness\.launcherRemedy\)\)\s*: openSection\(REMEDY_SECTION\[remedy\]\)/g,
       1,
     ],
-    ["the wizard's models row", /onSetupModels=\{\(\) => openSection\("local-models"\)\}/g, 1],
     ["the empty state", /onOpenSettings=\{\(\) => openSection\("document-sync"\)\}/g, 1],
   ])("%s", (_name, call, times) => {
     expect(app.match(call) ?? []).toHaveLength(times);
+  });
+
+  // The wizard is mounted by AppDialogs.svelte (tech-debt step D3.9), which
+  // App hands its own `openSection`.
+  it("the wizard's models row", () => {
+    const dialogs = readDialogsSource();
+    expect(
+      dialogs.match(/onSetupModels=\{\(\) => openSection\("local-models"\)\}/g) ?? [],
+    ).toHaveLength(1);
+    const mount = app.slice(app.indexOf("<AppDialogs"));
+    expect(mount.slice(0, mount.indexOf("/>"))).toContain("\n      {openSection}\n");
   });
 });
 

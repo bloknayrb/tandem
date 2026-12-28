@@ -13,7 +13,7 @@ interface Props {
   onToggle: () => void;
   onDismiss: (id: string) => void;
   onClear: () => void;
-  // Required (App is the only consumer): a row's action button is shown when
+  // Required (AppDialogs is the only consumer): a row's action button is shown when
   // resolveActivityAction(item) is non-null, so an optional/forgotten handler
   // would render a silently-dead button.
   onAction: (item: ActivityItem) => void;
@@ -119,7 +119,7 @@ let cascadeTimer: ReturnType<typeof setTimeout> | undefined;
 // row that hasn't changed since the user last looked.
 //
 // This Map is declared at component-instance scope, NOT inside the `{#each}`,
-// so it survives the tray-body remount: App.svelte mounts `<ActivityTray>`
+// so it survives the tray-body remount: AppDialogs.svelte mounts `<ActivityTray>`
 // unconditionally (only `open` toggles which markup renders inside it), so
 // this same Map instance lives across every close/reopen. Keyed by item id,
 // which `coalesceActivity` (useNotifications.svelte.ts) keeps stable across a

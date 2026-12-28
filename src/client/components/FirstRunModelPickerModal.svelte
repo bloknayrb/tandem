@@ -12,7 +12,7 @@
  * fails and the saved model is still in the list and still not the Default,
  * one `onNotify` notice follows the close, saying so.
  *
- * Mounted by `App.svelte` behind `wizardLifecycle.modelPickerOpen` (offered once, when the
+ * Mounted by `AppDialogs.svelte` behind `wizardLifecycle.modelPickerOpen` (offered once, when the
  * integration wizard closes after Claude was set up in it).
  *
  * Only local providers are listed (P4); the cloud branch below stays in source
@@ -44,7 +44,7 @@ import {
 interface Props {
   /** Fires after Save (success) or Skip. Caller should advance its state. */
   onComplete: () => void;
-  /** Raises a notice (App: `notifications.push`). Called at most once, after
+  /** Raises a notice (AppDialogs: `notifications.push`). Called at most once, after
    *  `onComplete`, when the window's set-default failed (ADR-039's title-chip
    *  amendment of 2026-11-18). */
   onNotify: (n: TandemNotification) => void;
