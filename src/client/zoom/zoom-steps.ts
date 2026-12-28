@@ -21,7 +21,7 @@ export type ZoomChange = "in" | "out" | "reset";
 
 /** The level closest to `zoom`: a version before 1.5 could save one that was never on screen (#2862). */
 export function nearestLevel(zoom: number): number {
-  if (!Number.isFinite(zoom)) return ZOOM_DEFAULT;
+  if (!(zoom > 0) || !Number.isFinite(zoom)) return ZOOM_DEFAULT;
   return ZOOM_LEVELS.reduce((best, level) =>
     Math.abs(level - zoom) < Math.abs(best - zoom) ? level : best,
   );

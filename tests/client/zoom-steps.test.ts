@@ -29,7 +29,7 @@ describe("zoom levels", () => {
   });
 
   it("take a level older versions saved to the nearest real one", () => {
-    expect([1.3, 0.7, 9, 0, Number.NaN].map(nearestLevel)).toEqual([1.25, 2 / 3, 2, 0.5, 1]);
+    expect([1.3, 0.7, 9, 0, Number.NaN].map(nearestLevel)).toEqual([1.25, 2 / 3, 2, 1, 1]);
     expect(zoomLabel(2 / 3)).toBe("67%");
   });
 });
@@ -134,7 +134,7 @@ describe("one owner of the window's zoom (#2862)", () => {
   });
 
   it("is started, shown and allowed", () => {
-    expect(SRC_FILES.get("src/client/App.svelte")).toContain("onMount(startWebViewZoom)");
+    expect(SRC_FILES.get("src/client/App.svelte")).toContain("onMount(() => startWebViewZoom(");
     expect(SRC_FILES.get("src/client/status/StatusBar.svelte")).toContain("<ZoomStatus />");
     const allowed = JSON.parse(readFileSync("src-tauri/capabilities/desktop.json", "utf-8"));
     expect(allowed.permissions).toContain("core:webview:allow-set-webview-zoom");

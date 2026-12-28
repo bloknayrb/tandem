@@ -17,16 +17,22 @@ import {
 
 let level = $state(ZOOM_DEFAULT);
 let available = $state(false);
+let changed = $state(false);
 
 /** The window's zoom, or null where Tandem has no say in it (a browser). */
 export function webViewZoom(): number | null {
   return available ? level : null;
 }
 
+/** The user has changed the zoom since the window opened. */
+export function webViewZoomChanged(): boolean {
+  return changed;
+}
+
 function readSaved(): number {
   try {
     const raw = localStorage.getItem(ZOOM_STORAGE_KEY);
-    return raw === null ? ZOOM_DEFAULT : nearestLevel(Number(raw));
+    return nearestLevel(Number(raw));
   } catch {
     return ZOOM_DEFAULT; // localStorage unavailable
   }
@@ -66,16 +72,23 @@ async function send(): Promise<void> {
 /** A step or a reset. Nothing in a browser, or at the end of the range. */
 export function changeWebViewZoom(change: ZoomChange): void {
   if (!available) return;
+  changed = true;
   level = changedLevel(level, change);
   // Even at 100%: Reset is the way out if the window ever disagrees.
   if (change === "reset") resend = true;
   void send();
 }
 
-/** Restore the saved zoom and take over its keys and Ctrl+scroll. App's `onMount`; returns the stop. */
-export function startWebViewZoom(): () => void {
+/**
+ * Restore the saved zoom and take over its keys and Ctrl+scroll. App's `onMount`;
+ * returns the stop. `isShortcut` says whether a key press is a shortcut the user
+ * chose: that wins, because a version before 1.5 let them choose what is a zoom
+ * key on their keyboard (`Ctrl+Shift+0` types `=` on a German one).
+ */
+export function startWebViewZoom(isShortcut: (e: KeyboardEvent) => boolean): () => void {
   if (!isTauriRuntime()) return () => {};
   available = true;
+  changed = false;
   // Even at 100%: a page that reloads keeps the zoom the window had.
   onScreen = null;
   level = readSaved();
@@ -84,7 +97,7 @@ export function startWebViewZoom(): () => void {
   const wheelStep = createWheelSteps();
   const onKeydown = (e: KeyboardEvent) => {
     const change = zoomKey(e);
-    if (!change) return;
+    if (!change || isShortcut(e)) return;
     e.preventDefault();
     e.stopPropagation();
     changeWebViewZoom(change);

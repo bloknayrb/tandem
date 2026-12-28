@@ -20,7 +20,7 @@ import {
   triggerSaveAs,
 } from "./actions/builtin.svelte.js";
 import { actionToast, mountActionExecutor } from "./actions/executor.js";
-import { effectiveBindingLabels } from "./actions/keybindings.js";
+import { effectiveBindingLabels, isCustomShortcut } from "./actions/keybindings.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
 import AiOffNotice from "./components/AiOffNotice.svelte";
@@ -304,7 +304,7 @@ const updaterBanner = createUpdaterBanner();
 // `setup()`, so it is reachable even on a boot where the sidecar never starts —
 // which is the boot it exists for.
 const pendingUpdateBanner = createPendingUpdateBanner();
-onMount(startWebViewZoom);
+onMount(() => startWebViewZoom((e) => isCustomShortcut(e, shortcutOverrides)));
 
 const openDocs = $derived(yjsSync.tabs.map((t) => ({ id: t.id, fileName: t.fileName })));
 

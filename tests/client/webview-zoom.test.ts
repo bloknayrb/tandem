@@ -13,7 +13,9 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ setZoom: env.setZoom }),
 }));
 
+import { isCustomShortcut } from "../../src/client/actions/keybindings.js";
 import { getActionsMap } from "../../src/client/actions/registry.svelte.js";
+import { buildOverrides } from "../../src/client/actions/shortcut-conflicts.js";
 import DisplayMenu from "../../src/client/shell/DisplayMenu.svelte";
 import { startWebViewZoom, webViewZoom } from "../../src/client/zoom/webview-zoom.svelte.js";
 import ZoomStatus from "../../src/client/zoom/ZoomStatus.svelte";
@@ -34,8 +36,8 @@ const press = (key: string, init: KeyboardEventInit = {}) => {
 };
 
 let stop = () => {};
-const start = () => {
-  stop = startWebViewZoom();
+const start = (isShortcut: (e: KeyboardEvent) => boolean = () => false) => {
+  stop = startWebViewZoom(isShortcut);
 };
 
 beforeEach(() => {
@@ -123,6 +125,25 @@ describe("the desktop window's zoom (#2862)", () => {
     expect(webViewZoom()).toBe(1);
   });
 
+  it("lets a shortcut the user chose have the key, whatever it types", () => {
+    const chosen = buildOverrides({
+      "comment-on-selection": { ctrlOrMeta: true, alt: false, shift: true, code: "Digit0" },
+    });
+    expect(chosen.size).toBe(1);
+    start((e) => isCustomShortcut(e, chosen));
+    // On a German keyboard.
+    expect(press("=", { code: "Digit0", shiftKey: true }).defaultPrevented).toBe(false);
+    expect(webViewZoom()).toBe(1);
+    press("+", { code: "BracketRight" });
+    expect(webViewZoom()).toBe(1.1);
+  });
+
+  it("starts at 100% from a saved zoom that is blank", async () => {
+    localStorage.setItem(ZOOM_STORAGE_KEY, "");
+    start();
+    await waitFor(() => expect(saved()).toBe("1"));
+  });
+
   it("leaves zoom to the browser outside the desktop app", async () => {
     env.desktop = false;
     start();
@@ -161,6 +182,37 @@ describe("where the zoom shows", () => {
     expect(queryByTestId("status-zoom-reset")).toBeNull();
     expect(webViewZoom()).toBe(1);
   });
+
+  it("says nothing when the saved zoom could not be restored", async () => {
+    localStorage.setItem(ZOOM_STORAGE_KEY, "1.25");
+    env.setZoom.mockRejectedValue(new Error("no"));
+    start();
+    const { getByTestId } = render(ZoomStatus);
+    await waitFor(() => expect(webViewZoom()).toBe(1));
+    await tick();
+    expect(getByTestId("status-zoom-live").textContent).toBe("");
+  });
+
+  it.each([true, false])(
+    "a reset from the keyboard keeps the focus (editor shown: %s)",
+    async (shown) => {
+      const bar = document.createElement("div");
+      bar.dataset.statusFocusRoot = "";
+      const editor = document.createElement("div");
+      editor.className = "tandem-editor";
+      for (const el of [bar, editor]) el.tabIndex = -1;
+      document.body.append(bar);
+      if (shown) document.body.append(editor);
+      start();
+      press("=");
+      const { getByTestId } = render(ZoomStatus, { target: bar });
+      getByTestId("status-zoom-reset").focus();
+      await fireEvent.click(getByTestId("status-zoom-reset"));
+      expect(document.activeElement).toBe(shown ? editor : bar);
+      bar.remove();
+      editor.remove();
+    },
+  );
 
   it("the Display menu stays open while its zoom items are used", async () => {
     start();
