@@ -12,6 +12,7 @@ import type { ConnectionStatus } from "../hooks/yjsSync.svelte";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { debounce } from "../utils/debounce";
 import type { AiNotice } from "../utils/license-ui";
+import ZoomStatus from "../zoom/ZoomStatus.svelte";
 import { agentIndicatorView } from "./acp-status-view";
 import type { AiChip, LauncherFailure } from "./ai-cta";
 import { AI_CTA, ctaHandler, TANDEM_CLAUDE_DOWN } from "./ai-cta";
@@ -574,6 +575,7 @@ function cycleWordMode() {
 
     {#if readOnlyDoc}<ReviewOnly doc={readOnlyDoc} />{/if}
   </div>
+  <ZoomStatus />
 
   {#if heldCount > 0}
     <!-- WS-A2: umbrella held signal. Amber like the per-card "Held" pill
@@ -590,10 +592,8 @@ function cycleWordMode() {
     </span>
   {/if}
 
-  <!-- Consolidated AI-connection indicator: the single home for AI-connection
-       state (replaces the old titlebar pill + the former "Assistant · idle"
-       segment). Full opacity so it's glanceable; the dot pulses only when a
-       live session is actively working (`aiAnimating`, latched to avoid strobe). -->
+  <!-- The single home for AI-connection state. Full opacity so it's glanceable;
+       the dot pulses only while a live session is working (`aiAnimating`). -->
   <!-- `role="img"` is required, not decoration: ARIA forbids an accessible name on
        a role-less div (role=generic), so a conforming screen reader DROPS the
        aria-label here and announces the visible text instead. Without the role,

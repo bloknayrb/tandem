@@ -133,7 +133,7 @@ export const DEFAULT_BINDINGS: Record<RemappableShortcutId, ShortcutChord> = {
  * just the canonical tuple). This list is only the reservations that live
  * OUTSIDE the matcher:
  *  1. Separate window listeners: tab-cycle (`useTabCycleKeyboard.svelte.ts`)
- *     and WebView zoom (`useWebViewZoom.svelte.ts`, Tauri-only). The zoom
+ *     and WebView zoom (`zoom/webview-zoom.svelte.ts`, Tauri-only). The zoom
  *     listener matches on `e.key`; we translate to `e.code`: Ctrl+0 → Digit0,
  *     zoom-in (`+`/`=`, incl. `Ctrl+Shift+=`) → Equal, zoom-out (`-`/`_`,
  *     incl. `Ctrl+Shift+-`) → Minus.
