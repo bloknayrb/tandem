@@ -105,7 +105,8 @@ export async function withoutSuspects(
   const retried = suspects.filter((s) => !isStopped(s));
   const recorded = noteReopening(
     retried.map((s) => s.filePath),
-    canTellUser ? [] : dropped.map((s) => s.filePath),
+    // Kept listed: deleting a session can fail, and one that is gone is dropped at the next start.
+    dropped.map((s) => s.filePath),
   );
   if (recorded || retried.length === 0) {
     return restore.filter((s) => !dropped.includes(s));

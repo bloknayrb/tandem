@@ -40,7 +40,7 @@ import {
   snapshotDirtyVersion,
 } from "../documents/dirty.js";
 import { warnIfTooLargeToReopen } from "../documents/file-size-notice.js";
-import { noteReopened } from "../documents/just-opened.js";
+import { settle } from "../documents/just-opened.js";
 import {
   type KeptBackup,
   reportKeptBackupOnFailure,
@@ -1975,7 +1975,7 @@ async function restoreSessions(
       // and a read-only tab (View Changelog) comes back writable.
       const opened = await openFromRestore({ filePath, readOnly });
       restoredCount++;
-      noteReopened(filePath);
+      settle(filePath);
       if (leavesEditsBehind(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
     } catch (err) {
       if (await settleFailedRestore(session, err, newest)) stranded.push({ filePath, err });

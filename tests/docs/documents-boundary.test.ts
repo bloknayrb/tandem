@@ -289,6 +289,7 @@ const FAN_IN = [
   "server/events/queue.ts -> server/documents/review-choice.ts (value) x1",
   "server/index.ts -> server/documents/closed-attribution.ts (value) x1",
   "server/mcp/direct-edit-recording.ts -> server/documents/direct-edits.ts (value) x1",
+  "server/listen-failure.ts -> server/documents/just-opened.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/just-opened.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/not-reopened.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/closed-attribution.ts (value) x1",

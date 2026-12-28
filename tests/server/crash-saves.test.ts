@@ -48,6 +48,7 @@ import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js
 import { activateDocument, openDocumentWhenReady } from "../../src/server/documents/registry.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
 import { saveChangedScratchpads } from "../../src/server/documents/scratchpad-saves.js";
+import { exitOnStartupFailure } from "../../src/server/listen-failure.js";
 import {
   closeDocumentById,
   getActiveDocId,
@@ -427,8 +428,70 @@ describe("saveForCrash", () => {
       expect(openPaths()).toEqual(["unsaved.md"]);
       expect(notices()).toEqual([expect.stringContaining("clean.md wasn't reopened")]);
       full.mockRestore();
+      // A later open writes the list again, and must not name it as one that was tried.
+      startCounting();
+      await open("later.md");
+      expect(await justOpened()).toMatchObject({ [path.join(dir, "clean.md")]: "opened" });
       await crashAndStart();
       expect(openPaths()).toContain("clean.md");
+      expect(notices()).toEqual([]);
+    });
+
+    it("gets no session until its open is recorded", async () => {
+      const full = vi.spyOn(syncFs, "renameSync").mockImplementation(() => {
+        throw new Error("full");
+      });
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      expect(await exists(sessionFile(filePath))).toBe(false);
+      full.mockRestore();
+      vi.advanceTimersByTime(2_000);
+      await saveForCrash();
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+      expect(await exists(sessionFile(filePath))).toBe(true);
+    });
+
+    it("is counted from when its tab shows, not from when the open began", async () => {
+      const filePath = path.join(dir, "slow.md");
+      await openDocumentWhenReady(
+        { id: "slow", filePath, format: "md", readOnly: false, source: "file" },
+        () => void vi.advanceTimersByTime(SETTLE_MS * 2),
+      );
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+      vi.advanceTimersByTime(SETTLE_MS);
+      expect(await justOpened()).toEqual({});
+    });
+
+    it("is counted again when a forced reload brings in new content", async () => {
+      const filePath = await openPath("a.md");
+      await settle();
+      await fs.writeFile(filePath, "# other\n");
+      await openFromDisk(filePath, { force: true });
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+    });
+
+    it("stays closed at the next start too when its session could not be deleted", async () => {
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      await crashAndStart();
+      const session = await fs.readFile(sessionFile(filePath));
+      await crashAndStart();
+      await fs.writeFile(sessionFile(filePath), session); // as if the delete had failed
+      await exitAndStart();
+      expect(openPaths()).toEqual([]);
+      expect(notices()).toHaveLength(1);
+    });
+
+    it("is still counted when start-up fails for another reason than a taken port", async () => {
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      await crashAndStart();
+      vi.spyOn(process, "exit").mockImplementation((() => endRunForTests("exit")) as never);
+      exitOnStartupFailure(Object.assign(new Error("x"), { syscall: "listen", port: 1 }));
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+      await start();
+      exitOnStartupFailure(new Error("a later step"));
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
     });
 
     it("is neither judged nor recorded by a second Tandem", async () => {

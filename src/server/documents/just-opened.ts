@@ -31,7 +31,7 @@ interface Entry {
   stage: Stage;
   /**
    * What a clean exit does: forget one opened in this `run`, try one `startup`
-   * reopened again, and leave one it kept `closed` for a start that can tell why.
+   * reopened again, and keep one it left `closed` until its session is gone.
    */
   by: "run" | "startup" | "closed";
   timer?: NodeJS.Timeout;
@@ -41,9 +41,16 @@ const entries = new Map<string, Entry>();
 /** Off until startup is over: what it reopens is not something the user just opened. */
 let counting = false;
 let exiting = false;
+/** The last write failed, so the file does not say what `entries` does. */
+let unwritten = false;
+
+function write(): boolean {
+  unwritten = !tryWrite();
+  return !unwritten;
+}
 
 /** Replace the list. False when it could not be written. */
-function write(): boolean {
+function tryWrite(): boolean {
   // A second Tandem must not write the files of the one that holds the store.
   if (exiting || isStoreReadOnly()) return true;
   try {
@@ -74,18 +81,26 @@ function add(filePath: string, stage: Stage, by: Entry["by"]): void {
   entries.set(filePath, { stage, by });
 }
 
-/** `filePath` has opened: it is known fine once it has stayed open. */
-function settle(filePath: string): void {
+/** `filePath` is open: it is known fine once it has stayed open. */
+export function settle(filePath: string): void {
   const entry = entries.get(filePath);
+  clearTimeout(entry?.timer);
   if (entry) entry.timer = setTimeout(() => forget(filePath), SETTLE_MS).unref();
 }
 
-/** The user, or an AI, opened `filePath`. */
+/** The user, or an AI, is opening `filePath`. Call `settle` once it is open. */
 export function noteOpened(filePath: string): void {
   if (!counting || isUploadPath(filePath)) return;
   add(filePath, "opened", "run");
-  settle(filePath);
   write();
+}
+
+/**
+ * May `filePath` get a session, which makes the next start reopen it? Not while
+ * the list can't be written, or one that stops Tandem would do so at every start.
+ */
+export function mayBeReopened(filePath: string): boolean {
+  return !unwritten || !entries.has(filePath) || write();
 }
 
 /** What the last run left. Nothing for a second Tandem: the list is about the first one. */
@@ -104,18 +119,20 @@ export function readJustOpened(): Map<string, Stage> {
   }
 }
 
-/** Startup is about to reopen `filePaths`, and leaves `closed` for later. False when that can't be recorded. */
-export function noteReopening(filePaths: string[], closed: string[] = []): boolean {
+/**
+ * Startup is about to reopen `filePaths`, and leaves `closed` closed. False when
+ * that can't be recorded: then none may be opened, and each keeps its one try.
+ */
+export function noteReopening(filePaths: string[], closed: string[]): boolean {
   for (const { timer } of entries.values()) clearTimeout(timer);
   entries.clear();
   for (const filePath of filePaths) add(filePath, "reopening", "startup");
   for (const filePath of closed) add(filePath, "reopening", "closed");
   process.off("exit", onExit).on("exit", onExit);
-  return write();
+  if (write()) return true;
+  for (const filePath of filePaths) add(filePath, "opened", "startup");
+  return false;
 }
-
-/** Startup reopened `filePath`. */
-export const noteReopened = settle;
 
 /** `filePath` was refused and Tandem is still running, so the attempt doesn't count. */
 export function noteRefused(filePath: string): void {

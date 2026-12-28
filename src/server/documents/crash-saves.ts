@@ -28,7 +28,7 @@ import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js"
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { saveDocumentSession } from "./autosave.js";
-import { SETTLE_MS, startCounting } from "./just-opened.js";
+import { mayBeReopened, SETTLE_MS, startCounting } from "./just-opened.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc, publishedRoomIds } from "./registry.js";
 import { saveIfChanged, TICK_MS, type Tracked } from "./scratchpad-saves.js";
 
@@ -92,7 +92,7 @@ async function saveFirst(id: string, state: OpenDoc, tracked: TrackedFile): Prom
   if ((await sessionNamesNewestFirst(filePath)).length > 0) return;
   // A rename moves the file and its session before the open document's path.
   if (await isMissing(filePath)) return;
-  if (!isStillOpenAs(id, filePath)) return;
+  if (!isStillOpenAs(id, filePath) || !mayBeReopened(filePath)) return;
   const first: Tracked = { changed: true, nextSaveAt: tracked.firstAt };
   await saveIfChanged(first, `the first session of ${id}`, async () => {
     await saveDocumentSession(id, state);
