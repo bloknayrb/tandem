@@ -17,13 +17,13 @@ import {
 import { closeMessageDeliveryRound } from "../events/delivery-state.js";
 import { recordPushConsumerEvent } from "../events/push-liveness.js";
 import { sseHandler } from "../events/sse.js";
+import { markUserChatRead } from "../inbox/chat.js";
 import { aiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
 import { sanitizeForLog } from "../log-sanitize.js";
 import { clearCtrlChatDurably } from "../session/manager.js";
 import { channelReplyGate, greetingTransportBound, type ReplyGate } from "../sessions/ownership.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import type { Handler } from "./api-routes.js";
-import { markUserChatRead } from "./awareness.js";
 import { smallBody } from "./body-parsers.js";
 import { getCurrentDoc, getOpenDocs } from "./document.js";
 import { isGreetingReply } from "./greeting-reply.js";

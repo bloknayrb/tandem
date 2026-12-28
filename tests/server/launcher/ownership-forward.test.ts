@@ -59,6 +59,13 @@ import {
   unsubscribe as unsubscribeEvents,
 } from "../../../src/server/events/queue.js";
 import type { TandemEvent } from "../../../src/server/events/types.js";
+import { ownershipChatSide } from "../../../src/server/inbox/chat-settle.js";
+import {
+  handOverDocumentInbox,
+  resetInbox,
+  setWaitingWrittenSinceForTests,
+} from "../../../src/server/inbox/state.js";
+import { documentWaiting } from "../../../src/server/inbox/waiting.js";
 import type { IntegrationsFile } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import type { RunFileAcl } from "../../../src/server/launcher/run-files.js";
@@ -68,17 +75,10 @@ import type { TandemPresenceSeam } from "../../../src/server/launcher/supervisor
 import type { Supervisor } from "../../../src/server/launcher/supervisor-types.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import { registerAnnotationTools } from "../../../src/server/mcp/annotations.js";
-import {
-  documentWaiting,
-  handOverDocumentInbox,
-  ownershipChatSide,
-  registerAwarenessTools,
-  resetInbox,
-  setWaitingWrittenSinceForTests,
-} from "../../../src/server/mcp/awareness.js";
 import { populateYDoc } from "../../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../../src/server/mcp/inbox-tools.js";
 import { handleClose } from "../../../src/server/mcp/routes/close.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME } from "../../../src/server/mcp/transport-registry.js";
 import {

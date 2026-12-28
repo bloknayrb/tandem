@@ -16,7 +16,7 @@ import { getOrCreateDocument } from "../yjs/provider.js";
  * Every write of an AI-authored row to CTRL_ROOM's chat map: the append, the
  * token stream and its fold, the removal of a local-model row, and the seam
  * that tells the supervisor a `tandem_reply` landed. Nothing here reads the
- * inbox; stamping a user message read stays with the inbox (`mcp/awareness.ts`).
+ * inbox; stamping a user message read stays with the inbox (`inbox/chat.ts`).
  */
 
 /** What `appendClaudeChatMessage` returns: the new message id, or the licence refusal. */
@@ -25,7 +25,7 @@ export type ClaudeChatAppend = { ok: true; id: string } | { ok: false; refusal: 
 /**
  * Listeners told whenever a Claude Code session's `tandem_reply` lands a chat
  * message (#2197): how the launcher supervisor learns its one-time greeting
- * reached the chat. Two `tandem_reply` tools reach here — the MCP tool (`mcp/awareness.ts`),
+ * reached the chat. Two `tandem_reply` tools reach here — the MCP tool (`mcp/inbox-tools.ts`),
  * and the channel shim's, through `/api/channel-reply` (the shim ships in the
  * plugin, so Tandem's own Claude can hold both). The local-model collaborator
  * also appends Claude chat but never notifies: it is not Tandem's Claude. The

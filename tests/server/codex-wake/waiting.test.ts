@@ -3,12 +3,9 @@ import type * as Y from "yjs";
 
 import { workWaitingFor } from "../../../src/server/codex-wake/waiting.js";
 import { addDoc, removeDoc } from "../../../src/server/documents/registry-testing.js";
-import {
-  documentWaiting,
-  ownershipChatSide,
-  resetInbox,
-  setWaitingWrittenSinceForTests,
-} from "../../../src/server/mcp/awareness.js";
+import { ownershipChatSide } from "../../../src/server/inbox/chat-settle.js";
+import { resetInbox, setWaitingWrittenSinceForTests } from "../../../src/server/inbox/state.js";
+import { documentWaiting } from "../../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../../src/server/mcp/document-service.js";
 import {

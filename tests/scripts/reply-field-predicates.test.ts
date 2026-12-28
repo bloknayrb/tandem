@@ -149,7 +149,7 @@ const ALLOWLIST: AllowRow[] = [
       "Builds a NEW row from a typed boolean option; it writes the marker, it reads no stored row.",
   },
   {
-    file: "src/server/mcp/awareness.ts",
+    file: "src/server/mcp/inbox-tools.ts",
     snippet: "replyTo, inProgress, documentId }, caller",
     count: 1,
     reason:

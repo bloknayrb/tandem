@@ -12,10 +12,10 @@
  * the chat map is undone (R4).
  *
  * While ownership is off nothing calls this: master's rule (`answeredChatIds`
- * in `awareness.ts`, with its received-sweep) stays.
+ * in `inbox/chat.ts`, with its received-sweep) stays.
  *
  * Imports types and the leaf `shared/sanitize.ts` only, so
- * `document-service.ts` (the boot's carried-over capture) and `awareness.ts`
+ * `document-service.ts` (the boot's carried-over capture) and the inbox
  * share it without a cycle.
  *
  * Chat rows are never sanitized, so `inProgress` and `superseded` are read

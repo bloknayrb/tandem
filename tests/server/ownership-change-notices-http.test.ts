@@ -14,7 +14,7 @@
 import type { Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDoc, removeDoc } from "../../src/server/documents/registry-testing.js";
-import { handOverDocumentInbox, resetInbox } from "../../src/server/mcp/awareness.js";
+import { handOverDocumentInbox, resetInbox } from "../../src/server/inbox/state.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";

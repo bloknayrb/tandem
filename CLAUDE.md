@@ -175,7 +175,7 @@ Code offers a Monitor tool"* rather than promising one, never "upgrading will no
 
 Entry points worth knowing without opening the map: `src/cli/index.ts` (the `tandem` command),
 `src/server/index.ts` (port binding, console redirect), `src/server/mcp/` (tools, `api-routes.ts`,
-`document-service.ts`), `src/server/positions.ts` (`validateRange`, `anchoredRange`,
+`document-service.ts`), `src/server/inbox/` (what `tandem_checkInbox` works from), `src/server/positions.ts` (`validateRange`, `anchoredRange`,
 `refreshRange`), `src/server/events/` (queue + SSE fan-out; `shouldForwardExternally` is the Solo
 gate), `src/server/file-watcher.ts` (the `watchFile` / `suppressNextChange` / `recordSelfWrite` /
 `rearmWatch` seam — four `src` importers, and widely `vi.mock`ed in tests), `src/server/launcher/`

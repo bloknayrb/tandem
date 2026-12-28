@@ -29,10 +29,10 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 
 import type { Request, Response } from "express";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
-import { registerAwarenessTools } from "../../src/server/mcp/awareness.js";
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { restoreOpenDocuments } from "../../src/server/mcp/document-service.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import { handleNotifyStream } from "../../src/server/mcp/routes/notify-stream.js";

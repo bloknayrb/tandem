@@ -91,7 +91,7 @@ export function registerTestCallerRecord(): void {
     // Imported here, not at the top: a static import of the inbox from this
     // shared helper loads the MCP tool modules before a suite's hoisted
     // `vi.mock` factories can initialise (`convert-error-mapping.test.ts`).
-    const { ownershipChatSide } = await import("../../src/server/mcp/awareness.js");
+    const { ownershipChatSide } = await import("../../src/server/inbox/chat-settle.js");
     setOwnershipChatSide(ownershipChatSide);
     // The delivery-round seam (#2358, the delivery-rounds PR; review round 1,
     // item 4), as `index.ts` wires it: flag on these suites then run keyed

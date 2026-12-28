@@ -86,21 +86,21 @@ describe("AI surface inventory (#1346 discovery)", () => {
       // #1123 part B, R11: Tandem's line at the user's own switch back to
       // Claude, a notice routed through the choke point (licence-refused).
       "src/server/local-period-wiring.ts",
-      // `tandem_reply`, pinned to one call below.
-      "src/server/mcp/awareness.ts",
       "src/server/mcp/channel-routes.ts",
+      // `tandem_reply`, pinned to one call below.
+      "src/server/mcp/inbox-tools.ts",
     ]);
 
     // A file in that list is not enough for the module that registers
     // `tandem_reply`: a SECOND chat write added there, the likeliest place for
     // one, would leave the list unchanged. So count its call sites, and pin
     // which tool the one call belongs to.
-    const awareness = stripComments(read("src", "server", "mcp", "awareness.ts"));
+    const awareness = stripComments(read("src", "server", "mcp", "inbox-tools.ts"));
     const callSites = awareness.match(/\bappendClaudeChatMessage\s*\(/g) ?? [];
     expect(
       callSites.length,
       [
-        "awareness.ts gained (or lost) an appendClaudeChatMessage call. A new one is a",
+        "mcp/inbox-tools.ts gained (or lost) an appendClaudeChatMessage call. A new one is a",
         "new AI chat write; add it to the 'AI surfaces' table in docs/licensing-explained.md.",
       ].join(" "),
     ).toBe(1);

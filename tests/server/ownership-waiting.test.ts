@@ -39,17 +39,15 @@ import { setChatClientWritesUndone } from "../../src/server/chat-client-writes.j
 import { setChatRowsDeletedListener } from "../../src/server/chat-row-deletions.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
 import {
-  documentWaiting,
   handOverDocumentInbox,
-  oldestDocumentWaiting,
-  ownershipChatSide,
-  registerAwarenessTools,
   resetInbox,
   setInboxResponseCorruptorForTests,
   setWaitingWrittenSinceForTests,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/state.js";
+import { documentWaiting, oldestDocumentWaiting } from "../../src/server/inbox/waiting.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { YDocStore } from "../../src/server/mcp/document-store.js";
@@ -59,6 +57,7 @@ import {
   isDocumentWaiting,
   oldestDocumentWaitingAt,
 } from "../../src/server/mcp/inbox-selection.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import {
   checkInboxOutputShape,
   checkInboxOwnershipShape,

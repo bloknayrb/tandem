@@ -25,18 +25,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { z } from "zod";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
 import {
   handOverDocumentInbox,
-  ownershipChatSide,
-  registerAwarenessTools,
   resetInbox,
   setInboxResponseCorruptorForTests,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/state.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { YDocStore } from "../../src/server/mcp/document-store.js";
 import { decodeCursor, deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import {
   checkInboxOutputShape,
   checkInboxOwnershipShape,

@@ -23,15 +23,15 @@ import type * as Y from "yjs";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
   CHECK_INBOX_DESCRIPTION,
   CHECK_INBOX_DESCRIPTION_OWNED,
-  registerAwarenessTools,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/response-text.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import {
   callerOwnerInfo,

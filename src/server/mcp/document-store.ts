@@ -124,7 +124,7 @@ interface SelectionRecord {
  * **There is no `DocumentStore` interface any more (Unit 8j).** It had zero
  * importers anywhere in `src/` or `tests/` — every consumer either called
  * {@link getDocumentStore}, which returns this class, or constructed it
- * directly. It was also already dead as a type: `awareness.ts` reads
+ * directly. It was also already dead as a type: the inbox reads
  * `store.documentId`, declared here and never on the interface, so returning
  * the concrete class was the only reason that compiled. A one-implementation
  * interface nothing imports is documentation wearing a type's clothes.

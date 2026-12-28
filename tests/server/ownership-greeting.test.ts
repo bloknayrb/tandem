@@ -20,13 +20,14 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onTandemReply } from "../../src/server/chat/writes.js";
-import { registerAwarenessTools, resetInbox } from "../../src/server/mcp/awareness.js";
+import { resetInbox } from "../../src/server/inbox/state.js";
 import { registerChannelRoutes } from "../../src/server/mcp/channel-routes.js";
 import {
   type GreetingReplyQuery,
   resetGreetingReplyClassifierForTesting,
   setGreetingReplyClassifier,
 } from "../../src/server/mcp/greeting-reply.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import {
   noteTransportRegistered,
   resetOwnershipForTests,

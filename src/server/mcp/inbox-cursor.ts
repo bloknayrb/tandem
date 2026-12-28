@@ -367,8 +367,9 @@ export class DeliveryRegistry {
    *
    * Never the chat scope: a chat entry carries `received` and hand-out
    * tokens, which only `reset` may forget. Two callers, both in
-   * `awareness.ts`: the ownership handover (`handOverDocumentInbox`) and the
-   * scope PR's undo of a failed or unclaimed poll (`undoPassOn`).
+   * the inbox: the ownership handover (`handOverDocumentInbox`, `inbox/state.ts`)
+   * and the scope PR's undo of a failed or unclaimed poll (`undoPassOn`,
+   * `inbox/ledgers.ts`).
    */
   retireWhere(scope: string, drop: (entry: RegistryEntry) => boolean): number {
     if (scope === CHAT_SCOPE) return 0;
@@ -470,7 +471,7 @@ export const deliveryRegistry = new DeliveryRegistry();
 
 /**
  * The registry base of a document item: a user comment's or a user reply's
- * ledger key (`awareness.ts`' `ledgerKey` delegates here, so the format has
+ * ledger key (`inbox/state.ts`' `ledgerKey` delegates here, so the format has
  * one spelling).
  */
 export function documentItemKey(documentId: string, itemId: string): string {

@@ -16,7 +16,7 @@
  * confirmed received, so it still counts as waiting.
  *
  * **A separate pure function, not the collector.** The inbox's own collector
- * (`awareness.ts`) writes as it selects (ledgers, range refreshes, quiet
+ * (`inbox/collect-document.ts`) writes as it selects (ledgers, range refreshes, quiet
  * records), so this restates its selection over plain inputs and is held to
  * it by `tests/server/ownership-waiting.test.ts`'s agreement table, which
  * compares this answer with a real fresh poll, world by world.
@@ -54,7 +54,7 @@
  *
  * **The chat half (Ruling K applied to chat).** A user chat message is
  * waiting when a fresh cursor reader for Tandem's Claude would be handed it.
- * The cursor collector (`collectCursorChat` in `awareness.ts`) tests, in
+ * The cursor collector (`collectCursorChat` in `inbox/chat.ts`) tests, in
  * order: the author, the handled set (`settledChatIds`), local-period chat,
  * the ownership scope, "owed" (for a null mark and an empty `held`, that is
  * `!msg.read`: no registry entry is consulted) and the item schema
@@ -96,7 +96,7 @@ export interface DocumentWaitingInput {
    * a final Claude reply on the item's thread lists it — kind `"a"` for the
    * user comment `id` at version `editedAt` (its `c:` key), kind `"r"` for the
    * user reply `id` (version 0). A handled item never waits, exactly as the
-   * poll's collectors never hand it out (`awareness.ts`' `HandledThreadLedger`
+   * poll's collectors never hand it out (`inbox/ledgers.ts`' `HandledThreadLedger`
    * and `HandledReplyLedger`, the same answer). Unset, nothing is handled.
    */
   readonly isHandled?: (kind: "a" | "r", id: string, editedAt: number) => boolean;

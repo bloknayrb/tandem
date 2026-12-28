@@ -34,20 +34,20 @@ import { setChatClientWritesUndone } from "../../src/server/chat-client-writes.j
 import { setChatRowsDeletedListener } from "../../src/server/chat-row-deletions.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
+import { unansweredUserChatKeys } from "../../src/server/inbox/chat.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
 import {
   handOverDocumentInbox,
-  ownershipChatSide,
-  registerAwarenessTools,
   resetInbox,
   setChatCommitFaultForTests,
   setInboxResponseCorruptorForTests,
-  unansweredUserChatKeys,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/state.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { settledChatIds } from "../../src/server/mcp/chat-handled.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs, restoreCtrlSession } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import {
   checkInboxOutputShape,
   checkInboxOwnershipShape,

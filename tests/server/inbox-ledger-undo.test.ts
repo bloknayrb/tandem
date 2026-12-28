@@ -18,7 +18,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { processInboxAnnotations } from "../../src/server/mcp/awareness.js";
+import { processInboxAnnotations } from "../../src/server/inbox/annotations.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser } from "../../src/shared/origins.js";
 import type { Annotation } from "../../src/shared/types.js";

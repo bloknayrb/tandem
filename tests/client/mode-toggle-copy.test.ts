@@ -10,7 +10,7 @@ import ModeToggle from "../../src/client/editor/toolbar/ModeToggle.svelte";
  * "your AI pauses and won't see your comments or edits until you switch back to
  * Tandem" was wrong twice over. **Chat is delivered in both directions
  * regardless of mode** (`queue.ts#shouldForwardExternally` returns true for
- * `chat:message` before it reads the mode at all, and `awareness.ts`'s
+ * `chat:message` before it reads the mode at all, and the inbox's
  * `chatMessages` bucket has no mode gate), and the DOCUMENT is ungated on every
  * pull surface — `tandem_getTextContent`, `tandem_getContext` and
  * `tandem_search` all read it in Solo. What Solo actually holds is the user's

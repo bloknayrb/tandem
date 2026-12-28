@@ -33,17 +33,17 @@ import {
   unsubscribe,
 } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
-import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
-  documentWaiting,
   handOverDocumentInbox,
-  registerAwarenessTools,
   resetInbox,
   setWaitingWrittenSinceForTests,
-} from "../../src/server/mcp/awareness.js";
+} from "../../src/server/inbox/state.js";
+import { documentWaiting } from "../../src/server/inbox/waiting.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry, documentItemKey } from "../../src/server/mcp/inbox-cursor.js";
+import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import { handleModeRelease } from "../../src/server/mcp/routes/mode-release.js";
 import {

@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { processInboxAnnotations } from "../../../../../src/server/mcp/awareness.js";
+import { processInboxAnnotations } from "../../../../../src/server/inbox/annotations.js";
 import type { Annotation } from "../../../../../src/shared/types.js";
 
 const base: Annotation = {

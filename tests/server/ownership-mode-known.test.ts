@@ -26,11 +26,9 @@ import {
   reattachCtrlObservers,
   resetForTesting,
 } from "../../src/server/events/queue.js";
-import {
-  documentWaiting,
-  ownershipChatSide,
-  setWaitingWrittenSinceForTests,
-} from "../../src/server/mcp/awareness.js";
+import { ownershipChatSide } from "../../src/server/inbox/chat-settle.js";
+import { setWaitingWrittenSinceForTests } from "../../src/server/inbox/state.js";
+import { documentWaiting } from "../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import {
