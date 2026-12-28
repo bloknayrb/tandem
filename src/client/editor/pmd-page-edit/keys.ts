@@ -300,8 +300,10 @@ function tailKept(tr: Transaction, t: TailedBlock): boolean {
   const node = end.deleted ? null : tr.doc.resolve(end.pos).nodeBefore;
   if (!node || !node.hasMarkup(t.node.type, t.node.attrs) || !node.textContent.endsWith(t.tail))
     return false;
-  // The id alone in a new block (a split just before it) has left its text.
-  return node.textContent !== t.tail || t.node.textContent === t.tail;
+  // The id alone in a new block, or behind nothing but spaces (a split just
+  // before it, or at the last word's end), has left its text.
+  const before = (n: { textContent: string }) => n.textContent.slice(0, -t.tail.length).trim();
+  return before(node) !== "" || before(t.node) === "";
 }
 
 /**
@@ -312,13 +314,22 @@ function tailKept(tr: Transaction, t: TailedBlock): boolean {
 export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Transaction | null {
   const { empty, head } = state.selection;
   if (!empty) return null;
-  const b = blocks.find(
-    (k) => k.model.drawn < k.model.length && head === k.pos + 1 + k.model.drawn,
-  );
+  // Anywhere from the last drawn word's end (where End stops) to the drawn end.
+  const b = blocks.find((k) => {
+    if (k.model.drawn >= k.model.length) return false;
+    const off = head - k.pos - 1;
+    return off >= lastWordEnd(k.model) && off <= k.model.drawn;
+  });
   const node = b && state.doc.nodeAt(b.pos);
   const para = state.schema.nodes.paragraph;
   if (!b || !node || !para) return null;
   const after = b.pos + node.nodeSize;
   const tr = state.tr.insert(after, para.create());
   return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+}
+
+/** The end of a model's last drawn word (its drawn end when it has none). */
+function lastWordEnd(model: ModelBlock): number {
+  const words = model.lines.at(-1)?.words;
+  return words?.length ? words[words.length - 1].to : model.drawn;
 }

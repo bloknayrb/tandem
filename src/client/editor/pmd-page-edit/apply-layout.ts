@@ -73,7 +73,9 @@ async function livePages(
   const pages = answer.pages;
   if (!offeredTo(pages, engine)) return "not-offered";
   // Rule 1: only a layout of the editor's own text, merged and with no conflict.
-  if (!pages.live || pages.unmerged || !pages.hits) return "not-live";
+  if (!pages.live || pages.unmerged) return "not-live";
+  // No hit data: nothing to pair words against, for this layout.
+  if (!pages.hits) return "not-offered";
   return pages;
 }
 
@@ -165,6 +167,9 @@ async function loadAllRuns(
     const count = Math.min(RUN_PAGES_PER_ASK, pageCount - from);
     const r = await loadRuns(documentId, key, from, count, fetch, true);
     if (!r || r.key !== key) return null;
+    // Every span answers from one record: different (or emptied) faces mean
+    // the record changed between them (a conflict now, the word cap).
+    if (first && JSON.stringify(r.faces) !== JSON.stringify(first.faces)) return null;
     first ??= r;
     for (const b of r.blocks) if (!blocks.has(b.ordinal)) blocks.set(b.ordinal, b);
   }

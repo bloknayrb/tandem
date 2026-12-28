@@ -187,7 +187,8 @@ describe("what the reader cannot see", () => {
     // Enter at its start puts a block before it; a split mid-text keeps the
     // id in the part that ends with it.
     expect(keepsHidden(ts.tr.split(1), [], tails)).toBe(true);
-    expect(keepsHidden(ts.tr.split(2), [], tails)).toBe(true);
+    expect(keepsHidden(ts.tr.split(2), [], tails)).toBe(true); // "A" | "b {#x}"
+    expect(keepsHidden(ts.tr.split(3), [], tails)).toBe(false); // "Ab" | " {#x}": only a space
     expect(keepsHidden(ts.tr.delete(4, 6), [], tails)).toBe(false);
     expect(keepsHidden(ts.tr.delete(0, 9), [], tails)).toBe(true);
   });
@@ -198,7 +199,10 @@ describe("what the reader cannot see", () => {
     expect(tr?.doc.child(0).textContent).toBe("Ab {#x}");
     expect(tr?.doc.child(1).content.size).toBe(0);
     expect(tr?.selection.head).toBe(10);
+    // From the last word's end ("Ab", where End stops) too.
     const at3 = EditorState.create({ doc: d, selection: TextSelection.create(d, 3) });
-    expect(enterAtTail(at3, [{ pos: 0, model: tailed }])).toBeNull();
+    expect(enterAtTail(at3, [{ pos: 0, model: tailed }])?.doc.child(0).textContent).toBe("Ab {#x}");
+    const at2 = EditorState.create({ doc: d, selection: TextSelection.create(d, 2) });
+    expect(enterAtTail(at2, [{ pos: 0, model: tailed }])).toBeNull();
   });
 });

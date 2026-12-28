@@ -7,7 +7,14 @@ import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
 import type { DocListEntry } from "../types.js";
 import { windowEngine } from "../utils/pmd-faces.js";
-import { blockAt, blockMap, pagesNotices, pathPosition, REFUSAL_TEXT } from "../utils/pmd-pages.js";
+import {
+  blockAt,
+  blockMap,
+  type PmdPages,
+  pagesNotices,
+  pathPosition,
+  REFUSAL_TEXT,
+} from "../utils/pmd-pages.js";
 import {
   type PmdViewMode,
   pmdPagesMode,
@@ -177,25 +184,43 @@ $effect(() => {
     media?.removeEventListener("change", read);
   };
 });
-const canEdit = $derived(editOffered(pages, engine, scale));
+// While editing on the page, the last answer stands when the session drops
+// one (a refusal mid-typing): the mode asks for its own layout and retries
+// its own refusals, so it, not this view, decides when to give up.
+let keptPages = $state<PmdPages | null>(null);
+let keptFor: PmdPagesSession | null = null;
+$effect(() => {
+  const p = pages;
+  const s = session;
+  if (p) keptPages = p;
+  else if (mode !== "edit" || s !== keptFor) keptPages = null;
+  keptFor = s;
+});
+const known = $derived(pages ?? keptPages);
+const canEdit = $derived(editOffered(known, engine, scale));
 let editNote = $state("");
 $effect(() => {
-  if (mode === "edit" && !canEdit && pages) {
-    editNote = !offeredTo(pages, engine)
+  if (mode === "edit" && !canEdit && known) {
+    editNote = !offeredTo(known, engine)
       ? "Editing on the page isn't available for this document now."
-      : pages.pages > MAX_UNDERLAY_PAGES
+      : known.pages > MAX_UNDERLAY_PAGES
         ? TOO_LONG_NOTE
-        : pageCountOffered(pages)
+        : pageCountOffered(known)
           ? "Editing on the page isn't available at this zoom."
           : "Editing on the page isn't available for this document now.";
     setMode("text");
-  } else if (mode === "edit" && !pages && refusal && refusal !== "unavailable") {
-    // ("unavailable" retries on its own: a worker or server restart.)
-    // The session dropped its answer (the file can no longer be laid out).
+  } else if (mode === "edit" && !known && refusal && refusal !== "unavailable") {
+    // A document reopened in the mode whose first answer is refused: no
+    // mode has run to retry it. ("unavailable" retries on its own.)
     editNote = "This page couldn't be laid out for editing, so it's back in the Text view.";
     setMode("text");
   }
 });
+/** The user's own pick of a view: an old note about the mode no longer applies. */
+function pick(next: PmdViewMode): void {
+  editNote = "";
+  setMode(next);
+}
 $effect(() => {
   // canEdit too: a document reopened in "edit" waits for its pages answer.
   if (mode !== "edit" || !canEdit || !editor || editor.isDestroyed) return;
@@ -374,14 +399,14 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
       type="button"
       data-testid="pmd-view-switch-text"
       aria-pressed={mode === "text"}
-      onclick={() => setMode("text")}>Text</button
+      onclick={() => pick("text")}>Text</button
     >
     <button
       type="button"
       data-testid="pmd-view-switch-pages"
       aria-pressed={mode === "pages"}
       title={beside ? "See the pages beside the text" : "See the pages"}
-      onclick={() => setMode("pages")}>Pages</button
+      onclick={() => pick("pages")}>Pages</button
     >
     {#if canEdit || mode === "edit"}
       <button
@@ -389,7 +414,7 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
         data-testid="pmd-view-switch-edit"
         aria-pressed={mode === "edit"}
         title="Edit the text where it sits on its pages"
-        onclick={() => setMode("edit")}>Edit on page</button
+        onclick={() => pick("edit")}>Edit on page</button
       >
     {/if}
   </div>

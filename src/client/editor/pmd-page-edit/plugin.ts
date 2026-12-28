@@ -125,6 +125,9 @@ export const MODE_CSS = `
 .${PE_ON} > .pmd-pe-block {
   margin-left: 0 !important; margin-right: 0 !important; margin-bottom: 0 !important;
   padding: 0 !important;
+  /* The glyphs' own advances: no heading tracking from the editor or a theme
+     (the gaps carry their own letter-spacing, on their own characters). */
+  letter-spacing: 0 !important; word-spacing: normal !important;
 }
 .${PE_ON} .pmd-pe-block :is(code, strong, em, a, s, u, mark) {
   padding: 0 !important; margin: 0 !important; border: 0 !important;
@@ -583,8 +586,9 @@ class PageEditView {
     const paired = pairedBlocks(view.state.doc, layout.applied);
     const live = new Set(paired.map((b) => b.prefix));
     for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
-    this.flow.replaceSync(flowSheetText(flowingRuns(layout, st.flowing, live)));
     try {
+      // Inside: a run's CSS refused here clears the layout through onFail.
+      this.flow.replaceSync(flowSheetText(flowingRuns(layout, st.flowing, live)));
       this.showFrame(view, u);
       this.attach();
       const res = runPass(
@@ -645,7 +649,12 @@ class PageEditView {
       if (this.shown) releaseUnderlay(this.shown);
       this.shown = u;
       const all = u.pages.length * (u.height + u.gap);
-      this.frame.replaceSync(cssRule("frame", PE_ON, frameCss(u.width, all)));
+      // Also under the paged editor's own sizing rule, which an unscoped
+      // rule loses to (two classes against one).
+      const decls = frameCss(u.width, all);
+      this.frame.replaceSync(
+        cssRule("frame", PE_ON, decls) + cssRule("frame", PE_ON, decls, "tandem-paged"),
+      );
     }
     this.layer.show(view, u);
   }
