@@ -2,6 +2,7 @@
 
 import { docIdFromPath } from "../mcp/document-model.js";
 import { deleteSession, type SessionFileEntry, touchSession } from "../session/manager.js";
+import { noteRefused } from "./just-opened.js";
 
 /**
  * Reopen failures that can clear on their own, and so earn a `touchSession`
@@ -42,6 +43,7 @@ export async function settleFailedRestore(
   windowAnchor: number,
 ): Promise<boolean> {
   const { filePath, holdsUnsavedWork } = session;
+  noteRefused(filePath);
   const code = (err as NodeJS.ErrnoException).code ?? "";
   if (TRANSIENT_RESTORE_ERRORS.has(code)) {
     console.error("[Tandem] Failed to restore %s:", filePath, err);

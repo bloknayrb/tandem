@@ -46,6 +46,7 @@ import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
+import { noteReplacing, settle } from "./just-opened.js";
 import { syncFileComments } from "./pmd-comments-in.js";
 import { notifyReloadIssues, reloadTargetLost } from "./populate.js";
 import {
@@ -181,6 +182,7 @@ export function swapContent(
   },
 ): void {
   const adapter = getAdapter(prepared.format);
+  noteReplacing(filePath);
   // Single transaction: capture annotation ranges, clear awareness,
   //    repopulate content, remap annotations. `withReload`: channel skips,
   //    durable-sync persists, the tombstone observer records — file-watcher
@@ -354,6 +356,7 @@ export async function reloadFromDisk(
       : await fs.readFile(resolvedPath, "utf-8");
     const reloadAdapter = getAdapter(format);
     const checked = opts?.checked;
+    noteReplacing(filePath);
     const reuse = checked !== undefined && sameContent(checked.source, fileContent);
     const reloadPrepared = reuse ? checked.prepared : await reloadAdapter.parse(fileContent);
     // #1982: refuse before the swap when the post-swap state would not fit one
@@ -382,6 +385,7 @@ export async function reloadFromDisk(
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;
   } finally {
+    settle(filePath);
     releaseReloadGuard(id);
   }
 }

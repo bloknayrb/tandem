@@ -280,6 +280,7 @@ const FAN_IN = [
   // The permission card names the file an open would really reach, so it asks
   // the opener's own resolver instead of repeating it.
   "server/acp/permission-view.ts -> server/documents/open.ts (value) x1",
+  "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/crash-saves.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/dirty.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
@@ -289,6 +290,9 @@ const FAN_IN = [
   "server/events/queue.ts -> server/documents/review-choice.ts (value) x1",
   "server/index.ts -> server/documents/closed-attribution.ts (value) x1",
   "server/mcp/direct-edit-recording.ts -> server/documents/direct-edits.ts (value) x1",
+  "server/listen-failure.ts -> server/documents/just-opened.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/just-opened.ts (value) x1",
+  "server/mcp/document-service.ts -> server/documents/not-reopened.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/closed-attribution.ts (value) x1",
   "server/mcp/routes/sessions.ts -> server/documents/closed-attribution.ts (value) x1",
   // #2610: the md adapter's parse skips the (bounded but costly) parse when the
@@ -298,6 +302,7 @@ const FAN_IN = [
   // The .pmd adapter caps the blocks its worker may read by the same floor.
   "server/file-io/pmd-adapter.ts -> server/documents/block-count.ts (value) x1",
   "server/index.ts -> server/documents/crash-saves.ts (value) x1",
+  "server/index.ts -> server/documents/just-opened.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
@@ -782,6 +787,15 @@ const FAN_OUT = [
   // #2361: a scratchpad's session is its only copy, so it is saved within
   // seconds of a change and reopened at startup, with its replies' trust.
   "server/documents/open.ts -> server/annotations/thread-answers-trust.ts (value) x1",
+  // #2900: which files were opened only seconds ago, and the ones startup then leaves closed.
+  "server/documents/just-opened.ts -> server/annotations/store.ts (value) x1",
+  "server/documents/just-opened.ts -> server/file-io/publish-file.ts (value) x1",
+  "server/documents/just-opened.ts -> server/platform.ts (value) x1",
+  "server/documents/just-opened.ts -> shared/paths.ts (value) x1",
+  "server/documents/not-reopened.ts -> server/session/manager.ts (value) x1",
+  "server/documents/not-reopened.ts -> server/startup-notices.ts (value) x1",
+  "server/documents/not-reopened.ts -> shared/constants.ts (value) x1",
+  "server/documents/not-reopened.ts -> shared/utils.ts (value) x1",
   "server/documents/crash-saves.ts -> server/annotations/store.ts (value) x1",
   "server/documents/crash-saves.ts -> server/platform.ts (value) x1",
   "server/documents/crash-saves.ts -> server/session/manager.ts (value) x1",
