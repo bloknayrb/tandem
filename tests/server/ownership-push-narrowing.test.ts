@@ -54,28 +54,32 @@ import { documentWaiting } from "../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { inboxOwnership } from "../../src/server/ownership/gates.js";
 import {
-  inboxOwnership,
-  keyedDeliveryRounds,
   noteTransportChanged,
   noteTransportRegistered,
-  type OwnershipChatSide,
-  pushStreamAdmits,
-  resetOwnershipForTests,
-  setDocOwner,
+  setOwnSpawnSource,
+} from "../../src/server/ownership/lifecycle.js";
+import { pushStreamAdmits } from "../../src/server/ownership/published.js";
+import { keyedDeliveryRounds } from "../../src/server/ownership/records.js";
+import {
   setGraceMsForTests,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setOwnershipFrameSink,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
-  setOwnSpawnSource,
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
+} from "../../src/server/ownership/seams.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import {
+  type OwnershipChatSide,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { parseTandemEvent } from "../../src/shared/events/types.js";

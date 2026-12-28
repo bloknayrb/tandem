@@ -10,22 +10,36 @@ const ownership = vi.hoisted(() => ({
   requestWake: () => {},
   startOrWake: (_cause: string) => {},
 }));
-vi.mock("../../../src/server/sessions/ownership.js", async (load) => ({
-  ...(await load<object>()),
-  noteTandemPresence: (on: boolean) => ownership.presence.push(on),
-  noteTandemRunStart: () => {
-    ownership.runStart += 1;
-  },
-  setTandemPresenceSource: (source: () => boolean) => {
-    ownership.present = source;
-  },
-  setRequestWakeSink: (sink: () => void) => {
-    ownership.requestWake = sink;
-  },
-  setStartOrWakeSink: (sink: (cause: string) => void) => {
-    ownership.startOrWake = sink;
-  },
-}));
+// Three files, one mock each. They go through `forwardingMock`: `seams.ts` exports variables it
+// reassigns, and a spread of the real module would freeze them for every other ownership file.
+vi.mock("../../../src/server/ownership/seams.js", async (load) => {
+  const { forwardingMock } = await import("../../helpers/forwarding-mock.js");
+  return forwardingMock(await load<object>(), {
+    setTandemPresenceSource: (source: () => boolean) => {
+      ownership.present = source;
+    },
+    setRequestWakeSink: (sink: () => void) => {
+      ownership.requestWake = sink;
+    },
+    setStartOrWakeSink: (sink: (cause: string) => void) => {
+      ownership.startOrWake = sink;
+    },
+  });
+});
+vi.mock("../../../src/server/ownership/changes.js", async (load) => {
+  const { forwardingMock } = await import("../../helpers/forwarding-mock.js");
+  return forwardingMock(await load<object>(), {
+    noteTandemPresence: (on: boolean) => ownership.presence.push(on),
+  });
+});
+vi.mock("../../../src/server/ownership/published.js", async (load) => {
+  const { forwardingMock } = await import("../../helpers/forwarding-mock.js");
+  return forwardingMock(await load<object>(), {
+    noteTandemRunStart: () => {
+      ownership.runStart += 1;
+    },
+  });
+});
 
 import {
   createAcpSettingsStore,

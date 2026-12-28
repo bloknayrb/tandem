@@ -34,6 +34,7 @@ import { deleteSession } from "../session/manager.js";
 import { applyAfterSwap, captureForSwap } from "./attribution.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
+import { noteReplacing, settle } from "./just-opened.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
 import type { ReloadRemap } from "./reload-remap.js";
@@ -296,6 +297,19 @@ export { evictPartialDocState as __testEvictPartialDocState };
  * it discards the conflict it found, never one flagged during its own read.
  */
 export async function clearAndReload(
+  ...args: Parameters<typeof replaceFromSource>
+): Promise<ReloadRemap | undefined> {
+  const { filePath } = args[4];
+  // Before the parse, which may be what stops Tandem (#2900).
+  noteReplacing(filePath);
+  try {
+    return await replaceFromSource(...args);
+  } finally {
+    settle(filePath);
+  }
+}
+
+async function replaceFromSource(
   id: string,
   doc: Y.Doc,
   resolved: string,

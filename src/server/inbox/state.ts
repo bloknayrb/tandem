@@ -258,9 +258,10 @@ export function handOverDocumentInbox(documentId: string): void {
 /**
  * This server run's start, as the waiting rule's `writtenSince` (#2358, the
  * restart row; Bryan's pick "Written since boot"): set when this module loads,
- * which is at boot. Read only by the two waiting reads below and by the chat
- * side's `message` member (#2358 PR 5d), which only the ownership module's
- * seams ask (flag on).
+ * which is at boot. Read only by the two waiting reads (`documentWaitingInput`
+ * in `inbox/waiting.ts`, `owedToFreshReader` in `inbox/chat-settle.ts`) and by
+ * the chat side's `message` member (#2358 PR 5d, also `inbox/chat-settle.ts`),
+ * which only the ownership module's seams ask (flag on).
  */
 export let waitingWrittenSince = Date.now();
 

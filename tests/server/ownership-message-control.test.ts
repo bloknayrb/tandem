@@ -41,22 +41,20 @@ import {
 } from "../../src/server/mcp/output-schemas.js";
 import { handleClose } from "../../src/server/mcp/routes/close.js";
 import { handleOwnershipControl } from "../../src/server/mcp/routes/ownership.js";
-import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { controlMessageOwner } from "../../src/server/ownership/decisions.js";
 import {
-  captureCarriedOverChat,
-  controlMessageOwner,
-  DEFAULT_GRACE_MS,
-  forgetChatMessageOwners,
-  getDocOwner,
-  getOwnerRecord,
   noteTransportChanged,
   noteTransportRegistered,
-  type OwnershipChatSide,
-  ownershipSnapshotForTests,
-  pushStreamAdmits,
-  resetOwnershipForTests,
+} from "../../src/server/ownership/lifecycle.js";
+import { pushStreamAdmits, tandemWorkWaiting } from "../../src/server/ownership/published.js";
+import {
+  captureCarriedOverChat,
+  forgetChatMessageOwners,
+  getOwnerRecord,
+} from "../../src/server/ownership/records.js";
+import {
   setChatOwnershipFaultForTests,
-  setDocOwner,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setOwnershipFrameSink,
@@ -66,10 +64,19 @@ import {
   setTandemPresenceSource,
   setTransportView,
   setWakeObserverForTests,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
+  type OwnershipChatSide,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-  tandemWorkWaiting,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
+import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import {
   MESSAGE_REASSIGNED,
   MESSAGE_RELEASED,

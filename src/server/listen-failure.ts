@@ -1,5 +1,6 @@
 import { writeSync } from "node:fs";
 import { inspect } from "node:util";
+import { noteFatalError } from "./documents/just-opened.js";
 import { redactOwnerHandles } from "./log-redact.js";
 import { type PortHolder, portHeldLines } from "./port-reclaim.js";
 import { isShuttingDown } from "./shutdown-state.js";
@@ -51,7 +52,10 @@ export function exitOnStartupFailure(err: unknown): void {
     console.error("[Tandem] Start-up failed during shutdown (ignored):", err);
     return;
   }
-  printLine(portFailureMessage(err) ?? `[Tandem] Fatal error: ${inspect(err)}`);
+  const portMessage = portFailureMessage(err);
+  // Anything but a taken port may be the doing of a file startup reopened.
+  if (portMessage === null) noteFatalError();
+  printLine(portMessage ?? `[Tandem] Fatal error: ${inspect(err)}`);
   process.exit(1);
 }
 

@@ -4,9 +4,9 @@ import {
   noCallerRefusalMessage,
   withErrorBoundary,
 } from "../../src/server/mcp/response.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { ownershipEnabled } from "../../src/server/ownership-flag.js";
 import { runWithMcpContext } from "../../src/server/sessions/context.js";
-import { resetOwnershipForTests } from "../../src/server/sessions/ownership.js";
 import { OWNERSHIP_ENABLED } from "../../src/shared/constants.js";
 
 /**

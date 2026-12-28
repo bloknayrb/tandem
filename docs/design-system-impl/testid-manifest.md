@@ -114,7 +114,9 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - Display menu (#1705, #1706) — lives in the formatting bar and is mirrored in
   the selection popup's format row; quick home for the text-size and
   reading-measure presets: `display-menu-trigger`, `display-menu`,
-  `display-menu-text-size-{*}`, `display-menu-measure-{*}`
+  `display-menu-text-size-{*}`, `display-menu-measure-{*}`; zoom (desktop only):
+  `display-menu-zoom-{in,out,reset}`, `display-menu-zoom-level`, `status-zoom-reset`,
+  `status-zoom-live`
 - `mode-{toggle,solo-btn,tandem-btn}`
 - `math-drawn`, `math-preview` — imperative, set via `root.dataset.testid` in
   `math-view.ts`: a drawn formula, and the drawing under a block being edited

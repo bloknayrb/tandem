@@ -31,6 +31,7 @@ import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
 import { lookForCodexWork } from "./codex-wake/index.js";
 import { sweepClosed } from "./documents/closed-attribution.js";
 import { startCrashSaves } from "./documents/crash-saves.js";
+import { noteCleanExit, noteFatalError, startCounting } from "./documents/just-opened.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
@@ -81,6 +82,27 @@ import {
 } from "./mcp/server.js";
 import { readModeState } from "./mode.js";
 import { pushNotification } from "./notifications.js";
+import { replayModeKnownAfterSupervisorStart } from "./ownership/changes.js";
+import { applyUserOpenDefaultToDocuments } from "./ownership/lifecycle.js";
+import { tandemWorkWaiting } from "./ownership/published.js";
+import {
+  forgetChatMessageOwners,
+  keyedDeliveryRounds,
+  undoClientChatWrites,
+} from "./ownership/records.js";
+import {
+  setDeliveryRoundOpener,
+  setOldestWaitingProbe,
+  setOpenDocumentIdsSource,
+  setOwnershipChatPublishSink,
+  setOwnershipChatSide,
+  setOwnershipFrameSink,
+  setOwnershipInboxHandover,
+  setOwnershipPublishSink,
+  setOwnershipSeqSource,
+  setWaitingProbe,
+} from "./ownership/seams.js";
+import { setOwnershipTransportMode } from "./ownership/state.js";
 import {
   requestOwnershipChatPublish,
   requestOwnershipPublish,
@@ -104,25 +126,6 @@ import {
   stopAutoSave,
 } from "./session/manager.js";
 import { cleanupSessions } from "./session/session-sweep.js";
-import {
-  applyUserOpenDefaultToDocuments,
-  forgetChatMessageOwners,
-  keyedDeliveryRounds,
-  replayModeKnownAfterSupervisorStart,
-  setDeliveryRoundOpener,
-  setOldestWaitingProbe,
-  setOpenDocumentIdsSource,
-  setOwnershipChatPublishSink,
-  setOwnershipChatSide,
-  setOwnershipFrameSink,
-  setOwnershipInboxHandover,
-  setOwnershipPublishSink,
-  setOwnershipSeqSource,
-  setOwnershipTransportMode,
-  setWaitingProbe,
-  tandemWorkWaiting,
-  undoClientChatWrites,
-} from "./sessions/ownership.js";
 import { settlesWithin } from "./settles-within.js";
 import {
   armShutdownDeadline,
@@ -293,6 +296,7 @@ async function handleFatalError(label: string, value: unknown): Promise<void> {
     console.error(`[Tandem] ${label} during shutdown (ignored):`, value);
     return;
   }
+  noteFatalError();
   if (value instanceof Error) {
     console.error(`[Tandem] ${label} (FATAL):`, value.name, value.message, value.stack);
   } else {
@@ -317,10 +321,8 @@ process.on("exit", (code) => {
  * Has `main()` finished restoring the session and the open documents?
  *
  * `shutdown()`'s callers (stdin EOF, signals) are armed at MODULE scope, while
- * `restoreCtrlSession()` / `restoreOpenDocuments()` are awaited in `main()`.
- * One arriving during boot would reach `saveCtrlSession`, which persists with
- * NO restore guard, cloning a still-empty CTRL doc over the user's real chat.
- * So until the restore completes `shutdown()` exits at once, writing nothing.
+ * the restore is awaited in `main()`. One during boot would clone a still-empty CTRL
+ * doc over the user's real chat. So until it completes `shutdown()` saves nothing.
  */
 let startupComplete = false;
 
@@ -339,6 +341,7 @@ async function shutdown(signal: string) {
   if (!startupComplete) process.exit(0);
   // Latch and single-flight guard in one call: `/health` reads the same flag.
   if (!markShuttingDown()) return;
+  noteCleanExit(); // first: the desktop shell may kill what follows, and that is no crash
   armShutdownDeadline();
   console.error(`[Tandem] ${signal} received, saving session...`);
   // Cut off at once, awaited below: its exit must not hold up the saves.
@@ -422,9 +425,8 @@ async function shutdown(signal: string) {
       console.error("[Tandem] Launcher stop on shutdown failed:", err);
     }
   }
-  // Release the durable-annotation store lockfile last so a crash between
-  // session save and lock release still leaves the lockfile reclaimable on
-  // next boot (the reclaim path checks liveness via PID).
+  // Release the durable-annotation store lockfile last: a crash before it
+  // leaves one the next boot can reclaim (it checks liveness via PID).
   try {
     await releaseStoreLock();
   } catch (err) {
@@ -869,10 +871,9 @@ async function main() {
   // the LAN can connect. undefined for loopback binds.
   const resolvedLanIP = bindCheck.resolvedLanIP;
 
-  // Ownership (#2358, ADR-054; ownership design §2): an ownership entry's
-  // `sinceSeq` is the inbox delivery registry's counter. Wired here, before
-  // either transport branch, so both modes have it. Only a flag-on
-  // `setDocOwner` ever calls it.
+  // Ownership (#2358, ADR-054; ownership design §2): an ownership entry's `sinceSeq` is the
+  // inbox delivery registry's counter. Wired here, before either transport branch, so both
+  // modes have it. Only a flag-on `setDocOwner` ever calls it.
   setOwnershipSeqSource(() => deliveryRegistry.counter);
   // The inbox half of a handover (ownership design §6.3), wired beside it for
   // the same reason. Only a flag-on ownership change ever calls it.
@@ -899,10 +900,9 @@ async function main() {
     requestOwnershipChangedEvent();
     lookForCodexWork();
   });
-  // The open documents, for the waiting decision's claimable work (#2358 PR
-  // 3b-2b1b-claimable): an open document nobody holds counts for Tandem's
-  // Claude while no other session is connected. Beside the probe for the same
-  // reason; only stored, and read only by a flag-on decision (the
+  // The open documents, for the waiting decision's claimable work (#2358 PR 3b-2b1b-claimable): an
+  // open document nobody holds counts for Tandem's Claude while no other session is connected.
+  // Beside the probe for the same reason; only stored, and read only by a flag-on decision (the
   // supervisor's start-or-wake pass, 3b-2b1c-a).
   setOpenDocumentIdsSource(() => getOpenDocs().keys());
   // The chat side of ownership (the chat owners PR, R2.2): which messages are
@@ -1066,10 +1066,9 @@ async function main() {
       }),
     ]);
     httpServer = srv;
+    startCounting();
 
-    console.error("");
-    console.error(`  Tandem v${APP_VERSION}`);
-    console.error("");
+    console.error(`\n  Tandem v${APP_VERSION}\n`);
     console.error(`  MCP HTTP:    http://127.0.0.1:${mcpPort}/mcp`);
     console.error(`  WebSocket:   ws://127.0.0.1:${wsPort}`);
     console.error(`  Health:      http://127.0.0.1:${mcpPort}/health`);
@@ -1201,6 +1200,7 @@ async function main() {
         recordBootSelections();
       }
       await startHocuspocus(wsPort);
+      startCounting();
       console.error(`[Tandem] Hocuspocus WebSocket server running on ws://127.0.0.1:${wsPort}`);
     })().catch(exitOnStartupFailure);
 

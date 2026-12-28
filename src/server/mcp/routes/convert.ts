@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { API_CONVERT } from "../../../shared/api-paths.js";
 import { assertOriginAllowlisted } from "../../integrations/api-routes.js";
-import { applyUserOpenDefault } from "../../sessions/ownership.js";
+import { applyUserOpenDefault } from "../../ownership/changes.js";
 import { convertToMarkdown } from "../convert.js";
 import { scrubPathForCaller, sendApiError } from "./_shared.js";
 

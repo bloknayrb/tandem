@@ -6,6 +6,7 @@ import {
   closeMcpSession,
   startMcpServerHttp,
 } from "../../src/server/mcp/server.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import {
   endSpawn,
   markSpawnStarted,
@@ -13,7 +14,6 @@ import {
   resetOwnerHandleBindForTests,
   type SpawnBind,
 } from "../../src/server/sessions/owner-handle-bind.js";
-import { resetOwnershipForTests } from "../../src/server/sessions/ownership.js";
 import { API_LAUNCHER_STATUS } from "../../src/shared/api-paths.js";
 import { TANDEM_CLIENT_ID_HEADER } from "../../src/shared/cli-runtime.js";
 import type { LauncherStatus } from "../../src/shared/launcher/contract.js";

@@ -6,13 +6,13 @@ import {
   startMcpServerHttp,
 } from "../../src/server/mcp/server.js";
 import { DEFAULT_MAX_SESSIONS } from "../../src/server/mcp/transport-registry.js";
-import { sessionIdForLog } from "../../src/server/sessions/log-id.js";
+import { getOwnerRecord } from "../../src/server/ownership/records.js";
+import { setGraceMsForTests } from "../../src/server/ownership/seams.js";
 import {
-  getOwnerRecord,
   ownershipSnapshotForTests,
   resetOwnershipForTests,
-  setGraceMsForTests,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/test-seams.js";
+import { sessionIdForLog } from "../../src/server/sessions/log-id.js";
 import { allocPort } from "../helpers/alloc-port.js";
 import {
   expectDeliveryRoundsLive,

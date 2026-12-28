@@ -57,36 +57,39 @@ import {
 } from "../../../src/server/launcher/supervisor-types.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import {
-  confirmBind,
-  judgeBind,
-  resetOwnerHandleBindForTests,
-} from "../../../src/server/sessions/owner-handle-bind.js";
-import {
-  checkWrite,
-  getDocOwner,
   noteFailedBind,
   noteModeObserved,
-  noteOwnSpawnStarted,
-  noteSoloReleased,
   noteTandemPresence,
-  noteTandemRunStart,
+  setDocOwner,
+} from "../../../src/server/ownership/changes.js";
+import { checkWrite } from "../../../src/server/ownership/decisions.js";
+import {
+  noteOwnSpawnStarted,
   noteTransportChanged,
   noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
+  setOwnSpawnSource,
+} from "../../../src/server/ownership/lifecycle.js";
+import { noteTandemRunStart, tandemWorkWaiting } from "../../../src/server/ownership/published.js";
+import {
   setGraceMsForTests,
   setOpenDocumentIdsSource,
-  setOwnSpawnSource,
   setRequestWakeSink,
   setStartOrWakeSink,
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-  tandemWorkWaiting,
-} from "../../../src/server/sessions/ownership.js";
+} from "../../../src/server/ownership/seams.js";
+import { getDocOwner, noteSoloReleased } from "../../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID, type TransportViewEntry } from "../../../src/server/ownership/types.js";
+import {
+  confirmBind,
+  judgeBind,
+  resetOwnerHandleBindForTests,
+} from "../../../src/server/sessions/owner-handle-bind.js";
 import {
   REAPER_NOT_FOUND_MARKER,
   SUPERVISOR_WAKE_PROMPT,

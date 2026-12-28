@@ -42,31 +42,38 @@ import {
   checkInboxOwnershipShape,
 } from "../../src/server/mcp/output-schemas.js";
 import { handleClose } from "../../src/server/mcp/routes/close.js";
-import { DOC_OP_WAIT_MS, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import type { InboxClaimCheck } from "../../src/server/ownership/decision-types.js";
+import { settleWriteClaim } from "../../src/server/ownership/decisions.js";
 import {
-  beginWriteClaim,
-  getDocOwner,
-  type InboxClaimCheck,
   inboxOwnership,
-  inboxScopeOf as inboxScopeOfReal,
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
-  setGraceMsForTests,
   setInboxClaimCheckForTests,
   setInboxScopeReadForTests,
-  setLossForTests,
+} from "../../src/server/ownership/gates.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  setGraceMsForTests,
   setOwnershipChatSide,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTandemPresenceSource,
   setTransportView,
-  settleWriteClaim,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import {
+  beginWriteClaim,
+  inboxScopeOf as inboxScopeOfReal,
+} from "../../src/server/ownership/standing.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+  setLossForTests,
+} from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID, type TransportViewEntry } from "../../src/server/ownership/types.js";
+import { DOC_OP_WAIT_MS, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

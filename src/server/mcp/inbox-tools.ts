@@ -43,7 +43,7 @@ import type { PollScope } from "../inbox/types.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import { readModeProvenance, readModeState, reportedMode } from "../mode.js";
 import { inLocalPeriod } from "../models/local-period.js";
-import { inboxOwnership } from "../sessions/ownership.js";
+import { inboxOwnership } from "../ownership/gates.js";
 import {
   inboxExcludedAllNote,
   inboxExcludedNamedNote,

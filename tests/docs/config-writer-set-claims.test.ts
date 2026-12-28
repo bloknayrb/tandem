@@ -428,6 +428,9 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // names no counted idiom. Tandem's OWN app-data root, never a Claude config
   // file, so the accepted #1599 scope is unchanged.
   "src/server/models/local-model-settings.ts": 1,
+  // #2900: `just-opened.json` (which files were opened seconds ago), through
+  // `publishFileSync`. Tandem's OWN app-data root, never a Claude config file.
+  "src/server/documents/just-opened.ts": 1,
   // #1123: `chat-answerer.json` (who answers chat: Claude or the local model).
   // Two `atomicWriteConfigFile` calls (the local write, and the async Claude
   // write that is the last fallback) plus the synchronous Claude write's
@@ -708,6 +711,7 @@ describe("callers of the shared client-config replace", () => {
  */
 const PUBLISH_FILE_IMPORTERS = [
   "src/cli/rotate-token.ts",
+  "src/server/documents/just-opened.ts",
   "src/server/file-io/doc-backup.ts",
   "src/server/integrations/bridge-copy.ts",
   "src/server/license/grace.ts",

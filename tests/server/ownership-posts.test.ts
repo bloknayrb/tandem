@@ -55,31 +55,39 @@ import {
 import { handleClose } from "../../src/server/mcp/routes/close.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
 import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
-import { saveCtrlSession } from "../../src/server/session/manager.js";
-import { getMcpContext, runWithMcpContext } from "../../src/server/sessions/context.js";
-import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  DEFAULT_GRACE_MS,
-  forgetChatMessageOwners,
-  getDocOwner,
-  getOwnerRecord,
-  MAX_DETACHED_RECORDS,
   noteTransportChanged,
   noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  forgetChatMessageOwners,
+  getOwnerRecord,
+  undoClientChatWrites,
+} from "../../src/server/ownership/records.js";
+import {
   setChatOwnershipFaultForTests,
-  setDocOwner,
-  setLossForTests,
   setOwnershipChatSide,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTandemPresenceSource,
   setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+  setLossForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
+  MAX_DETACHED_RECORDS,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-  undoClientChatWrites,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
+import { saveCtrlSession } from "../../src/server/session/manager.js";
+import { getMcpContext, runWithMcpContext } from "../../src/server/sessions/context.js";
+import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withInternal, withMcp } from "../../src/shared/origins.js";

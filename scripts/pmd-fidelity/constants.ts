@@ -17,9 +17,8 @@ export const GOLDEN_PATH = "tests/fixtures/pmd-fidelity/fidelity-golden.json";
 
 /**
  * The scales checked, each as CSS zoom and as a device pixel ratio, within the
- * range `useWebViewZoom` keeps (`ZOOM_MIN` 0.5 to `ZOOM_MAX` 2.0): every 0.1
- * (which also holds the 20% steps of Tauri's zoom-key polyfill on macOS and
- * Linux), plus the WebView2 zoom levels in that range that are off the grid,
+ * range the desktop window keeps (`ZOOM_MIN` 0.5 to `ZOOM_MAX` 2.0; its levels
+ * are in `src/client/zoom/zoom-steps.ts`): every 0.1, plus the WebView2 zoom levels in that range that are off the grid,
  * which are also the common Windows display scalings (2/3, 0.75, 1.25 and
  * 1.75; Chromium's "67%" is 2/3). A scale outside this list is unchecked, and
  * ADR-063 rule 7 refuses editing there.

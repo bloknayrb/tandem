@@ -56,27 +56,32 @@ import { decodeCursor, deliveryRegistry } from "../../src/server/mcp/inbox-curso
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { checkInboxOutputShape } from "../../src/server/mcp/output-schemas.js";
 import { handleClose } from "../../src/server/mcp/routes/close.js";
-import { DOC_OP_WAIT_MS, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
+import { applyUserOpenDefault, setDocOwner } from "../../src/server/ownership/changes.js";
+import { takeDocument } from "../../src/server/ownership/decisions.js";
 import {
-  applyUserOpenDefault,
-  DEFAULT_GRACE_MS,
-  getDocOwner,
-  keyedDeliveryRounds,
   noteTransportChanged,
   noteTransportRegistered,
   onDocumentClosed,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
+} from "../../src/server/ownership/lifecycle.js";
+import { keyedDeliveryRounds } from "../../src/server/ownership/records.js";
+import {
   setGraceMsForTests,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTandemPresenceSource,
   setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import {
+  DEFAULT_GRACE_MS,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
-  takeDocument,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/types.js";
+import { DOC_OP_WAIT_MS, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import { getDocument, getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

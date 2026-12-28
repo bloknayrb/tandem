@@ -163,7 +163,7 @@ const ALLOWLIST: AllowRow[] = [
       "Destructures the request body; the next lines refuse a non-boolean with 400 before any use.",
   },
   {
-    file: "src/server/sessions/ownership.ts",
+    file: "src/server/ownership/gates.ts",
     snippet: "request.inProgress === true",
     count: 1,
     reason:

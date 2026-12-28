@@ -5,7 +5,7 @@ import type { Annotation } from "../../shared/types.js";
 import type { getDocumentStore } from "../mcp/document-store.js";
 import type { ReaderCursor, ScopeView } from "../mcp/inbox-cursor.js";
 import type { ModeState } from "../mode.js";
-import type { inboxOwnership } from "../sessions/ownership.js";
+import type { inboxOwnership } from "../ownership/gates.js";
 
 export type DocumentStore = NonNullable<ReturnType<typeof getDocumentStore>>;
 

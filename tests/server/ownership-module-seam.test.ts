@@ -72,9 +72,22 @@ describe("ownership flag module seam", () => {
       // PR 5a-3: the published state's guard, republish and stale tick attach
       // nothing, arm no timer and write no key while the flag is off.
       "src/server/ownership-publish.ts",
+      // The ownership module, ten of its thirteen files (tech-debt D2): each
+      // check moved with the function that makes it, so the list is every file
+      // holding such a function. `types.ts`, `decision-types.ts` and
+      // `test-seams.ts` read no switch.
+      "src/server/ownership/changes.ts",
+      "src/server/ownership/decisions.ts",
+      "src/server/ownership/gates.ts",
+      "src/server/ownership/lifecycle.ts",
+      "src/server/ownership/published.ts",
+      "src/server/ownership/records.ts",
+      "src/server/ownership/seams.ts",
+      "src/server/ownership/standing.ts",
+      "src/server/ownership/start-or-wake.ts",
+      "src/server/ownership/state.ts",
       "src/server/sessions/caller.ts",
       "src/server/sessions/log-id.ts",
-      "src/server/sessions/ownership.ts",
     ]);
   });
 
@@ -162,6 +175,10 @@ describe("tests and the flag", () => {
   // Every file that stubs the variable, by any argument: a stub through a
   // variable would slip past the two literal sets below.
   const OWNERSHIP_TEST_FILES = [
+    // Tech-debt D2a: two files that read flag-on state (Tandem's own owner
+    // record; the full route table) and failed in a flag-off run of the suite.
+    "tests/server/acp/acp-connection.test.ts",
+    "tests/server/api-body-limit.test.ts",
     // PR 4b: master's channel route pinned dark, with one flag-on case.
     "tests/server/chat-reply-ack.test.ts",
     "tests/server/codex-wake/http.test.ts",
@@ -336,6 +353,9 @@ describe("tests and the flag", () => {
 
   it("the files that turn the flag ON for themselves are a reviewed set", () => {
     expect(filesMatching(/stubEnv\(\s*"TANDEM_OWNERSHIP",\s*"1"\s*\)/)).toEqual([
+      // Tech-debt D2a: they read flag-on state and failed in a flag-off run.
+      "tests/server/acp/acp-connection.test.ts",
+      "tests/server/api-body-limit.test.ts",
       // PR 4b: the permit's one flag-on case beside master's route.
       "tests/server/chat-reply-ack.test.ts",
       "tests/server/codex-wake/http.test.ts",

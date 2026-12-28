@@ -16,7 +16,8 @@ import { ownershipChatSide } from "../inbox/chat-settle.js";
 import { documentWaitingInput } from "../inbox/waiting.js";
 import { getOpenDocs } from "../mcp/document-service.js";
 import { documentWaitingKeys } from "../mcp/inbox-selection.js";
-import { type InboxDocumentScope, inboxOwnership } from "../sessions/ownership.js";
+import type { InboxDocumentScope } from "../ownership/decision-types.js";
+import { inboxOwnership } from "../ownership/gates.js";
 
 export interface WaitingItem {
   /** Names the item and its version. */

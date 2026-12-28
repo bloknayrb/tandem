@@ -85,7 +85,7 @@ export function runWithMcpContext<T>(ctx: McpRequestContext, fn: () => T): T {
  * Run `fn` with no request context, even when called from inside one. For work
  * that outlives the request that started it — a timer armed while handling one
  * client's request must not later run as that client
- * (`sessions/ownership.ts`'s grace timers).
+ * (the grace timers in `ownership/`).
  */
 export function runOutsideMcpContext<T>(fn: () => T): T {
   return storage.exit(fn);

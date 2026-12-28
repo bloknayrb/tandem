@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **See and reset the zoom.** In the desktop app the status bar shows the zoom whenever it isn't 100%, and clicking it goes back to 100%. The **Display** menu (`Aa`) has Zoom in, Zoom out and Reset, and the command palette has **Reset zoom to 100%**.
+
 ### Changed
 
 - **Long documents with many comments are much faster.** Tandem used to search the document from its first line once for every comment, each time Claude read the comments and each time you typed, and to measure every heading each time you scrolled. On a 5 MB document with 300 comments, Claude now reads the comments in under 0.1 seconds (was 3.7), scrolling is smooth (was two frames a second), a new comment shows in the margin in about a second (was 20), and typing is about twice as fast. Short documents were already fast and are unchanged.
 
 ### Fixed
 
+- **Files opened just before a crash come back (#2900).** Tandem recorded a file for reopening only once it had been open for five seconds, and up to a minute later after a forced reload or **Clear all…**, so a crash before that lost its tab. It now records it right away. If Tandem stops again within seconds of reopening such a file, it leaves the file closed and tells you its name, so a file that crashes Tandem can't keep it from starting.
+- **The desktop app remembers the zoom you see (#2862).** Zooming with `Ctrl` and the scroll wheel wasn't saved at all, and zooming with the keys could save a different level than the one on screen. Zoom now goes from 50% to 200% in the same steps on every system. On Windows, pinching a touch screen no longer magnifies the window. `Ctrl+Alt+0` makes plain text again instead of resetting the zoom.
 - **The outline marks the right section when one is collapsed.** With a section collapsed, the outline could mark a heading hidden inside it as the one you were reading. It now marks the collapsed heading.
 - **Jumping to something inside a collapsed section opens the section.** Clicking a heading in the outline, picking one in the command palette, or clicking a comment whose text sits in a collapsed section used to scroll to nothing and leave the section shut. The same now holds for the spot a failed save points at, and for a comment that starts on a collapsed heading and runs into its section. A heading list that has gone out of date no longer opens a section it does not belong to; if a heading's own text changed while the command palette was open, picking it jumps there without opening its section.
 - **The raw Markdown view says when Tandem's server isn't answering.** It showed only "Failed to fetch". It also no longer reports a failed load after your edits were applied.

@@ -28,15 +28,11 @@ import {
   setGreetingReplyClassifier,
 } from "../../src/server/mcp/greeting-reply.js";
 import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
-import {
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setOwnershipTransportMode,
-  setTandemPresenceSource,
-  setTransportView,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { setTandemPresenceSource, setTransportView } from "../../src/server/ownership/seams.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID, type TransportViewEntry } from "../../src/server/ownership/types.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { API_CHANNEL_REPLY } from "../../src/shared/api-paths.js";
 import { CTRL_ROOM, Y_MAP_CHAT } from "../../src/shared/constants.js";

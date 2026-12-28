@@ -1,18 +1,19 @@
 import type { StartOrWakeCause } from "../launcher/supervisor-options.js";
 import type { Supervisor } from "../launcher/supervisor-types.js";
-import { requestOwnershipPublish } from "../ownership-publish.js";
 import {
   noteFailedBind,
-  noteOwnSpawnStarted,
   noteTandemPresence,
-  noteTandemRunStart,
   replayModeKnownAfterSupervisorStart,
+} from "../ownership/changes.js";
+import { noteOwnSpawnStarted, setOwnSpawnSource } from "../ownership/lifecycle.js";
+import { noteTandemRunStart } from "../ownership/published.js";
+import {
   setLauncherFactsSource,
-  setOwnSpawnSource,
   setRequestWakeSink,
   setStartOrWakeSink,
   setTandemPresenceSource,
-} from "../sessions/ownership.js";
+} from "../ownership/seams.js";
+import { requestOwnershipPublish } from "../ownership-publish.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { isAcpManagedAgentSelected, isAgentSwitching } from "./managed-agent.js";
 import type { AcpSupervisor } from "./supervisor.js";

@@ -12,7 +12,7 @@ import {
   assertOriginAllowlisted,
 } from "../../integrations/api-routes.js";
 import { readModeState } from "../../mode.js";
-import { noteSoloReleased } from "../../sessions/ownership.js";
+import { noteSoloReleased } from "../../ownership/start-or-wake.js";
 import { getOrCreateDocument } from "../../yjs/provider.js";
 
 /**
