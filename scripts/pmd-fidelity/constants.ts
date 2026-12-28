@@ -41,9 +41,18 @@ export const LEGS = ["chromium", "webkit", "msedge"] as const;
 export type Leg = (typeof LEGS)[number];
 
 /**
- * Legs whose 6b (end-to-end) run is a required check (ADR rule 7). Empty while
- * editing on the page is dark. Each engine's dated issue ("By 2027-03-31: make
- * pmd-fidelity 6b required for <engine>": #2864 Chromium, #2865 Edge, #2866
- * WebKit) is met when its leg is listed here.
+ * Legs whose fidelity run (6a, this check) is a required check. Empty while
+ * editing on the page is dark. An engine is offered editing on the page only
+ * when it is listed here and in `REQUIRED_6B_LEGS` (ADR rule 7,
+ * `tests/shared/pmd-edit-on-pages.test.ts`).
  */
 export const REQUIRED_LEGS: readonly Leg[] = [];
+
+/**
+ * Legs whose end-to-end run (6b, the `pmd-edit-6b` CI job over
+ * `tests/pmd-edit/`) is a required check (ADR rule 7). Empty while editing on
+ * the page is dark. Each engine's dated issue ("By 2027-03-31: make
+ * pmd-fidelity 6b required for <engine>": #2864 Chromium, #2865 Edge, #2866
+ * WebKit) is met when its leg is listed here and its job leg is required.
+ */
+export const REQUIRED_6B_LEGS: readonly Leg[] = [];

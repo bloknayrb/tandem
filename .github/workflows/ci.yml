@@ -837,6 +837,73 @@ jobs:
         env:
           PMD_FIDELITY_HARFBUZZ: ${{ runner.temp }}/hb/node_modules/harfbuzzjs
 
+  # 6b, the end-to-end check of editing a .pmd on its pages (ADR-063 rule 7):
+  # the shipped editor, lit for one engine by the E2E harness, places every word
+  # of tests/fixtures/pmd-fidelity/fidelity.pmd on the engine's record, at every
+  # zoom step the fidelity check passed, and keeps it there through the caret,
+  # typing and edits from Claude and another window (tests/pmd-edit/). Advisory
+  # (ADR-051) while editing on the page is dark: an engine's flip PR makes its
+  # leg required and lists it in REQUIRED_6B_LEGS. Playwright exits 0 when tests
+  # skip, so scripts/ci/pmd-edit-6b-proof.mjs runs the suite and refuses unless
+  # each of the leg's named tests passed. Hardened as pmd-fidelity is: read-only
+  # token, no secrets, pinned actions, no install scripts. Pinned by
+  # tests/scripts/pmd-edit-6b-wiring.test.ts.
+  pmd-edit-6b:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            leg: chromium
+            browser: chromium
+          - os: macos-15-intel
+            leg: webkit
+            browser: webkit
+          - os: windows-latest
+            leg: msedge
+            browser: msedge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          check-latest: true
+
+      - run: npm ci --ignore-scripts
+
+      # The suite's backend runs dist/server under CI, as the ordinary E2E suite's does.
+      - run: npm run build:server
+
+      - name: Install Playwright browser
+        if: matrix.browser != 'msedge'
+        # As in pmd-fidelity: no --with-deps.
+        run: npx playwright install ${{ matrix.browser }}
+
+      - name: End-to-end check (6b)
+        # Under the job's limit, so a slow leg fails this step (and the upload
+        # below still runs) rather than cancelling the job.
+        timeout-minutes: 45
+        shell: bash
+        run: node scripts/ci/pmd-edit-6b-proof.mjs
+        env:
+          PMD_EDIT_LEG: ${{ matrix.leg }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() || cancelled()
+        with:
+          name: pmd-edit-6b-${{ matrix.leg }}
+          path: |
+            test-results/pmd-edit-6b.json
+            test-results/pmd-edit/
+          retention-days: 7
+
   # `check` in parts, so they run at the same time (2026-12-24): one job took 30
   # minutes, 16 of them E2E and 9 the unit tests. `check-static`, `check-unit` and
   # `check-e2e` do the work. `check`, below them, keeps the name branch protection

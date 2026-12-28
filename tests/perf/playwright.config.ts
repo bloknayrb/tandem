@@ -190,6 +190,8 @@ export default defineConfig({
         // ports, where it would collide with a running desktop Tandem.
         TANDEM_PORT: String(PERF_WS_PORT),
         TANDEM_MCP_PORT: String(PERF_MCP_PORT),
+        // Dark whatever the shell exports (tests/scripts/pmd-edit-6b-wiring.test.ts).
+        TANDEM_PMD_EDIT_HARNESS: "",
       },
     },
   ],

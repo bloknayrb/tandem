@@ -316,7 +316,8 @@ npm run test:e2e:ui   # Playwright UI mode, for debugging
 
 The harness never touches the product's ports (:3478/:3479) or the dev Vite port (:5173). It runs on
 reserved ports defined in `scripts/test-ports.ts` — currently Vite 4573 with a backend on 4728/4729
-for E2E, and 4378/4379 for the perf gate — and starts its backend with `reuseExistingServer: false`.
+for E2E, 4378/4379 for the perf gate, and Vite 4673 with a backend on 4828/4829 for the page-editing
+check — and starts its backend with `reuseExistingServer: false`.
 So a running Tandem or `npm run dev:server` keeps running through a test run. Two consequences:
 
 - **Anything else holding the reserved pair stops the run.** Before the suite starts,

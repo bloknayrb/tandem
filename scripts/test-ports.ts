@@ -41,3 +41,17 @@ export const PERF_WS_PORT = 4378;
 
 /** MCP HTTP port for the perf-gate backend. */
 export const PERF_MCP_PORT = 4379;
+
+/**
+ * The page-editing end-to-end check (6b, ADR-063 rule 7) has a harness of its
+ * own (`tests/pmd-edit/playwright.config.ts`), because it is the one suite run
+ * with an engine lit, so it can never share a server with the ordinary run.
+ */
+/** Vite dev server for the page-editing suite. */
+export const PMD_EDIT_VITE_PORT = 4673;
+
+/** Hocuspocus (ws) port for the page-editing backend. */
+export const PMD_EDIT_WS_PORT = 4828;
+
+/** MCP HTTP port for the page-editing backend, the one its guard probes. */
+export const PMD_EDIT_MCP_PORT = 4829;
