@@ -12,6 +12,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import "../../../src/client/actions/builtin.svelte.js";
+import "../../../src/client/settings/text-size-control.svelte.js";
 import {
   DEFAULT_BINDINGS,
   formatChord,

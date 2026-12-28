@@ -185,8 +185,27 @@ describe("matchShortcut — settings shortcut (Ctrl+,)", () => {
     expect(matchShortcut(evt({ code: "Comma", ctrlKey: true }))).toEqual({ id: "settings" });
   });
 
-  it("Ctrl+Shift+, → unbound (the legacy settings-modal chord was removed)", () => {
-    expect(matchShortcut(evt({ code: "Comma", ctrlKey: true, shiftKey: true }))).toBeNull();
+  it("Ctrl+Shift+, → smaller text", () => {
+    expect(matchShortcut(evt({ code: "Comma", ctrlKey: true, shiftKey: true }))).toEqual({
+      id: "text-smaller",
+    });
+  });
+
+  it("Ctrl+Shift+. → larger text, also where that key types a slash (French)", () => {
+    for (const key of [">", "/"]) {
+      expect(
+        matchShortcut(evt({ key, code: "Period", ctrlKey: true, shiftKey: true })),
+        key,
+      ).toEqual({ id: "text-larger" });
+    }
+    expect(
+      matchShortcut(evt({ code: "Period", ctrlKey: true, shiftKey: true, altKey: true })),
+    ).toBeNull();
+  });
+  it("leaves Dvorak's Ctrl+Shift+V, typed on the Period key, to pasting as plain text", () => {
+    const keys = { ctrlKey: true, metaKey: false, shiftKey: true, altKey: false };
+    expect(matchShortcut({ ...keys, key: "V", code: "Period" })).toBeNull();
+    expect(matchShortcut({ ...keys, key: "W", code: "Comma" })).toBeNull();
   });
 });
 

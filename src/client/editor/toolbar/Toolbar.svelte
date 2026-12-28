@@ -22,7 +22,7 @@ import { generateAnnotationId } from "../../../shared/utils";
 import { isMacPlatform } from "../../actions/keybindings";
 import { createAgentLabel } from "../../hooks/useAgentLabel.svelte";
 import { licenseStore } from "../../hooks/useLicense.svelte";
-import type { DisplayPrefsUpdate, EditorMeasure, TextSize } from "../../hooks/useTandemSettings";
+import type { DisplayPrefsUpdate, EditorMeasure } from "../../hooks/useTandemSettings";
 import { heldInSoloOnCreate } from "../../panels/annotation-actions";
 import { ENTER_POPUP_MS, motionOff, popupEnter, registerFlySource } from "../../panels/cardMotion";
 import { anchoredFields, pmPosToFlatOffset } from "../../positions";
@@ -89,7 +89,7 @@ interface Props {
   onOpenSettings?: () => void;
   // #1705/#1706: the formatting bar's Display menu, mirrored in the popup for
   // the same reachability reason as Decorations (the bar can be hidden).
-  textSize?: TextSize;
+  textPx?: number;
   editorMeasure?: EditorMeasure;
   onUpdateDisplay?: (partial: DisplayPrefsUpdate) => void;
   // 1.11 / A8: whether the persistent formatting bar is currently shown. The
@@ -128,7 +128,7 @@ let {
   decorationsMuted = false,
   onUpdateDecorations,
   onOpenSettings,
-  textSize = "m",
+  textPx = 16,
   editorMeasure = "comfortable",
   onUpdateDisplay,
   formattingBarVisible = true,
@@ -1156,7 +1156,7 @@ function handleComposerKeyDown(e: KeyboardEvent) {
               onmousedown={(e) => e.preventDefault()}
               role="presentation"
             >
-              <DisplayMenu {textSize} {editorMeasure} onUpdate={onUpdateDisplay} />
+              <DisplayMenu {textPx} {editorMeasure} onUpdate={onUpdateDisplay} />
             </div>
           {/if}
           {#if onToggleFormattingBar}

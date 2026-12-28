@@ -8,7 +8,7 @@ import { highlightRange } from "../editor/toolbar/highlight-range";
 import type { RemoveHighlights } from "../editor/toolbar/highlight-toggle";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import "../editor/toolbar/toolbar-chrome.css";
-import type { DisplayPrefsUpdate, EditorMeasure, TextSize } from "../hooks/useTandemSettings";
+import type { DisplayPrefsUpdate, EditorMeasure } from "../hooks/useTandemSettings";
 import DecorationsMenu from "./DecorationsMenu.svelte";
 import DisplayMenu from "./DisplayMenu.svelte";
 import { keyColumn } from "./key-column.js";
@@ -43,7 +43,7 @@ interface Props {
    * The menu renders only when `onUpdateDisplay` is provided, and writes back
    * through it — never through a local copy.
    */
-  textSize?: TextSize;
+  textPx?: number;
   editorMeasure?: EditorMeasure;
   onUpdateDisplay?: (partial: DisplayPrefsUpdate) => void;
   /** Whether the active document is displaying its raw Markdown source. */
@@ -72,7 +72,7 @@ const {
   decorationsMuted = false,
   onUpdateDecorations,
   onOpenSettings,
-  textSize = "m",
+  textPx = 16,
   editorMeasure = "comfortable",
   onUpdateDisplay,
   sourceViewActive = false,
@@ -222,7 +222,7 @@ function handleHighlight(color: HighlightColor) {
       <!-- Outside the clipped track, like Decorations, so the reading presets
            stay reachable when a narrow window truncates the format buttons. -->
       <div class="tandem-toolbar-sep"></div>
-      <DisplayMenu {textSize} {editorMeasure} onUpdate={onUpdateDisplay} />
+      <DisplayMenu {textPx} {editorMeasure} onUpdate={onUpdateDisplay} />
     {/if}
     {#if onToggleSourceView}
       <div class="tandem-toolbar-sep"></div>

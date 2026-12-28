@@ -191,7 +191,9 @@ direct-edits-undo
 dismiss-btn-{*}
 display-menu
 display-menu-measure-{*}
+display-menu-text-px
 display-menu-text-size-{*}
+display-menu-text-{*}
 display-menu-trigger
 display-menu-zoom-level
 display-menu-zoom-{*}
@@ -670,6 +672,7 @@ shortcut-edit-{*}
 shortcut-recording-{*}
 shortcut-reset-{*}
 shortcut-row-{*}
+shortcut-taken-{*}
 shortcuts-reset-all
 side === "left" ? "left-outline-rail" : undefined
 side === "left" ? "left-panel-resize-handle" : "panel-resize-handle"
@@ -686,6 +689,7 @@ status-ai-session-count
 status-held-count
 status-tandem-claude-down
 status-tandem-claude-down-dismiss
+status-text-size-live
 status-word-count
 status-zoom-live
 status-zoom-reset
@@ -707,6 +711,7 @@ tab-owner-start
 tab-scroll-container
 tab-{*}
 testid ? `{*}-toggle` : undefined
+text-size-px
 text-size-{*}-btn
 theme-{*}-btn
 throw-on-render-ok

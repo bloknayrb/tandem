@@ -54,6 +54,8 @@ export const REMAPPABLE_SHORTCUT_IDS = [
   // legacy override on Ctrl+Alt+F beats this id's DEFAULT regardless of order —
   // the override-first loop in `matchShortcut` handles that.)
   "toggle-formatting-bar",
+  "text-larger",
+  "text-smaller",
 ] as const;
 
 export type RemappableShortcutId = (typeof REMAPPABLE_SHORTCUT_IDS)[number];
@@ -89,6 +91,8 @@ export const REMAPPABLE_LABELS: Record<RemappableShortcutId, string> = {
   "select-block": "Select containing block",
   "new-tab-menu": "New tab menu",
   "toggle-formatting-bar": "Toggle formatting bar",
+  "text-larger": "Larger text in the editor",
+  "text-smaller": "Smaller text in the editor",
 };
 
 /**
@@ -122,6 +126,8 @@ export const DEFAULT_BINDINGS: Record<RemappableShortcutId, ShortcutChord> = {
   "select-block": { ctrlOrMeta: false, alt: true, shift: false, code: "KeyL" },
   "new-tab-menu": { ctrlOrMeta: true, alt: false, shift: false, code: "KeyT" },
   "toggle-formatting-bar": { ctrlOrMeta: true, alt: true, shift: false, code: "KeyF" },
+  "text-larger": { ctrlOrMeta: true, alt: false, shift: true, code: "Period" },
+  "text-smaller": { ctrlOrMeta: true, alt: false, shift: true, code: "Comma" },
 };
 
 /**
@@ -216,6 +222,8 @@ export const REGISTRY_TO_SHORTCUT_ID: Record<string, RemappableShortcutId> = {
   "annotation-previous": "annotation-prev",
   "select-block": "select-block",
   "toggle-formatting-bar": "toggle-formatting-bar",
+  "text-larger": "text-larger",
+  "text-smaller": "text-smaller",
 };
 
 const KEYBOARD_EVENT_MODIFIER_CODES = /^(Control|Shift|Alt|Meta|OS)/;
@@ -373,6 +381,18 @@ export function effectiveChord(
   overrides: ReadonlyMap<RemappableShortcutId, ShortcutChord>,
 ): ShortcutChord {
   return overrides.get(id) ?? DEFAULT_BINDINGS[id];
+}
+
+/** The shortcut whose custom keys are `id`'s default keys, so that `id` has none. */
+export function defaultTakenBy(
+  id: RemappableShortcutId,
+  overrides: ReadonlyMap<RemappableShortcutId, ShortcutChord>,
+): RemappableShortcutId | null {
+  if (overrides.has(id)) return null;
+  for (const [other, chord] of overrides) {
+    if (chordsEqual(chord, DEFAULT_BINDINGS[id])) return other;
+  }
+  return null;
 }
 
 /**
