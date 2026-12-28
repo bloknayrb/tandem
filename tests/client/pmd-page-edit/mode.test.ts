@@ -35,6 +35,7 @@ const editors: Editor[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
   applied.mockClear();
+  applied.mockImplementation(async () => ({ kind: "applied" }) as const);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -87,6 +88,14 @@ describe("the mode and its page drawings", () => {
     expect(b.ends).toEqual([{ kind: "refused", reason: "not-live" }]);
   });
 
+  it("a busy server before a layout is asked again, then ends as pages unavailable", async () => {
+    applied.mockImplementation(async () => ({ kind: "refused", reason: "pages-busy" }) as never);
+    const a = await started();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(applied.mock.calls.length).toBeGreaterThan(1);
+    expect(a.ends).toEqual([{ kind: "pages-unavailable" }]);
+  });
+
   it("ignores trouble from a layout no longer shown", async () => {
     const a = await started(7);
     await a.trouble("refused", 3, 6);
@@ -101,7 +110,10 @@ describe("the mode and its page drawings", () => {
     expect(a.ends).toEqual([]);
     composing = false;
     a.e.view.dom.dispatchEvent(new Event("compositionend"));
-    await vi.advanceTimersByTimeAsync(0);
+    // Not before ProseMirror has read the composed text (its 20 ms, the plugin's 40).
+    await vi.advanceTimersByTimeAsync(40);
+    expect(a.ends).toEqual([]);
+    await vi.advanceTimersByTimeAsync(20);
     expect(a.ends).toEqual([{ kind: "failed" }]);
     const b = await started();
     Object.defineProperty(b.e.view, "composing", { get: () => true, configurable: true });

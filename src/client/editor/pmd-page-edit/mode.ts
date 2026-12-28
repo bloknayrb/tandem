@@ -33,6 +33,7 @@ const TRANSIENT: ReadonlySet<Extract<ApplyResult, { kind: "refused" }>["reason"]
   "faces",
   "runs",
   "underlay",
+  "pages-busy",
 ]);
 
 /** Whether the mode may be offered for this answer's page count (`MAX_EDIT_PAGES`). */
@@ -50,6 +51,8 @@ export function layoutTimeOffered(pages: PmdPages): boolean {
 
 /** How long an end waits for an input method's composition to finish. */
 const COMPOSITION_WAIT_MS = 2000;
+/** After compositionend, longer than the plugin's own settle (40 ms), before an end. */
+const COMPOSITION_FLUSH_MS = 60;
 
 /** The root's CSS zoom, the scale the pass snaps lengths to (1/64 px of it). */
 export function cssZoom(): number {
@@ -137,13 +140,20 @@ export function startPageEdit(
       waiting?.();
       end(why);
     };
+    // ProseMirror reads the composed text a microtask and its own timeout
+    // after compositionend: ending before that would drop it.
+    let settle: ReturnType<typeof setTimeout> | null = null;
+    const ended = () => {
+      if (settle === null) settle = setTimeout(go, COMPOSITION_FLUSH_MS);
+    };
     const t = setTimeout(go, COMPOSITION_WAIT_MS);
-    dom.addEventListener("compositionend", go);
+    dom.addEventListener("compositionend", ended);
     dom.addEventListener("blur", go);
     waiting = () => {
       waiting = null;
       clearTimeout(t);
-      dom.removeEventListener("compositionend", go);
+      if (settle !== null) clearTimeout(settle);
+      dom.removeEventListener("compositionend", ended);
       dom.removeEventListener("blur", go);
     };
   };
@@ -199,9 +209,7 @@ export function startPageEdit(
         // the server still behind, one failed request) is asked again after
         // the quiet time, keeping any layout already on screen; only the
         // server no longer offering it, or too many in a row, ends the mode.
-        if (res.kind === "refused" && live && TRANSIENT.has(res.reason) && ++staleRuns <= MAX_STALE)
-          onUpdate();
-        else if (res.kind === "refused" && live) end({ kind: "refused", reason: res.reason });
+        if (res.kind === "refused" && live) onRefused(res.reason);
         else if (res.kind === "busy" && live && ++busyRuns <= MAX_BUSY) onUpdate();
         else if (res.kind === "busy" && live) end({ kind: "refused", reason: "stale" });
         if (res.kind !== "busy") busyRuns = 0;
@@ -217,6 +225,12 @@ export function startPageEdit(
         }
       });
   };
+  function onRefused(reason: Extract<ApplyResult, { kind: "refused" }>["reason"]): void {
+    if (TRANSIENT.has(reason) && ++staleRuns <= MAX_STALE) onUpdate();
+    // A server too busy to send drawings is not a page that can't be drawn.
+    else if (reason === "pages-busy") end({ kind: "pages-unavailable" });
+    else end({ kind: "refused", reason });
+  }
   function onUpdate(): void {
     if (timer) clearTimeout(timer);
     timer = setTimeout(apply, RELAYOUT_AFTER_MS);

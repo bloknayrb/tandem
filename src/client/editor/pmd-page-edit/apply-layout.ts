@@ -59,6 +59,7 @@ export type ApplyResult =
         | "faces"
         | "runs"
         | "underlay"
+        | "pages-busy"
         | "too-long"
         | "too-many-words"
         | "stale";
@@ -184,7 +185,13 @@ async function loadWindow(
   const caret = pageWindow(caretPage, caretPage, count, 0);
   const inView = (): PageWindow | null => {
     const w = viewWindow(editor.view);
-    return w && w.want.every((n) => n < count) ? w : null;
+    // Clamped to the new layout: a re-layout with fewer pages still
+    // preloads the pages in view that it keeps.
+    if (!w) return null;
+    const want = w.want.filter((n) => n < count);
+    return want.length
+      ? { want, keepFrom: Math.min(w.keepFrom, count - 1), keepTo: Math.min(w.keepTo, count - 1) }
+      : null;
   };
   const first = inView();
   const w = first ? joinWindows(caret, first) : caret;
@@ -208,6 +215,9 @@ async function loadWindow(
 function troubleReason(trouble: PageTrouble | "timeout" | null): Reason | null {
   if (trouble === "conflict") return "not-live";
   if (trouble === "stale") return "stale";
+  // A busy server (a 503, a dropped request) is asked again by the mode,
+  // and ends it as "pages aren't available" rather than "couldn't be drawn".
+  if (trouble === "transient") return "pages-busy";
   return trouble ? "underlay" : null;
 }
 
