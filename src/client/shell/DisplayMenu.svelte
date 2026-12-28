@@ -12,13 +12,15 @@ import {
 } from "../hooks/useTandemSettings";
 import { ESCAPE_OWNER_ATTR } from "../utils/escape-owner";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
+import { changeWebViewZoom, webViewZoom } from "../zoom/webview-zoom.svelte";
+import { type ZoomChange, zoomLabel } from "../zoom/zoom-steps";
 
 /**
  * Display menu (#1705 text size, #1706 reading measure): a quick, point-of-use
  * home for the editor's reading presets, which otherwise live only in the
- * Settings modal.
+ * Settings modal, and for the desktop window's zoom (#2862).
  *
- * It keeps NO copy of either value. Both props are read straight from the
+ * It keeps NO copy of either preset. Both props are read straight from the
  * settings store by the parent and every pick goes back through `onUpdate`,
  * which App wires to `settingsState.updateSettings` — the same write path the
  * Settings radiogroups use. So the modal and this menu cannot disagree: there
@@ -40,6 +42,15 @@ let { textSize, editorMeasure, onUpdate }: Props = $props();
 const triggerLabel = $derived(
   `Display options: text ${TEXT_SIZE_LABEL[textSize]}, line width ${EDITOR_MEASURE_LABEL[editorMeasure]}`,
 );
+
+const zoom = $derived(webViewZoom());
+// Kept enabled at 100% and at either end, where they do nothing: disabling the
+// item that was just pressed would drop the focus out of the menu.
+const ZOOM_ITEMS: ReadonlyArray<{ change: ZoomChange; label: string }> = [
+  { change: "in", label: "Zoom in" },
+  { change: "out", label: "Zoom out" },
+  { change: "reset", label: "Reset zoom to 100%" },
+];
 
 let menuOpen = $state(false);
 let triggerBtn = $state<HTMLButtonElement | null>(null);
@@ -113,6 +124,26 @@ function pick(partial: DisplayPrefsUpdate) {
   {#if menuOpen}
     <div class="dm-menu" data-testid="display-menu">
       <div bind:this={menuEl} role="menu" aria-label="Display">
+        {#if zoom !== null}
+          <div role="group" aria-label={`Zoom, now ${zoomLabel(zoom)}`}>
+            <div class="dm-head" aria-hidden="true">
+              Zoom <span data-testid="display-menu-zoom-level">{zoomLabel(zoom)}</span>
+            </div>
+            {#each ZOOM_ITEMS as { change, label } (change)}
+              <!-- No closeMenu: zooming usually takes more than one step. -->
+              <button
+                type="button"
+                class="dm-item"
+                role="menuitem"
+                data-testid={`display-menu-zoom-${change}`}
+                onclick={() => changeWebViewZoom(change)}
+              >
+                <span class="dm-label">{label}</span>
+              </button>
+            {/each}
+          </div>
+          <div class="dm-div" role="separator"></div>
+        {/if}
         <div role="group" aria-label="Text size">
           <div class="dm-head" aria-hidden="true">Text size</div>
           {#each TEXT_SIZES as size (size)}
@@ -201,6 +232,9 @@ function pick(partial: DisplayPrefsUpdate) {
     top: calc(100% + 8px);
     right: 0;
     min-width: 200px;
+    /* At 200% zoom a small window is shorter than the menu, Reset included. */
+    max-height: calc(100vh - 120px);
+    overflow-y: auto;
     background: var(--tandem-surface);
     border: 1px solid var(--tandem-border);
     border-radius: var(--tandem-r-3);
