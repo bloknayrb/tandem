@@ -24,7 +24,14 @@ import {
 import { fetchPmdPages, type PmdPages } from "../../utils/pmd-pages.js";
 import { loadRuns, type RunsReply } from "../../utils/pmd-runs.js";
 import { type AppliedLayout, modelsFor, pairedBlocks } from "./layout-decorations.js";
-import { blockPages, joinWindows, PageImages, type PageWindow, pageWindow } from "./page-images.js";
+import {
+  blockPages,
+  joinWindows,
+  PageImages,
+  type PageTrouble,
+  type PageWindow,
+  pageWindow,
+} from "./page-images.js";
 import { type PageEditApply, type PageEditMeta, pmdPageEditKey, viewWindow } from "./plugin.js";
 import { makeUnderlay, releaseUnderlay, strippedLists, type Underlay } from "./underlay.js";
 
@@ -182,20 +189,26 @@ async function loadWindow(
   const first = inView();
   const w = first ? joinWindows(caret, first) : caret;
   images.setWindow(w);
-  const trouble = await images.settled(w.want);
+  const trouble = troubleReason(await images.settled(w.want));
+  if (trouble) return trouble;
+  const later = inView();
+  if (!later) return null;
+  const seen = new Set(w.want);
+  images.setWindow(joinWindows(w, later));
+  const late = await images.settled(
+    later.want.filter((n) => !seen.has(n)),
+    LATE_PAGES_MS,
+  );
+  // A late page still loading shows undrawn; one that failed refuses the
+  // layout like the first window's, rather than ending the mode after dispatch.
+  return late === "timeout" || late === "transient" ? null : troubleReason(late);
+}
+
+/** The refusal for a window's trouble, or null for none. */
+function troubleReason(trouble: PageTrouble | "timeout" | null): Reason | null {
   if (trouble === "conflict") return "not-live";
   if (trouble === "stale") return "stale";
-  if (trouble) return "underlay";
-  const later = inView();
-  if (later) {
-    const seen = new Set(w.want);
-    images.setWindow(joinWindows(w, later));
-    await images.settled(
-      later.want.filter((n) => !seen.has(n)),
-      LATE_PAGES_MS,
-    );
-  }
-  return null;
+  return trouble ? "underlay" : null;
 }
 
 /** Dispatches the layout to the plugin; any answer but null means it was not taken (its images released). */

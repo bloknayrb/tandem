@@ -186,6 +186,19 @@ describe("PageImages", () => {
     expect(r.balanced() && c.balanced()).toBe(true);
   });
 
+  it("retries through the fetch cap: pages retrying together never exceed six in flight", async () => {
+    const r = rig(150);
+    r.images.setWindow(pageWindow(20, 21, 150, 1));
+    const first = [...r.pending.keys()];
+    expect(first).toHaveLength(MAX_FETCHES);
+    for (const n of first) await r.answer(n, "transient");
+    // The rest of the window took the freed fetches and is still in flight.
+    expect(r.pending.size).toBe(3);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(r.pending.size).toBe(MAX_FETCHES);
+    r.images.destroy();
+  });
+
   it("retries a transient page at 1.5, 3 and 6 s, then says so", async () => {
     const r = rig(4);
     r.images.setWindow(pageWindow(0, 0, 4, 0));

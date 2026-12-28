@@ -472,9 +472,10 @@ export class PageImages {
     s.retry = setTimeout(() => {
       s.retry = null;
       if (!this.stopped && this.wantSet.has(n)) {
-        // Asked again only while still wanted; a later window asks it afresh.
+        // Asked again only while still wanted (a later window asks it
+        // afresh), and through pump, so the fetch and held caps still hold.
         s.failed = null;
-        void this.load(n);
+        this.pump();
       }
     }, wait);
   }
