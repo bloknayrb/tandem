@@ -222,6 +222,22 @@ describe("pmdPageEditPlugin", () => {
     expect(e.state.selection.head).toBe(end);
   });
 
+  it("puts a click on a line's spacer at that line's start (WebKit sent it to the block before)", () => {
+    const { e } = setup("<p>one two</p><p>three four</p>");
+    apply(e);
+    const block = e.view.nodeDOM(topBlocks(e.state.doc)[1].pos) as HTMLElement;
+    const brk = block.querySelector<HTMLElement>(`.${PE_BREAK}`)!;
+    const down = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+    });
+    brk.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(e.state.selection.head).toBe(topBlocks(e.state.doc)[1].pos + 1);
+  });
+
   it("maps, rather than rebuilds, the block being composed", () => {
     const { e } = setup("<p>one two</p><p>three four</p>");
     apply(e);

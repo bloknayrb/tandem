@@ -28,6 +28,7 @@ import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
 import type { ChangeLog } from "./changed-blocks.js";
+import { PE_BREAK } from "./decoration-specs.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -179,6 +180,7 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
       handleKeyDown: (view, event) => ours("keydown", () => pageKeyDown(view, event)),
       handleDOMEvents: {
+        mousedown: (view, event) => ours("click", () => clickOnSpacer(view, event)),
         // ProseMirror reads the composed text after compositionend (a
         // microtask, then its own 20 ms end); the rebuild comes after both.
         compositionend: (view) => {
@@ -389,6 +391,27 @@ function vertical(view: EditorView, st: PageEditState, dir: -1 | 1): number | nu
   );
   if (to !== null) goals.set(view, { head: to, x: goalX });
   return to;
+}
+
+/**
+ * A plain click on a spacer's box, which the first line's glyphs overlap (the
+ * block's line-height is below the face's): the caret goes to that line's
+ * start. WebKit, left to itself, puts it at the end of the block before (the
+ * nearest editable place to an empty, non-editable widget).
+ */
+function clickOnSpacer(view: EditorView, event: MouseEvent): boolean {
+  if (!pmdPageEditKey.getState(view.state)?.layout) return false;
+  if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.metaKey) return false;
+  const brk = event.target instanceof Element ? event.target.closest(`.${PE_BREAK}`) : null;
+  if (!brk || !view.dom.contains(brk)) return false;
+  const pos = view.posAtDOM(brk, 0);
+  event.preventDefault();
+  view.focus();
+  foreign(
+    () =>
+      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos)))), // selection-ok: a click on a line's spacer
+  );
+  return true;
 }
 
 /**
