@@ -1,9 +1,9 @@
 /**
- * Whether the setup wizard opens by itself (#2198). Pure, because App — which
- * owns the decision — is never mounted in tests.
+ * Whether the setup wizard opens by itself (#2198). Pure, so it has its own
+ * table; `hooks/useWizardLifecycle.svelte.ts` owns the decision.
  *
  *   - The server decides that it is needed at all (`needed`, a hard gate).
- *   - Closed during this server launch (App keys it on the server's
+ *   - Closed during this server launch (the lifecycle keys it on the server's
  *     `launchId`, in localStorage; page memory for an older server): not
  *     again until the next launch — for both the first run and the v1.0
  *     walkthrough.

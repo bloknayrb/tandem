@@ -52,6 +52,7 @@ import { readAppSource } from "../helpers/app-source";
 const ROOT = join(import.meta.dirname, "..", "..");
 const APP_SVELTE = join(ROOT, "src", "client", "App.svelte");
 const APP_SHORTCUTS = join(ROOT, "src", "client", "hooks", "useAppShortcutDispatch.svelte.ts");
+const WIZARD_LIFECYCLE = join(ROOT, "src", "client", "hooks", "useWizardLifecycle.svelte.ts");
 
 interface ContractResult {
   ok: boolean;
@@ -521,23 +522,33 @@ describe("the contract matcher can actually fail", () => {
 describe("App.svelte closes an open Settings modal before the wizard mounts (#1713)", () => {
   const source = readFileSync(APP_SVELTE, "utf-8");
 
+  // Two halves since the wizard's lifecycle left App.svelte (tech-debt D3
+  // step 6): the effect lives in `useWizardLifecycle.svelte.ts` and closes
+  // Settings through `deps.closeSettings()`, and App.svelte hands in a plain
+  // assignment for it.
+  const wizard = readFileSync(WIZARD_LIFECYCLE, "utf-8");
+
   it("has the closing effect textually after shouldShowWizard is declared", () => {
-    const derivedIdx = source.indexOf("const shouldShowWizard = $derived(");
+    const derivedIdx = wizard.indexOf("const shouldShowWizard = $derived(");
     expect(derivedIdx).toBeGreaterThan(-1);
 
     const effectPattern =
-      /\$effect\(\(\)\s*=>\s*\{\s*if\s*\(shouldShowWizard\)\s*settingsModalOpen\s*=\s*false;\s*\}\);/;
-    const match = effectPattern.exec(source);
+      /\$effect\(\(\)\s*=>\s*\{\s*if\s*\(shouldShowWizard\)\s*deps\.closeSettings\(\);\s*\}\);/;
+    const match = effectPattern.exec(wizard);
     expect(match).not.toBeNull();
     expect(match?.index ?? -1).toBeGreaterThan(derivedIdx);
+  });
+
+  it("App.svelte's closeSettings is a plain write of settingsModalOpen", () => {
+    expect(source).toMatch(/\n {2}closeSettings: \(\) => \{\s*settingsModalOpen = false;\s*\},\n/);
   });
 });
 
 // #1824 item I: same class as #1713 — the palette can stack over an open
 // Settings modal because "toggle-palette" had no guard against
-// settingsModalOpen. Same instrument as #1713 above: no test in the repo
-// mounts App.svelte, so this is a structural source-text assertion, not a
-// runtime one.
+// settingsModalOpen. Same instrument as #1713 above: a structural
+// source-text assertion, not a runtime one (the mount test drives no
+// palette-over-Settings case).
 //
 // cr-2 (review round 1) broadened both guards from settingsModalOpen alone
 // to every focus-trapping or exclusive surface the palette (and the
@@ -564,7 +575,7 @@ describe("App.svelte suppresses the palette open path while Settings is open (#1
     expect(handlerIdx).toBeGreaterThan(-1);
 
     const guardPattern =
-      /if\s*\(\s*!untrack\(\(\)\s*=>\s*paletteOpen\)\s*&&\s*\(settingsModalOpen\s*\|\|\s*showHelp\s*\|\|\s*shouldShowWizard\s*\|\|\s*fileOpenDialogOpen\)\s*\)\s*\{\s*return;\s*\}/;
+      /if\s*\(\s*!untrack\(\(\)\s*=>\s*paletteOpen\)\s*&&\s*\(settingsModalOpen\s*\|\|\s*showHelp\s*\|\|\s*wizardLifecycle\.show\s*\|\|\s*fileOpenDialogOpen\)\s*\)\s*\{\s*return;\s*\}/;
     const guardMatch = guardPattern.exec(source);
     expect(guardMatch, "the open-path guard must exist and cover all four surfaces").not.toBeNull();
     const guardIdx = guardMatch?.index ?? -1;
@@ -591,9 +602,9 @@ describe("App.svelte suppresses the palette open path while Settings is open (#1
       ["findBar", "findBarOpen"],
       ["palette", "paletteOpen"],
       ["settings", "settingsModalOpen"],
-      ["wizard", "shouldShowWizard"],
+      ["wizard", "wizardLifecycle.show"],
       ["fileDialog", "fileOpenDialogOpen"],
-      ["modelPicker", "modelPickerOpen"],
+      ["modelPicker", "wizardLifecycle.modelPickerOpen"],
     ]) {
       expect(source, name).toContain(`    ${name}: () => ${flag},\n`);
     }
@@ -617,7 +628,7 @@ describe("App.svelte refuses to open Settings while the wizard is already showin
     const fnIdx = source.indexOf("function openSettingsModalWithAck(");
     expect(fnIdx).toBeGreaterThan(-1);
 
-    const guardPattern = /if\s*\(shouldShowWizard\)\s*return;/;
+    const guardPattern = /if\s*\(wizardLifecycle\.show\)\s*return;/;
     const guardMatch = guardPattern.exec(source);
     expect(guardMatch, "the wizard-open guard must exist").not.toBeNull();
     const guardIdx = guardMatch?.index ?? -1;
@@ -628,7 +639,7 @@ describe("App.svelte refuses to open Settings while the wizard is already showin
     expect(guardIdx, "the guard must run before settingsModalOpen is set").toBeLessThan(setIdx);
 
     // A refused open must leave no target behind for a later one to replay.
-    const lastGuardIdx = source.indexOf("if (modelPickerOpen) return;", fnIdx);
+    const lastGuardIdx = source.indexOf("if (wizardLifecycle.modelPickerOpen) return;", fnIdx);
     const targetIdx = source.indexOf("settingsTarget.request(", fnIdx);
     expect(lastGuardIdx).toBeGreaterThan(fnIdx);
     expect(targetIdx, "the target must be set after every guard").toBeGreaterThan(lastGuardIdx);
@@ -787,6 +798,85 @@ describe("App.svelte wires the send-time notice and the working-folder nudge", (
         "        onDismissDrift={cwdDriftNudge.dismiss}",
         "        onOptOutDrift={cwdDriftNudge.optOut}",
       ].join("\n"),
+    );
+  });
+});
+
+// The setup wizard's lifecycle left App.svelte (tech-debt step D3.6). What the
+// factory does with its inputs is unit-tested (`wizard-lifecycle.svelte.test.ts`);
+// what App.svelte hands it, and where its results go, has no runtime signature
+// short of driving every surface, so it is pinned here line by line. A swapped
+// pair (help for palette, show for modelPickerOpen) typechecks.
+describe("App.svelte wires the setup wizard's lifecycle", () => {
+  const source = readAppSource();
+
+  it("hands createWizardLifecycle each input from the state of the same name", () => {
+    const from = source.indexOf("const wizardLifecycle = createWizardLifecycle({");
+    expect(from).toBeGreaterThan(-1);
+    const to = source.indexOf("\n});", from);
+    expect(to).toBeGreaterThan(from);
+    expect(source.slice(from, to + 4)).toBe(
+      [
+        "const wizardLifecycle = createWizardLifecycle({",
+        "  firstRun,",
+        "  notifications,",
+        "  connectAi,",
+        "  models: modelsStore,",
+        "  aiReadiness,",
+        "  aiOff: () => licenseStore.ui.aiOff,",
+        '  isSolo: () => modeState.tandemMode === "solo",',
+        "  settingsOpen: () => settingsModalOpen,",
+        "  closeSettings: () => {",
+        "    settingsModalOpen = false;",
+        "  },",
+        "  helpOpen: () => showHelp,",
+        "  paletteOpen: () => paletteOpen,",
+        "  fileOpenDialogOpen: () => fileOpenDialogOpen,",
+        "});",
+      ].join("\n"),
+    );
+    // Created once, and never destructured (a destructured getter is a dead copy).
+    expect(source.match(/createWizardLifecycle\(/g)).toHaveLength(1);
+    expect(source).not.toMatch(/\}\s*=\s*wizardLifecycle\b/);
+  });
+
+  it("mounts the wizard and the chat offer from the lifecycle's own values", () => {
+    for (const line of [
+      "{#if wizardLifecycle.show}",
+      "onClose={wizardLifecycle.close}",
+      "walkthroughVersion={wizardLifecycle.walkthroughVersion}",
+      "onWalkthroughKept={wizardLifecycle.onWalkthroughKept}",
+      "focusClaudeCodeOffer={wizardLifecycle.focusClaudeCodeOffer}",
+      "claudeCodeOfferEligible={wizardLifecycle.claudeCodeOfferOk}",
+      "onClaudeCodeOfferSetup={wizardLifecycle.openAtClaudeCodeOffer}",
+      "onClaudeCodeOfferDismiss={wizardLifecycle.dismissClaudeCodeOffer}",
+      "{#if wizardLifecycle.modelPickerOpen}",
+      "onComplete={wizardLifecycle.dismissModelPicker}",
+    ]) {
+      expect(source.split(line), line).toHaveLength(2);
+    }
+  });
+
+  it("the factory returns each value under the name App.svelte reads", () => {
+    const wizard = readFileSync(WIZARD_LIFECYCLE, "utf-8");
+    const from = wizard.lastIndexOf("\n  return {");
+    expect(from).toBeGreaterThan(-1);
+    const ret = wizard.slice(from).replace(/\s+/g, " ");
+    expect(ret).toBe(
+      [
+        " return {",
+        "get show() { return shouldShowWizard; },",
+        "get walkthroughVersion() { return walkthroughVersion; },",
+        "get focusClaudeCodeOffer() { return wizardFocusClaudeCodeOffer; },",
+        "get modelPickerOpen() { return modelPickerOpen; },",
+        "get claudeCodeOfferOk() { return claudeCodeOfferOk; },",
+        "close: closeIntegrationWizard,",
+        "onWalkthroughKept,",
+        "openAtClaudeCodeOffer: openWizardAtClaudeCodeOffer,",
+        "dismissClaudeCodeOffer: claudeCodeOfferDismissed.mark,",
+        "dismissModelPicker,",
+        "}; } ",
+      ].join(" "),
     );
   });
 });

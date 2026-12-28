@@ -3,10 +3,10 @@
  * ADR-039 item 21, as amended by Bryan's pick W1 of 2026-11-17: "Cheaper: tied
  * to the setup wizard").
  *
- * The decision is made ONCE, when the integration wizard closes (App's
- * `closeIntegrationWizard`), and never again in that page: once offered, the
+ * The decision is made ONCE, when the integration wizard closes
+ * (`closeIntegrationWizard` in `hooks/useWizardLifecycle.svelte.ts`), and never again in that page: once offered, the
  * window stays until its own close, whatever the model list does. Both helpers
- * here are pure; App captures the wizard's state at the top of its close
+ * here are pure; that module captures the wizard's state at the top of its close
  * handler and calls `shouldOfferModelPicker` after its writes.
  *
  * The v1.0 walkthrough (#2198) offers it too, but only to a new install

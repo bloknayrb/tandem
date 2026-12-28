@@ -101,7 +101,7 @@ test("Escape closes the wizard", async ({ page }) => {
 });
 
 // Phase 3d coverage: dismiss-then-reopen-fresh. Exercises the same Svelte
-// `{#if shouldShowWizard}` mount property that auto-open uses — closing the
+// `{#if wizardLifecycle.show}` mount property that auto-open uses — closing the
 // wizard must fully unmount it so a subsequent open starts at step=detect
 // with no carry-over state (the SidePanel's pick array, the secret form
 // values, etc.). Auto-open E2E is structurally untestable today because
