@@ -24,7 +24,7 @@ type Stage = "opened" | "reopening";
 
 /** How long a file must stay open to be known fine. One that stops Tandem does so at once. */
 export const SETTLE_MS = 5_000;
-/** The same for one startup reopened, from the end of the restore: the window still has to connect and load it. */
+/** The same for one startup reopened: the window still has to connect and load it. */
 export const REOPENED_SETTLE_MS = 15_000;
 
 export const justOpenedFile = () => path.join(resolveAppDataDir(), "just-opened.json");
@@ -36,16 +36,18 @@ interface Entry {
    * reopened again, and keep one it left `closed` until its session is gone.
    */
   from: "run" | "startup" | "closed";
-  /** It is open, so its time counts, once startup is over. */
+  /** It is open, so its time counts, once a window can load it. */
   open?: boolean;
   timer?: NodeJS.Timeout;
 }
 
 const entries = new Map<string, Entry>();
-/** Off until startup is over: what it reopens is not something the user just opened. */
+/** Off until startup has reopened the last run's files: those are not something the user just opened. */
+let recording = false;
+/** Off until the servers listen: before that no window can load a file, and so none has proved itself. */
 let counting = false;
 let exiting = false;
-/** This run read the list. One that ends before that (another Tandem is running) must leave it alone. */
+/** `entries` holds what the last run left. A run that ends before that (another Tandem is running) leaves the list alone. */
 let taken = false;
 /** The last write failed, so the file does not say what `entries` does. */
 let unwritten = false;
@@ -100,18 +102,20 @@ export function settle(filePath: string): void {
 
 /** The user, or an AI, is opening `filePath`. Call `settle` once it is open. */
 export function noteOpened(filePath: string): void {
-  if (!counting || isUploadPath(filePath)) return;
+  if (!recording || isUploadPath(filePath)) return;
   add(filePath, "opened", "run");
   write();
 }
 
 /**
  * An open file's content is about to be replaced (a reload, a restore): the new
- * content has not proved itself. One startup reopened keeps its last chance.
+ * content has not proved itself. Call it before the content is parsed, which may
+ * be what stops Tandem, and `settle` once that is over. One startup reopened
+ * keeps its last chance.
  */
-export function noteReplaced(filePath: string): void {
+export function noteReplacing(filePath: string): void {
   if (!entries.has(filePath)) noteOpened(filePath);
-  settle(filePath);
+  clearTimeout(entries.get(filePath)?.timer);
 }
 
 /**
@@ -165,10 +169,20 @@ export function noteRefused(filePath: string): void {
   write();
 }
 
-/** Startup is over: the time of what it reopened starts now. */
+/**
+ * Startup has reopened what it will: every open from here on is recorded. Where
+ * the restore failed before it read the list, that is still the last run's, and
+ * is kept as it is.
+ */
+export function startRecording(): void {
+  if (!taken) for (const [filePath, stage] of readJustOpened()) add(filePath, stage, "closed");
+  recording = true;
+  taken = true;
+}
+
+/** The servers listen, so a window can load what is open: its time starts now. */
 export function startCounting(): void {
   counting = true;
-  taken = true;
   for (const [filePath, { open }] of entries) if (open) settle(filePath);
 }
 
@@ -198,6 +212,7 @@ export function endRunForTests(how: "crash" | "exit"): void {
   if (how === "exit") noteCleanExit();
   for (const { timer } of entries.values()) clearTimeout(timer);
   entries.clear();
+  recording = false;
   counting = false;
   taken = false;
   exiting = false;

@@ -24,6 +24,7 @@ import { isUploadPath } from "../../shared/paths.js";
 import { copyAliasLedger } from "../annotations/key-identity.js";
 import { copyThreadFieldsTrust } from "../annotations/thread-answers-trust.js";
 import { copyArbiterHistory } from "../annotations/write-arbiter.js";
+import { trackControl } from "../documents/crash-saves.js";
 import { setDirtyMirrorEligibility } from "../documents/dirty.js";
 import { getOpenDocs, isDirtyMirrorEligible } from "../documents/registry.js";
 import { detachObservers, reattachCtrlObservers, reattachObservers } from "../events/queue.js";
@@ -54,6 +55,7 @@ export function createHocuspocusLifecycle(): HocuspocusLifecycle {
       }
       if (docName === CTRL_ROOM) {
         reattachCtrlObservers();
+        trackControl(newDoc);
         return;
       }
       // Copied, not moved: an in-flight `loadAndMerge` still holds the old doc.

@@ -31,7 +31,7 @@ import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
 import { lookForCodexWork } from "./codex-wake/index.js";
 import { sweepClosed } from "./documents/closed-attribution.js";
 import { startCrashSaves } from "./documents/crash-saves.js";
-import { noteCleanExit, noteFatalError } from "./documents/just-opened.js";
+import { noteCleanExit, noteFatalError, startCounting } from "./documents/just-opened.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
@@ -1066,10 +1066,9 @@ async function main() {
       }),
     ]);
     httpServer = srv;
+    startCounting();
 
-    console.error("");
-    console.error(`  Tandem v${APP_VERSION}`);
-    console.error("");
+    console.error(`\n  Tandem v${APP_VERSION}\n`);
     console.error(`  MCP HTTP:    http://127.0.0.1:${mcpPort}/mcp`);
     console.error(`  WebSocket:   ws://127.0.0.1:${wsPort}`);
     console.error(`  Health:      http://127.0.0.1:${mcpPort}/health`);
@@ -1201,6 +1200,7 @@ async function main() {
         recordBootSelections();
       }
       await startHocuspocus(wsPort);
+      startCounting();
       console.error(`[Tandem] Hocuspocus WebSocket server running on ws://127.0.0.1:${wsPort}`);
     })().catch(exitOnStartupFailure);
 

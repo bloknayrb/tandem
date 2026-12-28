@@ -370,12 +370,9 @@ export async function openDocumentWhenReady(
   if (!openDocs.has(entry.id)) noteOpened(entry.filePath);
   openDocs.set(entry.id, entry);
   if (activate) setActive(entry.id);
-  try {
-    await prepare();
-    broadcastOpenDocs();
-  } finally {
-    settle(entry.filePath);
-  }
+  await prepare();
+  broadcastOpenDocs();
+  settle(entry.filePath);
 }
 
 /**

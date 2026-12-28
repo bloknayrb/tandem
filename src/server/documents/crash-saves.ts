@@ -19,6 +19,7 @@ import {
   Y_MAP_CHAT,
   Y_MAP_DOCUMENT_META,
   Y_MAP_MODE,
+  Y_MAP_OPEN_DOCUMENTS,
   Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { isUploadPath } from "../../shared/paths.js";
@@ -28,7 +29,7 @@ import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js"
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { saveDocumentSession } from "./autosave.js";
-import { mayBeReopened, retryUnwritten, SETTLE_MS, startCounting } from "./just-opened.js";
+import { mayBeReopened, retryUnwritten, SETTLE_MS, startRecording } from "./just-opened.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc, publishedRoomIds } from "./registry.js";
 import { saveIfChanged, TICK_MS, type Tracked } from "./scratchpad-saves.js";
 
@@ -42,16 +43,26 @@ interface TrackedFile extends Tracked {
   firstAt: number;
 }
 
-function trackControl(doc: Y.Doc): Tracked {
+const openIds = (doc: Y.Doc): string => {
+  const list = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_OPEN_DOCUMENTS);
+  return Array.isArray(list) ? list.map((entry) => entry?.id).join() : "";
+};
+
+/** Also told of a `CTRL_ROOM` that Hocuspocus swaps in, whose next new tab must be saved right away too. */
+export function trackControl(doc: Y.Doc): Tracked {
   const known = control.get(doc);
   if (known) return known;
   const state: Tracked = { changed: true, nextSaveAt: 0 };
   const onChange = () => {
     state.changed = true;
   };
+  let ids = openIds(doc);
   doc.getMap(Y_MAP_DOCUMENT_META).observeDeep(() => {
     onChange();
-    saveSoon?.();
+    // Not for a switch between tabs, which the next tick writes.
+    const now = openIds(doc);
+    if (now !== ids) saveSoon?.();
+    ids = now;
   });
   doc.getMap(Y_MAP_CHAT).observeDeep(onChange);
   // The mode only: the map also holds the selection, which changes all the time.
@@ -146,7 +157,7 @@ const SOON_MS = 50;
  */
 export async function startCrashSaves(restored: boolean): Promise<() => void> {
   await noteControlRestore(restored);
-  startCounting();
+  startRecording();
   trackControl(getOrCreateDocument(CTRL_ROOM));
   let soon: NodeJS.Timeout | null = null;
   const pass = () => {

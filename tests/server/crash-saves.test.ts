@@ -32,6 +32,7 @@ vi.mock(import("../../src/server/annotations/store.js"), async (importOriginal) 
   isStoreReadOnly: () => store.readOnly,
 }));
 
+import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import {
   noteControlRestore,
   saveForCrash,
@@ -42,16 +43,19 @@ import {
   justOpenedFile,
   noteCleanExit,
   noteFatalError,
-  noteReplaced,
+  noteReplacing,
   REOPENED_SETTLE_MS,
   SETTLE_MS,
+  settle as settleFile,
   startCounting,
+  startRecording,
 } from "../../src/server/documents/just-opened.js";
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import { activateDocument, openDocumentWhenReady } from "../../src/server/documents/registry.js";
 import { removeDoc } from "../../src/server/documents/registry-testing.js";
 import { saveChangedScratchpads } from "../../src/server/documents/scratchpad-saves.js";
 import { reloadFromDisk } from "../../src/server/documents/watcher.js";
+import { getAdapter } from "../../src/server/file-io/index.js";
 import { exitOnStartupFailure } from "../../src/server/listen-failure.js";
 import {
   closeDocumentById,
@@ -124,6 +128,12 @@ async function settle(): Promise<void> {
   await saveForCrash();
 }
 
+/** New content went into a file that is open. */
+function replaced(filePath: string): void {
+  noteReplacing(filePath);
+  settleFile(filePath);
+}
+
 const openPaths = () => [...getOpenDocs().values()].map((d) => path.basename(d.filePath));
 
 let dir: string;
@@ -140,6 +150,7 @@ async function openPath(name: string): Promise<string> {
 beforeEach(async () => {
   store.readOnly = false;
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+  startRecording();
   startCounting();
   dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "tandem-crash-docs-")));
   await fs.mkdir(SESSION_DIR, { recursive: true });
@@ -481,14 +492,14 @@ describe("saveForCrash", () => {
 
     it("is counted again when its content is replaced, but keeps its last chance", async () => {
       const filePath = await openPath("a.md");
-      noteReplaced(filePath);
+      replaced(filePath);
       await settle();
       expect(await justOpened()).toEqual({});
-      noteReplaced(filePath);
+      replaced(filePath);
       expect(await justOpened()).toEqual({ [filePath]: "opened" });
       await crashAndStart();
       startCounting();
-      noteReplaced(filePath);
+      replaced(filePath);
       expect(await justOpened()).toEqual({ [filePath]: "reopening" });
     });
 
@@ -622,6 +633,87 @@ describe("saveForCrash", () => {
       await crashAndStart();
       await crashAndStart();
       expect(notices()[0]).toMatch(/opening (f\d\.md, ){5}2 more, so they weren't reopened/);
+    });
+
+    it("is not counted as fine while no window can load it yet", async () => {
+      endRunForTests("crash");
+      stopTimer = await startCrashSaves(true);
+      const filePath = await openPath("double-clicked.md");
+      vi.advanceTimersByTime(SETTLE_MS * 3);
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+      startCounting(); // the servers listen
+      vi.advanceTimersByTime(SETTLE_MS);
+      expect(await justOpened()).toEqual({});
+    });
+
+    it("has its time started by index.ts only once the servers listen", async () => {
+      const source = await fs.readFile(path.resolve("src/server/index.ts"), "utf-8");
+      expect(source.match(/startCounting\(\);/g)).toHaveLength(2);
+      expect(source).toMatch(/httpServer = srv;\s+startCounting\(\);/);
+      expect(source).toMatch(/await startHocuspocus\(wsPort\);\s+startCounting\(\);/);
+    });
+
+    it.each(["reload", "forced open"])(
+      "is counted before a %s parses the new content, and is fine again if that fails",
+      async (how) => {
+        const id = await open("a.md");
+        const filePath = path.join(dir, "a.md");
+        await settle();
+        await fs.writeFile(filePath, "# from outside\n");
+        let during: unknown;
+        const parse = vi.spyOn(getAdapter("md"), "parse").mockImplementation(async () => {
+          vi.advanceTimersByTime(SETTLE_MS * 2);
+          during = await justOpened();
+          throw new Error("unreadable");
+        });
+        const replacing =
+          how === "reload"
+            ? reloadFromDisk(id, filePath, "md")
+            : openFromDisk(filePath, { force: true });
+        await expect(replacing).rejects.toThrow("unreadable");
+        parse.mockRestore();
+        expect(during).toEqual({ [filePath]: "opened" });
+        vi.advanceTimersByTime(SETTLE_MS);
+        expect(await justOpened()).toEqual({});
+      },
+    );
+
+    it("keeps the last run's list when the restore failed before reading it", async () => {
+      const filePath = await openPath("a.md");
+      await saveForCrash();
+      await crashAndStart();
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+      endRunForTests("crash");
+      dropRooms();
+      startRecording(); // no restore
+      startCounting();
+      const other = await openPath("b.md");
+      expect(await justOpened()).toEqual({ [filePath]: "reopening", [other]: "opened" });
+      endRunForTests("exit");
+      expect(await justOpened()).toEqual({ [filePath]: "reopening" });
+    });
+
+    it("is not called fine when its open failed", async () => {
+      const filePath = path.join(dir, "broken.md");
+      const failing = openDocumentWhenReady(
+        { id: "broken", filePath, format: "md", readOnly: false, source: "file" },
+        () => Promise.reject(new Error("no store")),
+      );
+      await expect(failing).rejects.toThrow("no store");
+      vi.advanceTimersByTime(SETTLE_MS * 2);
+      expect(await justOpened()).toEqual({ [filePath]: "opened" });
+    });
+
+    it("is saved right away in a tab list Hocuspocus has just swapped in", async () => {
+      stopTimer = await startCrashSaves(false);
+      await vi.waitFor(() => fs.stat(ctrlFile()), { timeout: 5_000 });
+      removeDocument(CTRL_ROOM);
+      createHocuspocusLifecycle().onDocSwapped(CTRL_ROOM, getOrCreateDocument(CTRL_ROOM));
+      const startedAt = performance.now();
+      const id = await open("a.md");
+      const session = sessionFile(getOpenDocs().get(id)?.filePath as string);
+      await vi.waitFor(() => fs.stat(session), { timeout: 5_000, interval: 10 });
+      expect(performance.now() - startedAt).toBeLessThan(1_000);
     });
 
     it("is saved as soon as the tab list changes", async () => {
