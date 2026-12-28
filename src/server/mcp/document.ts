@@ -35,10 +35,10 @@ import {
 } from "../file-io/frontmatter-doc.js";
 import { buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
 import { readModeProvenance } from "../mode.js";
+import { presenceStamp } from "../ownership/records.js";
 // Position system
 import { validateRange } from "../positions.js";
 import { saveSession } from "../session/manager.js";
-import { presenceStamp } from "../sessions/ownership.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";

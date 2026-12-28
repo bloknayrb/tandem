@@ -33,11 +33,11 @@ import {
   mcpSessionOwnerIdsForTests,
   startMcpServerHttp,
 } from "../../../src/server/mcp/server.js";
+import { resetOwnershipForTests } from "../../../src/server/ownership/test-seams.js";
 import {
   ownerHandleBindSnapshotForTests,
   resetOwnerHandleBindForTests,
 } from "../../../src/server/sessions/owner-handle-bind.js";
-import { resetOwnershipForTests } from "../../../src/server/sessions/ownership.js";
 import { allocPort } from "../../helpers/alloc-port.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

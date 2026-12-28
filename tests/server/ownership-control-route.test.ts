@@ -25,28 +25,29 @@ import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { handleOwnersList } from "../../src/server/mcp/routes/ownership.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { getOwnerRecord } from "../../src/server/ownership/records.js";
 import {
-  resetDocOpQueuesForTests,
-  runDocOp,
-  setDocOpWaitMsForTests,
-} from "../../src/server/sessions/doc-op-queue.js";
-import {
-  getDocOwner,
-  getOwnerRecord,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
   setOwnershipFrameSink,
-  setOwnershipTransportMode,
   setStartOrWakeSink,
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
   setWakeObserverForTests,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID, type TransportViewEntry } from "../../src/server/ownership/types.js";
+import {
+  resetDocOpQueuesForTests,
+  runDocOp,
+  setDocOpWaitMsForTests,
+} from "../../src/server/sessions/doc-op-queue.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { API_OWNERSHIP, API_OWNERSHIP_OWNERS } from "../../src/shared/api-paths.js";
 import { allocPort } from "../helpers/alloc-port.js";

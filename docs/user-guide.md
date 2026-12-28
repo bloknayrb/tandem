@@ -303,8 +303,8 @@ file. Tandem opens the document's text for editing; everything else stays in the
   asking whether to keep them or reload the file, or the file is read-only, they come back by
   themselves when you open the file again. The message after closing says which.
 - **Comments in the file.** A `.pmd` can hold comments from the people who worked on it. Each one shows
-  in the margin as a private note with its writer's name, on the passage it is about (or marked "On the
-  whole document"). Claude sees one only after you select it and send it. Tandem never rewrites these
+  in the right margin as a private note with its writer's name, on the passage it is about (or marked
+  "On the whole document"). Claude sees one only after you select it and send it. Tandem never rewrites these
   comments: **Hide** only takes one out of your margin. An answer you write under one stays in Tandem
   until you save with your comments put in (Tandem asks once per file): then it goes into the file
   under that comment, where everyone who opens the file, Claude included, can read it, and the

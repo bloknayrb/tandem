@@ -21,7 +21,7 @@
  * bound the reply claims nothing), a lapse whose wait for its turn ran out
  * ({@link runWhenDocIdle}: beside the operation still running when its timer
  * fires first, or between two operations when its late turn comes first), a
- * claim made by an inbox poll (the poll scope's `claim` in `ownership.ts`,
+ * claim made by an inbox poll (the poll scope's `claim` in `ownership/gates.ts`,
  * applied in `tandem_checkInbox`'s synchronous commit; on a document whose
  * operation has run past {@link docOpWaitLimitMs} it lands beside that
  * operation, the scope PR's stuck-write release), and
@@ -109,7 +109,7 @@ interface Chain {
    * between operations. Set where an operation actually starts and cleared
    * only by that same operation's settle (the token), so a skipped entrant
    * never sets it and a healthy run of short operations restarts the clock at
-   * each one. Read only by `ownership.ts` ({@link docOpBusySince}).
+   * each one. Read only by `ownership/standing.ts` ({@link docOpBusySince}).
    */
   running?: { since: number };
 }
@@ -250,7 +250,7 @@ export function isDocOpQueueBusy(documentId: string): boolean {
  * 2026-11-12): `undefined` when the queue is idle; the `performance.now()` (monotonic) at which
  * the operation running now started; or `null` when the queue is busy but no
  * operation has started yet (the microtask between one operation settling and
- * the next one's turn). **Read only by `sessions/ownership.ts`** (pinned in
+ * the next one's turn). **Read only by `ownership/standing.ts`** (pinned in
  * `tests/server/ownership-source-pins.test.ts`).
  */
 export function docOpBusySince(documentId: string): number | null | undefined {
@@ -263,7 +263,7 @@ export function docOpBusySince(documentId: string): number | null | undefined {
  * The wait limit in force, {@link DOC_OP_WAIT_MS} unless a test set another
  * with `setDocOpWaitMsForTests`. The stuck-write release uses the same bound,
  * so a test that shortens the wait shortens the release with it. Read only by
- * `sessions/ownership.ts`.
+ * `ownership/standing.ts` and `ownership/decisions.ts`.
  */
 export function docOpWaitLimitMs(): number {
   return waitMs;

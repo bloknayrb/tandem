@@ -407,7 +407,7 @@ export function describeOwner(fields: PublishedOwnerFields, now: number): BadgeV
   return { text: name, detail: held, stale, hint, kind, displayKind };
 }
 
-// The prefix `mintLabel` (`src/server/sessions/ownership.ts`) gives every label.
+// The prefix `mintLabel` (`src/server/ownership/state.ts`) gives every label.
 // Should it change, a label without it is used whole: tags stay unique, only longer.
 const LABEL_PREFIX = "owner-";
 const MIN_TAG = 2;

@@ -82,26 +82,34 @@ import {
 import { handleClose } from "../../src/server/mcp/routes/close.js";
 import { makeHealthHandler } from "../../src/server/mcp/routes/health.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
-import { clearCtrlChatDurably } from "../../src/server/session/manager.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  forgetChatMessageOwners,
-  getDocOwner,
-  keyedDeliveryRounds,
-  noteTransportChanged,
-  noteTransportRegistered,
-  ownershipSnapshotForTests,
-  inboxScopeOf as realScopeOf,
-  resetOwnershipForTests,
-  setDocOwner,
   setInboxClaimCheckForTests,
   setInboxScopeReadForTests,
+} from "../../src/server/ownership/gates.js";
+import {
+  noteTransportChanged,
+  noteTransportRegistered,
+} from "../../src/server/ownership/lifecycle.js";
+import {
+  forgetChatMessageOwners,
+  keyedDeliveryRounds,
+  undoClientChatWrites,
+} from "../../src/server/ownership/records.js";
+import {
   setOwnershipChatSide,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
   setTransportView,
-  type TransportViewEntry,
-  undoClientChatWrites,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import { inboxScopeOf as realScopeOf } from "../../src/server/ownership/standing.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import type { TransportViewEntry } from "../../src/server/ownership/types.js";
+import { clearCtrlChatDurably } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { API_CHANNEL_REPLY } from "../../src/shared/api-paths.js";
 import {

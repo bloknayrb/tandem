@@ -42,23 +42,23 @@ import { oldestDocumentWaiting } from "../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { CHAT_SCOPE, deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { noteRecordPoll } from "../../src/server/ownership/records.js";
+import {
+  setLauncherFactsSource,
+  setOldestWaitingProbe,
+  setOwnershipPublishSink,
+  setTandemPresenceSource,
+  setTransportView,
+} from "../../src/server/ownership/seams.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import type { TransportViewEntry } from "../../src/server/ownership/types.js";
 import {
   requestOwnershipPublish,
   startOwnershipPublishing,
   stopOwnershipPublishingForTests,
 } from "../../src/server/ownership-publish.js";
-import {
-  noteRecordPoll,
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setLauncherFactsSource,
-  setOldestWaitingProbe,
-  setOwnershipPublishSink,
-  setOwnershipTransportMode,
-  setTandemPresenceSource,
-  setTransportView,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

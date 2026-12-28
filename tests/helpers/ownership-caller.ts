@@ -1,16 +1,13 @@
 import { afterEach, beforeEach } from "vitest";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { setOwnershipChatSide, setTransportView } from "../../src/server/ownership/seams.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import {
   getMcpContext,
   type McpRequestContext,
   runWithMcpContext,
 } from "../../src/server/sessions/context.js";
-import {
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setOwnershipChatSide,
-  setOwnershipTransportMode,
-  setTransportView,
-} from "../../src/server/sessions/ownership.js";
 
 /**
  * Callers for tests that drive MCP tool handlers without the HTTP route
@@ -99,7 +96,7 @@ export function registerTestCallerRecord(): void {
     // false, so master's one global round, whatever is wired.
     const { setDeliveryRoundSeam } = await import("../../src/server/events/delivery-state.js");
     const { getOpenDocs } = await import("../../src/server/mcp/document-service.js");
-    const { keyedDeliveryRounds } = await import("../../src/server/sessions/ownership.js");
+    const { keyedDeliveryRounds } = await import("../../src/server/ownership/records.js");
     setDeliveryRoundSeam({
       keyed: keyedDeliveryRounds,
       isDocumentOpen: (documentId) => getOpenDocs().has(documentId),

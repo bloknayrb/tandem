@@ -8,16 +8,16 @@ import { resetInbox, setWaitingWrittenSinceForTests } from "../../../src/server/
 import { documentWaiting } from "../../../src/server/inbox/waiting.js";
 import { populateYDoc } from "../../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../../src/server/mcp/document-service.js";
+import { setDocOwner } from "../../../src/server/ownership/changes.js";
+import { noteTransportRegistered } from "../../../src/server/ownership/lifecycle.js";
 import {
-  getDocOwner,
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setDocOwner,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setTransportView,
   setWaitingProbe,
-} from "../../../src/server/sessions/ownership.js";
+} from "../../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../../src/server/ownership/test-seams.js";
 import { getOrCreateDocument } from "../../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_ANNOTATIONS, Y_MAP_CHAT } from "../../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../../src/shared/origins.js";

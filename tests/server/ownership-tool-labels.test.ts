@@ -26,17 +26,14 @@ import { resetInbox } from "../../src/server/inbox/state.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
-import {
-  controlDocumentOwner,
-  getDocOwner,
-  getOwnerRecord,
-  noteTransportRegistered,
-  resetOwnershipForTests,
-  setDocOwner,
-  setTransportView,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { controlDocumentOwner } from "../../src/server/ownership/decisions.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { getOwnerRecord } from "../../src/server/ownership/records.js";
+import { setTransportView } from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID, type TransportViewEntry } from "../../src/server/ownership/types.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";

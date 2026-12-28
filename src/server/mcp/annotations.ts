@@ -41,8 +41,8 @@ import { atomicWrite, derivedFileModeCeiling } from "../file-io/index.js";
 import { hideFromAI, readModeState } from "../mode.js";
 import { isLocalModelRecord } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
+import { forgetThreadAnswerers } from "../ownership/records.js";
 import { captureSnapshotFromText } from "../positions.js";
-import { forgetThreadAnswerers } from "../sessions/ownership.js";
 import type { RefusalFamily } from "../sessions/ownership-refusal.js";
 import type { FlatBreak } from "./document-model.js";
 import { extractTextWithBreaks } from "./document-model.js";
@@ -766,7 +766,7 @@ export function registerAnnotationTools(server: ToolHost): void {
         // (an invalid DECLARED value) the payload goes out exactly as built,
         // so the SDK's own output check fails the call as it always has; no
         // error result of our own. Mirrors the inbox's `admit`
-        // (`inbox/annotations.ts`).
+        // (`inbox/collect.ts`).
         const checked = getAnnotationsOutputSchema.safeParse(payload);
         return mcpStructured(checked.success ? checked.data : payload);
       }),

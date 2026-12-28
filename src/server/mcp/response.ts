@@ -6,8 +6,10 @@
 import type { ToolErrorCode } from "../../shared/types.js";
 import { opencodeWatchCount, wokenByOpencodePlugin } from "../events/opencode-watchers.js";
 import { getSubscriberCount } from "../events/queue.js";
+import { noteRecordPoll } from "../ownership/records.js";
+import { logLimited } from "../ownership/seams.js";
+import { TANDEM_OWNER_ID } from "../ownership/types.js";
 import { resolveToolCaller, type ToolCaller } from "../sessions/caller.js";
-import { logLimited, noteRecordPoll, TANDEM_OWNER_ID } from "../sessions/ownership.js";
 import { takeWakeAdvisory } from "./wake-advisory.js";
 
 export type McpToolResult = {

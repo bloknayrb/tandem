@@ -79,9 +79,10 @@ import { registerAwarenessTools } from "../../src/server/mcp/inbox-tools.js";
 import { ownershipOn } from "../../src/server/mcp/owned-op.js";
 import { handleModeRelease } from "../../src/server/mcp/routes/mode-release.js";
 import { __resetLocalPeriodForTests } from "../../src/server/models/local-period.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import { anchoredRange } from "../../src/server/positions.js";
-import { resetOwnershipForTests, setDocOwner } from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,

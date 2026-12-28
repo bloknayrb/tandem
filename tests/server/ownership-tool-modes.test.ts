@@ -7,7 +7,7 @@ import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import type { ToolHost } from "../../src/server/mcp/tool-host.js";
 import { TOOL_MODES, type ToolMode } from "../../src/server/mcp/tool-modes.js";
-import { resetOwnershipForTests } from "../../src/server/sessions/ownership.js";
+import { resetOwnershipForTests } from "../../src/server/ownership/test-seams.js";
 import { setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
 

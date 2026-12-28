@@ -15,7 +15,8 @@ import {
 } from "../mcp/inbox-selection.js";
 import { readModeState } from "../mode.js";
 import { isLocalModelRecord } from "../models/local-period.js";
-import { inboxOwnership, logLimited } from "../sessions/ownership.js";
+import { inboxOwnership } from "../ownership/gates.js";
+import { logLimited } from "../ownership/seams.js";
 import { getDocument } from "../yjs/provider.js";
 import { type HandledThreadKeys, handledThreadKeysAmong } from "./ledgers.js";
 import { ledgerKey, waitingWrittenSince } from "./state.js";
@@ -38,7 +39,7 @@ const DOCUMENT_WAITING_FAILED =
  * caller of `store.listAnnotations()`, it can log a legacy migration and add
  * to the migration log's in-memory dedup set, `migration-log.ts`, and log a
  * malformed key.) The Y.Doc comes from the non-creating getter, the store is
- * built as {@link currentNoticeKeys} builds one, and the rule receives
+ * built as `currentNoticeKeys` (`inbox/state.ts`) builds one, and the rule receives
  * copies: `sanitizeAnnotation` copies shallowly (its `range`, `relRange` and
  * `textSnapshotBreaks` are the stored objects) and the reply map returns its
  * stored objects, so both are `structuredClone`d. The registry is read

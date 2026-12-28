@@ -30,7 +30,7 @@ import { installReviewChoiceSaver } from "../documents/review-choice.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import { installModeKnownObserver, installModeProvenanceObserver, readModeState } from "../mode.js";
 import { inLocalPeriod, withheldForLocalPeriod } from "../models/local-period.js";
-import { noteModeObserved } from "../sessions/ownership.js";
+import { noteModeObserved } from "../ownership/changes.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import {
   deliveryRoundKeyOf,

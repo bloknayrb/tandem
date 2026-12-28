@@ -55,15 +55,15 @@ import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-servi
 import { ownedOpen } from "../../src/server/mcp/owned-op.js";
 import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import { TOOL_MODES } from "../../src/server/mcp/tool-modes.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
+import { noteTransportRegistered } from "../../src/server/ownership/lifecycle.js";
+import { setTransportView } from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
 import {
-  getDocOwner,
-  noteTransportRegistered,
   ownershipSnapshotForTests,
   resetOwnershipForTests,
-  setDocOwner,
-  setTransportView,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/test-seams.js";
+import type { TransportViewEntry } from "../../src/server/ownership/types.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";

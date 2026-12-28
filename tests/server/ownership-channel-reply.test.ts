@@ -43,26 +43,29 @@ import {
 import { populateYDoc } from "../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { deliveryRegistry } from "../../src/server/mcp/inbox-cursor.js";
+import { setDocOwner } from "../../src/server/ownership/changes.js";
 import {
-  getDocOwner,
   noteTransportChanged,
   noteTransportRegistered,
-  ownershipSnapshotForTests,
-  resetOwnershipForTests,
-  setDocOwner,
+  setOwnSpawnSource,
+} from "../../src/server/ownership/lifecycle.js";
+import {
   setGraceMsForTests,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setOwnershipInboxHandover,
   setOwnershipSeqSource,
-  setOwnershipTransportMode,
-  setOwnSpawnSource,
   setTandemPresenceSource,
   setTransportView,
   setWaitingProbe,
-  TANDEM_OWNER_ID,
-  type TransportViewEntry,
-} from "../../src/server/sessions/ownership.js";
+} from "../../src/server/ownership/seams.js";
+import { getDocOwner } from "../../src/server/ownership/start-or-wake.js";
+import { setOwnershipTransportMode } from "../../src/server/ownership/state.js";
+import {
+  ownershipSnapshotForTests,
+  resetOwnershipForTests,
+} from "../../src/server/ownership/test-seams.js";
+import { TANDEM_OWNER_ID, type TransportViewEntry } from "../../src/server/ownership/types.js";
 import { UNLINKED_REPLY } from "../../src/server/sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { API_CHANNEL_REPLY } from "../../src/shared/api-paths.js";

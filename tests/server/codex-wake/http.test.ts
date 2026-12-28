@@ -31,11 +31,11 @@ import {
   subscribe as subscribeToNotices,
 } from "../../../src/server/notifications.js";
 import {
-  resetOwnershipForTests,
   setOpenDocumentIdsSource,
   setOwnershipChatSide,
   setWaitingProbe,
-} from "../../../src/server/sessions/ownership.js";
+} from "../../../src/server/ownership/seams.js";
+import { resetOwnershipForTests } from "../../../src/server/ownership/test-seams.js";
 import { getOrCreateDocument } from "../../../src/server/yjs/provider.js";
 import { API_CODEX_WAKE } from "../../../src/shared/codex/contract.js";
 import { Y_MAP_ANNOTATIONS } from "../../../src/shared/constants.js";
