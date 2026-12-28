@@ -138,6 +138,8 @@ export interface PageEditOptions {
   onNote?: (text: string) => void;
   /** Page `n`'s drawing in layout instance `instance` cannot be had (see `PageTrouble`). */
   onPageTrouble?: (kind: PageTrouble, n: number, instance: number) => void;
+  /** Page `n`'s drawing in layout instance `instance` is shown. */
+  onPageShown?: (n: number, instance: number) => void;
 }
 
 /** What a deletion refused on a page still loading says. */
@@ -570,9 +572,11 @@ class PageEditView {
   /** The layout the kept lengths belong to: a prefix names an ordinal of one layout only. */
   private measuredLayout: AppliedLayout | null = null;
   private readonly layer = new UnderlayLayer(
-    () => {
+    (n) => {
       this.drawnAt++;
       this.writeColours();
+      const u = this.shown;
+      if (u?.images.drawn(n)) this.opts.onPageShown?.(n, u.images.instance);
     },
     (kind, n) => {
       const u = this.shown;

@@ -247,18 +247,38 @@ export class PageImages {
     return { want: this.want, keepFrom: this.keepFrom, keepTo: this.keepTo };
   }
 
-  /** Who shows this instance; trouble seen before (while prefetching) is told now. */
+  /**
+   * Who shows this instance; trouble seen before (while prefetching) is told
+   * after the current task, never inside it: `listen` is called from the
+   * editor's view update, and the mode may end on trouble, which must not
+   * unregister a plugin mid-dispatch.
+   */
   listen(listener: PageImagesListener | null): void {
     this.listener = listener;
-    if (!listener) return;
-    for (const [kind, n] of this.early.splice(0)) listener.trouble(kind, n);
+    if (!listener || this.early.length === 0) return;
+    const early = this.early.splice(0);
+    queueMicrotask(() => {
+      if (this.listener !== listener) return;
+      for (const [kind, n] of early) listener.trouble(kind, n);
+    });
   }
 
   /** Loads `w.want`, nearest first, and releases every page outside `w`'s span. */
   setWindow(w: PageWindow): void {
     if (this.stopped) return;
+    const before = this.wantSet;
     this.want = w.want.filter((n) => n >= 0 && n < this.count);
     this.wantSet = new Set(this.want);
+    // A page whose retries ran out is asked afresh only when a window asks
+    // for it anew; until then `pump` leaves it, so it is never re-fetched in
+    // a loop.
+    for (const n of this.want) {
+      const s = this.slots[n];
+      if (!before.has(n) && s.failed === "transient" && !s.retry) {
+        s.failed = null;
+        s.tries = 0;
+      }
+    }
     this.keepFrom = w.keepFrom;
     this.keepTo = w.keepTo;
     this.slots.forEach((s, n) => {
@@ -340,7 +360,8 @@ export class PageImages {
     for (const n of this.want) {
       if (this.inFlight >= MAX_FETCHES) break;
       const s = this.slots[n];
-      if (s.img || s.ctrl || s.retry || s.decoding || s.failed === "refused") continue;
+      // A failed page waits: for its retry timer, or for a window asking it anew.
+      if (s.img || s.ctrl || s.retry || s.decoding || s.failed !== null) continue;
       if (this.held() >= MAX_HELD && !this.evictFor()) break;
       void this.load(n);
     }

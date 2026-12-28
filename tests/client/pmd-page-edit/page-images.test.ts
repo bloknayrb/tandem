@@ -198,6 +198,16 @@ describe("PageImages", () => {
       await r.answer(0, "transient");
     }
     expect(r.troubles).toEqual([["transient", 0]]);
+    // Out of retries: not asked again, not even after a while, until a
+    // window asks for the page anew.
+    expect(r.pending.has(0)).toBe(false);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(r.pending.has(0)).toBe(false);
+    r.images.setWindow(pageWindow(0, 0, 4, 0));
+    expect(r.pending.has(0)).toBe(false);
+    r.images.setWindow(pageWindow(3, 3, 4, 0));
+    r.images.setWindow(pageWindow(0, 0, 4, 0));
+    expect(r.pending.has(0)).toBe(true);
     // A failed decode is transient too.
     const d = rig(2);
     d.failDecode(true);
@@ -254,6 +264,9 @@ describe("PageImages", () => {
     expect(r.troubles).toEqual([]);
     const later: [PageTrouble, number][] = [];
     r.images.listen({ changed: () => {}, trouble: (k, n) => later.push([k, n]) });
+    // Never inside the call (it runs in the editor's view update).
+    expect(later).toEqual([]);
+    await Promise.resolve();
     expect(later).toEqual([["stale", 0]]);
     r.images.destroy();
   });

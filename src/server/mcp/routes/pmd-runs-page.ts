@@ -107,13 +107,11 @@ async function answer(res: Response, entry: OpenPmd, l: Live | null, q: Query): 
     res.json({ ...drawn, without, conflict: true });
     return;
   }
-  // Drawn whole because of a conflict, not because the page could not be
-  // stripped safely: the window ends editing with the not-live note for it.
-  res.json({
-    ...page,
-    without,
-    ...(page.removed === null && conflictAtAsk ? { conflict: true } : {}),
-  });
+  // Drawn whole under a conflict (at the ask, or one that began while it was
+  // drawn), not because the page could not be stripped safely: the window
+  // ends editing with the not-live note for it.
+  const conflicted = page.removed === null && (conflictAtAsk || underConflict(id));
+  res.json({ ...page, without, ...(conflicted ? { conflict: true } : {}) });
 }
 
 function refused(res: Response, err: unknown): void {

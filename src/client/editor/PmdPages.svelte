@@ -157,6 +157,8 @@ function endNote(why: EditEnd): string {
   if (why.kind === "refused" && why.reason === "not-offered")
     return "Editing on the page isn't available for this document now.";
   if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
+  if (why.kind === "refused" && why.reason === "too-many-words")
+    return "This document has too many words for editing on the page.";
   if (why.kind === "pages-unavailable") return "Pages aren't available right now.";
   return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
 }
@@ -203,8 +205,9 @@ $effect(() => {
 const known = $derived(pages ?? keptPages);
 // Rule 7's layout time is judged when the mode is entered (the button, and
 // the start below the first time it runs); a slower layout while editing
-// does not end it. Not $state: the start effect sets it, and must not rerun.
-let timeJudgedFor: string | null = null;
+// does not end it. $state, so leaving the mode judges the time again; the
+// start effect's own write changes nothing it reads (canEdit stays true).
+let timeJudgedFor = $state<string | null>(null);
 $effect(() => {
   if (mode !== "edit") timeJudgedFor = null;
 });
@@ -218,7 +221,7 @@ $effect(() => {
         ? TOO_LONG_NOTE
         : !pageCountOffered(known)
           ? "Editing on the page isn't available for this document now."
-          : !layoutTimeOffered(known)
+          : timeJudgedFor !== documentId && !layoutTimeOffered(known)
             ? SLOW_NOTE
             : "Editing on the page isn't available at this zoom.";
     setMode("text");

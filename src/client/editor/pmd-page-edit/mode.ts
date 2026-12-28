@@ -171,6 +171,8 @@ export function startPageEdit(
     pmdPageEditPlugin({
       zoom: () => (live ? cssZoom() : null),
       onPageTrouble,
+      // Failed loads count in a row: a page shown starts its count again.
+      onPageShown: (n) => pageFails.delete(n),
       // Never inside the filtering dispatch: the caller writes UI state.
       onNote: (text) => queueMicrotask(() => live && onNote(text)),
       // Never inside the view update that failed: unregistering the plugin

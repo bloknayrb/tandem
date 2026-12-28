@@ -53,6 +53,7 @@ export type ApplyResult =
         | "runs"
         | "underlay"
         | "too-long"
+        | "too-many-words"
         | "stale";
     };
 
@@ -124,7 +125,7 @@ export async function applyPageLayout(
   const faceSet = await loadFaces(documentId, pages.key, alive);
   if (faceSet.kind !== "loaded") return faceSet;
   const runs = await loadAllRuns(documentId, pages.key, pages.pages);
-  if (!runsFor(runs, pages.key)) return refuse(runs === "too-long" ? "too-long" : "runs");
+  if (!runsFor(runs, pages.key)) return refuse(runs === "too-many-words" ? runs : "runs");
   if (!alive() || editor.isDestroyed) return refuse("stale");
   const families = familiesOf(documentId, runs);
   const blocks = runs.blocks.filter((b) => families.has(b.ordinal));
@@ -221,8 +222,11 @@ function dispatchLayout(
 type RunsAnswer = Awaited<ReturnType<typeof loadAllRuns>>;
 
 /** Whether the runs answer is the runs of layout `key`. */
-function runsFor(runs: RunsAnswer, key: string): runs is Exclude<RunsAnswer, "too-long" | null> {
-  return runs !== null && runs !== "too-long" && runs.key === key;
+function runsFor(
+  runs: RunsAnswer,
+  key: string,
+): runs is Exclude<RunsAnswer, "too-many-words" | null> {
+  return runs !== null && runs !== "too-many-words" && runs.key === key;
 }
 
 /** Before anything is sized by the page count, which the reply carries. */
@@ -239,14 +243,14 @@ const RUN_ASKS_AT_ONCE = 4;
 /**
  * Every page's runs, asked in spans the route accepts, at most four at once.
  * Each block comes whole in every span it has a run on, so blocks are kept
- * once by ordinal. Null if any span fails or names another key; "too-long"
- * when the server withheld runs past its word cap.
+ * once by ordinal. Null if any span fails or names another key;
+ * "too-many-words" when the server withheld runs past its word cap.
  */
 async function loadAllRuns(
   documentId: string,
   key: string,
   pageCount: number,
-): Promise<RunsReply | "too-long" | null> {
+): Promise<RunsReply | "too-many-words" | null> {
   if (pageCount < 1) return null;
   const froms: number[] = [];
   for (let from = 0; from < pageCount; from += RUN_PAGES_PER_ASK) froms.push(from);
@@ -265,7 +269,7 @@ async function loadAllRuns(
   };
   await Promise.all(Array.from({ length: RUN_ASKS_AT_ONCE }, worker));
   if (failed) return null;
-  if (answers.some((r) => r?.cause === "words")) return "too-long";
+  if (answers.some((r) => r?.cause === "words")) return "too-many-words";
   const first = answers[0];
   if (!first) return null;
   const blocks = new Map<number, RunsReply["blocks"][number]>();

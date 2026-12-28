@@ -5,7 +5,7 @@
  * style and fonts are the fidelity sample's, once.
  *
  * Built when a test needs it (about 500 KB, so not committed);
- * `tests/server/pmd-long-sample.test.ts` holds its page count to `LONG_PAGES`
+ * `tests/client/pmd-page-edit/long-sample.test.ts` holds its page count to `LONG_PAGES`
  * and its word count to the fidelity sample's golden count per repeat.
  */
 import { readFileSync } from "node:fs";

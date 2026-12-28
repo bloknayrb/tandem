@@ -95,7 +95,7 @@ export class UnderlayLayer {
    * it); `onTrouble`: a page's drawing cannot be had.
    */
   constructor(
-    private readonly onChanged: () => void = () => {},
+    private readonly onChanged: (n: number) => void = () => {},
     private readonly onTrouble: (kind: PageTrouble, n: number) => void = () => {},
   ) {}
 
@@ -131,7 +131,7 @@ export class UnderlayLayer {
       u.images.listen({
         changed: (n) => {
           this.put(n);
-          this.onChanged();
+          this.onChanged(n);
         },
         trouble: (kind, n) => this.onTrouble(kind, n),
       });
