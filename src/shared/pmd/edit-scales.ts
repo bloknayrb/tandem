@@ -24,6 +24,13 @@ export const PMD_EDIT_SCALES: Readonly<Record<PmdPagesEngine, readonly number[]>
 };
 
 /**
+ * ADR-063's start and baseline bound (`startPt` in bounds.json, held equal by
+ * the same test): a pass that leaves any word or baseline of the page further
+ * than this from the record ends the mode, as the check fails such a step.
+ */
+export const PMD_EDIT_START_PT = 0.1;
+
+/**
  * Whether `scale` is one of `engine`'s passing steps, the very scale the check
  * ran (within float noise): the step named 0.67 is 2/3 (Chromium's 67%), every
  * other step is its own value. A scale between steps, even 1.004, is unchecked.

@@ -147,6 +147,12 @@ export function holdsFaceSet(documentId: string, faceSet: string): boolean {
   return Object.values(d.families).every((f) => held.get(f)?.holders.has(documentId));
 }
 
+/** The face set `documentId` holds loaded now, or null. */
+export function heldFaceSet(documentId: string): string | null {
+  const d = docs.get(documentId);
+  return d?.loaded ? d.faceSet : null;
+}
+
 /** The family a document's asset id draws with, once its set is loaded. */
 export function familyFor(documentId: string, assetId: string): string | null {
   const families = docs.get(documentId)?.families;

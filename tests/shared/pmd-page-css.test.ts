@@ -7,8 +7,10 @@ import {
   CSS_ALLOWED,
   CSS_FORBIDDEN,
   type CssKind,
+  collapsedCss,
   cssRule,
   type Declarations,
+  frameCss,
   gapCss,
   marginCss,
   markCss,
@@ -33,6 +35,8 @@ const built: Record<CssKind, Declarations[]> = {
   block: [blockCss(0), blockCss(13.5)],
   break: [breakCss(0), breakCss(14.2)],
   mark: [markCss()],
+  collapsed: [collapsedCss()],
+  frame: [frameCss(816, 2160)],
 };
 
 describe("page CSS (ADR-063 rule 9)", () => {
@@ -47,13 +51,14 @@ describe("page CSS (ADR-063 rule 9)", () => {
       for (const p of list) for (const bad of CSS_FORBIDDEN) expect(p.includes(bad)).toBe(false);
   });
 
-  it("only the block spacer and mark have height, and only zero-width boxes have width", () => {
+  it("only the block spacer, mark and collapsed block have height, and only zero-width boxes have width", () => {
     for (const [kind, list] of Object.entries(CSS_ALLOWED)) {
-      if (list.includes("height")) expect(["break", "mark"]).toContain(kind);
-      if (list.includes("width")) expect(["zero", "mark"]).toContain(kind);
+      if (list.includes("height")) expect(["break", "mark", "collapsed"]).toContain(kind);
+      if (list.includes("width")) expect(["zero", "mark", "frame"]).toContain(kind);
     }
     expect(zeroCss()).toContainEqual(["width", "0"]);
     expect(markCss()).toContainEqual(["width", "0"]);
+    expect(collapsedCss()).toContainEqual(["height", "0"]);
   });
 
   it("refuses values that did not come from a checked record", () => {
@@ -72,6 +77,7 @@ describe("page CSS (ADR-063 rule 9)", () => {
     expect(() => gapCss(Number.NaN)).toThrow();
     expect(() => breakCss(-1)).toThrow();
     expect(() => cssRule("gap", "x}y", [])).toThrow();
+    expect(() => frameCss(0, 10)).toThrow();
     expect(() => cssRule("gap", "ok", [["position", "absolute"]])).toThrow();
     expect(() => cssRule("gap", "ok", marginCss(1))).toThrow();
     expect(() => cssRule("gap", "ok", [["letter-spacing", "1px;position:absolute"]])).toThrow();
@@ -89,8 +95,10 @@ describe("page CSS (ADR-063 rule 9)", () => {
         return statSync(p).isDirectory() ? walk(p) : [p];
       });
     const utils = join("src", "client", "utils");
+    const plugin = join("src", "client", "editor", "pmd-page-edit");
     const files = [
       ...walk(join("src", "shared", "pmd")),
+      ...walk(plugin),
       ...readdirSync(utils)
         .filter((n) => n.startsWith("pmd-"))
         .map((n) => join(utils, n)),
@@ -99,6 +107,9 @@ describe("page CSS (ADR-063 rule 9)", () => {
     const writes =
       /\.style\.[a-zA-Z]+\s*=(?!=)|\.style\.cssText|setAttribute\(\s*["'`]style|setProperty\(/;
     const writers = files.filter((f) => writes.test(readFileSync(f, "utf8")));
-    expect(writers).toEqual([]);
+    // The plugin's two exceptions, neither on the document's text: the
+    // measuring boxes (fixed literals on hidden throwaway elements) and the
+    // underlay layer's placement (the page drawings beneath the editor).
+    expect(writers.sort()).toEqual([join(plugin, "probes.ts"), join(plugin, "underlay.ts")]);
   });
 });

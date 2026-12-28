@@ -7,14 +7,17 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
  * Pages cover the editor, since its buttons would act on text the user cannot
  * see; beside the text the bar stays.
  */
-const modes = new SvelteMap<string, "text" | "pages">();
+/** "edit": the text drawn on its pages and edited there (plan step 4; offered only where checked). */
+export type PmdViewMode = "text" | "pages" | "edit";
+
+const modes = new SvelteMap<string, PmdViewMode>();
 const beside = new SvelteSet<string>();
 
-export function pmdPagesMode(documentId: string | undefined): "text" | "pages" {
+export function pmdPagesMode(documentId: string | undefined): PmdViewMode {
   return (documentId && modes.get(documentId)) || "text";
 }
 
-export function setPmdPagesMode(documentId: string, mode: "text" | "pages"): void {
+export function setPmdPagesMode(documentId: string, mode: PmdViewMode): void {
   modes.set(documentId, mode);
 }
 

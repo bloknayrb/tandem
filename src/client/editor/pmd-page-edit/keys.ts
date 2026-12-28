@@ -1,0 +1,339 @@
+/**
+ * The mode's named commands and selection guard (ADR-063 rule 2, plan §2).
+ *
+ * - Home and End go to the engine line's first word and its last word's end,
+ *   not the browser's line box (which a forced break or a zero-width gap
+ *   character can split differently). Shift extends.
+ * - Backspace at the start of a block right after a collapsed one, and Delete
+ *   at the end of a block right before one, do nothing: they would join text
+ *   the reader cannot see.
+ * - A selection that lands inside a collapsed block is moved out of it, so
+ *   typing never goes where nothing is drawn; one that lands in a paired
+ *   heading's hidden `{#id}` is moved to where its drawn text ends, and a
+ *   forward delete into that id does nothing. Remote and sync remaps are left
+ *   alone: the guard moves only this window's own selection.
+ *
+ * Pure over the editor state: the plugin hands in the paired blocks and the
+ * collapsed starts.
+ */
+import type { Node as PmNode } from "@tiptap/pm/model";
+import { type EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { charEnd, type ModelBlock } from "../../../shared/pmd/page-model.js";
+
+export interface KeyBlock {
+  pos: number;
+  model: ModelBlock;
+}
+
+/** The engine line holding text offset `off`: from its first word to the next line's. */
+function lineAt(model: ModelBlock, off: number): number {
+  let li = 0;
+  for (let k = 1; k < model.lines.length; k++) if (model.lines[k].words[0].from <= off) li = k;
+  return li;
+}
+
+/** The position Home or End goes to from `head`, or null outside a paired block. */
+export function lineEdge(blocks: readonly KeyBlock[], head: number, end: boolean): number | null {
+  for (const b of blocks) {
+    const start = b.pos + 1;
+    if (head < start || head > start + b.model.length) continue;
+    const line = b.model.lines[lineAt(b.model, head - start)];
+    const words = line.words;
+    return start + (end ? words[words.length - 1].to : words[0].from);
+  }
+  return null;
+}
+
+/** The collapsed block (start and end) that `pos` lies inside, if any. */
+function inside(doc: PmNode, collapsed: readonly (number | null)[], pos: number) {
+  for (const at of collapsed) {
+    if (at === null) continue;
+    const node = doc.nodeAt(at);
+    if (node && pos > at && pos < at + node.nodeSize) return { at, end: at + node.nodeSize };
+  }
+  return null;
+}
+
+/** The first text position past every collapsed block in a row from `hit`, one way. */
+function outOf(
+  doc: PmNode,
+  collapsed: readonly (number | null)[],
+  hit: { at: number; end: number },
+  forward: boolean,
+): Selection | null {
+  for (let edge = forward ? hit.end : hit.at, k = 0; k < collapsed.length + 1; k++) {
+    if (edge < 0 || edge > doc.content.size) return null;
+    const target = Selection.findFrom(doc.resolve(edge), forward ? 1 : -1, true);
+    const again = target && inside(doc, collapsed, target.head);
+    if (!again) return target;
+    edge = forward ? again.end : again.at;
+  }
+  return null;
+}
+
+/** Whether the block boundary just before (`back`) or after `head` is a collapsed block's. */
+export function joinsHidden(
+  state: EditorState,
+  collapsed: readonly (number | null)[],
+  back: boolean,
+): boolean {
+  const { $head, empty } = state.selection;
+  if (!empty || $head.depth < 1) return false;
+  // An empty top-level block is only removed, which leaves its neighbour as it is.
+  if ($head.depth === 1 && $head.parent.content.size === 0) return false;
+  // At the edge of the top-level block, not only of a nested one (a list
+  // item's paragraph joins inside its list).
+  const atEdge = back ? $head.parentOffset === 0 : $head.parentOffset === $head.parent.content.size;
+  if (!atEdge) return false;
+  for (let d = 1; d < $head.depth; d++) {
+    const last = $head.node(d).childCount - 1;
+    if ($head.index(d) !== (back ? 0 : last)) return false;
+  }
+  const boundary = back ? $head.before(1) : $head.after(1);
+  const neighbour = back
+    ? state.doc.resolve(boundary).nodeBefore
+    : state.doc.resolve(boundary).nodeAfter;
+  if (!neighbour) return false;
+  const at = back ? boundary - neighbour.nodeSize : boundary;
+  return collapsed.includes(at);
+}
+
+/**
+ * A transaction moving this window's selection out of a collapsed block, or
+ * null. `remote` is true for a sync or remote change, which is never guarded.
+ */
+export function guardSelection(
+  state: EditorState,
+  collapsed: readonly (number | null)[],
+  remote: boolean,
+  /** The head before the transaction: a caret leaves the way it was moving. */
+  oldHead: number = state.selection.head,
+): Transaction | null {
+  if (remote) return null;
+  const { head, anchor, empty } = state.selection;
+  const hit = inside(state.doc, collapsed, head);
+  if (!hit) return null;
+  const forward = empty ? head >= oldHead : head >= anchor;
+  // The way the selection went, else (at the document's edge) the other.
+  const target =
+    outOf(state.doc, collapsed, hit, forward) ?? outOf(state.doc, collapsed, hit, !forward);
+  if (!target) return null;
+  const sel = state.selection.empty
+    ? target
+    : TextSelection.between(state.doc.resolve(anchor), target.$head); // selection-ok: the user's own selection, its head moved out of a collapsed block
+  return state.tr.setSelection(sel).setMeta("addToHistory", false); // selection-ok: the user's own selection, its head moved out of a collapsed block
+}
+
+/** The hidden tail (a heading's `{#id}`) that `pos` lies inside or at the end of, as positions. */
+function inTail(blocks: readonly KeyBlock[], pos: number): { from: number; to: number } | null {
+  for (const b of blocks) {
+    if (b.model.drawn === b.model.length) continue;
+    const from = b.pos + 1 + b.model.drawn;
+    const to = b.pos + 1 + b.model.length;
+    if (pos > from && pos <= to) return { from, to };
+  }
+  return null;
+}
+
+/**
+ * A transaction moving this window's selection ends out of a paired
+ * heading's hidden `{#id}`, or null: text typed there would no longer be the
+ * id, and nothing there is drawn. An end is put where the drawn text ends,
+ * except a head stepped one place forward from there (ArrowRight at the
+ * heading's end), which goes on past the heading, so the caret is never held
+ * there. Remote and sync changes are left alone, as `guardSelection` leaves them.
+ */
+export function guardTail(
+  state: EditorState,
+  blocks: readonly KeyBlock[],
+  remote: boolean,
+  oldHead: number,
+): Transaction | null {
+  if (remote) return null;
+  const { anchor, head } = state.selection;
+  const a = inTail(blocks, anchor)?.from ?? anchor;
+  const tail = inTail(blocks, head);
+  let h = head;
+  if (tail) {
+    const past =
+      oldHead === tail.from && head === tail.from + 1 && tail.to + 1 < state.doc.content.size
+        ? Selection.findFrom(state.doc.resolve(tail.to + 1), 1, true)
+        : null;
+    h = past ? past.head : tail.from;
+  }
+  if (a === anchor && h === head) return null;
+  const sel = TextSelection.create(state.doc, state.selection.empty ? h : a, h); // selection-ok: the user's own selection, its ends moved out of a hidden id
+  return state.tr.setSelection(sel).setMeta("addToHistory", false); // selection-ok: the user's own selection, its ends moved out of a hidden id
+}
+
+/** Whether a forward delete from the caret would take a character of a hidden `{#id}`. */
+export function deletesTail(state: EditorState, blocks: readonly KeyBlock[]): boolean {
+  const { empty, head } = state.selection;
+  return empty && inTail(blocks, head + 1) !== null;
+}
+
+/**
+ * Where ArrowUp (`dir` -1) or ArrowDown (+1) goes from `head`: the point on
+ * the engine line above or below whose x (`xAt`) is nearest `goalX`. The
+ * browser's own motion crosses the line's spacer widget and lands at the
+ * line's end. Null when there is no such line in this block or the
+ * adjacent paired one (the browser's motion then applies).
+ */
+export function verticalTarget(
+  blocks: readonly (KeyBlock & { nodeSize: number })[],
+  head: number,
+  dir: -1 | 1,
+  goalX: number,
+  xAt: (pos: number) => number,
+  /** Whether everything between two positions is collapsed (nothing drawn there). */
+  hiddenBetween: (from: number, to: number) => boolean = (from, to) => from === to,
+): number | null {
+  const i = blocks.findIndex((b) => head >= b.pos + 1 && head <= b.pos + 1 + b.model.length);
+  if (i < 0) return null;
+  const b = blocks[i];
+  const li = lineAt(b.model, head - b.pos - 1);
+  let tb = b;
+  let tl = li + dir;
+  if (tl < 0 || tl >= b.model.lines.length) {
+    const nb = blocks[i + dir];
+    const adjacent =
+      nb &&
+      (dir > 0
+        ? hiddenBetween(b.pos + b.nodeSize, nb.pos)
+        : hiddenBetween(nb.pos + nb.nodeSize, b.pos));
+    if (!adjacent) return null;
+    tb = nb;
+    tl = dir > 0 ? 0 : nb.model.lines.length - 1;
+  }
+  const words = tb.model.lines[tl].words;
+  const start = tb.pos + 1;
+  let best = start + words[0].from;
+  let bestD = Number.POSITIVE_INFINITY;
+  // By whole characters (a code point and its marks): a position inside a
+  // surrogate pair or before a combining mark is no place for the caret.
+  const text = tb.model.text;
+  const last = start + words[words.length - 1].to;
+  for (
+    let p = start + words[0].from;
+    p <= last;
+    p = p < last ? Math.min(start + charEnd(text, p - start), last) : p + 1
+  ) {
+    const d = Math.abs(xAt(p) - goalX);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/** Whether every top-level block between `from` and `to` is one of the collapsed ones. */
+export function onlyCollapsed(
+  doc: PmNode,
+  collapsed: readonly (number | null)[],
+  from: number,
+  to: number,
+): boolean {
+  for (let pos = from; pos < to; ) {
+    const node = doc.nodeAt(pos);
+    if (!node || !collapsed.includes(pos)) return false;
+    pos += node.nodeSize;
+  }
+  return true;
+}
+
+/** A paired block with a hidden tail, read before a transaction. */
+export interface TailedBlock {
+  pos: number;
+  node: PmNode;
+  /** The hidden text the block ends with. */
+  tail: string;
+}
+
+/** The paired blocks with a hidden tail, with their nodes and tail text. */
+export function tailedBlocks(doc: PmNode, blocks: readonly KeyBlock[]): TailedBlock[] {
+  const out: TailedBlock[] = [];
+  for (const b of blocks) {
+    if (b.model.drawn === b.model.length) continue;
+    const node = doc.nodeAt(b.pos);
+    if (node) out.push({ pos: b.pos, node, tail: b.model.text.slice(b.model.drawn) });
+  }
+  return out;
+}
+
+/** Whether `tr` deleted the whole of the node at `at` (size `size`) in its start document. */
+function goneWhole(tr: Transaction, at: number, size: number): boolean {
+  return (
+    tr.mapping.mapResult(at, 1).deletedAfter && tr.mapping.mapResult(at + size, -1).deletedBefore
+  );
+}
+
+/**
+ * Whether a local transaction leaves alone what the reader cannot see: every
+ * collapsed block either unchanged or deleted whole, and every paired
+ * heading's hidden `{#id}` still ending the same heading (or the heading
+ * deleted whole). The key guards cover the plain keys; this covers every
+ * other way in (a word delete, a selection across a block typed over, a
+ * paste, a drop, Enter at a heading's drawn end), which would otherwise
+ * change text nothing on the page shows.
+ */
+export function keepsHidden(
+  tr: Transaction,
+  collapsed: readonly (number | null)[],
+  tailed: readonly TailedBlock[],
+): boolean {
+  for (const at of collapsed) {
+    if (at === null) continue;
+    const node = tr.before.nodeAt(at);
+    if (!node || goneWhole(tr, at, node.nodeSize)) continue;
+    const now = tr.mapping.mapResult(at, 1);
+    if (now.deleted || !tr.doc.nodeAt(now.pos)?.eq(node)) return false;
+  }
+  return tailed.every((t) => goneWhole(tr, t.pos, t.node.nodeSize) || tailKept(tr, t));
+}
+
+/** Whether a paired heading's hidden `{#id}` still ends that heading after `tr`. */
+function tailKept(tr: Transaction, t: TailedBlock): boolean {
+  // Unchanged where it starts (an empty block after it joined into it, which
+  // maps its end as deleted, changes nothing of it).
+  const start = tr.mapping.mapResult(t.pos, -1);
+  if (!start.deleted && tr.doc.nodeAt(start.pos)?.eq(t.node)) return true;
+  // Found by its end, where the id is: Enter at its start puts a new block
+  // before it, and a split keeps the id in whichever part ends there.
+  const end = tr.mapping.mapResult(t.pos + t.node.nodeSize, -1);
+  const node = end.deleted ? null : tr.doc.resolve(end.pos).nodeBefore;
+  if (!node || !node.hasMarkup(t.node.type, t.node.attrs) || !node.textContent.endsWith(t.tail))
+    return false;
+  // The id alone in a new block, or behind nothing but spaces (a split just
+  // before it, or at the last word's end), has left its text.
+  const before = (n: { textContent: string }) => n.textContent.slice(0, -t.tail.length).trim();
+  return before(node) !== "" || before(t.node) === "";
+}
+
+/**
+ * Enter at a paired heading's drawn end (where the caret stops before its
+ * hidden `{#id}`): a new empty paragraph after the heading, the caret in it.
+ * Splitting there would move the id into the new block. Null elsewhere.
+ */
+export function enterAtTail(state: EditorState, blocks: readonly KeyBlock[]): Transaction | null {
+  const { empty, head } = state.selection;
+  if (!empty) return null;
+  // Anywhere from the last drawn word's end (where End stops) to the drawn end.
+  const b = blocks.find((k) => {
+    if (k.model.drawn >= k.model.length) return false;
+    const off = head - k.pos - 1;
+    return off >= lastWordEnd(k.model) && off <= k.model.drawn;
+  });
+  const node = b && state.doc.nodeAt(b.pos);
+  const para = state.schema.nodes.paragraph;
+  if (!b || !node || !para) return null;
+  const after = b.pos + node.nodeSize;
+  const tr = state.tr.insert(after, para.create());
+  return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView(); // selection-ok: a collapsed caret, after the user's Enter
+}
+
+/** The end of a model's last drawn word (its drawn end when it has none). */
+function lastWordEnd(model: ModelBlock): number {
+  const words = model.lines.at(-1)?.words;
+  return words?.length ? words[words.length - 1].to : model.drawn;
+}

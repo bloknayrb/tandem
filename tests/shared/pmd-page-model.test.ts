@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blockModel, pieces, type WireRun } from "../../src/shared/pmd/page-model.js";
+import { blockModel, LANG_TAG, pieces, type WireRun } from "../../src/shared/pmd/page-model.js";
 
 const PX = 96 / 72 / 1000;
 
@@ -22,6 +23,59 @@ function run(
 }
 
 describe("blockModel", () => {
+  it("refuses a run whose language is not a tag", () => {
+    for (const lang of ['en" onclick="x', "x-private", "en_US", ""])
+      expect(blockModel("ab", [{ ...run(0, 10_000, [[0, 2, 0]]), lang }])).toBeNull();
+    expect(blockModel("ab", [{ ...run(0, 10_000, [[0, 2, 0]]), lang: "de-CH" }])).not.toBeNull();
+  });
+
+  it("draws a heading's hidden {#id} with no width, and no word may reach into it", () => {
+    const text = "Title {#top}";
+    const words = [run(0, 10_000, [[0, 5, 0]])];
+    expect(blockModel(text, words)).toBeNull(); // "{#top}" is not a gap
+    const m = blockModel(text, words, { drawn: 6 });
+    expect(m?.drawn).toBe(6);
+    expect(pieces(m!, "k")).toContainEqual({ kind: "hidden", from: 6, to: 12 });
+    expect(pieces(m!, "k")).toContainEqual({ kind: "zero", at: 5 });
+    expect(blockModel(text, [run(0, 10_000, [[0, 8, 0]])], { drawn: 6 })).toBeNull();
+    for (const bad of [-1, 13, 1.5]) expect(blockModel(text, words, { drawn: bad })).toBeNull();
+  });
+
+  it("takes a hard break only between two engine lines, and draws no width on it", () => {
+    const L = "\ufffc";
+    // "ab" | break | "cd": the engine breaks the line at the break.
+    const text = `ab${L}cd`;
+    const two = [run(0, 10_000, [[0, 2, 0]]), run(0, 22_000, [[3, 2, 0]])];
+    expect(blockModel(text, two)).toBeNull(); // a leaf that is not a hard break
+    const m = blockModel(text, two, { breaks: [2] });
+    expect(m?.breaks).toEqual([2]);
+    expect(pieces(m!, "k").some((p) => "at" in p && p.at === 2 && p.kind === "zero")).toBe(false);
+    // Inside a line, or where the text holds no leaf: refused.
+    const one = [
+      run(0, 10_000, [
+        [0, 2, 0],
+        [3, 2, 9_000],
+      ]),
+    ];
+    expect(blockModel(text, one, { breaks: [2] })).toBeNull();
+    expect(
+      blockModel(
+        "ab cd",
+        two.map((r, i) => ({ ...r, words: [[i * 3, 2, 0, 0]] })),
+        { breaks: [2] },
+      ),
+    ).toBeNull();
+    // Two breaks between the same two lines: refused.
+    const t2 = `ab${L}${L}cd`;
+    const two2 = [run(0, 10_000, [[0, 2, 0]]), run(0, 22_000, [[4, 2, 0]])];
+    expect(blockModel(t2, two2, { breaks: [2, 3] })).toBeNull();
+  });
+
+  it("checks a language tag exactly as the server's readRuns does", () => {
+    const server = readFileSync("src/server/file-io/pmd/record-runs.ts", "utf8");
+    expect(server).toContain(`const LANG = /${LANG_TAG.source}/;`);
+  });
+
   it("groups runs into lines by page and baseline, in text order", () => {
     // "one two three" with "three" on a second line
     const text = "one two three";

@@ -2,10 +2,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LEGS, stepName, ZOOM_STEPS } from "../../scripts/pmd-fidelity/constants.js";
 import { PMD_EDIT_ON_PAGES } from "../../src/shared/pmd/edit-on-pages.js";
-import { editScaleChecked, PMD_EDIT_SCALES } from "../../src/shared/pmd/edit-scales.js";
+import {
+  editScaleChecked,
+  PMD_EDIT_SCALES,
+  PMD_EDIT_START_PT,
+} from "../../src/shared/pmd/edit-scales.js";
 
 const bounds = JSON.parse(readFileSync("scripts/pmd-fidelity/bounds.json", "utf8")) as {
   legs: Record<string, { steps: number[] }>;
+  startPt: number;
 };
 
 describe("PMD_EDIT_SCALES (ADR-063 rule 7)", () => {
@@ -13,6 +18,10 @@ describe("PMD_EDIT_SCALES (ADR-063 rule 7)", () => {
     expect(Object.keys(PMD_EDIT_SCALES).sort()).toEqual(Object.keys(PMD_EDIT_ON_PAGES).sort());
     for (const leg of LEGS)
       expect([...PMD_EDIT_SCALES[leg]], leg).toEqual(bounds.legs[leg]?.steps ?? []);
+  });
+
+  it("copies the start and baseline bound from bounds.json", () => {
+    expect(PMD_EDIT_START_PT).toBe(bounds.startPt);
   });
 
   it("lists only steps the check runs", () => {

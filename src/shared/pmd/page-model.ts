@@ -26,8 +26,19 @@
 /** One record point is a thousandth of a point; one point is 4/3 CSS px. */
 const PX_PER_MILLI = 96 / 72 / 1000;
 
+import { LEAF_CHAR } from "./block-digest.js";
+
 /** `WORD_HYPHEN` in `server/file-io/pmd/block-runs.ts`: the engine draws a hyphen after this word. */
 const WORD_HYPHEN = 1;
+
+/**
+ * A language tag as `readRuns` admits one (BCP 47's shape, without private
+ * use): the window sets it as an element's `lang` attribute, so it is checked
+ * on both sides of the wire. The server keeps its own copy (`LANG` in
+ * `record-runs.ts`, which the pages worker's pinned import graph keeps from
+ * importing this module); a test holds the two equal.
+ */
+export const LANG_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,7}$/;
 
 /** A run as the wire carries it (`RunLine` in `client/utils/pmd-runs.ts`). */
 export interface WireRun {
@@ -70,6 +81,10 @@ export interface ModelBlock {
   lines: ModelLine[];
   /** The block's text length: gap characters before its first word or after its last are drawn with no width. */
   length: number;
+  /** Where the drawn text ends (`blockModel`'s `drawn`); `length` without a hidden tail. */
+  drawn: number;
+  /** Offsets of the hard line breaks, ascending: each between two lines, drawn as the editor's own break. */
+  breaks: number[];
   /** The block's text, as `blockModel` was given it. */
   text: string;
 }
@@ -90,9 +105,22 @@ const EDGE_CHAR = GAP_CHAR;
  * the words of a line in text order. Words must not overlap, must lie in
  * `text`, and what stands between two consecutive words of the block must be
  * gap characters only.
+ *
+ * `drawn` is where the text the engine draws ends: a heading's trailing
+ * `{#id}` (`headingIdTail`) is in the editor's text but never on the page.
+ * No word may reach past it, and what lies after it is drawn with no width.
+ * `breaks` are the offsets of the block's hard line breaks (`LEAF_CHAR`s that
+ * are a `hardBreak`): one may stand only between a line's last word and the
+ * next line's first, where the engine broke the line too.
  */
-export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock | null {
-  if (wire.length === 0) return null;
+export function blockModel(
+  text: string,
+  wire: readonly WireRun[],
+  opts: { drawn?: number; breaks?: readonly number[] } = {},
+): ModelBlock | null {
+  const drawn = opts.drawn ?? text.length;
+  const breaks = [...new Set(opts.breaks ?? [])].sort((a, b) => a - b);
+  if (wire.length === 0 || !optsInRange(text, drawn, breaks)) return null;
   const runs: ModelRun[] = [];
   const byLine = new Map<string, ModelLine>();
   for (const r of wire) {
@@ -120,13 +148,23 @@ export function blockModel(text: string, wire: readonly WireRun[]): ModelBlock |
   const lines = [...byLine.values()];
   for (const l of lines) l.words.sort((a, b) => a.from - b.from);
   lines.sort((a, b) => a.words[0].from - b.words[0].from);
-  return inOrder(text, lines) ? { runs, lines, length: text.length, text } : null;
+  if (lines.some((l) => l.words.some((w) => w.to > drawn))) return null;
+  return inOrder(text, lines, drawn, new Set(breaks))
+    ? { runs, lines, length: text.length, drawn, breaks, text }
+    : null;
+}
+
+/** `drawn` inside the text, and every break a leaf character before it. */
+function optsInRange(text: string, drawn: number, breaks: readonly number[]): boolean {
+  if (!Number.isInteger(drawn) || drawn < 0 || drawn > text.length) return false;
+  return breaks.every((b) => Number.isInteger(b) && b >= 0 && b < drawn && text[b] === LEAF_CHAR);
 }
 
 /**
- * The run's page, baseline and size as `readRuns` admits them (sizes 1 to
- * 1000 pt, in thousandths): a block whose run is outside them is refused here,
- * so no builder downstream sees a NaN or a zero size.
+ * The run's page, baseline, size and language as `readRuns` admits them
+ * (sizes 1 to 1000 pt, in thousandths): a block whose run is outside them is
+ * refused here, so no builder downstream sees a NaN, a zero size or a tag
+ * that is not one.
  */
 function runInRange(r: WireRun): boolean {
   return (
@@ -135,7 +173,8 @@ function runInRange(r: WireRun): boolean {
     Number.isFinite(r.baseline) &&
     Number.isFinite(r.size) &&
     r.size >= 1000 &&
-    r.size <= 1_000_000
+    r.size <= 1_000_000 &&
+    (r.lang === null || (typeof r.lang === "string" && LANG_TAG.test(r.lang)))
   );
 }
 
@@ -183,10 +222,24 @@ function modelWord(
  * strictly after the one before in (page, baseline). Anything else, such as
  * right-to-left text or a line drawn above its predecessor, is refused.
  */
-function inOrder(text: string, lines: readonly ModelLine[]): boolean {
+function inOrder(
+  text: string,
+  lines: readonly ModelLine[],
+  drawn: number,
+  breaks: ReadonlySet<number>,
+): boolean {
   const gapsOnly = (from: number, to: number, chars = GAP_CHAR) => {
     for (let i = from; i < to; i++) if (!chars.test(text[i])) return false;
     return true;
+  };
+  // Between two lines: gap characters around at most one hard break.
+  const lineGap = (from: number, to: number) => {
+    let seen = 0;
+    for (let i = from; i < to; i++) {
+      if (breaks.has(i)) seen++;
+      else if (!GAP_CHAR.test(text[i])) return false;
+    }
+    return seen <= 1;
   };
   let prev: ModelWord | null = null;
   let prevLine: ModelLine | null = null;
@@ -195,7 +248,8 @@ function inOrder(text: string, lines: readonly ModelLine[]): boolean {
     prevLine = l;
     for (const [k, w] of l.words.entries()) {
       if (k > 0 && !(w.x > l.words[k - 1].x)) return false;
-      if (prev && (w.from < prev.to || !gapsOnly(prev.to, w.from))) return false;
+      const between = k === 0 ? lineGap : gapsOnly;
+      if (prev && (w.from < prev.to || !between(prev.to, w.from))) return false;
       prev = w;
     }
   }
@@ -203,7 +257,7 @@ function inOrder(text: string, lines: readonly ModelLine[]): boolean {
   return (
     lines.length > 0 &&
     gapsOnly(0, lines[0].words[0].from, EDGE_CHAR) &&
-    gapsOnly(prev?.to ?? 0, text.length, EDGE_CHAR)
+    gapsOnly(prev?.to ?? 0, drawn, EDGE_CHAR)
   );
 }
 
@@ -220,6 +274,8 @@ export type Piece =
   | { kind: "gap"; at: number; id: string }
   /** A gap character drawn with no width: a gap's others, and the break space at a line's end. */
   | { kind: "zero"; at: number }
+  /** Text after `drawn` (a heading's `{#id}`), drawn with no width as one piece. */
+  | { kind: "hidden"; from: number; to: number }
   /**
    * A word's first character, `at` to `to` (`charEnd`: a whole code point and
    * its combining marks), carrying a margin: a line's x, or the `none` gap of
@@ -249,7 +305,8 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
     out.push({
       kind: "margin",
       at: first.from,
-      to: charEnd(text, first.from),
+      // Never past the word: a run boundary may fall inside a character's marks.
+      to: Math.min(charEnd(text, first.from), first.to),
       id: `${prefix}-l${li}`,
     });
     // Gap characters before the block's first word ride in its first run, drawn with no width.
@@ -263,12 +320,21 @@ export function pieces(block: ModelBlock, prefix: string): Piece[] {
         runStart = gapEnd;
       }
       if (!after) {
-        for (let p = w.to; p < gapEnd; p++) out.push({ kind: "zero", at: p });
+        // A hard break is the editor's own element: it breaks the line, and no width is set on it.
+        for (let p = w.to; p < Math.min(gapEnd, block.drawn); p++)
+          if (!block.breaks.includes(p)) out.push({ kind: "zero", at: p });
+        if (!next && block.drawn < block.length)
+          out.push({ kind: "hidden", from: block.drawn, to: block.length });
         return;
       }
       const id = `${prefix}-g${li}-${k}`;
       if (gapEnd === w.to) {
-        out.push({ kind: "margin", at: after.from, to: charEnd(text, after.from), id });
+        out.push({
+          kind: "margin",
+          at: after.from,
+          to: Math.min(charEnd(text, after.from), after.to),
+          id,
+        });
         return;
       }
       out.push({ kind: "gap", at: w.to, id });

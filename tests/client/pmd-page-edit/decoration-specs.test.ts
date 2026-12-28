@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import {
+  blockSpecs,
+  PE_BLOCK,
+  PE_BREAK,
+  PE_MARK,
+  PE_RUN,
+  PE_ZERO,
+  pairingPrefix,
+} from "../../../src/client/editor/pmd-page-edit/decoration-specs.js";
+import {
+  baseSheetText,
+  flowSheetText,
+  pageSheetText,
+} from "../../../src/client/editor/pmd-page-edit/page-sheet.js";
+import { CSS_ALLOWED, CSS_FORBIDDEN } from "../../../src/shared/pmd/page-css.js";
+import { blockModel, type WireRun } from "../../../src/shared/pmd/page-model.js";
+
+const wire = (
+  page: number,
+  baseline: number,
+  words: [number, number, number][],
+  face = 0,
+): WireRun => ({
+  page,
+  baseline,
+  face,
+  size: 10_500,
+  colour: "000000",
+  features: [],
+  lang: null,
+  words: words.map(([o, l, x]) => [o, l, x, 0]),
+});
+
+// "ab cd" on one line, "ef" on the next, all one run.
+const text = "ab cd ef";
+const model = blockModel(text, [
+  wire(0, 10_000, [
+    [0, 2, 0],
+    [3, 2, 9_000],
+  ]),
+  wire(0, 22_000, [[6, 2, 0]]),
+])!;
+
+describe("blockSpecs", () => {
+  const specs = blockSpecs(model, pairingPrefix(3), 10, text.length + 2);
+
+  it("sets a run's language as the run decoration's lang, and nothing else does", () => {
+    const fr = blockModel(text, [
+      {
+        ...wire(0, 10_000, [
+          [0, 2, 0],
+          [3, 2, 9_000],
+        ]),
+        lang: "fr-CA",
+      },
+      wire(0, 22_000, [[6, 2, 0]]),
+    ])!;
+    const langs = blockSpecs(fr, pairingPrefix(3), 10, text.length + 2).flatMap((s) =>
+      s.type === "inline" && s.lang ? [[s.kind, s.lang]] : [],
+    );
+    expect(langs).toEqual([["run", "fr-CA"]]);
+    expect(specs.some((s) => s.type === "inline" && s.lang)).toBe(false);
+  });
+
+  it("covers the block with one node decoration", () => {
+    expect(specs[0]).toEqual({
+      type: "node",
+      from: 10,
+      to: 20,
+      classes: [PE_BLOCK, "pe3-b"],
+      kind: "block",
+    });
+  });
+
+  it("puts the gap on the gap's own character, one past the node start", () => {
+    expect(specs).toContainEqual(
+      expect.objectContaining({
+        type: "inline",
+        from: 13,
+        to: 14,
+        classes: ["pe3-g0-0"],
+        kind: "gap",
+      }),
+    );
+  });
+
+  it("draws the break space with no width and a spacer and mark before the second line", () => {
+    expect(specs).toContainEqual(expect.objectContaining({ from: 16, to: 17, classes: [PE_ZERO] }));
+    expect(specs).toContainEqual(
+      expect.objectContaining({ type: "widget", at: 17, side: -2, classes: [PE_BREAK, "pe3-s1"] }),
+    );
+    expect(specs).toContainEqual(
+      expect.objectContaining({ type: "widget", at: 17, side: -1, classes: [PE_MARK, "pe3-m1"] }),
+    );
+  });
+
+  it("gives runs an inclusive end and nothing else one", () => {
+    for (const s of specs)
+      if (s.type === "inline") expect(s.inclusiveEnd).toBe(s.classes.includes(PE_RUN));
+  });
+
+  it("refuses a prefix that is not a slot", () => {
+    expect(() => pairingPrefix(-1)).toThrow();
+    expect(() => pairingPrefix(1.5)).toThrow();
+  });
+});
+
+describe("page sheets (rule 9)", () => {
+  const family = `pmd-${"b".repeat(59)}`;
+  const sheet = pageSheetText([
+    {
+      prefix: "pe3",
+      runs: model.runs,
+      families: [family, family],
+      top: 4,
+      gaps: new Map([["pe3-g0-0", 1.5]]),
+      margins: new Map([["pe3-l0", 72]]),
+      breaks: new Map([["pe3-s1", 16]]),
+    },
+  ]);
+
+  it("keeps a flowing block's fonts and writes it no lengths", () => {
+    const flow = flowSheetText([{ prefix: "pe3", runs: model.runs, families: [family, family] }]);
+    expect(flow).toContain(".pe3-r0{");
+    expect(flow).toContain(family);
+    expect(flow).not.toMatch(/margin|letter-spacing|height|width/);
+    expect(() =>
+      flowSheetText([{ prefix: "pe3", runs: model.runs, families: [family] }]),
+    ).toThrow();
+  });
+
+  it("names every class the specs use for a length", () => {
+    for (const cls of ["pe3-b", "pe3-r0", "pe3-r1", "pe3-g0-0", "pe3-l0", "pe3-s1"])
+      expect(sheet).toContain(`.${cls}{`);
+  });
+
+  it("writes only allowed properties, and none forbidden", () => {
+    const allowed = new Set(Object.values(CSS_ALLOWED).flat());
+    for (const text of [sheet, baseSheetText()])
+      for (const [, p] of text.matchAll(/[{;]([a-z-]+):/g)) {
+        expect(allowed.has(p), p).toBe(true);
+        for (const bad of CSS_FORBIDDEN) expect(p.includes(bad)).toBe(false);
+      }
+  });
+
+  it("refuses an unchecked family or a missing one", () => {
+    const b = {
+      prefix: "pe3",
+      runs: model.runs,
+      top: 0,
+      gaps: new Map(),
+      margins: new Map(),
+      breaks: new Map(),
+    };
+    expect(() => pageSheetText([{ ...b, families: ["Arial", "Arial"] }])).toThrow();
+    expect(() => pageSheetText([{ ...b, families: [] }])).toThrow();
+  });
+});

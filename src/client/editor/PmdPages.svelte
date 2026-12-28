@@ -6,14 +6,32 @@ import type * as Y from "yjs";
 import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META } from "../../shared/constants.js";
 import { commentsExportStem } from "../panels/comments-export.js";
 import type { DocListEntry } from "../types.js";
-import { blockAt, blockMap, pagesNotices, pathPosition, REFUSAL_TEXT } from "../utils/pmd-pages.js";
+import { windowEngine } from "../utils/pmd-faces.js";
 import {
+  blockAt,
+  blockMap,
+  type PmdPages,
+  pagesNotices,
+  pathPosition,
+  REFUSAL_TEXT,
+} from "../utils/pmd-pages.js";
+import {
+  type PmdViewMode,
   pmdPagesMode,
   setPmdPagesBeside,
   setPmdPagesMode,
 } from "../utils/pmd-pages-mode.svelte.js";
 import { attachPmdPages, type PmdPagesSession } from "../utils/pmd-pages-session.svelte.js";
 import { exportPmdPdf } from "../utils/pmd-pdf.js";
+import { offeredTo } from "./pmd-page-edit/apply-layout.js";
+import {
+  cssZoom,
+  type EditEnd,
+  editOffered,
+  pageCountOffered,
+  startPageEdit,
+} from "./pmd-page-edit/mode.js";
+import { MAX_UNDERLAY_PAGES } from "./pmd-page-edit/underlay.js";
 
 /**
  * The Pages view of an open `.pmd` (pmd-render page-layout plan): the file
@@ -119,14 +137,108 @@ $effect(() => {
 // the window comes back to the front.
 $effect(() => {
   const a = attached;
-  if (!a || mode !== "pages") return;
-  a.session.need(a.viewer, "fast");
+  // "edit" too: a document shown again in that mode needs its pages answer.
+  if (!a || (mode !== "pages" && mode !== "edit")) return;
+  // Slowly while editing on the page: the mode lays out on its own quiet time.
+  a.session.need(a.viewer, mode === "edit" ? "slow" : "fast");
   return () => a.session.need(a.viewer, null);
 });
 
-function setMode(next: "text" | "pages"): void {
+const TOO_LONG_NOTE = `Editing on the page is available for documents of up to ${MAX_UNDERLAY_PAGES} pages for now.`;
+
+function endNote(why: EditEnd): string {
+  if (why.kind === "display")
+    return "Editing on the page isn't available on this display: it draws letters at whole-pixel widths, so words can't be placed exactly.";
+  if (why.kind === "refused" && why.reason === "not-live")
+    return "Your edits can't be laid out on the page yet (unsaved changes from elsewhere, or a conflict), so it's back in the Text view.";
+  if (why.kind === "refused" && why.reason === "not-offered")
+    return "Editing on the page isn't available for this document now.";
+  if (why.kind === "refused" && why.reason === "too-long") return TOO_LONG_NOTE;
+  return "This page couldn't be drawn exactly for editing, so it's back in the Text view.";
+}
+
+function setMode(next: PmdViewMode): void {
   setPmdPagesMode(documentId, next);
 }
+
+// "Edit on page" (plan step 4): offered only where the server offers this
+// engine and the window's scale is one the fidelity check passed. The text
+// stays in the editor; the mode draws it on its pages there. Any refusal goes
+// back to Text and says why.
+const engine = windowEngine();
+let scale = $state(1);
+$effect(() => {
+  // A resolution query matches one ratio only, so it is armed again for the
+  // new one each time it fires; a browser zoom also fires resize.
+  let media: MediaQueryList | null = null;
+  const read = () => {
+    scale = cssZoom() * window.devicePixelRatio;
+    media?.removeEventListener("change", read);
+    media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    media.addEventListener("change", read);
+  };
+  read();
+  window.addEventListener("resize", read);
+  return () => {
+    window.removeEventListener("resize", read);
+    media?.removeEventListener("change", read);
+  };
+});
+// While editing on the page, the last answer stands when the session drops
+// one (a refusal mid-typing): the mode asks for its own layout and retries
+// its own refusals, so it, not this view, decides when to give up.
+let keptPages = $state<PmdPages | null>(null);
+let keptFor: PmdPagesSession | null = null;
+$effect(() => {
+  const p = pages;
+  const s = session;
+  if (p) keptPages = p;
+  else if (mode !== "edit" || s !== keptFor) keptPages = null;
+  keptFor = s;
+});
+const known = $derived(pages ?? keptPages);
+const canEdit = $derived(editOffered(known, engine, scale));
+let editNote = $state("");
+$effect(() => {
+  if (mode === "edit" && !canEdit && known) {
+    editNote = !offeredTo(known, engine)
+      ? "Editing on the page isn't available for this document now."
+      : known.pages > MAX_UNDERLAY_PAGES
+        ? TOO_LONG_NOTE
+        : pageCountOffered(known)
+          ? "Editing on the page isn't available at this zoom."
+          : "Editing on the page isn't available for this document now.";
+    setMode("text");
+  } else if (mode === "edit" && !known && refusal && refusal !== "unavailable") {
+    // A document reopened in the mode whose first answer is refused: no
+    // mode has run to retry it. ("unavailable" retries on its own.)
+    editNote = "This page couldn't be laid out for editing, so it's back in the Text view.";
+    setMode("text");
+  }
+});
+/** The user's own pick of a view: an old note about the mode no longer applies. */
+function pick(next: PmdViewMode): void {
+  editNote = "";
+  setMode(next);
+}
+$effect(() => {
+  // canEdit too: a document reopened in "edit" waits for its pages answer.
+  if (mode !== "edit" || !canEdit || !editor || editor.isDestroyed) return;
+  editNote = "";
+  // The end is reported a microtask later: by then this effect may belong to
+  // another document, so it answers only for its own, and only while it runs.
+  const id = documentId;
+  let alive = true;
+  const stop = startPageEdit(editor, id, ydoc, (why) => {
+    if (!alive) return;
+    editNote = endNote(why);
+    setPmdPagesMode(id, "text");
+  });
+  return () => {
+    alive = false;
+    stop();
+  };
+});
 
 // Beside the text in a wide column, over it in a narrow one. Narrowing while
 // the pages are beside goes back to Text rather than covering the editor.
@@ -287,16 +399,29 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
       type="button"
       data-testid="pmd-view-switch-text"
       aria-pressed={mode === "text"}
-      onclick={() => setMode("text")}>Text</button
+      onclick={() => pick("text")}>Text</button
     >
     <button
       type="button"
       data-testid="pmd-view-switch-pages"
       aria-pressed={mode === "pages"}
       title={beside ? "See the pages beside the text" : "See the pages"}
-      onclick={() => setMode("pages")}>Pages</button
+      onclick={() => pick("pages")}>Pages</button
     >
+    {#if canEdit || mode === "edit"}
+      <button
+        type="button"
+        data-testid="pmd-view-switch-edit"
+        aria-pressed={mode === "edit"}
+        title="Edit the text where it sits on its pages"
+        disabled={!editor || editor.isDestroyed}
+        onclick={() => pick("edit")}>Edit on page</button
+      >
+    {/if}
   </div>
+  {#if editNote}
+    <p class="pmd-edit-note" class:beside role="status" data-testid="pmd-edit-note">{editNote}</p>
+  {/if}
 
   {#if mode === "pages"}
     <!-- A scroll region the keyboard can scroll, where Escape goes back to Text. -->
@@ -447,6 +572,30 @@ async function onKeydown(e: KeyboardEvent): Promise<void> {
     margin: 0;
     color: var(--tandem-fg-muted);
     font-size: 12px;
+  }
+
+  .pmd-edit-note {
+    /* Out of the column's flex row (the host is display: contents), just
+       above the view switch, like everything else this view places. */
+    position: absolute;
+    bottom: 100px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 3;
+    width: max-content;
+    max-width: min(480px, calc(100% - 32px));
+    margin: 0;
+    padding: 4px 10px;
+    border: 1px solid var(--tandem-border);
+    border-radius: var(--tandem-r-pill);
+    background: var(--tandem-surface);
+    color: var(--tandem-fg-muted);
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .pmd-edit-note.beside {
+    left: 25%;
   }
 
   .pmd-pages-actions {

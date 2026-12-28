@@ -71,6 +71,15 @@ async function drawnEditor(content: JSONContent[], format = "md") {
   editor.commands.setTextSelection(editor.state.doc.content.size - 1);
   await loadKatex();
   await Promise.resolve();
+  // A build past its time budget leaves the rest to a later task (`laterBuild`,
+  // a setTimeout 0), which a loaded Windows runner hit: one of two drawn. Tasks
+  // are let run until one passes without the drawing changing.
+  for (let i = 0, before = ""; i < 50; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    const now = editor.view.dom.innerHTML;
+    if (now === before) break;
+    before = now;
+  }
   return { editor, $: (sel: string) => [...editor.view.dom.querySelectorAll(sel)] };
 }
 

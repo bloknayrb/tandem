@@ -1,0 +1,42 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { RUN_PAGES_PER_ASK } from "../../../src/client/editor/pmd-page-edit/apply-layout";
+import { editOffered } from "../../../src/client/editor/pmd-page-edit/mode";
+import type { PmdPages } from "../../../src/client/utils/pmd-pages";
+
+describe("applyPageLayout's runs requests", () => {
+  it("ask no more pages at once than the route accepts", () => {
+    const route = readFileSync("src/server/mcp/routes/pmd-runs.ts", "utf8");
+    const most = route.match(/export const MAX_RUN_PAGES = (\d+);/);
+    expect(most).not.toBeNull();
+    expect(RUN_PAGES_PER_ASK).toBe(Number(most?.[1]));
+  });
+});
+
+describe("editOffered", () => {
+  const base: PmdPages = {
+    key: "k",
+    pages: 2,
+    width: 612,
+    height: 792,
+    labels: ["1", "2"],
+    problems: [],
+    replacedImages: 0,
+    live: true,
+    unmerged: false,
+    hits: true,
+    kinds: [],
+    editOnPages: ["msedge"],
+  };
+
+  it("offers the mode for a live, merged layout with hits, at a checked scale", () => {
+    expect(editOffered(base, "msedge", 1)).toBe(true);
+  });
+
+  it("offers no button for a layout applyPageLayout would refuse for good", () => {
+    expect(editOffered({ ...base, live: false }, "msedge", 1)).toBe(false);
+    expect(editOffered({ ...base, unmerged: true }, "msedge", 1)).toBe(false);
+    expect(editOffered({ ...base, hits: false }, "msedge", 1)).toBe(false);
+    expect(editOffered({ ...base, editOnPages: [] }, "msedge", 1)).toBe(false);
+  });
+});
