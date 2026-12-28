@@ -109,13 +109,24 @@ interface Grouped {
   runs: { page: number; run: RecordRun; first: number }[];
 }
 
-/** The runs of `record` for the editor's blocks, or null when none can be given. */
+/**
+ * Why a layout's runs are none: past the word cap (`words`, the window says the
+ * file is too long to edit on the page), or anything else (`refused`).
+ */
+export type RunsCause = "words" | "refused";
+
+/**
+ * The runs of `record` for the editor's blocks, or null when none can be given;
+ * `why.cause` then says why (and is removed when runs are given).
+ */
 export function runsOf(
   record: string,
   paths: BodyPaths,
   editor: EditorBlocks,
   maxWords = MAX_RUN_WORDS,
+  why: { cause?: RunsCause } = {},
 ): LayoutRuns | null {
+  why.cause = "refused";
   const map = topBlockMap(editor.top, paths.kinds);
   if (!map) return null;
   let read: RecordRuns;
@@ -125,7 +136,10 @@ export function runsOf(
     return null; // fail closed: every page of this layout stays a picture
   }
   const grouped = groupByBlock(read, paths, maxWords);
-  if (!grouped) return null;
+  if (!grouped) {
+    why.cause = "words";
+    return null;
+  }
   const copies = copiesOf(editor.texts);
   const blocks: KeptRunBlock[] = [];
   for (const [t, g] of grouped) {
@@ -140,6 +154,7 @@ export function runsOf(
     );
     if (block) blocks.push(block);
   }
+  delete why.cause;
   return {
     faces: read.faces,
     blocks: blocks.sort((a, b) => a.ordinal - b.ordinal),

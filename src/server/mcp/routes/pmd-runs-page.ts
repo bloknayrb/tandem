@@ -24,13 +24,15 @@ type Query = { key: string; n: number; without: number[] };
  * the runs do not hold answers 400, even for a page then drawn whole; one with
  * no run on page `n` is ignored, so the window can send one list for every
  * page (`removed: []` when none was on it). Under a conflict, or with no runs,
- * every list answers the whole page (`removed: null`): the window then draws
- * the whole page either way. A page that
- * cannot be stripped safely is drawn whole (`pmd/page-strip.ts`).
+ * every list answers the whole page (`removed: null`), and under a conflict
+ * the answer says `conflict: true`, so the window can tell it from a page
+ * that cannot be stripped safely, which is drawn whole too
+ * (`pmd/page-strip.ts`).
  *
- * The window's side (step 4): it shows such a page only while it still draws
- * every block it named, drops it the moment it stops pairing one, and on a
- * 400 or an echo that is not its list draws `/api/pmd/page` instead.
+ * The window's side (step 4, and the lazy drawings of PR 4.4): it shows such
+ * a page only while every block it named is drawn by the editor (paired, or
+ * flowing since an edit) or deleted, so nothing is drawn twice; a whole page
+ * answered to a list, or a 400, ends editing on the page.
  *
  * Dark behind `PMD_EDIT_ON_PAGES` (rule 7): 404 `NOT_FOUND`, as `/api/pmd/runs`, until an engine
  * is on, before anything is read. GET only, Tandem's own window only, loopback-
@@ -91,7 +93,8 @@ async function answer(res: Response, entry: OpenPmd, l: Live | null, q: Query): 
     res.status(404).json({ error: "NO_SUCH_PAGE", message: "No such page." });
     return;
   }
-  const runs = l.runs && l.laidOut.hits && !underConflict(id) ? l.runs : null;
+  const conflictAtAsk = underConflict(id);
+  const runs = l.runs && l.laidOut.hits && !conflictAtAsk ? l.runs : null;
   const whole = async () => ({ ...(await drawPage(key, n)), removed: null });
   const page = await withLiveLayout(id, l, () =>
     runs ? drawPageWithout(key, runs.token, n, without) : whole(),
@@ -101,10 +104,16 @@ async function answer(res: Response, entry: OpenPmd, l: Live | null, q: Query): 
   if (page.removed !== null && underConflict(id)) {
     const drawn = await withLiveLayout(id, l, whole);
     if ((await liveLayout(entry, key)) !== l) return stale(res);
-    res.json({ ...drawn, without });
+    res.json({ ...drawn, without, conflict: true });
     return;
   }
-  res.json({ ...page, without });
+  // Drawn whole because of a conflict, not because the page could not be
+  // stripped safely: the window ends editing with the not-live note for it.
+  res.json({
+    ...page,
+    without,
+    ...(page.removed === null && conflictAtAsk ? { conflict: true } : {}),
+  });
 }
 
 function refused(res: Response, err: unknown): void {

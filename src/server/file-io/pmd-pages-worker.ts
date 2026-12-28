@@ -24,6 +24,7 @@ import {
   type EditorBlocks,
   type LayoutRuns,
   type RunBlock,
+  type RunsCause,
   runsOf,
 } from "./pmd/block-runs.js";
 import { countComments } from "./pmd/comments.js";
@@ -131,6 +132,13 @@ export interface LaidOut {
   hits: boolean;
   /** Each page's first and last block, when `hits` is on and the record reads cleanly. */
   ranges?: PageRanges;
+  /**
+   * Milliseconds the layout took: the live merge (when there is one), the
+   * engine's layout and its record, measured here; not queueing, worker start
+   * or font reading. Kept with the layout when it is reused. ADR-063 rule 7
+   * offers editing on the page only under 1 s.
+   */
+  layoutMs: number;
 }
 
 /** Where the runs of words on one page stand, and the editor block each belongs to. */
@@ -178,11 +186,15 @@ export type PagesReply =
 export interface RunsAnswer {
   faces: string[];
   blocks: RunBlock[];
+  /** Why `blocks` is empty for the whole layout: past the word cap, or anything else. */
+  cause?: RunsCause;
 }
 
 interface KeptRuns {
   key: string;
   runs: LayoutRuns | null;
+  /** Why `runs` is null. */
+  cause?: RunsCause;
 }
 
 interface Kept {
@@ -291,6 +303,7 @@ function liveReply(
   engine: WasmModule,
   message: Extract<PagesRequest, { kind: "live" }>,
 ): PagesReply {
+  const startedAt = performance.now();
   const merged = merge(message);
   if (typeof merged !== "object") return { id, ok: false, failure: merged };
   const key = pagesKey(merged.text, message.moduleTag);
@@ -298,9 +311,18 @@ function liveReply(
   const want = hits ? message.runs : undefined;
   if (message.runs?.drop) keptRuns.delete(message.runs.drop);
   if (want) keptRuns.delete(want.token);
-  const reply = layOutText(id, engine, key, merged.text, hits, want && matchRuns(want, key));
+  const reply = layOutText(
+    id,
+    engine,
+    key,
+    merged.text,
+    hits,
+    want && matchRuns(want, key),
+    startedAt,
+  );
   // The record could not be read for hits: the runs are known to be none.
-  if (want && reply.ok && !keptRuns.has(want.token)) keepRuns(want.token, { key, runs: null });
+  if (want && reply.ok && !keptRuns.has(want.token))
+    keepRuns(want.token, { key, runs: null, cause: "refused" });
   return reply.ok ? { ...reply, key } : reply;
 }
 
@@ -310,13 +332,15 @@ type OnRecord = (record: string, paths: BodyPaths) => void;
 function matchRuns(want: { token: string; editor: EditorBlocks }, key: string): OnRecord {
   return (record, paths) => {
     let runs: LayoutRuns | null = null;
+    const why: { cause?: RunsCause } = {};
     try {
-      runs = runsOf(record, paths, want.editor);
+      runs = runsOf(record, paths, want.editor, undefined, why);
     } catch (err) {
       // A matcher bug costs the runs, never the layout (as hits).
       console.error("[pmd-pages] runs failed:", err instanceof Error ? err.name : "unknown");
+      why.cause = "refused";
     }
-    keepRuns(want.token, { key, runs });
+    keepRuns(want.token, { key, runs, ...(runs ? {} : { cause: why.cause ?? "refused" }) });
   };
 }
 
@@ -328,7 +352,9 @@ function runsReply(id: number, message: Extract<PagesRequest, { kind: "runs" }>)
   keep(message.key, layout); // in use, as a page draw or a source read
   keptRuns.delete(message.token);
   keptRuns.set(message.token, entry);
-  if (!entry.runs) return { id, ok: true, runs: { faces: [], blocks: [] } };
+  if (!entry.runs) {
+    return { id, ok: true, runs: { faces: [], blocks: [], cause: entry.cause ?? "refused" } };
+  }
   const { from, count } = message;
   const inRange = (r: BlockRun) => r.page >= from && r.page < from + count;
   const blocks = entry.runs.blocks
@@ -463,6 +489,7 @@ function layOutText(
   text: string,
   wantHits: boolean,
   onRecord?: OnRecord,
+  startedAt = performance.now(),
 ): PagesReply {
   const prepared = prepareForLayout(text);
   if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
@@ -482,6 +509,7 @@ function layOutText(
       if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;
     }
   }
+  const layoutMs = Math.round(performance.now() - startedAt);
   keep(key, { layout, hits, paths, ...(fontsWanted ? { fonts: readFonts(parsed) } : {}) });
   const { hadLayout, replacedImages } = prepared;
   const laidOut = {
@@ -491,6 +519,7 @@ function layOutText(
     kinds: paths.kinds,
     hits: !!hits,
     ...(hits && ranges ? { ranges } : {}),
+    layoutMs,
   };
   return { id, ok: true, laidOut };
 }

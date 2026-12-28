@@ -400,7 +400,7 @@ function tooLarge(res: Response): void {
 }
 
 function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, unmerged = false) {
-  const { info, hadLayout, replacedImages, kinds, ranges } = laidOut;
+  const { info, hadLayout, replacedImages, kinds, ranges, layoutMs } = laidOut;
   // An unmerged answer is the saved file's layout while the editor holds other
   // blocks, so neither clicks nor the Pages tab's page map may trust it.
   const hits = laidOut.hits && !unmerged;
@@ -414,6 +414,8 @@ function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, u
     ...(hits && ranges ? { starts: ranges.starts, ends: ranges.ends } : {}),
     live: isLive,
     ...(unmerged ? { unmerged: true } : {}),
+    // ADR-063 rule 7: editing on the page is offered only under 1 s.
+    layoutMs,
     // Rule 7: the engines this server offers editing on pages to, so the
     // window needs no build-time switch (empty while dark).
     editOnPages: offeredEngines(),

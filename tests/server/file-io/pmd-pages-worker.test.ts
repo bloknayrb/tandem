@@ -91,6 +91,9 @@ describe("pmd pages worker", () => {
     const dark = live(2, {});
     expect(runs(3, "t0", dark.key)).toMatchObject({ ok: false, failure: "gone" });
     const lit = live(4, { runs: { token: "t1", editor: editorBlocks(doc) } });
+    // ADR-063 rule 7: the layout says how long it took.
+    expect(lit.laidOut.layoutMs).toEqual(expect.any(Number));
+    expect(lit.laidOut.layoutMs).toBeGreaterThanOrEqual(0);
     const got = runs(5, "t1", lit.key);
     expect(got.ok).toBe(true);
     expect(got.runs.blocks.length).toBeGreaterThan(10);
@@ -98,6 +101,12 @@ describe("pmd pages worker", () => {
     // Another token, or the same token for another key, holds nothing.
     expect(runs(6, "t2", lit.key)).toMatchObject({ failure: "gone" });
     expect(runs(7, "t1", "other")).toMatchObject({ failure: "gone" });
+    // A layout whose runs could not be matched answers none, with the cause.
+    const none = live(15, { runs: { token: "t9", editor: { top: [], texts: [] } } });
+    expect(runs(16, "t9", none.key)).toMatchObject({
+      ok: true,
+      runs: { blocks: [], cause: "refused" },
+    });
     // With hits off, the job keeps no runs even when asked to.
     const off = live(8, { hits: false, runs: { token: "t3", editor: editorBlocks(doc) } });
     expect(runs(9, "t3", off.key)).toMatchObject({ failure: "gone" });

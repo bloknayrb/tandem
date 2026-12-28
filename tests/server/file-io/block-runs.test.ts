@@ -178,10 +178,18 @@ describe("runsOf", () => {
 
   it("gives no runs at all for a record the reader refuses, past the cap, or when blocks don't line up", () => {
     const { paths, editor } = setup(["a"]);
-    expect(runsOf(`${HEAD}block 1\nsparkle 1\n`, paths, editor)).toBeNull();
-    expect(runsOf(`${HEAD}block 1\ntext 1 1 a\n`, paths, editor, 0)).toBeNull();
+    const why: { cause?: string } = {};
+    expect(runsOf(`${HEAD}block 1\nsparkle 1\n`, paths, editor, undefined, why)).toBeNull();
+    expect(why.cause).toBe("refused");
+    // Only the word cap is "words": the window tells the person the file is too long.
+    expect(runsOf(`${HEAD}block 1\ntext 1 1 a\n`, paths, editor, 0, why)).toBeNull();
+    expect(why.cause).toBe("words");
     const other: EditorBlocks = { top: [{ type: "heading", empty: false }], texts: [null] };
-    expect(runsOf(`${HEAD}block 1\ntext 1 1 a\n`, paths, other)).toBeNull();
+    expect(runsOf(`${HEAD}block 1\ntext 1 1 a\n`, paths, other, undefined, why)).toBeNull();
+    expect(why.cause).toBe("refused");
+    // Given runs, no cause is left behind.
+    expect(runsOf(`${HEAD}block 1\ntext 1 1 a\n`, paths, editor, undefined, why)).not.toBeNull();
+    expect(why).not.toHaveProperty("cause");
   });
 
   it("leaves out blocks inside a container and running heads", () => {
