@@ -46,12 +46,13 @@ export function lineEdge(blocks: readonly KeyBlock[], head: number, end: boolean
 
 /** The collapsed block (start and end) that `pos` lies inside, if any. */
 function inside(doc: PmNode, collapsed: readonly (number | null)[], pos: number) {
-  for (const at of collapsed) {
-    if (at === null) continue;
-    const node = doc.nodeAt(at);
-    if (node && pos > at && pos < at + node.nodeSize) return { at, end: at + node.nodeSize };
-  }
-  return null;
+  // Collapsed blocks are top-level: the one `pos` is inside, if any, is the
+  // top-level block around it (one resolve, not a lookup per collapsed block).
+  if (pos < 0 || pos > doc.content.size) return null;
+  const $p = doc.resolve(pos);
+  if ($p.depth < 1) return null;
+  const at = $p.before(1);
+  return collapsed.includes(at) ? { at, end: $p.after(1) } : null;
 }
 
 /** The first text position past every collapsed block in a row from `hit`, one way. */
@@ -253,9 +254,10 @@ export interface TailedBlock {
 /** The paired blocks with a hidden tail, with their nodes and tail text. */
 export function tailedBlocks(doc: PmNode, blocks: readonly KeyBlock[]): TailedBlock[] {
   const out: TailedBlock[] = [];
+  const starts = blockStarts(doc);
   for (const b of blocks) {
     if (b.model.drawn === b.model.length) continue;
-    const node = doc.nodeAt(b.pos);
+    const node = starts.get(b.pos);
     if (node) out.push({ pos: b.pos, node, tail: b.model.text.slice(b.model.drawn) });
   }
   return out;
@@ -282,14 +284,56 @@ export function keepsHidden(
   collapsed: readonly (number | null)[],
   tailed: readonly TailedBlock[],
 ): boolean {
+  const before = blockStarts(tr.before);
   for (const at of collapsed) {
     if (at === null) continue;
-    const node = tr.before.nodeAt(at);
-    if (!node || goneWhole(tr, at, node.nodeSize)) continue;
+    const node = before.get(at);
+    if (!node || untouched(tr, at, at + node.nodeSize) || goneWhole(tr, at, node.nodeSize))
+      continue;
     const now = tr.mapping.mapResult(at, 1);
     if (now.deleted || !tr.doc.nodeAt(now.pos)?.eq(node)) return false;
   }
-  return tailed.every((t) => goneWhole(tr, t.pos, t.node.nodeSize) || tailKept(tr, t));
+  return tailed.every(
+    (t) =>
+      untouched(tr, t.pos, t.pos + t.node.nodeSize) ||
+      goneWhole(tr, t.pos, t.node.nodeSize) ||
+      tailKept(tr, t),
+  );
+}
+
+/** The top-level blocks by start (one walk; `nodeAt` scans the children for each). */
+function blockStarts(doc: PmNode): Map<number, PmNode> {
+  const out = new Map<number, PmNode>();
+  doc.forEach((node, pos) => out.set(pos, node));
+  return out;
+}
+
+/**
+ * Whether no step of `tr` reaches `from`..`to` (inclusive at both ends): no
+ * map range there, and no mark or attribute step (whose map is empty) on it.
+ * Such a range comes through `tr` as it was, only moved.
+ */
+export function untouched(tr: Transaction, from: number, to: number): boolean {
+  let a = from;
+  let b = to;
+  for (let i = 0; i < tr.mapping.maps.length; i++) {
+    const map = tr.mapping.maps[i];
+    let hit = false;
+    let ranges = 0;
+    map.forEach((start, end) => {
+      ranges++;
+      if (start <= b && end >= a) hit = true;
+    });
+    if (hit) return false;
+    if (ranges === 0) {
+      const step = tr.steps[i] as unknown as { from?: number; to?: number; pos?: number };
+      const sf = step.from ?? step.pos;
+      if (sf !== undefined && sf <= b && (step.to ?? sf + 1) >= a) return false;
+    }
+    a = map.map(a, 1);
+    b = map.map(b, -1);
+  }
+  return true;
 }
 
 /**
@@ -305,10 +349,12 @@ export function deletesUndrawn(
   undrawn: ReadonlySet<number>,
 ): boolean {
   if (undrawn.size === 0) return false;
+  const before = blockStarts(tr.before);
   return collapsed.some((at, i) => {
     if (at === null) return false;
-    const node = tr.before.nodeAt(at);
-    if (!node || !goneWhole(tr, at, node.nodeSize)) return false;
+    const node = before.get(at);
+    if (!node || untouched(tr, at, at + node.nodeSize) || !goneWhole(tr, at, node.nodeSize))
+      return false;
     const on = pages[i];
     return !on || on.some((p) => undrawn.has(p));
   });

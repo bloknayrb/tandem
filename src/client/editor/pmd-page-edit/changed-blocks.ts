@@ -17,31 +17,59 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Mapping, Step } from "@tiptap/pm/transform";
 import type { PairedBlock } from "./layout-decorations.js";
 
-/**
- * Each top-level block's start with the state its decorations come from:
- * `p<prefix>` paired, `f<prefix>` flowing, `c` collapsed, "" none, joined
- * when several apply (`layoutSpecs` emits each).
- */
+/** A top-level block's decoration state and the pages it lies on. */
+export interface BlockKey {
+  /**
+   * `p<prefix>;` paired, `f<prefix>;` flowing, `c;` collapsed, "" none,
+   * joined when several apply (`layoutSpecs` emits each).
+   */
+  key: string;
+  /**
+   * A paired block's lines' pages; any other block's, the page it sits on in
+   * flow: the last page of the paired block before it, or the first page of
+   * the one after when none comes before (as `disturbersOf` places it).
+   */
+  pages: readonly number[];
+}
+
+/** Each top-level block's start with its decoration state and pages. */
 export function blockKeys(
   doc: PmNode,
   paired: readonly PairedBlock[],
   flowing: ReadonlyMap<string, number | null>,
   collapsed: readonly (number | null)[],
-): Map<number, string> {
-  const out = new Map<number, string>();
-  doc.forEach((_node, pos) => out.set(pos, ""));
+): Map<number, BlockKey> {
+  const keys = new Map<number, string>();
+  doc.forEach((_node, pos) => keys.set(pos, ""));
   const add = (pos: number | null, key: string) => {
     if (pos === null) return;
-    const was = out.get(pos);
-    if (was !== undefined) out.set(pos, was + key);
+    const was = keys.get(pos);
+    if (was !== undefined) keys.set(pos, was + key);
   };
   const placed = new Set<string>();
+  const pairedAt = new Map<number, PairedBlock>();
   for (const b of paired) {
     placed.add(b.prefix);
+    pairedAt.set(b.pos, b);
     add(b.pos, `p${b.prefix};`);
   }
   for (const [prefix, pos] of flowing) if (!placed.has(prefix)) add(pos, `f${prefix};`);
   for (const pos of collapsed) add(pos, "c;");
+  const out = new Map<number, BlockKey>();
+  const pending: number[] = [];
+  let last: number | null = null;
+  for (const [pos, key] of keys) {
+    const b = pairedAt.get(pos);
+    if (b) {
+      const pages = [...new Set(b.model.lines.map((l) => l.page))];
+      for (const at of pending.splice(0))
+        out.set(at, { key: keys.get(at) ?? "", pages: [pages[0]] });
+      out.set(pos, { key, pages });
+      last = pages[pages.length - 1];
+    } else if (last === null) pending.push(pos);
+    else out.set(pos, { key, pages: [last] });
+  }
+  for (const at of pending) out.set(at, { key: keys.get(at) ?? "", pages: [0] });
   return out;
 }
 
@@ -72,31 +100,88 @@ export function touchedRanges(through: Mapping, steps: readonly Step[] | null): 
   return out;
 }
 
+/** What an edit changed: the blocks to build again, and the pages their lines may move on. */
+export interface Changed {
+  starts: Set<number>;
+  pages: Set<number>;
+}
+
 /**
  * The starts of the blocks of `doc` whose decorations must be built again:
  * touched by a range, or not the image of exactly one old block with the
- * same key (`blockKeys` of the old and new state).
+ * same key (`blockKeys` of the old and new state); and every page such a
+ * block lies on, before or after, or an old block that went lay on.
  */
 export function changedStarts(
   doc: PmNode,
   through: Mapping,
   ranges: readonly [number, number][],
-  oldKeys: ReadonlyMap<number, string>,
-  newKeys: ReadonlyMap<number, string>,
-): Set<number> {
-  const from = new Map<number, string | null>();
+  oldKeys: ReadonlyMap<number, BlockKey>,
+  newKeys: ReadonlyMap<number, BlockKey>,
+): Changed {
+  const pages = new Set<number>();
+  const addPages = (k: BlockKey | undefined | null) => {
+    for (const p of k?.pages ?? []) pages.add(p);
+  };
+  const from = new Map<number, BlockKey | null>();
   for (const [pos, key] of oldKeys) {
     const r = through.mapResult(pos, 1);
-    if (r.deleted) continue;
+    if (r.deleted) {
+      addPages(key);
+      continue;
+    }
     // Two old blocks reaching one start: neither is "the one it maps from".
-    from.set(r.pos, from.has(r.pos) ? null : key);
+    const was = from.get(r.pos);
+    if (was !== undefined) {
+      addPages(was);
+      addPages(key);
+    }
+    from.set(r.pos, was !== undefined ? null : key);
   }
-  const out = new Set<number>();
+  const starts = new Set<number>();
   doc.forEach((node, pos) => {
     const end = pos + node.nodeSize;
     const was = from.get(pos);
-    if (was === undefined || was === null || was !== newKeys.get(pos)) out.add(pos);
-    else if (ranges.some(([a, b]) => pos <= b && end >= a)) out.add(pos);
+    const now = newKeys.get(pos);
+    if (
+      !was ||
+      was.key !== now?.key ||
+      was.pages.join() !== now.pages.join() ||
+      ranges.some(([a, b]) => pos <= b && end >= a)
+    ) {
+      starts.add(pos);
+      addPages(was);
+      addPages(now);
+    }
   });
-  return out;
+  return { starts, pages };
+}
+
+/**
+ * The pages each state's edit changed, kept for the view: it may see several
+ * states at once (an appended transaction, a dispatch inside a dispatch), and
+ * asks for every page changed since the state it last passed. One per applied
+ * layout; `null` pages: every page (a full build).
+ */
+export class ChangeLog {
+  private entries: { gen: number; pages: ReadonlySet<number> | null }[] = [];
+  /** Entries at or below this generation were dropped: asking from before it gets "all". */
+  private floor = 0;
+
+  add(gen: number, pages: ReadonlySet<number> | null): void {
+    this.entries.push({ gen, pages });
+    if (this.entries.length > 256) this.floor = this.entries.splice(0, 128).at(-1)?.gen ?? 0;
+  }
+
+  /** Every page changed after generation `gen`, or null for all of them. */
+  since(gen: number): Set<number> | null {
+    if (gen < this.floor) return null;
+    const out = new Set<number>();
+    for (const e of this.entries) {
+      if (e.gen <= gen) continue;
+      if (!e.pages) return null;
+      for (const p of e.pages) out.add(p);
+    }
+    return out;
+  }
 }

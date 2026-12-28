@@ -76,6 +76,9 @@ function scrollerOf(el: Element): HTMLElement | null {
   return null;
 }
 
+/** How close, in viewport px, the layer's corner must be to the editor's to be left where it is. */
+const PLACED_PX = 1 / 128;
+
 /** The layer element: a sibling before the editor, never inside it (ProseMirror owns that). */
 export class UnderlayLayer {
   private el: HTMLDivElement | null = null;
@@ -208,6 +211,15 @@ export class UnderlayLayer {
   /** Puts the layer where the editor's box is (same containing block: they are siblings). */
   private place(view: EditorView): void {
     if (!this.el) return;
+    // Read before any write: where it already sits right (every keystroke
+    // after the first), nothing is written, so no layout is forced twice.
+    const at = view.dom.getBoundingClientRect();
+    const now = this.el.getBoundingClientRect();
+    if (Math.abs(at.left - now.left) < PLACED_PX && Math.abs(at.top - now.top) < PLACED_PX) {
+      // A zoom or a resize changes which pages are in view.
+      this.refresh();
+      return;
+    }
     this.el.style.left = `${view.dom.offsetLeft}px`;
     this.el.style.top = `${view.dom.offsetTop}px`;
     // offsetLeft/Top are whole pixels; a centred editor sits at a fraction.

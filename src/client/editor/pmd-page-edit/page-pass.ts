@@ -59,6 +59,24 @@ export interface Lengths extends BlockLengths {
   page: number;
 }
 
+/**
+ * Which pages a pass reads (PR 4.5): `dirty` null reads every page; else the
+ * dirty pages and the first line of the next page with paired lines, whose
+ * spacer absorbs what moved above it. `kept` holds each page's first line's
+ * baseline as last read (CSS px from the page's top); a first line read more
+ * than `CHAIN_PX` from it after the last write was pushed, so its page joins
+ * the dirty ones and the next page is read too. Updated by the pass.
+ */
+export interface PassScope {
+  dirty: ReadonlySet<number> | null;
+  kept: Map<number, number>;
+  /** The window's scale from CSS px to rect px, when the caller has it (`probeScale`). */
+  scale?: number;
+}
+
+/** How far a kept first line may read from its last reading before its page is read again. */
+export const CHAIN_PX = 1 / 128;
+
 export interface PassResult {
   /** Per page index, its sheet's text. */
   sheets: Map<number, string>;
@@ -73,7 +91,7 @@ export interface PassResult {
 /** Corrections after the first gap write, as the fidelity check runs them. */
 const CORRECTIONS = 2;
 
-interface LineRef {
+export interface LineRef {
   block: number;
   line: number;
   page: number;
@@ -98,6 +116,7 @@ export function runPass(
   /** The blocks in browser flow, whose pushes the bound does not judge. */
   disturbers: readonly Disturber[] = [],
   spacer: (id: string, height: number) => void = () => {},
+  scope: PassScope = { dirty: null, kept: new Map() },
 ): PassResult {
   const lengths = blocks.map((b) => known.get(b.prefix) ?? initialLengths(b));
   const fresh = blocks.map((b) => !known.has(b.prefix));
@@ -117,7 +136,7 @@ export function runPass(
     dirty = false;
     return sheets;
   };
-  const scale = probeScale();
+  const scale = scaleOf(scope);
   if (fresh.some(Boolean) && wholePixelWindow(blocks)) throw new WholePixelAdvances();
   const content = view.dom.getBoundingClientRect();
   const pageTop = (n: number) => n * (geo.pageHeight + geo.pageGap);
@@ -134,16 +153,21 @@ export function runPass(
     const w = b.model.lines[li].words[k];
     return rangeRect(view, b.pos + 1 + w.from, b.pos + 1 + w.to, scale);
   };
-  // Every mark found once per read (a query per line walks the whole editor
-  // each time, quadratic on a long document); a mark is `PE_MARK <id>`.
-  const marksById = () => {
+  // The marks of the blocks read, each block's found in its own DOM (a query
+  // per line walks the whole editor each time, quadratic on a long
+  // document); a mark is `PE_MARK <id>`.
+  const marksById = (sel: readonly LineRef[]) => {
     const out = new Map<string, Element>();
-    for (const el of view.dom.querySelectorAll(`.${PE_MARK}`)) out.set(el.classList[1] ?? "", el);
+    for (const bi of new Set(sel.map((r) => r.block))) {
+      const dom = view.nodeDOM(blocks[bi].pos);
+      if (!(dom instanceof HTMLElement)) continue;
+      for (const el of dom.querySelectorAll(`.${PE_MARK}`)) out.set(el.classList[1] ?? "", el);
+    }
     return out;
   };
-  const vLines = (): VLine[] => {
-    const marks = marksById();
-    return refs.map((r) => {
+  const vLines = (sel: readonly LineRef[] = refs): VLine[] => {
+    const marks = marksById(sel);
+    return sel.map((r) => {
       const el = marks.get(`${blocks[r.block].prefix}-m${r.line}`);
       const bottom = el ? (el.getBoundingClientRect().bottom - content.top) / scale : Number.NaN;
       return {
@@ -154,8 +178,8 @@ export function runPass(
       };
     });
   };
-  const setV = (values: number[]) =>
-    refs.forEach((r, i) => {
+  const setV = (values: number[], sel: readonly LineRef[] = refs) =>
+    sel.forEach((r, i) => {
       const id = `${blocks[r.block].prefix}-s${r.line}`;
       lengths[r.block].breaks.set(id, values[i]);
       spacer(id, values[i]);
@@ -172,7 +196,10 @@ export function runPass(
     }),
   );
   if (changed.size > 0) flush();
-  for (let i = 0; i < 2; i++) setV(verticalPass(vLines(), geo.snapZoom));
+  const read = verticalPages(refs, scope, changed, (sel) => {
+    for (let i = 0; i < 2; i++) setV(verticalPass(vLines(sel), geo.snapZoom), sel);
+    return vLines(sel);
+  });
 
   // 3: the gaps.
   const flat = blocks.flatMap((b, bi) =>
@@ -233,11 +260,58 @@ export function runPass(
     lengths: all,
     worstStart: result.worst.reduce((w, x) => Math.max(w, x), firstWorst),
     worstBaseline: (() => {
-      const lines = vLines();
-      const at = lines.map((l, i) => ({ ...l, pos: blocks[refs[i].block].pos }));
+      const lines = vLines(read);
+      const at = lines.map((l, i) => ({ ...l, pos: blocks[read[i].block].pos }));
       return worstBaseline(lines, judgedLines(at, disturbers));
     })(),
   };
+}
+
+/** The scope's scale, probed when the caller has none. */
+function scaleOf(scope: PassScope): number {
+  return scope.scale ?? probeScale();
+}
+
+/**
+ * The vertical lengths of the pages `scope` asks for set by `settle`, which
+ * places the lines given and reads them after its last write; a page whose
+ * first line moved from its kept reading joins, with the next page, until
+ * none does. Returns the lines last read, and keeps their pages' first lines.
+ */
+export function verticalPages(
+  refs: readonly LineRef[],
+  scope: PassScope,
+  fresh: ReadonlySet<number>,
+  settle: (sel: readonly LineRef[]) => VLine[],
+): LineRef[] {
+  const pages = [...new Set(refs.map((r) => r.page))];
+  const dirty = new Set(scope.dirty ?? pages);
+  for (const p of fresh) dirty.add(p);
+  for (;;) {
+    // Each dirty page and the next page with lines after it (its absorber).
+    const read = new Set<number>();
+    pages.forEach((p, i) => {
+      if (!dirty.has(p)) return;
+      read.add(p);
+      if (i + 1 < pages.length) read.add(pages[i + 1]);
+    });
+    const sel = refs.filter((r) => read.has(r.page));
+    const lines = settle(sel);
+    let grew = false;
+    lines.forEach((l, i) => {
+      if (dirty.has(l.page) || lines[i - 1]?.page === l.page) return;
+      const was = scope.kept.get(l.page);
+      if (was === undefined || !(Math.abs(l.got - was) <= CHAIN_PX)) {
+        dirty.add(l.page);
+        grew = true;
+      }
+    });
+    if (grew) continue;
+    lines.forEach((l, i) => {
+      if (lines[i - 1]?.page !== l.page) scope.kept.set(l.page, l.got);
+    });
+    return sel;
+  }
 }
 
 function initialLengths(b: PassBlock): Lengths {

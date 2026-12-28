@@ -27,6 +27,7 @@ import { PMD_EDIT_START_PT } from "../../../shared/pmd/edit-scales.js";
 import { cssRule, frameCss } from "../../../shared/pmd/page-css.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { redraw } from "../extensions/raw-join-guard.js";
+import type { ChangeLog } from "./changed-blocks.js";
 import {
   deletesTail,
   deletesUndrawn,
@@ -45,6 +46,7 @@ import { MODE_CSS } from "./mode-css.js";
 import type { PageTrouble, PageWindow } from "./page-images.js";
 import { type Lengths, type PassGeometry, runPass } from "./page-pass.js";
 import { baseSheetText, flowSheetText, layoutColours, PE_ON } from "./page-sheet.js";
+import { probeScale } from "./probes.js";
 import { Spacers } from "./spacers.js";
 import {
   applyTr,
@@ -55,6 +57,7 @@ import {
   pmdPageEditKey,
 } from "./state.js";
 import { releaseUnderlay, type Underlay, UnderlayLayer } from "./underlay.js";
+import { foreign, ours } from "./work.js";
 
 /** After compositionend, how long before mapped decorations are built again. */
 const COMPOSITION_SETTLE_MS = 40;
@@ -107,19 +110,74 @@ export function viewWindow(view: EditorView): PageWindow | null {
 export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> {
   let current: EditorView | null = null;
   const spacers = new Spacers();
+  // Never a sync or undo transaction (the Y.Doc has changed already; a
+  // refusal here would leave the editor out of step with it).
+  const filterTr = (tr: Transaction, state: EditorState): boolean => {
+    const st = pmdPageEditKey.getState(state);
+    if (!st?.layout || tr.getMeta(ySyncPluginKey) !== undefined) return true;
+    const refused = breaksHidden(tr, st, state.doc);
+    const loading =
+      !refused &&
+      tr.docChanged &&
+      deletesUndrawn(
+        tr,
+        st.collapsed,
+        st.collapsedPages,
+        st.layout.underlay?.images.undrawnNear() ?? new Set(),
+      );
+    if (loading) foreign(() => opts.onNote?.(LOADING_NOTE));
+    if (!refused && !loading) return true;
+    // Tiptap returns before `updateState` when its root transaction is
+    // filtered out, so a change the browser already made (an input method,
+    // autocorrect) would stay on screen, unsaved. Redraw once the dispatch
+    // is over, as raw-join-guard does.
+    const view = current;
+    if (view) queueMicrotask(() => redraw(view));
+    return false;
+  };
+  const appendTr = (
+    trs: readonly Transaction[],
+    old: EditorState,
+    state: EditorState,
+  ): Transaction | null => {
+    const st = pmdPageEditKey.getState(state);
+    // An applied layout too: it may collapse the block the caret is in.
+    if (
+      !st?.layout ||
+      !trs.some((t) => t.selectionSet || t.docChanged || t.getMeta(pmdPageEditKey) !== undefined)
+    )
+      return null;
+    // An undo is this window's own change, so its selection is guarded too.
+    const remote = trs.some((t) => {
+      const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
+      return m !== undefined && !m.isUndoRedoOperation;
+    });
+    return (
+      guardSelection(state, st.collapsed, remote, old.selection.head) ??
+      (hasTail(st.layout.applied)
+        ? guardTail(
+            state,
+            pairedBlocks(state.doc, st.layout.applied),
+            remote,
+            trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+          )
+        : null)
+    );
+  };
   return new Plugin<PageEditState>({
     key: pmdPageEditKey,
     state: {
       init: () => EMPTY,
       // The view's own composing state: a remote transaction mid-composition
       // carries no composition meta.
-      apply: (tr, old) => applyTr(tr, old, current?.composing ?? false, spacers),
+      apply: (tr, old) =>
+        ours("apply", () => applyTr(tr, old, current?.composing ?? false, spacers)),
     },
     props: {
       decorations: (s) => pmdPageEditKey.getState(s)?.decos,
       attributes: (s): Record<string, string> =>
         pmdPageEditKey.getState(s)?.layout ? { class: PE_ON } : {},
-      handleKeyDown: (view, event) => pageKeyDown(view, event),
+      handleKeyDown: (view, event) => ours("keydown", () => pageKeyDown(view, event)),
       handleDOMEvents: {
         // ProseMirror reads the composed text after compositionend (a
         // microtask, then its own 20 ms end); the rebuild comes after both.
@@ -140,72 +198,27 @@ export function pmdPageEditPlugin(opts: PageEditOptions): Plugin<PageEditState> 
       // Typed text goes in as typed; the formatting commands still work. The
       // plugin is registered ahead of the editor's own, so it answers first,
       // and hands the text to every other plugin but the input rules.
-      handleTextInput: (view, from, to, text) => {
-        if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
-        const insert = () => view.state.tr.insertText(text, from, to);
-        if (
-          othersHandle(view, (p) => p.props.handleTextInput?.call(p, view, from, to, text, insert))
-        )
-          return true;
-        view.dispatch(insert().scrollIntoView());
-        return true;
-      },
-    },
-    // Never a sync or undo transaction (the Y.Doc has changed already; a
-    // refusal here would leave the editor out of step with it).
-    filterTransaction: (tr, state) => {
-      const st = pmdPageEditKey.getState(state);
-      if (!st?.layout || tr.getMeta(ySyncPluginKey) !== undefined) return true;
-      const refused = breaksHidden(tr, st, state.doc);
-      const loading =
-        !refused &&
-        tr.docChanged &&
-        deletesUndrawn(
-          tr,
-          st.collapsed,
-          st.collapsedPages,
-          st.layout.underlay?.images.undrawnNear() ?? new Set(),
-        );
-      if (loading) opts.onNote?.(LOADING_NOTE);
-      if (!refused && !loading) return true;
-      // Tiptap returns before `updateState` when its root transaction is
-      // filtered out, so a change the browser already made (an input method,
-      // autocorrect) would stay on screen, unsaved. Redraw once the dispatch
-      // is over, as raw-join-guard does.
-      const view = current;
-      if (view) queueMicrotask(() => redraw(view));
-      return false;
-    },
-    appendTransaction: (trs, old, state) => {
-      const st = pmdPageEditKey.getState(state);
-      // An applied layout too: it may collapse the block the caret is in.
-      if (
-        !st?.layout ||
-        !trs.some((t) => t.selectionSet || t.docChanged || t.getMeta(pmdPageEditKey) !== undefined)
-      )
-        return null;
-      // An undo is this window's own change, so its selection is guarded too.
-      const remote = trs.some((t) => {
-        const m = t.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: boolean } | undefined;
-        return m !== undefined && !m.isUndoRedoOperation;
-      });
-      return (
-        guardSelection(state, st.collapsed, remote, old.selection.head) ??
-        (hasTail(st.layout.applied)
-          ? guardTail(
-              state,
-              pairedBlocks(state.doc, st.layout.applied),
-              remote,
-              trs.some((t) => t.docChanged) ? Number.POSITIVE_INFINITY : old.selection.head,
+      handleTextInput: (view, from, to, text) =>
+        ours("text", () => {
+          if (!pmdPageEditKey.getState(view.state)?.layout || view.composing) return false;
+          const insert = () => view.state.tr.insertText(text, from, to);
+          if (
+            othersHandle(view, (p) =>
+              p.props.handleTextInput?.call(p, view, from, to, text, insert),
             )
-          : null)
-      );
+          )
+            return true;
+          foreign(() => view.dispatch(insert().scrollIntoView()));
+          return true;
+        }),
     },
+    filterTransaction: (tr, state) => ours("filter", () => filterTr(tr, state)),
+    appendTransaction: (trs, old, state) => ours("append", () => appendTr(trs, old, state)),
     view: (view) => {
       current = view;
       const v = new PageEditView(view, opts, spacers);
       return {
-        update: (u) => v.update(u),
+        update: (u) => ours("view", () => v.update(u)),
         destroy: () => {
           current = null;
           v.destroy();
@@ -229,7 +242,7 @@ function othersHandle(view: EditorView, call: (p: Plugin) => boolean | void): bo
   const me = plugins.findIndex((p) => p.spec.key === pmdPageEditKey);
   for (const p of plugins.slice(me + 1)) {
     if (isInputRules(p)) continue;
-    if (call(p)) return true;
+    if (foreign(() => call(p))) return true;
   }
   return false;
 }
@@ -291,13 +304,13 @@ function plainKey(
       if (event.shiftKey) return false;
       const tr = enterAtTail(view.state, pairedBlocks(view.state.doc, st.layout.applied));
       if (tr) {
-        view.dispatch(tr);
+        foreign(() => view.dispatch(tr));
         return true;
       }
       // The editor's own Enter, without the input rules (```, then Enter);
       // answered here either way, so no plugin is asked twice.
       if (!othersHandle(view, (p) => p.props.handleKeyDown?.call(p, view, event)))
-        splitBlock(view.state, view.dispatch);
+        foreign(() => splitBlock(view.state, view.dispatch));
       return true;
     }
     case "Backspace":
@@ -327,7 +340,7 @@ function moveTo(view: EditorView, extend: boolean, to: number | null): boolean {
   const sel = extend
     ? TextSelection.create(doc, selection.anchor, to) // selection-ok: the user's own shift-extended selection (Home/End, ArrowUp/Down)
     : TextSelection.create(doc, to); // selection-ok: a collapsed caret, the user's Home/End or ArrowUp/Down
-  view.dispatch(view.state.tr.setSelection(sel).scrollIntoView()); // selection-ok: the user's own key, as above
+  foreign(() => view.dispatch(view.state.tr.setSelection(sel).scrollIntoView())); // selection-ok: the user's own key, as above
   return true;
 }
 
@@ -392,11 +405,11 @@ class PageEditView {
       this.drawnAt++;
       this.writeColours();
       const u = this.shown;
-      if (u?.images.drawn(n)) this.opts.onPageShown?.(n, u.images.instance);
+      if (u?.images.drawn(n)) foreign(() => this.opts.onPageShown?.(n, u.images.instance));
     },
     (kind, n) => {
       const u = this.shown;
-      if (u) this.opts.onPageTrouble?.(kind, n, u.images.instance);
+      if (u) foreign(() => this.opts.onPageTrouble?.(kind, n, u.images.instance));
     },
   );
   private shown: Underlay | null = null;
@@ -407,6 +420,12 @@ class PageEditView {
   /** The scale (CSS zoom × device pixel ratio) the kept lengths were read at. */
   private measuredAt: number | null = null;
   private frameAsked = 0;
+  /** The change log and generation the last pass measured up to (`state.ts`). */
+  private passed: { log: ChangeLog; gen: number } | null = null;
+  /** Each page's first line as last read (`PassScope.kept`). */
+  private readonly firstLines = new Map<number, number>();
+  /** The probe scale, kept while the CSS zoom and device pixel ratio stay. */
+  private probed: { zoom: number; dpr: number; scale: number } | null = null;
   /** The underlay of the layout last seen in the state, shown or not. */
   private held: Underlay | null = null;
 
@@ -430,6 +449,8 @@ class PageEditView {
       this.frameAsked = 0;
       if (this.view.isDestroyed) return;
       this.last = null;
+      // A resize can rewrap what flows: every page is read again.
+      this.passed = null;
       this.update(this.view);
     });
   };
@@ -491,7 +512,9 @@ class PageEditView {
         this.known,
         disturbersOf(view.state.doc, paired, st.collapsed),
         (id, h) => this.spacers.set(id, h),
+        { dirty: this.dirtyPages(st), kept: this.firstLines, scale: this.scale(snapZoom) },
       );
+      this.passed = { log: st.log, gen: st.gen };
       // The check fails a step that leaves a start or baseline past the bound
       // (rule 7); the window ends the mode at such a pass. Written as
       // !(x <= bound) so a NaN read fails too.
@@ -509,7 +532,7 @@ class PageEditView {
             view.state.tr.setMeta(pmdPageEditKey, { clear: true } satisfies PageEditMeta),
           );
       });
-      this.opts.onFail(err);
+      foreign(() => this.opts.onFail(err));
     }
   }
 
@@ -540,8 +563,26 @@ class PageEditView {
     this.held = now;
   }
 
+  /** The pages changed since the last pass, or null for every page. */
+  private dirtyPages(st: PageEditState): Set<number> | null {
+    const p = this.passed;
+    return p && p.log === st.log ? st.log.since(p.gen) : null;
+  }
+
+  /** `probeScale`, measured again only when the CSS zoom or device pixel ratio changes. */
+  private scale(zoom: number): number {
+    const dpr = window.devicePixelRatio;
+    const p = this.probed;
+    if (p && p.zoom === zoom && p.dpr === dpr) return p.scale;
+    const scale = probeScale();
+    this.probed = { zoom, dpr, scale };
+    return scale;
+  }
+
   /** Every kept length dropped (a new layout or scale): each page's sheet emptied until written. */
   private forget(): void {
+    this.passed = null;
+    this.firstLines.clear();
     this.known.clear();
     this.spacers.clear();
     for (const sheet of this.pages.values()) put(sheet, "");
@@ -585,18 +626,24 @@ class PageEditView {
     ]);
   }
 
+  /**
+   * Our sheets at the tail of the document's, in order. Assigned only when
+   * they are not already there: any assignment restyles the whole document,
+   * which on a long one costs tens of milliseconds.
+   */
   private attach(): void {
+    // Last: a run's colour beats the mode's black reset at equal specificity.
+    const ours = [this.base, this.frame, this.flow, ...this.pages.values(), this.colour];
+    const now = document.adoptedStyleSheets;
+    const at = now.length - ours.length;
     const mine = this.mine();
-    const others = document.adoptedStyleSheets.filter((s) => !mine.has(s));
-    document.adoptedStyleSheets = [
-      ...others,
-      this.base,
-      this.frame,
-      this.flow,
-      ...this.pages.values(),
-      // Last: a run's colour beats the mode's black reset at equal specificity.
-      this.colour,
-    ];
+    if (
+      at >= 0 &&
+      ours.every((s, i) => now[at + i] === s) &&
+      !now.slice(0, at).some((s) => mine.has(s))
+    )
+      return;
+    document.adoptedStyleSheets = [...now.filter((s) => !mine.has(s)), ...ours];
   }
 
   private detach(): void {
@@ -610,6 +657,8 @@ class PageEditView {
     if (this.shown) releaseUnderlay(this.shown);
     this.shown = null;
     this.colourFor = null;
+    this.passed = null;
+    this.firstLines.clear();
     this.measuredAt = null;
     this.measuredLayout = null;
   }
