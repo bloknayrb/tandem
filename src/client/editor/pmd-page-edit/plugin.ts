@@ -108,6 +108,14 @@ export const pmdPageEditKey = new PluginKey<PageEditState>("pmdPageEdit");
 /** After compositionend, how long before mapped decorations are built again. */
 const COMPOSITION_SETTLE_MS = 40;
 
+const sheetTexts = new WeakMap<CSSStyleSheet, string>();
+/** A sheet replaced only when its text changed: each replace restyles the whole editor. */
+function put(sheet: CSSStyleSheet, text: string): void {
+  if (sheetTexts.get(sheet) === text) return;
+  sheet.replaceSync(text);
+  sheetTexts.set(sheet, text);
+}
+
 export { MODE_CSS, PE_ON };
 
 export interface PageEditOptions {
@@ -642,7 +650,7 @@ class PageEditView {
     for (const p of this.known.keys()) if (!live.has(p)) this.known.delete(p);
     try {
       // Inside: a run's CSS refused here clears the layout through onFail.
-      this.flow.replaceSync(flowSheetText(flowingRuns(layout, st.flowing, live)));
+      put(this.flow, flowSheetText(flowingRuns(layout, st.flowing, live)));
       this.showFrame(view, u);
       this.writeColours();
       this.attach();
@@ -699,7 +707,7 @@ class PageEditView {
       const drawn = model.lines.every((l) => u.images.drawn(l.page));
       blocks.push({ prefix: pairingPrefix(ordinal), runs: model.runs, drawn });
     }
-    this.colour.replaceSync(colourSheetText(blocks));
+    put(this.colour, colourSheetText(blocks));
     this.colourFor = { layout, drawnAt: this.drawnAt };
     this.attach();
   }
@@ -717,9 +725,9 @@ class PageEditView {
         sheet = new CSSStyleSheet();
         this.pages.set(n, sheet);
       }
-      sheet.replaceSync(text);
+      put(sheet, text);
     }
-    for (const n of [...this.pages.keys()]) if (!sheets.has(n)) this.pages.get(n)?.replaceSync("");
+    for (const [n, sheet] of this.pages) if (!sheets.has(n)) put(sheet, "");
     this.attach();
   }
 

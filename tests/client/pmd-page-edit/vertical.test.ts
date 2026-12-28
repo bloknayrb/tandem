@@ -51,6 +51,30 @@ describe("verticalPass", () => {
     expect(verticalPass(lines, 1)).toEqual([0, 25]);
   });
 
+  it("lands every page's first line in one pass, counting the shift from the pages before", () => {
+    // A column of many pages: each page's lines flow on from the last page's,
+    // so a length changed on page 0 moves every later page too.
+    const pages = 12;
+    const perPage = 3;
+    const pageStep = 100;
+    const natural = Array.from({ length: pages * perPage }, (_, i) => 5 + (i % 3));
+    const want = natural.map((_, i) => 10 + (i % perPage) * 20);
+    const page = natural.map((_, i) => Math.floor(i / perPage));
+    const lengths = natural.map(() => 0);
+    const read = () =>
+      layout(lengths, natural).map((y, i) => ({
+        page: page[i],
+        want: want[i],
+        got: y - page[i] * pageStep,
+        length: lengths[i],
+      }));
+    const out = verticalPass(read(), 1);
+    out.forEach((v, i) => {
+      lengths[i] = v;
+    });
+    for (const l of read()) expect(Math.abs(l.got - l.want)).toBeLessThan(1 / 64 + 1e-9);
+  });
+
   it("does not judge lines a block in browser flow pushed, and judges the rest", () => {
     // A flowing block at 50 on page 0; lines of blocks at 10 (before), 60 (after, page 0),
     // 70 (page 1, absorbed) and, with a page-1 first line held at zero, 80 (page 1).

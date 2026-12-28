@@ -22,6 +22,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { correctGap, gapStyle, snap64 } from "../../../shared/pmd/page-gaps.js";
 import type { ModelBlock } from "../../../shared/pmd/page-model.js";
 import { readBack } from "../../../shared/pmd/page-readback.js";
+import { PE_MARK } from "./decoration-specs.js";
 import { type BlockLengths, pageSheetText } from "./page-sheet.js";
 import { probeScale, probeWholePixel, WholePixelAdvances } from "./probes.js";
 import {
@@ -124,17 +125,26 @@ export function runPass(
     const w = b.model.lines[li].words[k];
     return rangeRect(view, b.pos + 1 + w.from, b.pos + 1 + w.to, scale);
   };
-  const markBottom = (bi: number, li: number) => {
-    const el = view.dom.querySelector(`.${blocks[bi].prefix}-m${li}`);
-    return el ? (el.getBoundingClientRect().bottom - content.top) / scale : Number.NaN;
+  // Every mark found once per read (a query per line walks the whole editor
+  // each time, quadratic on a long document); a mark is `PE_MARK <id>`.
+  const marksById = () => {
+    const out = new Map<string, Element>();
+    for (const el of view.dom.querySelectorAll(`.${PE_MARK}`)) out.set(el.classList[1] ?? "", el);
+    return out;
   };
-  const vLines = (): VLine[] =>
-    refs.map((r) => ({
-      page: r.page,
-      want: r.want,
-      got: markBottom(r.block, r.line) - pageTop(r.page),
-      length: vLength(lengths[r.block], blocks[r.block], r.line),
-    }));
+  const vLines = (): VLine[] => {
+    const marks = marksById();
+    return refs.map((r) => {
+      const el = marks.get(`${blocks[r.block].prefix}-m${r.line}`);
+      const bottom = el ? (el.getBoundingClientRect().bottom - content.top) / scale : Number.NaN;
+      return {
+        page: r.page,
+        want: r.want,
+        got: bottom - pageTop(r.page),
+        length: vLength(lengths[r.block], blocks[r.block], r.line),
+      };
+    });
+  };
   const setV = (values: number[]) =>
     refs.forEach((r, i) => setVLength(lengths[r.block], blocks[r.block], r.line, values[i]));
 
@@ -253,14 +263,25 @@ function setVLength(len: Lengths, b: PassBlock, line: number, v: number): void {
   else len.breaks.set(`${b.prefix}-s${line}`, v);
 }
 
+/**
+ * One Range for every read, parked on the document after each. A Range is
+ * live: the browser updates every one not yet collected on each DOM change,
+ * so a Range per word (thousands a pass) made each later edit of the
+ * editor's DOM cost seconds on a long document.
+ */
+let measure: Range | null = null;
+
 /** A text range's rect in CSS px (left and right only are read). */
 function rangeRect(view: EditorView, from: number, to: number, scale: number) {
   const a = view.domAtPos(from, 1);
   const b = view.domAtPos(to, -1);
-  const r = document.createRange();
+  measure ??= document.createRange();
+  const r = measure;
   r.setStart(a.node, a.offset);
   r.setEnd(b.node, b.offset);
   const rect = r.getBoundingClientRect();
+  r.setStart(document, 0);
+  r.collapse(true);
   return { left: rect.left / scale, right: rect.right / scale };
 }
 
