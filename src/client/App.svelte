@@ -28,7 +28,6 @@ import {
 } from "./actions/builtin.svelte.js";
 import { actionToast, mountActionExecutor } from "./actions/executor.js";
 import { effectiveBindingLabels } from "./actions/keybindings.js";
-import { deriveCwdFromDocPath } from "./actions/launcher-requests.js";
 import { scrollFade } from "./actions/scrollFade.svelte.js";
 import { buildOverrides } from "./actions/shortcut-conflicts.js";
 import ActivityTray from "./components/ActivityTray.svelte";
@@ -76,6 +75,7 @@ import Toolbar from "./editor/toolbar/Toolbar.svelte";
 import { bumpBackupsRevision } from "./hooks/backupsRevision.svelte";
 import { createAccentHue } from "./hooks/useAccentHue.svelte";
 import { createAcpAppBridge } from "./hooks/useAcpAppBridge.svelte";
+import { createAddressedAiNotice } from "./hooks/useAddressedAiNotice.svelte";
 import { createAiReadiness } from "./hooks/useAiReadiness.svelte";
 import {
   nextAnnotationId,
@@ -96,13 +96,11 @@ import {
   noteNotifyNotice,
   observeChatForAnswerer,
   setChatAnswererToastSink,
-  settleSendLocalPeriod,
-  takeSendRead,
 } from "./hooks/useChatAnswerer.svelte";
 import { createChatState } from "./hooks/useChatState.svelte";
 import { createClosedTabStack } from "./hooks/useClosedTabStack.svelte";
 import { createConnectionBanner } from "./hooks/useConnectionBanner.svelte";
-import { createCwdDrift } from "./hooks/useCwdDrift.svelte";
+import { createCwdDriftNudge } from "./hooks/useCwdDriftNudge.svelte";
 import { createDensity } from "./hooks/useDensity.svelte";
 import { createDocumentModals } from "./hooks/useDocumentModals.svelte";
 import { createDocumentWorkspace } from "./hooks/useDocumentWorkspace.svelte";
@@ -194,7 +192,6 @@ import ConsoleReadout from "./shell/ConsoleReadout.svelte";
 import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
-import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
 import {
   AI_CTA,
   type AiCtaAction,
@@ -203,19 +200,9 @@ import {
   remedySection,
 } from "./status/ai-cta";
 import { attributeActivity } from "./status/attributed-activity";
-import {
-  dismissDrift,
-  driftDismissed,
-  noteDriftSeen,
-  optOutOfDriftNudge,
-} from "./status/cwdDriftDismiss.svelte";
 import { countHeldInSolo } from "./status/held-count";
 import StatusBar from "./status/StatusBar.svelte";
-import {
-  cwdDriftPill,
-  type LauncherFailureDismissal,
-  visibleLauncherFailure,
-} from "./status/status-ai-view";
+import { type LauncherFailureDismissal, visibleLauncherFailure } from "./status/status-ai-view";
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isTauriRuntime } from "./tauri/runtime";
@@ -597,56 +584,15 @@ const aiReadiness = createAiReadiness({
   chatStaleMs: () => chatStaleMs,
 });
 
-// #1282 working-folder drift. Fed the SAME derivation the relaunch action uses, so the question
-// asked and the action offered can never be about different folders. `deriveCwdFromDocPath` is the
-// ONLY screen here on purpose — it rejects `upload://` (and anything else matching `scheme://`),
-// and this is the one feature whose whole thesis is that the query side owns no predicate of its
-// own. An `isUploadPath` check alongside it would be exactly that: a second copy, free to answer
-// differently after either one is edited. Memoized to a STRING, not recomputed from `yjsSync.tabs`
-// inside the hook's effect. `handleDocumentList` reassigns the whole tabs array on every
-// `openDocuments` broadcast, most of which change nothing about the active tab; subscribing the
-// effect to the array would abort the in-flight probe and restart the 1.5s settle timer on each
-// one. `$derived`'s value equality absorbs the no-ops.
-const driftCwd = $derived(
-  deriveCwdFromDocPath(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId)?.filePath ?? null),
-);
-const cwdDrift = createCwdDrift(() => driftCwd);
-
-/**
- * The drift the status bar may actually show: the server's verdict, minus the
- * suppression the user asked for, minus the states where the pill is suppressed
- * anyway.
- *
- * `cwdDriftPill` is called HERE and the result passed down, rather than computed
- * inside `StatusBar`, because two things need the same answer: the pill, and the
- * one-time explainer below whose copy points at that pill. Deriving the
- * explainer from `visibleCwdDrift` instead left its precondition strictly weaker
- * than the pill's render condition — during the window where `aiChip` is a stale
- * "restart", the explainer fired, spent the once-per-install token, and directed
- * the user to an amber chip that `cwdDriftPill` had suppressed. That is
- * lesson 90's shape exactly, and the irony was that both files' comments argue
- * the suppression logic must live in one place.
- *
- * User-facing suppression (per-pair dismissal, session backstop, opt-out) stays
- * in `cwdDriftDismiss`; the stale-CTA gate stays in `cwdDriftPill`. Each answers
- * in one place; this composes them once.
- */
-const visibleCwdDrift = $derived.by(() => {
-  const d = cwdDrift.drift;
-  if (d === null) return null;
-  return driftDismissed(d.claudeCwd, d.suggestedCwd) ? null : d;
+// #1282 working-folder drift: `hooks/useCwdDriftNudge.svelte.ts` owns the
+// probe, what the status bar may show of it, the one-time explainer and the
+// pill's three actions.
+const cwdDriftNudge = createCwdDriftNudge({
+  activeDocPath: () => yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId)?.filePath ?? null,
+  aiReadiness,
+  notifications,
+  relaunchHere: relaunchClaudeHere,
 });
-// The RAW failure, not the dismissed-filtered one: the drift gate is a
-// staleness check (the launcher is not running), which a dismissal doesn't change.
-const cwdDriftView = $derived(
-  cwdDriftPill(
-    visibleCwdDrift,
-    aiReadiness.chip,
-    aiReadiness.launcherFailure,
-    aiReadiness.launcherRestarting,
-    aiReadiness.launcherStandby,
-  ),
-);
 
 /**
  * In-memory dismissal of the "Tandem's Claude isn't running" button (rule in
@@ -665,74 +611,6 @@ function dismissLauncherFailure(): void {
   const failure = aiReadiness.launcherFailure;
   dismissedLauncherFailure =
     failure === null ? null : { failure, epoch: aiReadiness.launcherRunEpoch };
-}
-
-/** All three drift notices share the launcher channel and envelope; only the
- * severity and the words differ. */
-function pushDriftNotice(severity: "info" | "warning", message: string): void {
-  notifications.push({
-    id: generateNotificationId(),
-    type: "launcher",
-    severity,
-    message,
-    timestamp: Date.now(),
-  });
-}
-
-// One-time explainer, on the first drift this install ever SHOWS. An amber chip
-// in the status bar cannot introduce a concept ("Claude Code scopes what it can
-// read to one folder") that the user has never encountered; after the first row
-// it is a reminder and the chip is enough on its own.
-//
-// Gated on `cwdDriftView`, the same value the pill renders from — the copy ends
-// by pointing at that chip, so firing when the chip is suppressed would spend
-// the once-per-install token on a notice about something not on screen.
-$effect(() => {
-  if (cwdDriftView === null || visibleCwdDrift === null || !noteDriftSeen()) return;
-  pushDriftNotice(
-    "info",
-    `Claude is running in ${visibleCwdDrift.claudeCwd}. Claude Code reads a project's ` +
-      "CLAUDE.md, .claude/ settings and git history from the folder it was started " +
-      "in, so it can edit this document without seeing anything around it. The amber " +
-      "folder chip in the status bar offers to move it.",
-  );
-});
-
-/** The pill's action row. `relaunchClaudeHere` re-probes on its own (via the
- * injected `afterLauncherAction`), so both this and the palette command recover
- * the same way. */
-function relaunchInDriftFolder(): void {
-  relaunchClaudeHere();
-}
-
-function dismissDriftNudge(): void {
-  const d = cwdDrift.drift;
-  if (d === null) return;
-  if (!dismissDrift(d.claudeCwd, d.suggestedCwd)) return;
-  // The session backstop just tripped. Going quiet without saying so would
-  // leave "Claude is in the right folder now" and "Tandem stopped mentioning
-  // it" looking identical, which are opposite facts.
-  pushDriftNotice(
-    "info",
-    "I'll stop mentioning Claude's working folder for the rest of this session. " +
-      "“Relaunch Claude in this folder” is still in the command palette.",
-  );
-}
-
-function optOutOfDriftNudgePermanently(): void {
-  // A failed write degrades the promise to what it can actually keep — this
-  // session — and says so, rather than claiming a durable opt-out it hasn't got.
-  if (optOutOfDriftNudge()) {
-    pushDriftNotice(
-      "info",
-      "Working-folder reminders are off. “Relaunch Claude in this folder” is still in the command palette.",
-    );
-    return;
-  }
-  pushDriftNotice(
-    "warning",
-    "Working-folder reminders are off for this session — this browser wouldn't let Tandem save the preference, so they'll be back next launch.",
-  );
 }
 
 // Boot-race guard for the first-run wizard. The hook's boot fetch fires once at construction with
@@ -801,8 +679,8 @@ function refreshAiReadinessAfterLauncherAction(): void {
   // relaunch that MOVES Claude changes nothing the drift effect is watching (the
   // document path is the same document), and the pill would keep naming the
   // folder Claude just left. Re-probe on the same staggered schedule.
-  setTimeout(() => cwdDrift.refresh(), 2_000);
-  setTimeout(() => cwdDrift.refresh(), 5_000);
+  setTimeout(() => cwdDriftNudge.refresh(), 2_000);
+  setTimeout(() => cwdDriftNudge.refresh(), 5_000);
 }
 
 /** The "Restart Claude Code" CTA. The action re-probes itself (`afterLauncherAction`). */
@@ -986,155 +864,17 @@ function aiCtaHandler(action: AiCtaAction): () => void {
   });
 }
 
-// #1018 loud failures: ChatPanel (chat send) and Toolbar ("Send to Claude"
-// comment) dispatch `tandem:addressed-ai` AFTER persisting. Two DIFFERENT
-// silences get a notice here, and they are not the same problem:
-//
-//   1. No agent at all (`chip` non-null: unconfigured/stopped). The message
-//      persists in the Y.Doc and is read whenever an agent next connects.
-//   2. An agent IS attached but nothing is pushing to it — the hand-launched
-//      session. It can read the document; it just won't be TOLD, so the comment
-//      waits for the next `tandem_checkInbox`. This was previously silent: the
-//      handler returned as soon as a session existed, which is exactly the
-//      common case. "AI attached" is true and says nothing about delivery.
-//
-// Both AFFIRM the save and frame the gap as deferred delivery, never
-// "failed/lost". State is read imperatively at event time (no reactive
-// dependency, no loop). Notes/highlights never dispatch this (ADR-027 —
-// they're private, never sent to AI).
-$effect(() => {
-  // A function, not an inline comparison. After the early return below,
-  // TypeScript narrows `modeState.tandemMode` to `"tandem"` and keeps that
-  // narrowing across the `await` — so an inline re-read compiles to a
-  // provably-false comparison and TS rejects it. The mode genuinely can change
-  // while the probe is in flight; a call the compiler cannot narrow is what
-  // makes the re-read real rather than decorative.
-  const isSoloNow = (): boolean => modeState.tandemMode === "solo";
-  let busyRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-  const handleAddressedAi = async (e: Event) => {
-    const via = (e as CustomEvent<{ via?: string }>).detail?.via;
-    const viaKey = via ?? "chat";
-    const noun = via === "comment" ? "Comment" : "Message";
-    // Solo short-circuits before the probe so those sends don't pay for a
-    // fetch whose answer `addressedAiNotice` would discard anyway.
-    if (isSoloNow()) return;
-    // A send usually starts a turn for Tandem's Claude; re-read the launcher
-    // shortly so "Tandem's Claude is working…" doesn't wait out a whole poll.
-    // One trailing timer, so a burst of sends costs one re-read.
-    if (busyRefreshTimer !== null) clearTimeout(busyRefreshTimer);
-    busyRefreshTimer = setTimeout(() => {
-      busyRefreshTimer = null;
-      aiReadiness.refreshLauncherStatus();
-    }, 750);
-
-    // Fast path: the polled state already proves silence — an agent is attached
-    // (`chip === null`) and a consumer is confirmed. Staleness here can only
-    // ever SUPPRESS a notice, never manufacture one, and suppression is the
-    // direction #1083 does NOT care about. `=== "attached"` is load-bearing:
-    // `"unknown"` must still fall through and probe.
-    // Not for a comment in the local period (#1123 part B, R8.2): its toast
-    // says chat is set to the local model even beside a notified session.
-    if (
-      aiReadiness.chip === null &&
-      aiReadiness.pushDelivery === "attached" &&
-      !(via === "comment" && localPeriodNow)
-    ) {
-      return;
-    }
-
-    // #1123 (#2433 M1): this chat send's own chat-answerer read, taken in the
-    // send's frame (its capped wait starts now, beside the probe). Null for a
-    // comment and for a send that requested no read.
-    const sendRead = viaKey === "chat" ? takeSendRead() : null;
-
-    // ONE fresh /health read settles both branches. It re-confirms the session
-    // — the polled value can be up to 8s stale, and an agent whose MCP
-    // initialize landed after the last poll would otherwise get a false "no AI
-    // is connected" notice (#1083) — and refreshes the push signal in the same
-    // round trip.
-    const probe = await aiReadiness.probeSession();
-    let notice = addressedAiNotice({
-      // Re-read across the await, don't reuse the pre-probe capture: a user who
-      // switches to Solo while the probe is in flight would otherwise still get
-      // a notice. Every input here is re-read for the same reason.
-      soloMode: isSoloNow(),
-      serverUnreachable: aiReadiness.serverUnreachable,
-      probeAnswered: probe.answered,
-      sessionLive: probe.sessionLive,
-      chip: aiReadiness.chip,
-      pushDelivery: aiReadiness.pushDelivery,
-      startingForMessage: viaKey === "chat" && chatResumeState.pending,
-      via: via === "comment" ? "comment" : "chat",
-      acpActive: acp.active,
-      // Re-read after the await, like every input here.
-      localPeriod: localPeriodNow,
-    });
-    // A chat's "no AI" notices are the only ones the local period can change
-    // (rule 7). When this send requested a read, decide them after it settles
-    // (capped), so the toast cannot contradict the pickup row. No re-probe:
-    // the probe's answer is reused; every other input is re-read.
-    if (
-      (notice?.kind === "no-agent" || notice?.kind === "no-push") &&
-      viaKey === "chat" &&
-      sendRead !== null
-    ) {
-      const localPeriodAfterRead = await settleSendLocalPeriod(sendRead);
-      notice = addressedAiNotice({
-        soloMode: isSoloNow(),
-        serverUnreachable: aiReadiness.serverUnreachable,
-        probeAnswered: probe.answered,
-        sessionLive: probe.sessionLive,
-        chip: aiReadiness.chip,
-        pushDelivery: aiReadiness.pushDelivery,
-        startingForMessage: viaKey === "chat" && chatResumeState.pending,
-        via: "chat",
-        acpActive: acp.active,
-        localPeriod: localPeriodAfterRead,
-      });
-    }
-    if (notice === null) return;
-
-    // The branching lives in the pure, exhaustive `noticeAction`; App only pushes
-    // what it returns. The CTA is dispatched through `ctaHandler`, never a binary
-    // ternary: `chip` has six non-null members, and a `=== "connect"` test once
-    // sent `setup` (Claude CLI not installed) down the restart branch.
-    const toast = noticeAction(notice, noun, acp.recipient);
-    const cta = toast.cta;
-    notifications.push(
-      {
-        id: `${toast.idPrefix}-${viaKey}-${Date.now()}`,
-        type: "launcher",
-        severity: toast.severity,
-        message: toast.message,
-        dedupKey: `${toast.idPrefix}-${viaKey}`,
-        timestamp: Date.now(),
-      },
-      cta === null
-        ? undefined
-        : {
-            label: AI_CTA[cta].label,
-            onClick: aiCtaHandler(AI_CTA[cta].action),
-          },
-    );
-  };
-  // The DOM discards an async listener's promise, so a rejection would become
-  // an unhandled rejection AND silently skip the notice — the user's comment
-  // saved with nothing said, which is the failure this handler exists to fix.
-  // Nothing can reject today (`fetchHealth` catches both the fetch and the
-  // parse, `addressedAiNotice` is pure), but that safety is a cross-file
-  // coupling no type enforces. Log rather than pushing a further toast: at this
-  // point we genuinely do not know the delivery state, and inventing a message
-  // about it would be the same guessing the rest of this handler refuses to do.
-  const onAddressedAi = (e: Event) => {
-    void handleAddressedAi(e).catch((err) =>
-      console.error("[Tandem] addressed-ai notice failed:", err),
-    );
-  };
-  window.addEventListener("tandem:addressed-ai", onAddressedAi);
-  return () => {
-    window.removeEventListener("tandem:addressed-ai", onAddressedAi);
-    if (busyRefreshTimer !== null) clearTimeout(busyRefreshTimer);
-  };
+// The "addressed AI" notice (#1018): `hooks/useAddressedAiNotice.svelte.ts`
+// listens for `tandem:addressed-ai` and says when a saved chat message or
+// comment will not reach an agent yet.
+createAddressedAiNotice({
+  isSolo: () => modeState.tandemMode === "solo",
+  aiReadiness,
+  localPeriodNow: () => localPeriodNow,
+  chatResumePending: () => chatResumeState.pending,
+  acp,
+  notifications,
+  aiCtaHandler,
 });
 
 let dismissedForVersion = $state<string | null>(readWizardDismissed());
@@ -2844,10 +2584,10 @@ function dismissModelPicker() {
         lastSaveOk={saveStore.lastSaveOk}
         {editor}
         {heldCount}
-        {cwdDriftView}
-        onRelaunchInFolder={relaunchInDriftFolder}
-        onDismissDrift={dismissDriftNudge}
-        onOptOutDrift={optOutOfDriftNudgePermanently}
+        cwdDriftView={cwdDriftNudge.view}
+        onRelaunchInFolder={cwdDriftNudge.relaunch}
+        onDismissDrift={cwdDriftNudge.dismiss}
+        onOptOutDrift={cwdDriftNudge.optOut}
       />
     </div>
 

@@ -23,7 +23,7 @@
  * nothing to do with the note.
  *
  * Module scope, not component `$state`, because no single component owns it: the
- * readers and writers live in `App.svelte` (the `visibleCwdDrift` derivation and
+ * readers and writers live in `hooks/useCwdDriftNudge.svelte.ts` (`visibleCwdDrift` and
  * all three menu handlers), while `StatusBar` only receives the already-filtered
  * result as a prop. `StatusBar` is mounted unconditionally today, so this is not
  * guarding a live remount — it is keeping "for this session" true of a decision

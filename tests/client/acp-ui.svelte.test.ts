@@ -726,6 +726,21 @@ describe("ACP pure view helpers & App wiring pins", () => {
       "const acp = createAcpAppBridge({ getSummary: () => yjsSync.ownershipSummary });",
     );
     expect(appSrc).toContain("acpControls={acp.chatControls}");
-    expect(appSrc.match(/acpActive:\s*acp\.active/g)).toHaveLength(2);
+    // The send-time toast reads it in both of its decisions, in the module the
+    // handler moved to (tech-debt step D3.5); App.svelte passes `acp` itself.
+    const noticeSrc = readFileSync(
+      join(
+        import.meta.dirname,
+        "..",
+        "..",
+        "src",
+        "client",
+        "hooks",
+        "useAddressedAiNotice.svelte.ts",
+      ),
+      "utf-8",
+    );
+    expect(noticeSrc.match(/acpActive:\s*deps\.acp\.active/g)).toHaveLength(2);
+    expect(appSrc).toMatch(/createAddressedAiNotice\(\{[^}]*\n  acp,\n/);
   });
 });

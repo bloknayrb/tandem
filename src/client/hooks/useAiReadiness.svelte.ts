@@ -267,7 +267,7 @@ const TRIPPED_FAILURE: Record<LauncherErrorCode, boolean> = {
  * nothing positive to assert (no session, or still booting). Distinct from
  * `chip` (which is the *negative*-state CTA). They MUST stay separate — folding an
  * affirmative value into `chip` would break the `chip === null` guards that
- * gate the "no AI is connected" send notice (App.svelte) and collide with the
+ * gate the "no AI is connected" send notice (useAddressedAiNotice) and collide with the
  * titlebar CTA/default-model branches. They are NOT mutually exclusive: a
  * leftover-only session (`hasSession` true, live `sessionCount` 0) gives
  * `connected` beside a non-null `chip`, and the view renders that pair as "AI
@@ -789,7 +789,7 @@ export function createAiReadiness(deps: {
     // a fresher one. Whether the server answered is not a question about
     // ordering, and counting inside the guard made every superseded poll read
     // vanish — while `probeSession` bumps `healthSeq` on every send that gets
-    // past the two guards at `App.svelte:553-560` (Solo, and a confirmed
+    // past the two guards in `useAddressedAiNotice` (Solo, and a confirmed
     // `pushDelivery === "attached"`). Those guards do not help here: the second
     // is exactly the fast path a hand-launched session never takes, so for the
     // population this whole branch is about, every send probes. A user typing
