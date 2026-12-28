@@ -136,11 +136,13 @@ export async function applyPageLayout(
     releaseUnderlay(underlay);
     return refuse(reason);
   }
-  return handOver(editor, { applied, families, underlay }) ?? { kind: "applied", pages, runs };
+  return (
+    dispatchLayout(editor, { applied, families, underlay }) ?? { kind: "applied", pages, runs }
+  );
 }
 
 /** Dispatches the layout to the plugin; any answer but null means it was not taken (its images released). */
-function handOver(
+function dispatchLayout(
   editor: Editor,
   apply: PageEditApply & { underlay: Underlay },
 ): ApplyResult | null {
