@@ -20,6 +20,13 @@ $effect(() => {
   if (first === null) first = zoom;
   else said = `Zoom ${zoomLabel(zoom)}`;
 });
+
+function reset(e: MouseEvent) {
+  // The button goes at 100%. Pressed from the keyboard, it would take the focus with it.
+  const focused = document.activeElement === e.currentTarget;
+  changeWebViewZoom("reset");
+  if (focused) document.querySelector<HTMLElement>(".tandem-editor")?.focus();
+}
 </script>
 
 {#if zoomed && zoom !== null}
@@ -30,7 +37,7 @@ $effect(() => {
     title={`Reset zoom to 100% (${resetKeys})`}
     aria-label={`Zoom ${zoomLabel(zoom)}. Reset to 100%`}
     onmousedown={(e) => e.preventDefault()}
-    onclick={() => changeWebViewZoom("reset")}
+    onclick={reset}
   >
     Zoom {zoomLabel(zoom)}
   </button>
@@ -40,7 +47,8 @@ $effect(() => {
 <style>
   .status-zoom {
     flex-shrink: 0;
-    padding: 0;
+    min-height: 24px;
+    padding: 0 4px;
     border: none;
     background: none;
     color: var(--tandem-fg-muted);

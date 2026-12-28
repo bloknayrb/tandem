@@ -22,8 +22,14 @@ import { installLocalStorageStub } from "../helpers/local-storage-stub.js";
 
 const saved = () => localStorage.getItem(ZOOM_STORAGE_KEY);
 const press = (key: string, init: KeyboardEventInit = {}) => {
-  const e = new KeyboardEvent("keydown", { key, ctrlKey: true, cancelable: true, ...init });
-  window.dispatchEvent(e);
+  const e = new KeyboardEvent("keydown", {
+    key,
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  document.body.dispatchEvent(e);
   return e;
 };
 
@@ -83,6 +89,38 @@ describe("the desktop window's zoom (#2862)", () => {
     press("=");
     await waitFor(() => expect(webViewZoom()).toBe(1));
     expect(saved()).toBe("1");
+  });
+
+  it("sends one level at a time, and ends on the last one asked for", async () => {
+    start();
+    await waitFor(() => expect(saved()).toBe("1"));
+    const done: Array<() => void> = [];
+    env.setZoom.mockReset().mockImplementation(() => new Promise<void>((r) => done.push(r)));
+    press("=");
+    press("=");
+    press("=");
+    await waitFor(() => expect(done).toHaveLength(1));
+    done[0]();
+    await waitFor(() => expect(done).toHaveLength(2));
+    done[1]();
+    await waitFor(() => expect(saved()).toBe("1.5"));
+    expect(env.setZoom.mock.calls).toEqual([[1.1], [1.5]]);
+  });
+
+  it("Reset reaches the window even when the zoom reads 100%", async () => {
+    start();
+    await waitFor(() => expect(env.setZoom).toHaveBeenCalledTimes(1));
+    press("0", { code: "Digit0" });
+    await waitFor(() => expect(env.setZoom).toHaveBeenCalledTimes(2));
+  });
+
+  it("lets a shortcut being recorded have the key", () => {
+    start();
+    const record = (e: KeyboardEvent) => e.stopPropagation();
+    window.addEventListener("keydown", record, { capture: true });
+    press("=");
+    window.removeEventListener("keydown", record, { capture: true });
+    expect(webViewZoom()).toBe(1);
   });
 
   it("leaves zoom to the browser outside the desktop app", async () => {

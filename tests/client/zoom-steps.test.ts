@@ -93,23 +93,32 @@ describe("Ctrl+scroll", () => {
   it("adds up a pinch, and starts again after a pause or a turn", () => {
     expect(
       scroll([
-        [-10, 1000],
+        [-2, 1000],
         [-10, 1016],
         [-10, 1032],
+        [-10, 1048],
+        [0, 1064],
       ]),
-    ).toEqual([null, null, "in"]);
+    ).toEqual([null, null, null, "in", null]);
     expect(
       scroll([
-        [-20, 1000],
-        [-20, 1500],
+        [-2, 1000],
+        [-20, 1016],
+        [-2, 1500],
+        [-20, 1516],
       ]),
-    ).toEqual([null, null]);
+    ).toEqual([null, null, null, null]);
     expect(
       scroll([
-        [-20, 1000],
-        [20, 1016],
+        [-2, 1000],
+        [-20, 1016],
+        [20, 1032],
       ]),
-    ).toEqual([null, null]);
+    ).toEqual([null, null, null]);
+  });
+
+  it.each([4, 22])("makes a step of every slow notch of a wheel that reports %i px", (px) => {
+    expect(scroll([0, 1, 2].map((i) => [-px, 1000 + i * 250]))).toEqual(["in", "in", "in"]);
   });
 
   it("does not take a step for every frame of a fast scroll", () => {
@@ -122,6 +131,13 @@ describe("one owner of the window's zoom (#2862)", () => {
   it("leaves the native zoom keys off", () => {
     const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf-8"));
     for (const w of conf.app.windows) expect(w.zoomHotkeysEnabled).toBe(false);
+  });
+
+  it("is started, shown and allowed", () => {
+    expect(SRC_FILES.get("src/client/App.svelte")).toContain("onMount(startWebViewZoom)");
+    expect(SRC_FILES.get("src/client/status/StatusBar.svelte")).toContain("<ZoomStatus />");
+    const allowed = JSON.parse(readFileSync("src-tauri/capabilities/desktop.json", "utf-8"));
+    expect(allowed.permissions).toContain("core:webview:allow-set-webview-zoom");
   });
 
   it("sets the zoom in one file", () => {

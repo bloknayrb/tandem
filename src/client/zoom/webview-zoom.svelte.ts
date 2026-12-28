@@ -32,30 +32,44 @@ function readSaved(): number {
   }
 }
 
-async function apply(next: number): Promise<void> {
-  const before = level;
-  level = next;
-  try {
-    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
-    await getCurrentWebview().setZoom(next);
-  } catch (err) {
-    console.warn("[tandem] failed to set the zoom:", err);
-    // Unless a later change has already moved on.
-    if (level === next) level = before;
-    return;
+/** What the window was last told, or null before the first time. */
+let onScreen: number | null = null;
+let sending = false;
+let resend = false;
+
+/** One call at a time: they can finish out of order, and the older level would stay on screen. */
+async function send(): Promise<void> {
+  if (sending) return;
+  sending = true;
+  while (resend || onScreen !== level) {
+    resend = false;
+    const next = level;
+    try {
+      const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+      await getCurrentWebview().setZoom(next);
+      onScreen = next;
+    } catch (err) {
+      console.warn("[tandem] failed to set the zoom:", err);
+      if (level !== next) continue; // a later change: try that one
+      level = onScreen ?? ZOOM_DEFAULT;
+      break;
+    }
+    try {
+      localStorage.setItem(ZOOM_STORAGE_KEY, String(next));
+    } catch {
+      // localStorage unavailable: the zoom lasts until the window closes
+    }
   }
-  try {
-    localStorage.setItem(ZOOM_STORAGE_KEY, String(level));
-  } catch {
-    // localStorage unavailable: the zoom lasts until the window closes
-  }
+  sending = false;
 }
 
 /** A step or a reset. Nothing in a browser, or at the end of the range. */
 export function changeWebViewZoom(change: ZoomChange): void {
   if (!available) return;
-  const next = changedLevel(level, change);
-  if (next !== level) void apply(next);
+  level = changedLevel(level, change);
+  // Even at 100%: Reset is the way out if the window ever disagrees.
+  if (change === "reset") resend = true;
+  void send();
 }
 
 /** Restore the saved zoom and take over its keys and Ctrl+scroll. App's `onMount`; returns the stop. */
@@ -63,7 +77,9 @@ export function startWebViewZoom(): () => void {
   if (!isTauriRuntime()) return () => {};
   available = true;
   // Even at 100%: a page that reloads keeps the zoom the window had.
-  void apply(readSaved());
+  onScreen = null;
+  level = readSaved();
+  void send();
 
   const wheelStep = createWheelSteps();
   const onKeydown = (e: KeyboardEvent) => {
@@ -81,7 +97,8 @@ export function startWebViewZoom(): () => void {
     const change = wheelStep(e);
     if (change) changeWebViewZoom(change);
   };
-  window.addEventListener("keydown", onKeydown, { capture: true });
+  // On the document, so recording a shortcut (a capture listener on the window) comes first.
+  document.addEventListener("keydown", onKeydown, { capture: true });
   window.addEventListener("wheel", onWheel, { capture: true, passive: false });
   const palette = registerActions(
     [
@@ -98,7 +115,7 @@ export function startWebViewZoom(): () => void {
   return () => {
     available = false;
     palette.dispose();
-    window.removeEventListener("keydown", onKeydown, { capture: true });
+    document.removeEventListener("keydown", onKeydown, { capture: true });
     window.removeEventListener("wheel", onWheel, { capture: true });
   };
 }

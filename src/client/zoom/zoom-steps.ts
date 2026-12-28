@@ -65,8 +65,10 @@ export function zoomKey(e: ZoomKeyEvent): ZoomChange | null {
 const NOTCH_PX = 30;
 /** Smaller movements, a touchpad pinch's, add up to this before they count as a step. */
 const PINCH_STEP_PX = 25;
-/** A pause this long ends a pinch. */
-const PINCH_PAUSE_MS = 200;
+/** A pause this long ends a pinch, and separates the notches of a wheel turned slowly. */
+const PAUSE_MS = 200;
+/** After a pause this much is a step: a slow notch is about 4 px on a Mac, 22 on a one-line wheel. */
+const FIRST_STEP_PX = 3;
 /** A fast spin or a touchpad scroll sends one event per frame: not one step each. */
 const STEP_GAP_MS = 50;
 const LINE_PX = 40;
@@ -77,15 +79,18 @@ type ZoomWheelEvent = Pick<WheelEvent, "deltaY" | "deltaMode" | "timeStamp">;
 /** Turns Ctrl+scroll events into steps. Remembers a pinch part way to its next step. */
 export function createWheelSteps(): (e: ZoomWheelEvent) => ZoomChange | null {
   let sum = 0;
-  let lastAt = 0;
+  let lastAt = Number.NEGATIVE_INFINITY;
   let steppedAt = Number.NEGATIVE_INFINITY;
   return (e) => {
     const unit = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? PAGE_PX : 1;
     const delta = e.deltaY * unit;
-    if (e.timeStamp - lastAt > PINCH_PAUSE_MS || delta * sum < 0) sum = 0;
+    if (delta === 0) return null;
+    const paused = e.timeStamp - lastAt > PAUSE_MS;
+    if (paused || delta * sum < 0) sum = 0;
     lastAt = e.timeStamp;
     sum += delta;
-    if (Math.abs(delta) < NOTCH_PX && Math.abs(sum) < PINCH_STEP_PX) return null;
+    const enough = Math.abs(delta) >= (paused ? FIRST_STEP_PX : NOTCH_PX);
+    if (!enough && Math.abs(sum) < PINCH_STEP_PX) return null;
     if (e.timeStamp - steppedAt < STEP_GAP_MS) return null;
     sum = 0;
     steppedAt = e.timeStamp;
