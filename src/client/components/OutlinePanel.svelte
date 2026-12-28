@@ -9,7 +9,7 @@ import { expandSectionsAround, headingCollapseKey } from "../editor/extensions/h
 import { getDisplayAuthor } from "../panels/annotation-card-helpers";
 import type { FilterAuthor, FilterStatus, FilterType } from "../panels/FilterBar.svelte";
 import { annotationToPmRange, pmAnchorLookup } from "../positions";
-import type { HeadingEntry } from "../utils/headings";
+import { type HeadingEntry, isSameHeading } from "../utils/headings";
 import { collapsedHeadingPositions, sectionAtThreshold } from "./outline-scroll-spy";
 
 interface Props {
@@ -70,7 +70,7 @@ $effect(() => {
   });
 });
 
-// Focus search input when focusTrigger changes (triggered by Ctrl+F from App.svelte).
+// Focus search input when focusTrigger changes (Ctrl+F: the shortcut table asks App.svelte, which bumps the trigger).
 $effect(() => {
   if (focusTrigger > 0) {
     searchInput?.focus();
@@ -257,11 +257,9 @@ function jumpTo(entry: HeadingEntry, index: number) {
   try {
     // A heading inside a collapsed section has no box to scroll to: open the
     // sections that hide it first. Each one is a dispatch, so read the state after.
-    // Only while the position still opens a heading: a stale one could sit
-    // inside an unrelated collapsed section, and opening that is saved.
-    if (ed.state.doc.nodeAt(entry.pos)?.type.name === "heading") {
-      expandSectionsAround(ed.view, entry.pos);
-    }
+    // Only while the entry's own heading is still there: a stale position
+    // could sit inside an unrelated collapsed section, and opening that is saved.
+    if (isSameHeading(ed.state.doc, entry)) expandSectionsAround(ed.view, entry.pos);
     const { state } = ed;
     const resolved = state.doc.resolve(entry.pos + 1);
     const sel = TextSelection.near(resolved);

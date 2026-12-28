@@ -7,13 +7,14 @@ import {
   wizardCloseReason,
 } from "../../src/client/utils/model-first-run";
 import type { ApplyItemResult } from "../../src/shared/integrations/contract";
-import { readAppSource } from "../helpers/app-source";
+import { readAppSource, stripAppComments } from "../helpers/app-source";
 
 /**
  * #1123, ADR-039 item 21 as amended by W1 ("Cheaper: tied to the setup
  * wizard"): the first-run local-model window is offered once, decided when the
  * integration wizard closes. The pure halves are tested here; App's wiring is
- * pinned from its comment-stripped source (nothing mounts App in tests).
+ * pinned from its comment-stripped source (`app-mount.svelte.test.ts` mounts App,
+ * but with no server and no wizard to close).
  */
 
 // Every input set so the window IS offered; each case below flips exactly one.
@@ -286,13 +287,25 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
       /^\{ if \(modelPickerOpen\) return Promise\.resolve\(\); return openFileForRuntime\(/,
     );
     // Help's shortcut: before it claims the key or toggles Help.
-    const help = dispatchBody(app, "toggle-help");
-    const helpGuard = help.indexOf("if (modelPickerOpen) return;");
+    // The shortcut table is in its own module since tech-debt step D3.4; it
+    // asks `deps.open.modelPicker()`, which App.svelte answers from the flag.
+    const shortcuts = stripAppComments(
+      readFileSync(
+        join(process.cwd(), "src/client/hooks/useAppShortcutDispatch.svelte.ts"),
+        "utf-8",
+      ),
+    );
+    expect(app).toContain("    modelPicker: () => modelPickerOpen,\n");
+    const help = dispatchBody(shortcuts, "toggle-help");
+    const helpGuard = help.indexOf("if (deps.open.modelPicker()) return;");
     expect(helpGuard).toBeGreaterThan(-1);
     expect(helpGuard).toBeLessThan(help.indexOf("e.preventDefault()"));
-    expect(helpGuard).toBeLessThan(help.indexOf("showHelp ="));
+    const helpToggle = help.indexOf("deps.intents.toggleHelp()");
+    expect(helpToggle).toBeGreaterThan(-1);
+    expect(helpGuard).toBeLessThan(helpToggle);
     // The palette: before the toggle.
-    expect(dispatchBody(app, "toggle-palette")).toContain("togglePalette();");
+    expect(dispatchBody(shortcuts, "toggle-palette")).toContain("deps.intents.togglePalette();");
+    expect(app).toMatch(/intents: \{[\s\S]*?\n {4}togglePalette,\n/);
     const palette = app.slice(
       app.indexOf("function togglePalette() {"),
       app.indexOf("let fileOpenDialogOpen"),
@@ -308,10 +321,10 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
       /onOpenHelp=\{\(\) => \{\s*if \(!modelPickerOpen\) showHelp = true;\s*\}\}/,
     );
     // The comment shortcut does not open a composer or toast behind its scrim.
-    const suppressed = app.indexOf("if (popupSuppressed) {");
+    const suppressed = shortcuts.indexOf("if (popupSuppressed) {");
     expect(suppressed).toBeGreaterThan(-1);
-    expect(app.slice(suppressed, suppressed + 200)).toMatch(
-      /if \(popupSuppressed\) \{[\s\S]*?return;\s*\}\s*if \(modelPickerOpen\) return;/,
+    expect(shortcuts.slice(suppressed, suppressed + 200)).toMatch(
+      /if \(popupSuppressed\) \{[\s\S]*?return;\s*\}\s*if \(deps\.open\.modelPicker\(\)\) return;/,
     );
   });
 

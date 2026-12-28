@@ -375,7 +375,11 @@ describe("rail hover-float: a rail that opens takes over from its float", () => 
     expect(float.floating.left).toBe(false);
   });
 
-  it("only the rail OPENING takes over: other changes leave a float alone", () => {
+  // The LEFT rail closing has no case of its own: while it is open nothing can
+  // float, retreat or wait to float on the left (`enter` returns at once, and
+  // the takeover ended whatever there was), so there is no state a
+  // wrongly-firing takeover could end.
+  it("only the rail's own visibility takes over: other changes leave a float alone", () => {
     const { float, world } = setup();
     floatSide(float, "left");
     // Dependencies the effect could wrongly track.
@@ -384,15 +388,6 @@ describe("rail hover-float: a rail that opens takes over from its float", () => 
     world.revealOpen = true;
     world.rightVisible = true;
     flushSync();
-    expect(float.floating.left).toBe(true);
-    // Closing is not opening. (A visible rail cannot float, so drive the state
-    // by hand: visible, then a float left over, then hidden.)
-    world.leftVisible = true;
-    flushSync();
-    world.hoverReveal = true;
-    world.leftVisible = false;
-    flushSync();
-    floatSide(float, "left");
     expect(float.floating.left).toBe(true);
   });
 

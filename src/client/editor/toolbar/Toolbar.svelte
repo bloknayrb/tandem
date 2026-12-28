@@ -66,7 +66,7 @@ interface Props {
   /**
    * Counter prop — when it changes, the comment popup is shown (if there's a
    * non-empty editor selection) and focus moves to its textarea. Used by the
-   * Ctrl+Alt+M global shortcut in App.svelte.
+   * Ctrl+Alt+M shortcut (`hooks/useAppShortcutDispatch.svelte.ts`) through App.
    */
   requestCommentFocus?: number;
   /** Desktop native-menu request; carries only a local intent kind + nonce. */
@@ -720,7 +720,7 @@ $effect(() => {
   }
 });
 
-// Counter-trigger from App.svelte's Ctrl+Alt+M handler. Captures the current
+// Counter-trigger from the Ctrl+Alt+M shortcut (App.svelte owns the counter). Captures the current
 // editor selection and focuses the textarea once Svelte commits the popup DOM.
 // Plain `let`, not `$state` — only `requestCommentFocus` is reactive. Tracking
 // the cursor in $state would create a self-triggering effect loop (the $effect
