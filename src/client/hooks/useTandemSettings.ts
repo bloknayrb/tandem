@@ -7,20 +7,17 @@ import {
 import { type ModelProvider, VALID_MODEL_PROVIDERS } from "../../shared/models/contract.js";
 import type { ShortcutChord } from "../actions/keybindings.js";
 import { parseCustomShortcuts } from "../actions/shortcut-conflicts.js";
+import {
+  mergedTextSizePx,
+  parseTextSizePx,
+  TEXT_SIZES,
+  type TextSizeSettings,
+} from "../settings/text-size.js";
 
 export type EditorFont = "serif" | "sans" | "mono";
 export type Density = "compact" | "cozy" | "spacious";
 export type PrimaryTab = "chat" | "annotations";
 export type PanelOrder = "chat-editor-annotations" | "annotations-editor-chat";
-export type TextSize = "s" | "m" | "l";
-export const TEXT_SIZES: readonly TextSize[] = ["s", "m", "l"];
-/** User-facing preset names, shared by Settings and the Display menu. */
-export const TEXT_SIZE_LABEL: Readonly<Record<TextSize, string>> = {
-  s: "Small",
-  m: "Medium",
-  l: "Large",
-};
-
 /**
  * Reading-measure preset for the editor content track (Phase 3.5 Stage B).
  * Replaces the viewport-relative `editorWidthPercent` with a stable line
@@ -37,11 +34,14 @@ export const TEXT_SIZE_LABEL: Readonly<Record<TextSize, string>> = {
 export const EDITOR_MEASURES = ["narrow", "comfortable", "wide", "full"] as const;
 export type EditorMeasure = (typeof EDITOR_MEASURES)[number];
 
-/** Preset → CSS length for the grid's `--editor-measure` custom property. */
+/**
+ * Preset → CSS length for the grid's `--editor-measure` custom property. The
+ * grid is set in the app's own font, so text above Medium widens it by the scale.
+ */
 export const EDITOR_MEASURE_CH: Readonly<Record<EditorMeasure, string>> = {
-  narrow: "58ch",
-  comfortable: "68ch",
-  wide: "82ch",
+  narrow: "calc(58ch * var(--tandem-text-scale, 1))",
+  comfortable: "calc(68ch * var(--tandem-text-scale, 1))",
+  wide: "calc(82ch * var(--tandem-text-scale, 1))",
   full: "100%",
 };
 
@@ -158,7 +158,7 @@ export interface ModelRegistryEntry {
 /** Per-entry cap so a corrupt or hand-edited blob can't run the merge cost up. */
 const MAX_MODELS = 50;
 
-export interface TandemSettings {
+export interface TandemSettings extends TextSizeSettings {
   leftPanelVisible: boolean;
   rightPanelVisible: boolean;
   schemaVersion: number;
@@ -168,7 +168,6 @@ export interface TandemSettings {
   selectionDwellMs: number;
   showAuthorship: boolean;
   reduceMotion: boolean;
-  textSize: TextSize;
   theme: ThemePreference;
   /**
    * When `theme === "system"` and the OS reports a LIGHT appearance, resolve to
@@ -320,9 +319,9 @@ export interface TandemSettings {
 }
 
 /** The two reading presets the Display menu writes (#1705/#1706). */
-export type DisplayPrefsUpdate = Partial<Pick<TandemSettings, "textSize" | "editorMeasure">>;
-
-export const TEXT_SIZE_PX: Record<TextSize, number> = { s: 14, m: 16, l: 18 };
+export type DisplayPrefsUpdate = Partial<
+  Pick<TandemSettings, "textSize" | "textSizePx" | "editorMeasure">
+>;
 
 // OS-level reduced-motion preference — used as the default so users who have
 // already opted in at the system level don't see any animations on first run.
@@ -346,6 +345,7 @@ const DEFAULTS: TandemSettings = {
   showAuthorship: true,
   reduceMotion: false,
   textSize: "m",
+  textSizePx: null,
   theme: "system",
   systemLightVariant: "light",
   accentHue: 275,
@@ -676,10 +676,8 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
     showAuthorship: parsed.showAuthorship === false ? false : DEFAULTS.showAuthorship,
     reduceMotion:
       typeof parsed.reduceMotion === "boolean" ? parsed.reduceMotion : prefersReducedMotion(),
-    textSize:
-      parsed.textSize === "s" || parsed.textSize === "m" || parsed.textSize === "l"
-        ? parsed.textSize
-        : DEFAULTS.textSize,
+    textSize: isOneOf(TEXT_SIZES, parsed.textSize) ? parsed.textSize : DEFAULTS.textSize,
+    textSizePx: parseTextSizePx(parsed.textSizePx),
     theme: isOneOf(THEMES, parsed.theme) ? parsed.theme : DEFAULTS.theme,
     systemLightVariant: parsed.systemLightVariant === "warm" ? "warm" : DEFAULTS.systemLightVariant,
     accentHue:
@@ -1074,6 +1072,7 @@ export function mergeAndClampSettings(
   const parsedModels = parseModels(merged.models);
   return {
     ...merged,
+    textSizePx: mergedTextSizePx(prev, partial),
     // Re-run the shape filter so a partial/corrupt in-memory update can't
     // persist a junk or reserved-colliding override. Callers pass the WHOLE
     // map (shallow-merge), so this validates the full set on every write.

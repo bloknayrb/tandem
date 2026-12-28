@@ -102,6 +102,8 @@ exports[`where each control is > every control on editor, in order 1`] = `
   "text-size-s-btn",
   "text-size-m-btn",
   "text-size-l-btn",
+  "text-size-smaller-btn",
+  "text-size-larger-btn",
   "editor-font-sans-btn",
   "editor-font-serif-btn",
   "editor-font-mono-btn",
@@ -217,5 +219,7 @@ exports[`where each control is > every control on shortcuts, in order 1`] = `
   "shortcut-edit-select-block",
   "shortcut-edit-new-tab-menu",
   "shortcut-edit-toggle-formatting-bar",
+  "shortcut-edit-text-larger",
+  "shortcut-edit-text-smaller",
 ]
 `;

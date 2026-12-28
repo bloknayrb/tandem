@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createRadioGroup } from "../../src/client/hooks/useRadioGroup.svelte.js";
 
 function callHook<T extends string>(
-  value: T,
+  value: T | null,
   values: readonly T[],
   isDisabled?: (v: T) => boolean,
 ) {
@@ -58,6 +58,19 @@ describe("createRadioGroup — tabIndexFor", () => {
 });
 
 describe("createRadioGroup — handleKeyDown", () => {
+  it("moves from the way in when no value is checked", () => {
+    for (const [key, expected] of [
+      ["ArrowRight", "m"],
+      ["ArrowLeft", "l"],
+      ["Home", "s"],
+    ] as const) {
+      const { setValue, handleKeyDown, tabIndexFor } = callHook(null, ["s", "m", "l"] as const);
+      expect(tabIndexFor("s")).toBe(0);
+      handleKeyDown(keyEvt(key).evt);
+      expect(setValue, key).toHaveBeenCalledWith(expected);
+    }
+  });
+
   // Minimal KeyboardEvent stub — we only need the fields the handler reads
   // plus a querySelectorAll on currentTarget that returns an empty list so
   // focus() is skipped. The `.focus()` call itself is covered by the real

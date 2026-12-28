@@ -151,7 +151,7 @@ describe("the desktop window's zoom (#2862)", () => {
     expect(press("=").defaultPrevented).toBe(false);
     expect(getActionsMap().has("reset-zoom")).toBe(false);
     const { queryByTestId } = render(DisplayMenu, {
-      props: { textSize: "m", editorMeasure: "comfortable", onUpdate: () => {} },
+      props: { textPx: 16, editorMeasure: "comfortable", onUpdate: () => {} },
     });
     await fireEvent.click(queryByTestId("display-menu-trigger")!);
     expect(queryByTestId("display-menu-zoom-reset")).toBeNull();
@@ -217,7 +217,7 @@ describe("where the zoom shows", () => {
   it("the Display menu stays open while its zoom items are used", async () => {
     start();
     const { getByTestId } = render(DisplayMenu, {
-      props: { textSize: "m", editorMeasure: "comfortable", onUpdate: () => {} },
+      props: { textPx: 16, editorMeasure: "comfortable", onUpdate: () => {} },
     });
     await fireEvent.click(getByTestId("display-menu-trigger"));
     await fireEvent.click(getByTestId("display-menu-zoom-in"));

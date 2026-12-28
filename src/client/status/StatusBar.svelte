@@ -12,7 +12,6 @@ import type { ConnectionStatus } from "../hooks/yjsSync.svelte";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { debounce } from "../utils/debounce";
 import type { AiNotice } from "../utils/license-ui";
-import ZoomStatus from "../zoom/ZoomStatus.svelte";
 import { agentIndicatorView } from "./acp-status-view";
 import type { AiChip, LauncherFailure } from "./ai-cta";
 import { AI_CTA, ctaHandler, TANDEM_CLAUDE_DOWN } from "./ai-cta";
@@ -29,6 +28,7 @@ import {
   sessionCountLabel,
 } from "./status-ai-view";
 import { otherAgent } from "./tandem-agent.svelte";
+import ViewStatus from "./ViewStatus.svelte";
 import { getCount, loadMode, modeLabel, nextMode, saveMode } from "./word-count-cycle";
 
 interface Props {
@@ -575,7 +575,7 @@ function cycleWordMode() {
 
     {#if readOnlyDoc}<ReviewOnly doc={readOnlyDoc} />{/if}
   </div>
-  <ZoomStatus />
+  <ViewStatus />
 
   {#if heldCount > 0}
     <!-- WS-A2: umbrella held signal. Amber like the per-card "Held" pill

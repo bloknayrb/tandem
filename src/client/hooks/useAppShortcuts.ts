@@ -59,6 +59,8 @@ export type ShortcutId =
   | "comment-on-selection"
   | "toggle-authorship"
   | "toggle-formatting-bar"
+  | "text-larger"
+  | "text-smaller"
   // alt-only (no ctrl/meta)
   | "toggle-left-panel"
   | "toggle-right-panel"
@@ -132,6 +134,21 @@ function isPickTab(e: KeyboardEventLike): boolean {
   return !e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code);
 }
 
+/** Ctrl with a punctuation key, by the key's place on the keyboard. No Alt since #1777. */
+const PUNCTUATION_SHORTCUTS = [
+  // Ctrl+, → Settings (the single consolidated modal).
+  { id: "settings", code: "Comma", shift: false },
+  { id: "text-smaller", code: "Comma", shift: true },
+  { id: "text-larger", code: "Period", shift: true },
+] as const;
+
+function punctuationShortcut(e: KeyboardEventLike): RemappableShortcutId | undefined {
+  if (e.altKey) return undefined;
+  // Dvorak types V and W on these keys, and Ctrl+Shift+V pastes as plain text.
+  if (e.shiftKey && /^[a-z]$/i.test(e.key)) return undefined;
+  return PUNCTUATION_SHORTCUTS.find((s) => s.code === e.code && s.shift === e.shiftKey)?.id;
+}
+
 export function matchShortcut(
   e: KeyboardEventLike,
   overrides?: ReadonlyMap<RemappableShortcutId, ShortcutChord>,
@@ -183,14 +200,12 @@ export function matchShortcut(
   // `getModifierState("AltGraph")`, because AltGr+F types `[` on
   // hu/cs/sk/hr/sl/bs/sr-Latin and the WYSIWYG editor is contenteditable.
   if (mod) {
-    // Ctrl+, → Settings (the single consolidated modal). Rejects shift so the
-    // shifted form is left unbound, and alt since #1777.
-    if (!e.altKey && !e.shiftKey && e.code === "Comma") {
-      if (!isOverridden("settings", overrides)) return { id: "settings" };
-    }
+    // Before help: on a French keyboard Ctrl+Shift+. types "/".
+    const punctuation = punctuationShortcut(e);
+    if (punctuation && !isOverridden(punctuation, overrides)) return { id: punctuation };
 
     // Ctrl+/ → toggle help. (Layout-stable; appears in the chain after the
-    // Comma branches, before KeyW/KeyO etc.) `!altKey` since #1777.
+    // punctuation keys, before KeyW/KeyO etc.) `!altKey` since #1777.
     if (!e.altKey && e.key === "/") {
       return { id: "toggle-help" };
     }

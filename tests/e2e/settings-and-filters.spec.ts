@@ -126,7 +126,7 @@ test("editor-measure presets thread through to the stage's --editor-measure CSS 
     // (the old node lingers a frame, the open click misses).
     await page.keyboard.press("Escape");
     await expect(modal).toHaveCount(0, { timeout: 2_000 });
-    await expect.poll(readMeasureVar, { timeout: 3_000 }).toBe(expected);
+    await expect.poll(readMeasureVar, { timeout: 3_000 }).toContain(expected);
   }
 });
 

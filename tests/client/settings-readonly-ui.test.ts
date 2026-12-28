@@ -373,6 +373,24 @@ describe("ShortcutEditorList under read-only", () => {
   });
 });
 
+describe("ShortcutEditorList — a default that became a shortcut later", () => {
+  // The text size keys were free before 1.5, so a user can already have them.
+  it("says which shortcut holds the keys, until this one has its own", async () => {
+    const chord = { ctrlOrMeta: true, alt: false, shift: true, code: "Period" };
+    const props = (customShortcuts: object) => ({
+      settings: { ...makeSettings(false), customShortcuts } as ReturnType<typeof makeSettings>,
+      onUpdate: vi.fn(),
+    });
+    const { container, rerender } = render(ShortcutEditorList, {
+      props: props({ "focus-chat": chord }),
+    });
+    expect(byTestId(container, "shortcut-taken-text-larger")?.textContent).toContain("Focus Chat");
+    expect(container.querySelectorAll('[data-testid^="shortcut-taken-"]')).toHaveLength(1);
+    await rerender(props({ "focus-chat": chord, "text-larger": { ...chord, code: "KeyU" } }));
+    expect(container.querySelector('[data-testid^="shortcut-taken-"]')).toBeNull();
+  });
+});
+
 // SettingsModelsTab hangs its Models registry off the module-level
 // `createTandemSettings()` singleton rather than the SettingsTabContext
 // `settings`/`onUpdate` props (see the component's own doc comment), so it

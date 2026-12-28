@@ -23,12 +23,17 @@ export interface RadioGroupHandlers<T extends string> {
  * key press so the keyboard order always matches the DOM order.
  */
 export function createRadioGroup<T extends string>(
-  getValue: () => T,
+  getValue: () => T | null,
   values: readonly T[] | (() => readonly T[]),
   setValue: (next: T) => void,
   isDisabled?: (v: T) => boolean,
 ): RadioGroupHandlers<T> {
   const getValues = typeof values === "function" ? values : () => values;
+  // With no current value, or a disabled one, the first enabled radio is the way in.
+  const tabStop = (enabled: readonly T[]): T => {
+    const value = getValue();
+    return value === null || isDisabled?.(value) ? enabled[0] : value;
+  };
   const handleKeyDown = (e: KeyboardEvent) => {
     const { key } = e;
     if (
@@ -46,8 +51,7 @@ export function createRadioGroup<T extends string>(
     if (enabled.length === 0) return;
     e.preventDefault();
 
-    const value = getValue();
-    const idx = enabled.indexOf(value);
+    const idx = enabled.indexOf(tabStop(enabled));
     const last = enabled.length - 1;
     let next: number;
     if (key === "Home") next = 0;
@@ -67,12 +71,9 @@ export function createRadioGroup<T extends string>(
 
   const tabIndexFor = (v: T): 0 | -1 => {
     if (isDisabled?.(v)) return -1;
-    const value = getValue();
     const all = getValues();
     const enabled = isDisabled ? all.filter((x) => !isDisabled(x)) : all;
-    // If the current value happens to be disabled, fall back to the first enabled value.
-    const tabStop = isDisabled?.(value) ? enabled[0] : value;
-    return v === tabStop ? 0 : -1;
+    return v === tabStop(enabled) ? 0 : -1;
   };
 
   const activate = (v: T): void => {

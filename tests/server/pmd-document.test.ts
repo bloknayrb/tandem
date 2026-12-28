@@ -174,10 +174,13 @@ describe(".pmd open, edit and Save", () => {
       const p = await writeFixture("pipe.pmd", FILE);
       const opened = await openFromDisk(p);
       await appendWord("edited");
+      const { atime, mtime } = await fs.stat(p);
       await fs.rm(p);
       // A dynamic import, as in run-files.test.ts's FIFO case.
       const { execFileSync } = await import("node:child_process");
       execFileSync("mkfifo", [p]);
+      // Otherwise a slow run is refused for the newer time, before anything looks at what it is.
+      await fs.utimes(p, atime, mtime);
       // Opening a FIFO for reading would wait for a writer, holding the save lock.
       const result = await saveDocumentToDisk(opened.documentId, "mcp");
       expect(result.errorCode).toBe("PMD_DISK_INVALID");

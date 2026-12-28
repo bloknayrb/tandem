@@ -314,6 +314,7 @@ describe("useTandemSettings — updateSettings write path", () => {
     showAuthorship: true,
     reduceMotion: false,
     textSize: "m",
+    textSizePx: null,
     theme: "system",
     systemLightVariant: "light",
     accentHue: 275,
