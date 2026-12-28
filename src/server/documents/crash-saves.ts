@@ -28,9 +28,9 @@ import { saveCtrlSession, sessionNamesNewestFirst } from "../session/manager.js"
 import { beginSettling, SETTLE_MS, settlingMark } from "../session/settling.js";
 import { isShuttingDown } from "../shutdown-state.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
-import { saveDocumentSession } from "./autosave.js";
 import { getOpenDocs, isStillOpenAs, type OpenDoc, publishedRoomIds } from "./registry.js";
 import { saveIfChanged, TICK_MS, type Tracked } from "./scratchpad-saves.js";
+import { saveDocumentSession } from "./session-save.js";
 
 /** By Y.Doc: Hocuspocus replaces it when a tab connects, and a new one counts as changed. */
 const control = new WeakMap<Y.Doc, Tracked>();

@@ -15,14 +15,22 @@ export type Settling = NonNullable<SessionData["settling"]>;
  */
 export const SETTLE_MS = 5_000;
 
-const marks = new Map<string, { mark: Settling; until: number }>();
+const marks = new Map<string, { mark: Settling; until: number; timer?: NodeJS.Timeout }>();
 
-/** Mark every session of `filePath` written in the next `SETTLE_MS`. */
-export function beginSettling(filePath: string, mark: Settling): void {
-  marks.set(filePath, { mark, until: Date.now() + SETTLE_MS });
+/** Mark every session of `filePath` written in the next `SETTLE_MS`, then call `onSettled`. */
+export function beginSettling(filePath: string, mark: Settling, onSettled?: () => void): void {
+  endSettling(filePath);
+  const timer =
+    onSettled &&
+    setTimeout(() => {
+      endSettling(filePath);
+      onSettled();
+    }, SETTLE_MS).unref();
+  marks.set(filePath, { mark, until: Date.now() + SETTLE_MS, timer });
 }
 
 export function endSettling(filePath: string): void {
+  clearTimeout(marks.get(filePath)?.timer);
   marks.delete(filePath);
 }
 
@@ -30,12 +38,10 @@ export function endSettling(filePath: string): void {
 export function settlingMark(filePath: string): Settling | undefined {
   if (isShuttingDown()) return undefined;
   const known = marks.get(filePath);
-  if (known && Date.now() < known.until) return known.mark;
-  marks.delete(filePath);
-  return undefined;
+  return known && Date.now() < known.until ? known.mark : undefined;
 }
 
 /** A restarted server remembers none. */
 export function resetSettlingForTests(): void {
-  marks.clear();
+  for (const filePath of [...marks.keys()]) endSettling(filePath);
 }

@@ -1,11 +1,14 @@
-/** What happens to a session whose document did not reopen at startup. */
+/** Whether startup may reopen a file, and what happens to its session after it did or did not. */
 
 import { isStoreReadOnly } from "../annotations/store.js";
 import { docIdFromPath } from "../mcp/document-model.js";
 import { deleteSession, type SessionFileEntry } from "../session/manager.js";
 import { markSettling, touchSession } from "../session/session-patch.js";
 import { beginSettling, endSettling } from "../session/settling.js";
+import { isShuttingDown } from "../shutdown-state.js";
 import { tellNotMarked } from "./not-reopened.js";
+import { getOpenDocs } from "./registry.js";
+import { saveDocumentSession } from "./session-save.js";
 
 /**
  * Reopen failures that can clear on their own, and so earn a `touchSession`
@@ -66,6 +69,32 @@ export async function mayReopen(
 }
 
 /**
+ * After `session`'s document reopened: true when that was under another path,
+ * and so without the unsaved edits this session holds. A Windows short spelling
+ * is not one: its session moves to the long spelling as the document opens.
+ *
+ * Once the file has stayed open its session is written
+ * without the mark, rather than when startup is over: a crash while a later file
+ * opens must not be blamed on this one.
+ */
+export function noteReopened(
+  session: SessionFileEntry,
+  opened: { documentId: string; filePath: string },
+): boolean {
+  const { documentId, filePath } = opened;
+  if (isCounted(session)) {
+    beginSettling(filePath, "retried", () => {
+      const state = getOpenDocs().get(documentId);
+      if (!state || isShuttingDown()) return;
+      saveDocumentSession(documentId, state).catch((err) => {
+        console.error("[Tandem] Failed to unmark the session of %s:", filePath, err);
+      });
+    });
+  }
+  return session.holdsUnsavedWork && docIdFromPath(session.filePath) !== docIdFromPath(filePath);
+}
+
+/**
  * Keep, refresh or delete `session` after its document failed to reopen with
  * `err`. True when it holds unsaved edits and the failure will not clear on its
  * own: the caller then rescues them (`stranded-edits.ts`).
@@ -114,18 +143,4 @@ export async function settleFailedRestore(
     console.error("[Tandem] Failed to restore %s:", filePath, err);
   }
   return false;
-}
-
-/**
- * True when restoring `session` opened a document under another path, and so
- * without the unsaved edits this session holds. A Windows short spelling is not
- * one: its session moves to the long spelling as the document opens.
- */
-export function leavesEditsBehind(
-  session: SessionFileEntry,
-  opened: { filePath: string },
-): boolean {
-  return (
-    session.holdsUnsavedWork && docIdFromPath(session.filePath) !== docIdFromPath(opened.filePath)
-  );
 }

@@ -56,7 +56,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
-import { leavesEditsBehind, mayReopen, settleFailedRestore } from "../documents/restore-failure.js";
+import { mayReopen, noteReopened, settleFailedRestore } from "../documents/restore-failure.js";
 import { partitionByRestoreWindow, RESTORE_WINDOW_MS } from "../documents/restore-window.js";
 import { restoreScratchpads } from "../documents/scratchpad-session.js";
 import { OPENED_ELSEWHERE, rescueStrandedEdits } from "../documents/stranded-edits.js";
@@ -1975,7 +1975,7 @@ async function restoreSessions(
       // and a read-only tab (View Changelog) comes back writable.
       const opened = await openFromRestore({ filePath, readOnly });
       restoredCount++;
-      if (leavesEditsBehind(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
+      if (noteReopened(session, opened)) stranded.push({ filePath, err: OPENED_ELSEWHERE });
     } catch (err) {
       if (await settleFailedRestore(session, err, newest)) stranded.push({ filePath, err });
     }

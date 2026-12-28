@@ -540,7 +540,6 @@ const FAN_OUT = [
   "server/documents/reload-family.ts -> shared/constants.ts (value) x1",
   "server/documents/reload-family.ts -> shared/origins.ts (value) x1",
   "server/documents/reload-family.ts -> shared/utils.ts (value) x1",
-  "server/documents/autosave.ts -> server/yjs/provider.ts (value) x1",
   // ADR-057: keep the unsaved edits a Claude force-open, restore or close
   // would discard. The backup store, the format adapter that serializes the
   // edits as the next autosave would, the app-data root, and the notice.
@@ -609,6 +608,7 @@ const FAN_OUT = [
   // #2900: a file open for only seconds is marked before startup reopens it.
   "server/documents/restore-failure.ts -> server/session/session-patch.ts (value) x1",
   "server/documents/restore-failure.ts -> server/session/settling.ts (value) x1",
+  "server/documents/restore-failure.ts -> server/shutdown-state.ts (value) x1",
   "server/documents/not-reopened.ts -> server/session/manager.ts (value) x1",
   "server/documents/not-reopened.ts -> server/startup-notices.ts (value) x1",
   "server/documents/not-reopened.ts -> shared/constants.ts (value) x1",
@@ -804,6 +804,9 @@ const FAN_OUT = [
   "server/documents/scratchpad-saves.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> shared/constants.ts (value) x1",
   "server/documents/scratchpad-saves.ts -> shared/paths.ts (value) x1",
+  // One open document's session write, a leaf so that restore can use it without joining a loop.
+  "server/documents/session-save.ts -> server/session/manager.ts (value) x1",
+  "server/documents/session-save.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/scratchpad-session.ts -> server/annotations/key-identity.ts (value) x1",
   "server/documents/scratchpad-session.ts -> server/annotations/store.ts (value) x1",
   "server/documents/scratchpad-session.ts -> server/platform.ts (value) x1",

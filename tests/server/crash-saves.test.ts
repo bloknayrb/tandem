@@ -56,7 +56,8 @@ import {
   sessionKey,
   stopAutoSave,
 } from "../../src/server/session/manager.js";
-import { resetSettlingForTests } from "../../src/server/session/settling.js";
+import { markSettling } from "../../src/server/session/session-patch.js";
+import { resetSettlingForTests, SETTLE_MS } from "../../src/server/session/settling.js";
 import { markShuttingDown, resetShutdownStateForTests } from "../../src/server/shutdown-state.js";
 import { clearStartupNotices, getStartupNotices } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
@@ -231,6 +232,22 @@ describe("saveForCrash", () => {
     expect(openPaths()).toEqual(["old.md", "saved.md"]);
   });
 
+  it("brings back a file whose session is weeks old, opened seconds before a crash", async () => {
+    const filePath = path.join(dir, "old.md");
+    const id = await open("old.md");
+    await settle();
+    const data = JSON.parse(await fs.readFile(sessionFile(filePath), "utf-8"));
+    await closeDocumentById(id);
+    const weeksAgo = Date.now() - 20 * 24 * 60 * 60_000;
+    await fs.writeFile(sessionFile(filePath), JSON.stringify({ ...data, lastAccessed: weeksAgo }));
+    await open("new.md");
+    await settle();
+    await open("old.md");
+    await saveForCrash();
+    await crashAndStart();
+    expect(openPaths().sort()).toEqual(["new.md", "old.md"]);
+  });
+
   describe("a file open for only seconds when Tandem stopped (#2900)", () => {
     it("reopens once, in front, and stays closed after a second stop", async () => {
       await open("fine.md");
@@ -345,6 +362,26 @@ describe("saveForCrash", () => {
       expect(await settlingOf(filePath)).toBe("retried");
       await settle();
       expect(await settlingOf(filePath)).toBeUndefined();
+    });
+
+    it("is not blamed for a stop after it has stayed open, though startup isn't over", async () => {
+      await open("a.md");
+      const filePath = path.join(dir, "a.md");
+      await saveForCrash();
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      await crashAndStart();
+      expect(await settlingOf(filePath)).toBe("retried");
+      vi.advanceTimersByTime(SETTLE_MS);
+      vi.useRealTimers();
+      // No `saveForCrash`: its timer starts only once every file has been reopened.
+      await vi.waitFor(async () => expect(await settlingOf(filePath)).toBeUndefined());
+      await crashAndStart();
+      expect(openPaths()).toEqual(["a.md"]);
+      expect(notices()).toEqual([]);
+    });
+
+    it("opens unmarked when its session went away after startup listed it", async () => {
+      expect(await markSettling(path.join(dir, "gone.md"), "retried")).toBe(true);
     });
 
     it("is not blamed for a clean quit", async () => {

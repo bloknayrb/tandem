@@ -63,8 +63,9 @@ export async function touchSession(filePath: string, stamp: number): Promise<voi
 }
 
 /**
- * Set a session's `settling` mark (#2900). Never throws; false when the mark is
- * not on disk, and then the caller must not open the file. The file keeps its
+ * Set a session's `settling` mark (#2900). Never throws; false when it could not
+ * be written, and then the caller must not open the file. A session that has gone
+ * since it was listed needs no mark. The file keeps its
  * modification time, which is what the 30-day sweep goes by: a file that can
  * never reopen is marked at every start.
  */
@@ -73,22 +74,23 @@ export async function markSettling(
   settling: NonNullable<SessionData["settling"]>,
 ): Promise<boolean> {
   try {
-    return await patchSession(filePath, (session) => ({ ...session, settling }), true);
+    await patchSession(filePath, (session) => ({ ...session, settling }), true);
+    return true;
   } catch (err) {
     console.error("[Tandem] Failed to mark the session of %s:", filePath, err);
     return false;
   }
 }
 
-/** Rewrite the record the loader would pick with what `change` answers. False when there is none or no change. */
+/** Rewrite the record the loader would pick, if there is one, with what `change` answers. */
 async function patchSession(
   filePath: string,
   change: (session: SessionData) => SessionData | null,
   keepMtime = false,
-): Promise<boolean> {
+): Promise<void> {
   const loaded = await loadSessionWithPath(filePath);
   const next = loaded && change(loaded.session);
-  if (!next) return false;
+  if (!next) return;
   noteSessionRewritten(loaded.path);
   const before = keepMtime ? await fs.stat(loaded.path) : null;
   await atomicWrite(loaded.path, JSON.stringify(next), SESSION_FILE_WRITE);
@@ -98,5 +100,4 @@ async function patchSession(
       console.error("[Tandem] Failed to keep the time of %s:", loaded.path, err);
     });
   }
-  return true;
 }
