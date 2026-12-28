@@ -98,7 +98,7 @@ export async function carryOnAfterAccountSwitch(sup: SupervisorState): Promise<R
  * `stopInternal`). Declared as a `function`, not a `const` arrow: when this was
  * one closure it was referenced above its own definition and by `startFresh`,
  * where a `const` would have been a TDZ error at the first user relaunch, not at
- * typecheck. Keep it a hoisted `function`, like every function of these files.
+ * typecheck. Keep it a hoisted `function`.
  *
  * Statement order here is load-bearing and pinned by no single test:
  * `clearSavedSession` must precede `buildPlan` (or `startFresh` resumes the
