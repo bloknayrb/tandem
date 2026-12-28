@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
 import { render } from "@testing-library/svelte";
 import { flushSync, tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -60,7 +61,7 @@ describe("text size steps", () => {
   it("load from the saved settings, and anything else falls back to the named size", () => {
     store({ textSize: "l", textSizePx: 22 });
     expect(textPx(loadSettings())).toBe(22);
-    for (const bad of [17, "22", null, 1e9, {}]) {
+    for (const bad of [17, 16, "22", null, 1e9, {}]) {
       store({ textSize: "l", textSizePx: bad });
       expect(textPx(loadSettings()), String(bad)).toBe(18);
     }
@@ -76,7 +77,12 @@ describe("text size steps", () => {
 
 describe("the text size on the page", () => {
   let stop = () => {};
-  const press = (code: string, key = "", init: KeyboardEventInit = {}) => {
+  const press = (
+    code: string,
+    key = "",
+    init: KeyboardEventInit = {},
+    on: Element = document.body,
+  ) => {
     const e = new KeyboardEvent("keydown", {
       key,
       code,
@@ -86,7 +92,7 @@ describe("the text size on the page", () => {
       cancelable: true,
       ...init,
     });
-    document.body.dispatchEvent(e);
+    on.dispatchEvent(e);
     flushSync();
     return e.defaultPrevented;
   };
@@ -142,6 +148,20 @@ describe("the text size on the page", () => {
     expect(press("Period", ">")).toBe(false);
     expect(press("KeyU", "U")).toBe(true);
     expect(textPx(createTandemSettings().settings)).toBe(18);
+  });
+
+  it("stays put while the key goes to the Markdown source, which has a size of its own", () => {
+    start();
+    const source = document.createElement("div");
+    source.className = "source-view";
+    source.append(document.createElement("textarea"));
+    document.body.append(source);
+    expect(press("Period", ">", {}, source.firstElementChild!)).toBe(false);
+    source.remove();
+    expect(textPx(loadSettings())).toBe(16);
+    expect(readFileSync("src/client/editor/SourceView.svelte", "utf8")).toContain(
+      'class="source-view"',
+    );
   });
 
   it("is read out when it changes, not at launch", async () => {

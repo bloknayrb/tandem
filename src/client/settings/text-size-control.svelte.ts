@@ -62,6 +62,8 @@ export function createTextSizeControl(
     const onKeydown = (e: KeyboardEvent) => {
       const id = matchShortcut(e, untrack(shortcutOverrides))?.id;
       if (id !== "text-larger" && id !== "text-smaller") return;
+      // The Markdown source keeps its own size, so the change would not be seen.
+      if (e.target instanceof Element && e.target.closest(".source-view")) return;
       e.preventDefault();
       e.stopPropagation();
       changeTextSize(id === "text-larger" ? "larger" : "smaller");

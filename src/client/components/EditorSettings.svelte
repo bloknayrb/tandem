@@ -1,5 +1,5 @@
 <script lang="ts">
-import { effectiveChord, formatChord } from "../actions/keybindings";
+import { defaultTakenBy, effectiveChord, formatChord } from "../actions/keybindings";
 import { buildOverrides } from "../actions/shortcut-conflicts";
 import { createRadioGroup } from "../hooks/useRadioGroup.svelte";
 import {
@@ -123,9 +123,11 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
 const keys = (code: string) => formatChord({ ctrlOrMeta: true, alt: false, shift: false, code });
 const overrides = $derived(buildOverrides(settings.customShortcuts));
 const commentChord = $derived(formatChord(effectiveChord("comment-on-selection", overrides)));
+const stepKeysOf = (id: "text-larger" | "text-smaller") =>
+  defaultTakenBy(id, overrides) ? undefined : formatChord(effectiveChord(id, overrides));
 const stepKeys = $derived({
-  larger: formatChord(effectiveChord("text-larger", overrides)),
-  smaller: formatChord(effectiveChord("text-smaller", overrides)),
+  larger: stepKeysOf("text-larger"),
+  smaller: stepKeysOf("text-smaller"),
 });
 </script>
 

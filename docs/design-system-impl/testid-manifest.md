@@ -499,7 +499,7 @@ on. Ids never change when a control moves (Critical Rule 7).
 ### Settings — Shortcuts page
 - `shortcuts-reset-all`; per shortcut (`ShortcutEditorList.svelte`)
   `shortcut-row-{*}`, `shortcut-edit-{*}`, `shortcut-recording-{*}`,
-  `shortcut-reset-{*}`, `shortcut-conflict-{*}`
+  `shortcut-reset-{*}`, `shortcut-conflict-{*}`, `shortcut-taken-{*}`
 - `settings-modal-shortcuts-list` (listed under the modal above)
 
 ### Settings — Models & chat page

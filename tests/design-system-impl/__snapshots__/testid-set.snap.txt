@@ -672,6 +672,7 @@ shortcut-edit-{*}
 shortcut-recording-{*}
 shortcut-reset-{*}
 shortcut-row-{*}
+shortcut-taken-{*}
 shortcuts-reset-all
 side === "left" ? "left-outline-rail" : undefined
 side === "left" ? "left-panel-resize-handle" : "panel-resize-handle"

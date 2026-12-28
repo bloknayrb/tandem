@@ -55,9 +55,10 @@ export function textSizeStep(px: number, change: TextSizeChange): Partial<TextSi
   return named ? { textSize: named, textSizePx: null } : { textSizePx: next };
 }
 
-/** A saved step. Anything that isn't one falls back to the named size. */
+/** A saved step. Anything else, a named size's pixels included, falls back to the named size. */
 export function parseTextSizePx(raw: unknown): number | null {
-  return typeof raw === "number" && TEXT_SIZE_STEPS.includes(raw) ? raw : null;
+  if (typeof raw !== "number" || !TEXT_SIZE_STEPS.includes(raw)) return null;
+  return namedTextSize(raw) === null ? raw : null;
 }
 
 /** The step after an update: picking a named size replaces it. */

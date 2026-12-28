@@ -383,6 +383,18 @@ export function effectiveChord(
   return overrides.get(id) ?? DEFAULT_BINDINGS[id];
 }
 
+/** The shortcut whose custom keys are `id`'s default keys, so that `id` has none. */
+export function defaultTakenBy(
+  id: RemappableShortcutId,
+  overrides: ReadonlyMap<RemappableShortcutId, ShortcutChord>,
+): RemappableShortcutId | null {
+  if (overrides.has(id)) return null;
+  for (const [other, chord] of overrides) {
+    if (chordsEqual(chord, DEFAULT_BINDINGS[id])) return other;
+  }
+  return null;
+}
+
 /**
  * `findConflict`, `parseCustomShortcuts`, and `buildOverrides` moved to
  * `shortcut-conflicts.ts` (ADR-041) — they consult the matcher
