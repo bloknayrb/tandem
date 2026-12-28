@@ -13,14 +13,16 @@ const HEADING_PREFIX = /^#{1,6} /;
 
 /**
  * Matches `text` whatever its blocks have become since: a paragraph made a
- * heading gains a prefix, and a line break inside it reads as a space. Null for
- * text without either, which can only stand there as it is.
+ * heading gains a prefix, and a line break inside it reads as a space. Text that
+ * began a heading still begins its line. Null for text without either, which can
+ * only stand there as it is.
  */
 function looseMatcher(text: string): RegExp | null {
   const lines = text.split("\n").map((line) => line.replace(HEADING_PREFIX, ""));
   if (lines.length === 1 && lines[0] === text) return null;
   const escaped = lines.map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(escaped.join("[\\n ](?:#{1,6} )?"), "g");
+  const start = HEADING_PREFIX.test(text) ? "^(?:#{1,6} )?" : "";
+  return new RegExp(start + escaped.join("[\\n ](?:#{1,6} )?"), "gm");
 }
 
 function* occurrences(text: string, flat: string): Generator<{ from: number; to: number }> {
@@ -37,15 +39,20 @@ function* occurrences(text: string, flat: string): Generator<{ from: number; to:
 
 /**
  * Where the text of a record whose stored offsets cover something else stands
- * now. Of several places the nearest, except when a reload took the text away:
- * then a copy elsewhere is not it, and only a single place can be its return
- * (another branch checked out and back).
+ * now: of several places the nearest. When a reload took the text away, a copy
+ * elsewhere is not it (the server's remap refused it). Its return can only be the
+ * one place there is, from where the change began, which is where the record was
+ * left, to the end of that line: a sentence changed on disk and changed back.
  */
 function findText(ann: Annotation, flat: string): { from: number; to: number } | null {
   let nearest: { from: number; to: number } | null = null;
   const distance = (at: number) => Math.abs(at - ann.range.from);
+  const detached = isDetached(ann);
+  const left = ann.range.from;
+  const returned = (place: { from: number; to: number }) =>
+    place.to >= left && !flat.slice(left, place.from).includes("\n");
   for (const place of occurrences(snapshotSearchPrefix(ann), flat)) {
-    if (nearest && isDetached(ann)) return null;
+    if (detached && (nearest || !returned(place))) return null;
     // They come in order, so the first that is further away ends the search.
     if (nearest && distance(place.from) >= distance(nearest.from)) break;
     nearest = place;
@@ -69,8 +76,9 @@ const isElsewhere = (ann: Annotation, flat: string): boolean =>
 export function isTextGone(ann: Annotation, flatText: () => string): boolean {
   if (ann.status !== "pending" || ann.relRange || !ann.range) return false;
   const flat = flatText();
-  // An editor still filling up holds nothing yet.
-  return flat !== "" && isElsewhere(ann, flat) && findText(ann, flat) === null;
+  // An editor still filling up holds nothing yet; only the server detaches.
+  if (flat === "") return isDetached(ann);
+  return isElsewhere(ann, flat) && findText(ann, flat) === null;
 }
 
 /**

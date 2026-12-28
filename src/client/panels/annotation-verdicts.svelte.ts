@@ -96,6 +96,8 @@ function lostTargets(annotations: Annotation[], pmDoc: PmNode, ydoc: Y.Doc | nul
 
 /** How long the document must rest before {@link AnnotationVerdicts.isTextGone} is worked out again. */
 const GONE_PAUSE_MS = 300;
+/** The longest it waits while the document never rests, as when Claude writes. */
+const GONE_MAX_WAIT_MS = 2000;
 
 /** What each annotation's card must say about the text it is on. Call during component init. */
 export function createAnnotationVerdicts(deps: {
@@ -161,9 +163,18 @@ export function createAnnotationVerdicts(deps: {
 
   // Once typing pauses: looking for each lost text reads the whole document.
   let pauseTick = $state(0);
+  let waitingSince: number | null = null;
   $effect(() => {
     void docTick;
-    const timer = setTimeout(() => pauseTick++, GONE_PAUSE_MS);
+    waitingSince ??= Date.now();
+    const left = Math.max(0, waitingSince + GONE_MAX_WAIT_MS - Date.now());
+    const timer = setTimeout(
+      () => {
+        waitingSince = null;
+        pauseTick++;
+      },
+      Math.min(GONE_PAUSE_MS, left),
+    );
     return () => clearTimeout(timer);
   });
   let lastGone = new Set<string>();

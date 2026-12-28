@@ -16,6 +16,7 @@ import {
   canReply,
   canResolve,
   canSendToClaude,
+  isAcceptBlocked,
 } from "./annotation-context-menu";
 import {
   openAnnotationContextMenu,
@@ -231,7 +232,8 @@ function toCardModel(a: Annotation): CardModel {
     hasSnippet: Boolean(a.textSnapshot),
     hasSuggestion: a.suggestedText !== undefined,
     replyCount: getVisibleReplies(a, repliesById.get(a.id)).length,
-    textGone: isTextGone(a.id),
+    // As the card decides it.
+    textGone: isTextGone(a.id) && !isAcceptBlocked(a, isTargetLost(a.id)),
     hasActions: canAccept(a) || canDismiss(a) || canRemove(a),
   };
 }

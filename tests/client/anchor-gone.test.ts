@@ -54,12 +54,17 @@ describe("isTextGone", () => {
   it.each<[string, Extras, string, boolean]>([
     ["its text stands where it was", {}, "hello world", false],
     ["a reload took its text away", DETACHED, "bye world", true],
-    ["taken away, and back: another branch and back", DETACHED, "bye hello", false],
+    ["taken away, and back where it was", DETACHED, "oh hello", false],
+    ["taken away, and back further on in its line", DETACHED, "The hello", false],
+    ["taken away, though a copy stands before it", { range: range(9, 9) }, "hello so bye", true],
+    ["taken away, though a copy stands on another line", DETACHED, "bye\nhello", true],
     // Which of them it was can't be told.
-    ["taken away, though copies stand elsewhere", DETACHED, "hello bye hello", true],
+    ["taken away, and one of two copies there", DETACHED, "oh hello hello", true],
     ["a later paragraph made a heading", { textSnapshot: "a\nb" }, "Oh a\n## b", false],
     ["a line break that became a space", { textSnapshot: "a\nb" }, "Oh! a b", false],
     ["its heading's level changed", { textSnapshot: "## a" }, "Oh!\n### a", false],
+    ["its heading rewritten, its word elsewhere", { textSnapshot: "## a" }, "## b\nOh a", true],
+    ["taken away with all the rest", DETACHED, "", true],
     ["other text there, its own nowhere", {}, "howdy world", true],
     // Not re-attached yet, but the user can still see the text.
     ["other text there, its own further on", {}, "Oh! hello world", false],
@@ -129,6 +134,18 @@ describe("in the editor", () => {
     });
     unmount();
   });
+
+  it("doesn't wait for ever while the document keeps changing", async () => {
+    const { api, unmount } = mount([comment()]);
+    editor.commands.insertContentAt({ from: 1, to: 6 }, "bye");
+    const writing = setInterval(() => editor.commands.insertContent("x"), 50);
+    try {
+      await vi.waitFor(() => expect(api.isTextGone("a1")).toBe(true), { timeout: 5000 });
+    } finally {
+      clearInterval(writing);
+    }
+    unmount();
+  }, 10_000);
 
   it("a click goes to the text, and nowhere when other text stands there", () => {
     const { api, unmount } = mount([]);

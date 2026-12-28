@@ -155,6 +155,7 @@ export function estimateHeightPx(
   columnWidthPx: number = DEFAULT_COLUMN_PX,
 ): number {
   let h = CARD_CHROME_PX + HEADER_ROW_PX;
+  if (model.textGone) h += GONE_LINE_PX;
 
   if (density === "compact") {
     // Body clamped to one line, snippet + replies hidden, action row KEPT —
@@ -170,7 +171,6 @@ export function estimateHeightPx(
   if (model.hasSnippet) h += SNIPPET_PX;
   if (model.hasSuggestion) h += SUGGESTION_DIFF_PX;
   h += bodyLines * BODY_LINE_PX;
-  if (model.textGone) h += GONE_LINE_PX;
   if (model.replyCount > 0) h += REPLY_TOGGLE_PX;
   if (model.hasActions) h += ACTION_ROW_PX;
   return h;

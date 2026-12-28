@@ -32,7 +32,7 @@ export function notifyDetached(id: string, doc: Y.Doc, remap: ReloadRemap | unde
     type: "file-reloaded",
     severity: "warning",
     message:
-      `${count} ${were} on text that changed in ${path.basename(remap.filePath)}. ` +
+      `${count} ${were} on text that changed in ${path.basename(remap.filePath.replace(/\\/g, "/"))}. ` +
       `${cards} still ${count === 1 ? "shows" : "show"} the old text.`,
     documentId: id,
     dedupKey: `detached:${id}`,

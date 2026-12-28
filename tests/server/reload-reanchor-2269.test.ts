@@ -570,3 +570,21 @@ describe("Solo: the reload's own writes stamp nothing", () => {
     expect(annMap(doc).get(ann.id)?.heldInSolo).toBe(true);
   });
 });
+
+describe("a comment whose text the user edited", () => {
+  // The client calls text gone only for a record without an anchor, whose
+  // snapshot is not in the document. This one's snapshot is old, so losing its
+  // anchor here would make the card say so of text the comment still covers.
+  it("keeps its anchor when a reload makes its paragraph a heading", async () => {
+    const { filePath, doc } = await openFile(OLD);
+    seedMcp(doc, "edited", "The target sentence stays put.");
+    const block = doc.getXmlFragment("default").get(2) as Y.XmlElement;
+    withBrowser(doc, () => (block.get(0) as Y.XmlText).insert(4, "new "));
+    expect(extractText(doc)).toContain("The new target sentence");
+
+    await fs.writeFile(filePath, OLD.replace("The target", "## The new target"), "utf-8");
+    await openFromDisk(filePath, { force: true });
+    expect(textOf(doc, "edited")).toBe("The new target sentence stays put.");
+    expect(annMap(doc).get("edited")?.relRange).toBeDefined();
+  });
+});
